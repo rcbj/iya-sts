@@ -4,7 +4,7 @@
 //! Why something asked of the datasets was not done.
 
 use sts_core::errors::{codes, ErrorCode};
-use sts_store::StoreError;
+use sts_store::{driver::Fault, StoreError};
 
 /// A refusal: the code an operator reads, and the sentence the caller does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,11 +30,12 @@ impl Refusal {
         }
     }
 
-    /// The store failed.
+    /// The store failed. What it can never hold is refused, and is no
+    /// fault: sent again, it is refused again.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn store(e: StoreError) -> Refusal {
         Refusal {
-            fault: true,
+            fault: e.fault != Fault::Permanent,
             ..Refusal::new(codes::STS_RISK_0005, e.message)
         }
     }

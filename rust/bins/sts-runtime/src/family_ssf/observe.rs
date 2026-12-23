@@ -620,6 +620,67 @@ impl Here {
             && caep::auto_emit_acts(self.world()).contains(&act)
     }
 
+    /// `riskAutoEmit(notice)`: a person's risk level moved. A level a
+    /// receiver has no word for is not sent.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn risk_event(
+        &self,
+        rt: &Handle,
+        notice: &Json,
+    ) -> Result<Emitted, StoreError> {
+        let text = |name: &str| string_or(notice.get(name), "");
+        let known = |level: &str| ["LOW", "MEDIUM", "HIGH"].contains(&level);
+        let (sub, current) = (text("sub"), text("current"));
+        if sub.is_empty() || !known(&current) || !self.acts_on("risk") {
+            return Ok(Emitted::default());
+        }
+        let mut values = json!({ "principal": "USER",
+                                 "current_level": current });
+        let previous = text("previous");
+        let mut from = "none";
+        if known(&previous) {
+            values["previous_level"] = json!(previous);
+            from = &previous;
+        }
+        let mut because = text("reason");
+        if !because.is_empty() {
+            values["risk_reason"] = json!(because);
+            because = format!(" ({because})");
+        }
+        let who = match text("username") {
+            nobody if nobody.is_empty() => "A person".to_string(),
+            name => name,
+        };
+        let user = if current == "HIGH" {
+            "Sign-ins to your account looked unusually risky, and your \
+             sessions have been ended as a precaution."
+        } else {
+            "The risk this service sees in your sign-ins changed."
+        };
+        self.protocol_event(
+            rt,
+            Raising {
+                protocol: "Risk scoring",
+                uri: format!("{CAEP_PREFIX}risk-level-change"),
+                subject: Some(complex_subject(vec![(
+                    "user",
+                    Some(json!({ "format": "iss_sub",
+                        "iss": self.issuer(None), "sub": sub })),
+                )])),
+                values,
+                why: Reasons {
+                    initiating_entity: "system".to_string(),
+                    admin: format!(
+                        "{who}'s risk level went from {from} to \
+                         {current}{because}."
+                    ),
+                    user: user.to_string(),
+                    ..Reasons::default()
+                },
+            },
+        )
+    }
+
     /// `emitDeviceEvent(notice)`: about a registered device and whoever
     /// owns it, a person or an application.
     #[tracing::instrument(level = "debug", skip_all)]

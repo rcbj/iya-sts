@@ -483,6 +483,13 @@ impl Access {
         self.gate.check(&realm::current_id(), asked)
     }
 
+    /// `xacmlRiskPep.decide(change)` in the ambient realm: what a change of
+    /// a person's risk sets off. An `Err` permits nothing.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn on_risk(&self, change: &Json) -> Asked<Reactions> {
+        self.reactions.on_risk(&realm::current_id(), change)
+    }
+
     /// `xacmlSignalPep.decide(signal)` in the ambient realm: what a
     /// received security event sets off. An `Err` is a fault, and permits
     /// nothing.

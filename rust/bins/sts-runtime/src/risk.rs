@@ -21,8 +21,12 @@ use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_risk::catalogue::Download;
 use sts_risk::datasets::Datasets;
+use sts_risk::engine::{Engine, Facts};
+use sts_risk::failures::Failures;
 use sts_risk::ports::{DatasetPorts, MdsVerdict, PortFuture};
+use sts_risk::quota::Quota;
 use sts_risk::store::RiskStore;
+use sts_risk::upload::Uploads;
 use sts_store::persistence::Persistence;
 use sts_store::risk::RiskChanges;
 use sts_store::Driver;
@@ -36,10 +40,13 @@ use crate::family::Shared;
 use crate::outbound::{Ask, Effect};
 use crate::threads::Threads;
 use crate::trust::Trust;
+use engine::Service;
 
 mod android;
 mod authenticators;
+mod engine;
 mod jobs;
+mod sign_in;
 
 /// What it is built over.
 pub(crate) struct Parts {
@@ -70,21 +77,33 @@ struct Around {
 /// Risk, one for the process.
 pub(crate) struct Risk {
     pub datasets: Arc<Datasets>,
-    pub store: Arc<RiskStore>,
+    pub engine: Arc<Engine>,
+    pub failures: Arc<Failures>,
+    pub uploads: Arc<Uploads>,
     around: Arc<Around>,
+    service: Arc<Service>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
     persistence: Arc<Persistence>,
     /// `devices.androidRecheck`: what the last recheck covered.
     rechecked: RealmMap<Json>,
-    shared: OnceLock<Weak<Shared>>,
     /// For a question asked on a thread that is not the runtime's.
     runtime: Option<tokio::runtime::Handle>,
 }
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+// What a policy is told; null for nothing.
+fn facts_json(facts: Option<&Facts>) -> Json {
+    let said = facts.map(serde_json::to_value).transpose();
+    said.unwrap_or_else(|e| {
+        tracing::warn!("risk: facts that are no JSON: {e}");
+        None
+    })
+    .unwrap_or(Json::Null)
 }
 
 impl DatasetPorts for Around {
@@ -305,7 +324,11 @@ impl RiskChanges for Heard {
             risk.datasets.forget();
         }
     }
-    fn standing_moved(&self, _realm: &str, _subject: &str) {}
+    fn standing_moved(&self, realm: &str, subject: &str) {
+        if let Some(risk) = self.0.upgrade() {
+            risk.engine.standing_moved(realm, subject);
+        }
+    }
 }
 
 impl Risk {
@@ -316,7 +339,7 @@ impl Risk {
         let around = Arc::new(Around {
             settings: parts.settings.clone(),
             registry: parts.registry.clone(),
-            audit: parts.audit,
+            audit: parts.audit.clone(),
             trust: parts.trust,
             scheduler: OnceLock::new(),
         });
@@ -328,14 +351,59 @@ impl Risk {
             parts.threads.blocking.clone(),
             Some(&parts.caches),
         );
-        let gone = store.clone();
-        parts
-            .lifecycle
-            .on_remove(Arc::new(move |realm: &str| gone.forget_realm(realm)));
+        let service = Arc::new(Service {
+            registry: parts.registry.clone(),
+            audit: parts.audit,
+            persistence: parts.persistence.clone(),
+            mode: parts.mode.clone(),
+            shared: OnceLock::new(),
+        });
+        // Nothing here sends mail to a person or decides on conditional
+        // access: each is given where it exists.
+        let engine = Engine::new(
+            parts.settings.clone(),
+            store.clone(),
+            datasets.clone(),
+            service.clone(),
+            (None, None),
+            Some(&parts.caches),
+        );
+        let failures = Failures::new(
+            parts.settings.clone(),
+            store.clone(),
+            datasets.clone(),
+            service.clone(),
+            None,
+        );
+        // Uploads in progress are counted in rows every node reads, under
+        // the names every node gives them.
+        let names = Arc::downgrade(&parts.persistence);
+        let quota = Quota::new(
+            parts.settings.clone(),
+            store.clone(),
+            Arc::new(move |scope: &str, key: &str| {
+                names.upgrade().map_or_else(String::new, |p| {
+                    p.shared_digest("cluster-counter", scope, key)
+                })
+            }),
+        );
+        let uploads = Arc::new(Uploads::new(
+            parts.settings.clone(),
+            datasets.clone(),
+            quota,
+        ));
+        let (gone, held) = (store.clone(), engine.clone());
+        parts.lifecycle.on_remove(Arc::new(move |realm: &str| {
+            held.forget_realm(realm);
+            gone.forget_realm(realm);
+        }));
         let risk = Arc::new(Risk {
             datasets,
-            store,
+            engine,
+            failures,
+            uploads,
             around,
+            service,
             rechecked: RealmMap::new(
                 &parts.lifecycle,
                 &parts.handles,
@@ -345,7 +413,6 @@ impl Risk {
             mode: parts.mode,
             registry: parts.registry,
             persistence: parts.persistence,
-            shared: OnceLock::new(),
             runtime: tokio::runtime::Handle::try_current().ok(),
         });
         let heard = Arc::new(Heard(Arc::downgrade(&risk)));
@@ -371,13 +438,21 @@ impl Risk {
     /// What it acts through, once the families are declared.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn joined_to(&self, shared: &Arc<Shared>) {
-        if self.shared.set(Arc::downgrade(shared)).is_err() {
+        if self.service.shared.set(Arc::downgrade(shared)).is_err() {
             tracing::debug!("risk: it was joined already");
         }
     }
 
     fn shared(&self) -> Option<Arc<Shared>> {
-        self.shared.get()?.upgrade()
+        self.service.shared()
+    }
+
+    /// `factsForIssuance()`: what an issuance policy is told of the person
+    /// or the session a question is about, in the ambient realm.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn facts_for_issuance(&self, asked: &Json) -> Option<Json> {
+        let facts = self.engine.facts_for_issuance(asked)?;
+        Some(facts_json(Some(&facts))).filter(|facts| !facts.is_null())
     }
 
     /// Waits for an answer on a thread that may wait: a request's own work,

@@ -25,7 +25,7 @@
 //!   `authn.allowOptionalSecondFactor`; what a NAMED policy allows, an
 //!   application's or a group's, is `RuntimeParts::gate`'s to say, as the
 //!   issuance policy is; the emailed factors are off;
-//! * no device is recognised, no risk is assessed, no attribute source is
+//! * no device is recognised, no attribute source is
 //!   read, no browser is remembered, no client display is registered, no
 //!   service account and no console role is known;
 //! * the identity register's refusal rows go to the log; the audit rows go
@@ -896,6 +896,8 @@ pub struct Unconfigured {
     pub signals: Arc<dyn cred_ports::AccountSignals>,
     /// The issuance policy: not one of those answered here.
     pub gate: Arc<dyn SignInGate>,
+    /// Who keeps the refusals a sign-in's risk is read from.
+    pub risk: Option<Arc<dyn authn_ports::RiskAssessment>>,
 }
 
 impl Unconfigured {
@@ -1159,6 +1161,9 @@ impl cred_ports::Observers for Unconfigured {
 
     fn failure(&self, username: &str, via: &str, code: &str) {
         tracing::info!("{} risk: a failure for {} at {}", code, username, via);
+        if let Some(risk) = &self.risk {
+            risk.refused(username, via, code);
+        }
     }
 }
 
@@ -1278,15 +1283,20 @@ impl SignInFacts for Facts {
         application: &str,
         username: &str,
         authenticated: bool,
+        risk: Option<&Json>,
     ) -> Json {
         // Not the device, yet: the key that may name it has not been
         // presented, and the session's start asks about it.
-        self.unconfigured.gate.check(&json!({
+        let mut ask = json!({
             "application": application, "kind": "start-session",
             "subject": { "kind": "user", "name": username,
                          "authenticated": authenticated },
             "claims": null, "deviceDeferred": true,
-        }))
+        });
+        if let Some(risk) = risk {
+            ask["risk"] = risk.clone();
+        }
+        self.unconfigured.gate.check(&ask)
     }
 
     fn mfa_allowed_for(
@@ -1499,6 +1509,7 @@ impl SignInStack {
             profiles: profiles.clone(),
             signals: parts.signals.clone(),
             gate: parts.gate.clone(),
+            risk: parts.risk.clone(),
         });
         let service_accounts =
             Arc::new(crate::service_accounts::ServiceAccounts {

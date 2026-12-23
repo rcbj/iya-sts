@@ -38,6 +38,7 @@ pub(super) struct Standings {
 }
 
 impl Standings {
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn new(
         settings: Arc<Settings>,
         caches: Option<&CacheRegistry>,
@@ -71,6 +72,7 @@ impl Standings {
     }
 
     /// `standingOf()`.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn of(&self, realm: &str, name: &str, now: i64) -> Option<Risk> {
         let key = (realm.to_string(), name.to_string());
         let valid = self.valid_ms();
@@ -80,6 +82,7 @@ impl Standings {
     }
 
     /// `holdStanding()`.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn hold(
         &self,
         realm: &str,
@@ -104,12 +107,14 @@ impl Standings {
     }
 
     /// `forgetStanding()`: whether one was held.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn forget(&self, realm: &str, name: &str) -> bool {
         let key = (realm.to_string(), name.to_string());
         lock(&self.held).risks.remove(&key).is_some()
     }
 
     /// Drops a subject's standing, and answers the name it was held under.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn moved(&self, realm: &str, subject: &str) -> Option<String> {
         let of = (realm.to_string(), subject.to_string());
         let mut held = lock(&self.held);
@@ -119,6 +124,7 @@ impl Standings {
     }
 
     /// Drops a realm that is gone.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn forget_realm(&self, realm: &str) {
         let mut held = lock(&self.held);
         held.risks.eject(|(of, _), _| of == realm);
@@ -228,6 +234,7 @@ pub(super) struct Populations {
 impl Populations {
     const NAME: &'static str = "risk.population-users";
 
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn new(
         settings: Arc<Settings>,
         caches: Option<&CacheRegistry>,
@@ -248,6 +255,7 @@ impl Populations {
         seconds.as_int().max(0).saturating_mul(1000)
     }
 
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn of(&self, realm: &str, sealing: bool) -> Arc<Population> {
         let mut held = lock(&self.held);
         held.entry((realm.to_string(), sealing))
@@ -255,6 +263,7 @@ impl Populations {
             .clone()
     }
 
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn ask(&self, of: &Population, now: i64) -> Ask {
         let last = *lock(&of.last);
         let valid = self.valid_ms();
@@ -271,6 +280,7 @@ impl Populations {
         Ask::Count(last.turn)
     }
 
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn forget_realm(&self, realm: &str) {
         lock(&self.held).retain(|(of, _), _| of != realm);
     }
@@ -278,21 +288,25 @@ impl Populations {
 
 impl Population {
     /// The turn to count, for whoever waits for the number.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.counting.lock().await
     }
 
     /// The turn, if nobody has it.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn free(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
         self.counting.try_lock().ok()
     }
 
     /// What was counted since the asker's turn number.
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn since(&self, turn: u64) -> Option<i64> {
         let last = lock(&self.last);
         (last.turn > turn).then_some(last.n)
     }
 
+    // A hot path (every assessment and every request that asks): no span.
     pub(super) fn counted(&self, n: i64, at: i64, kept: bool) {
         let mut last = lock(&self.last);
         *last = Counted {

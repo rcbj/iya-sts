@@ -474,6 +474,7 @@ impl Gnap {
                 lifecycle: d.lifecycle.clone(),
                 register,
                 audit: d.audit.clone(),
+                risk: d.risk.clone(),
             }),
             None,
         );

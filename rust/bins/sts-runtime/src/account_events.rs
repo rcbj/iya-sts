@@ -38,6 +38,8 @@ pub(crate) enum Change {
     SessionsRevoked(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
+    /// `riskAutoEmit(notice)`: a person's risk level moved.
+    Risk(Json),
     /// An OAuth grant that a revocation ended.
     Grant(Box<EndedGrant>),
     /// `noteApplicationRemoved()`: an application's entry is gone.

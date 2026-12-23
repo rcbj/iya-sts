@@ -313,6 +313,7 @@ impl Recheck<'_> {
 }
 
 impl Risk {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn audit(&self, event: Json) {
         use sts_risk::ports::DatasetPorts as _;
         self.around.audit(event);
@@ -337,6 +338,7 @@ impl Risk {
     }
 
     /// `recheckAll()`: every realm, on the blocking pool.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn recheck_all(
         self: Arc<Self>,
         ctx: RunContext,

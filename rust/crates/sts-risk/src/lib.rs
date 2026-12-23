@@ -18,6 +18,8 @@
 //! | [`useragent`] | what a User-Agent header names, and whether it is a bot |
 //! | [`model`] | `risk_model.ts`: how unusual a sign-in is for its person |
 //! | [`engine`] | `risk_engine.ts`: the score, the levels, what follows |
+//! | [`quota`] | `risk_upload_quota.ts`: uploads in progress |
+//! | [`upload`] | `risk_upload.ts`: a file, kept until it is loaded |
 //! | [`failures`] | `risk_failures.ts`: every refused password, attributed |
 //!
 //! **RISK DECIDES NOTHING.** What is here answers what is known and how
@@ -40,8 +42,10 @@ pub mod lookup;
 pub mod model;
 pub mod ports;
 pub mod properties;
+pub mod quota;
 pub mod refusal;
 pub mod store;
 pub mod terms;
+pub mod upload;
 pub mod useragent;
 pub mod versions;

@@ -32,6 +32,7 @@ fn bump(counts: &mut BTreeMap<String, u64>, reaction: &str) {
 
 impl Engine {
     /// `noteChange()`, by somebody nobody waits for.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn level_moved(self: &Arc<Self>, change: Change) {
         if change.level.is_empty()
             || change.level == "UNSCORED"
@@ -105,7 +106,10 @@ impl Engine {
         }
         self.tell(&change, &decided, &out);
         let reason = change.signals.join(",");
-        if let Err(why) = self.ports.reevaluate(&change.username, &reason) {
+        let looked = self.access.as_ref().map_or(Ok(()), |access| {
+            access.reevaluate(&change.username, &reason)
+        });
+        if let Err(why) = looked {
             tracing::warn!(
                 "{}risk: conditional access could not be reevaluated for {}: \
                  {why}",

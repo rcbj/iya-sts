@@ -98,6 +98,7 @@ impl Import {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn act(&self) -> Act {
         Act {
             actor: self.actor.clone(),
@@ -135,6 +136,35 @@ pub struct Imported {
     /// Why its signature had to be overridden; empty: it had not.
     pub overridden: String,
     pub message: String,
+}
+
+impl Imported {
+    /// What whoever asked for it is answered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        let mut out = json!({
+            "ok": true, "dataset": self.dataset, "version": self.version,
+            "message": self.message,
+        });
+        if self.duplicate {
+            out["duplicate"] = json!(true);
+            return out;
+        }
+        let state = if self.activated { "active" } else { "ready" };
+        out["realm"] = json!(self.realm);
+        out["state"] = json!(state);
+        out["rows"] = json!(self.rows);
+        out["skipped"] = json!(self.skipped);
+        out["activated"] = json!(self.activated);
+        out["sha256"] = json!(self.sha256);
+        if let Some(serial) = self.serial {
+            out["serial"] = json!(serial);
+        }
+        if !self.overridden.is_empty() {
+            out["overridden"] = json!(self.overridden);
+        }
+        out
+    }
 }
 
 /// Why a version's name could not be one (`versionProblem()`).
@@ -458,6 +488,7 @@ impl Datasets {
     }
 
     /// Work that waits for a disk, off the request's threads.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn off_thread<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
@@ -469,6 +500,7 @@ impl Datasets {
     }
 
     /// Takes the version's name. `None`: it is recorded already.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn begin(
         &self,
         o: &mut Import,
@@ -498,6 +530,7 @@ impl Datasets {
     }
 
     /// Whether the content is the one that was named.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn checksum(
         o: &Import,
         row: &VersionRow,
@@ -707,6 +740,7 @@ impl Datasets {
 
     /// The end of a load that did not fail. One that another node gave up
     /// on ends as a refusal.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn end_well(
         &self,
         name: &VersionName,
@@ -722,6 +756,7 @@ impl Datasets {
 
     /// Records a load as refused and drops what it wrote. The answer is the
     /// refusal: that the store cannot record it is only logged.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn end_badly(
         &self,
         name: &VersionName,
@@ -787,6 +822,7 @@ impl Datasets {
 
     /// Says the load is alive, and hears whether it was given up
     /// (`progress()`).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn still_loading(
         &self,
         name: &VersionName,
@@ -804,6 +840,7 @@ impl Datasets {
     /// Drops a version's rows, a part at a time (`dropRows()`). Only one
     /// nobody can use any more has any dropped; what is left when the store
     /// fails is the retention job's.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn drop_rows(
         &self,
         of: &Dataset,
@@ -841,7 +878,7 @@ impl Datasets {
         let code = codes::STS_RISK_0035;
         let tables = self.store.datasets();
         let gone = tables
-            .abandon_stalled(before, now, &why, &code.to_string())
+            .abandon_stalled(before, now, &why, code.as_str())
             .await
             .map_err(Refusal::store)?;
         let mut rows = 0;
@@ -926,6 +963,7 @@ impl Datasets {
     /// Puts a version whose serial number only rises in use, and drops the
     /// rows of the ones before it: only the latest is kept. Answers whether
     /// it is in use, and the rows dropped. An older one is refused.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn activate_latest(
         &self,
         of: &Dataset,
@@ -968,6 +1006,7 @@ impl Datasets {
 
     /// Ends a version for good: nobody may activate it, and then its rows
     /// go. In that order, so that one being activated keeps them.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn retire(
         &self,
         of: &Dataset,
@@ -983,6 +1022,7 @@ impl Datasets {
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn recorded(row: &VersionRow, message: String) -> Imported {
     Imported {
         dataset: row.dataset.clone(),
@@ -1004,6 +1044,7 @@ fn given_up() -> Refusal {
     )
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn unread(why: &str) -> Refusal {
     Refusal {
         fault: true,
@@ -1012,6 +1053,7 @@ pub(crate) fn unread(why: &str) -> Refusal {
 }
 
 /// The instant as Node writes one.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn chrono_iso(at: i64) -> String {
     chrono::DateTime::from_timestamp_millis(at)
         .map(sts_core::time::iso)

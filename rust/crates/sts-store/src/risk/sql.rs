@@ -17,6 +17,7 @@ use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 
+use super::budgets::{self, BudgetTables, Spend, Spent};
 use super::memory::{level_name, merge, progress};
 use super::*;
 use crate::commit::Changes;
@@ -46,11 +47,13 @@ pub(super) enum Arg<'a> {
     Texts(&'a [String]),
 }
 
-fn t(text: &str) -> Arg<'_> {
+// A hot path (every value of every row): no span.
+pub(super) fn t(text: &str) -> Arg<'_> {
     Arg::Text(Cow::Borrowed(text))
 }
 
-fn n(number: i64) -> Arg<'static> {
+// A hot path (every value of every row): no span.
+pub(super) fn n(number: i64) -> Arg<'static> {
     Arg::Int(number)
 }
 
@@ -99,7 +102,8 @@ impl Cells {
         }
     }
 
-    fn int(&self, name: &str) -> i64 {
+    // A hot path (every value of every row): no span.
+    pub(super) fn int(&self, name: &str) -> i64 {
         match self.0.get(name) {
             Some(Cell::Int(number)) => *number,
             Some(Cell::Real(number)) => *number as i64,
@@ -229,11 +233,16 @@ pub(super) enum Locked<'a> {
         realm: &'a str,
         row: &'a StandingRow,
     },
+    Spend {
+        process: &'a str,
+        all: &'a [Spend],
+    },
 }
 
 impl Locked<'_> {
     /// Whether it writes what another node of the service acts on, so that
     /// a process whose name another took may not.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn fenced(&self) -> bool {
         matches!(self, Locked::Activate { .. } | Locked::Deactivate { .. })
     }
@@ -247,6 +256,7 @@ pub(super) struct Done {
     abandoned: Vec<VersionName>,
     /// The level a standing had.
     replaced: String,
+    spent: Spent,
 }
 
 impl Done {
@@ -485,7 +495,8 @@ macro_rules! standing_reads {
 }
 
 /// One text of the two.
-fn either(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn either(
     postgres: bool,
     one: &'static str,
     other: &'static str,
@@ -1108,6 +1119,7 @@ impl<E: Engine> DatasetTables for E {
 
 /// Runs a [`Locked`] step on a transaction, and answers the change rows to
 /// write with it. An engine that undid the transaction runs it again.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) async fn step<H: Held>(
     held: &mut H,
     step: Locked<'_>,
@@ -1158,6 +1170,10 @@ pub(super) async fn step<H: Held>(
                 ..Done::changed(true)
             }
         }
+        Locked::Spend { process, all } => Done {
+            spent: budgets::spend(held, process, all).await?,
+            ..Done::default()
+        },
     };
     Ok((done, changes))
 }
@@ -1480,6 +1496,49 @@ impl<'a> Where<'a> {
         let sql =
             format!("{} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?", self.sql);
         (sql, args)
+    }
+}
+
+impl<E: Engine> BudgetTables for E {
+    fn spend<'a>(&'a self, all: &'a [Spend]) -> StoreFuture<'a, Spent> {
+        Box::pin(async move {
+            let process = self.process();
+            let step = Locked::Spend {
+                process: &process,
+                all,
+            };
+            Ok(self.locked(step).await?.spent)
+        })
+    }
+
+    fn refund<'a>(&'a self, all: &'a [Spend]) -> StoreFuture<'a, u64> {
+        Box::pin(async move {
+            let mut done = 0;
+            for one in all {
+                let args = vec![
+                    n(one.amount),
+                    n(one.count),
+                    t(one.scope),
+                    t(&one.realm),
+                    t(&one.key),
+                    n(one.period),
+                    n(one.amount),
+                    n(one.count),
+                ];
+                done +=
+                    self.run(budgets::refund_sql(E::POSTGRES), args).await?;
+            }
+            Ok(done)
+        })
+    }
+
+    fn purge_budgets<'a>(
+        &'a self,
+        scope: &'a str,
+        realm: &'a str,
+    ) -> StoreFuture<'a, u64> {
+        let sql = budgets::purge_sql(E::POSTGRES);
+        self.run(sql, vec![t(scope), t(realm)])
     }
 }
 

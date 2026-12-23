@@ -730,7 +730,9 @@ pub trait Authenticators: Metadata + AndroidStatus + Revocation {
 pub struct NoMetadata;
 
 impl Authenticators for NoMetadata {
-    fn android_registered(&self, _what: &str) {}
+    fn android_registered(&self, what: &str) {
+        tracing::info!("risk: a key with an Android chain: {what}");
+    }
     fn compromised(&self, facts: &Json) {
         tracing::info!("risk: an authenticator compromised: {}", facts);
     }

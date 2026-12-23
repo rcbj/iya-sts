@@ -82,6 +82,9 @@ pub struct IssueQuestion<'a> {
     pub is_client: bool,
     /// The requester acting for them, in a delegation.
     pub actor: Option<&'a str>,
+    /// The person this request signs in, whose sign-in has a risk of its
+    /// own; `None` for a delegation, an application and nobody.
+    pub signs_in: Option<&'a SignIn>,
 }
 
 /// The issuance policy's no.
@@ -223,6 +226,20 @@ struct Parties<'a> {
     acts: Option<&'a Allowed<'a>>,
     subject: String,
     is_client: bool,
+}
+
+impl Parties<'_> {
+    /// An application is signed in nowhere, whatever it presented, and
+    /// neither is a subject who presented nothing.
+    fn signs_in(&self, operation: &Operation) -> Option<SignIn> {
+        self.requester
+            .filter(|r| !r.is_client && self.acts.is_none())
+            .map(|r| SignIn {
+                username: r.subject.clone(),
+                via: format!("WS-Trust {}", operation.name()),
+                amr: r.amr(),
+            })
+    }
 }
 
 /// Success, before the caller's view of it.
@@ -656,6 +673,7 @@ impl Exchange<'_> {
             refusal.status = status;
             Err(read.refuse(refusal))
         };
+        let signs_in = parties.signs_in(&read.rst.operation);
         let question = IssueQuestion {
             application: audience,
             subject,
@@ -665,6 +683,7 @@ impl Exchange<'_> {
                 .acts
                 .and(parties.requester)
                 .map(|r| r.subject.as_str()),
+            signs_in: signs_in.as_ref(),
         };
         if let Err(no) = self.policy.may_issue(&question) {
             let code = if no.retiring {
@@ -822,19 +841,10 @@ impl Exchange<'_> {
                 &self.service,
             ))));
         }
-        // An application is signed in nowhere, whatever it presented, and
-        // neither is a subject who presented nothing.
-        let sign_in = requester
-            .filter(|r| !r.is_client && parties.acts.is_none())
-            .map(|r| SignIn {
-                username: r.subject.clone(),
-                via: format!("WS-Trust {}", rst.operation.name()),
-                amr: r.amr(),
-            });
         Ok(Answered {
             body,
             code: None,
-            sign_in,
+            sign_in: parties.signs_in(&rst.operation),
         })
     }
 

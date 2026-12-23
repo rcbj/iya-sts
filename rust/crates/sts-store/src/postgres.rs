@@ -542,6 +542,7 @@ impl PostgresDriver {
     /// other processes (`recordChanges()`). Answers the server process it
     /// ran on, which is what a lost COMMIT is asked about; `None` when the
     /// transaction changed nothing.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn record_changes(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
@@ -3003,6 +3004,7 @@ impl PostgresDriver {
     /// gone is a successor's claim; a claim that lapsed under our lock is
     /// extended on this connection (with a transaction open, no second one
     /// is waited for) and read again.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,

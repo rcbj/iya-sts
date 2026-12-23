@@ -84,10 +84,12 @@ impl Datasets {
         })
     }
 
+    // A hot path (every lookup): no span.
     pub(crate) fn number(&self, key: &str) -> i64 {
         self.settings.value_of(key).as_int()
     }
 
+    // A hot path (every lookup): no span.
     pub(crate) fn text(&self, key: &str) -> String {
         self.settings.value_of(key).as_str().to_string()
     }
@@ -144,6 +146,7 @@ impl Datasets {
     }
 
     /// The service's own version of a dataset in use, if it may be read.
+    // A hot path (every lookup): no span.
     pub(crate) async fn usable(&self, id: &str) -> Result<Usable, Refusal> {
         let key = (String::new(), id.to_string());
         let Some(active) = self.actives().await?.get(&key).cloned() else {
@@ -202,6 +205,7 @@ impl Datasets {
     }
 
     /// An audit row of an act on a dataset (`auditRow()`).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn audit(
         &self,
         action: &str,
@@ -319,6 +323,7 @@ impl Datasets {
     }
 
     /// Whether anything is known of addresses by place.
+    // A hot path (every lookup): no span.
     pub(crate) fn is_place(of: &Dataset) -> bool {
         of.kind == Kind::Geo
     }

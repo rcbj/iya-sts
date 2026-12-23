@@ -94,9 +94,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "risk mechanisms_of second_factors_of",
-        "UNTIL FILLED: no risk or factor is reported; a policy that needs \
-         one refuses.",
+        "mechanisms_of second_factors_of",
+        "UNTIL FILLED: no factor is reported; a policy that needs one \
+         refuses.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
@@ -218,7 +218,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-authn-api/src/passkey_wiring.rs|KeyPorts for KeyStore",
-        "learned_entry lookup_authenticator android_registration",
+        "learned_entry lookup_authenticator",
         "UNTIL FILLED: no metadata, so an authenticator is unknown; what \
          requires a known one refuses.",
     ),
@@ -266,7 +266,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     (
         "crates/sts-authn-api/src/wiring.rs|Observers for Unconfigured",
         "password",
-        "UNTIL FILLED: a refused password is counted by the limiter alone.",
+        "The limiter counts a refused password, and the risk history is told \
+         of it through `failure`.",
     ),
     (
         "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
@@ -335,8 +336,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_gnap/service.rs|Service for World",
-        "device_thumbprints session_facts",
-        "UNTIL FILLED by the device register: a lost device takes no grant with it, and a policy is told of no risk and no device; where risk decides, `may_issue` refuses.",
+        "device_thumbprints",
+        "UNTIL FILLED by the device register: a lost device takes no grant with it.",
     ),
     (
         "bins/sts-runtime/src/family_gnap/service.rs|SubjectPorts for World",

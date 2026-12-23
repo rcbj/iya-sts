@@ -45,6 +45,35 @@ pub struct Request {
     pub url: String,
     /// What the account set's doors leave on the request (#561).
     pub accounts: AccountMarks,
+    /// The devices recognised behind it already.
+    pub recognised: Recognised,
+}
+
+/// The device recognised behind a request, by credential and person
+/// (`registeredDeviceFor()`'s memo). A door assesses the risk of a sign-in
+/// before its session exists and the session's event asks again, for the one
+/// request: every copy of it has this memo, so the device is used once.
+#[derive(Debug, Clone, Default)]
+pub struct Recognised(
+    std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
+    >,
+);
+
+impl Recognised {
+    /// What was recognised, or what `ask` recognises now.
+    // A hot path (every sign-in): no span.
+    pub(crate) fn once(
+        &self,
+        by: String,
+        ask: impl FnOnce() -> serde_json::Value,
+    ) -> serde_json::Value {
+        let mut known = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        known.entry(by).or_insert_with(ask).clone()
+    }
 }
 
 /// A client certificate the handshake proved the key of.
@@ -367,16 +396,48 @@ pub trait SessionManagement: Send + Sync {
     fn browser_states_value(&self, sessions: &[Value]) -> String;
 }
 
-/// The risk engine's assessment of a new authentication (#62): the risk
-/// slice's. Fire-and-forget, as Node's.
+/// The risk engine (#62, `risk/risk_engine.ts`), as the session core asks
+/// it. An assessment and a risk are the engine's own JSON, carried from a
+/// screen's step to its session and never read here but for what a method
+/// says. Where one cannot be made there is none, and a policy is told so.
 pub trait RiskAssessment: Send + Sync {
+    /// `assessRisk()`: after the session, where its door assessed nothing;
+    /// not waited for.
     fn assess(
         &self,
         session: &Value,
         event: &Value,
         via: &Value,
         detail: &Value,
+        request: Option<&Request>,
     );
+    /// `engine.assess(input)`, waited for.
+    fn assess_sign_in(&self, input: &Value) -> Option<Value>;
+    /// A live session seen from another place, assessed there and given
+    /// what that came to; not waited for.
+    fn assess_moved(&self, input: &Value);
+    /// `engine.amend(assessment, device, username)`.
+    fn amend(&self, assessment: &Value, device: &Value, who: &str) -> Value;
+    /// `engine.riskOf(assessment)`: what a session carries.
+    fn risk_of(&self, assessment: &Value) -> Value;
+    /// `engine.factsOf(risk, amr, acr, kinds)`: what a policy is told; null
+    /// for no risk.
+    fn facts_of(
+        &self,
+        risk: &Value,
+        amr: &[String],
+        acr: &str,
+        kinds: &[String],
+    ) -> Value;
+    /// `engine.settle(realm, id, outcome)`.
+    fn settle(&self, assessment: &Value, outcome: &Value);
+    /// An event context's browser, TLS client and network.
+    fn place(&self, context: &Value) -> [String; 3];
+    /// Whether a User-Agent is the browser and system a risk's `device`
+    /// names, whatever its version.
+    fn same_browser(&self, device: &Value, user_agent: &str) -> bool;
+    /// `riskFailures.recordFailure(name, door, code)`, not waited for.
+    fn refused(&self, username: &str, door: &str, code: &str);
 }
 
 /// `authn.session-end`, the cluster claim that a session's end is reported

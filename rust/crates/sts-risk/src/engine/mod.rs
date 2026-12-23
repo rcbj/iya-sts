@@ -44,10 +44,13 @@ use sts_store::risk::{
 };
 
 use crate::datasets::Datasets;
-use crate::ports::PortFuture;
+use crate::ports::{AccessReview, PersonMail, PortFuture};
 use crate::properties::{DURATIONS_KEPT, HOUR_MS};
 use crate::refusal::Refusal;
 use crate::store::RiskStore;
+
+pub use live::{ClonedKey, Heard, Outcome, Said};
+pub use respond::Answered;
 
 use held::{Populations, Standings};
 use live::TlsStacks;
@@ -67,12 +70,14 @@ pub const TOTP_REPLAY_DOOR: &str = "a replayed one-time code";
 pub const FEDERATED_SIGNUP_DOOR: &str =
     "an account a federated sign-in created";
 
+// A hot path (every assessment): no span.
 pub(crate) fn not_password_doors() -> Vec<String> {
     vec![TOTP_REPLAY_DOOR.into(), FEDERATED_SIGNUP_DOOR.into()]
 }
 
 /// The network a row is of. A column of networks cannot be empty, and no
 /// address is recorded under all of them.
+// A hot path (every assessment): no span.
 pub(crate) fn network_or_none(prefix: &str) -> String {
     if prefix.is_empty() {
         "0.0.0.0/0"
@@ -83,12 +88,14 @@ pub(crate) fn network_or_none(prefix: &str) -> String {
 }
 
 /// `credentialFingerprint()`: base64url of a SHA-256.
+// A hot path (every assessment): no span.
 pub(crate) fn fingerprint(text: &str) -> String {
     let digest = sts_crypto::jws_alg::Hash::Sha256.digest(text.as_bytes());
     sts_crypto::b64::encode(&digest)
 }
 
 /// `UNSCORED` below `LOW` below `MEDIUM` below `HIGH`.
+// A hot path (every assessment): no span.
 pub(crate) fn rank(level: &str) -> u8 {
     match level {
         "LOW" => 1,
@@ -147,6 +154,7 @@ impl Context {
     }
 
     /// The TLS client, by the finer name where there is one.
+    // A hot path (every assessment): no span.
     pub(crate) fn stack(&self) -> &str {
         if self.tls_stack.is_empty() {
             &self.ja4
@@ -330,6 +338,13 @@ impl Family {
     }
 }
 
+/// The browser and the system a User-Agent names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn browser_of(user_agent: &str) -> Family {
+    let read = crate::useragent::Device::of(user_agent);
+    Family::of(&read.browser, &read.os)
+}
+
 /// The risk a session carries, and a person's standing is (`riskOf()`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -482,11 +497,6 @@ pub trait EnginePorts: Send + Sync {
         level: &str,
         reason: &str,
     ) -> Result<(), String>;
-    fn sign_in_alert(
-        &self,
-        username: &str,
-        alert: &Alert,
-    ) -> Result<(), String>;
     /// The sessions a person has now.
     fn held_by(&self, username: &str) -> Option<Vec<String>>;
     fn decide(&self, change: &Change) -> Decided;
@@ -495,8 +505,6 @@ pub trait EnginePorts: Send + Sync {
         reaction: &'a str,
         change: &'a Change,
     ) -> PortFuture<'a, Result<(), String>>;
-    /// Conditional access looks at the person's sessions again.
-    fn reevaluate(&self, username: &str, reason: &str) -> Result<(), String>;
     fn audit(&self, event: Json);
     /// Every session of every realm that carries a risk.
     fn live_sessions(&self) -> Vec<LiveSession>;
@@ -531,6 +539,8 @@ pub struct Engine {
     store: Arc<RiskStore>,
     pub datasets: Arc<Datasets>,
     ports: Arc<dyn EnginePorts>,
+    mail: Option<Arc<dyn PersonMail>>,
+    access: Option<Arc<dyn AccessReview>>,
     standings: Arc<Standings>,
     populations: Arc<Populations>,
     stacks: TlsStacks,
@@ -542,6 +552,11 @@ fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Who is told of what a person's risk came to: whoever writes to them, and
+/// whoever decides again on their access. Neither has to exist.
+pub type Followed =
+    (Option<Arc<dyn PersonMail>>, Option<Arc<dyn AccessReview>>);
+
 impl Engine {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
@@ -549,6 +564,7 @@ impl Engine {
         store: Arc<RiskStore>,
         datasets: Arc<Datasets>,
         ports: Arc<dyn EnginePorts>,
+        (mail, access): Followed,
         caches: Option<&CacheRegistry>,
     ) -> Arc<Engine> {
         let tally = Tally {
@@ -565,6 +581,8 @@ impl Engine {
             store,
             datasets,
             ports,
+            mail,
+            access,
         })
     }
 

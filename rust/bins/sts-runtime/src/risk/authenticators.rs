@@ -6,8 +6,12 @@
 
 use serde_json::{json, Value as Json};
 use sts_authn_api::passkey_wiring::Authenticators;
+use sts_core::{realm, unit};
+use sts_credentials::js;
 use sts_credentials::webauthn::trust::{AndroidStatus, Metadata, Revocation};
 use sts_risk::authenticators::SerialLookup;
+use sts_risk::engine::ClonedKey;
+use sts_risk::failures::FailurePorts;
 use sts_trust::android::{Android, AttestationList, Hit, Lookup};
 use sts_trust::ports::{BoxFuture, SystemClock};
 use sts_trust::revocation::{Options, Presented};
@@ -125,6 +129,25 @@ impl Authenticators for Risk {
         self.note_registration(what);
     }
     fn compromised(&self, facts: &Json) {
-        tracing::info!("risk: an authenticator compromised: {facts}");
+        let text = |name: &str| js::string_or(facts.get(name), "");
+        let username = text("username");
+        let subject = match text("subject") {
+            none if none.is_empty() => self.service.subject_of(&username),
+            subject => subject,
+        };
+        let found = ClonedKey {
+            subject,
+            username,
+            evidence: text("evidence"),
+            announced: js::truthy_opt(facts.get("compromiseAnnounced")),
+        };
+        let engine = self.engine.clone();
+        // It is known whether or not the act that found it is kept.
+        unit::background(
+            "a cloned security key stays known, whatever its sign-in comes to",
+            realm::run(realm::current(), async move {
+                engine.authenticator_compromised(found).await;
+            }),
+        );
     }
 }

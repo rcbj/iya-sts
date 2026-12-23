@@ -946,6 +946,7 @@ impl MariadbDriver {
 
     /// `recordChanges()`: the transaction's rows in the change log, in
     /// order. No nudge: this engine is polled.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn record_changes(
         &self,
         tx: &mut Tx,
@@ -1546,6 +1547,7 @@ impl MariadbDriver {
     }
 
     /// `checkOriginFence()` on this engine (`originFence()`).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn check_origin_fence(
         &self,
         tx: &mut Tx,

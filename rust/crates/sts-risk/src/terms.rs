@@ -211,6 +211,7 @@ impl Provider {
     }
 
     // A decision over constants: no span.
+    // A hot path (every lookup): no span.
     pub fn needs_acceptance(&self) -> bool {
         self.supported && self.id != "operator" && !self.no_acceptance
     }
@@ -236,6 +237,7 @@ impl Provider {
 }
 
 // A table lookup: no span.
+// A hot path (every lookup): no span.
 pub fn provider(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|p| p.id == id)
 }

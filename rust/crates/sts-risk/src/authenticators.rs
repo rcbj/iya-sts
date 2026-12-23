@@ -208,6 +208,7 @@ impl Datasets {
     }
 
     /// Google's status list (`importAndroidStatus()`).
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn import_android(
         &self,
         o: &mut Import,
@@ -285,6 +286,7 @@ impl Datasets {
     /// The FIDO Metadata Service's BLOB (`importMds()`): verified to the
     /// FIDO root, its signing chain asked about, and newer than any before
     /// it, or nothing of it is kept.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) async fn import_mds(
         &self,
         o: &mut Import,

@@ -12,8 +12,8 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, conditional access is not decided, no
-//! certificate is judged for S4U and PKINIT is not offered. The claim-mapping
+//! REFUSES: conditional access is not decided, no certificate is judged for
+//! S4U and PKINIT is not offered. The claim-mapping
 //! table's PAC rows are not read, and a ticket goes without them.
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.

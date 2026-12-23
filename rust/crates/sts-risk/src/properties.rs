@@ -28,3 +28,9 @@ pub const MIN_ASSESSMENTS_FOR_THRESHOLDS: i64 = 100;
 pub const PENDING_TLS_KEPT: usize = 10_000;
 pub const TLS_LEARNED_MS: i64 = 10 * MINUTE_MS;
 pub const PURGE_BATCH: i64 = 20_000;
+/// What an upload leaves free on the disk it is written to
+/// (`StagingDirectory.RESERVE_BYTES`).
+pub const UPLOAD_RESERVE_BYTES: u64 = 16 * 1024 * 1024;
+/// How long an upload may send nothing before it has ended; Node has the
+/// request's own time limit alone.
+pub const UPLOAD_IDLE_S: u64 = 60;

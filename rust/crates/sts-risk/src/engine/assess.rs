@@ -40,6 +40,7 @@ struct Weighed {
 }
 
 /// `toPrecision()`: this many significant digits, as JavaScript writes them.
+// A hot path (every assessment): no span.
 pub(crate) fn to_precision(value: f64, digits: usize) -> String {
     if !value.is_finite() || value == 0.0 || digits == 0 {
         return js::number_text(value);
@@ -115,6 +116,7 @@ fn device_on(fact: Option<&DeviceFact>) -> Json {
 }
 
 /// `alertKindsOf()`: what an e-mail about it would name.
+// A hot path (every assessment): no span.
 pub(super) fn alert_kinds(
     signals: &[Raised],
     level: &str,
@@ -136,6 +138,7 @@ pub(super) fn alert_kinds(
 }
 
 /// `anyLevelKindsOf()`: what is said however low the score.
+// A hot path (every assessment): no span.
 pub(super) fn any_level_kinds(
     signals: &[Raised],
     new_country: bool,
@@ -151,6 +154,7 @@ pub(super) fn any_level_kinds(
 }
 
 /// The signals by name, as a standing's reason.
+// A hot path (every assessment): no span.
 pub(super) fn names(signals: &[Raised]) -> String {
     let all: Vec<&str> = signals.iter().map(|s| s.signal.as_str()).collect();
     all.join(", ")
@@ -179,12 +183,7 @@ impl Engine {
     ) -> Result<HashMap<FeatureValue, i64>, Refusal> {
         let realm = realm::current_id();
         let rows = self.history().feature_counts(&realm, subject, asked);
-        Ok(rows
-            .await
-            .map_err(Refusal::store)?
-            .into_iter()
-            .map(|(of, n)| (of, n))
-            .collect())
+        Ok(rows.await.map_err(Refusal::store)?.into_iter().collect())
     }
 
     async fn seen(
@@ -298,6 +297,7 @@ impl Engine {
     /// `countedLists()`: a list that raises a score says nothing of an
     /// address that is nobody's on the internet, unless the setting says it
     /// may; the reputation list never does.
+    // A hot path (every assessment): no span.
     pub(super) fn counted_lists<'a>(
         &self,
         known: &'a Known,
@@ -320,6 +320,7 @@ impl Engine {
         all
     }
 
+    // A hot path (every assessment): no span.
     pub(super) fn level_of(&self, score: f64) -> &'static str {
         if score >= self.high() {
             "HIGH"
@@ -332,6 +333,7 @@ impl Engine {
 
     /// `capped()`: a person at an address and a browser of theirs is not
     /// HIGH for what the address alone is known for.
+    // A hot path (every assessment): no span.
     pub(super) fn capped<'a>(
         &self,
         score: f64,
@@ -357,6 +359,7 @@ impl Engine {
     }
 
     /// `floored()`.
+    // A hot path (every assessment): no span.
     pub(super) fn floored<'a>(
         &self,
         score: f64,
@@ -408,6 +411,7 @@ impl Engine {
     }
 
     /// `tlsOnlyElevation()`: without the new TLS client it would be LOW.
+    // A hot path (every assessment): no span.
     pub(super) fn tls_only(&self, score: f64, signals: &[Raised]) -> bool {
         let tls = signals.iter().find(|s| s.signal == "new-tls-stack");
         let Some(factor) = tls.map(|s| s.factor).filter(|f| *f > 0.0) else {
@@ -530,6 +534,7 @@ impl Engine {
     }
 
     /// Refusals of the last hour that a filter counts.
+    // A hot path (every assessment): no span.
     pub(super) async fn failures(
         &self,
         filter: FailureFilter,
@@ -662,6 +667,7 @@ impl Engine {
         Ok((out, model))
     }
 
+    // A hot path (every assessment): no span.
     pub(super) async fn replays(&self, subject: &str) -> Result<i64, Refusal> {
         self.failures(FailureFilter {
             subject: subject.to_string(),
@@ -671,6 +677,7 @@ impl Engine {
         .await
     }
 
+    // A hot path (every assessment): no span.
     pub(super) async fn network_failures(
         &self,
         prefix: &str,
@@ -684,6 +691,7 @@ impl Engine {
     }
 
     /// The datasets a row was made with, as it records them.
+    // A hot path (every assessment): no span.
     pub(super) fn read_from(known: &Known, more: Option<(&str, &str)>) -> Json {
         let mut out = known.datasets.clone();
         if let Some((dataset, version)) = more {
@@ -696,6 +704,7 @@ impl Engine {
 
     /// The network, sealed address and lists of a row (`addressSealed` and
     /// those beside it).
+    // A hot path (every assessment): no span.
     pub(super) fn place(
         &self,
         known: &Known,
@@ -922,6 +931,7 @@ impl Engine {
     }
 
     /// What a change of level to an assessment's is.
+    // A hot path (every assessment): no span.
     pub(super) fn change_of(
         &self,
         assessment: &Assessment,

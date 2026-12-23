@@ -15,6 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::json;
 
+use super::budgets::{BudgetTables, InProcess, Spend, Spent};
 use super::*;
 use crate::driver::StoreResult;
 
@@ -69,6 +70,7 @@ struct Histories {
 pub struct MemoryRisk {
     datasets: Mutex<Datasets>,
     history: Mutex<Histories>,
+    budgets: Mutex<InProcess>,
 }
 
 fn at_once<'a, T: Send + 'a>(value: StoreResult<T>) -> StoreFuture<'a, T> {
@@ -537,6 +539,31 @@ impl Histories {
             .iter_mut()
             .rev()
             .find(|row| wanted(row))
+    }
+}
+
+impl MemoryRisk {
+    fn budgets(&self) -> MutexGuard<'_, InProcess> {
+        self.budgets.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl BudgetTables for MemoryRisk {
+    fn spend<'a>(&'a self, all: &'a [Spend]) -> StoreFuture<'a, Spent> {
+        at_once(Ok(self.budgets().spend(all)))
+    }
+
+    fn refund<'a>(&'a self, all: &'a [Spend]) -> StoreFuture<'a, u64> {
+        at_once(Ok(self.budgets().refund(all)))
+    }
+
+    fn purge_budgets<'a>(
+        &'a self,
+        scope: &'a str,
+        realm: &'a str,
+    ) -> StoreFuture<'a, u64> {
+        let now = sts_core::time::now_ms_f64() as i64;
+        at_once(Ok(self.budgets().purge(scope, realm, now)))
     }
 }
 

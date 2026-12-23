@@ -975,7 +975,7 @@ fn armored(held: &Held) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_risk_nobody_can_assess_starts_no_session() {
+async fn a_first_sign_in_is_no_risk_and_starts_a_session() {
     let password = "A-Service-Password-Of-Its-Own-7";
     let product = |assess: bool| {
         json!({
@@ -986,7 +986,7 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
         })
     };
     let dn = "uid=alice,ou=users,dc=example,dc=com";
-    for (assess, status) in [(true, 403), (false, 200)] {
+    for assess in [true, false] {
         let (stack, _) = start(product(assess)).await;
         assert_eq!(stack.settings.value_of("global.mode").as_str(), "product");
         let attributes = [
@@ -1005,7 +1005,6 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
             ..StoredEntry::default()
         };
         stack.directory.apply_entry("default", dn, Some(entry));
-        // That realm's KDC gives none where risk is on.
         let token = Forged {
             etype: 20,
             ..for_the_door(password)
@@ -1013,30 +1012,36 @@ async fn a_risk_nobody_can_assess_starts_no_session() {
         .token();
         let sent = [("authorization", token.as_str())];
         let said = asked(stack.router(), DOOR, &sent).await;
-        assert_eq!(said.status, status, "{assess}: {}", said.body);
+        assert_eq!(said.status, 200, "{assess}: {}", said.body);
         let held = said.headers.get_all("set-cookie").iter();
         let session = held
             .filter(|c| c.to_str().unwrap().contains("sts_session="))
             .count();
-        assert_eq!(session, usize::from(!assess));
+        assert_eq!(session, 1);
         assert!(!said.body.contains("STS-"), "{}", said.body);
         stack.stop().await;
     }
 }
 
 /// Development only observes a risk, unless it is told to decide on it.
+/// Every score is over a line this low. The KDC decides before it issues a
+/// ticket; `/authn/spnego`, as in Node, takes the ticket it is presented and
+/// its session is assessed as it starts.
 #[tokio::test(flavor = "multi_thread")]
-async fn development_signs_in_unless_it_enforces_risk() {
-    let (stack, at) = start(json!({})).await;
+async fn development_issues_a_ticket_unless_it_enforces_risk() {
+    let lines = json!({
+        "risk": { "mediumScorePercent": 1, "highScorePercent": 1 },
+    });
+    let (stack, at) = start(lines).await;
     let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
-    for (enforced, status) in [(false, 200), (true, 403)] {
+    for enforced in [false, true] {
         let (token, _) =
             negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
         let key = "risk.enforceInDevelopment";
         stack.settings.set_override(key, json!(enforced)).unwrap();
         let sent = [("authorization", token.as_str())];
         let said = asked(stack.router(), DOOR, &sent).await;
-        assert_eq!(said.status, status, "{enforced}: {}", said.body);
+        assert_eq!(said.status, 200, "{enforced}: {}", said.body);
     }
     let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
     assert_eq!(refused(&send(at, Over::Tcp, &request).await), 12);

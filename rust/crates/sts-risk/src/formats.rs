@@ -22,6 +22,8 @@ pub enum Row {
 }
 
 /// What a line was.
+// Nearly every line is a row, so a box would be one more allocation each.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
     Row(Row),

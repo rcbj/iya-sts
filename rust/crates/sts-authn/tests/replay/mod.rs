@@ -502,8 +502,44 @@ impl RiskAssessment for Replay {
         event: &Value,
         via: &Value,
         detail: &Value,
+        _request: Option<&Request>,
     ) {
         self.answer("risk", "assess", json!([session, event, via, detail]));
+    }
+    // The recordings are of a service with no risk engine: nothing below is
+    // asked by one.
+    fn assess_sign_in(&self, _: &Value) -> Option<Value> {
+        unimplemented!()
+    }
+    fn assess_moved(&self, _: &Value) {
+        unimplemented!()
+    }
+    fn amend(&self, _: &Value, _: &Value, _: &str) -> Value {
+        unimplemented!()
+    }
+    fn risk_of(&self, _: &Value) -> Value {
+        unimplemented!()
+    }
+    fn facts_of(
+        &self,
+        _: &Value,
+        _: &[String],
+        _: &str,
+        _: &[String],
+    ) -> Value {
+        unimplemented!()
+    }
+    fn settle(&self, _: &Value, _: &Value) {
+        unimplemented!()
+    }
+    fn place(&self, _: &Value) -> [String; 3] {
+        unimplemented!()
+    }
+    fn same_browser(&self, _: &Value, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn refused(&self, _: &str, _: &str, _: &str) {
+        unimplemented!()
     }
 }
 

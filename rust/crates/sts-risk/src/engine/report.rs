@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm;
 use sts_credentials::js;
@@ -261,7 +262,7 @@ pub struct ViewAsk {
 }
 
 /// What a purge removed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Purged {
     pub assessments: u64,
     pub counts: u64,

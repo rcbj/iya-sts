@@ -62,7 +62,7 @@ use crate::threads::Threads;
 pub(crate) mod decryption_admin;
 mod ports;
 
-use ports::{Asking, Connection};
+use ports::{Asking, AssessedHere, Connection};
 
 const PROTOCOL: &str = "WS-Trust";
 
@@ -335,13 +335,14 @@ impl WsTrust {
         let kind = visit.header("content-type").to_string();
         // The register as it is now: a request names people and applications.
         self.shared.door.refresh();
-        let outcome = match self.saml.wait(self.exchange(visit, &kind)) {
-            Ok(outcome) => outcome,
+        let answered = self.saml.wait(self.exchange(visit, &kind));
+        let (outcome, assessed) = match answered {
+            Ok(both) => both,
             Err(why) => return self.failed(&kind, &why),
         };
         self.write_down(visit, &outcome);
         if let Some(who) = &outcome.sign_in {
-            self.sign_in(visit, who);
+            self.sign_in(visit, who, assessed);
         }
         tracing::debug!(status = outcome.status, "wstrust: answered");
         let failed = outcome.status >= 500
@@ -381,7 +382,7 @@ impl WsTrust {
         &self,
         visit: &Visit,
         kind: &str,
-    ) -> Result<Outcome, String> {
+    ) -> Result<(Outcome, Option<AssessedHere>), String> {
         let deps = self.deps();
         let (settings, mode) = (&deps.settings, &deps.mode);
         let (xml, published) = self
@@ -433,6 +434,7 @@ impl WsTrust {
                 .collect(),
             claimed: Default::default(),
             opened: Default::default(),
+            assessed: Default::default(),
         };
         let connection = match self.on("wstrust.acceptClientCertificate") {
             true => Connection::of(&asking),
@@ -511,7 +513,8 @@ impl WsTrust {
         };
         let outcome = operation::answer(&visit.body, kind, &exchange).await;
         asking.spent().await;
-        Ok(outcome)
+        let assessed = asking.assessed.into_inner();
+        Ok((outcome, assessed.unwrap_or_else(|e| e.into_inner())))
     }
 
     /// What happened, in the registers it belongs in. Who authenticated is
@@ -619,10 +622,20 @@ impl WsTrust {
 
     /// The session a token's issue starts. The token was permitted in its
     /// own right, so nothing here takes it back.
-    fn sign_in(&self, visit: &Visit, who: &SignIn) {
+    fn sign_in(
+        &self,
+        visit: &Visit,
+        who: &SignIn,
+        assessed: Option<AssessedHere>,
+    ) {
         let mut detail = Map::new();
         // Its row was written when they authenticated.
         detail.insert("recorded".to_string(), json!(true));
+        // Decided on the assessment the token was, and not made again.
+        if let Some(held) = assessed.filter(|a| a.username == who.username) {
+            detail.insert("risk".to_string(), held.assessment);
+            detail.insert("riskDecision".to_string(), json!(held.decision));
+        }
         let mut response = sts_authn::ports::Response::default();
         let password = vec!["pwd".to_string()];
         let amr = match who.amr.is_empty() {

@@ -13,7 +13,7 @@
 //!
 //! * a relationship under a trust anchor: OpenID Federation is not there to
 //!   resolve a chain;
-//! * a sign-in whose risk has to be decided on: there is no risk engine;
+//! * a step-up after a partner: a sign-in a policy asks more of is refused;
 //! * a group a partner names: nobody is put into one.
 
 mod admin;

@@ -177,6 +177,7 @@ pub fn signal(id: &str) -> Option<&'static str> {
     SIGNALS.iter().map(|(name, _, _)| *name).find(|n| *n == id)
 }
 
+// A hot path (every signal of every assessment): no span.
 pub(super) fn what(id: &str) -> &'static str {
     SIGNALS
         .iter()
@@ -185,6 +186,7 @@ pub(super) fn what(id: &str) -> &'static str {
 }
 
 /// What an e-mailed alert calls a signal (`ALERT_KINDS`).
+// A hot path (every signal of every assessment): no span.
 pub(super) fn alert_kind(signal: &str) -> Option<&'static str> {
     match signal {
         "new-device" | "unregistered-device" => Some("new-device"),
@@ -218,12 +220,14 @@ impl Raised {
         }
     }
 
+    // A hot path (every signal of every assessment): no span.
     pub(super) fn to_json(&self) -> Json {
         json!({ "signal": self.signal, "factor": js::num(self.factor),
                 "what": self.what, "evidence": self.evidence })
     }
 
     /// A row of an assessment's signals; none for the model's own.
+    // A hot path (every signal of every assessment): no span.
     pub(super) fn read(row: &Json) -> Option<Raised> {
         let text = |name: &str| js::string_or(row.get(name), "");
         let signal = text("signal");

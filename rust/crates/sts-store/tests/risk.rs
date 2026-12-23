@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sts_store::risk::address::range;
+use sts_store::risk::budgets::{Spend, Spent};
 use sts_store::risk::memory::MemoryRisk;
 use sts_store::risk::*;
 use sts_store::Driver;
@@ -751,4 +752,67 @@ async fn another_node_is_told() {
             .collect();
         assert_eq!(told, [(DATASET_CHANGE, ""), (STANDING_CHANGE, "told")]);
     }
+}
+
+/// One place in a budget of three, counted for a person and their realm.
+/// `most` is the person's own limit.
+fn place(realm: &str, who: &str, period: i64, most: i64) -> [Spend; 2] {
+    let of = |key: &str, limit| Spend {
+        scope: "a-test",
+        realm: realm.to_string(),
+        key: key.to_string(),
+        period,
+        amount: 10,
+        count: 1,
+        limit: Some(limit),
+        expires_at: 4_102_444_800_000,
+    };
+    [of(who, (most, 9)), of("realm", (1000, 3))]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_budget_is_spent_whole_and_never_past_its_limit() {
+    on_every_store(async |a, b| {
+        let realm = fresh("budget");
+        let (one, other) =
+            (place(&realm, "x", 7, 1000), place(&realm, "y", 7, 1000));
+        let mut spent = Vec::new();
+        for _ in 0..3 {
+            // Both nodes at once, for two people of one realm.
+            let (first, second) =
+                tokio::join!(a.tables().spend(&one), b.tables().spend(&other));
+            spent.push(first.unwrap());
+            spent.push(second.unwrap());
+        }
+        let had = spent.iter().filter(|s| **s == Spent::All).count();
+        assert_eq!(had, 3, "{spent:?}");
+        // The realm's limit, which is the second row, refused the rest.
+        assert!(spent
+            .iter()
+            .all(|s| matches!(s, Spent::All | Spent::Over(1))));
+
+        // A refusal left nothing in the person's row: a period on, x may
+        // have two places by their own limit, and not a third.
+        let next = place(&realm, "x", 8, 25);
+        assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::All);
+        assert_eq!(a.tables().spend(&next).await.unwrap(), Spent::All);
+        assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::Over(0));
+        assert_eq!(a.tables().refund(&next).await.unwrap(), 2);
+        assert_eq!(b.tables().spend(&next).await.unwrap(), Spent::All);
+
+        // The period before is over: nothing is spent or given back in it.
+        assert_eq!(a.tables().spend(&one).await.unwrap(), Spent::Over(0));
+        assert_eq!(b.tables().refund(&one).await.unwrap(), 0);
+
+        let mut gone = place(&fresh("gone"), "x", 1, 25);
+        for spend in &mut gone {
+            spend.expires_at = 1;
+        }
+        a.tables().spend(&gone).await.unwrap();
+        let purged = b.tables().purge_budgets("a-test", &gone[0].realm);
+        assert_eq!(purged.await.unwrap(), 2);
+        let kept = a.tables().purge_budgets("a-test", &realm).await.unwrap();
+        assert_eq!(kept, 0);
+    })
+    .await;
 }

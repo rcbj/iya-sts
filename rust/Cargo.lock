@@ -5994,7 +5994,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "flate2",
+ "futures-util",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "sts-cache",

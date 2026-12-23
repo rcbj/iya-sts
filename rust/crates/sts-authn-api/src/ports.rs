@@ -72,12 +72,15 @@ pub trait SignInFacts: AccountSignals {
         -> Result<(), (String, ErrorCode)>;
     /// `gate.check({ application, kind: SESSION, subject, … })`:
     /// `{ allowed, why, message, retiring }`, `message` the catalog's key
-    /// and values where `why` is one of its sentences.
+    /// and values where `why` is one of its sentences. `risk` is what the
+    /// sign-in was assessed at, told to the policy; `None` where it was not
+    /// assessed, and the person's standing is read instead.
     fn gate_session(
         &self,
         application: &str,
         username: &str,
         authenticated: bool,
+        risk: Option<&Json>,
     ) -> Json;
     /// `mfaAllowedFor(application, username)`: the second factors an
     /// application narrows a sign-in to (#475); empty for every one.

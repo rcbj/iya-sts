@@ -56,3 +56,27 @@ pub trait DatasetPorts: Send + Sync {
     /// are to be asked about again.
     fn android_list_activated(&self, version: &str);
 }
+
+/// Telling a person by e-mail. A service that sends no mail gives none.
+pub trait PersonMail: Send + Sync {
+    fn sign_in_alert(
+        &self,
+        username: &str,
+        alert: &crate::engine::Alert,
+    ) -> Result<(), String>;
+    /// Whether a person could be told of refused sign-ins now.
+    fn tells_refusals(&self) -> bool;
+    fn refused_attempts(
+        &self,
+        name: &str,
+        count: i64,
+        minutes: i64,
+    ) -> Result<(), String>;
+}
+
+/// Conditional access, told that a person's risk moved: it looks at their
+/// sessions again, in the ambient realm. A service with no conditional
+/// access gives none.
+pub trait AccessReview: Send + Sync {
+    fn reevaluate(&self, username: &str, reason: &str) -> Result<(), String>;
+}

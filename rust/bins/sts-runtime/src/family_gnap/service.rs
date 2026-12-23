@@ -8,8 +8,7 @@
 //! (`Shared::waiting`), where it may wait for a write of the directory.
 //!
 //! A PORT WITH NOTHING BEHIND IT REFUSES. They are: a SAML assertion, either
-//! way; an issuance whose risk has to be decided on; and mail to a resource
-//! owner. Each says so where it is.
+//! way; and mail to a resource owner. Each says so where it is.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -1176,14 +1175,6 @@ impl Service for World {
         session: Option<&Json>,
     ) -> Result<(), IssuanceRefused> {
         let policies = &self.parts.policies;
-        // Refused: no risk engine can be asked.
-        if username.is_some() && policies.enforces_risk() {
-            return Err(IssuanceRefused {
-                code: codes::STS_GNAP_0090,
-                why: "the risk of this sign-in could not be assessed"
-                    .to_string(),
-            });
-        }
         let (kind, name) = match username {
             Some(name) => ("user", name),
             None => ("application", application),
@@ -1216,14 +1207,21 @@ impl Service for World {
             why: answer.why.text(),
         })
     }
-    // Neither a risk engine nor a device register is held here. Where risk
-    // decides, `may_issue()` has refused already.
+    // What the gate itself is told of them, for the rights this decides on.
+    #[tracing::instrument(level = "debug", skip_all)]
     fn session_facts(
         &self,
-        _username: &str,
-        _session: Option<&Json>,
+        username: &str,
+        session: Option<&Json>,
     ) -> (Option<Json>, Option<Json>) {
-        (None, None)
+        let here = realm::current_id();
+        let gate = self.parts.policies.gate();
+        let asked = json!({
+            "session": session,
+            "subject": { "kind": "user", "name": username,
+                         "authenticated": true },
+        });
+        (gate.risk_of(&here, &asked), gate.device_of(&here, &asked))
     }
     #[tracing::instrument(level = "debug", skip_all)]
     fn session(&self, id: &str) -> Option<Json> {

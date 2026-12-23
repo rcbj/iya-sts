@@ -124,6 +124,7 @@ pub struct ClonedKey {
 }
 
 impl Engine {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn hold_stack(&self, assessment: &Assessment) {
         let row = &assessment.row;
         let stack = &assessment.tls_pending;
@@ -201,6 +202,7 @@ impl Engine {
     }
 
     /// `signedIn()`: the person is told of a sign-in that looked unusual.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn signed_in(&self, assessment: &Assessment, username: &str) {
         let row = &assessment.row;
         let wanted = self.settings.value_of("mail.signInAlertLevel");
@@ -226,7 +228,11 @@ impl Engine {
             os: row.ua_os.clone(),
             method: row.credential_kind.clone(),
         };
-        if let Err(why) = self.ports.sign_in_alert(username, &alert) {
+        let sent = self
+            .mail
+            .as_ref()
+            .map_or(Ok(()), |mail| mail.sign_in_alert(username, &alert));
+        if let Err(why) = sent {
             tracing::warn!(
                 "{}risk: the sign-in alert for {username} could not be \
                  queued: {why}",

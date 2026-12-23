@@ -19,6 +19,7 @@
 //! with no such tables.
 
 pub mod address;
+pub mod budgets;
 mod engines;
 pub mod memory;
 mod sql;
@@ -810,9 +811,15 @@ pub trait HistoryTables: Send + Sync {
 }
 
 /// Both halves, as a store that has the tables gives them.
-pub trait RiskTables: DatasetTables + HistoryTables {}
+pub trait RiskTables:
+    DatasetTables + HistoryTables + budgets::BudgetTables
+{
+}
 
-impl<T: DatasetTables + HistoryTables> RiskTables for T {}
+impl<T> RiskTables for T where
+    T: DatasetTables + HistoryTables + budgets::BudgetTables
+{
+}
 
 /// The band a score is counted in (`bandOf()`).
 // Hot path (every assessment counted): no span.

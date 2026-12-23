@@ -65,6 +65,7 @@ enum Due {
     },
     Device(Json),
     SessionsRevoked(Json),
+    Risk(Json),
     Withdrawn(Withdrawn),
     Entry(Written),
     Members(Arc<Members>),
@@ -99,6 +100,7 @@ impl Due {
             | Due::Recovery(change)
             | Due::Device(change)
             | Due::SessionsRevoked(change)
+            | Due::Risk(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -240,6 +242,7 @@ impl Here {
             Due::SessionsRevoked(notice) => {
                 self.raised(rt, &sessions_revoked(&object(notice)))
             }
+            Due::Risk(notice) => self.risk_event(rt, &notice),
             Due::Compromised(notice) => {
                 self.raised(rt, &credential_compromised(&object(notice)))
             }
@@ -474,6 +477,7 @@ impl Listener for Hearing {
             Change::Device(notice) => Due::Device(notice),
             Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
+            Change::Risk(notice) => Due::Risk(notice),
             Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {
                 identifier,

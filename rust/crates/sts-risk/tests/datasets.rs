@@ -94,6 +94,23 @@ fn stand(stores: [Arc<RiskStore>; 2], settings: Json) -> Stand {
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> =
     tokio::sync::Mutex::const_new(());
 
+/// A database keeps what the test before left in it: no version of it is in
+/// use when the next one begins.
+async fn emptied(of: Stand) -> Stand {
+    let [node, _] = &of.nodes;
+    let shown = node.registry("acme").await.unwrap();
+    for row in shown["datasets"].as_array().unwrap() {
+        let said = |key: &str| row[key].as_str().unwrap().to_string();
+        let active = said("activeVersion");
+        if !active.is_empty() {
+            let (realm, id) = (said("realm"), said("dataset"));
+            let gone = node.delete_version(&realm, &id, &active, "test").await;
+            assert!(gone.unwrap().unloaded);
+        }
+    }
+    of
+}
+
 async fn on_every_store(settings: Json, work: impl AsyncFn(&Stand)) {
     let _turn = ONE_AT_A_TIME.lock().await;
     let own = Arc::new(RiskStore::new(None, "memory"));
@@ -107,7 +124,7 @@ async fn on_every_store(settings: Json, work: impl AsyncFn(&Stand)) {
             stores.push(Arc::new(RiskStore::new(Some(driver), "postgres")));
         }
         let stores = stores.try_into().ok().unwrap();
-        work(&stand(stores, settings.clone())).await;
+        work(&emptied(stand(stores, settings.clone())).await).await;
     }
     if let Some(url) = Database::Mariadb.address() {
         let mut stores = Vec::new();
@@ -118,7 +135,7 @@ async fn on_every_store(settings: Json, work: impl AsyncFn(&Stand)) {
             stores.push(Arc::new(RiskStore::new(Some(driver), "mariadb")));
         }
         let stores = stores.try_into().ok().unwrap();
-        work(&stand(stores, settings.clone())).await;
+        work(&emptied(stand(stores, settings.clone())).await).await;
     }
 }
 

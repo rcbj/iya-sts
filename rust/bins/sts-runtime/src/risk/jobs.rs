@@ -7,9 +7,12 @@
 use std::sync::{Arc, Weak};
 
 use serde_json::{json, Value as Json};
-use sts_cluster::schedule::{BoxFuture, JobSpec, RunContext, Schedule, Unit};
+use sts_cluster::schedule::{
+    BoxFuture, JobSpec, Kind, RunContext, Schedule, Unit,
+};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::settings::SettingValue;
 use sts_risk::refusal::Refusal;
 
 use super::android::{RECHECK_JOB, REFRESH_JOB};
@@ -23,12 +26,15 @@ type Work =
 struct Job {
     id: &'static str,
     title: &'static str,
-    describe: &'static str,
+    describe: String,
     owner: &'static str,
     every: Schedule,
-    /// The setting without which it has nothing to do.
+    /// The setting without which it has nothing to do: a text that is not
+    /// empty, or a switch that is on.
     needs: Option<&'static str>,
     work: Work,
+    /// In every process, for what only that process holds.
+    everywhere: bool,
 }
 
 fn setting(key: &str) -> Schedule {
@@ -47,25 +53,32 @@ impl Job {
         let mut one = JobSpec::new(
             self.id,
             self.title,
-            self.describe,
+            &self.describe,
             self.owner,
             self.every,
         );
         if let Some(key) = self.needs {
             let risk = Arc::downgrade(risk);
             one.off = Some(Arc::new(move |_realm: &str| {
-                let set = risk.upgrade().is_some_and(|risk| {
-                    !risk.settings.value_of(key).as_str().is_empty()
-                });
-                Ok(if set {
-                    String::new()
-                } else {
-                    format!("{key} is empty")
+                let Some(risk) = risk.upgrade() else {
+                    return Ok("the service is stopping".to_string());
+                };
+                Ok(match risk.settings.value_of(key) {
+                    SettingValue::Bool(true) => String::new(),
+                    SettingValue::Bool(false) => format!("{key} is off"),
+                    text if text.as_str().is_empty() => {
+                        format!("{key} is empty")
+                    }
+                    _ => String::new(),
                 })
             }));
         }
         let (risk, work): (Weak<Risk>, Work) =
             (Arc::downgrade(risk), self.work);
+        if self.everywhere {
+            one.kind = Kind::PerProcess;
+            one.quiet = true;
+        }
         one.run = Some(Arc::new(move |ctx| {
             let risk = risk.clone();
             Box::pin(async move {
@@ -98,7 +111,8 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
             describe: "Imports each dataset an operator put in \
                 risk.datasetsDirectory, by its manifest, verifying and \
                 activating it; a version already recorded is not loaded \
-                again.",
+                again."
+                .into(),
             owner: "risk/risk_datasets.ts",
             every: setting("risk.datasetsDirectoryScanS"),
             needs: Some("risk.datasetsDirectory"),
@@ -107,6 +121,7 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     risk.datasets.import_directory().await.map_err(why)
                 })
             },
+            everywhere: false,
         },
         Job {
             id: "risk.mds-refresh",
@@ -116,7 +131,8 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                 verified to the FIDO root, its chain's revocation checked, \
                 under a recorded acceptance of the fido-mds3 terms. Daily \
                 (risk.mdsRefreshS), hourly once the active BLOB is past its \
-                own nextUpdate.",
+                own nextUpdate."
+                .into(),
             owner: "risk/risk_datasets.ts",
             every: mds,
             needs: Some("risk.mdsUrl"),
@@ -126,14 +142,18 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     done.map(|done| done.to_json()).map_err(why)
                 })
             },
+            everywhere: false,
         },
         Job {
             id: "risk.stalled-imports",
             title: "Stalled risk imports",
-            describe: "Marks refused (STS-RISK-0035) every dataset version \
+            describe: format!(
+                "Marks refused ({}) every dataset version \
                 left loading with no progress for risk.importStallMinutes — \
                 an import whose process stopped part-way — and drops \
                 whatever rows it had written.",
+                codes::STS_RISK_0035
+            ),
             owner: "risk/risk_datasets.ts",
             every: setting("risk.uploadSweepS"),
             needs: None,
@@ -144,6 +164,7 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     Ok(json!({ "versions": versions, "rows": rows }))
                 })
             },
+            everywhere: false,
         },
         Job {
             id: "risk.retention",
@@ -154,7 +175,8 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                 (oldest superseded first, then oldest ready), the failures \
                 older than risk.failureRetentionDays, and the assessments \
                 and the model's history past risk.assessmentRetentionDays \
-                and risk.historyRetentionDays.",
+                and risk.historyRetentionDays."
+                .into(),
             owner: "risk/risk_datasets.ts",
             every: Schedule::Every(Arc::new(|| HOUR_MS)),
             needs: None,
@@ -169,6 +191,7 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     })
                 })
             },
+            everywhere: false,
         },
         Job {
             id: REFRESH_JOB,
@@ -178,7 +201,8 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                 dataset android.attestation-status: which attestation \
                 certificates are revoked or suspended. Daily \
                 (devices.androidStatusRefreshS); a list identical to the \
-                active one loads nothing.",
+                active one loads nothing."
+                .into(),
             owner: "common/attestation_revocation.ts",
             every: setting("devices.androidStatusRefreshS"),
             needs: Some("devices.androidStatusUrl"),
@@ -188,6 +212,7 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                     done.map(|done| done.to_json()).map_err(why)
                 })
             },
+            everywhere: false,
         },
         Job {
             id: RECHECK_JOB,
@@ -199,13 +224,52 @@ pub(super) fn all(risk: &Arc<Risk>) -> Vec<JobSpec> {
                 credential-change. Reads only the people and devices marked \
                 as holding one, a page at a time, and skips a realm where \
                 neither the list nor the registrations moved since its last \
-                recheck. Run when a list is activated, and daily.",
+                recheck. Run when a list is activated, and daily."
+                .into(),
             owner: "common/attestation_revocation.ts",
             every: Schedule::Every(Arc::new(|| 24.0 * HOUR_MS)),
             needs: None,
             work: |risk, ctx| {
                 Box::pin(async move { risk.recheck_all(ctx).await })
             },
+            everywhere: false,
+        },
+        Job {
+            id: "risk.rescore",
+            title: "Risk re-check of live sessions",
+            describe: "Re-checks every live sign-on session against the \
+                active datasets and the failure history, and raises the risk \
+                of one that has become riskier — an address now on a Tor or \
+                deny list, a password being guessed — so every token on it \
+                is decided on the new risk, and a person crossing into HIGH \
+                is answered by the risk-response policy."
+                .into(),
+            owner: "risk/risk_engine.ts",
+            every: setting("risk.rescoreEveryS"),
+            needs: Some("risk.assessSignIns"),
+            work: |risk, _| {
+                Box::pin(async move {
+                    let done = risk.engine.rescore_all().await.map_err(why)?;
+                    Ok(json!({ "sessions": done.sessions,
+                               "raised": done.raised }))
+                })
+            },
+            everywhere: false,
+        },
+        Job {
+            id: "risk.upload-cleanup",
+            title: "Risk upload clean-up",
+            describe: "In every process: keeps the dataset uploads this \
+                process is importing fresh, and deletes from \
+                risk.uploadDirectory an upload no live process has touched \
+                for risk.importStallMinutes — what a process that stopped \
+                mid-import left behind."
+                .into(),
+            owner: "risk/risk_upload.ts",
+            every: setting("risk.uploadSweepS"),
+            needs: None,
+            work: |risk, _| Box::pin(async move { risk.uploads.sweep().await }),
+            everywhere: true,
         },
     ]
     .into_iter()
@@ -224,6 +288,11 @@ impl Risk {
     async fn retain(&self) -> Result<Json, String> {
         let (versions, rows) =
             self.datasets.retain_versions().await.map_err(why)?;
-        Ok(json!({ "versions": versions, "rows": rows }))
+        let failures = self.failures.purge().await.map_err(why)?;
+        let history = self.engine.purge().await.map_err(why)?;
+        Ok(
+            json!({ "versions": versions, "rows": rows, "failures": failures,
+                   "history": history }),
+        )
     }
 }

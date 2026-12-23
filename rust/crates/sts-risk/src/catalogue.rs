@@ -20,6 +20,7 @@ pub enum Kind {
 
 impl Kind {
     // A name table: no span.
+    // A hot path (every lookup): no span.
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Geo => "geo",
@@ -33,6 +34,7 @@ impl Kind {
     /// Which table holds its rows: the Android list's are beside the
     /// authenticators', each a key and its status.
     // A table lookup: no span.
+    // A hot path (every lookup): no span.
     pub fn rows(self) -> RowKind {
         match self {
             Kind::Geo => RowKind::Geo,
@@ -44,6 +46,7 @@ impl Kind {
 
     /// The name the dataset's row carries.
     // A name table: no span.
+    // A hot path (every lookup): no span.
     pub fn rows_name(self) -> &'static str {
         match self.rows() {
             RowKind::Geo => "geo",
@@ -208,6 +211,7 @@ pub static DATASETS: [Dataset; 9] = [
 ];
 
 // A table lookup: no span.
+// A hot path (every lookup): no span.
 pub fn dataset(id: &str) -> Option<&'static Dataset> {
     DATASETS.iter().find(|d| d.id == id)
 }
@@ -270,6 +274,7 @@ pub static FORMATS: [Format; 7] = [
 ];
 
 // A table lookup: no span.
+// A hot path (every lookup): no span.
 pub fn format(id: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|f| f.id == id)
 }
@@ -305,6 +310,7 @@ pub static DOWNLOADS: [Download; 2] = [
 ];
 
 // A table lookup: no span.
+// A hot path (every lookup): no span.
 pub fn download(dataset: &str) -> Option<&'static Download> {
     DOWNLOADS.iter().find(|d| d.dataset == dataset)
 }

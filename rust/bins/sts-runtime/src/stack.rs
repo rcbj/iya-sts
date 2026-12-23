@@ -1068,7 +1068,7 @@ impl Stack {
                 backchannel: Some(told.clone()),
                 transactions: transactions.clone(),
                 authenticators: risk.clone(),
-                risk: None,
+                risk: Some(risk.clone()),
             },
         );
         let who = Arc::new(crate::who::Who {
@@ -1147,6 +1147,7 @@ impl Stack {
                     ),
                 ),
                 audit: audit.clone(),
+                risk: risk.clone(),
             }),
             None,
         ));

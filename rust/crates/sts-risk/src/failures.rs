@@ -29,6 +29,7 @@ use crate::engine::{
     fingerprint, network_or_none, not_password_doors, FEDERATED_SIGNUP_DOOR,
     TOTP_REPLAY_DOOR,
 };
+use crate::ports::PersonMail;
 use crate::properties::{DAY_MS, PURGE_BATCH};
 use crate::refusal::Refusal;
 use crate::store::RiskStore;
@@ -42,14 +43,6 @@ pub trait FailurePorts: Send + Sync {
     /// The subject of a name that is somebody's; empty for nobody's.
     fn subject_of(&self, name: &str) -> String;
     fn name_of(&self, subject: &str) -> String;
-    /// Whether a person could be told by e-mail now.
-    fn tells_refusals(&self) -> bool;
-    fn refused_attempts(
-        &self,
-        name: &str,
-        count: i64,
-        minutes: i64,
-    ) -> Result<(), String>;
 }
 
 /// The register of refusals.
@@ -58,6 +51,7 @@ pub struct Failures {
     store: Arc<RiskStore>,
     datasets: Arc<Datasets>,
     ports: Arc<dyn FailurePorts>,
+    mail: Option<Arc<dyn PersonMail>>,
 }
 
 impl Failures {
@@ -67,12 +61,14 @@ impl Failures {
         store: Arc<RiskStore>,
         datasets: Arc<Datasets>,
         ports: Arc<dyn FailurePorts>,
+        mail: Option<Arc<dyn PersonMail>>,
     ) -> Arc<Failures> {
         Arc::new(Failures {
             settings,
             store,
             datasets,
             ports,
+            mail,
         })
     }
 
@@ -182,11 +178,14 @@ impl Failures {
     /// `noteRun()`: a run of refused passwords is told to the person, at
     /// the count the sign-in limit itself stops at.
     async fn note_run(&self, realm: &str, subject: &str, door: &str) {
+        let Some(mail) = &self.mail else {
+            return;
+        };
         let told = self.settings.value_of("mail.signInAlerts").as_bool();
         if subject.is_empty()
             || [TOTP_REPLAY_DOOR, FEDERATED_SIGNUP_DOOR].contains(&door)
             || !told
-            || !self.ports.tells_refusals()
+            || !mail.tells_refusals()
         {
             return;
         }
@@ -214,7 +213,7 @@ impl Failures {
             return;
         }
         let minutes = window.saturating_add(59) / 60;
-        if let Err(e) = self.ports.refused_attempts(&name, total, minutes) {
+        if let Err(e) = mail.refused_attempts(&name, total, minutes) {
             tracing::debug!("risk: a person was not told: {e}");
         }
     }
