@@ -49,6 +49,7 @@ pub(super) struct Problem {
 }
 
 impl Problem {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn of(
         status: u16,
         named: &'static str,

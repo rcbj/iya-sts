@@ -40,6 +40,7 @@ pub(crate) struct Approver {
 
 impl Approver {
     /// A person on the portal, who holds no role of the console there.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn by_portal(username: &str) -> Approver {
         Approver {
             username: username.into(),
@@ -123,6 +124,7 @@ pub(super) struct End<'a> {
 }
 
 impl<'a> End<'a> {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn of(
         status: &'static str,
         actor: &'a str,
@@ -137,6 +139,7 @@ impl<'a> End<'a> {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn once(self) -> End<'a> {
         End { once: true, ..self }
     }

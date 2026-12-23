@@ -49,7 +49,7 @@ use sts_mgmt_api::setup::Answered;
 use sts_pap::peps::acts::PepAdmin;
 use tokio::runtime::Handle;
 
-use crate::family::{Family, Shared};
+use crate::family::{Family, Opened, Shared};
 use crate::family_xacml::Arrived;
 
 const JSON_TYPE: &str = "application/json; charset=utf-8";
@@ -346,14 +346,10 @@ impl Authzen {
         document: &Map<String, Json>,
         base: &str,
     ) -> Result<String, String> {
-        let oauth = &self.shared.deps.oauth.tokens;
-        let now = oauth.clock.now_s();
         let mut claims = document.clone();
         claims.insert("sub".into(), json!(base));
-        claims.insert("iss".into(), json!(base));
-        claims.insert("iat".into(), json!(now));
-        claims.insert("exp".into(), json!(now + SIGNED_FOR_S));
-        oauth.signer.sign(&claims, "JWT", "RS256").await
+        let claims = Json::Object(claims);
+        self.requests().sign(claims, base, SIGNED_FOR_S).await
     }
 
     /// The configuration document at the path RFC 8615 derives for a realm,
@@ -387,6 +383,10 @@ impl Family for Authzen {
     // `/admin-api/xacml/authzen` is under the XACML console's name.
     fn name(&self) -> &'static str {
         "authzen-doors"
+    }
+
+    fn opened(&self, services: &Opened) {
+        self.shared.authzen_keys.opened(services);
     }
 
     fn jobs(self: Arc<Self>) -> Vec<JobSpec> {

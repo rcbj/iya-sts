@@ -206,11 +206,13 @@ impl Requests {
 }
 
 impl Authzen {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn requests(&self) -> Requests {
         Requests::over(&self.shared)
     }
 
     /// The profile's members of the configuration document.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn advertise(
         &self,
         out: &mut serde_json::Map<String, Json>,
@@ -258,6 +260,7 @@ impl Authzen {
     }
 
     /// `POST /access/v1/access-requests`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn submit_request(
         &self,
         rt: &Handle,
@@ -289,6 +292,7 @@ impl Authzen {
     }
 
     /// `GET /access/v1/access-requests/schema`, which anybody may read.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn request_schema(
         &self,
         _rt: &Handle,
@@ -301,6 +305,7 @@ impl Authzen {
     }
 
     /// `GET /access/v1/access-requests/{id}`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn request_status(
         &self,
         rt: &Handle,
@@ -314,6 +319,7 @@ impl Authzen {
     }
 
     /// `POST` and `DELETE /access/v1/access-requests/{id}/cancel`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn cancel_request(
         &self,
         rt: &Handle,
@@ -329,6 +335,7 @@ impl Authzen {
 
     /// `GET /access/v1/access-requests/catalogs/{evaluation}` and what is
     /// under it: `scoped` is none for the document itself.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(in crate::family_authzen) fn request_catalog(
         &self,
         rt: &Handle,

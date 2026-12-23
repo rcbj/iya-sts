@@ -295,3 +295,28 @@ impl Requests {
         Ok(Verified::of(&task))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hash Node's `bindingHash()` gives this question: the two
+    /// services verify each other's denials by it.
+    #[test]
+    fn a_question_has_the_hash_node_gives_it() {
+        let subject = json!({ "id": "a", "type": "user", "properties": {
+            "b": 1, "a": [2, { "z": 1, "y": null }] } });
+        let input = binding_input(
+            &subject,
+            &json!({ "type": "r", "id": "1" }),
+            &Json::Null,
+            &json!({ "ticket": "T-1" }),
+        );
+        assert_eq!(
+            binding_hash(&input),
+            "RbPFHp36FTxtFmdX7RZpOWXw5MBwM1fXaByru_d4ZpE"
+        );
+        let other = binding_input(&subject, &json!({}), &json!({}), &json!({}));
+        assert_ne!(binding_hash(&other), binding_hash(&input));
+    }
+}

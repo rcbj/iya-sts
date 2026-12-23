@@ -37,6 +37,8 @@ mod deliver;
 mod denials;
 mod doors;
 mod form;
+#[cfg(test)]
+mod node_tests;
 mod stores;
 mod submit;
 mod sweep;
@@ -62,10 +64,15 @@ use tokio::runtime::Handle;
 
 use crate::admin_api::authzen::Callers;
 use crate::family::Shared;
-use crate::family_oid4vc::keys::RealmJose;
+use crate::family_oid4vc::keys::{HeaderUse, RealmJose};
 
 /// Who acts when nobody does.
 const SERVICE: &str = "the access request service";
+
+/// The certificate of a published document's signature: `x5c`, `x5u`, both
+/// or none.
+const DOCUMENT: HeaderUse =
+    HeaderUse::new("oauth2.signedMetadataCertificateHeader", "none", false);
 
 /// The access requests of the ambient realm.
 #[derive(Clone)]
@@ -123,7 +130,9 @@ impl Requests {
     // ---- what is signed ---------------------------------------------------
 
     /// `signPublishedDocument()`: the claims, this realm's name and how long
-    /// they are good for, under its own key.
+    /// they are good for, under its own key, whose certificate is named as
+    /// the realm says for every document it publishes.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn sign(
         &self,
         claims: Json,
@@ -133,17 +142,20 @@ impl Requests {
         let Json::Object(mut claims) = claims else {
             return Err("what was to be signed is no object".to_string());
         };
-        let oauth = &self.shared.deps.oauth.tokens;
-        let now = oauth.clock.now_s();
+        let now = self.now();
         claims.insert("iss".into(), json!(iss));
         claims.insert("iat".into(), json!(now));
         claims.insert("exp".into(), json!(now + lifetime_s.max(1)));
+        let deps = &self.shared.deps;
+        let keys = &self.shared.authzen_keys;
         let alg = self.published_document_alg();
-        let signed = oauth.signer.sign(&claims, "JWT", &alg).await?;
-        if signed.is_empty() {
-            return Err("no key signed it".to_string());
-        }
-        Ok(signed)
+        let key = keys.realm_key(&alg).await.map_err(|e| e.to_string())?;
+        let prefix = deps.registry.current_prefix();
+        let origin = iss.strip_suffix(prefix.as_str()).unwrap_or(iss);
+        let mut head = keys.certificate_header(DOCUMENT, &key, origin);
+        head.insert("typ".into(), json!("JWT"));
+        let signed = key.jws(head, &Json::Object(claims)).await;
+        signed.map_err(|e| e.to_string())
     }
 
     // `signedMetadataAlg()`: the setting, unless the realm may not sign with

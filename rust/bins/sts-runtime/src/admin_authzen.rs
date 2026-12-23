@@ -114,6 +114,7 @@ pub(crate) fn by_dn(apps: &ApplicationRegistry) -> HashMap<String, String> {
 }
 
 /// `members(group)`: what a group lists, by DN.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn listed(tree: &Directory, r: usize, group: &str) -> Vec<String> {
     if group.is_empty() {
         return Vec::new();
@@ -128,6 +129,7 @@ pub(crate) fn listed(tree: &Directory, r: usize, group: &str) -> Vec<String> {
     is_kept(members.into_iter().flatten().map(name).collect())
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn person(
     tree: &Directory,
     r: usize,

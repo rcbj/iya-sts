@@ -47,6 +47,8 @@ pub fn handle_of(task: &Value, dress: Dress) -> Value {
     let mut links = Map::new();
     if is_pending {
         links.insert("cancel".into(), json!(format!("{endpoint}/cancel")));
+        // The members stay in the order Node writes them.
+        out["links"] = Value::Null;
         out["progress"] = json!({ "current_step": 1, "total_steps": 1,
                                   "step_name": "approval" });
     }

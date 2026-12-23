@@ -38,23 +38,23 @@ use tower::ServiceExt;
 
 use crate::stack::Stack;
 
-const REALM: &str = "default";
+pub(crate) const REALM: &str = "default";
 /// Reached over plain HTTP, as the other tests of whole services are: a store
 /// they share keeps the addresses of the first one that is started on it.
-const HOST: &str = "sts.example";
+pub(crate) const HOST: &str = "sts.example";
 const DOORS: [&str; 4] = ["sign-in", "token", "act", "scim"];
 const LOCK: &str = "pwdaccountlockedtime";
 
-struct World {
-    stack: Arc<Stack>,
+pub(crate) struct World {
+    pub(crate) stack: Arc<Stack>,
     router: axum::Router,
     base: String,
 }
 
 #[derive(Debug)]
-struct Answer {
-    status: u16,
-    body: Json,
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) body: Json,
     cookies: Vec<String>,
     location: String,
 }
@@ -64,7 +64,7 @@ async fn world(atomic: bool) -> World {
 }
 
 /// A service over a store of these `persistence` settings.
-async fn started(store: Json) -> Arc<Stack> {
+pub(crate) async fn started(store: Json) -> Arc<Stack> {
     let mut set = json!({
         "persistence": store,
         "spiffe": { "enabled": false },
@@ -87,7 +87,7 @@ async fn started(store: Json) -> Arc<Stack> {
     stack
 }
 
-fn world_of(stack: Arc<Stack>) -> World {
+pub(crate) fn world_of(stack: Arc<Stack>) -> World {
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let world = World {
         router: stack.router(),
@@ -166,7 +166,7 @@ impl World {
         done.await.unwrap();
     }
 
-    async fn send(&self, request: Request<Body>) -> Answer {
+    pub(crate) async fn send(&self, request: Request<Body>) -> Answer {
         let answer = self.router.clone().oneshot(request).await.unwrap();
         let status = answer.status().as_u16();
         let cookies = answer
@@ -258,7 +258,7 @@ impl World {
     }
 
     /// An access token for the management API, as the realm signs one.
-    async fn admin_token(&self, name: &str) -> String {
+    pub(crate) async fn admin_token(&self, name: &str) -> String {
         let keys = self.stack.persistence.key_sets().unwrap();
         let set = keys.open_or_make(REALM).await.unwrap();
         let (key, kid) = set.signer_for("ES256", "Ed25519").unwrap();
@@ -518,7 +518,7 @@ async fn an_operation_is_not_refused_over_anything_else() {
 
 const CHILD: &str = "STANDING_STORE";
 
-fn store(database: Database, kek: &str) -> Option<Json> {
+pub(crate) fn store(database: Database, kek: &str) -> Option<Json> {
     let mode = if database == Database::ServicesMariadb {
         "mariadb"
     } else {
