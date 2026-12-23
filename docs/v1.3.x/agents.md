@@ -440,10 +440,14 @@ The answer names the decision, permitted or denied:
 
 ```json
 { "decision": false,
-  "context": { "sts_agent": { "decision_id": "0c6a...",
+  "context": { "sts_agent": { "decision_id": "0c6a...", "max_age": 0,
     "policy": "agent-authorization", "policy_revision": 4,
     "delegation": "91d2...", "session": "5b1e..." } } }
 ```
+
+`max_age` is how many seconds the answer may be used again, and it is 0. An
+enforcement point that keeps a Permit could go on allowing an agent whose
+delegation was revoked, so it asks for each action.
 
 The reason is for an administrator and is not in the answer.
 `GET /admin-api/agent-decisions` reads it: `?id=` is one decision, `?agent=`
@@ -570,7 +574,8 @@ unless `ssf.actOnSignalsInDevelopment` is on.
 
 **An event decides nothing.** The register is read at every use. When a
 stream is paused, full or missing, a suspended agent, a revoked delegation or
-an ended session is refused all the same. A stream keeps
+an ended session is refused all the same, at the token endpoint and by
+AuthZEN. A stream keeps
 `ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
 the oldest after that.
 

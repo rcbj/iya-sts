@@ -77,7 +77,7 @@ async function edit(t, k, surface, w, explanations) {
   const yes = ask(surface, w.agent.urn);
   const says = (yes.context || {}).sts_agent || {};
   t.check(yes.decision === true && !!says.decision_id &&
-    !!says.policy && says.policy_revision >= 1 &&
+    !!says.policy && says.policy_revision >= 1 && says.max_age === 0 &&
     says.delegation === w.relationship && says.session === w.session,
   '1. the answer names what decided', JSON.stringify(yes));
   const read = function (id) {

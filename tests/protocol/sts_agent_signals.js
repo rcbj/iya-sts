@@ -39,6 +39,7 @@ const K = require("./oauth_wire_kit.js").kit("sts_agent_signals");
 const HttpStatus = require('../../common/http_status');
 const exchange = require("./agent_exchange_kit.js");
 const kit = require("./agent_job_kit.js");
+const portalSignin = require("./portal_signin.js");
 const ssfRoles = require("./ssf_roles.js");
 
 const log = K.log;
@@ -185,20 +186,42 @@ async function agentNow(world, agent) {
   return r.json.agent;
 }
 
-// A token of the shared API client with admin:security, which turning
-// standing approval on needs.
-async function securityHeader() {
-  log.debug("Entering securityHeader().");
-  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
-    process.env.ADMIN_API_CLIENT_SECRET;
-  const r = await K.send(K.base + "/oauth2/token", { headers: {
-    authorization: "Basic " + Buffer.from("sts-api-client:" + secret)
-      .toString("base64") }, form: { grant_type: "client_credentials",
-    scope: "admin:read admin:security",
-    resource: K.base + "/admin-api" } });
-  assert.ok(r.json && r.json.access_token, K.shown(r));
-  log.debug("Leaving securityHeader().");
-  return { authorization: "Bearer " + r.json.access_token };
+// An agent with a standing approval: the person let one transaction of its
+// repeat, in the portal.
+async function repeats(world) {
+  log.debug("Entering repeats().");
+  const agent = await world.agent("repeats", true);
+  await kit.delegate(world.base, world.dn, agent.urn, world.dn, {
+    scopes: [exchange.SCOPE], heldScopes: [exchange.SCOPE],
+    audiences: [world.audience], approval: "ciba", operations: ["delete"] });
+  await act(world, "/policies/save-agentApproval-policy", {
+    profile: "repeat", standing: true, maxDays: 30, maxRuns: 10 });
+  await act(world, "/agents/setApprovalPolicy", { id: agent.id,
+                                                  policy: "repeat" });
+  const asked = await world.exchange(agent.client, await world.signIn(), {
+    authorization_details: JSON.stringify([{ type: "agent_transaction",
+      transaction_id: "run-1", actions: ["delete"],
+      identifier: world.audience + "/exports",
+      details: { reason: "expired" } }]) });
+  assert.strictEqual(asked.json.error, "authorization_pending", asked.text);
+  const portal = await portalSignin.signInToThePortal(world.base,
+    world.username, null, { password: world.password });
+  const task = (await portal.page("/portal/agent-approvals")).json.rows
+    .filter(function (row) {
+      return row.agentId === agent.urn || row.transactionId === "run-1";
+    })[0];
+  assert.ok(task, "the request is not in the portal");
+  const said = await portal.api("POST", "/account-api/agent-approvals",
+    { action: "approve", id: task.id, standing: "yes" });
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const kept = await kit.call("GET", world.base +
+                              "/admin-api/agent-standing");
+  const row = kept.json.standing.filter(function (one) {
+    return one.agentId === agent.urn;
+  })[0];
+  assert.ok(row, kept.text.slice(0, 300));
+  log.debug("Leaving repeats().");
+  return { agent: agent, standing: row.id };
 }
 
 // A certificate reference no agent holds yet.
@@ -302,17 +325,15 @@ async function everyType(world, concerned, stranger) {
   K.check("1. a delegation's events name it", function () {
     assert.strictEqual(saw.slice(-1)[0].body.delegation_id, row.id);
   });
-  const enabled = await K.send(world.base +
-    "/admin-api/agent-standing/enable", { json: { enabled: true },
-    headers: await securityHeader() });
-  assert.strictEqual(enabled.status, HttpStatus.OK, K.shown(enabled));
-  await act(world, "/agent-standing/grant", {
-    approvalId: "ags-appr-" + world.stamp, agentId: agent.id,
-    relationshipId: agent.delegation, operation: "read",
-    resource: world.audience });
-  await caused("/agent-standing/revoke",
-               { approvalId: "ags-appr-" + world.stamp },
-               ["agent-approval-revoked"]);
+  const asking = await repeats(world);
+  await quiet(concerned);
+  await caused("/agent-standing/revoke", { id: asking.standing },
+               ["agent-approval-revoked"],
+               { format: "complex", agent: { format: "uri",
+                                             uri: asking.agent.urn } });
+  K.check("1. an approval's event names it", function () {
+    assert.strictEqual(saw.slice(-1)[0].body.approval_id, asking.standing);
+  });
   await caused("/agents/suspend", Object.assign(
     { reason: "quarterly review" }, id),
   ["agent-delegation-changed suspended", "agent-status-changed suspended"]);
@@ -529,4 +550,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 26);
+K.main(test, 27);

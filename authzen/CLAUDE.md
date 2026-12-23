@@ -1412,6 +1412,9 @@ agent may do what BOTH allow.
 * **The decision is kept once, when its outcome is known** (`keepAgent()`),
   and a permit that cannot be kept is a 500 (0447). A search candidate is not
   kept: it is a list being filtered, not an action.
+* **`max_age` is 0 in every answer about an agent** (section 16): this
+  service keeps no decision, and tells an enforcement point to keep none.
+  A Shared Signals event may be lost, so it is not what makes one forget.
 * **`numbered()`** waits, as the policy pages do and within their bound, for a
   policy edit to get its revision, so a decision names it. It waits only for a
   question about an agent and only while a revision is pending.
