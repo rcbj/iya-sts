@@ -166,6 +166,15 @@ impl Gate for Plain {
     fn device_requirement(&self) -> Vec<String> {
         Vec::new()
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 impl CredentialChecks for Plain {

@@ -92,6 +92,8 @@ struct Built {
     recorded: String,
     subject: String,
     status_key: String,
+    /// Its key in the register of what this realm issued.
+    artifact_key: String,
     expires_at: i64,
     valid_from: String,
     valid_until: String,
@@ -932,6 +934,7 @@ impl Vc {
                 recorded,
                 subject: js::or_empty(payload.get("sub")),
                 status_key: String::new(),
+                artifact_key: String::new(),
                 expires_at: exp * 1000,
                 valid_from: String::new(),
                 valid_until: String::new(),
@@ -941,7 +944,15 @@ impl Vc {
             built.subject = sub;
         }
         built.status_key = status.idx.to_string();
-        statuses.attach(status.idx, "", built.expires_at);
+        // `recordCredential()`. An `ldp_vc` names its holder's key and nobody,
+        // so the person it was issued for is said beside its subject.
+        built.artifact_key = self.issues.0.record(
+            &format!("Credential ({})", format.as_str()),
+            json!({ "subject": built.subject, "person": order.person,
+                    "configId": order.config.id,
+                    "expiresAt": built.expires_at }),
+        );
+        statuses.attach(status.idx, &built.artifact_key, built.expires_at);
         Ok(built)
     }
 
@@ -991,6 +1002,7 @@ impl Vc {
             credential: made.credential,
             subject: made.subject,
             status_key: String::new(),
+            artifact_key: String::new(),
             expires_at: made.expires_at_ms,
             valid_from: made.valid_from,
             valid_until: made.valid_until,
@@ -1038,6 +1050,7 @@ impl Vc {
             recorded: made.signed_object,
             subject: String::new(),
             status_key: String::new(),
+            artifact_key: String::new(),
             expires_at: made.expires_at_ms,
             valid_from: made.valid_from,
             valid_until: made.valid_until,
@@ -1138,7 +1151,7 @@ impl Vc {
         } else {
             "web"
         };
-        let withdrawn = ByStatus(self.statuses());
+        let withdrawn = ByStatus(self.statuses(), &self.issues.0);
         let register = Issued {
             store: &*self.stores,
             withdrawn: &withdrawn,
@@ -1164,6 +1177,7 @@ impl Vc {
                 subject: order.person,
                 jkt: jkt.as_deref().unwrap_or(""),
                 about: IssuedCredential {
+                    artifact_key: one.artifact_key.clone(),
                     status_key: one.status_key.clone(),
                     valid_from: one.valid_from.clone(),
                     valid_until: one.valid_until.clone(),
@@ -1385,7 +1399,7 @@ impl Vc {
             row["notifiedAt"] = json!(js::iso(now));
             all.set(&id, row);
         }
-        let withdrawn = ByStatus(self.statuses());
+        let withdrawn = ByStatus(self.statuses(), &self.issues.0);
         Issued {
             store: &*self.stores,
             withdrawn: &withdrawn,

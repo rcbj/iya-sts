@@ -69,6 +69,8 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml2"
             | "saml11"
             | "wstrust-decryption-key"
+            | "devices"
+            | "device-compliance"
             | "federation"
     )
 }
@@ -77,10 +79,11 @@ pub fn acts_on_crypto(family: &str) -> bool {
 #[tracing::instrument(level = "debug")]
 pub fn family_of(path: &str) -> &'static str {
     let under = path.strip_prefix("/admin-api/").unwrap_or("");
-    // Two acts on an application that are the security token service's.
+    // Three acts on an application that are the security token service's.
     if matches!(
         under,
-        "applications/upload-wstrust-decryption-key"
+        "applications/issue-wstrust-decryption-key"
+            | "applications/upload-wstrust-decryption-key"
             | "applications/remove-wstrust-decryption-key"
     ) {
         return "wstrust-decryption-key";
@@ -88,6 +91,11 @@ pub fn family_of(path: &str) -> &'static str {
     // Two acts of the users' and the applications' routes that are the
     // certificate authority's work.
     match under {
+        "users/answer-ciba-request"
+        | "users/begin-passkey-enrolment"
+        | "users/finish-passkey-enrolment" => return "person-doors",
+        "applications/issue-software-statement"
+        | "applications/revoke-registration" => return "registrations",
         "users/issue-signing-certificate"
         | "users/revoke-signing-certificate"
         | "applications/issue-signing-certificate"
@@ -102,6 +110,11 @@ pub fn family_of(path: &str) -> &'static str {
         "users/federation-link" | "users/federation-unlink" => {
             return "federation";
         }
+        // A person's devices, on the users' routes.
+        "users/devices" | "users/remove-device" => return "devices",
+        "users/verifications"
+        | "users/record-verification"
+        | "users/remove-verification" => return "identity-verifications",
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"
@@ -109,11 +122,33 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        "users/set-not-delegated"
+        | "users/set-may-act"
+        | "users/set-delegation-semantics" => return "delegation",
+        "certificates" | "console/certificates/inspect" => {
+            return "certificates";
+        }
+        "pki/trust" => return "signer-truststore",
+        one if one.starts_with("pki/trust/") => {
+            return "signer-truststore";
+        }
+        // What the console's pane posts, the form's helpers among them.
+        one if one.starts_with("console/pki/") => return "pki",
+        "tls/trust" => return "client-truststore",
+        one if one.starts_with("tls/trust/") => {
+            return "client-truststore";
+        }
         _ => {}
+    }
+    let page = under.strip_prefix("console/").unwrap_or("");
+    if page == "delegation-settings" || page.starts_with("delegation/") {
+        return "delegation";
     }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
+        "deliveries" => "deliveries",
         "truststores" => "truststores",
+        "authorization-servers" => "authorization-servers",
         "acme" => "acme",
         "est" => "est",
         "scep" => "scep",
@@ -134,6 +169,7 @@ pub fn family_of(path: &str) -> &'static str {
         "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
+        "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",
@@ -141,7 +177,13 @@ pub fn family_of(path: &str) -> &'static str {
         "userinfo-claims" => "userinfo-claims",
         "policies" => "policies",
         "sessions" => "sessions",
+        "tokens" => "tokens",
+        "token-lifetimes" => "token-lifetimes",
         "logout" => "logout",
+        "consent" => "consent",
+        "devices" => "devices",
+        "device-registration" => "device-registration",
+        "device-compliance" => "device-compliance",
         _ => "",
     }
 }

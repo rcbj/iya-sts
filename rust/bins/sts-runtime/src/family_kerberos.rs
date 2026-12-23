@@ -26,6 +26,7 @@ pub(crate) mod policy;
 mod principals;
 mod realm;
 pub(crate) mod register;
+mod sign_out;
 mod sockets;
 mod spnego;
 pub(crate) mod tokens;
@@ -49,7 +50,7 @@ use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_credentials::limits::RateLimiter;
 use sts_kdc::claims::ClaimSpec;
-use sts_kdc::kdc::events::KdcEvent;
+use sts_kdc::kdc::events::{ActKind, KdcEvent};
 use sts_kdc::kdc::ports::{
     Database, KdcFuture, KdcRecords, PacClaims, SecondFactor, Unusable,
 };
@@ -64,6 +65,7 @@ use sts_kdc::trusts::{StoredTrust, TrustRecords, Trusts};
 use sts_kerberos::crypto::Enctype;
 use sts_kerberos::kkdcp;
 use sts_kerberos::Krb5Result;
+use sts_oauth::delegation_acts::Act;
 use sts_store::windows::StoreWindows;
 use sts_threads::crypto::CryptoPool;
 
@@ -109,6 +111,8 @@ pub struct KerberosFamily {
     grace: RealmMap<Json>,
     counted: S2kGrace,
     failures: Failures,
+    /// What the sign-out asks of it.
+    ends: OnceLock<Arc<dyn sts_logout::ports::Krb5Port>>,
     /// What the acceptor and SPNEGO keep.
     spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
@@ -185,10 +189,17 @@ impl KerberosFamily {
             grace,
             counted: S2kGrace::new(),
             failures,
+            ends: OnceLock::new(),
             spnego,
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
+        let ends: Arc<dyn sts_logout::ports::Krb5Port> =
+            Arc::new(sign_out::SignedOut(Arc::downgrade(&family)));
+        family.shared.deps.logout_kerberos.set(&ends);
+        if family.ends.set(ends).is_err() {
+            tracing::debug!("krb5: the sign-out had its port already.");
+        }
         let watched = Arc::downgrade(&family);
         lifecycle.on_remove(Arc::new(move |id: &str| {
             if let Some(family) = watched.upgrade() {
@@ -480,29 +491,34 @@ impl KerberosFamily {
         ctx: &Arc<Context>,
         mode: &KdcRules,
     ) -> Asked {
-        let p = &self.shared.deps;
         Asked {
             family: self.clone(),
-            realm: RealmPrincipals {
-                all: self.principals.clone(),
-                keys: self.keys.clone(),
-                offered: ctx
-                    .kerberos
-                    .etypes
-                    .iter()
-                    .copied()
-                    .filter(|etype| mode.permits_etype(*etype))
-                    .collect(),
-                auto_creates: p.mode.auto_creates(),
-                unknown: p
-                    .settings
-                    .value_of("krb5.unknownUsers")
-                    .as_list()
-                    .iter()
-                    .map(|n| n.trim().to_lowercase())
-                    .collect(),
-                ctx: ctx.clone(),
-            },
+            realm: self.accounts(ctx, mode),
+        }
+    }
+
+    // The accounts of a realm, over the enctypes `mode` permits.
+    fn accounts(&self, ctx: &Arc<Context>, mode: &KdcRules) -> RealmPrincipals {
+        let p = &self.shared.deps;
+        RealmPrincipals {
+            all: self.principals.clone(),
+            keys: self.keys.clone(),
+            offered: ctx
+                .kerberos
+                .etypes
+                .iter()
+                .copied()
+                .filter(|etype| mode.permits_etype(*etype))
+                .collect(),
+            auto_creates: p.mode.auto_creates(),
+            unknown: p
+                .settings
+                .value_of("krb5.unknownUsers")
+                .as_list()
+                .iter()
+                .map(|n| n.trim().to_lowercase())
+                .collect(),
+            ctx: ctx.clone(),
         }
     }
 
@@ -1171,25 +1187,39 @@ impl KdcRecords for Asked {
                     },
                 }));
             }
-            // The ticket statistics, the delegation register and a person's
-            // last activity have no register in this runtime yet.
-            KdcEvent::Ticket(ticket) => tracing::info!(
-                "krb5: {} for {} to {} ({})",
-                ticket.kind,
-                ticket.client,
-                ticket.service,
-                ticket.etype
-            ),
-            KdcEvent::Delegation(record) => tracing::info!(
-                "krb5: a {} was {}: {}",
-                record.r#type,
-                record.outcome,
-                record
-                    .reason
-                    .as_deref()
-                    .or(record.authorized_by.as_deref())
-                    .unwrap_or("")
-            ),
+            // `recordTicket()`.
+            KdcEvent::Ticket(ticket) => {
+                let mut detail = json!({
+                    "subject": ticket.client, "realm": ticket.realm,
+                    "service": ticket.service, "etype": ticket.etype,
+                    "expiresAt": ticket.expires_at,
+                });
+                if !ticket.claim_set.is_empty() {
+                    detail["claimSet"] = json!(ticket.claim_set);
+                    detail["username"] = json!(ticket.username);
+                    detail["pacClaims"] = json!(ticket.pac_claims);
+                }
+                let kind = format!("Kerberos {}", ticket.kind);
+                let key = p.artifacts.record(&kind, detail);
+                tracing::info!(
+                    "krb5: {} for {} to {} ({}), as {key}",
+                    ticket.kind,
+                    ticket.client,
+                    ticket.service,
+                    ticket.etype
+                );
+            }
+            KdcEvent::Delegation(record) => {
+                let act = match record.r#type {
+                    ActKind::S4u2self => Act::Krb5S4u2self,
+                    ActKind::S4u2proxyClassic => Act::Krb5S4u2proxyClassic,
+                    ActKind::S4u2proxyRbcd => Act::Krb5S4u2proxyRbcd,
+                    ActKind::Forwarded => Act::Krb5Forwarded,
+                };
+                if let Some(acts) = &p.oauth.tokens.acts {
+                    acts.record(act, &json!(record));
+                }
+            }
             KdcEvent::Activity { username } => {
                 p.records.note_activity(&username, "");
             }
@@ -1320,5 +1350,26 @@ impl GraceRealm for Grace {
             })
             .map(|(name, _)| name)
             .collect())
+    }
+}
+
+/// The KDC as the delegation page's Kerberos policy asks it.
+impl crate::family_delegation::Kdc for KerberosFamily {
+    fn realm(&self) -> String {
+        self.principals
+            .realm(&ambient::current_id())
+            .kerberos
+            .realm
+            .clone()
+    }
+
+    fn service_of(&self, principal: &str, realm: &str) -> String {
+        self.register.service_of(principal, realm).identifier
+    }
+
+    fn has(&self, name: &[String], realm: &str) -> bool {
+        let ctx = self.principals.realm(&ambient::current_id());
+        let mode = KdcRules(self.shared.deps.mode.clone());
+        self.accounts(&ctx, &mode).find(name, realm).is_some()
     }
 }

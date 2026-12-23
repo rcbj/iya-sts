@@ -82,7 +82,8 @@ async fn world(name: &str) -> World {
             hostnames: vec!["localhost".into()],
             ips: vec!["127.0.0.1".into()],
             organisation: "a test".into(),
-            rsa_bits: 2048,
+            // Less is refused of a peer (`keys.peerRsaMinBits`).
+            rsa_bits: 3072,
             self_signed_years: 1,
         },
         "rsa",
@@ -126,7 +127,8 @@ async fn world(name: &str) -> World {
         "breachApiUrl": format!("https://127.0.0.1:{port}/range/"),
     });
     operator["federation"] = json!({ "outboundCaFile": ca });
-    operator["security"] = json!({ "outboundAllowedHosts": "127.0.0.1" });
+    operator["security"] = json!({ "outboundAllowedHosts": "127.0.0.1",
+                                   "fileRoots": place.0 });
     operator["adminApi"] = json!({ "clientSecret": SECRET });
     let stack = started(operator).await;
     let router = stack.router();

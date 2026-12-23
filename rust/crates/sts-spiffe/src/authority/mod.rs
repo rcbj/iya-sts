@@ -427,9 +427,11 @@ fn named(realm: &str) -> &str {
     }
 }
 
-/// `authorityIdOf(pem)`.
+/// `authorityIdOf(pem)`; '' for one that does not read, which names no
+/// authority.
 fn authority_id(pem: &str) -> String {
-    thumbprint_of(pem).chars().take(16).collect()
+    let whole = thumbprint_of(pem);
+    whole.iter().flat_map(|all| all.chars()).take(16).collect()
 }
 
 /// A moment as `toISOString()` writes it.

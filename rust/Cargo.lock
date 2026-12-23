@@ -5326,6 +5326,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-deliveries"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "futures-util",
+ "serde_json",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "sts-devices"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-directory",
+ "sts-ldap",
+ "sts-pki",
+ "sts-registers",
+ "sts-store",
+ "tracing",
+]
+
+[[package]]
 name = "sts-directory"
 version = "0.1.0"
 dependencies = [
@@ -5349,6 +5381,7 @@ dependencies = [
 name = "sts-enroll"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "chrono",
@@ -5495,13 +5528,17 @@ dependencies = [
  "sts-audit",
  "sts-authn",
  "sts-authn-api",
+ "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-deliveries",
  "sts-http",
  "sts-mgmt-api",
  "sts-oauth",
+ "sts-registers",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5839,6 +5876,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-deliveries",
  "sts-directory",
  "sts-http",
  "sts-registers",
@@ -5932,6 +5970,7 @@ name = "sts-registers"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "icu_locale",
  "indexmap 2.14.2",
  "jsonschema",
  "regex",
@@ -5969,6 +6008,7 @@ dependencies = [
  "prost",
  "prost-types",
  "reqwest 0.12.28",
+ "roxmltree",
  "rustix",
  "serde",
  "serde_json",
@@ -5980,6 +6020,8 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-deliveries",
+ "sts-devices",
  "sts-directory",
  "sts-enroll",
  "sts-federation",

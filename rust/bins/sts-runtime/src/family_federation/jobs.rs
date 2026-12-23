@@ -87,6 +87,7 @@ fn job(
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn all(fed: &Arc<Federation>) -> Vec<JobSpec> {
     vec![
+        crate::remote_intents::job(&fed.shared),
         job(
             fed,
             "federation.encryption-key-retire",

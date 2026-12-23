@@ -15,6 +15,8 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
+use sts_core::settings::Settings;
+use sts_mgmt_api::identity_verifications::LevelChange;
 use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
@@ -32,6 +34,10 @@ pub(crate) enum Change {
     RecoveryInformation(Json),
     /// `recoveryActivated(notice)`.
     Recovery(Json),
+    /// `deviceEvent(notice)`: a CAEP event about a registered device.
+    Device(Json),
+    /// `sessionsRevoked(notice)`: every session of an account on a device.
+    SessionsRevoked(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
     /// An OAuth grant that a revocation ended.
@@ -50,6 +56,16 @@ pub(crate) enum Change {
         scope: String,
         audience: String,
     },
+    /// `claimsChanged()` of a person's identity verifications: what a token
+    /// could carry of them now, null for nothing.
+    Verified { username: String, claims: Json },
+    /// `assuranceChanged(notice)`: a person's identity assurance level.
+    Assurance {
+        username: String,
+        level: LevelChange,
+    },
+    /// The claim sets, or a setting that shapes a claim.
+    Reshaped(Reshaped),
     /// `noteAccountChange()`: entries one step of a realm's directory wrote,
     /// and RISC's reason, or ''.
     Entries {
@@ -59,11 +75,40 @@ pub(crate) enum Change {
     },
 }
 
+/// What a configuration put into tokens otherwise than before
+/// (`announceClaimsReshaped(change)`).
+#[derive(Clone, Debug)]
+pub(crate) struct Reshaped {
+    /// The claim sets, as a token's record names its kind.
+    pub sets: Vec<String>,
+    pub names: Vec<String>,
+    pub why: String,
+}
+
 /// Whoever tells the receivers. It is called where the change is made,
 /// perhaps under a lock of the writer's and inside a unit of work that may
 /// yet be put back: it keeps what it is told and works on it later.
-pub(crate) trait Listener: Send + Sync {
+pub(crate) trait Hears: Send + Sync {
     fn changed(&self, change: Change);
+}
+
+/// The family that tells the receivers, and shows a person what it told.
+pub(crate) trait Listener: Hears {
+    /// The events the portal took in about one person: `received`, and
+    /// `why`, the reasons nothing more arrives.
+    fn inbox_about(&self, person: &Holder<'_>) -> Json;
+    /// Whether RISC events of the account are shared, and the moves its
+    /// holder may make; `None` while RISC is off.
+    fn participation(&self, username: &str) -> Option<Json>;
+    /// `optOutMoved()`: the holder's own move.
+    fn move_participation(&self, username: &str, act: &str);
+}
+
+/// The person an event may be about.
+pub(crate) struct Holder<'a> {
+    pub username: &'a str,
+    pub sub: &'a str,
+    pub mail: &'a str,
 }
 
 // A hot path (asked of every entry written), so it carries no span.
@@ -86,7 +131,7 @@ struct Heard {
     receivers: OnceLock<Arc<dyn Listener>>,
     /// The mail channel, which tells the person: of the entries written,
     /// only those whose address moved.
-    mail: OnceLock<Arc<dyn Listener>>,
+    mail: OnceLock<Arc<dyn Hears>>,
 }
 
 /// The one place every register and the directory say it.
@@ -104,9 +149,27 @@ impl Signals {
 
     /// Installs the mail channel, at start.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn mailed_by(&self, listener: Arc<dyn Listener>) {
+    pub(crate) fn mailed_by(&self, listener: Arc<dyn Hears>) {
         if self.0.mail.set(listener).is_err() {
             tracing::warn!("the account signals have their channel already");
+        }
+    }
+
+    /// Says which setting shaped a claim otherwise
+    /// (`announceClaimShape()`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn hear_settings(&self, settings: &Settings) {
+        let me = self.clone();
+        let tell = move |key: &str, names: Vec<String>| {
+            let sets = ["access_token", "id_token", "saml2", "saml11"];
+            me.say(Change::Reshaped(Reshaped {
+                sets: sets.map(String::from).to_vec(),
+                names,
+                why: format!("The setting {key} changed"),
+            }));
+        };
+        if !settings.set_claims_shaped(Arc::new(tell)) {
+            tracing::warn!("the settings have their claims' listener already");
         }
     }
 
@@ -137,6 +200,30 @@ impl Signals {
         }
         if let Some(listener) = self.0.receivers.get() {
             listener.changed(change);
+        }
+    }
+
+    /// The person's own events; nothing, and nothing said of why, where no
+    /// family hears.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn inbox_about(&self, person: &Holder<'_>) -> Json {
+        self.0
+            .receivers
+            .get()
+            .map_or(Json::Null, |l| l.inbox_about(person))
+    }
+
+    /// The person's participation in RISC.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn participation(&self, username: &str) -> Option<Json> {
+        self.0.receivers.get()?.participation(username)
+    }
+
+    /// The person's own move of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn move_participation(&self, username: &str, act: &str) {
+        if let Some(listener) = self.0.receivers.get() {
+            listener.move_participation(username, act);
         }
     }
 }

@@ -126,7 +126,10 @@ pub const APPLICATION_VALUES: [&str; 7] = [
 pub const PERMISSION_BASE: &str = "oauthpermissionbaseuri";
 
 /// The attributes [`Field::ApplicationHas`] files.
-pub const APPLICATION_HAS: [&str; 1] = ["oauthauthorizationdetailstype"];
+pub const APPLICATION_HAS: [&str; 2] = [
+    "oauthauthorizationdetailstype",
+    "appregistrationaccesstoken",
+];
 
 /// A permission base as it is filed: the trimmed value, ending in `/`, `#`
 /// or `:`. Empty for one with nothing in it.

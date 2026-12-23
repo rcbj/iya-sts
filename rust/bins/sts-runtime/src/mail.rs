@@ -49,7 +49,7 @@ use sts_trust::ports::NamedFiles;
 use sts_store::live_directory::EntryWrite;
 use sts_store::shadow::EntryLookup as _;
 
-use crate::account_events::{former_address, Change, Listener, Signals};
+use crate::account_events::{former_address, Change, Hears, Signals};
 use crate::admin_api::text_of;
 use crate::family_policy::PersonAttributes;
 
@@ -816,7 +816,7 @@ impl rp::AccountEffects for MailChannel {
 /// other credentials, of a recovery and of a compromise.
 struct Notices(std::sync::Weak<MailChannel>);
 
-impl Listener for Notices {
+impl Hears for Notices {
     // Told perhaps under a lock of the writer's and inside an operation that
     // may yet be put back: nothing is read here, and nothing is said of it
     // before the commit.
@@ -875,21 +875,28 @@ impl MailChannel {
     // Works on it where nobody waits. A credential's change waits for the
     // others of its act.
     fn told(self: Arc<Self>, act: &'static str, notice: Json) {
-        let credential = CredentialChange::of(act, &notice);
-        if let Some(change) = &credential {
+        let mut gathering = None;
+        if let Some(change) = CredentialChange::of(act, &notice) {
             let mut held =
                 self.gathered.lock().unwrap_or_else(PoisonError::into_inner);
             let here = realm::current_id();
             let first = !held
                 .iter()
                 .any(|(r, c)| *r == here && c.username == change.username);
-            held.push((here, change.clone()));
+            let username = change.username.clone();
+            held.push((here.clone(), change));
             if !first {
                 return;
             }
+            gathering = Some(Gathering {
+                channel: self.clone(),
+                realm: here,
+                username,
+                told: false,
+            });
         }
         let channel = self.clone();
-        let tell = move || channel.tell(act, &notice, credential.as_ref());
+        let tell = move || channel.tell(act, &notice, gathering);
         self.later(act, tell);
     }
 
@@ -920,25 +927,52 @@ impl MailChannel {
         );
     }
 
-    fn tell(&self, act: &str, notice: &Json, one: Option<&CredentialChange>) {
-        let Some(one) = one else {
+    fn tell(&self, act: &str, notice: &Json, all: Option<Gathering>) {
+        let Some(mut all) = all else {
             self.with(|uses, made| uses.from_account_signal(act, notice, made));
             return;
         };
-        let here = realm::current_id();
+        let changes = all.take();
+        self.with(|uses, made| {
+            uses.credentials_changed(&all.username, &changes, made)
+        });
+    }
+}
+
+/// The changes to one person's credentials that wait to be told together.
+/// Whoever holds it tells them. Where that never comes to run, they are
+/// taken off the list all the same: left there, they would stand for a
+/// notice under way, and nobody would be told of any later change.
+struct Gathering {
+    channel: Arc<MailChannel>,
+    realm: String,
+    username: String,
+    told: bool,
+}
+
+impl Gathering {
+    fn take(&mut self) -> Vec<CredentialChange> {
+        self.told = true;
         let mut changes = Vec::new();
-        self.gathered
-            .lock()
+        let list = &self.channel.gathered;
+        list.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|(r, c)| {
-                let theirs = *r == here && c.username == one.username;
-                if theirs {
+                let ours = *r == self.realm && c.username == self.username;
+                if ours {
                     changes.push(c.clone());
                 }
-                !theirs
+                !ours
             });
-        self.with(|uses, made| {
-            uses.credentials_changed(&one.username, &changes, made)
-        });
+        changes
+    }
+}
+
+impl Drop for Gathering {
+    fn drop(&mut self) {
+        if !self.told {
+            let lost = self.take().len();
+            tracing::warn!("mail: {lost} credential changes were not told.");
+        }
     }
 }

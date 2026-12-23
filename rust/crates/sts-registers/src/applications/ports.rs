@@ -37,6 +37,11 @@ impl Applications for ApplicationRegistry {
         ApplicationRegistry::for_permission(self, id).unwrap_or(Value::Null)
     }
 
+    fn for_client_id(&self, client_id: &str) -> Value {
+        ApplicationRegistry::for_client_id(self, client_id)
+            .unwrap_or(Value::Null)
+    }
+
     fn setting_for(&self, identifier: &str, key: &str) -> Value {
         ApplicationRegistry::setting_for(self, identifier, key)
     }

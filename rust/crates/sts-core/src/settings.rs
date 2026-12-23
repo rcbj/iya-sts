@@ -870,8 +870,22 @@ pub struct Settings {
     // realm: holds nothing of a realm.
     delivered: RwLock<HashMap<String, String>>,
     gate: OnceLock<std::sync::Weak<dyn WriteGate>>,
+    shaped: OnceLock<ClaimsShaped>,
     advertised: OnceLock<Arc<dyn AdvertisedBase>>,
 }
+
+/// Told of a setting written that shapes a claim: its key, and what the
+/// claim was called and is.
+pub type ClaimsShaped = Arc<dyn Fn(&str, Vec<String>) + Send + Sync>;
+
+/// `CLAIM_SHAPING_SETTINGS`: each, and the setting that names its claim.
+const CLAIM_SHAPING: [(&str, &str); 5] = [
+    ("roles.claim", "roles.claimName"),
+    ("roles.claimName", "roles.claimName"),
+    ("groups.claim", "groups.claimName"),
+    ("groups.claimName", "groups.claimName"),
+    ("groups.claimValue", "groups.claimName"),
+];
 
 /// A refused write: the sentence the console prints, and its code.
 #[derive(Debug, Clone, PartialEq)]
@@ -893,6 +907,7 @@ impl Settings {
             mtls_door: OnceLock::new(),
             delivered: RwLock::new(HashMap::new()),
             gate: OnceLock::new(),
+            shaped: OnceLock::new(),
             advertised: OnceLock::new(),
         }
     }
@@ -913,6 +928,36 @@ impl Settings {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_write_gate(&self, gate: std::sync::Weak<dyn WriteGate>) -> bool {
         self.gate.set(gate).is_ok()
+    }
+
+    /// Fills the slot of whoever is told that a setting shapes a claim
+    /// otherwise than before, once (see [`ClaimsShaped`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_claims_shaped(&self, slot: ClaimsShaped) -> bool {
+        self.shaped.set(slot).is_ok()
+    }
+
+    // `claimShapeBefore(key)`: the value, and what the claim is called;
+    // `None` for a setting that shapes none.
+    fn claim_shape(&self, key: &str) -> Option<(String, String)> {
+        let (_, name) = CLAIM_SHAPING.iter().find(|(one, _)| *one == key)?;
+        Some((self.text_named(key), self.text_named(name)))
+    }
+
+    // `announceClaimShape(key, before)`.
+    fn announce_shape(&self, key: &str, before: Option<(String, String)>) {
+        let (Some(was), Some(now), Some(tell)) =
+            (before, self.claim_shape(key), self.shaped.get())
+        else {
+            return;
+        };
+        if was.0 == now.0 {
+            return;
+        }
+        let mut names = vec![was.1, now.1];
+        names.dedup();
+        names.retain(|name| !name.is_empty());
+        tell(key, names);
     }
 
     /// Fills the listener map's slot, once (see [`AdvertisedBase`]).
@@ -1411,6 +1456,7 @@ impl Settings {
         {
             return Err(refusal);
         }
+        let shape = self.claim_shape(key);
         let realm = if in_realm {
             self.realm
                 .get()
@@ -1429,6 +1475,7 @@ impl Settings {
                 None => "(runtime override).".to_string(),
             }
         );
+        self.announce_shape(key, shape);
         Ok(Written {
             key: key.to_string(),
             realm,
@@ -1482,6 +1529,7 @@ impl Settings {
         {
             return Err(refusal);
         }
+        let shape = self.claim_shape(key);
         let realm = if realm.is_some() {
             self.realm
                 .get()
@@ -1500,6 +1548,7 @@ impl Settings {
                 None => ".".to_string(),
             }
         );
+        self.announce_shape(key, shape);
         Ok(Written {
             key: key.to_string(),
             realm,

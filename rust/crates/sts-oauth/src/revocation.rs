@@ -148,7 +148,14 @@ impl RevokedTokens {
         let exp = exp
             .max(0)
             .max(self.set.get(jti).map(|v| revoked_exp_of(&v)).unwrap_or(0));
-        self.set.set(jti, json!({ "exp": exp }));
+        // Why it was revoked stays once it is said (#1590): only this tells a
+        // restore elsewhere that the token's grant was revoked.
+        let row = if self.by_grant(jti) {
+            json!({ "exp": exp, "byGrant": true })
+        } else {
+            json!({ "exp": exp })
+        };
+        self.set.set(jti, row);
         tracing::info!(
             "admin: the token with jti {} is revoked ({}). {} revoked in total.",
             jti,
@@ -168,9 +175,17 @@ impl RevokedTokens {
         first
     }
 
-    /// `restore()`: the non-standard un-revoke, offered for experimenting.
+    /// `revokedByGrant()`: whether the token was revoked with its OAuth
+    /// grant.
+    // Hot path: asked of each token presented.
+    pub fn by_grant(&self, jti: &str) -> bool {
+        self.set.get(jti).is_some_and(|row| row["byGrant"] == true)
+    }
+
+    /// `restore()`: the non-standard un-revoke, offered for experimenting. A
+    /// token of a revoked grant stays revoked.
     pub fn restore(&self, jti: &str) -> bool {
-        self.set.delete(jti)
+        !self.by_grant(jti) && self.set.delete(jti)
     }
 
     /// `makeRoomForRevocation()`: the expired revocations dropped at the

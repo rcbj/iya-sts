@@ -53,6 +53,7 @@ pub mod ldif;
 mod own_claims;
 pub mod read;
 pub mod record;
+pub mod registration;
 pub mod secrets;
 pub mod seed;
 pub mod store;
@@ -69,6 +70,7 @@ use serde_json::{Map, Value};
 use sts_core::errors::ErrorCode;
 use sts_directory::shared::SharedDirectory;
 
+pub use checks::oauth::{grants_and_response_types_of, MetadataRefusal};
 pub use record::{Fields, Record};
 pub use tables::Tables;
 pub use write::Sighting;

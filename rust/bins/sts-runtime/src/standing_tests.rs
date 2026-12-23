@@ -39,6 +39,8 @@ use tower::ServiceExt;
 use crate::stack::Stack;
 
 const REALM: &str = "default";
+/// Reached over plain HTTP, as the other tests of whole services are: a store
+/// they share keeps the addresses of the first one that is started on it.
 const HOST: &str = "sts.example";
 const DOORS: [&str; 4] = ["sign-in", "token", "act", "scim"];
 const LOCK: &str = "pwdaccountlockedtime";
@@ -67,7 +69,7 @@ async fn started(store: Json) -> Arc<Stack> {
         "persistence": store,
         "spiffe": { "enabled": false },
         "admin": { "openWhenEmpty": false },
-        "global": { "publicBaseUrl": format!("https://{HOST}") } });
+        "global": { "publicBaseUrl": format!("http://{HOST}") } });
     if store["mode"] != "memory" {
         set["cluster"] = json!({
             "mode": "active-active",
@@ -206,7 +208,7 @@ impl World {
     ) -> Answer {
         let ask = Request::post(path)
             .header("host", HOST)
-            .header("origin", format!("https://{HOST}"))
+            .header("origin", format!("http://{HOST}"))
             .header("content-type", "application/json")
             .header("content-length", form.to_string().len())
             .header("x-csrf-token", view.body["csrf"].as_str().unwrap())
@@ -270,8 +272,8 @@ impl World {
         };
         let now = chrono::Utc::now().timestamp();
         let claims = json!({
-            "iss": format!("https://{HOST}"),
-            "aud": format!("https://{HOST}/admin-api"),
+            "iss": format!("http://{HOST}"),
+            "aud": format!("http://{HOST}/admin-api"),
             "sub": format!("urn:uuid:{}", uuid_of(name)),
             "username": name, "client_id": "sts-api-client",
             "jti": format!("of-{name}"), "iat": now, "exp": now + 600,
@@ -517,7 +519,7 @@ async fn an_operation_is_not_refused_over_anything_else() {
 const CHILD: &str = "STANDING_STORE";
 
 fn store(database: Database, kek: &str) -> Option<Json> {
-    let mode = if database == Database::Mariadb {
+    let mode = if database == Database::ServicesMariadb {
         "mariadb"
     } else {
         "postgres"
@@ -657,5 +659,5 @@ async fn another_node_locks_the_caller_postgres() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_node_locks_the_caller_mariadb() {
-    another_node_locks_the_caller(Database::Mariadb).await;
+    another_node_locks_the_caller(Database::ServicesMariadb).await;
 }

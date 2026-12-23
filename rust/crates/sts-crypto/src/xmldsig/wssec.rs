@@ -30,7 +30,6 @@
 //! verifies it.
 
 use openssl::memcmp;
-use openssl::pkey::PKey;
 use openssl::sign::Signer;
 use sts_xml::dom::{Attribute, Document, NodeId, NodeKind, XMLNS_NS, XML_NS};
 
@@ -1324,7 +1323,7 @@ pub fn verify_ws_security_hmac(
 }
 
 fn hmac(hash: Hash, key: &[u8], octets: &[u8]) -> Option<Vec<u8>> {
-    let key = PKey::hmac(key).ok()?;
+    let key = crate::mac::key(key).ok()?;
     let mut signer = Signer::new(hash.md(), &key).ok()?;
     signer.sign_oneshot_to_vec(octets).ok()
 }

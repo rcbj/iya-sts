@@ -56,6 +56,7 @@ use sts_store::persistence::Persistence;
 use super::claims::Door;
 use super::factors;
 use super::groups::Groups;
+use super::user_rows::UserRows;
 use super::LiveDir;
 
 /// `admin_stats.users`' handle.
@@ -198,42 +199,11 @@ impl IdentityRegister {
     }
 }
 
-/// The views.
 /// `MAX_USERS`, the identity register's cap (`registryKeeps`).
 const MAX_USERS: i64 = 2000;
 
 /// `holdingAttributes()`: whose credential facts the tiles read.
 const CREDENTIALS: [&str; 2] = ["stswebauthncredential", "ststotpcredential"];
-
-/// `countedRows(counts, nameKey)`: one row per name, by count, highest
-/// first (a stable sort, as `Array.prototype.sort` is).
-fn counted_rows(counts: &Json, name_key: &str) -> Json {
-    let mut rows: Vec<Json> = counts
-        .as_object()
-        .map(|o| {
-            o.iter()
-                .map(|(name, count)| {
-                    let mut row = Map::new();
-                    row.insert("count".into(), count.clone());
-                    row.insert(name_key.into(), json!(name));
-                    Json::Object(row)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    rows.sort_by(|a, b| {
-        let n = |v: &Json| v["count"].as_f64().unwrap_or(0.0);
-        n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    Json::Array(rows)
-}
-
-fn bump(map: &mut Json, key: &str) {
-    if let Some(o) = map.as_object_mut() {
-        let n = o.get(key).and_then(Json::as_f64).unwrap_or(0.0) + 1.0;
-        o.insert(key.into(), json!(n as i64));
-    }
-}
 
 /// How many paths a document has, and how many operations.
 fn counted(document: &Json) -> (usize, usize) {
@@ -254,6 +224,7 @@ fn account_api(asked: &Asked<'_>, mode: &Mode, version: &str) -> Json {
     })
 }
 
+/// The views.
 pub struct Views {
     pub mode: Arc<Mode>,
     pub registry: Arc<sts_core::realm::RealmRegistry>,
@@ -274,11 +245,15 @@ pub struct Views {
     pub factors: super::factors::ConsoleFactors,
     /// Who is signed in, and ending it (`admin_sessions.rs`).
     pub sessions: super::sessions::ConsoleSessions,
+    /// What the realm issued, and revoking it (`admin_tokens.rs`).
+    pub issued: super::tokens::ConsoleTokens,
+    /// Who agreed to what (`admin_consents.rs`).
+    pub consents: super::consents::ConsoleConsents,
     /// This build's version, as a configuration dump names it.
     pub version: String,
     /// Sign-in appearance (`admin_branding.rs`).
     pub appearance: Arc<super::branding::Appearance>,
-    pub person_acts: Arc<super::person_delete::PersonActs>,
+    pub(super) person_acts: Arc<super::person_delete::PersonActs>,
     /// The mail channel (`mail.rs`).
     pub mail: Arc<crate::mail::MailChannel>,
     /// The dormant and the disabled accounts.
@@ -405,17 +380,28 @@ impl Views {
             "getDirectoryRoles" => self.directory_page("roles", asked)?,
             "getDirectoryPolicies" => self.directory_page("policies", asked)?,
             "getDirectoryPeps" => self.directory_page("peps", asked)?,
+            "getDirectoryDevices" => self.directory_devices_json(asked),
             "getDirectoryService" => self.directory_service_json(asked),
             "getAudit" => self.audit_json(asked, setup),
             // `verifyIntegrity()` over every process's rows of the realm.
             "getAuditIntegrity" => self.audit.verify_integrity(None),
             "grantGlobalConsent" => return Some(self.grant_global(asked)),
+            "getConsent" => self.consents.view(asked),
+            _ if asked.family == "consent" => {
+                let by = asked.caller.map(|c| c.name.clone());
+                return Some(self.consents.act(
+                    asked.action,
+                    asked.body,
+                    &by.unwrap_or_default(),
+                ));
+            }
             "grantAdminRole" | "revokeAdminRole" => {
                 return Some(self.rbac_action(asked))
             }
             "getAdminRoles" => self.rbac_list_json(asked, setup),
             "getNewUserForm" => self.new_user_json(asked),
-            "getIssued" => self.tokens_json(asked),
+            "getIssued" => self.issued.list(asked.query),
+            "getIssuedSet" => self.issued.set(asked.query),
             "getNewApplicationForm" | "getConsoleNewApplicationForm" => {
                 self.new_application_json(setup)
             }
@@ -463,11 +449,28 @@ impl Views {
                 let block = setup.page_settings("/admin/logout");
                 return Some(self.sessions.logout_view(asked, block, writes));
             }
+            "getTokenLifetimes" => self.issued.lifetimes(setup),
+            _ if asked.family == "token-lifetimes" => {
+                return Some(setup.lifetimes_action(asked.action, asked.body))
+            }
+            _ if asked.family == "tokens" => {
+                return Some(self.issued.act(asked.action, asked.body))
+            }
             _ if asked.family == "sessions" => {
                 return Some(self.sessions.act(&self.with_action(asked)))
             }
             _ if asked.family == "logout" => {
-                return Some(self.sessions.logout_act(&self.with_action(asked)))
+                // Asked before a person is: it names a token.
+                if asked.action == "restore-token"
+                    && asked.body["user"]
+                        .as_str()
+                        .is_some_and(|user| !user.trim().is_empty())
+                {
+                    return Some(self.issued.restore_from_logout(asked.body));
+                }
+                return Some(
+                    self.sessions.logout_act(&self.with_action(asked)),
+                );
             }
             _ if asked.family == "xacml" => {
                 return self.xacml.answer(
@@ -1508,7 +1511,7 @@ impl Views {
         let mut by: indexmap::IndexMap<String, Json> =
             indexmap::IndexMap::new();
         for key in self.register.user_keys() {
-            if let Some(mut row) = self.user_row(&key) {
+            if let Some(mut row) = self.rows().one(&key) {
                 row["inDirectory"] = json!(false);
                 by.insert(key, row);
             }
@@ -1789,347 +1792,12 @@ impl Views {
         })
     }
 
-    /// `GET /admin-api/tokens` (`tokensView(query)`): every JWT the token
-    /// register holds in the realm (`issuedList()`, newest first), grouped
-    /// into the sets one response issued together (`groupIssued()`),
-    /// filtered by `family`, `kind`, `state` and `session` and paged.
-    ///
-    /// The register is held whole here, so the coverage is `held` and
-    /// complete. NOT YET: the artifact families (SAML assertions, Kerberos
-    /// tickets, SVIDs), whose register (`admin_stats.artifacts`) this
-    /// runtime does not read — their counts are zero.
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn tokens_json(&self, asked: &Asked<'_>) -> Json {
-        let tables = &sts_mgmt_api::tables::tables().issued;
-        let now_ms = chrono::Utc::now().timestamp_millis() as f64;
-        let mut rows: Vec<(f64, usize, Json)> = self
-            .register
-            .tokens
-            .records_in(&realm::current_id())
-            .into_iter()
-            .enumerate()
-            .map(|(i, mut r)| {
-                let state = self.token_state(&r, now_ms);
-                let exp = r.get("exp").and_then(Json::as_f64).unwrap_or(0.0);
-                let issued =
-                    r.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
-                r["family"] = json!("token");
-                r["state"] = json!(state);
-                r["expiresAtMs"] =
-                    json!(if exp > 0.0 { exp * 1000.0 } else { 0.0 });
-                r["identifier"] =
-                    json!(r.get("jti").and_then(Json::as_str).unwrap_or(""));
-                r["revocationReach"] = json!("protocol");
-                (issued, i, r)
-            })
-            .collect();
-        rows.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(b.1.cmp(&a.1))
-        });
-        let rows: Vec<Json> = rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, (_, _, mut r))| {
-                r["order"] = json!(i);
-                r
-            })
-            .collect();
-        // `groupIssued(rows)`.
-        let mut sets: indexmap::IndexMap<String, (String, Vec<Json>)> =
-            indexmap::IndexMap::new();
-        for row in rows {
-            let set_id = row["setId"].as_str().unwrap_or("").to_string();
-            let key = if set_id.is_empty() {
-                let k = row["key"].as_str().filter(|k| !k.is_empty());
-                format!(
-                    "one:{}",
-                    k.unwrap_or(row["identifier"].as_str().unwrap_or(""))
-                )
-            } else {
-                format!("set:{set_id}")
-            };
-            sets.entry(key)
-                .or_insert_with(|| (set_id, Vec::new()))
-                .1
-                .push(row);
+    /// The identity register's rows.
+    fn rows(&self) -> UserRows<'_> {
+        UserRows {
+            register: &self.register,
+            settings: &self.settings,
         }
-        let text = |v: &Json| v.as_str().unwrap_or("").to_string();
-        let all: Vec<Json> = sets
-            .into_iter()
-            .map(|(key, (set_id, mut members))| {
-                members.sort_by_key(|m| m["order"].as_i64().unwrap_or(0));
-                let first = members[0].clone();
-                let mut states = Map::new();
-                let mut shared = String::new();
-                let mut mixed = false;
-                let (mut issued, mut early, mut late) =
-                    (0.0f64, 0.0f64, 0.0f64);
-                let (mut revocable, mut revoked) = (0, 0);
-                let mut kinds: Vec<Json> = Vec::new();
-                let mut families: Vec<Json> = Vec::new();
-                for m in &members {
-                    let st = text(&m["state"]);
-                    let n = states.get(&st).and_then(Json::as_i64).unwrap_or(0);
-                    states.insert(st.clone(), json!(n + 1));
-                    if shared.is_empty() {
-                        shared = st.clone();
-                    } else if shared != st {
-                        mixed = true;
-                    }
-                    let at = m["issuedAt"].as_f64().unwrap_or(0.0);
-                    if issued == 0.0 || at < issued {
-                        issued = at;
-                    }
-                    let exp = m["expiresAtMs"].as_f64().unwrap_or(0.0);
-                    if exp != 0.0 {
-                        if early == 0.0 || exp < early {
-                            early = exp;
-                        }
-                        if exp > late {
-                            late = exp;
-                        }
-                    }
-                    if m["revocable"] == json!(true) {
-                        revocable += 1;
-                    }
-                    if st == "revoked" {
-                        revoked += 1;
-                    }
-                    if !kinds.contains(&m["kind"]) {
-                        kinds.push(m["kind"].clone());
-                    }
-                    if !families.contains(&m["family"]) {
-                        families.push(m["family"].clone());
-                    }
-                }
-                json!({
-                    "setKey": key, "setId": set_id,
-                    "grouped": members.len() > 1, "size": members.len(),
-                    "kinds": kinds, "families": families,
-                    "family": first["family"],
-                    "state": if mixed { "mixed".to_string() } else { shared },
-                    "states": states, "issuedAt": issued,
-                    "expiresAtMs": early, "lastExpiresAtMs": late,
-                    "username": text(&first["username"]),
-                    "sub": text(&first["sub"]),
-                    "client_id": text(&first["client_id"]),
-                    "audience": text(&first["audience"]),
-                    "scope": text(&first["scope"]),
-                    "sessionId": text(&first["sessionId"]),
-                    "sessionAuthenticated":
-                        first["sessionAuthenticated"] != json!(false),
-                    "grant": text(&first["grant"]),
-                    "revocableCount": revocable, "revokedCount": revoked,
-                    "members": members,
-                })
-            })
-            .collect();
-        let wanted = |k: &str| text_of(asked.query, k);
-        let (family, kind, state, session) = (
-            wanted("family"),
-            wanted("kind"),
-            wanted("state"),
-            wanted("session"),
-        );
-        let has = |set: &Json, k: &str, v: &str| {
-            set["members"].as_array().is_some_and(|l| {
-                l.iter().any(|m| m[k].as_str().unwrap_or("") == v)
-            })
-        };
-        let filtered: Vec<Json> = all
-            .iter()
-            .filter(|s| family.is_empty() || has(s, "family", &family))
-            .filter(|s| kind.is_empty() || has(s, "kind", &kind))
-            .filter(|s| state.is_empty() || has(s, "state", &state))
-            .filter(|s| session.is_empty() || has(s, "sessionId", &session))
-            .cloned()
-            .collect();
-        let paging =
-            Paging::of(asked.query, filtered.len(), Options::default());
-        let shown = paging.slice(&filtered);
-        let count = |sets: &[Json]| -> i64 {
-            sets.iter().map(|s| s["size"].as_i64().unwrap_or(0)).sum()
-        };
-        let mut by_family = Map::new();
-        for f in tables["families"].as_array().cloned().unwrap_or_default() {
-            let name = text(&f["family"]);
-            let n = if name == "token" { count(&all) } else { 0 };
-            by_family.insert(name, json!(n));
-        }
-        let records: Vec<Json> = shown
-            .iter()
-            .flat_map(|s| s["members"].as_array().cloned().unwrap_or_default())
-            .collect();
-        let or_null =
-            |s: &str| if s.is_empty() { Json::Null } else { json!(s) };
-        let (_, revoked_count) =
-            self.register.tokens.held_in(&realm::current_id());
-        json!({
-            "held": count(&all), "heldSets": all.len(),
-            "coverage": { "source": "held", "complete": true,
-                          "newest": Json::Null,
-                          "session": or_null(&session),
-                          "unread": false, "countEstimated": false },
-            "matched": filtered.len(), "matchedCredentials": count(&filtered),
-            "shown": shown.len(), "shownCredentials": count(&shown),
-            "heldByFamily": by_family,
-            "filter": { "family": or_null(&family), "kind": or_null(&kind),
-                        "state": or_null(&state),
-                        "session": or_null(&session) },
-            "page": paging.page, "pages": paging.pages,
-            "perPage": paging.per_page, "firstRow": paging.first_row,
-            "lastRow": paging.last_row,
-            "families": tables["families"],
-            "revocableKinds": tables["revocableKinds"],
-            "revokedCount": revoked_count,
-            "sets": shown,
-            "issued": records,
-            "paging": paging.to_json(),
-        })
-    }
-
-    /// `tokenStateOf(record, now)`.
-    fn token_state(&self, record: &Json, now_ms: f64) -> &'static str {
-        let skew = self.settings.value_of("oauth2.clockSkewS").as_int() as f64
-            * 1000.0;
-        let num = |k: &str| record.get(k).and_then(Json::as_f64).unwrap_or(0.0);
-        if record
-            .get("revoked")
-            .is_some_and(|v| !matches!(v, Json::Null | Json::Bool(false)))
-            || record
-                .get("jti")
-                .and_then(Json::as_str)
-                .is_some_and(|j| self.register.tokens.is_revoked(j))
-        {
-            return "revoked";
-        }
-        let (exp, nbf) = (num("exp"), num("nbf"));
-        if exp != 0.0 && exp * 1000.0 + skew <= now_ms {
-            return "expired";
-        }
-        if nbf != 0.0 && nbf * 1000.0 - skew > now_ms {
-            return "not yet valid";
-        }
-        if exp == 0.0 {
-            return "no expiry stated";
-        }
-        "valid"
-    }
-
-    /// `userRow(key)` (`buildUserRowsResolved(key)`): the register's record
-    /// and the tokens it holds, or None for nobody either names.
-    fn user_row(&self, wanted: &str) -> Option<Json> {
-        let record = self
-            .register
-            .records()
-            .into_iter()
-            .map(|(_, v)| v)
-            .find(|v| v.get("key").and_then(Json::as_str) == Some(wanted));
-        let blank = |key: &str, name: &str| {
-            json!({ "key": key, "name": name, "forms": {}, "realms": {},
-                    "protocols": {}, "authentications": 0, "firstAt": 0,
-                    "lastAt": 0, "isClient": false, "authenticated": false,
-                    "events": [], "eventsForgotten": 0,
-                    "tokens": { "issued": 0, "valid": 0, "expired": 0,
-                                "revoked": 0, "other": 0 },
-                    "artifactKinds": {}, "artifacts": 0,
-                    "lastActivityAt": 0 })
-        };
-        let mut row: Option<Json> = record.map(|r| {
-            let name = r["name"].as_str().unwrap_or(wanted).to_string();
-            let mut row = blank(wanted, &name);
-            for k in [
-                "forms",
-                "realms",
-                "protocols",
-                "authentications",
-                "firstAt",
-                "lastAt",
-                "isClient",
-                "eventsForgotten",
-            ] {
-                if let Some(v) = r.get(k) {
-                    row[k] = v.clone();
-                }
-            }
-            let known_by = r
-                .get("knownBy")
-                .and_then(Json::as_str)
-                .filter(|k| !k.is_empty());
-            row["authenticated"] = json!(known_by.is_none());
-            row["knownBy"] = json!(known_by.unwrap_or("authentication"));
-            row["events"] = r.get("events").cloned().unwrap_or(json!([]));
-            row["lastActivityAt"] =
-                r.get("lastAt").cloned().unwrap_or(json!(0));
-            row
-        });
-        let now_ms = chrono::Utc::now().timestamp_millis() as f64;
-        for record in self.register.tokens.records_in(&realm::current_id()) {
-            let text = |k: &str| {
-                record
-                    .get(k)
-                    .and_then(Json::as_str)
-                    .unwrap_or("")
-                    .to_string()
-            };
-            let holder =
-                self.register.holder_key_of(&text("username"), &text("sub"));
-            let (key, _) = self.register.identity_of(&holder);
-            if key.is_empty() || key != wanted {
-                continue;
-            }
-            let row = row.get_or_insert_with(|| blank(&key, &key));
-            bump(&mut row["forms"], holder.trim());
-            if !text("sub").is_empty() && !text("username").is_empty() {
-                bump(&mut row["forms"], &text("sub"));
-            }
-            if text("grant") == "client_credentials" {
-                row["isClient"] = json!(true);
-            }
-            bump(&mut row["tokens"], "issued");
-            let state = match self.token_state(&record, now_ms) {
-                "valid" => "valid",
-                "expired" => "expired",
-                "revoked" => "revoked",
-                _ => "other",
-            };
-            bump(&mut row["tokens"], state);
-            let issued =
-                record.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
-            if issued > row["lastActivityAt"].as_f64().unwrap_or(0.0) {
-                row["lastActivityAt"] = record["issuedAt"].clone();
-            }
-        }
-        let mut row = row?;
-        let forms = counted_rows(&row["forms"], "form");
-        let realms = counted_rows(&row["realms"], "realm");
-        let kinds = counted_rows(&row["artifactKinds"], "kind");
-        let mut protocols: Vec<Json> = row["protocols"]
-            .as_object()
-            .map(|o| {
-                o.values()
-                    .map(|f| {
-                        json!({ "protocol": f["protocol"],
-                                     "count": f["count"],
-                                     "firstAt": f["firstAt"],
-                                     "lastAt": f["lastAt"],
-                                     "methods": counted_rows(&f["methods"],
-                                                             "method") })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        protocols.sort_by(|a, b| {
-            let n = |v: &Json| v["lastAt"].as_f64().unwrap_or(0.0);
-            n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        row["forms"] = forms;
-        row["realms"] = realms;
-        row["artifactKinds"] = kinds;
-        row["protocols"] = json!(protocols);
-        Some(row)
     }
 
     /// `ldapObjectJson(key)` (`withoutSecrets(objectFor(name))`): where the
@@ -2231,7 +1899,7 @@ impl Views {
             return Some(self.users_list_json(asked));
         }
         let realm_id = realm::current_id();
-        let row = self.user_row(&wanted).or_else(|| {
+        let row = self.rows().one(&wanted).or_else(|| {
             let in_directory = self.dir.with(|t| {
                 t.realms()
                     .iter()
@@ -2417,6 +2085,32 @@ fn directory_entry_matches(
     })
 }
 
+// `deviceEntryMatches()`: the DN, or a value that is not a verifier.
+fn device_matches(entry: &sts_store::model::StoredEntry, find: &str) -> bool {
+    let model = sts_directory::DirectoryModel::get();
+    entry.dn.to_lowercase().contains(find)
+        || entry.attributes.iter().any(|(name, values)| {
+            !model.is_secret(name)
+                && values.iter().any(|v| v.to_lowercase().contains(find))
+        })
+}
+
+// `deviceShownAttributes()`.
+fn device_entry_row(entry: &sts_store::model::StoredEntry) -> Json {
+    let model = sts_directory::DirectoryModel::get();
+    let withheld = json!(["(withheld: a verifier, as from every LDAP read)"]);
+    let mut attributes = Map::new();
+    for (name, values) in &entry.attributes {
+        let shown = if model.is_secret(name) {
+            withheld.clone()
+        } else {
+            json!(values)
+        };
+        attributes.insert(model.canonical_name(name), shown);
+    }
+    json!({ "dn": entry.dn, "attributes": attributes })
+}
+
 impl Views {
     /// `directoryWindow`: the people and devices held as a window over
     /// the store (`persistence.directoryWindowWanted()`): `postgres-lru`,
@@ -2528,6 +2222,93 @@ impl Views {
                 "search": search,
                 "entries": shown,
             })
+        })
+    }
+
+    /// `ldapDevicesView(req)`'s JSON (`GET /admin-api/ldap/devices`): the
+    /// entries under `ou=devices`, the verifier withheld; and where Node
+    /// windows the directory, `windowedDevicesView()`'s, as above.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn directory_devices_json(&self, asked: &Asked<'_>) -> Json {
+        let realm_id = realm::current_id();
+        let wanted = text_of(asked.query, "q").trim().to_string();
+        let needle = wanted.to_lowercase();
+        let windowed = self.windowed();
+        self.dir.with(|t| {
+            let Some(r) = t.realms().iter().position(|x| x.id == realm_id)
+            else {
+                return json!({ "directory": false });
+            };
+            let base = &t.realms()[r].base;
+            let container = format!("ou=devices,{base}");
+            let under = format!(
+                ",{}",
+                sts_ldap::service_dn::normalize_dn(Some(&container))
+            );
+            let mut listed: Vec<&sts_store::model::StoredEntry> = t.realms()[r]
+                .entries
+                .iter()
+                .filter(|(key, _)| key.ends_with(&under))
+                .map(|(_, entry)| entry)
+                .collect();
+            listed.sort_by(|a, b| {
+                if windowed {
+                    store_order(&a.dn, &b.dn)
+                } else {
+                    sts_registers::js::locale_compare(&a.dn, &b.dn)
+                }
+            });
+            let count = listed.len();
+            let scanned = if windowed && !needle.is_empty() {
+                count.min(DIRECTORY_SEARCH_SCAN)
+            } else {
+                count
+            };
+            let filtered: Vec<&sts_store::model::StoredEntry> = listed
+                [..scanned]
+                .iter()
+                .filter(|e| needle.is_empty() || device_matches(e, &needle))
+                .copied()
+                .collect();
+            let options = Options {
+                noun: if windowed { "entries" } else { "devices" },
+                ..Options::default()
+            };
+            let paging = Paging::of(asked.query, filtered.len(), options);
+            // Past the furthest the store's walk goes nothing is shown, and
+            // `pageCap` says why.
+            let before = (paging.page - 1).saturating_mul(paging.per_page);
+            let is_past =
+                windowed && needle.is_empty() && before >= WINDOWED_PAGE_CAP;
+            let shown: Vec<Json> = paging
+                .slice(&filtered)
+                .into_iter()
+                .filter(|_| !is_past)
+                .map(device_entry_row)
+                .collect();
+            let told = sts_devices::admin::directory_table();
+            let mut out = json!({
+                "baseDn": base, "container": container,
+                "count": count, "matched": filtered.len(),
+                "shown": shown.len(),
+                "filter": { "q": (!wanted.is_empty()).then_some(&wanted) },
+                "page": paging.page, "pages": paging.pages,
+                "perPage": paging.per_page,
+                "firstRow": paging.first_row, "lastRow": paging.last_row,
+                "sourceOfTruth": told["sourceOfTruth"],
+                "schema": told["schema"],
+                "entries": shown, "paging": paging.to_json(),
+            });
+            if windowed && !needle.is_empty() {
+                out["search"] = json!({
+                    "complete": count < DIRECTORY_SEARCH_SCAN,
+                    "scanned": scanned, "scanLimit": DIRECTORY_SEARCH_SCAN,
+                });
+            }
+            if is_past {
+                out["pageCap"] = json!(WINDOWED_PAGE_CAP);
+            }
+            out
         })
     }
 

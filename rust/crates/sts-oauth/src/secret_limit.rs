@@ -154,18 +154,37 @@ impl SharedLimits {
     /// `bucketChecks(what, req, identity)`: the identity's bucket where
     /// there is one, then the address's.
     fn checks(&self, what: &str, address: &str, identity: &str) -> Vec<Check> {
+        self.checks_within(
+            what,
+            address,
+            identity,
+            (
+                self.number("security.rateLimitPerIdentity", 5),
+                self.number("security.rateLimitPerAddress", 5),
+            ),
+        )
+    }
+
+    /// The same with limits of a door's own, `(identity, address)`.
+    fn checks_within(
+        &self,
+        what: &str,
+        address: &str,
+        identity: &str,
+        limits: (i64, i64),
+    ) -> Vec<Check> {
         let mut out = Vec::new();
         if !identity.is_empty() {
             out.push(Check {
                 kind: "identity",
                 key: format!("{}|id|{}", what, identity.to_lowercase()),
-                limit: self.number("security.rateLimitPerIdentity", 5).max(1),
+                limit: limits.0.max(1),
             });
         }
         out.push(Check {
             kind: "address",
             key: format!("{}|ip|{}", what, address),
-            limit: self.number("security.rateLimitPerAddress", 5).max(1),
+            limit: limits.1.max(1),
         });
         out
     }
@@ -272,7 +291,29 @@ impl SharedLimits {
         address: &str,
         identity: &str,
     ) -> Option<LimitRefusal> {
-        let checks = self.checks(what, address, identity);
+        self.counted(what, self.checks(what, address, identity))
+            .await
+    }
+
+    /// [`SharedLimits::attempt`] with a door's own limits, `(identity,
+    /// address)`: what is counted there is not a guess at a secret.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn attempt_within(
+        &self,
+        what: &str,
+        address: &str,
+        identity: &str,
+        limits: (i64, i64),
+    ) -> Option<LimitRefusal> {
+        let checks = self.checks_within(what, address, identity, limits);
+        self.counted(what, checks).await
+    }
+
+    async fn counted(
+        &self,
+        what: &str,
+        checks: Vec<Check>,
+    ) -> Option<LimitRefusal> {
         let answers = self.counts(what, &checks).await;
         let (check, window) = checks
             .iter()

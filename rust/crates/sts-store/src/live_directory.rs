@@ -90,6 +90,8 @@ struct Log {
     /// up to date entry by entry; a realm replaced whole is logged with an
     /// empty key. Bounded: a reader further behind copies again.
     newest: Mutex<VecDeque<(u64, String, String)>>,
+    /// Told after each write, for the one task that follows the log.
+    written: Arc<tokio::sync::Notify>,
 }
 
 impl Log {
@@ -104,6 +106,7 @@ impl Log {
         while log.len() > CHANGE_LOG {
             log.pop_front();
         }
+        self.written.notify_one();
     }
 }
 
@@ -226,6 +229,13 @@ impl MemoryDirectory {
         for observer in all {
             observer.wrote(realm, writes.clone());
         }
+    }
+
+    /// Told of every write, this process's and those that came from another
+    /// node's, once it can be read. It wakes ONE waiter. A hot path (an
+    /// accessor), so it carries no span.
+    pub fn written(&self) -> Arc<tokio::sync::Notify> {
+        self.log.written.clone()
     }
 
     /// The writes taken so far. A hot path (asked before every request a

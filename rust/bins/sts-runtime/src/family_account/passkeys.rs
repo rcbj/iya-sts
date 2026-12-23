@@ -36,7 +36,7 @@ fn text(value: &Json) -> String {
 }
 
 impl Account {
-    #[tracing::instrument(level = "debug", skip(self))]
+    // Hot path: a thread's own cell is set.
     pub(super) fn chosen(&self, who: &str) -> Chosen {
         let chosen = Chosen;
         self.shared.deps.signin.webauthn.select(who, "");

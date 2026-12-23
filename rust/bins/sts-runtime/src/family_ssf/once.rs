@@ -45,7 +45,7 @@ impl Taking {
 }
 
 /// A SET is this operation's to take until this is dropped.
-struct Mine {
+pub(super) struct Mine {
     of: Arc<Taking>,
     key: String,
 }
@@ -64,6 +64,36 @@ pub(super) struct Turn {
 }
 
 impl Here {
+    /// This process's turn at something, by its name; `None` where another
+    /// has it for longer than `waits`.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub fn mine(
+        &self,
+        rt: &Handle,
+        named: String,
+        waits: Duration,
+    ) -> Option<Mine> {
+        let of = &self.taking;
+        let turn = async {
+            loop {
+                // Told from here on, so an end just after the look counts.
+                let mut ended = pin!(of.ended.notified());
+                ended.as_mut().enable();
+                if of.keys().insert(named.clone()) {
+                    return Mine {
+                        of: of.clone(),
+                        key: named.clone(),
+                    };
+                }
+                ended.await;
+            }
+        };
+        // The one that has it may want the turn this one has.
+        let waited =
+            unit::waiting(async { tokio::time::timeout(waits, turn).await });
+        rt.block_on(waited).ok()
+    }
+
     /// The right to take one SET, `key` its row in `arrivals`: a claim, or
     /// `None` where it was taken already. `Err` where another node is at it,
     /// or nobody can say; the SET is to be sent again. A copy that is being
@@ -79,28 +109,9 @@ impl Here {
         key: &str,
     ) -> Result<Option<Turn>, String> {
         let here = realm::current_id();
-        let of = &self.taking;
-        let named = format!("{here} {scope} {key}");
-        let turn = async {
-            loop {
-                // Told from here on, so an end just after the look counts.
-                let mut ended = pin!(of.ended.notified());
-                ended.as_mut().enable();
-                if of.keys().insert(named.clone()) {
-                    return Mine {
-                        of: of.clone(),
-                        key: named.clone(),
-                    };
-                }
-                ended.await;
-            }
-        };
-        // The one taking it may want the turn this one has.
-        let waited =
-            unit::waiting(async { tokio::time::timeout(WAITS, turn).await });
-        let mine = rt
-            .block_on(waited)
-            .map_err(|_| "another copy of it is being taken".to_string())?;
+        let mine = self
+            .mine(rt, format!("{here} {scope} {key}"), WAITS)
+            .ok_or("another copy of it is being taken")?;
         let taken = arrivals
             .get(key)
             .is_some_and(|row| row["verified"] == json!(true));

@@ -194,8 +194,9 @@ async function world(mode) {
     invent: false, credential: "none", attributes: {
       cn: "Signout " + w.person, givenName: "Signout", sn: w.person,
       mail: w.person + "@" + w.SP + ".example.net" } }, "created the person");
-  w.partnerKey = await S.credential("fso partner " + K.STAMP);
-  w.otherKey = await S.credential("fso somebody " + K.STAMP);
+  w.partnerKey = await S.credential("fso partner " + K.STAMP, "rsa", 3072);
+  w.otherKey = await S.credential("fso somebody " + K.STAMP, "rsa",
+                                    3072);
   w.partnerKey.der = S.b64cert(w.partnerKey.certificatePem);
   w.partnerKey.privateKey = nodeCrypto.createPrivateKey(
     w.partnerKey.privateKeyPem);
@@ -534,6 +535,29 @@ async function backChannel(w) {
     assert.ok(!live, "the session is still live");
     assert.ok(/federation\.signout/.test(rows.text), rows.text.slice(0, 300));
   });
+  const untyped = function () {
+    log.debug("Entering untyped().");
+    log.debug("Leaving untyped().");
+    return K.coded(w.SP, "STS-FED-0129", function () {
+      return K.send(bc, { form: { logout_token: logoutToken(w,
+        { sid: "no-such-sid" }, null, { alg: "RS256", kid: "fso-partner" })
+      } });
+    });
+  };
+  const plain = await untyped();
+  await K.set(w.SP, "federation.allowUntypedLogoutToken", true);
+  const allowed = await untyped();
+  await K.unset(w.SP, "federation.allowUntypedLogoutToken");
+  K.check(tag(w, "B13. a token with no typ is " + (w.product
+    ? "refused in product (STS-FED-0129), and taken once " +
+      "federation.allowUntypedLogoutToken is on" : "taken in development")),
+  function () {
+    assert.strictEqual(plain.answer.status, w.product
+      ? HttpStatus.BAD_REQUEST : HttpStatus.OK, plain.answer.text);
+    assert.strictEqual(plain.rose >= 1, w.product);
+    assert.strictEqual(allowed.answer.status, HttpStatus.OK,
+                       allowed.answer.text);
+  });
   log.debug("Leaving backChannel().");
 }
 
@@ -832,4 +856,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 72);
+K.main(test, 74);

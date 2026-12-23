@@ -271,8 +271,17 @@ async function signIns(realm, op, clerk) {
       .next === "refused" ||
               (fake.json && fake.json.ok === false), k.said(fake));
   });
-  const chosen = await authnSignin.stepAct(opened, "roles",
-                                           { roles: [ROLE] });
+  // ONE CHOICE ENDS THE STEP: eight at once start one session.
+  const all = await Promise.all(Array.from({ length: 8 }, function () {
+    return authnSignin.stepAct(opened, "roles", { roles: [ROLE] });
+  }));
+  const won = all.filter(function (one) {
+    return one.next === "redirect";
+  });
+  check("D3b. of eight submissions at once one is taken", function () {
+    assert.strictEqual(won.length, 1, all.map(k.said).join(" | "));
+  });
+  const chosen = won[0];
   check("D4. the offered role is chosen and the sign-in completes",
     function () {
       assert.strictEqual(chosen.next, "redirect", k.said(chosen));

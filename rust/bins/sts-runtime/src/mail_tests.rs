@@ -41,10 +41,14 @@ fn made(stack: &Stack, name: &str, more: Json) {
 
 /// How a person said they are to be written to.
 fn chose(stack: &Stack, name: &str, how: &str) {
+    wrote(stack, name, "stsMailEncryption", vec![how.to_string()]);
+}
+
+fn wrote(stack: &Stack, name: &str, attribute: &str, values: Vec<String>) {
     let mut tree = stack.admin.dir.tree();
     let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();
     let dn = tree.locate(r, name).unwrap().dn.clone();
-    let chosen = [("stsMailEncryption".to_string(), vec![how.to_string()])];
+    let chosen = [(attribute.to_string(), values)];
     assert!(tree.write_person_attributes(r, &dn, &chosen).unwrap());
 }
 
@@ -155,6 +159,28 @@ async fn one_act_on_ones_credentials_is_one_message() {
     stack.stop().await;
 }
 
+// A notice that could not be made does not stand in the way of the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_notice_nobody_could_make_does_not_silence_the_next() {
+    use crate::account_events::Change;
+    let stack = started(development(json!({}))).await;
+    made(&stack, "opal", json!({}));
+    let change = |kind: &str| {
+        Change::Credential(json!({
+            "username": "opal", "credentialType": kind,
+            "changeType": "delete", "initiatingEntity": "admin" }))
+    };
+    // A thread of its own has no runtime to tell it on.
+    let (signals, lost) = (stack.signals.clone(), change("app"));
+    std::thread::spawn(move || signals.say(lost))
+        .join()
+        .unwrap();
+    stack.signals.say(change("yubiotp"));
+    let told = outbox(&stack, "opal", "credential-changed").await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    stack.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_administrators_link_is_mailed_and_not_shown() {
     let stack = started(development(json!({}))).await;
@@ -172,7 +198,11 @@ async fn an_administrators_link_is_mailed_and_not_shown() {
     assert!(token.len() > 20, "{link}");
     assert!(!done.to_string().contains(token), "{done}");
 
+    // An address an administrator gave counts as verified, until it does not.
     let body = json!({ "user": "rae" });
+    let asked = view(&stack, "sendMailVerificationLink", "verify", &body);
+    assert_eq!(asked.body["verified"], true, "{}", asked.body);
+    wrote(&stack, "rae", "stsMailVerified", Vec::new());
     let asked = view(&stack, "sendMailVerificationLink", "verify", &body);
     assert_eq!(asked.status, 200, "{}", asked.body);
     let mailed = outbox(&stack, "rae", "address-verification").await;

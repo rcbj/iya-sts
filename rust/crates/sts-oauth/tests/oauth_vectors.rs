@@ -564,6 +564,7 @@ async fn token_endpoint() {
                 ciba: None,
                 consents: None,
                 offers: none_offered(),
+                servers: None,
                 sightings: Default::default(),
             };
             let form: Vec<(String, String)> = case["form"]
@@ -714,6 +715,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
         _: &str,
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
+    }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
     }
 }
 

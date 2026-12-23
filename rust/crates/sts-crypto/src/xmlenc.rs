@@ -370,28 +370,7 @@ fn b64(bytes: &[u8]) -> String {
 
 /// Node's `Buffer.from(text, 'base64')`: lenient, never failing.
 fn b64_lenient(text: &str) -> Vec<u8> {
-    use base64::alphabet::STANDARD;
-    use base64::engine::{
-        DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig,
-    };
-    use base64::Engine;
-    let cleaned: String = text
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == '/')
-        .collect();
-    let engine = GeneralPurpose::new(
-        &STANDARD,
-        GeneralPurposeConfig::new()
-            .with_decode_padding_mode(DecodePaddingMode::Indifferent)
-            .with_decode_allow_trailing_bits(true),
-    );
-    let usable = cleaned.len() - cleaned.len() % 4
-        + if cleaned.len() % 4 >= 2 {
-            cleaned.len() % 4
-        } else {
-            0
-        };
-    engine.decode(&cleaned[..usable]).unwrap_or_default()
+    crate::secrets::node_base64(text)
 }
 
 /// Section 5.4.1's KDF over Z.

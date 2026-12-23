@@ -20,7 +20,7 @@
 //! somebody who is gone, as Node can.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
@@ -30,7 +30,7 @@ use sts_directory::Directory;
 
 use crate::applications::ApplicationRegistry;
 use crate::port::{Approvals, Audit};
-use crate::roles::Roles;
+use crate::roles::{Roles, SelectedRoles};
 
 /// WHO ELSE HOLDS SOMETHING IN A PERSON'S NAME, filled at the start by the
 /// families that do: every [`Registers`] of the runtime shares one. A slot
@@ -38,8 +38,18 @@ use crate::roles::Roles;
 /// again under the name, with no sign of it, so [`Forgetters::unfilled`]
 /// names each, the start logs them and a test over the assembled runtime
 /// holds the list (`forgetPersonHoldings()`).
+///
+/// With it goes the one question a role register asks outside itself, for
+/// the same reason: the dynamic roles a session chose. A register that is
+/// not told issues a token without them.
 #[derive(Clone, Default)]
-pub struct Forgetters(Arc<Mutex<BTreeMap<&'static str, ForgetsPerson>>>);
+pub struct Forgetters(Arc<Slots>);
+
+#[derive(Default)]
+struct Slots {
+    people: Mutex<BTreeMap<&'static str, ForgetsPerson>>,
+    chosen: OnceLock<Arc<dyn SelectedRoles>>,
+}
 
 /// Forgets what is held under a name, in the ambient realm. It is asked as
 /// [`Approvals::forget_approver`] is, under its two conditions.
@@ -55,6 +65,22 @@ pub const IDENTITY: &str = "identity register";
 
 /// Every slot there is.
 const SLOTS: [&str; 4] = [APPROVALS, PENDING, DETAILS, IDENTITY];
+
+impl SelectedRoles for Forgetters {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn selected_for(
+        &self,
+        username: &str,
+        session_id: &str,
+        applications: &[String],
+    ) -> Vec<String> {
+        self.0
+            .chosen
+            .get()
+            .map(|r| r.selected_for(username, session_id, applications))
+            .unwrap_or_default()
+    }
+}
 
 impl Forgetters {
     /// Fills the slot, once: false where it was filled already.
@@ -75,17 +101,28 @@ impl Forgetters {
     fn held(
         &self,
     ) -> std::sync::MutexGuard<'_, BTreeMap<&'static str, ForgetsPerson>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.people.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `roles.setSelectionReader()`, for every register of the runtime.
+    /// False where it was given already.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn chosen(&self, reader: Arc<dyn SelectedRoles>) -> bool {
+        self.0.chosen.set(reader).is_ok()
     }
 
     /// What nobody has filled.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn unfilled(&self) -> Vec<&'static str> {
         let held = self.held();
-        SLOTS
+        let mut out: Vec<&'static str> = SLOTS
             .into_iter()
             .filter(|slot| !held.contains_key(slot))
-            .collect()
+            .collect();
+        if self.0.chosen.get().is_none() {
+            out.push("the roles a session chose");
+        }
+        out
     }
 
     fn person_gone(&self, name: &str) {

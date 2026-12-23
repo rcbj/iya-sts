@@ -49,6 +49,8 @@ mod branding;
 mod claims;
 #[path = "admin_connection.rs"]
 mod connection;
+#[path = "admin_consents.rs"]
+mod consents;
 #[path = "admin_directory_pages.rs"]
 mod directory_pages;
 #[path = "admin_factors.rs"]
@@ -78,15 +80,19 @@ mod policies;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
 #[path = "admin_roles.rs"]
-mod roles;
+pub(crate) mod roles;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
 #[path = "admin_sessions.rs"]
 mod sessions;
+#[path = "admin_tokens.rs"]
+mod tokens;
 #[path = "admin_used_assertions.rs"]
 mod used_assertions;
+#[path = "admin_user_rows.rs"]
+pub(crate) mod user_rows;
 #[path = "admin_views.rs"]
-mod views;
+pub(crate) mod views;
 pub(crate) use views::text_of;
 #[path = "admin_xacml.rs"]
 mod xacml;
@@ -192,6 +198,8 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     pub trust: Arc<crate::trust::Trust>,
     pub documents: Arc<DocumentSlot>,
     pub signals: crate::account_events::Signals,
@@ -217,6 +225,8 @@ pub struct AdminParts {
     /// The identity register, written by every sign-in and read by the
     /// views (`admin_identity.rs`).
     pub identities: Arc<identity::IdentityRecords>,
+    /// What was issued that is no JWT.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
     /// What is counted of every decision, and who numbers a policy change.
@@ -251,6 +261,8 @@ pub struct LiveDir {
     persistence: Arc<Persistence>,
     pub(crate) tree: Arc<SharedDirectory>,
     copy: LiveCopy,
+    // Whose devices go when a person does.
+    pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
     // realm: forgotten with it.
     containers: Mutex<HashMap<(String, String), Contained>>,
@@ -283,8 +295,10 @@ impl LiveDir {
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
         tree: Arc<SharedDirectory>,
+        devices: Arc<crate::devices::Register>,
     ) -> Arc<LiveDir> {
         Arc::new(LiveDir {
+            devices,
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
@@ -406,9 +420,13 @@ impl LiveDir {
         let as_of = unmoved.then(|| self.copy.seen());
         // The lock first: it is what makes the writes noted the caller's.
         let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-        let touched = self.copy.touched.take();
+        let mut touched = self.copy.touched.take();
         if touched.is_empty() {
             return true;
+        }
+        let owed = self.forget_devices(&mut tree, &touched);
+        if !owed.is_empty() {
+            touched.extend(self.copy.touched.take());
         }
         let in_a_unit = sts_core::unit::inside();
         let mut by_realm: indexmap::IndexMap<String, Vec<String>> =
@@ -470,7 +488,44 @@ impl LiveDir {
         } else {
             self.copy.wrote(before, applied);
         }
+        drop(tree);
+        self.devices.follow_kept(owed);
         true
+    }
+
+    // The devices of the people an act deleted go in the same act, through
+    // whichever door it came: a person made again under the name would own
+    // them.
+    fn forget_devices(
+        &self,
+        tree: &mut Directory,
+        touched: &[(String, String)],
+    ) -> Vec<(String, Vec<sts_devices::follow::Step>)> {
+        let mut gone = Vec::new();
+        let mut realms: Vec<&String> = touched.iter().map(|t| &t.0).collect();
+        realms.dedup();
+        for id in realms {
+            let Some(r) = Self::realm_index(tree, id) else {
+                continue;
+            };
+            let taken: Vec<WriteOver> = touched
+                .iter()
+                .filter(|(one, _)| one == id)
+                .map(|(_, key)| WriteOver {
+                    was: self.copy.own().base(&(id.clone(), key.clone())),
+                    mine: tree.get(r, key).cloned(),
+                    key: key.clone(),
+                })
+                .collect();
+            let base = tree.realms()[r].base.clone();
+            for dn in crate::devices::people_gone(&taken, &base) {
+                gone.push((id.clone(), dn));
+            }
+        }
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        self.devices.forget_owners(tree, &gone)
     }
 
     /// The live directory's change count.
@@ -2366,6 +2421,7 @@ struct Setup {
     apps: Arc<ApplicationRegistry>,
     people: Arc<sts_registers::people::People>,
     tokens: Arc<sts_oauth::minted::TokenRegister>,
+    artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     sessions: Arc<sts_authn::Sessions>,
     dir: Arc<LiveDir>,
     started: std::time::Instant,
@@ -2433,7 +2489,7 @@ impl SetupPorts for Setup {
             "tokensHeld": held.0,
             "tokensHeldOnly": false,
             "tokensRevoked": held.1,
-            "artifactsHeld": 0,
+            "artifactsHeld": self.artifacts.held(),
             "signOnSessions": self.sessions_held(),
             "usersKnown": people,
             "usersAuthenticatedHere": 0,
@@ -2504,11 +2560,24 @@ impl SetupPorts for Setup {
             .collect();
         Some(self.views.roles.of_application(identifier, &required))
     }
+    fn application_software_statements(&self, row: &Json) -> Option<Json> {
+        self.families.application_software_statements(row)
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
-        self.node.answer(asked).or_else(|| self.views.answer(asked))
+        let answered = self.node.answer(asked);
+        let mut answered = answered.or_else(|| self.views.answer(asked))?;
+        if asked.operation_id == "getUsers" && answered.body["known"] == true {
+            // The key pairs are the enrollment register's, which is made
+            // after the views are.
+            let key = answered.body["user"]["key"].as_str().unwrap_or("");
+            if let Some(held) = self.families.person_credentials(key) {
+                answered.body["credentials"] = held;
+            }
+        }
+        Some(answered)
     }
 }
 
@@ -2700,6 +2769,7 @@ pub(crate) struct RegisterParts {
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    pub devices: Arc<crate::devices::Register>,
     pub audit: Arc<sts_audit::AuditLog>,
     /// Which certificates an application may register.
     pub trust: Arc<sts_trust::door::Door>,
@@ -2745,6 +2815,7 @@ impl Registers {
             parts.live.clone(),
             parts.persistence.clone(),
             tree.clone(),
+            parts.devices.clone(),
         );
         parts.lifecycle.forgotten_by(&dir);
         let effects = crate::solo::AuditedEffects::new(
@@ -2813,6 +2884,7 @@ impl Registers {
             Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
             Arc::new(RegSettings(settings.clone())),
         ));
+        roles.set_selection_reader(Arc::new(parts.forgetters.clone()));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
         let service_accounts =
@@ -2990,6 +3062,7 @@ impl AdminStack {
         // protocol family's own are (`family.rs`).
         let register_parts = RegisterParts {
             lifecycle: parts.lifecycle.clone(),
+            devices: parts.devices.clone(),
             signals: parts.signals.clone(),
             claims: parts.claims.clone(),
             settings: settings.clone(),
@@ -3008,7 +3081,7 @@ impl AdminStack {
             mode: mode.clone(),
             selected: parts.selected.clone(),
         });
-        let resolver = Arc::new(crate::claim_sets::Resolver::new(
+        let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),
             &settings,
             &mode,
@@ -3016,7 +3089,8 @@ impl AdminStack {
             &registers.dir,
             &registers.apps,
             &registers.roles,
-        ));
+        );
+        let resolver = Arc::new(resolver.telling(&parts.signals));
         let console_claims = claims::ConsoleClaims {
             requested: sts_oauth::requested_claims::RequestedClaims {
                 directory: Arc::new(crate::oauth::ClaimEntries(
@@ -3247,6 +3321,12 @@ impl AdminStack {
         let families =
             Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
+        crate::trust::pin_sources::of_registers(
+            &parts.trust.pins,
+            &settings,
+            &apps,
+            &dir,
+        );
         let services = Arc::new(Services {
             passwords: Arc::new(crate::breach_ranges::Screen(
                 parts.breached.clone(),
@@ -3328,6 +3408,7 @@ impl AdminStack {
                         register: identity_register.clone(),
                         settings: settings.clone(),
                         mode: mode.clone(),
+                        back: parts.oauth.channels.back.clone(),
                         audit: parts.audit.clone(),
                     },
                     service_accounts:
@@ -3339,6 +3420,19 @@ impl AdminStack {
                             mode: mode.clone(),
                         },
                     xacml: console_xacml,
+                    consents: consents::ConsoleConsents {
+                        apps: apps.clone(),
+                        dir: dir.clone(),
+                        endpoint: parts.oauth.tokens.clone(),
+                        audit: parts.audit.clone(),
+                    },
+                    issued: tokens::ConsoleTokens {
+                        register: register.clone(),
+                        artifacts: parts.artifacts.clone(),
+                        endpoint: parts.oauth.tokens.clone(),
+                        identities: identity_register.clone(),
+                        settings: settings.clone(),
+                    },
                     policies: policies::ConsolePolicies {
                         mail: mail.mail.clone(),
                         dir: dir.clone(),
@@ -3371,6 +3465,7 @@ impl AdminStack {
                 apps,
                 people,
                 tokens: register,
+                artifacts: parts.artifacts.clone(),
                 sessions: parts.sessions.clone(),
                 dir: dir.clone(),
                 started: std::time::Instant::now(),

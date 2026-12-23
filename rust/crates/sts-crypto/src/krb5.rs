@@ -45,7 +45,6 @@ use md4::Md4;
 use md5::{Digest, Md5};
 use openssl::error::ErrorStack;
 use openssl::hash::MessageDigest;
-use openssl::pkey::PKey;
 use openssl::sign::Signer;
 use openssl::symm::{Cipher, Crypter, Mode};
 use rc4::{KeyInit, Rc4, StreamCipher};
@@ -290,14 +289,17 @@ pub fn hmac(
     message: &[u8],
 ) -> CryptoResult<Vec<u8>> {
     let md = match hash_name {
-        "MD5" => return Ok(hmac_md5(key, message)),
+        "MD5" => {
+            crate::mac::key(key)?;
+            return Ok(hmac_md5(key, message));
+        }
         "SHA-1" => MessageDigest::sha1(),
         "SHA-256" => MessageDigest::sha256(),
         "SHA-384" => MessageDigest::sha384(),
         "SHA-512" => MessageDigest::sha512(),
         other => return Err(refuse(format!("krb5: no HMAC over {}", other))),
     };
-    let k = PKey::hmac(key).map_err(ossl)?;
+    let k = crate::mac::key(key)?;
     let mut s = Signer::new(md, &k).map_err(ossl)?;
     s.update(message).map_err(ossl)?;
     s.sign_to_vec().map_err(ossl)

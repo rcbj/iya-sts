@@ -867,9 +867,9 @@ impl SurfaceHost {
         registry: Arc<RealmRegistry>,
         root: WebRoot,
     ) -> Arc<SurfaceHost> {
-        let catalogs = Arc::new(crate::i18n::Catalogs::load(
+        let catalogs = crate::i18n::Catalogs::shared(
             &crate::i18n::Catalogs::dir_in(&root.0),
-        ));
+        );
         let version = sts_core::version::load(&root.0);
         let locales = Arc::new(LateLocales::default());
         let branding = Branding::new(Some(settings.clone()));

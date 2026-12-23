@@ -57,6 +57,7 @@ use super::exchange_assertion::{consumed, is_assertion_type};
 use super::{s, values_of, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
 use crate::assertion_grant::Asserted;
+use crate::delegation_acts::Act;
 use crate::delegation_policy::{
     may_act_names, row_text, DelegationPolicy, NoDelegationDirectory, Question,
 };
@@ -998,10 +999,10 @@ impl TokenEndpoint {
         } else {
             exchange_audiences.clone()
         };
-        let exchange_type = if issued_semantics == "impersonation" {
-            "oauth-impersonation"
+        let exchange_act = if issued_semantics == "impersonation" {
+            Act::OauthImpersonation
         } else {
-            "oauth-delegation"
+            Act::OauthDelegation
         };
         let subject_presented = if !subject_username.is_empty() {
             subject_username.clone()
@@ -1039,8 +1040,8 @@ impl TokenEndpoint {
             };
             let first = decision.targets.first().cloned().unwrap_or_default();
             if let Some(acts) = &self.acts {
-                acts.record(&json!({
-                    "protocol": "OAuth 2.0", "type": exchange_type,
+                acts.record(exchange_act, &json!({
+                    "protocol": "OAuth 2.0",
                     "outcome": "refused",
                     "initial": { "presented": subject_presented,
                                  "what": "the subject of the token presented" },
@@ -1275,8 +1276,8 @@ impl TokenEndpoint {
                         } else { "did not ask for one" }),
                 }));
             }
-            acts.record(&json!({
-                "protocol": "OAuth 2.0", "type": exchange_type,
+            acts.record(exchange_act, &json!({
+                "protocol": "OAuth 2.0",
                 "outcome": "issued",
                 "initial": {
                     "presented": if subject_presented.is_empty() {

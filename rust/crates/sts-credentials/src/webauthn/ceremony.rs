@@ -79,22 +79,7 @@ pub fn to_base64url(bytes: &[u8]) -> String {
 /// outside the alphabet are skipped, padding and both alphabets accepted.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn from_base64url(text: &str) -> Vec<u8> {
-    let cleaned: String = text
-        .chars()
-        .filter_map(|c| match c {
-            '+' => Some('-'),
-            '/' => Some('_'),
-            c if c.is_ascii_alphanumeric() || c == '-' || c == '_' => Some(c),
-            _ => None,
-        })
-        .take_while(|_| true)
-        .collect();
-    let cut = if cleaned.len() % 4 == 1 {
-        &cleaned[..cleaned.len() - 1]
-    } else {
-        &cleaned[..]
-    };
-    URL_SAFE_NO_PAD.decode(cut).unwrap_or_default()
+    sts_crypto::b64::decode_as_node(text)
 }
 
 /// The flags byte.
@@ -654,4 +639,18 @@ pub fn verify_assertion(input: &AssertionInput) -> Result<Json, String> {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn bits_that_make_no_byte_are_dropped() {
+        // Node reads "AB" as one zero byte, whatever the last bits say.
+        assert_eq!(from_base64url("AB"), [0]);
+        assert_eq!(from_base64url("AA=="), [0]);
+    }
 }

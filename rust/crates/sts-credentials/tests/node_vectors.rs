@@ -55,8 +55,8 @@ use sts_credentials::ports::{
 use sts_credentials::session_checks::SessionChecks;
 use sts_credentials::totp::Totp;
 use sts_credentials::webauthn::enrolment::{
-    cloned_key_verdict, declare_pending_keys, KeyDoors, KeyDoorsDeps, KeyPorts,
-    PasskeyProfile, WebauthnRules,
+    cloned_key_verdict, declare_pending_admin_keys, declare_pending_keys,
+    KeyDoors, KeyDoorsDeps, KeyPorts, PasskeyProfile, WebauthnRules,
 };
 use sts_credentials::webauthn::trust::{
     AndroidStatus, AttestationPorts, Metadata, Revocation,
@@ -1276,6 +1276,7 @@ fn key_doors_over(tape: &Arc<Tape>) -> KeyDoors {
         ports: tape.clone(),
         attestation: tape.clone(),
         pending: declare_pending_keys(&life, &StoreHandles::new()),
+        pending_admin: declare_pending_admin_keys(&life, &StoreHandles::new()),
     })
 }
 

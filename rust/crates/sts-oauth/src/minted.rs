@@ -117,6 +117,8 @@ pub struct IssuedUnder {
     pub grant_id: String,
     pub grant_refresh: bool,
     pub cert_spki: String,
+    /// The grant a refreshed chain descends from; empty for any other.
+    pub origin_grant: String,
 }
 
 /// `admin_stats.tokens`.
@@ -241,7 +243,7 @@ impl TokenRegister {
         };
         let cnf = payload.get("cnf");
         let x5t = or_text(cnf.and_then(|c| c.get("x5t#S256")));
-        let record = json!({
+        let mut record = json!({
             "key": jti,
             "jti": jti,
             "kind": kind,
@@ -277,6 +279,10 @@ impl TokenRegister {
             "revokedVia": "",
             "length": signed.encode_utf16().count(),
         });
+        // Only on a refresh, so every other row is the shape it always was.
+        if !under.origin_grant.is_empty() {
+            record["originGrant"] = json!(under.origin_grant);
+        }
         if !jti.is_empty() {
             self.tokens.in_realm(realm).set(&jti, record.clone());
         }
@@ -345,6 +351,30 @@ impl TokenRegister {
             view.set(jti, record);
         }
         first
+    }
+
+    /// `revokedByGrant()`: whether the token was revoked with its grant.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn revoked_by_grant(&self, jti: &str) -> bool {
+        self.revoked.by_grant(jti)
+    }
+
+    /// `restore()`: whether the token had been revoked. No authorization
+    /// server can undo a revocation; this one is for experimenting.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn restore(&self, realm: &str, jti: &str) -> bool {
+        if self.revoked.by_grant(jti) {
+            return false;
+        }
+        let was = self.revoked.restore(jti);
+        let view = self.tokens.in_realm(realm);
+        if let Some(mut record) = view.get(jti) {
+            record["revoked"] = json!(false);
+            record["revokedAt"] = json!(0);
+            record["revokedVia"] = json!("");
+            view.set(jti, record);
+        }
+        was
     }
 
     /// `revokeWhere(predicate, via)`: every revocable, unrevoked record the

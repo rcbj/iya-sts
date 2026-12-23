@@ -419,6 +419,32 @@ impl Stores {
         }
     }
 
+    /// A relationship's stream begun anew, over the row whose `epoch` is
+    /// given: every member is stamped, so that nothing another node wrote
+    /// into the row before is brought into this one. False where the row is
+    /// another by now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn partner_anew(
+        &self,
+        fed_id: &str,
+        now_ms: i64,
+        epoch: &str,
+        mut anew: Object,
+    ) -> bool {
+        let here = realm::current_id();
+        let turn = self.row_turns.of(&here);
+        let _held = taken(&turn);
+        let view = self.partner_streams.in_realm(&here);
+        let mut before = view.get(fed_id).map(object).unwrap_or_default();
+        if field(&before, "epoch") != epoch {
+            return false;
+        }
+        before.retain(|name, _| name == "at" || !anew.contains_key(name));
+        partner_rows::stamp(fed_id, Some(&before), &mut anew, now_ms);
+        view.set(fed_id, Json::Object(anew));
+        true
+    }
+
     /// The CAEP register's rows as they are now, the oldest first.
     /// A hot path, so it carries no span.
     pub fn caep_rows(&self) -> Rows {

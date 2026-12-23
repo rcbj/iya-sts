@@ -1760,8 +1760,11 @@ impl KeySet {
         let Some(row) = JwsAlg::by_name(alg) else {
             return Vec::new();
         };
-        if row.is_post_quantum() || matches!(row.family, Family::Hmac(_)) {
+        if matches!(row.family, Family::Hmac(_)) {
             return Vec::new();
+        }
+        if row.is_post_quantum() {
+            return self.own_pq_candidates(alg, now_ms);
         }
         if matches!(row.family, Family::Rsa(_) | Family::RsaPss(_)) {
             return self.own_rsa_candidates(now_ms);
@@ -1805,6 +1808,30 @@ impl KeySet {
             }
         }
         out
+    }
+
+    /// The post-quantum half (Node's #1368): the public JWK of the realm's
+    /// key of `alg`, once it is made, and of its `next` and its retired ones
+    /// still in their grace.
+    fn own_pq_candidates(
+        &self,
+        alg: &str,
+        now_ms: f64,
+    ) -> Vec<(String, JwsKey)> {
+        let made = self.blob["pqKeys"].as_array().into_iter().flatten();
+        let unit = format!("jose:{alg}");
+        let standby = self.live_standby_rows(now_ms, |one| one["unit"] == unit);
+        made.filter(|one| one["alg"] == alg)
+            .chain(standby)
+            .filter_map(|one| {
+                let jwk = &one["publicJwk"];
+                let kid = jwk["kid"].as_str().or(one["kid"].as_str())?;
+                let key = JwsKey::from_jwk(jwk).inspect_err(|why| {
+                    tracing::debug!("keystore: {alg} {kid} skipped: {why}");
+                });
+                Some((kid.to_string(), key.ok()?))
+            })
+            .collect()
     }
 
     /// `verifyOwnJws()`: a JWT this realm signed, verified against each key

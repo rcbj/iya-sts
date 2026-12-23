@@ -39,6 +39,11 @@ pub const FILED: &[(&str, By, Option<Sort>)] = &[
     ("oauth2_bcp.grantTokens", family, None),
     ("ssf_streams.queued", stream, None),
     ("ssf_receivers.inbox", surface, None),
+    (
+        "ssh_user_ca.issued",
+        ssh_certificate,
+        Some(ssh_certificate_sort),
+    ),
 ];
 
 /// Declares them.
@@ -84,6 +89,29 @@ fn stream(row: &Json, _key: &str) -> Vec<String> {
 
 fn surface(row: &Json, _key: &str) -> Vec<String> {
     member(row, "surface")
+}
+
+/// An SSH user certificate: whose it is, its key, whether it is revoked (the
+/// list a host reads is made of those) and whether an entry names it.
+fn ssh_certificate(row: &Json, _key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    out.extend(text(row, "ownerSubject").map(|v| format!("o:{v}")));
+    out.extend(text(row, "keyFingerprint").map(|v| format!("k:{v}")));
+    out.extend(text(row, "revokedAt").map(|_| "r:1".to_string()));
+    let entry = row.get("entry").and_then(Json::as_str);
+    if matches!(entry, Some("held" | "pending")) {
+        out.push("e:1".into());
+    }
+    out
+}
+
+fn ssh_certificate_sort(row: &Json, _key: &str) -> Option<Json> {
+    let at = text(row, "issuedAt")?;
+    let at = chrono::DateTime::parse_from_rfc3339(&at)
+        .inspect_err(|e| tracing::debug!("ssh: no instant: {e}"))
+        .ok()?
+        .timestamp_millis();
+    (at > 0).then(|| Json::from(at as f64))
 }
 
 /// A person's record in one process, filed under the person.

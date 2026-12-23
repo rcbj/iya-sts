@@ -46,7 +46,7 @@ impl Rules<'_> {
 }
 
 /// The data keys, in the ambient realm.
-pub(super) struct Keys<'a>(pub &'a FamilyDeps);
+pub(crate) struct Keys<'a>(pub &'a FamilyDeps);
 
 impl Vault for Keys<'_> {
     fn persists(&self) -> bool {
@@ -84,7 +84,7 @@ pub(super) fn relationships_in(dir: &LiveDir) -> Arc<Vec<Entry>> {
 
 /// A relationship, off its entry.
 // A hot path: no span.
-pub(super) fn record_of(entry: &Entry) -> Record {
+pub(crate) fn record_of(entry: &Entry) -> Record {
     Record::from_attributes(
         entry
             .attributes

@@ -43,7 +43,9 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
 
+mod partners;
 mod passkeys;
+pub mod roles;
 pub use passkeys::POST_LOGIN_PATH;
 
 /// The screen.
@@ -133,6 +135,8 @@ pub struct Fields {
     pub use_webauthn: String,
     pub webauthn_only: String,
     pub remember_browser: String,
+    /// `choose_roles`: whether to be asked which dynamic roles to use.
+    pub choose_roles: String,
     pub device_fp: String,
     /// `passkey_credential`: the ceremony's JSON (#474).
     pub passkey_credential: String,
@@ -199,6 +203,8 @@ pub struct SignIn {
     pub metadata: Arc<dyn crate::passkey_wiring::Outside>,
     /// `common/post_login.ts`'s progress rows (#1096).
     pub post_login: Arc<dyn PostLogin>,
+    /// The partners people sign in through, filled by their family.
+    pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
 }
 
 /// The issuance policy's sentence, as the screen says it.
@@ -276,6 +282,11 @@ impl SignIn {
         let step = self.stores.mfa.get(id)?;
         if number(step.get("expires")) < self.now() {
             self.stores.mfa.delete(id);
+            return None;
+        }
+        // A role step likewise: only its own answer ends it, or a code
+        // posted to its id would start the held session with no choice.
+        if step["roles"].is_object() && accepts != "any" && accepts != "roles" {
             return None;
         }
         if truthy(step.get("postLogin"))
@@ -530,7 +541,7 @@ impl SignIn {
     }
 
     /// `screenView(req, record, problem)`: every decision the screen's
-    /// markup was drawn under, as facts. The federation partners, the
+    /// markup was drawn under, as facts. The
     /// Kerberos door, the wallet, a passkey with no username, the
     /// certificate on the connection and the post-quantum panel are the
     /// slices' that port those doors; until then each is answered as Node
@@ -587,23 +598,6 @@ impl SignIn {
             Sentence::put(&all, &mut said);
             said
         };
-        let details: Vec<Json> = record
-            .get("details")
-            .and_then(Json::as_array)
-            .map(|l| {
-                l.iter()
-                    .map(|d| {
-                        let note = d.get("note");
-                        json!({ "label": text(d.get("label")),
-                                "value": match d.get("value") {
-                                    None | Some(Json::Null) => String::new(),
-                                    v => text(v) },
-                                "note": if truthy(note) { text(note) }
-                                        else { String::new() } })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let remember = self.facts.remembers_browsers() && locked.is_empty();
         let anonymous =
             truthy(Some(&self.facts.setting("authn.unauthenticatedSessions")))
@@ -674,8 +668,8 @@ impl SignIn {
                          "passwordless": truthy(record.get("forcePasswordless")),
                          "via": text(record.get("mechanismVia")) },
             "remember": remember,
-            // The dynamic role choice (#1072) is not drawn by this runtime.
-            "chooseRoles": false,
+            "chooseRoles": locked.is_empty() && self.facts.roles()
+                .role_box_offered(&text(record.get("application"))),
             "anonymous": anonymous,
             "passkey": passkey,
             "usernameless": usernameless,
@@ -688,15 +682,13 @@ impl SignIn {
             "forgot": if locked.is_empty() && self.facts.offers_password_reset() {
                 "/portal/forgot-password" } else { "" },
             "partners": if partners_offered {
-                record.get("federation").and_then(|f| f.get("partners")).cloned()
-                    .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()))
-                    .map(|_| Json::Null).unwrap_or(Json::Null)
+                self.partners_offered(record)
             } else { Json::Null },
             "kerberos": if kerberos_offered { kerberos } else { Json::Null },
             "wallet": if wallet_offered { wallet } else { Json::Null },
             "verifiesCredentials": self.facts.predicate("verifiesCredentials"),
             "fingerprint": self.facts.fingerprinting(),
-            "details": details,
+            "details": partners::details_of(record),
         })
     }
 
@@ -837,6 +829,9 @@ impl SignIn {
             ));
         }
         record["rememberBrowser"] = json!(fields.remember_browser == "1");
+        // Carried the same way, so that whichever step finishes the sign-in
+        // knows whether to ask.
+        record["chooseRoles"] = json!(fields.choose_roles == "1");
         match action {
             "certificate" => {
                 return Outcome::Unported("continueWithCertificate")
@@ -1631,6 +1626,12 @@ impl SignIn {
             answer.cookies = response.cookies;
             return answer;
         }
+        // A SESSION HELD FOR THE ROLE STEP (#1072): its step, or at once the
+        // session with no dynamic role, in place of the refusal.
+        if let Some(mut answer) = self.role_step(call, record, username, said) {
+            answer.cookies.extend(response.cookies);
+            return answer;
+        }
         // A SESSION HELD FOR A POST-LOGIN ACTIVITY (#1096): its step, in
         // place of the refusal.
         if let Some(mut answer) =
@@ -1763,6 +1764,16 @@ impl SignIn {
             ));
         }
         let step = self.mfa_step_for(id, page);
+        if page == "roles" {
+            return step
+                .filter(|s| text(s.get("factor")) == "roles")
+                .filter(|s| s["roles"].is_object())
+                .ok_or_else(|| {
+                    let why =
+                        Sentence::say("refusals.authn.afterStepGone", &[]);
+                    (codes::STS_AUTHN_0019, why)
+                });
+        }
         if page == "post-login" {
             return match step {
                 Some(s) if text(s.get("factor")) == "post-login" && truthy(s.get("postLogin")) => Ok(s),
@@ -2044,6 +2055,9 @@ impl SignIn {
             }
             "setup" => {
                 view["setup"] = self.mfa_setup_facts(call, &step);
+            }
+            "roles" => {
+                view["roles"] = SignIn::roles_view(&step);
             }
             "post-login" => {
                 view["postLogin"] = self.post_login_view(&step);

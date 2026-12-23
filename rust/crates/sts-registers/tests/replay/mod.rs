@@ -296,6 +296,9 @@ impl Applications for Replay {
     fn for_permission(&self, id: &str) -> Value {
         self.answer("applications", "forPermission", json!([id]))
     }
+    fn for_client_id(&self, client_id: &str) -> Value {
+        self.answer("applications", "forClientId", json!([client_id]))
+    }
     fn setting_for(&self, identifier: &str, key: &str) -> Value {
         let row = self
             .calls

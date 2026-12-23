@@ -460,12 +460,13 @@ impl Scep {
     // THE MESSAGE TYPES.
     // -----------------------------------------------------------------
 
-    fn spki_sha256(pem: &str) -> String {
-        sts_pki::x509::keys::pem_to_der(pem)
-            .map(|d| {
-                sts_pki::der::hex(&sts_crypto::jws_alg::Hash::Sha256.digest(&d))
-            })
-            .unwrap_or_default()
+    fn spki_sha256(pem: &str) -> Option<String> {
+        let der = sts_pki::x509::keys::pem_to_der(pem).ok()?;
+        if der.is_empty() {
+            return None;
+        }
+        let digest = sts_crypto::jws_alg::Hash::Sha256.digest(&der);
+        Some(sts_pki::der::hex(&digest))
     }
 
     /// `readRequest(message, raKeys)`: the CSR, the cipher, the CSR's hash.
@@ -547,8 +548,9 @@ impl Scep {
             pki_message::describe_certificate(&[])
                 .unwrap_or_else(empty_described)
         });
-        let same_key =
-            Scep::spki_sha256(&csr.public_key_pem) == signer.spki_sha256;
+        // Two keys that do not read are not one key.
+        let same_key = Scep::spki_sha256(&csr.public_key_pem)
+            .is_some_and(|own| own == signer.spki_sha256);
         if same_key
             && !signer.self_issued
             && self
@@ -662,6 +664,7 @@ impl Scep {
                 key_source: "client".into(),
                 key_alg: csr.key_alg.clone(),
                 via: "scep".into(),
+                attestations: csr.attestations.clone(),
                 ..Default::default()
             })
             .await;

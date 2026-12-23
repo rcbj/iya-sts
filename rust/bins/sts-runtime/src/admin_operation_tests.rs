@@ -29,9 +29,19 @@ const PERMITS: &str = r#"<Policy
   <Rule RuleId="everybody" Effect="Permit"/>
 </Policy>"#;
 
-/// One request's turn: the live entries first, what it wrote put back.
+/// One request's turn: the live entries first, what it wrote put back. A
+/// job of the start that has the turn meanwhile would take out what this
+/// one wrote.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn request<T>(stack: &Stack, act: impl FnOnce() -> T) -> T {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let _turn = loop {
+        match stack.admin.serial.try_lock() {
+            Ok(turn) => break turn,
+            Err(e) if std::time::Instant::now() > end => panic!("{e}"),
+            Err(_) => std::thread::yield_now(),
+        }
+    };
     stack.admin.dir.reload();
     let answer = act();
     stack.admin.dir.write_back();

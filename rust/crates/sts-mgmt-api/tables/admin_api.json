@@ -23506,7 +23506,2232 @@
      "what": "An attribute authority's key is compromised. Here for completeness: this service issues no attribute certificates."
     }
    ],
-   "crlLifetimeMinutes": 60
+   "crlLifetimeMinutes": 60,
+   "workbench": {
+    "fields": [
+     "pki_profile",
+     "pki_issuer",
+     "pki_pq_mode",
+     "pki_sig_alg",
+     "pki_serial",
+     "pki_validity_years",
+     "pki_not_before",
+     "pki_not_after",
+     "pki_key_alg",
+     "pki_key_jwk",
+     "pki_reuse_key",
+     "pki_private_key",
+     "pki_public_key",
+     "pki_gen_csr",
+     "pki_save_keys",
+     "pki_csr",
+     "pki_alt_key_alg",
+     "pki_alt_reuse_key",
+     "pki_alt_private_key",
+     "pki_alt_public_key",
+     "pki_ks_format",
+     "pki_ks_password",
+     "pki_ks_include_chain",
+     "pki_dn_cn",
+     "pki_dn_o",
+     "pki_dn_ou",
+     "pki_dn_l",
+     "pki_dn_st",
+     "pki_dn_c",
+     "pki_dn_email",
+     "pki_dn_dc",
+     "pki_dn_uid",
+     "pki_dn_serialnumber",
+     "pki_dn_extra",
+     "pki_ext_bc",
+     "pki_bc_ca",
+     "pki_bc_pathlen",
+     "pki_bc_critical",
+     "pki_ext_ku",
+     "pki_ku_critical",
+     "pki_ext_eku",
+     "pki_eku_critical",
+     "pki_eku_extra",
+     "pki_ext_skid",
+     "pki_ext_akid",
+     "pki_akid_issuer_serial",
+     "pki_ext_san",
+     "pki_san",
+     "pki_san_critical",
+     "pki_ext_ian",
+     "pki_ian",
+     "pki_ian_critical",
+     "pki_ext_cdp",
+     "pki_cdp",
+     "pki_cdp_critical",
+     "pki_ext_freshest",
+     "pki_freshest",
+     "pki_ext_aia",
+     "pki_aia",
+     "pki_ext_sia",
+     "pki_sia",
+     "pki_ext_policies",
+     "pki_policies",
+     "pki_policies_critical",
+     "pki_ext_policy_mappings",
+     "pki_policy_mappings",
+     "pki_ext_policy_constraints",
+     "pki_require_explicit_policy",
+     "pki_inhibit_policy_mapping",
+     "pki_ext_name_constraints",
+     "pki_name_constraints",
+     "pki_nc_critical",
+     "pki_ext_inhibit_any",
+     "pki_inhibit_any_skip",
+     "pki_ext_pkup",
+     "pki_pkup_not_before",
+     "pki_pkup_not_after",
+     "pki_ext_tls_feature",
+     "pki_tls_feature",
+     "pki_ext_ocsp_nocheck",
+     "pki_ext_ns_cert_type",
+     "pki_ext_ns_comment",
+     "pki_ns_comment",
+     "pki_custom_extensions",
+     "pki_selected",
+     "pki_ku_digitalSignature",
+     "pki_ku_nonRepudiation",
+     "pki_ku_keyEncipherment",
+     "pki_ku_dataEncipherment",
+     "pki_ku_keyAgreement",
+     "pki_ku_keyCertSign",
+     "pki_ku_cRLSign",
+     "pki_ku_encipherOnly",
+     "pki_ku_decipherOnly",
+     "pki_eku_serverAuth",
+     "pki_eku_clientAuth",
+     "pki_eku_codeSigning",
+     "pki_eku_emailProtection",
+     "pki_eku_ipsecEndSystem",
+     "pki_eku_ipsecTunnel",
+     "pki_eku_ipsecUser",
+     "pki_eku_timeStamping",
+     "pki_eku_ocspSigning",
+     "pki_eku_ipsecIKE",
+     "pki_eku_anyExtendedKeyUsage",
+     "pki_eku_msSmartcardLogon",
+     "pki_eku_msDocumentSigning",
+     "pki_eku_documentSigning",
+     "pki_eku_msEncryptingFileSystem",
+     "pki_eku_kdcAuthentication",
+     "pki_eku_pkinitClientAuth",
+     "pki_eku_pivCardAuth",
+     "pki_ns_sslClient",
+     "pki_ns_sslServer",
+     "pki_ns_sslCA",
+     "pki_ns_emailCA",
+     "pki_ns_objectSigningCA"
+    ],
+    "profiles": [
+     {
+      "id": "root-ca",
+      "label": "Root CA (self-signed)",
+      "ca": true,
+      "selfSigned": true,
+      "years": 20,
+      "keyUsage": [
+       "keyCertSign",
+       "cRLSign",
+       "digitalSignature"
+      ],
+      "extKeyUsage": [],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "intermediate-ca",
+      "label": "Intermediate CA",
+      "ca": true,
+      "selfSigned": false,
+      "years": 10,
+      "keyUsage": [
+       "keyCertSign",
+       "cRLSign",
+       "digitalSignature"
+      ],
+      "extKeyUsage": [],
+      "pathLen": 1,
+      "note": ""
+     },
+     {
+      "id": "issuing-ca",
+      "label": "Issuing CA",
+      "ca": true,
+      "selfSigned": false,
+      "years": 5,
+      "keyUsage": [
+       "keyCertSign",
+       "cRLSign",
+       "digitalSignature"
+      ],
+      "extKeyUsage": [],
+      "pathLen": 0,
+      "note": ""
+     },
+     {
+      "id": "tls-server",
+      "label": "TLS Server",
+      "ca": false,
+      "selfSigned": false,
+      "years": 1,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment"
+      ],
+      "extKeyUsage": [
+       "serverAuth"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "tls-client",
+      "label": "TLS Client (mutual auth)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 1,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment"
+      ],
+      "extKeyUsage": [
+       "clientAuth"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "tls-server-client",
+      "label": "TLS Server + Client",
+      "ca": false,
+      "selfSigned": false,
+      "years": 1,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment"
+      ],
+      "extKeyUsage": [
+       "serverAuth",
+       "clientAuth"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "digital-signature",
+      "label": "Digital Signature / non-repudiation",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "digitalSignature",
+       "nonRepudiation"
+      ],
+      "extKeyUsage": [],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "key-encipherment",
+      "label": "Key Encipherment (encryption)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "keyEncipherment",
+       "dataEncipherment"
+      ],
+      "extKeyUsage": [],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "code-signing",
+      "label": "Code Signing",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "digitalSignature"
+      ],
+      "extKeyUsage": [
+       "codeSigning"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "email",
+      "label": "S/MIME (email protection)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment",
+       "nonRepudiation"
+      ],
+      "extKeyUsage": [
+       "emailProtection"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "ocsp-responder",
+      "label": "OCSP Responder",
+      "ca": false,
+      "selfSigned": false,
+      "years": 1,
+      "keyUsage": [
+       "digitalSignature"
+      ],
+      "extKeyUsage": [
+       "ocspSigning"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "timestamping",
+      "label": "Time Stamping",
+      "ca": false,
+      "selfSigned": false,
+      "years": 5,
+      "keyUsage": [
+       "digitalSignature",
+       "nonRepudiation"
+      ],
+      "extKeyUsage": [
+       "timeStamping"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "smartcard-logon",
+      "label": "Smartcard Logon",
+      "ca": false,
+      "selfSigned": false,
+      "years": 2,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment"
+      ],
+      "extKeyUsage": [
+       "clientAuth",
+       "msSmartcardLogon"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "piv-auth",
+      "label": "PIV Authentication (slot 9a)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 2,
+      "keyUsage": [
+       "digitalSignature"
+      ],
+      "extKeyUsage": [
+       "clientAuth",
+       "pkinitClientAuth",
+       "msSmartcardLogon"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "piv-sign",
+      "label": "PIV Digital Signature (slot 9c)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "digitalSignature",
+       "nonRepudiation"
+      ],
+      "extKeyUsage": [
+       "emailProtection"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "piv-key-management",
+      "label": "PIV Key Management (slot 9d)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 3,
+      "keyUsage": [
+       "keyEncipherment",
+       "keyAgreement"
+      ],
+      "extKeyUsage": [
+       "emailProtection"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "piv-card-auth",
+      "label": "PIV Card Authentication (slot 9e)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 2,
+      "keyUsage": [
+       "digitalSignature"
+      ],
+      "extKeyUsage": [
+       "pivCardAuth"
+      ],
+      "pathLen": null,
+      "note": ""
+     },
+     {
+      "id": "kdc",
+      "label": "Kerberos KDC (PKINIT)",
+      "ca": false,
+      "selfSigned": false,
+      "years": 2,
+      "keyUsage": [
+       "digitalSignature",
+       "keyEncipherment"
+      ],
+      "extKeyUsage": [
+       "kdcAuthentication"
+      ],
+      "pathLen": null,
+      "note": ""
+     }
+    ],
+    "pqModes": [
+     {
+      "id": "any",
+      "label": "Any — show every algorithm",
+      "classical": true,
+      "families": [
+       "ML-DSA",
+       "SLH-DSA",
+       "Composite ML-DSA",
+       "ML-KEM"
+      ],
+      "note": "Every algorithm this build has. The Key Algorithm menu lists the three post-quantum families and the classical ones together. The Signature Algorithm menu still lists only what the Signed By key can make, so an RSA or ECDSA issuer offers no post-quantum signature. Pick one of the other approaches to narrow the lists and read what it means."
+     },
+     {
+      "id": "classical",
+      "label": "Classical only (RSA, ECDSA, EdDSA)",
+      "classical": true,
+      "families": [],
+      "note": "RSA, ECDSA and Ed25519 — what a certificate has carried since RFC 5280. Nothing here resists a quantum adversary, which is the whole reason the other three exist."
+     },
+     {
+      "id": "pure",
+      "label": "Pure post-quantum (ML-DSA, SLH-DSA, ML-KEM)",
+      "classical": false,
+      "families": [
+       "ML-DSA",
+       "SLH-DSA",
+       "ML-KEM"
+      ],
+      "note": "One key and one signature, both post-quantum: ML-DSA (RFC 9881), SLH-DSA (RFC 9909) and, as a subject key only, ML-KEM (RFC 9935). These are published standards and OpenSSL 3.5 reads them — and anything older refuses the certificate outright, which is the trade this approach makes."
+     },
+     {
+      "id": "composite",
+      "label": "Composite (one OID, two signatures)",
+      "classical": false,
+      "families": [
+       "Composite ML-DSA"
+      ],
+      "note": "One OID naming an ML-DSA key AND a traditional key, with two signatures concatenated inside the one signatureValue (RFC 10073, all eighteen of its algorithms). A verifier either checks both halves or understands neither, which is what makes it a single algorithm rather than a pair. No released OpenSSL implements it yet, so few verifiers outside this service read the certificates issued here."
+     },
+     {
+      "id": "hybrid",
+      "label": "Hybrid (alternative-signature extensions)",
+      "classical": true,
+      "families": [],
+      "note": "A second key and a second signature carried in three NON-CRITICAL extensions — subjectAltPublicKeyInfo (2.5.29.72), altSignatureAlgorithm (2.5.29.73) and altSignatureValue (2.5.29.74), ITU-T X.509 (2019) clause 9.8 — so a validator that has never heard of them sees an ordinary classical certificate and accepts it, which is the entire point. The alternative signature covers the preTBSCertificate and NOT the whole TBSCertificate; getting that wrong produces a signature that verifies nowhere."
+     }
+    ],
+    "alternativeKeyAlgorithms": [
+     {
+      "id": "ml-dsa-44",
+      "label": "ML-DSA-44",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-dsa-65",
+      "label": "ML-DSA-65",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-dsa-87",
+      "label": "ML-DSA-87",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-128s",
+      "label": "SLH-DSA-SHA2-128s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-128f",
+      "label": "SLH-DSA-SHA2-128f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-192s",
+      "label": "SLH-DSA-SHA2-192s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-192f",
+      "label": "SLH-DSA-SHA2-192f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-256s",
+      "label": "SLH-DSA-SHA2-256s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-256f",
+      "label": "SLH-DSA-SHA2-256f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-128s",
+      "label": "SLH-DSA-SHAKE-128s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-128f",
+      "label": "SLH-DSA-SHAKE-128f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-192s",
+      "label": "SLH-DSA-SHAKE-192s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-192f",
+      "label": "SLH-DSA-SHAKE-192f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-256s",
+      "label": "SLH-DSA-SHAKE-256s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-256f",
+      "label": "SLH-DSA-SHAKE-256f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     }
+    ],
+    "everyKeyAlgorithm": [
+     {
+      "id": "rsa-2048",
+      "label": "RSA 2048",
+      "family": "Classical",
+      "kind": "rsa",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "rsa-3072",
+      "label": "RSA 3072",
+      "family": "Classical",
+      "kind": "rsa",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "rsa-4096",
+      "label": "RSA 4096",
+      "family": "Classical",
+      "kind": "rsa",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ec-p256",
+      "label": "ECDSA P-256",
+      "family": "Classical",
+      "kind": "ec",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ec-p384",
+      "label": "ECDSA P-384",
+      "family": "Classical",
+      "kind": "ec",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ec-p521",
+      "label": "ECDSA P-521",
+      "family": "Classical",
+      "kind": "ec",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ed25519",
+      "label": "Ed25519 (EdDSA)",
+      "family": "Classical",
+      "kind": "okp",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-dsa-44",
+      "label": "ML-DSA-44",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-dsa-65",
+      "label": "ML-DSA-65",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-dsa-87",
+      "label": "ML-DSA-87",
+      "family": "ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-128s",
+      "label": "SLH-DSA-SHA2-128s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-128f",
+      "label": "SLH-DSA-SHA2-128f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-192s",
+      "label": "SLH-DSA-SHA2-192s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-192f",
+      "label": "SLH-DSA-SHA2-192f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-256s",
+      "label": "SLH-DSA-SHA2-256s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-sha2-256f",
+      "label": "SLH-DSA-SHA2-256f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-128s",
+      "label": "SLH-DSA-SHAKE-128s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-128f",
+      "label": "SLH-DSA-SHAKE-128f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-192s",
+      "label": "SLH-DSA-SHAKE-192s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-192f",
+      "label": "SLH-DSA-SHAKE-192f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-256s",
+      "label": "SLH-DSA-SHAKE-256s",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "slh-dsa-shake-256f",
+      "label": "SLH-DSA-SHAKE-256f",
+      "family": "SLH-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": true,
+      "tlsUsable": true
+     },
+     {
+      "id": "mldsa44-rsa2048-pss-sha256",
+      "label": "MLDSA44-RSA2048-PSS-SHA256 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa44-rsa2048-pkcs15-sha256",
+      "label": "MLDSA44-RSA2048-PKCS15-SHA256 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa44-ed25519-sha512",
+      "label": "MLDSA44-Ed25519-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa44-ecdsa-p256-sha256",
+      "label": "MLDSA44-ECDSA-P256-SHA256 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-rsa3072-pss-sha512",
+      "label": "MLDSA65-RSA3072-PSS-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-rsa3072-pkcs15-sha512",
+      "label": "MLDSA65-RSA3072-PKCS15-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-rsa4096-pss-sha512",
+      "label": "MLDSA65-RSA4096-PSS-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-rsa4096-pkcs15-sha512",
+      "label": "MLDSA65-RSA4096-PKCS15-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-ecdsa-p256-sha512",
+      "label": "MLDSA65-ECDSA-P256-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-ecdsa-p384-sha512",
+      "label": "MLDSA65-ECDSA-P384-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-ecdsa-brainpoolp256r1-sha512",
+      "label": "MLDSA65-ECDSA-brainpoolP256r1-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa65-ed25519-sha512",
+      "label": "MLDSA65-Ed25519-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-ecdsa-p384-sha512",
+      "label": "MLDSA87-ECDSA-P384-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-ecdsa-brainpoolp384r1-sha512",
+      "label": "MLDSA87-ECDSA-brainpoolP384r1-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-ed448-shake256",
+      "label": "MLDSA87-Ed448-SHAKE256 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-rsa3072-pss-sha512",
+      "label": "MLDSA87-RSA3072-PSS-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-rsa4096-pss-sha512",
+      "label": "MLDSA87-RSA4096-PSS-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "mldsa87-ecdsa-p521-sha512",
+      "label": "MLDSA87-ECDSA-P521-SHA512 (composite)",
+      "family": "Composite ML-DSA",
+      "kind": "pqc",
+      "signs": true,
+      "slow": false,
+      "tlsUsable": false
+     },
+     {
+      "id": "ml-kem-512",
+      "label": "ML-KEM-512 (key establishment)",
+      "family": "ML-KEM",
+      "kind": "pqc",
+      "signs": false,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-kem-768",
+      "label": "ML-KEM-768 (key establishment)",
+      "family": "ML-KEM",
+      "kind": "pqc",
+      "signs": false,
+      "slow": false,
+      "tlsUsable": true
+     },
+     {
+      "id": "ml-kem-1024",
+      "label": "ML-KEM-1024 (key establishment)",
+      "family": "ML-KEM",
+      "kind": "pqc",
+      "signs": false,
+      "slow": false,
+      "tlsUsable": true
+     }
+    ],
+    "everySignatureAlgorithm": [
+     {
+      "id": "sha256-rsa",
+      "label": "RSASSA-PKCS1-v1_5 with SHA-256",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha384-rsa",
+      "label": "RSASSA-PKCS1-v1_5 with SHA-384",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha512-rsa",
+      "label": "RSASSA-PKCS1-v1_5 with SHA-512",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha1-rsa",
+      "label": "RSASSA-PKCS1-v1_5 with SHA-1 (legacy, weak)",
+      "weak": true,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha256-rsapss",
+      "label": "RSASSA-PSS with SHA-256",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha384-rsapss",
+      "label": "RSASSA-PSS with SHA-384",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha512-rsapss",
+      "label": "RSASSA-PSS with SHA-512",
+      "weak": false,
+      "kind": "rsa",
+      "family": ""
+     },
+     {
+      "id": "sha256-ecdsa",
+      "label": "ECDSA with SHA-256",
+      "weak": false,
+      "kind": "ec",
+      "family": ""
+     },
+     {
+      "id": "sha384-ecdsa",
+      "label": "ECDSA with SHA-384",
+      "weak": false,
+      "kind": "ec",
+      "family": ""
+     },
+     {
+      "id": "sha512-ecdsa",
+      "label": "ECDSA with SHA-512",
+      "weak": false,
+      "kind": "ec",
+      "family": ""
+     },
+     {
+      "id": "sha1-ecdsa",
+      "label": "ECDSA with SHA-1 (legacy, weak)",
+      "weak": true,
+      "kind": "ec",
+      "family": ""
+     },
+     {
+      "id": "ed25519",
+      "label": "Ed25519 (EdDSA)",
+      "weak": false,
+      "kind": "okp",
+      "family": ""
+     },
+     {
+      "id": "ml-dsa-44",
+      "label": "ML-DSA-44",
+      "weak": false,
+      "kind": "pqc",
+      "family": "ML-DSA"
+     },
+     {
+      "id": "ml-dsa-65",
+      "label": "ML-DSA-65",
+      "weak": false,
+      "kind": "pqc",
+      "family": "ML-DSA"
+     },
+     {
+      "id": "ml-dsa-87",
+      "label": "ML-DSA-87",
+      "weak": false,
+      "kind": "pqc",
+      "family": "ML-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-128s",
+      "label": "SLH-DSA-SHA2-128s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-128f",
+      "label": "SLH-DSA-SHA2-128f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-192s",
+      "label": "SLH-DSA-SHA2-192s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-192f",
+      "label": "SLH-DSA-SHA2-192f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-256s",
+      "label": "SLH-DSA-SHA2-256s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-sha2-256f",
+      "label": "SLH-DSA-SHA2-256f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-128s",
+      "label": "SLH-DSA-SHAKE-128s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-128f",
+      "label": "SLH-DSA-SHAKE-128f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-192s",
+      "label": "SLH-DSA-SHAKE-192s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-192f",
+      "label": "SLH-DSA-SHAKE-192f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-256s",
+      "label": "SLH-DSA-SHAKE-256s",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "slh-dsa-shake-256f",
+      "label": "SLH-DSA-SHAKE-256f",
+      "weak": false,
+      "kind": "pqc",
+      "family": "SLH-DSA"
+     },
+     {
+      "id": "mldsa44-rsa2048-pss-sha256",
+      "label": "MLDSA44-RSA2048-PSS-SHA256 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa44-rsa2048-pkcs15-sha256",
+      "label": "MLDSA44-RSA2048-PKCS15-SHA256 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa44-ed25519-sha512",
+      "label": "MLDSA44-Ed25519-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa44-ecdsa-p256-sha256",
+      "label": "MLDSA44-ECDSA-P256-SHA256 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-rsa3072-pss-sha512",
+      "label": "MLDSA65-RSA3072-PSS-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-rsa3072-pkcs15-sha512",
+      "label": "MLDSA65-RSA3072-PKCS15-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-rsa4096-pss-sha512",
+      "label": "MLDSA65-RSA4096-PSS-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-rsa4096-pkcs15-sha512",
+      "label": "MLDSA65-RSA4096-PKCS15-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-ecdsa-p256-sha512",
+      "label": "MLDSA65-ECDSA-P256-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-ecdsa-p384-sha512",
+      "label": "MLDSA65-ECDSA-P384-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-ecdsa-brainpoolp256r1-sha512",
+      "label": "MLDSA65-ECDSA-brainpoolP256r1-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa65-ed25519-sha512",
+      "label": "MLDSA65-Ed25519-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-ecdsa-p384-sha512",
+      "label": "MLDSA87-ECDSA-P384-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-ecdsa-brainpoolp384r1-sha512",
+      "label": "MLDSA87-ECDSA-brainpoolP384r1-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-ed448-shake256",
+      "label": "MLDSA87-Ed448-SHAKE256 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-rsa3072-pss-sha512",
+      "label": "MLDSA87-RSA3072-PSS-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-rsa4096-pss-sha512",
+      "label": "MLDSA87-RSA4096-PSS-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     },
+     {
+      "id": "mldsa87-ecdsa-p521-sha512",
+      "label": "MLDSA87-ECDSA-P521-SHA512 (composite)",
+      "weak": false,
+      "kind": "pqc",
+      "family": "Composite ML-DSA"
+     }
+    ],
+    "signaturesByKey": {
+     "rsa-2048": [
+      "sha256-rsa",
+      "sha384-rsa",
+      "sha512-rsa",
+      "sha256-rsapss",
+      "sha384-rsapss",
+      "sha512-rsapss",
+      "sha1-rsa"
+     ],
+     "rsa-3072": [
+      "sha256-rsa",
+      "sha384-rsa",
+      "sha512-rsa",
+      "sha256-rsapss",
+      "sha384-rsapss",
+      "sha512-rsapss",
+      "sha1-rsa"
+     ],
+     "rsa-4096": [
+      "sha256-rsa",
+      "sha384-rsa",
+      "sha512-rsa",
+      "sha256-rsapss",
+      "sha384-rsapss",
+      "sha512-rsapss",
+      "sha1-rsa"
+     ],
+     "ec-p256": [
+      "sha256-ecdsa",
+      "sha384-ecdsa",
+      "sha512-ecdsa",
+      "sha1-ecdsa"
+     ],
+     "ec-p384": [
+      "sha256-ecdsa",
+      "sha384-ecdsa",
+      "sha512-ecdsa",
+      "sha1-ecdsa"
+     ],
+     "ec-p521": [
+      "sha256-ecdsa",
+      "sha384-ecdsa",
+      "sha512-ecdsa",
+      "sha1-ecdsa"
+     ],
+     "ed25519": [
+      "ed25519"
+     ],
+     "ml-dsa-44": [
+      "ml-dsa-44"
+     ],
+     "ml-dsa-65": [
+      "ml-dsa-65"
+     ],
+     "ml-dsa-87": [
+      "ml-dsa-87"
+     ],
+     "slh-dsa-sha2-128s": [
+      "slh-dsa-sha2-128s"
+     ],
+     "slh-dsa-sha2-128f": [
+      "slh-dsa-sha2-128f"
+     ],
+     "slh-dsa-sha2-192s": [
+      "slh-dsa-sha2-192s"
+     ],
+     "slh-dsa-sha2-192f": [
+      "slh-dsa-sha2-192f"
+     ],
+     "slh-dsa-sha2-256s": [
+      "slh-dsa-sha2-256s"
+     ],
+     "slh-dsa-sha2-256f": [
+      "slh-dsa-sha2-256f"
+     ],
+     "slh-dsa-shake-128s": [
+      "slh-dsa-shake-128s"
+     ],
+     "slh-dsa-shake-128f": [
+      "slh-dsa-shake-128f"
+     ],
+     "slh-dsa-shake-192s": [
+      "slh-dsa-shake-192s"
+     ],
+     "slh-dsa-shake-192f": [
+      "slh-dsa-shake-192f"
+     ],
+     "slh-dsa-shake-256s": [
+      "slh-dsa-shake-256s"
+     ],
+     "slh-dsa-shake-256f": [
+      "slh-dsa-shake-256f"
+     ],
+     "mldsa44-rsa2048-pss-sha256": [
+      "mldsa44-rsa2048-pss-sha256"
+     ],
+     "mldsa44-rsa2048-pkcs15-sha256": [
+      "mldsa44-rsa2048-pkcs15-sha256"
+     ],
+     "mldsa44-ed25519-sha512": [
+      "mldsa44-ed25519-sha512"
+     ],
+     "mldsa44-ecdsa-p256-sha256": [
+      "mldsa44-ecdsa-p256-sha256"
+     ],
+     "mldsa65-rsa3072-pss-sha512": [
+      "mldsa65-rsa3072-pss-sha512"
+     ],
+     "mldsa65-rsa3072-pkcs15-sha512": [
+      "mldsa65-rsa3072-pkcs15-sha512"
+     ],
+     "mldsa65-rsa4096-pss-sha512": [
+      "mldsa65-rsa4096-pss-sha512"
+     ],
+     "mldsa65-rsa4096-pkcs15-sha512": [
+      "mldsa65-rsa4096-pkcs15-sha512"
+     ],
+     "mldsa65-ecdsa-p256-sha512": [
+      "mldsa65-ecdsa-p256-sha512"
+     ],
+     "mldsa65-ecdsa-p384-sha512": [
+      "mldsa65-ecdsa-p384-sha512"
+     ],
+     "mldsa65-ecdsa-brainpoolp256r1-sha512": [
+      "mldsa65-ecdsa-brainpoolp256r1-sha512"
+     ],
+     "mldsa65-ed25519-sha512": [
+      "mldsa65-ed25519-sha512"
+     ],
+     "mldsa87-ecdsa-p384-sha512": [
+      "mldsa87-ecdsa-p384-sha512"
+     ],
+     "mldsa87-ecdsa-brainpoolp384r1-sha512": [
+      "mldsa87-ecdsa-brainpoolp384r1-sha512"
+     ],
+     "mldsa87-ed448-shake256": [
+      "mldsa87-ed448-shake256"
+     ],
+     "mldsa87-rsa3072-pss-sha512": [
+      "mldsa87-rsa3072-pss-sha512"
+     ],
+     "mldsa87-rsa4096-pss-sha512": [
+      "mldsa87-rsa4096-pss-sha512"
+     ],
+     "mldsa87-ecdsa-p521-sha512": [
+      "mldsa87-ecdsa-p521-sha512"
+     ],
+     "ml-kem-512": [],
+     "ml-kem-768": [],
+     "ml-kem-1024": [],
+     "ml-kem-768-x25519": [],
+     "ml-kem-768-p256": [],
+     "ml-kem-1024-p384": []
+    },
+    "keystoreFormats": [
+     "pem",
+     "der",
+     "jwk",
+     "pkcs12"
+    ],
+    "keyUsageBits": [
+     {
+      "name": "digitalSignature",
+      "what": ""
+     },
+     {
+      "name": "nonRepudiation",
+      "what": ""
+     },
+     {
+      "name": "keyEncipherment",
+      "what": ""
+     },
+     {
+      "name": "dataEncipherment",
+      "what": ""
+     },
+     {
+      "name": "keyAgreement",
+      "what": ""
+     },
+     {
+      "name": "keyCertSign",
+      "what": ""
+     },
+     {
+      "name": "cRLSign",
+      "what": ""
+     },
+     {
+      "name": "encipherOnly",
+      "what": ""
+     },
+     {
+      "name": "decipherOnly",
+      "what": ""
+     }
+    ],
+    "extendedKeyUsages": [
+     {
+      "name": "serverAuth",
+      "oid": "1.3.6.1.5.5.7.3.1"
+     },
+     {
+      "name": "clientAuth",
+      "oid": "1.3.6.1.5.5.7.3.2"
+     },
+     {
+      "name": "codeSigning",
+      "oid": "1.3.6.1.5.5.7.3.3"
+     },
+     {
+      "name": "emailProtection",
+      "oid": "1.3.6.1.5.5.7.3.4"
+     },
+     {
+      "name": "ipsecEndSystem",
+      "oid": "1.3.6.1.5.5.7.3.5"
+     },
+     {
+      "name": "ipsecTunnel",
+      "oid": "1.3.6.1.5.5.7.3.6"
+     },
+     {
+      "name": "ipsecUser",
+      "oid": "1.3.6.1.5.5.7.3.7"
+     },
+     {
+      "name": "timeStamping",
+      "oid": "1.3.6.1.5.5.7.3.8"
+     },
+     {
+      "name": "ocspSigning",
+      "oid": "1.3.6.1.5.5.7.3.9"
+     },
+     {
+      "name": "ipsecIKE",
+      "oid": "1.3.6.1.5.5.7.3.17"
+     },
+     {
+      "name": "anyExtendedKeyUsage",
+      "oid": "2.5.29.37.0"
+     },
+     {
+      "name": "msSmartcardLogon",
+      "oid": "1.3.6.1.4.1.311.20.2.2"
+     },
+     {
+      "name": "msDocumentSigning",
+      "oid": "1.3.6.1.4.1.311.10.3.12"
+     },
+     {
+      "name": "documentSigning",
+      "oid": "1.3.6.1.5.5.7.3.36"
+     },
+     {
+      "name": "msEncryptingFileSystem",
+      "oid": "1.3.6.1.4.1.311.10.3.4"
+     },
+     {
+      "name": "kdcAuthentication",
+      "oid": "1.3.6.1.5.2.3.5"
+     },
+     {
+      "name": "pkinitClientAuth",
+      "oid": "1.3.6.1.5.2.3.4"
+     },
+     {
+      "name": "pivCardAuth",
+      "oid": "2.16.840.1.101.3.6.8"
+     }
+    ],
+    "netscapeTypes": [
+     {
+      "name": "sslClient"
+     },
+     {
+      "name": "sslServer"
+     },
+     {
+      "name": "sslCA"
+     },
+     {
+      "name": "emailCA"
+     },
+     {
+      "name": "objectSigningCA"
+     }
+    ],
+    "accessMethods": [
+     "ocsp",
+     "caIssuers",
+     "timeStamping",
+     "caRepository"
+    ],
+    "dnFields": [
+     {
+      "attr": "CN",
+      "field": "pki_dn_cn"
+     },
+     {
+      "attr": "O",
+      "field": "pki_dn_o"
+     },
+     {
+      "attr": "OU",
+      "field": "pki_dn_ou"
+     },
+     {
+      "attr": "L",
+      "field": "pki_dn_l"
+     },
+     {
+      "attr": "ST",
+      "field": "pki_dn_st"
+     },
+     {
+      "attr": "C",
+      "field": "pki_dn_c"
+     },
+     {
+      "attr": "emailAddress",
+      "field": "pki_dn_email"
+     },
+     {
+      "attr": "DC",
+      "field": "pki_dn_dc"
+     },
+     {
+      "attr": "UID",
+      "field": "pki_dn_uid"
+     },
+     {
+      "attr": "serialNumber",
+      "field": "pki_dn_serialnumber"
+     }
+    ],
+    "maxObjects": 200,
+    "slowFamilies": [
+     "SLH-DSA"
+    ],
+    "fieldSpecs": [
+     {
+      "name": "pki_profile",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_issuer",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_pq_mode",
+      "kind": "text",
+      "dflt": "any"
+     },
+     {
+      "name": "pki_sig_alg",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_serial",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_validity_years",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_not_before",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_not_after",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_key_alg",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_key_jwk",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_reuse_key",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_private_key",
+      "kind": "raw",
+      "dflt": ""
+     },
+     {
+      "name": "pki_public_key",
+      "kind": "raw",
+      "dflt": ""
+     },
+     {
+      "name": "pki_gen_csr",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_save_keys",
+      "kind": "flag",
+      "dflt": true
+     },
+     {
+      "name": "pki_csr",
+      "kind": "raw",
+      "dflt": ""
+     },
+     {
+      "name": "pki_alt_key_alg",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_alt_reuse_key",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_alt_private_key",
+      "kind": "raw",
+      "dflt": ""
+     },
+     {
+      "name": "pki_alt_public_key",
+      "kind": "raw",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ks_format",
+      "kind": "text",
+      "dflt": "pem"
+     },
+     {
+      "name": "pki_ks_password",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ks_include_chain",
+      "kind": "flag",
+      "dflt": true
+     },
+     {
+      "name": "pki_dn_cn",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_o",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_ou",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_l",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_st",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_c",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_email",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_dc",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_uid",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_serialnumber",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_dn_extra",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_bc",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_bc_ca",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_bc_pathlen",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_bc_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_ku",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_eku",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_extra",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_skid",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_akid",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_akid_issuer_serial",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_san",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_san",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_san_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_ian",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ian",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ian_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_cdp",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_cdp",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_cdp_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_freshest",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_freshest",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_aia",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_aia",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_sia",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_sia",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_policies",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_policies",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_policies_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_policy_mappings",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_policy_mappings",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_policy_constraints",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_require_explicit_policy",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_inhibit_policy_mapping",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_name_constraints",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_name_constraints",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_nc_critical",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_inhibit_any",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_inhibit_any_skip",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_pkup",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_pkup_not_before",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_pkup_not_after",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_tls_feature",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_tls_feature",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ext_ocsp_nocheck",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_ns_cert_type",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ext_ns_comment",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_comment",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_custom_extensions",
+      "kind": "lines",
+      "dflt": ""
+     },
+     {
+      "name": "pki_selected",
+      "kind": "text",
+      "dflt": ""
+     },
+     {
+      "name": "pki_ku_digitalSignature",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_nonRepudiation",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_keyEncipherment",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_dataEncipherment",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_keyAgreement",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_keyCertSign",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_cRLSign",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_encipherOnly",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ku_decipherOnly",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_serverAuth",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_clientAuth",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_codeSigning",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_emailProtection",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_ipsecEndSystem",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_ipsecTunnel",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_ipsecUser",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_timeStamping",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_ocspSigning",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_ipsecIKE",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_anyExtendedKeyUsage",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_msSmartcardLogon",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_msDocumentSigning",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_documentSigning",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_msEncryptingFileSystem",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_kdcAuthentication",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_pkinitClientAuth",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_eku_pivCardAuth",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_sslClient",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_sslServer",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_sslCA",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_emailCA",
+      "kind": "flag",
+      "dflt": false
+     },
+     {
+      "name": "pki_ns_objectSigningCA",
+      "kind": "flag",
+      "dflt": false
+     }
+    ]
+   }
   },
   "protocolEndpoints": {
    "getPki": [

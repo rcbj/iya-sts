@@ -11,6 +11,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+icu_locale.workspace = true
 sts-core.workspace = true
 sts-model.workspace = true
 sts-xacml.workspace = true

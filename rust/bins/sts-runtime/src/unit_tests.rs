@@ -136,6 +136,36 @@ async fn a_request_that_fails_leaves_nothing() {
     assert_eq!(left_by(false, "panic").await, (500, false, true));
 }
 
+/// A REVOCATION OUTLIVES THE OPERATION THAT MADE IT: the act that fails is
+/// often the very one that revokes (a refresh token presented twice is
+/// answered with an error), and undone it would bring the token back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_revocation_stands_when_its_request_failed() {
+    for how in ["500", "refused"] {
+        let (stack, store) = stack(true).await;
+        store.fails.store(how == "refused", Ordering::SeqCst);
+        stack.listener_keys.delete("k");
+        let writer = stack.clone();
+        let routes = axum::Router::new().route(
+            "/revoke",
+            axum::routing::get(move || async move {
+                writer.listener_keys.set("k", json!({ "written": true }));
+                writer.artifacts.revoke("an-artifact", "a test");
+                match how {
+                    "500" => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    _ => axum::http::StatusCode::OK,
+                }
+            }),
+        );
+        let ask = Request::get("/revoke").body(Body::empty()).unwrap();
+        let r = stack.guard(routes).oneshot(ask).await.unwrap();
+        assert!(r.status().is_server_error(), "{how}");
+        assert!(stack.listener_keys.get("k").is_none(), "{how}: undone");
+        assert!(stack.artifacts.revoked("an-artifact").is_some(), "{how}");
+        stack.stop().await;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // An authorization code.
 // ---------------------------------------------------------------------------
@@ -804,4 +834,66 @@ async fn every_declared_store_does_what_it_declares() {
     }
     assert!(asked > 60, "{asked}: the register of stores was read");
     stack.stop().await;
+}
+
+/// The same at a second node of the cluster, on PostgreSQL.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revocation_whose_request_failed_stands_at_another_node() {
+    let Some(url) = sts_guards::databases::Database::Services.address() else {
+        return;
+    };
+    let drawn = sts_crypto::random::random_bytes(8).unwrap();
+    let drawn = sts_crypto::b64::encode(&drawn);
+    let kek = std::env::temp_dir().join(format!("sts-nodes-kek-{drawn}"));
+    // The same at every run: the store keeps what it sealed.
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let node = |name: &str| {
+        let settings = json!({
+            "persistence": { "mode": "postgres", "atomicUnits": true,
+                             "databaseUrl": url,
+                             "databaseTlsRejectUnauthorized": false },
+            "authn": { "sessionSweepS": 3600 },
+            "cluster": { "mode": "active-active", "nodeName": name },
+            "keys": { "source": "persisted", "kekProvider": "file",
+                      "kekFile": kek.to_str().unwrap() },
+            "global": { "publicBaseUrl": "http://sts.example" },
+        });
+        async move {
+            let settings = Settings::new(settings, HashMap::new());
+            let stack = Stack::build(Arc::new(settings)).unwrap();
+            stack.start().await.unwrap();
+            Arc::new(stack)
+        }
+    };
+    let (one, two) = (node("one").await, node("two").await);
+    let key = format!("artifact-{drawn}");
+    let (writer, revoked) = (one.clone(), key.clone());
+    let routes = axum::Router::new().route(
+        "/revoke",
+        axum::routing::get(move || async move {
+            writer.artifacts.revoke(&revoked, "a test");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        }),
+    );
+    let ask = Request::get("/revoke").body(Body::empty()).unwrap();
+    let r = one.guard(routes).oneshot(ask).await.unwrap();
+    assert_eq!(r.status().as_u16(), 500);
+    assert!(one.artifacts.revoked(&key).is_some(), "where it was made");
+    // A request at the other node waits for what was committed before it.
+    let (reader, asked) = (two.clone(), key.clone());
+    let routes = axum::Router::new().route(
+        "/ask",
+        axum::routing::get(move || async move {
+            match reader.artifacts.revoked(&asked) {
+                Some(_) => axum::http::StatusCode::GONE,
+                None => axum::http::StatusCode::OK,
+            }
+        }),
+    );
+    let ask = Request::get("/ask").body(Body::empty()).unwrap();
+    let r = two.guard(routes).oneshot(ask).await.unwrap();
+    assert_eq!(r.status().as_u16(), 410, "at the other node");
+    one.stop().await;
+    two.stop().await;
+    std::fs::remove_file(kek).unwrap();
 }

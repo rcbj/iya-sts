@@ -1744,7 +1744,7 @@ impl Truststores {
                         .collect(),
                     held_intermediates: below
                         .iter()
-                        .map(|row| der_of_pem(&row.pem))
+                        .filter_map(|row| der_of_pem(&row.pem))
                         .collect(),
                     now_ms: Some(self.from.clock.now_ms()),
                 },

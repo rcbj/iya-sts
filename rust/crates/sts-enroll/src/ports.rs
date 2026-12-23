@@ -18,11 +18,14 @@
 //!   `issue-certificate` (#380).
 //! * [`Audit`], [`Signals`] and [`Monitor`] are `audit.js`,
 //!   `ssf/account_signals.ts` and `common/enrollment_monitor.ts`.
+//! * [`Devices`] is the register of devices, for the `device` profile.
 
 use serde_json::Value as Json;
 use sts_cluster::schedule::BoxFuture;
 use sts_core::errors::ErrorCode;
 use sts_threads::crypto::PoolError;
+
+use crate::core::{Entry, Outcome};
 
 /// An entry as the slot's `read()` answers it: its DN and its attributes
 /// by LOWER-CASED name (the store's spelling).
@@ -233,4 +236,75 @@ impl Monitor for Quiet {
     fn record(&self, family: &str, detail: &Json) {
         tracing::debug!("enrollment monitor: {} {}", family, detail);
     }
+}
+
+/// A device as an enrolment asks about it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    /// The entry that owns it.
+    pub owner: Entry,
+}
+
+/// What a request's attestation was found to be.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Attested {
+    pub attestation: Json,
+    /// What a TPM was given to sign over.
+    pub extra_data: Option<Vec<u8>>,
+}
+
+/// A certificate issued for a device's key.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeviceCertificate {
+    pub device: String,
+    pub family: String,
+    pub label: String,
+    pub pem: String,
+    /// RFC 7638's or the SPKI's, by which a key is one device's.
+    pub thumbprint: String,
+    pub attestation: Json,
+    pub actor: String,
+    /// CAEP's `initiating_entity`.
+    pub entity: String,
+}
+
+/// The register of devices (`common/devices.ts`, and what of
+/// `device_attestation.ts` and `device_enrolment.ts` a certificate request
+/// asks). Each waits: for the directory, a claim or a signature.
+#[async_trait::async_trait]
+pub trait Devices: Send + Sync {
+    /// `byId()`.
+    async fn by_id(&self, id: &str) -> Outcome<Option<Device>>;
+    /// The id of the device a certificate key is one of.
+    async fn holder(&self, thumbprint: &str) -> Outcome<Option<String>>;
+    /// `csrAttestation()`.
+    async fn attested(
+        &self,
+        bundle: Option<Vec<u8>>,
+        public_key_pem: &str,
+    ) -> Outcome<Attested>;
+    /// `spendAttestationNonce()`: for the cookie and the identity the nonce
+    /// was issued to.
+    async fn spend_nonce(
+        &self,
+        nonce: &[u8],
+        session: &str,
+        identity: &str,
+    ) -> Outcome<()>;
+    /// `noteAttestationRefused()`.
+    fn refused(&self, format: &str);
+    /// `create()`, with no key yet; its id.
+    async fn create(
+        &self,
+        owner: &Entry,
+        family: &str,
+        label: &str,
+        actor: &str,
+    ) -> Outcome<String>;
+    /// Takes back one that was given no certificate; nobody is told.
+    async fn withdraw(&self, device: &str, actor: &str);
+    /// Keeps the certificate on its device, in place of an older one of the
+    /// same key.
+    async fn keep(&self, certificate: DeviceCertificate) -> Outcome<()>;
 }
