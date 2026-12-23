@@ -175,9 +175,7 @@ pub trait Mode: Send + Sync {
     /// `mode.refusesTokenForGoneSubject()`.
     fn refuses_token_for_gone_subject(&self) -> bool;
     /// `mode.requiresEvidenceToClearFactor()`.
-    fn requires_evidence_to_clear_factor(&self) -> bool {
-        true
-    }
+    fn requires_evidence_to_clear_factor(&self) -> bool;
 }
 
 /// `common/bootstrap_name.ts`: the bootstrap administrator's username.
@@ -252,6 +250,22 @@ pub trait Credentials: Send + Sync {
         Marked::plain(json!({"ok": false,
             "errors": ["No credential store is installed."]}))
     }
+    /// `removePrimaryKeys(name)`: `{ok, removed}` or a marked refusal.
+    fn remove_primary_keys(&self, name: &str) -> Marked;
+    /// `removeSecondFactors(name)`: `{ok, removed}`, or a marked refusal
+    /// that says in `removed` what had gone before it.
+    fn remove_second_factors(&self, name: &str) -> Marked;
+    /// `setMfaRequired(name, required)`.
+    fn set_mfa_required(&self, name: &str, required: bool) -> Marked;
+    /// `mfaRequirementFor(name)`.
+    fn mfa_requirement_for(&self, name: &str) -> Value;
+    /// `mechanismsFor(name)`: what the person holds and must hold.
+    fn mechanisms_for(&self, name: &str) -> Value;
+    /// `createAppPassword(name, {name, doors, createdBy})`: the password is
+    /// in the answer, this once.
+    fn create_app_password(&self, name: &str, spec: &Value) -> Marked;
+    /// `revokeAppPassword(name, id)`.
+    fn revoke_app_password(&self, name: &str, id: &str) -> Marked;
     /// `issueActivation(name)`: `{ok, token, expiresAt}` or a marked
     /// refusal.
     fn issue_activation(&self, name: &str) -> Marked;
@@ -444,6 +458,8 @@ pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
     /// RISC's account-credential-change-required.
     fn credential_change_required(&self, change: &Value);
+    /// RISC's recovery-information-changed.
+    fn recovery_information_changed(&self, change: &Value);
     /// RISC's recovery-activated.
     fn recovery_activated(&self, change: &Value);
     /// RISC's credential-compromise.

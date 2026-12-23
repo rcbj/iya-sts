@@ -23,6 +23,10 @@ use sts_core::errors::ErrorCode;
 use sts_core::sentence::Sentence;
 use sts_credentials::ports::AccountSignals;
 
+/// A password's screen, to be waited for: whether it is a breached one.
+pub type Screened<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>;
+
 /// The questions the screen asks that are neither the session's nor a
 /// credential's.
 pub trait SignInFacts: AccountSignals {
@@ -71,9 +75,9 @@ pub trait SignInFacts: AccountSignals {
     fn offers_password_reset(&self) -> bool;
     /// `fingerprinting()` (#62 P6): the screen's fingerprint fact.
     fn fingerprinting(&self) -> Json;
-    /// `breached_passwords.screen(password).breached`, where
-    /// `risk.breachCheckAtSignIn` asks it.
-    fn breached(&self, password: &str) -> bool;
+    /// `breached_passwords.screen(password).breached`. It may wait for the
+    /// service, and what it found is kept for the password's setting.
+    fn breached<'a>(&'a self, password: &'a str) -> Screened<'a>;
     /// `keystore.keyedDigest(label, text)`: base64url, or none where no
     /// digest key is held.
     fn keyed_digest(&self, _label: &str, _text: &str) -> Option<String> {

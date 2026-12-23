@@ -141,6 +141,7 @@ fn stack_holding(
     }
     SignInStack::declare(RuntimeParts {
         signals: Arc::new(sts_credentials::ports::NoSignals),
+        attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
         mode,

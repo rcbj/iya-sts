@@ -74,6 +74,7 @@ fn batch(n: &str) -> FlushBatch {
                       "createdAt": 1, "overrides": {} });
     let material = format!("material {n}");
     FlushBatch {
+        refuse_gone: false,
         realms: Some(RealmsPart {
             rows: Vec::new(),
             delta: RealmsDelta {

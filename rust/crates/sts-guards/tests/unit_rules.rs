@@ -112,6 +112,10 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/account_review.rs|job",
+        "a slice of people and where it stopped, in one unit",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),

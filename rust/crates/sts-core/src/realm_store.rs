@@ -436,6 +436,7 @@ pub trait Reconcile<V>: Send + Sync {
 type Partition<V> = Arc<Cells<V>>;
 
 struct Inner<V> {
+    // realm: forgotten with it (`on_remove`).
     partitions: RwLock<HashMap<String, Partition<V>>>,
     handle: RwLock<Option<String>>,
     name: String,
@@ -451,6 +452,11 @@ struct Inner<V> {
 impl<V> Inner<V> {
     fn partition(&self, realm: &str) -> Partition<V> {
         let id = partition_id(realm);
+        // WORK THAT OUTLIVED ITS REALM keeps what it writes to itself: a
+        // realm made again under the id finds nothing of the old one.
+        if !self.serves(id) {
+            return Partition::default();
+        }
         if let Some(p) = self
             .partitions
             .read()
@@ -485,6 +491,10 @@ impl<V> Inner<V> {
             .unwrap_or_else(PoisonError::into_inner)
             .is_some()
             && self.handles.observing()
+    }
+
+    fn serves(&self, id: &str) -> bool {
+        self.lifecycle.upgrade().is_none_or(|l| l.serves(id))
     }
 
     fn accepts(&self, realm: &str) -> bool {
@@ -1125,6 +1135,7 @@ where
 
 /// A value per realm, built on first use, purged with the realm.
 struct Parts<T> {
+    // realm: forgotten with it (`on_remove`).
     parts: RwLock<HashMap<String, Arc<RwLock<T>>>>,
     factory: Arc<dyn Fn(&str) -> T + Send + Sync>,
     lifecycle: Weak<RealmLifecycle>,
@@ -1154,6 +1165,10 @@ impl<T: Send + Sync + 'static> Parts<T> {
 
     fn of(&self, realm: &str) -> Arc<RwLock<T>> {
         let id = partition_id(realm);
+        // As `Inner::partition()`: nothing kept of a realm that is gone.
+        if self.lifecycle.upgrade().is_some_and(|l| !l.serves(id)) {
+            return Arc::new(RwLock::new((self.factory)(id)));
+        }
         if let Some(p) = self
             .parts
             .read()

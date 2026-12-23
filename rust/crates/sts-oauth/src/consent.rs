@@ -510,6 +510,24 @@ impl ConsentRegister {
         );
     }
 
+    /// `forgetPerson(username)`: every Allow of somebody whose entry was
+    /// deleted, before somebody else has the name. The name is what precedes
+    /// the last two words of a key.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_person(&self, username: &str) {
+        let name = username.to_lowercase();
+        if name.is_empty() {
+            return;
+        }
+        let here = self.answers.in_realm(&sts_core::realm::current_id());
+        for key in here.keys() {
+            let owner = key.rsplitn(3, ' ').nth(2).unwrap_or("");
+            if owner.to_lowercase() == name {
+                here.delete(&key);
+            }
+        }
+    }
+
     /// `consumeConsented(username, clientId, digest)`: spent either way.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn consume_consented(

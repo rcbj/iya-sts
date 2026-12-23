@@ -70,6 +70,28 @@ impl LocaleDefaults for EnglishDefault {
     }
 }
 
+/// The policy, once the directory it is read from is there; English until
+/// then.
+#[derive(Default)]
+pub struct LateLocales(std::sync::OnceLock<Arc<dyn LocaleDefaults>>);
+
+impl LateLocales {
+    /// Gives it the policy, once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn fill(&self, policy: Arc<dyn LocaleDefaults>) -> bool {
+        self.0.set(policy).is_ok()
+    }
+}
+
+impl LocaleDefaults for LateLocales {
+    fn default_locale_for(&self, application: &str, person: &str) -> String {
+        match self.0.get() {
+            Some(policy) => policy.default_locale_for(application, person),
+            None => EnglishDefault.default_locale_for(application, person),
+        }
+    }
+}
+
 /// What every shell is drawn with.
 pub struct Surfaces {
     pub settings: Option<Arc<Settings>>,

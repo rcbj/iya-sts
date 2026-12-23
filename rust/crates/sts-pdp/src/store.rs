@@ -271,6 +271,7 @@ pub type ChangeObserver = Arc<dyn Fn(&str, &str) -> Asked<()> + Send + Sync>;
 pub struct PolicyStore {
     directory: Arc<dyn PolicyDirectory>,
     parsed: BoundedLru<String, Arc<PolicyNode>>,
+    // realm: forgotten with it.
     snapshots: Mutex<HashMap<String, Arc<Snapshot>>>,
     /// Held across a write's checks and its write: Node's are one turn of
     /// its loop, and two saves here could otherwise both become the root.
@@ -675,5 +676,12 @@ impl Marks {
                 clash.name
             ),
         ))
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for PolicyStore {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.forget(id);
     }
 }

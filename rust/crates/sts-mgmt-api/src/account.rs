@@ -62,7 +62,7 @@ use sts_oauth::sender_constraints::access_token_refusal;
 
 use crate::router::KeySource;
 
-pub use run::{Arrived, Asked};
+pub use run::{document, Arrived, Asked};
 
 /// The API's path.
 pub const BASE: &str = "/account-api";

@@ -49,6 +49,7 @@ pub mod checks;
 mod declared_types;
 pub mod env;
 mod launch;
+pub mod ldif;
 mod own_claims;
 pub mod read;
 pub mod record;

@@ -121,12 +121,14 @@ pub struct Revocation {
     /// This service's own authorities, parsed once per PEM.
     tiers: Counted<Option<Arc<Held>>>,
     presented: Counted<()>,
+    // realm: holds nothing of a realm.
     pem_files: Mutex<HashMap<String, Arc<PemFile>>>,
     pem_reads: Counted<()>,
     list_flights: Flights<Attempt<lists::GotList>>,
     issuer_flights: Flights<Attempt<Vec<Arc<Held>>>>,
     answer_flights: Flights<Attempt<responders::GotAnswer>>,
     refused_hosts: Mutex<Vec<String>>,
+    // realm: only which log lines were said.
     warned: Mutex<HashSet<String>>,
 }
 

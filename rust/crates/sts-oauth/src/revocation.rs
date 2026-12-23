@@ -64,6 +64,7 @@ pub struct RevokedTokens {
     set: RealmMap<Json>,
     /// `reclaimedAt`: when each realm's register was last walked for
     /// expired revocations.
+    // realm: forgotten with it.
     reclaimed: Mutex<HashMap<String, i64>>,
     /// `revocationsOverCapLoggedAt`.
     over_cap_logged: Mutex<i64>,
@@ -76,7 +77,7 @@ impl RevokedTokens {
         handles: &Arc<StoreHandles>,
         settings: Arc<Settings>,
     ) -> Arc<RevokedTokens> {
-        Arc::new(RevokedTokens {
+        let made = Arc::new(RevokedTokens {
             lifecycle: lifecycle.clone(),
             settings,
             set: RealmMap::new(
@@ -92,7 +93,9 @@ impl RevokedTokens {
             reclaimed: Mutex::new(HashMap::new()),
             over_cap_logged: Mutex::new(0),
             observer: Mutex::new(None),
-        })
+        });
+        lifecycle.forgotten_by(&made);
+        made
     }
 
     /// `setRevocationObserver()`.
@@ -231,5 +234,15 @@ impl RevokedTokens {
             }) as u64;
         }
         gone
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for RevokedTokens {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.reclaimed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 }

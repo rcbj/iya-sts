@@ -509,6 +509,7 @@ pub fn directory_action_for(
 /// The audit log of one process: a ring per realm.
 pub struct AuditLog {
     ports: AuditPorts,
+    // realm: forgotten with it.
     rings: Mutex<HashMap<String, RealmRing>>,
     dropped: AtomicI64,
 }
@@ -1177,5 +1178,12 @@ fn log_failure(row: &AuditRow) {
         tracing::error!("{}", line);
     } else {
         tracing::info!("{}", line);
+    }
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for AuditLog {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        self.rings().remove(id);
     }
 }

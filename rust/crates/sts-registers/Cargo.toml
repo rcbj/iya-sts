@@ -17,6 +17,9 @@ sts-xacml.workspace = true
 sts-crypto.workspace = true
 sts-directory.workspace = true
 sts-ldap.workspace = true
+sts-store.workspace = true
+base64.workspace = true
+indexmap.workspace = true
 sts-policy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -24,9 +27,6 @@ regex.workspace = true
 url.workspace = true
 jsonschema.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-indexmap.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

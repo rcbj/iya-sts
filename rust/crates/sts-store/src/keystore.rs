@@ -344,6 +344,7 @@ pub struct DataKeys {
     /// (`unwrapLater()`).
     me: std::sync::Weak<DataKeys>,
     /// The DEKs a KMS unwrap is running for, one at a time each.
+    // realm: only while one request runs.
     unwrapping: Mutex<HashSet<String>>,
     /// `clusterReadsBoundEnvelopes()`'s answer: whether a value may be
     /// written bound to its record ([`DataKeys::write_bound`]).

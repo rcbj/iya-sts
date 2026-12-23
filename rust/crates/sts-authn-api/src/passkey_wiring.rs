@@ -199,7 +199,7 @@ impl PasskeyProfiles {
 
     /// A value of the ambient realm's own authentication policy.
     #[tracing::instrument(level = "trace", skip_all)]
-    pub(crate) fn authn_value(&self, key: &str) -> String {
+    pub fn authn_value(&self, key: &str) -> String {
         let realm = sts_core::realm::current_id();
         sts_policy::js::text(&self.authn().read(&realm, None)[key])
     }
@@ -557,7 +557,9 @@ impl AuditSink for LogAudit {
 /// `cluster/counters.ts` with one node).
 #[derive(Default)]
 pub struct LocalCoordination {
+    // realm: every row runs out by itself.
     claims: Mutex<HashMap<String, f64>>,
+    // realm: by a credential, which no other realm has.
     counters: Mutex<HashMap<String, f64>>,
 }
 
@@ -735,7 +737,27 @@ fn handle_attribute(lane: &str) -> &'static str {
     }
 }
 
-/// No FIDO metadata BLOB is loaded here.
+/// What an attestation is held to outside itself: the FIDO metadata,
+/// Google's Android status list and the chain's revocation.
+pub trait Outside: Send + Sync {
+    fn metadata(&self) -> &dyn Metadata;
+    fn android_status(&self) -> &dyn AndroidStatus;
+    fn revocation(&self) -> &dyn Revocation;
+}
+
+impl<T: Metadata + AndroidStatus + Revocation> Outside for T {
+    fn metadata(&self) -> &dyn Metadata {
+        self
+    }
+    fn android_status(&self) -> &dyn AndroidStatus {
+        self
+    }
+    fn revocation(&self) -> &dyn Revocation {
+        self
+    }
+}
+
+/// No list and no revocation check: for a stack that attests nothing.
 pub struct NoMetadata;
 
 impl Metadata for NoMetadata {
@@ -765,7 +787,7 @@ impl Revocation for NoMetadata {
 pub struct AttestationOver {
     pub webauthn: Arc<WebauthnPolicy>,
     pub env: Arc<Environment>,
-    pub none: NoMetadata,
+    pub outside: Arc<dyn Outside>,
 }
 
 impl AttestationPorts for AttestationOver {
@@ -782,15 +804,15 @@ impl AttestationPorts for AttestationOver {
     }
 
     fn metadata(&self) -> &dyn Metadata {
-        &self.none
+        self.outside.metadata()
     }
 
     fn revocation(&self) -> &dyn Revocation {
-        &self.none
+        self.outside.revocation()
     }
 
     fn android_status(&self) -> &dyn AndroidStatus {
-        &self.none
+        self.outside.android_status()
     }
 
     fn refuses_unchecked_android_revocation(&self) -> bool {
@@ -801,6 +823,7 @@ impl AttestationPorts for AttestationOver {
 /// The post-login progress rows of one process.
 #[derive(Default)]
 pub struct LocalPostLogin {
+    // realm: held by a test or a run without a store.
     rows: Mutex<HashMap<String, Json>>,
 }
 

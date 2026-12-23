@@ -259,6 +259,7 @@ pub struct Authority {
     row: Mutex<()>,
     /// `lastCrlNumbers`: the highest CRL number this process signed, per
     /// authority.
+    // realm: forgotten with it.
     pub(super) crl_numbers: Mutex<BTreeMap<String, i64>>,
 }
 
@@ -2205,6 +2206,18 @@ pub fn is_composite(key_alg: &str) -> bool {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn reframe(pem: &str, label: &str) -> String {
     der_to_pem(&pem_to_der(pem).unwrap_or_default(), label)
+}
+
+impl sts_core::realm_lifecycle::ForgetsRealm for Authority {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let of = format!("{id}/");
+        self.crl_numbers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|key, _| !key.starts_with(&of));
+        self.rows.forget(id);
+    }
 }
 
 #[cfg(test)]

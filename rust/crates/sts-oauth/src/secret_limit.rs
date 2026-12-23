@@ -118,6 +118,7 @@ pub struct SharedLimits {
     pub settings: Arc<Settings>,
     pub windows: Arc<dyn SharedWindows>,
     pub now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
+    // realm: every row runs out by itself.
     local: Mutex<HashMap<String, (i64, i64)>>,
 }
 

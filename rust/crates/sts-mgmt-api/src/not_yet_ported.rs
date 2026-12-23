@@ -21,7 +21,6 @@ macro_rules! not_yet_ported {
         | Operation::RehomePerson
         | Operation::GetBroadcast
         | Operation::SendBroadcast
-        | Operation::GetAccountApi
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
@@ -35,13 +34,6 @@ macro_rules! not_yet_ported {
         | Operation::RollbackRiskDataset
         | Operation::AcceptRiskProviderTerms
         | Operation::DeleteRiskDatasetVersion
-        | Operation::GetMail
-        | Operation::SendMailTestMessage
-        | Operation::SendMailVerificationLink
-        | Operation::SaveMailTemplate
-        | Operation::ResetMailTemplate
-        | Operation::GetMailOutbox
-        | Operation::RetryMailDeadLetter
         | Operation::GetDevices
         | Operation::CreateDevice
         | Operation::UpdateDevice
@@ -67,26 +59,16 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeys
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
-        | Operation::GetUserAppPasswords
         | Operation::GetUserDevices
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
-        | Operation::ClearUserEmailFactor
-        | Operation::SetUserAudSub
-        | Operation::SetUserMail
-        | Operation::DisableUserPasskeys
-        | Operation::DisableUserSecondFactors
-        | Operation::RequireUserSecondFactor
-        | Operation::StopRequiringUserSecondFactor
         | Operation::RotateServiceAccountPassword
         | Operation::SetUserNotDelegated
         | Operation::SetUserMayAct
         | Operation::SetUserDelegationSemantics
         | Operation::AnswerUserCibaRequest
         | Operation::RemoveUserDevice
-        | Operation::ExportUserLdif
-        | Operation::ImportUserLdif
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
@@ -95,8 +77,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserVerification
         | Operation::LinkUserFederation
         | Operation::UnlinkUserFederation
-        | Operation::CreateUserAppPassword
-        | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
@@ -106,14 +86,9 @@ macro_rules! not_yet_ported {
         | Operation::RetryBackchannelDelivery
         | Operation::RestoreLoggedOutToken
         | Operation::ClearKerberosSignOut
-        | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
-        | Operation::GetDirectoryRoles
-        | Operation::GetDirectoryPolicies
-        | Operation::GetDirectoryPeps
         | Operation::GetDirectoryDevices
-        | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
         | Operation::GetIssuedSet
         | Operation::RevokeToken
@@ -190,8 +165,6 @@ macro_rules! not_yet_ported {
         | Operation::RevokeApplicationRegistration
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
-        | Operation::ExportApplicationLdif
-        | Operation::ImportApplicationLdif
         | Operation::GetXacml
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
@@ -283,13 +256,10 @@ macro_rules! not_yet_ported {
         | Operation::RemoveKerberosTrust
         | Operation::PairKerberosTrust
         | Operation::GetErrorCodes
-        | Operation::GetUsedAssertions
         | Operation::GetDelegation
         | Operation::GetDelegationUser
         | Operation::GetDelegationApplication
         | Operation::GetDelegationPolicy
-        | Operation::GetPermissions
-        | Operation::GetPermissionGroups
         | Operation::GetPolicyTransfer
         | Operation::ExportPolicies
         | Operation::InspectPolicyExport
@@ -321,7 +291,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateOidfedKey
         | Operation::RevokeOidfedKey
         | Operation::GetOauth2Monitor
-        | Operation::DeletePushedRequest
         | Operation::GetGrants
         | Operation::RevokeGrant
         | Operation::GetClaimProviders
@@ -377,10 +346,6 @@ macro_rules! not_yet_ported {
         | Operation::EnableAuditExportDestination
         | Operation::DisableAuditExportDestination
         | Operation::TestAuditExportDestination
-        | Operation::GetBranding
-        | Operation::UploadBrandingLogo
-        | Operation::SaveBranding
-        | Operation::RemoveBrandingLogo
         | Operation::GetScimClients
         | Operation::AddScimClient
         | Operation::UpdateScimClient
@@ -399,9 +364,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOutboundDeliveries
         | Operation::RetryOutboundDelivery
         | Operation::GetPartnerSignals
-        | Operation::GetMalwareScanning
-        | Operation::TestMalwareScanning
-        | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
         | Operation::GetDelegationMap
         | Operation::GetFederationMap
@@ -419,20 +381,13 @@ macro_rules! not_yet_ported {
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::GetNewDeviceForm
         | Operation::ReportPepDecisions
-        | Operation::SetUserLocalizedClaims
-        | Operation::DeleteUser
         | Operation::ImportUserU2fKey
-        | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
         | Operation::GetHardwareTokensSettings
-        | Operation::GetPivSettings
-        | Operation::GetYubiOtpSettings
         | Operation::GetOathTokensSettings
-        | Operation::GetSshUserCaSettings
-        | Operation::GetOpenPgpSettings
         | Operation::UploadWsFedMetadata
         | Operation::IssueApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
@@ -467,8 +422,6 @@ macro_rules! not_yet_ported {
         | Operation::SetXacmlPepClusterListener
         | Operation::RemoveXacmlPepClusterListener
         | Operation::RekeyPkiCaIntoHsm
-        | Operation::GetTlsKeyExchange
-        | Operation::GetNewPolicyForm
         | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm
         | Operation::GetHardwareTokens
@@ -498,9 +451,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSshCertificates
         | Operation::GetEscrowedPivKeys
         | Operation::GetCspReports
-        | Operation::GetAccountReview
-        | Operation::GetPortalPages
-        | Operation::GetMdocIaca
         | Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
         | Operation::PostAdminTransactionsRevoke

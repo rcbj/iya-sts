@@ -82,6 +82,30 @@ pub struct Seeded {
 /// realm's row shows it.
 pub type Listener = Json;
 
+/// A realm's removal under way, and what is said of it.
+pub type Retiring<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Answered> + Send + 'a>>;
+
+/// A read whose answer waits for the store.
+pub struct Later {
+    /// The operationId.
+    pub operation_id: &'static str,
+    pub query: crate::request::Query,
+    /// The request's base URL, the ambient realm's prefix included.
+    pub base: String,
+    /// Who asks, as the gate named them.
+    pub actor: String,
+    /// The body as it arrived, for an operation that is given a file.
+    pub bytes: axum::body::Bytes,
+    /// The request's turn, which nobody is kept waiting in for an answer
+    /// from outside.
+    pub turn: Option<crate::router::InTurn>,
+}
+
+/// The member by which [`Setup::realms_action`] says that a realm may be
+/// removed and is not yet.
+pub(crate) const RETIRES: &str = "retires";
+
 /// What the setup operations read outside `sts-core`.
 pub trait SetupPorts: Send + Sync {
     /// Builds a realm just created as `realms.onCreate()`'s builders do
@@ -105,7 +129,21 @@ pub trait SetupPorts: Send + Sync {
     /// The console's totals (`consoleJsonAsync()`) for the ambient realm.
     fn totals(&self, realm: &str) -> Json;
     /// A realm's removal: retire it, then remove it (`realms.retire()`).
-    fn retire(&self, realm: &str) -> Result<Json, (ErrorCode, Vec<String>)>;
+    /// It waits for other parties, so it is made once the request has
+    /// committed what it wrote and given up its turn.
+    fn retire(&self, realm: String) -> Retiring<'_>;
+    /// The answer of an operation that waits for the store, asked in the
+    /// request's realm once the gate has let it by.
+    fn later(&self, asked: Later) -> Retiring<'_>;
+    /// An act on a person of the ambient realm that has to know who asks
+    /// or changes one record of several (`delete`, `set-mail`,
+    /// `set-aud-sub`); none for every other.
+    fn person_act(
+        &self,
+        action: &str,
+        body: &Json,
+        caller: Option<&crate::gate::Caller>,
+    ) -> Option<Answered>;
     /// The application register (`common/applications.js`), over the
     /// directory; None until the composition root hands it over, when the
     /// applications operations answer as operations not yet ported.
@@ -331,6 +369,32 @@ impl Setup<'_> {
         self.mode
             .write_problem(key, raw)
             .map(|r| (r.problem, r.code))
+    }
+
+    /// The settings of one write, judged together and then saved; nothing is
+    /// saved where one of them may not be.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn save_batch(
+        &self,
+        batch: &Map<String, Json>,
+    ) -> Result<(), Answered> {
+        self.settings.with_write_batch(batch, || {
+            let refused: Vec<(String, ErrorCode)> = batch
+                .iter()
+                .filter_map(|(key, raw)| self.check_write(key, raw))
+                .collect();
+            if let Some((_, code)) = refused.first() {
+                let code = *code;
+                let errors = refused.into_iter().map(|(why, _)| why);
+                return Err(Answered::refused(code, errors.collect()));
+            }
+            for (key, raw) in batch {
+                self.settings
+                    .set_override(key, raw.clone())
+                    .map_err(|r| Answered::refused(r.code, vec![r.problem]))?;
+            }
+            Ok(())
+        })
     }
 
     /// `POST /admin-api/config/{action}` (`configAction()`).
@@ -832,16 +896,14 @@ impl Setup<'_> {
                         )],
                     );
                 }
-                if self.registry.get(&id).is_none() {
+                if self.registry.get(&id).is_none_or(|r| r.builtin) {
                     return match self.lifecycle.remove(&id) {
                         Err(r) => refused(r),
                         Ok(_) => Answered::ok(serde_json::json!({ "ok": true, "realm": id })),
                     };
                 }
-                match self.ports.retire(&id) {
-                    Err((code, errors)) => Answered::refused(code, errors),
-                    Ok(answer) => Answered::ok(answer),
-                }
+                // Admitted: the router makes the removal, and its answer.
+                Answered::ok(serde_json::json!({ RETIRES: id }))
             }
             other => Answered::refused(
                 codes::STS_ADMIN_0500,
@@ -911,6 +973,9 @@ pub fn users_action(
     body: &Json,
     caller: Option<&crate::gate::Caller>,
 ) -> Option<Answered> {
+    if let Some(done) = setup.ports.person_act(action, body, caller) {
+        return Some(done);
+    }
     let people = setup.ports.people()?;
     let mut asked = body.as_object().cloned().unwrap_or_default();
     asked.insert("action".into(), Json::from(action));

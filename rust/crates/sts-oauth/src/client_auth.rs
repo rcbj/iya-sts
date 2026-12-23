@@ -289,6 +289,7 @@ pub trait AssertionHistory: Send + Sync {
 /// An in-process history: what one process remembers.
 #[derive(Default)]
 pub struct MemoryAssertionHistory {
+    // realm: every row runs out by itself.
     seen: Mutex<HashMap<String, i64>>,
 }
 

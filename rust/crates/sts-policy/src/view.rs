@@ -12,7 +12,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::describe::{describe, PROSE};
-use crate::js;
+use crate::js::{self, Object};
 use crate::kinds::attributes::{
     AttributePolicy, ALWAYS_REQUIRED, MAX_DEFINITIONS,
 };
@@ -437,4 +437,93 @@ pub fn policies(
     }
     out["kinds"] = json!(kinds);
     (out, rows)
+}
+
+/// `newPolicyJson({ kind })`: the kinds a policy can be made of, and the
+/// fields the one named takes.
+#[tracing::instrument(level = "debug", skip(ports))]
+pub fn new_form(ports: Ports, realm: &str, wanted: &str) -> Value {
+    let offered = KINDS.iter().filter(|kind| kind.tabbed);
+    let kind = offered.clone().find(|kind| kind.id == js::trim(wanted));
+    let field = |name: &str, required: bool| json!({ "name": name, "required": required });
+    let mut create = Vec::new();
+    if let Some(kind) = kind {
+        create = match kind.id {
+            "authn" => vec![
+                field("name", true),
+                field("description", false),
+                field("precedence", false),
+                field("mechanisms", false),
+                field("secondFactors", false),
+            ],
+            _ => vec![
+                field("profile", true),
+                field("precedence", false),
+                field("description", false),
+            ],
+        };
+        if kind.id != "authn" {
+            for (row, refused) in refused_empty(ports, realm, kind.id) {
+                create.push(field(&row.key, !row.optional && refused));
+            }
+        }
+    }
+    json!({
+        "kinds": offered
+            .map(|kind| json!({ "id": kind.id, "label": kind.label }))
+            .collect::<Vec<_>>(),
+        "kind": kind.map(|kind| kind.id),
+        "createFields": create,
+    })
+}
+
+/// `fieldsRefusedEmpty()`: which of a kind's fields its save refuses empty.
+/// Several take an empty value and mean something by it, so the kind's own
+/// check is asked: the default profile as it stands, then with one field
+/// emptied.
+fn refused_empty(
+    ports: Ports,
+    realm: &str,
+    kind: &str,
+) -> Vec<(&'static Field, bool)> {
+    let current = read(ports, realm, kind, "default");
+    let rows = fields(kind);
+    let mut base = Object::new();
+    for row in rows {
+        let value = match current.get(&row.key) {
+            Some(Value::Array(all)) => {
+                all.iter().map(js::text).collect::<Vec<_>>().join(", ")
+            }
+            Some(Value::Null) | None => String::new(),
+            Some(one) => js::text(one),
+        };
+        base.insert(row.key.clone(), json!(value));
+    }
+    let as_it_stands = problems(ports, realm, kind, &base);
+    let emptied = rows.iter().map(|row| {
+        let mut body = base.clone();
+        body.insert(row.key.clone(), json!(""));
+        (row, problems(ports, realm, kind, &body) > as_it_stands)
+    });
+    emptied.collect()
+}
+
+fn problems(ports: Ports, realm: &str, kind: &str, body: &Object) -> usize {
+    let body = Some(body);
+    match kind {
+        "password" => {
+            let policy = PasswordPolicy::new(ports);
+            policy.validate(realm, body, "default").1.len()
+        }
+        "serviceAccount" => {
+            let policy = ServiceAccountPolicy::new(ports);
+            policy.validate(realm, body).1.len()
+        }
+        "passkey" => PasskeyPolicy::new(ports).validate(realm, body).1.len(),
+        "locale" => LocalePolicy::new(ports).validate(body).1.len(),
+        "attributes" => {
+            AttributePolicy::new(ports).validate(realm, body).1.len()
+        }
+        _ => PostLoginPolicy::validate(body).1.len(),
+    }
 }

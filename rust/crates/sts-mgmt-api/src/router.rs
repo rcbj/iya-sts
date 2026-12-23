@@ -23,7 +23,7 @@
 //! one, as Node tells it) and the path then answers Express's 404, the
 //! answer every unrouted path gives, and the miss is logged.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -53,7 +53,7 @@ use crate::gate::{
 use crate::operations::{self, Kind, OperationRow};
 use crate::request::{self, parse_query, Query};
 use crate::routing::{handler_of, handler_of_route, Handler};
-use crate::setup::{Answered, Setup, SetupPorts};
+use crate::setup::{Answered, Later, Setup, SetupPorts};
 use crate::tables::{self, tables};
 
 /// The key sets and the DPoP nonce, which the store and `sts-oauth` hold.
@@ -91,7 +91,46 @@ pub struct Services {
     pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// The threads the operations that compute are answered on.
     pub crypto: Arc<CryptoPool>,
+    /// The breached passwords, asked about one an administrator types.
+    pub passwords: Arc<dyn PasswordScreen>,
 }
+
+/// What a request waits for, off the threads that compute.
+pub type Waited<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
+
+/// `breached_passwords.screen()`: the verdict is kept for the act that sets
+/// the password.
+pub trait PasswordScreen: Send + Sync {
+    /// Whether passwords are screened in this realm.
+    fn enabled(&self) -> bool;
+    fn screen<'a>(&'a self, password: &'a str) -> Waited<'a>;
+}
+
+/// A service that screens nothing.
+pub struct NoPasswordScreen;
+
+impl PasswordScreen for NoPasswordScreen {
+    // Hot path: a constant.
+    fn enabled(&self) -> bool {
+        false
+    }
+    // Hot path: nothing to do.
+    fn screen<'a>(&'a self, _password: &'a str) -> Waited<'a> {
+        Box::pin(std::future::ready(()))
+    }
+}
+
+/// A request's turn at the management API, where its requests are run one at
+/// a time: what waits for another party lets the others by meanwhile.
+pub trait Turn: Send + Sync {
+    /// Gives the turn up, waits, and takes a turn again.
+    fn aside<'a>(&'a self, wait: Waited<'a>) -> Waited<'a>;
+}
+
+/// The [`Turn`] of a request that has one, among its extensions.
+#[derive(Clone)]
+pub struct InTurn(pub Arc<dyn Turn>);
 
 /// The router: every path under `/admin-api`.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -342,10 +381,18 @@ async fn serve(
         let bare = path.trim_end_matches('/');
         return refused(&methods_at(if bare.is_empty() { path } else { bare }));
     }
+    let mut given = None;
     let text = match parts.extensions.get::<sts_http::body::ParsedBody>() {
-        Some(parsed) => parsed.text.clone().unwrap_or_default(),
+        Some(parsed) => {
+            given = Some(parsed.bytes.clone());
+            parsed.text.clone().unwrap_or_default()
+        }
         None => match axum::body::to_bytes(body, sts_http::body::LIMIT).await {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes).into_owned();
+                given = Some(bytes);
+                text
+            }
             Err(e) => {
                 tracing::debug!("the body could not be read: {}", e);
                 String::new()
@@ -382,6 +429,24 @@ async fn serve(
             over_tls,
             certificate_of(&parts.extensions),
         );
+        if let Some(asked) = response.extensions().get::<Asking>() {
+            let later = asked.0.lock().ok().and_then(|mut one| one.take());
+            let Some((row, mut later)) = later else {
+                return response;
+            };
+            if method == Method::POST {
+                later.bytes = given.unwrap_or_default();
+                later.turn = parts.extensions.get::<InTurn>().cloned();
+            }
+            let answered = services.setup_ports.later(later).await;
+            let answered = Answered {
+                body: in_callers_language(row, &parts.headers, answered.body),
+                ..answered
+            };
+            let mut drawn = send(&method, &path, Some(row), answered);
+            drawn.extensions_mut().extend(response.extensions().clone());
+            return drawn;
+        }
         let Some(ConnectionAsked { base }) =
             response.extensions().get::<ConnectionAsked>().cloned()
         else {
@@ -413,23 +478,36 @@ async fn serve(
         drawn.extensions_mut().extend(response.extensions().clone());
         return drawn;
     }
-    match crypto
-        .run(move || {
-            handle(
-                &services,
-                &parts.method,
-                parts.uri.path(),
-                &query_text,
-                &original_url,
-                &parts.headers,
-                &text,
-                over_tls,
-                certificate_of(&parts.extensions),
-            )
-        })
-        .await
-    {
-        Ok(response) => response,
+    let turn = parts.extensions.get::<InTurn>().cloned();
+    let ports = services.setup_ports.clone();
+    let headers = parts.headers.clone();
+    let seen = Arc::new(Seen {
+        services,
+        parts,
+        query_text,
+        original_url,
+        text,
+        over_tls,
+    });
+    match computed(&crypto, seen, turn.clone()).await {
+        Ok(response) => {
+            let asked = response.extensions().get::<RetireAsked>().cloned();
+            let Some(RetireAsked { realm }) = asked else {
+                return response;
+            };
+            let answered = retired(ports.as_ref(), turn, realm).await;
+            let row = operations::find("POST", "/admin-api/realms/remove");
+            let answered = match row.filter(|_| answered.status == 200) {
+                Some(row) => Answered {
+                    body: in_callers_language(row, &headers, answered.body),
+                    ..answered
+                },
+                None => answered,
+            };
+            let mut drawn = send(&method, &path, row, answered);
+            drawn.extensions_mut().extend(response.extensions().clone());
+            drawn
+        }
         Err(e) => {
             let status = if e.is_refusal() { 503 } else { 500 };
             send(
@@ -441,6 +519,117 @@ async fn serve(
         }
     }
 }
+
+/// A request as the threads that compute are given it.
+struct Seen {
+    services: Arc<Services>,
+    parts: axum::http::request::Parts,
+    query_text: String,
+    original_url: String,
+    text: String,
+    over_tls: bool,
+}
+
+impl Seen {
+    fn admit(&self) -> Result<Admitted, Box<Response>> {
+        admit(
+            &self.services,
+            &self.parts.method,
+            self.parts.uri.path(),
+            &self.original_url,
+            &self.parts.headers,
+            &self.text,
+            self.over_tls,
+            certificate_of(&self.parts.extensions),
+        )
+    }
+
+    fn act(&self, admitted: Admitted) -> Response {
+        act(
+            &self.services,
+            &self.parts.method,
+            self.parts.uri.path(),
+            &self.query_text,
+            &self.original_url,
+            &self.parts.headers,
+            admitted,
+        )
+    }
+
+    /// A PASSWORD AN ADMINISTRATOR TYPES (#62 P6), which is asked about
+    /// before the act that sets it: `screenAll([request.password])`.
+    fn typed_password(&self, admitted: &Admitted) -> Option<String> {
+        let path = self.parts.uri.path().trim_end_matches('/');
+        let found = operations::find(self.parts.method.as_str(), path)?;
+        if !matches!(handler_of(found.operation), Some(Handler::UsersAction)) {
+            return None;
+        }
+        let typed = admitted.body.get("password")?.as_str()?;
+        (!typed.is_empty()).then(|| typed.to_string())
+    }
+}
+
+/// An operation that computes. The breached passwords are asked between the
+/// gate, so that nobody unknown has a question asked for them, and the act,
+/// on no thread that computes and in nobody's turn.
+async fn computed(
+    crypto: &CryptoPool,
+    seen: Arc<Seen>,
+    turn: Option<InTurn>,
+) -> Result<Response, sts_threads::crypto::PoolError> {
+    let gate = seen.clone();
+    let admitted = match crypto.run(move || gate.admit()).await? {
+        Ok(admitted) => admitted,
+        Err(refused) => return Ok(*refused),
+    };
+    let passwords = seen.services.passwords.clone();
+    let typed = seen.typed_password(&admitted);
+    if let Some(typed) = typed.filter(|_| passwords.enabled()) {
+        let wait = passwords.screen(&typed);
+        match &turn {
+            Some(InTurn(turn)) => turn.aside(wait).await,
+            None => wait.await,
+        }
+    }
+    crypto.run(move || seen.act(admitted)).await
+}
+
+/// `POST /admin-api/realms/remove`, admitted: the removal tells other
+/// parties and waits for them, so [`serve`] makes it once the gate has
+/// answered.
+#[derive(Clone)]
+struct RetireAsked {
+    realm: String,
+}
+
+/// The removal itself, outside the request's unit and its turn.
+async fn retired(
+    ports: &dyn crate::setup::SetupPorts,
+    turn: Option<InTurn>,
+    realm: String,
+) -> Answered {
+    let done = sts_core::unit::outside(async {
+        let mut done = refusal(500, codes::STS_ADMIN_0562, Vec::new());
+        let removal = ports.retire(realm);
+        let wait: Waited<'_> = Box::pin(async {
+            done = removal.await;
+        });
+        match &turn {
+            Some(InTurn(turn)) => turn.aside(wait).await,
+            None => wait.await,
+        }
+        done
+    })
+    .await;
+    done.unwrap_or_else(|refused| {
+        refusal(503, refused.code, vec![refused.to_string()])
+    })
+}
+
+/// A read that waits for the store, admitted: [`serve`] asks it and writes
+/// the answer, which it takes out of here.
+#[derive(Clone)]
+struct Asking(Arc<Mutex<Option<(&'static OperationRow, Later)>>>);
 
 /// `GET /admin-api/tls-connection`, admitted: its answer waits for a
 /// revocation verdict, so [`serve`] writes it once the gate has answered.
@@ -491,6 +680,51 @@ pub fn handle(
     over_tls: bool,
     certificate: Option<&[u8]>,
 ) -> Response {
+    let admitted = admit(
+        services,
+        method,
+        path,
+        original_url,
+        headers,
+        text,
+        over_tls,
+        certificate,
+    );
+    match admitted {
+        Ok(admitted) => act(
+            services,
+            method,
+            path,
+            query_text,
+            original_url,
+            headers,
+            admitted,
+        ),
+        Err(refused) => *refused,
+    }
+}
+
+/// What the gate let in.
+struct Admitted {
+    caller: Option<Box<Caller>>,
+    realm: String,
+    /// The service's address, without the realm's prefix.
+    root: String,
+    body: Json,
+}
+
+/// The first half of [`handle`]: the gate.
+#[allow(clippy::too_many_arguments)]
+fn admit(
+    services: &Services,
+    method: &Method,
+    path: &str,
+    original_url: &str,
+    headers: &HeaderMap,
+    text: &str,
+    over_tls: bool,
+    certificate: Option<&[u8]>,
+) -> Result<Admitted, Box<Response>> {
     let ambient = realm::current();
     let realm_id = ambient.id.clone();
     let root = base_of(services, headers, over_tls);
@@ -567,9 +801,33 @@ pub fn handle(
                     response.headers_mut().insert("dpop-nonce", v);
                 }
             }
-            return response;
+            return Err(Box::new(response));
         }
     };
+    Ok(Admitted {
+        caller,
+        realm: realm_id,
+        root,
+        body,
+    })
+}
+
+/// The second half of [`handle`]: the operation, for an admitted caller.
+fn act(
+    services: &Services,
+    method: &Method,
+    path: &str,
+    query_text: &str,
+    original_url: &str,
+    headers: &HeaderMap,
+    admitted: Admitted,
+) -> Response {
+    let Admitted {
+        caller,
+        realm: realm_id,
+        root,
+        body,
+    } = admitted;
     // WHO IS WRITING (#2971), for every write the handler below makes. This
     // function does not suspend, so the thread's principal is its own.
     let read = *method == Method::GET || *method == Method::HEAD;
@@ -974,7 +1232,18 @@ fn run(
             answered
         }
         Handler::Realms => s.realms_json(root, query),
-        Handler::RealmsAction => s.realms_action(&action, body),
+        Handler::RealmsAction => {
+            let answered = s.realms_action(&action, body);
+            let retires = answered.body.get(crate::setup::RETIRES);
+            if let Some(id) = retires.and_then(Json::as_str) {
+                let mut asked = Response::new(Body::empty());
+                asked.extensions_mut().insert(RetireAsked {
+                    realm: id.to_string(),
+                });
+                return asked;
+            }
+            answered
+        }
         Handler::Status => s.status_json(),
         Handler::Applications => {
             match crate::applications::list(&s, query, &realm_base) {
@@ -1054,6 +1323,20 @@ fn run(
                     return express_404(method, row.path);
                 }
             }
+        }
+        Handler::Later => {
+            let later = Later {
+                operation_id: row.id,
+                query: query.clone(),
+                base: realm_base.clone(),
+                actor: caller.map(|c| c.name.clone()).unwrap_or_default(),
+                bytes: Default::default(),
+                turn: None,
+            };
+            let mut asked = Response::new(Body::empty());
+            let held = Arc::new(Mutex::new(Some((row, later))));
+            asked.extensions_mut().insert(Asking(held));
+            return asked;
         }
         Handler::GroupsAction => {
             match crate::setup::groups_action(&s, &action, body, caller) {

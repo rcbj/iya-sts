@@ -49,6 +49,15 @@ struct Built {
 struct Said(std::sync::Mutex<Vec<Json>>);
 
 impl sts_credentials::ports::AccountSignals for Said {
+    fn credential_change_required(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
+    fn recovery_information_changed(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
+    fn recovery_activated(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
     fn credential_changed(&self, facts: &Json) {
         self.0.lock().unwrap().push(facts.clone());
     }
@@ -78,6 +87,7 @@ fn build(version: &str) -> Built {
     );
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
+        attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),

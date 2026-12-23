@@ -19,7 +19,8 @@
 //! Without units a process that stops in between can leave a role naming
 //! somebody who is gone, as Node can.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
@@ -32,31 +33,65 @@ use crate::roles::Roles;
 
 /// WHO ELSE HOLDS SOMETHING IN A PERSON'S NAME, filled at the start by the
 /// families that do: every [`Registers`] of the runtime shares one. A slot
-/// nobody filled would leave a deleted person's approvals alive with no
-/// sign of it, so [`Forgetters::unfilled`] names each, the start logs them
-/// and a test over the assembled runtime holds the list.
+/// nobody filled would hand what a deleted person held to somebody made
+/// again under the name, with no sign of it, so [`Forgetters::unfilled`]
+/// names each, the start logs them and a test over the assembled runtime
+/// holds the list (`forgetPersonHoldings()`).
 #[derive(Clone, Default)]
-pub struct Forgetters(Arc<OnceLock<Arc<dyn Approvals>>>);
+pub struct Forgetters(Arc<Mutex<BTreeMap<&'static str, ForgetsPerson>>>);
+
+/// Forgets what is held under a name, in the ambient realm. It is asked as
+/// [`Approvals::forget_approver`] is, under its two conditions.
+pub type ForgetsPerson = Arc<dyn Fn(&str) + Send + Sync>;
+
+const APPROVALS: &str = "GNAP approvals";
+/// The enrolments begun and not confirmed.
+pub const PENDING: &str = "pending enrolments";
+/// The rich authorization details allowed and not used yet.
+pub const DETAILS: &str = "authorization details allowed";
+/// The row of `/admin/users`.
+pub const IDENTITY: &str = "identity register";
+
+/// Every slot there is.
+const SLOTS: [&str; 4] = [APPROVALS, PENDING, DETAILS, IDENTITY];
 
 impl Forgetters {
     /// Fills the slot, once: false where it was filled already.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn approvals(&self, held: Arc<dyn Approvals>) -> bool {
-        self.0.set(held).is_ok()
+        self.holding(
+            APPROVALS,
+            Arc::new(move |name| held.forget_approver(name)),
+        )
+    }
+
+    /// Fills one of the others, once: false where it was filled already.
+    #[tracing::instrument(level = "debug", skip(self, forget))]
+    pub fn holding(&self, slot: &'static str, forget: ForgetsPerson) -> bool {
+        self.held().insert(slot, forget).is_none()
+    }
+
+    fn held(
+        &self,
+    ) -> std::sync::MutexGuard<'_, BTreeMap<&'static str, ForgetsPerson>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What nobody has filled.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn unfilled(&self) -> Vec<&'static str> {
-        match self.0.get() {
-            Some(_) => Vec::new(),
-            None => vec!["GNAP approvals"],
-        }
+        let held = self.held();
+        SLOTS
+            .into_iter()
+            .filter(|slot| !held.contains_key(slot))
+            .collect()
     }
 
     fn person_gone(&self, name: &str) {
-        if let Some(held) = self.0.get() {
-            held.forget_approver(name);
+        // Let go of before any is asked: each takes locks of its own.
+        let all: Vec<ForgetsPerson> = self.held().values().cloned().collect();
+        for forget in all {
+            forget(name);
         }
     }
 }

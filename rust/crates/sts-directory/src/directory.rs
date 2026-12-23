@@ -932,6 +932,19 @@ impl Directory {
         found.into_iter().map(|(_, e)| e).collect()
     }
 
+    /// The people whose passkeys are found by this user handle
+    /// (`webauthnUserHandleHolder()`): one of them, unless two entries were
+    /// given it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn user_handle_holders(&self, r: usize, handle: &str) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let found = tree.entries.holding(Field::UserHandle, handle);
+        let people = found.into_iter().map(|(_, e)| e);
+        people.filter(|e| self.is_person_dn(r, &e.dn)).collect()
+    }
+
     /// The applications whose WS-Trust decryption certificate a handle
     /// names (`byDecryptionKey`): all of them, since a request two could
     /// open is opened by neither.

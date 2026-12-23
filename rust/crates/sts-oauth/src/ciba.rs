@@ -435,12 +435,9 @@ impl CibaRequests {
             String::new()
         } else {
             let code = code.to_string();
-            let made = crypto.run(move || {
-                sts_crypto::secrets::hash_secret(
-                    &code,
-                    sts_crypto::secrets::ScryptCost::default(),
-                )
-            });
+            let cost = sts_crypto::secrets::ScryptCost::of(&self.settings);
+            let made = crypto
+                .run(move || sts_crypto::secrets::hash_secret(&code, cost));
             // A code that could not be hashed is refused, not stored.
             match made.await {
                 Ok(Ok(hashed)) => hashed,

@@ -124,7 +124,10 @@ fn entries_of(part: &Arc<dyn Part>) -> Option<Arc<Entries>> {
 
 /// Several units' prepared parts as one batch.
 fn together(units: &[(Waiting, Prepared)]) -> FlushBatch {
-    let mut out = FlushBatch::default();
+    let mut out = FlushBatch {
+        refuse_gone: true,
+        ..FlushBatch::default()
+    };
     let mut change = DirectoryChange::default();
     let mut settings: Option<OverridesPart> = None;
     for (_, one) in units {

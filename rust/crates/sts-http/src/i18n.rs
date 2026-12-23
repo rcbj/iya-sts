@@ -562,6 +562,16 @@ impl Translator<'_> {
         };
         fill(&message, params)
     }
+
+    /// The message with the branches its arguments choose, for a catalog
+    /// whose messages have them ([`crate::formats::message`]).
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn chosen(&self, key: &str, params: &Map<String, Json>) -> String {
+        match self.find(key) {
+            Some(message) => crate::formats::message(&message, params),
+            None => self.text(key, &[]),
+        }
+    }
 }
 
 /// `{name}` arguments filled; anything else as written.

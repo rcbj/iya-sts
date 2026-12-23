@@ -229,6 +229,15 @@ impl LocalePolicy for En {
     }
 }
 
+/// Nobody chose to have their mail encrypted.
+struct InClear;
+
+impl Encryptions for InClear {
+    fn encryption_for(&self, _: &str, _: &str) -> Encryption {
+        Encryption::None
+    }
+}
+
 struct NoLinks;
 
 impl LinkBases for NoLinks {
@@ -249,13 +258,16 @@ impl AuditSink for Audits {
 struct Secrets(Mutex<String>);
 
 impl MailSecrets for Secrets {
-    fn read(&self, which: Secret) -> BoxFuture<'_, Option<String>> {
+    fn read(
+        &self,
+        which: Secret,
+    ) -> BoxFuture<'_, Result<Option<String>, SendError>> {
         let out = match which {
             Secret::DkimKey => Some(self.0.lock().unwrap().clone()),
             Secret::SmtpPassword => Some("smtp-secret".into()),
             _ => None,
         };
-        Box::pin(async move { out })
+        Box::pin(async move { Ok(out) })
     }
 }
 
@@ -455,6 +467,7 @@ fn world(v: &Json) -> World {
         locales: Arc::new(En),
         links: Arc::new(NoLinks),
         audit: audits.clone(),
+        encryptions: Arc::new(InClear),
         transports: Arc::new(Recording(builder, handed.clone())),
         administrators: Arc::new(|| {
             vec!["ann".into(), "nomail".into(), "sven".into()]
@@ -1088,7 +1101,10 @@ fn the_transports_are_nodes() {
 struct CaseSecrets(Json);
 
 impl MailSecrets for CaseSecrets {
-    fn read(&self, which: Secret) -> BoxFuture<'_, Option<String>> {
+    fn read(
+        &self,
+        which: Secret,
+    ) -> BoxFuture<'_, Result<Option<String>, SendError>> {
         let key = match which {
             Secret::SmtpPassword => "password",
             Secret::DkimKey => "dkim",
@@ -1096,7 +1112,7 @@ impl MailSecrets for CaseSecrets {
             Secret::GmailKey => "gmail",
         };
         let out = self.0[key].as_str().map(str::to_string);
-        Box::pin(async move { out })
+        Box::pin(async move { Ok(out) })
     }
 }
 

@@ -171,6 +171,23 @@ impl ScryptCost {
         }
     }
 
+    /// The cost the ambient realm's settings ask for, read through whoever
+    /// has them.
+    // Hot path (every secret hashed), so it carries no span.
+    pub fn asked(setting: impl Fn(&str) -> Option<i64>) -> ScryptCost {
+        ScryptCost::from_settings(
+            setting("security.passwordHashLogN"),
+            setting("security.passwordHashR"),
+            setting("security.passwordHashP"),
+        )
+    }
+
+    /// [`ScryptCost::asked`] of the settings themselves.
+    // Hot path (every secret hashed), so it carries no span.
+    pub fn of(settings: &sts_core::settings::Settings) -> ScryptCost {
+        ScryptCost::asked(|key| Some(settings.value_of(key).as_int()))
+    }
+
     fn maxmem(self) -> u64 {
         2 * 128 * u64::from(self.r) * (self.n + u64::from(self.p))
     }

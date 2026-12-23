@@ -193,6 +193,7 @@ const MAX_BUCKETS: usize = 20_000;
 /// over the shared store is the runtime's to put here.
 #[derive(Default)]
 pub struct ProcessCounter {
+    // realm: every row runs out by itself.
     held: Mutex<HashMap<String, (i64, i64)>>,
 }
 

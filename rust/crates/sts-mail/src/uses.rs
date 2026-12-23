@@ -44,7 +44,8 @@ pub struct MailUses {
 }
 
 /// `encodeURIComponent()`.
-fn encode_component(text: &str) -> String {
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn encode_component(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
@@ -84,6 +85,71 @@ impl UseResult {
             UseResult::Sent(r) => r.to_json(),
             UseResult::Skipped(j) => j.clone(),
         }
+    }
+}
+
+/// The credentials a person is told of, by the type a signal gives them.
+const CREDENTIAL_KINDS: [(&str, &str); 7] = [
+    ("fido2-roaming", "passkey"),
+    ("fido2-platform", "passkey"),
+    ("fido-u2f", "passkey"),
+    ("app", "totp"),
+    ("urn:iya:sts:credential-type:hotp-token", "hotp"),
+    ("urn:iya:sts:credential-type:yubikey-otp", "yubiotp"),
+    ("x509", "certificate"),
+];
+
+/// A change to a credential of a person's, as they are told of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialChange {
+    pub username: String,
+    pub kind: &'static str,
+    pub change: &'static str,
+    pub label: String,
+    pub by_user: bool,
+}
+
+impl CredentialChange {
+    /// `credentialChangeOf()`: what an account signal says of a credential;
+    /// nothing for a password, which has a notice of its own, nor for what
+    /// the service or a policy did.
+    #[tracing::instrument(level = "debug", skip(n))]
+    pub fn of(act: &str, n: &Json) -> Option<CredentialChange> {
+        let text = |k: &str| crate::js::text_or_empty(n.get(k));
+        let kind = match (act, text("credentialType").as_str()) {
+            ("recoveryInformationChanged", _) => "recovery-codes",
+            ("credentialChanged", "password") => {
+                let scep = text("via").contains("SCEP");
+                if text("friendlyName").is_empty() || scep {
+                    return None;
+                }
+                "app-password"
+            }
+            ("credentialChanged", kind) => CREDENTIAL_KINDS
+                .iter()
+                .find(|(of, _)| *of == kind)
+                .map(|(_, kind)| *kind)?,
+            _ => return None,
+        };
+        let change = match text("changeType").as_str() {
+            "create" if kind == "recovery-codes" => "generated",
+            "create" => "added",
+            "delete" | "revoke" => "removed",
+            "update" => "changed",
+            _ => return None,
+        };
+        let by = text("initiatingEntity");
+        let username = text("username");
+        if username.is_empty() || by == "system" || by == "policy" {
+            return None;
+        }
+        Some(CredentialChange {
+            username,
+            kind,
+            change,
+            label: text("friendlyName"),
+            by_user: by == "user",
+        })
     }
 }
 
@@ -376,7 +442,65 @@ impl MailUses {
             }
             return self.notice("recovery-started", &username, &facts, made);
         }
-        UseResult::Skipped(skipped("not a notice"))
+        match CredentialChange::of(act, n) {
+            Some(change) => {
+                self.credentials_changed(&username, &[change], made)
+            }
+            None => UseResult::Skipped(skipped("not a notice")),
+        }
+    }
+
+    /// `credentialChanged()` and `sendCredentialNotice()`: one message for
+    /// the changes one act made to a person's credentials.
+    #[tracing::instrument(level = "debug", skip(self, changes, made))]
+    pub fn credentials_changed(
+        &self,
+        username: &str,
+        changes: &[CredentialChange],
+        made: &mut Made,
+    ) -> UseResult {
+        let on = "mail.credentialChangeNotices";
+        if !self.settings.value_of(on).as_bool() {
+            return UseResult::Skipped(skipped("off"));
+        }
+        let mut seen: Vec<String> = Vec::new();
+        let mut lines: Vec<Json> = Vec::new();
+        for one in changes {
+            let key = format!("{}|{}|{}", one.kind, one.change, one.label);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            let mut params = json!({ "kind": one.kind, "change": one.change });
+            let named = !one.label.is_empty();
+            if named {
+                params["label"] = json!(one.label);
+            }
+            let line = if named {
+                "credentialChange.itemNamed"
+            } else {
+                "credentialChange.item"
+            };
+            lines.push(MailUses::said(line, Some(params)));
+        }
+        let by_user = changes.iter().all(|one| one.by_user);
+        let by = json!({ "entity": if by_user { "user" } else { "admin" } });
+        let at = chrono::DateTime::from_timestamp_millis((self.now)());
+        let at = at.unwrap_or_default().format("%Y-%m-%d %H:%M UTC");
+        self.notice(
+            "credential-changed",
+            username,
+            &json!({
+                "values": {
+                    "what": { "list": lines },
+                    "by": MailUses::said("credentialChange.by", Some(by)),
+                },
+                "dedupKey": format!(
+                    "credential-changed:{}:{at}", seen.join(",")),
+                "via": "a credential change",
+            }),
+            made,
+        )
     }
 
     fn waiting(&self, username: &str, req: Json, made: &mut Made) -> UseResult {
