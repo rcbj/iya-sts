@@ -782,12 +782,11 @@ class DataKeyRotation {
                why: 'The key-encryption key cannot be rotated from here: ' +
                     off + '.' };
     }
-    const params = { requestedBy: String(o.requestedBy || ''),
-                     via: String(o.via || ''),
-                     channel: String(o.channel || 'console') };
-    const answer = scheduler().requestRun(KEK_ROTATE_JOB,
-                                          Object.assign({ params: params },
-                                                        params));
+    const channel = String(o.channel || 'console');
+    const answer = scheduler().requestRun(KEK_ROTATE_JOB, {
+      params: { channel: channel },
+      requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
+      channel: channel });
     log.debug("Leaving DataKeyRotation.requestKekRotation().");
     return answer.ok
       ? { ok: true, runId: answer.runId, alreadyQueued: !!answer.alreadyQueued }
@@ -874,6 +873,7 @@ class DataKeyRotation {
       off: function (): string {
         return self.offReason();
       },
+      runParams: ['realm', 'cls'],
       run: function (ctx: Json): Json {
         return self.rotateNow(ctx.params || {}, ctx);
       }
@@ -944,7 +944,9 @@ class DataKeyRotation {
         return self.kekRotateOffReason();
       },
       run: function (ctx: Json): Promise<Json> {
-        return self.rotateKek(ctx.params || {});
+        return self.rotateKek({
+          requestedBy: ctx.requestedBy, via: ctx.requestedVia,
+          channel: (ctx.params && ctx.params.channel) || '' });
       }
     });
     log.debug("Leaving DataKeyRotation.registerJobs().");
