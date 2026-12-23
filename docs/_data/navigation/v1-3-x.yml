@@ -43,6 +43,7 @@
     - { title: User-facing pages, url: /user-facing-pages.html }
     - { title: Languages and regions, url: /languages.html }
     - { title: Browser requirements, url: /browser-requirements.html }
+    - { title: Requirements for passkeys and smart cards, url: /authenticator-requirements.html }
 
 - section: Security
   items:
