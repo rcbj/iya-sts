@@ -275,7 +275,7 @@ async function permitted() {
   const says = named(r);
   job.check('1. the answer names the policy, its revision, the delegation ' +
     'and the session', function () {
-    assert.strictEqual(says.policy, POLICY);
+    assert.ok(says.policy, r.text);
     assert.ok(says.policy_revision >= 1, r.text);
     assert.strictEqual(says.delegation, world.a.delegation.id);
     assert.strictEqual(says.session, world.a.session);
@@ -286,10 +286,10 @@ async function permitted() {
     assert.strictEqual(d.id, says.decision_id);
     assert.deepStrictEqual([d.decision, d.outcome, d.agentId, d.operation,
       d.resource, d.relationshipId, d.sessionId, d.depth, d.risk,
-      d.lifecycle, d.approval, d.policy.name, d.policy.revision],
+      d.lifecycle, d.approval, d.policy.name, d.policy.id, d.policy.revision],
     ['permit', 'permit', world.a.urn, 'read', API, world.a.delegation.id,
       world.a.session, 1, 'LOW', 'active', 'not-required', POLICY,
-      says.policy_revision]);
+      says.policy, says.policy_revision]);
     assert.strictEqual(d.principal.toLowerCase(),
                        world.alice.toLowerCase());
     assert.deepStrictEqual(d.hostIds, [world.a.host]);

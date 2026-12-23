@@ -76,7 +76,7 @@ async function edit(t, k, surface, w, explanations) {
   const yes = ask(surface, w.agent.urn);
   const says = (yes.context || {}).sts_agent || {};
   t.check(yes.decision === true && !!says.decision_id &&
-    says.policy === 'agent-authorization' && says.policy_revision >= 1 &&
+    !!says.policy && says.policy_revision >= 1 &&
     says.delegation === w.relationship && says.session === w.session,
   '1. the answer names what decided', JSON.stringify(yes));
   const read = function (id) {
@@ -90,6 +90,8 @@ async function edit(t, k, surface, w, explanations) {
     row.sessionId === w.session && row.risk === 'LOW' &&
     row.lifecycle === 'active' && row.approval === 'not-required' &&
     row.hostIds.join() === w.agent.host && row.requestId === 'request-1' &&
+    row.policy.name === 'agent-authorization' &&
+    row.policy.id === says.policy &&
     row.policy.revision === says.policy_revision && !!row.why,
   '1. and the row says why', JSON.stringify(row));
   t.log.info('=== 2. the policy is edited ===');

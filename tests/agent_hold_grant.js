@@ -363,44 +363,23 @@ function authzenOf(t) {
     action: { name: 'read' },
     resource: { id: PAY }
   };
-  const watched = watch(function () {
-    return surface.decideAgent(question);
-  });
-  const query = watched.seen[0] || {};
-  t.check(watched.seen.length === 1 && query.agentId === AGENT &&
-    query.hostId === undefined && query.hosts === undefined,
-    'an AuthZEN agent is checked with no host',
-    JSON.stringify(watched.seen));
-  const denied = watched.result;
-  const errors = denied && denied.errors;
-  t.check(denied && denied.ok === false && denied.decision === 'deny' &&
-    denied.decision !== 'permit' && errors && errors.length === 1 &&
-    errors[0] === NAME_HOST && codeOf(denied) === NO_HOST &&
-    clean(denied),
+  // `agent_authzen_pdp_reach.js` holds the host and the hold themselves.
+  const denied = surface.decideAgent(question, { clientId: '' });
+  t.check(denied && denied.verdict.permit === false &&
+    !denied.verdict.policy.id,
     'an AuthZEN agent subject with no host is a denial',
     JSON.stringify(denied));
   const quiet = watch(function () {
-    const username = surface.decideAgent({
-      subject: { type: 'agent', id: 'hold3028-alice' },
-      action: { name: 'read' },
-      resource: { id: PAY }
+    return ['hold3028-alice', CLIENT, CLIENT_URN].map(function (id) {
+      return surface.decideAgent({ subject: { type: 'agent', id: id },
+        action: { name: 'read' }, resource: { id: PAY } }, { clientId: '' });
     });
-    const client = surface.decideAgent({
-      subject: { type: 'agent', id: CLIENT },
-      action: { name: 'read' },
-      resource: { id: PAY }
-    });
-    const urn = surface.decideAgent({
-      subject: { type: 'agent', id: CLIENT_URN },
-      action: { name: 'read' },
-      resource: { id: PAY }
-    });
-    return { username: username, client: client, urn: urn };
   });
-  t.check(quiet.seen.length === 0 && quiet.result.username === null &&
-    quiet.result.client === null && quiet.result.urn === null,
-    'a non-agent AuthZEN subject does not call the hold check',
-    JSON.stringify(quiet));
+  t.check(quiet.seen.length === 0 && quiet.result.every(function (one) {
+    return one && one.verdict.permit === false &&
+      one.verdict.code === 'STS-AGENT-0446';
+  }), 'a subject that only says it is an agent is denied, and no hold is ' +
+    'asked about', JSON.stringify(quiet));
   log.debug('Leaving authzenOf().');
 }
 
