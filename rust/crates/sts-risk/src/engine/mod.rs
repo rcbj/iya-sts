@@ -51,6 +51,7 @@ use crate::store::RiskStore;
 
 pub use live::{ClonedKey, Heard, Outcome, Said};
 pub use respond::Answered;
+pub use standing::satisfied_by;
 
 use held::{Populations, Standings};
 use live::TlsStacks;
