@@ -22,6 +22,7 @@ use sts_oid4vc::checks::Checks;
 use sts_oid4vc::dcql;
 use sts_oid4vc::issued::Issued;
 use sts_oid4vc::js;
+use sts_oid4vc::ldp_vc::LdpVerifier;
 use sts_oid4vc::mdoc::MdocVerifier;
 use sts_oid4vc::ports::JosePolicy as _;
 use sts_oid4vc::sd_jwt::SdJwtVerifier;
@@ -42,7 +43,7 @@ use super::keys::{RealmJose, Signing, REQUEST_OBJECT};
 use super::ports::{ByStatus, RealmKeys, Trusted};
 use super::verifier_config::Wanted;
 use super::verifier_ports::{
-    AnswerKeys, IssuerKeys, NoLdp, NoSubjects, OthersDids, Register, Stands,
+    AnswerKeys, IssuerKeys, NoSubjects, OthersDids, Register, Stands,
 };
 use super::{
     answer, compact, last_segment, now_ms, plain, refused, Arrived, Vc, JSON,
@@ -113,7 +114,12 @@ macro_rules! answers {
             },
             mdoc: &bench.mdoc,
             mdoc_anchors_pem: &bench.anchors_pem,
-            ldp: &NoLdp,
+            ldp: &LdpVerifier {
+                settings: &*me.shared.deps.settings,
+                policy: &*policy,
+                keys: &*me.keys,
+                now_ms: bench.now_ms,
+            },
             standing: &Stands {
                 trusted: &bench.trusted,
                 lists: bench.lists(),

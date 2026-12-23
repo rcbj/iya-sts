@@ -270,6 +270,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScepMonitor
         | Operation::GetScim
         | Operation::GetScimMonitor
+        | Operation::GetGnap
+        | Operation::GetGnapMonitor
+        | Operation::RevokeGnapGrant
+        | Operation::DeleteGnapResourceSet
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -351,7 +355,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UploadSaml2Metadata
         | Operation::UploadApplicationWsTrustDecryptionKey
         | Operation::RemoveApplicationWsTrustDecryptionKey
-        | Operation::GetSamlIdpInitiatedApplications => Some(Handler::Family),
+        | Operation::GetSamlIdpInitiatedApplications
+        | Operation::GetCredentialStatus
+        | Operation::SuspendCredential
+        | Operation::ReinstateCredential
+        | Operation::RevokeCredential
+        | Operation::PublishStatusList
+        | Operation::GetCredentialClaims
+        | Operation::SelectCredentialClaims
+        | Operation::AddCredentialClaim
+        | Operation::RemoveCredentialClaim
+        | Operation::ResetCredentialClaims
+        | Operation::PopulateDirectory => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -376,9 +391,12 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
+        | "/admin-api/gnap/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
+        | "/admin-api/vc-status/:action"
+        | "/admin-api/credential-claims/:action"
         | "/admin-api/ssf/:action"
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"

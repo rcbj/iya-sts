@@ -21,6 +21,23 @@ pub enum Hash {
     Shake256(usize),
 }
 
+/// A digest by its name in IANA's "Named Information Hash Algorithm
+/// Registry", for the SHA-3 and BLAKE2 names that no [`Hash`] is. `None` for
+/// any other name, and where the library does not have it.
+#[tracing::instrument(level = "debug", skip(data))]
+pub fn named_digest(name: &str, data: &[u8]) -> Option<Vec<u8>> {
+    let method = match name {
+        "sha3-224" => MessageDigest::sha3_224(),
+        "sha3-256" => MessageDigest::sha3_256(),
+        "sha3-384" => MessageDigest::sha3_384(),
+        "sha3-512" => MessageDigest::sha3_512(),
+        "blake2s-256" => MessageDigest::from_name("BLAKE2s256")?,
+        "blake2b-512" => MessageDigest::from_name("BLAKE2b512")?,
+        _ => return None,
+    };
+    openssl::hash::hash(method, data).ok().map(|d| d.to_vec())
+}
+
 impl Hash {
     pub fn digest(self, data: &[u8]) -> Vec<u8> {
         match self {

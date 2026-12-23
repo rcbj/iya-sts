@@ -25,11 +25,6 @@ macro_rules! not_yet_ported {
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
-        | Operation::GetCredentialStatus
-        | Operation::SuspendCredential
-        | Operation::ReinstateCredential
-        | Operation::RevokeCredential
-        | Operation::PublishStatusList
         | Operation::GetRisk
         | Operation::GetRiskMetrics
         | Operation::GetGeolocation
@@ -168,12 +163,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::GetCredentialClaims
-        | Operation::SelectCredentialClaims
-        | Operation::AddCredentialClaim
-        | Operation::RemoveCredentialClaim
-        | Operation::ResetCredentialClaims
-        | Operation::PopulateDirectory
         | Operation::GetFederationRelationships
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
@@ -224,10 +213,6 @@ macro_rules! not_yet_ported {
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
-        | Operation::GetGnap
-        | Operation::GetGnapMonitor
-        | Operation::RevokeGnapGrant
-        | Operation::DeleteGnapResourceSet
         | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
         | Operation::CreateXacmlPolicy

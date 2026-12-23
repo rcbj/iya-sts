@@ -86,6 +86,16 @@ pub trait LiveDirectory: EntryLookup + Send + Sync {
         key: &str,
         f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
     );
+    /// The same, where the entry is settled with what ANOTHER NODE wrote: no
+    /// door of this process wrote it, so nobody is told that one did.
+    fn settle_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) {
+        self.update_entry(realm, key, f);
+    }
     /// [`LiveDirectory::apply_entry`] only while the entry is still `was`;
     /// whether it was. What another node changed is merged with a copy, and
     /// a write made here since that copy was read must not be undone by the
@@ -99,7 +109,7 @@ pub trait LiveDirectory: EntryLookup + Send + Sync {
     ) -> bool {
         let mut entry = Some(entry);
         let mut swapped = false;
-        self.update_entry(realm, key, &mut |held| {
+        self.settle_entry(realm, key, &mut |held| {
             if held != was {
                 return None;
             }
@@ -1787,7 +1797,7 @@ impl Persistence {
         }
         let keep = settled.unwrap_or_else(|| {
             let mut kept = None;
-            self.directory.update_entry(realm, key, &mut |live| {
+            self.directory.settle_entry(realm, key, &mut |live| {
                 let (keep, next) = decide(live);
                 kept = keep;
                 next

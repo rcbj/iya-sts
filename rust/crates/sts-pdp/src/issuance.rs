@@ -29,7 +29,7 @@ use crate::engine::Engine;
 use crate::js::{self, get, is_false, is_true, strings, text, truthy, Object};
 use crate::ports::{Asked, Environment};
 use crate::say::{Sentence, Why};
-use crate::verdicts::{self, Panel, ScopeVerdict};
+use crate::verdicts::{self, GnapRightVerdict, Panel, ScopeVerdict};
 
 /// `ISSUANCE`: what may be issued.
 pub mod kind {
@@ -1086,6 +1086,42 @@ impl IssuanceGate {
         let found = verdicts::scopes(&self.built_in(), asked);
         let rows: Vec<Value> =
             found.iter().map(ScopeVerdict::to_json).collect();
+        json!({ "verdicts": rows, "why": why, "policy": "built-in" })
+    }
+}
+
+impl IssuanceGate {
+    /// `checkGnapRights()`: `{ verdicts, why, policy }`, a verdict for each
+    /// right of the question.
+    #[tracing::instrument(level = "debug", skip(self, asked))]
+    pub fn check_gnap_rights(&self, realm: &str, asked: &Value) -> Value {
+        let rights = get(asked, "rights").and_then(Value::as_array);
+        if rights.is_none_or(|rights| rights.is_empty()) {
+            return json!({ "verdicts": [], "why": "" });
+        }
+        let subject = present(asked, "subject").cloned();
+        let question = json!({
+            "kind": "issue-gnap-right", "application": "",
+            "subject": subject.unwrap_or_else(|| json!({})),
+            "protocol": js::text_or(get(asked, "protocol"), "GNAP"),
+            "claims": null, "risk": null, "rolesWaived": true,
+            "gnapRightQuestion": asked,
+        });
+        let code = codes::STS_XACML_0052;
+        let why = match self.put(realm, code, "the GNAP right", question) {
+            Ok(answer) => match answer.detail.get("gnapRights") {
+                Some(Value::Array(rows)) => {
+                    let policy = answer.policy.unwrap_or_default();
+                    return json!({ "verdicts": rows, "why": "",
+                                   "policy": policy });
+                }
+                _ => "The embedded PEP answered no verdicts.".to_string(),
+            },
+            Err(why) => why,
+        };
+        let found = verdicts::gnap_rights(&self.built_in(), asked);
+        let rows: Vec<Value> =
+            found.iter().map(GnapRightVerdict::to_json).collect();
         json!({ "verdicts": rows, "why": why, "policy": "built-in" })
     }
 }

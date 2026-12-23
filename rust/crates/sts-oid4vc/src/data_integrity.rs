@@ -3,15 +3,19 @@
 
 //! `vc_data_integrity.ts`: embedded proofs (W3C Data Integrity) in the
 //! suites that canonicalize with JCS — ecdsa-jcs-2019, eddsa-jcs-2022,
-//! mldsa44-jcs-2024 and slhdsa128-jcs-2024.
+//! mldsa44-jcs-2024 and slhdsa128-jcs-2024 — and those over RDF
+//! canonicalization, ecdsa-rdfc-2019, eddsa-rdfc-2022 and ecdsa-sd-2023.
 //!
-//! The suites over RDF canonicalization (the rdfc pair, ecdsa-sd-2023 and
-//! bbs-2023) are not here: a proof in one is refused as a cryptosuite this
-//! verifier does not accept, whatever the caller allowed.
+//! **THE SECOND KIND ONLY WHERE A CALLER NAMES THEM.** A verifier that
+//! names no suite accepts the first ([`supported`]). bbs-2023 is not a
+//! suite of this module, as it is not of Node's: its proofs go through
+//! `sts_crypto::data_integrity::bbs2023`.
 
 use serde_json::{Map, Value as Json};
 use sts_core::log::tag;
 use sts_crypto::algorithms::{SignaturePolicy, Surface};
+use sts_crypto::data_integrity::ecdsa_sd;
+use sts_crypto::jsonld::JsonLd;
 use sts_crypto::jws_alg::Hash;
 use sts_crypto::keys::{JwsKey, Material};
 use sts_crypto::raw_sig::{
@@ -36,23 +40,35 @@ enum KeyKind {
     PostQuantum,
 }
 
+/// What a suite hashes: the document's text, or its statements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Canon {
+    Jcs,
+    Rdfc,
+}
+
 /// A cryptosuite.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Suite {
     pub id: &'static str,
     kind: KeyKind,
     multibase: Multibase,
+    canon: Canon,
+    /// Whether a holder derives from its proof one that shows less.
+    selective: bool,
     /// The one algorithm a post-quantum suite has.
     pq_alg: &'static str,
     pub spec: &'static str,
 }
 
 /// The suites this service signs and verifies, in the order it offers them.
-pub static SUITES: [Suite; 4] = [
+pub static SUITES: [Suite; 7] = [
     Suite {
         id: "ecdsa-jcs-2019",
         kind: KeyKind::Ec,
         multibase: Multibase::Base58Btc,
+        canon: Canon::Jcs,
+        selective: false,
         pq_alg: "",
         spec: "W3C Data Integrity ECDSA Cryptosuites v1.0, section 3.3",
     },
@@ -60,6 +76,8 @@ pub static SUITES: [Suite; 4] = [
         id: "eddsa-jcs-2022",
         kind: KeyKind::Ed25519,
         multibase: Multibase::Base58Btc,
+        canon: Canon::Jcs,
+        selective: false,
         pq_alg: "",
         spec: "W3C Data Integrity EdDSA Cryptosuites v1.0, section 3.3",
     },
@@ -67,6 +85,8 @@ pub static SUITES: [Suite; 4] = [
         id: "mldsa44-jcs-2024",
         kind: KeyKind::PostQuantum,
         multibase: Multibase::Base64Url,
+        canon: Canon::Jcs,
+        selective: false,
         pq_alg: "ML-DSA-44",
         spec: "W3C Quantum-Resistant Cryptosuites v1.0 (FPWD), section 3.3",
     },
@@ -74,10 +94,49 @@ pub static SUITES: [Suite; 4] = [
         id: "slhdsa128-jcs-2024",
         kind: KeyKind::PostQuantum,
         multibase: Multibase::Base64Url,
+        canon: Canon::Jcs,
+        selective: false,
         pq_alg: "SLH-DSA-SHA2-128s",
         spec: "W3C Quantum-Resistant Cryptosuites v1.0 (FPWD), section 3.4",
     },
+    Suite {
+        id: "ecdsa-rdfc-2019",
+        kind: KeyKind::Ec,
+        multibase: Multibase::Base58Btc,
+        canon: Canon::Rdfc,
+        selective: false,
+        pq_alg: "",
+        spec: "W3C Data Integrity ECDSA Cryptosuites v1.0, section 3.2",
+    },
+    Suite {
+        id: "eddsa-rdfc-2022",
+        kind: KeyKind::Ed25519,
+        multibase: Multibase::Base58Btc,
+        canon: Canon::Rdfc,
+        selective: false,
+        pq_alg: "",
+        spec: "W3C Data Integrity EdDSA Cryptosuites v1.0, section 3.2",
+    },
+    Suite {
+        id: ecdsa_sd::CRYPTOSUITE,
+        kind: KeyKind::Ec,
+        multibase: Multibase::Base64Url,
+        canon: Canon::Rdfc,
+        selective: true,
+        pq_alg: "",
+        spec: "W3C Data Integrity ECDSA Cryptosuites v1.0, section 3.6",
+    },
 ];
+
+/// `SUPPORTED_CRYPTOSUITES`: the suites a verifier accepts that names none.
+#[tracing::instrument(level = "trace")]
+pub fn supported() -> Vec<&'static str> {
+    SUITES
+        .iter()
+        .filter(|one| one.canon == Canon::Jcs)
+        .map(|one| one.id)
+        .collect()
+}
 
 #[tracing::instrument(level = "trace")]
 pub fn suite(id: &str) -> Option<&'static Suite> {
@@ -146,6 +205,20 @@ pub fn unsupported_reason(jwk: &Json) -> String {
 /// `keyMismatch()`.
 fn key_mismatch(suite: &Suite, jwk: &Json) -> Option<String> {
     let actual = suite_for(jwk);
+    if suite.selective && !(jwk["kty"] == "EC" && jwk["crv"] == "P-256") {
+        let mut named = js::or_empty(jwk.get("crv"));
+        if named.is_empty() {
+            named = js::or_empty(jwk.get("kty"));
+        }
+        if named.is_empty() {
+            named = "another kind of key".to_string();
+        }
+        return Some(format!(
+            "ecdsa-sd-2023 signs with a P-256 key (its derived proof encodes \
+             a 64-byte signature, section 3.5.8); this is {}.",
+            named
+        ));
+    }
     if actual.is_some_and(|actual| {
         actual.kind == suite.kind && actual.pq_alg == suite.pq_alg
     }) {
@@ -169,16 +242,38 @@ fn sha384(suite: &Suite, jwk: &Json) -> bool {
     suite.kind == KeyKind::Ec && jwk["crv"] == "P-384"
 }
 
-/// `hashData()`: the proof configuration's hash, then the document's.
-fn hash_data(suite: &Suite, jwk: &Json, config: &Json, doc: &Json) -> Vec<u8> {
+/// `hashDataAsync()`: the proof configuration's hash, then the document's.
+fn hash_data(
+    suite: &Suite,
+    jwk: &Json,
+    config: &Map<String, Json>,
+    doc: &Map<String, Json>,
+) -> VcResult<Vec<u8>> {
     let hash = if sha384(suite, jwk) {
         Hash::Sha384
     } else {
         Hash::Sha256
     };
-    let mut out = hash.digest(js::jcs(config).as_bytes()).to_vec();
-    out.extend(hash.digest(js::jcs(doc).as_bytes()));
-    out
+    let (config, doc) = match suite.canon {
+        Canon::Jcs => (
+            js::jcs(&Json::Object(config.clone())),
+            js::jcs(&Json::Object(doc.clone())),
+        ),
+        Canon::Rdfc => {
+            let mut config = config.clone();
+            config.shift_remove("@context");
+            if let Some(context) = doc.get("@context") {
+                config.insert("@context".to_string(), context.clone());
+            }
+            let ld = JsonLd::new();
+            let (config, _) = ld.canonize(&Json::Object(config))?;
+            let (doc, _) = ld.canonize(&Json::Object(doc.clone()))?;
+            (config, doc)
+        }
+    };
+    let mut out = hash.digest(config.as_bytes()).to_vec();
+    out.extend(hash.digest(doc.as_bytes()));
+    Ok(out)
 }
 
 fn signature_bytes(suite: &Suite, jwk: &Json) -> usize {
@@ -188,6 +283,16 @@ fn signature_bytes(suite: &Suite, jwk: &Json) -> usize {
         KeyKind::PostQuantum if suite.pq_alg == "ML-DSA-44" => 2420,
         KeyKind::PostQuantum => 7856,
     }
+}
+
+fn key_spki(jwk: &Json) -> VcResult<Vec<u8>> {
+    let key = JwsKey::from_jwk(jwk)?;
+    let Material::Public(public) = &key.material else {
+        return Err(VcError::new("the verification method is no public key."));
+    };
+    public
+        .public_key_to_der()
+        .map_err(|e| VcError::new(e.to_string()))
 }
 
 /// `verifyBytes()`: whether the signature verifies, the realm's `di` accept
@@ -224,14 +329,7 @@ fn verify_bytes(
                 .with_encoding(EcdsaEncoding::P1363)
         }
     };
-    let key = JwsKey::from_jwk(jwk)?;
-    let Material::Public(public) = &key.material else {
-        return Err(VcError::new("the verification method is no public key."));
-    };
-    let spki = public
-        .public_key_to_der()
-        .map_err(|e| VcError::new(e.to_string()))?;
-    let described = public_key_from_spki(&spki);
+    let described = public_key_from_spki(&key_spki(jwk)?);
     Ok(verify_raw_signature(&scheme, &described, data, signature))
 }
 
@@ -254,11 +352,13 @@ pub struct NewProof<'a> {
     pub previous: Vec<&'a str>,
     /// Members a profile adds; none may be one this function sets.
     pub members: Map<String, Json>,
+    /// What a proof derived from an ecdsa-sd-2023 one must show.
+    pub mandatory: &'a [String],
 }
 
 /// `signDocument()`: the document with a proof added, by the key whose
-/// public half is `public_jwk`. The signature is awaited CPU work; `key`
-/// signs in the JOSE algorithm of that half, whose raw signature is the
+/// public half is `public_jwk`. Canonicalizing is CPU work, so this runs on
+/// a crypto thread, and the signature is awaited there; `key` signs in the JOSE algorithm of that half, whose raw signature is the
 /// suite's.
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn sign_document(
@@ -288,6 +388,13 @@ pub async fn sign_document(
     if let Some(why) = key_mismatch(suite, &public) {
         return Err(VcError::new(why));
     }
+    let now = || {
+        let now = iso_instant(now_ms);
+        format!("{}Z", now.split('.').next().unwrap_or(""))
+    };
+    if suite.selective {
+        return sign_selective(unsecured, &public, key, new, now()).await;
+    }
     let reserved: Vec<&str> = ["type", "cryptosuite", "proofValue", "@context"]
         .into_iter()
         .filter(|name| new.members.contains_key(*name))
@@ -310,10 +417,7 @@ pub async fn sign_document(
     };
     set("type", Json::from("DataIntegrityProof"));
     set("cryptosuite", Json::from(suite.id));
-    let created = new.created.map(str::to_string).unwrap_or_else(|| {
-        let now = iso_instant(now_ms);
-        format!("{}Z", now.split('.').next().unwrap_or(""))
-    });
+    let created = new.created.map(str::to_string).unwrap_or_else(now);
     set("created", Json::from(created));
     let method = match new.verification_method {
         Some(method) => method.to_string(),
@@ -336,7 +440,8 @@ pub async fn sign_document(
     for (name, value) in &new.members {
         set(name, value.clone());
     }
-    if let Some(context) = document.get("@context") {
+    let context = document.get("@context");
+    if let Some(context) = context.filter(|_| suite.canon == Canon::Jcs) {
         set("@context", context.clone());
     }
     if let Some(id) = new.id {
@@ -364,12 +469,7 @@ pub async fn sign_document(
     if let Some(cause) = policy.sign_cause(Surface::Di, suite.id) {
         return Err(VcError::coded(cause.message, cause.code));
     }
-    let data = hash_data(
-        suite,
-        &public,
-        &Json::Object(proof.clone()),
-        &Json::Object(signed_over),
-    );
+    let data = hash_data(suite, &public, &proof, &signed_over)?;
     let signature = key.sign(&data).await?;
     proof.insert(
         "proofValue".to_string(),
@@ -379,6 +479,38 @@ pub async fn sign_document(
     proofs.push(Json::Object(proof));
     document.insert("proof".to_string(), single(proofs));
     Ok(Json::Object(document))
+}
+
+/// `signDocument()` for ecdsa-sd-2023.
+async fn sign_selective(
+    unsecured: &Json,
+    public: &Json,
+    key: &dyn HeldKey,
+    new: &NewProof<'_>,
+    now: String,
+) -> VcResult<Json> {
+    let method = match new.verification_method {
+        Some(method) => method.to_string(),
+        None => format!("{}#0", did_jwk_of(public)?),
+    };
+    let unsigned = ecdsa_sd::prepare_base_proof(
+        unsecured,
+        &ecdsa_sd::BaseProof {
+            created: new.created.unwrap_or(&now),
+            verification_method: &method,
+            purpose: new.purpose,
+            mandatory: new.mandatory,
+        },
+    )?;
+    let signature = key.sign(unsigned.to_sign()).await?;
+    let mut based = unsigned.signed(signature)?;
+    let mut proofs: Vec<Json> = js::many(unsecured.get("proof"))
+        .into_iter()
+        .cloned()
+        .collect();
+    proofs.push(based["proof"].take());
+    based["proof"] = single(proofs);
+    Ok(based)
 }
 
 fn one_or_list(values: &[&str]) -> Json {
@@ -413,7 +545,7 @@ pub struct Expectations<'a> {
     pub purpose: &'a str,
     pub challenge: Expected<'a>,
     pub domain: Expected<'a>,
-    /// Suites by name, or every one here.
+    /// Suites by name, or the [`supported`] ones.
     pub cryptosuites: Option<&'a [&'a str]>,
     pub created_required: bool,
     pub max_age_s: Option<i64>,
@@ -599,7 +731,7 @@ fn check_proof(
             .copied()
             .filter(|one| suite(one).is_some())
             .collect(),
-        None => SUITES.iter().map(|one| one.id).collect(),
+        None => supported(),
     };
     let suite = named.and_then(suite);
     checks.add(
@@ -679,7 +811,14 @@ fn check_proof(
     let mut config = proof.clone();
     config.shift_remove("proofValue");
     let mut configs = Vec::new();
+    let rdfc = suite.is_some_and(|suite| suite.canon == Canon::Rdfc);
     match (config.get("@context").cloned(), doc.get("@context")) {
+        (context, of_document) if rdfc => {
+            if let Some(context) = context {
+                check_context(&context, of_document, checks);
+            }
+            configs.push(config);
+        }
         (Some(context), of_document) => {
             check_context(&context, of_document, checks);
             unsecured.insert("@context".to_string(), context);
@@ -701,12 +840,27 @@ fn check_proof(
         checks.add("Signature", false, "not checked: an earlier check failed.");
         return report;
     };
-    let unsecured = Json::Object(unsecured);
+    if suite.selective {
+        unsecured.insert("proof".to_string(), Json::Object(proof.clone()));
+        let one = Json::Object(unsecured);
+        match key_spki(&found.jwk) {
+            Ok(issuer) => {
+                let answer = ecdsa_sd::verify_derived_proof(&one, &issuer);
+                checks.add("Signature", answer.ok, answer.detail);
+            }
+            Err(e) => {
+                checks.add("Signature", false, e.message);
+            }
+        }
+        return report;
+    }
     let mut verified = false;
     for config in configs {
-        let config = Json::Object(config);
-        let data = hash_data(suite, &found.jwk, &config, &unsecured);
-        match verify_bytes(suite, &found.jwk, &data, &signature, how.policy) {
+        let answer = hash_data(suite, &found.jwk, &config, &unsecured)
+            .and_then(|data| {
+                verify_bytes(suite, &found.jwk, &data, &signature, how.policy)
+            });
+        match answer {
             Ok(true) => {
                 verified = true;
                 break;
@@ -841,7 +995,9 @@ fn proof_value(
             return None;
         }
     };
-    let want = resolved.map(|found| signature_bytes(suite, &found.jwk));
+    let want = resolved
+        .filter(|_| !suite.selective)
+        .map(|found| signature_bytes(suite, &found.jwk));
     if let Some(want) = want.filter(|want| *want != signature.len()) {
         checks.add(
             "Proof value",

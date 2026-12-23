@@ -102,9 +102,15 @@ pub fn family_of(path: &str) -> &'static str {
         "est" => "est",
         "scep" => "scep",
         "scim" => "scim",
-        // One family with two `:action` routes, told apart after the slash.
+        "gnap" => "gnap",
+        // The access types an application declares, which GNAP's rights and
+        // RFC 9396's authorization_details are both read against.
+        "applications" => "gnap",
+        // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",
+        "vc-status" => "oid4vc/vc-status",
+        "credential-claims" => "oid4vc/credential-claims",
         "oid4vci" => "oid4vc",
         "ssf" => "ssf",
         "caep" => "caep",
@@ -119,6 +125,9 @@ pub fn family_of(path: &str) -> &'static str {
         "ownership" => "ownership",
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
+        "policies" => "policies",
+        "sessions" => "sessions",
+        "logout" => "logout",
         _ => "",
     }
 }

@@ -54,6 +54,7 @@
 
 #![forbid(unsafe_code)]
 
+mod account_events;
 mod admin_api;
 mod admin_families;
 mod admin_node;
@@ -68,6 +69,7 @@ mod claim_sets;
 mod family;
 mod family_account;
 mod family_gate;
+mod family_gnap;
 mod family_home;
 mod family_issuance;
 mod family_kerberos;
