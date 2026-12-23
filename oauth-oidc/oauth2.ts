@@ -9213,16 +9213,14 @@ class OAuth2Server {
    * agent now presenting it (#3028): alice let A act, and A let B. The
    * token's `act` chain is not read. Its `relationshipId` says which stored
    * relationship it was issued on, and everything else is the register's:
-   * the next row has to be live, made under that one, and lead back to a
-   * delegation the subject made.
+   * the next row has to be live and made under that one. Only a token this
+   * realm signed is asked, because the claim is this realm's own statement.
    *
-   * @param subject - the verified subject token's claims
+   * @param subject - the claims of a subject token this realm issued
    * @param actorAgent - the presenting agent's id
-   * @param subjectParty - the subject, as the register names it
    * @returns the live relationship, or null
    */
-  private onwardDelegation(subject: Json, actorAgent: string,
-      subjectParty: string): Json {
+  private onwardDelegation(subject: Json, actorAgent: string): Json {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.onwardDelegation().");
     const delegations = require('../common/agent_delegations');
@@ -9230,26 +9228,11 @@ class OAuth2Server {
     const from = named ? delegations.read(named) : null;
     const hop = from && from.ok === true
       ? delegations.live(from.relationship.delegate, actorAgent) : null;
-    if (!hop || hop.ok !== true ||
-        hop.relationship.parent !== from.relationship.id) {
-      log.debug("Leaving OAuth2Server.onwardDelegation(). None.");
-      return null;
-    }
-    // The register refuses a cycle; `seen` is what bounds a damaged one.
-    const seen: string[] = [];
-    let row = from.relationship;
-    while (row && row.parent && seen.indexOf(row.id) < 0) {
-      seen.push(row.id);
-      const above = delegations.read(row.parent);
-      row = above && above.ok === true ? above.relationship : null;
-    }
-    const party = delegations.AgentDelegations.party;
-    const root = row && !row.parent ? party(row.delegator) : null;
-    const person = party(subjectParty);
-    const out = root && person && root.identity === person.identity
+    const out = hop && hop.ok === true &&
+      hop.relationship.parent === from.relationship.id
       ? hop.relationship : null;
     log.debug("Leaving OAuth2Server.onwardDelegation(). " +
-              (out ? 'Found.' : 'Not the subject\'s.'));
+              (out ? 'Found.' : 'None.'));
     return out;
   }
 
@@ -9300,7 +9283,9 @@ class OAuth2Server {
    * the execution session.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
-   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
+   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
+   *   `ownSubject`, whether this realm signed the subject token, and
+   *   `semantics`, delegation or impersonation
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
    *   lists, or a promise of that only when standing.run() or
    *   redeem() was called
@@ -9372,9 +9357,8 @@ class OAuth2Server {
           String(actorLive || ''));
         if (hop && hop.ok === true && hop.relationship) {
           relationship = hop.relationship;
-        } else if (actorAgent && !subjectAgent) {
-          relationship = this.onwardDelegation(subject, actorAgent,
-            String(subjectLive || ''));
+        } else if (actorAgent && !subjectAgent && input.ownSubject) {
+          relationship = this.onwardDelegation(subject, actorAgent);
         }
       } catch (e) {
         // live() could not be asked. The policy's row, when it kept
@@ -9472,6 +9456,20 @@ class OAuth2Server {
         refused: true,
         code: String(errorCodes.codeOf(evaluated) || ''),
         sentence: String(sentence)
+      };
+    }
+    // An impersonation writes no `act`, so nobody downstream could see the
+    // agent. It is WS-Trust's OnBehalfOf, and asks the same of the row.
+    if (agentId && input.semantics === 'impersonation' &&
+        require('../common/agent_projection').onBehalfOf({
+          relationship: relationship }).ok !== true) {
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                "Impersonation.");
+      return {
+        skip: false,
+        refused: true,
+        code: 'STS-AGENT-0112',
+        sentence: 'The delegation does not allow impersonation.'
       };
     }
     // A STANDING APPROVAL ON THE SUBJECT TOKEN (#3028). The id is
@@ -19965,20 +19963,7 @@ class OAuth2Server {
       // AN AGENT'S DELEGATION IS DECIDED AGAIN (#3028): nothing else in this
       // grant would see it revoked, or its agent suspended, expired or held.
       const agentBinding = claims.agent_binding || null;
-      // What the delegation granted, in every mode: narrower may be asked
-      // for, and wider never is, whether or not RFC 9700 mode checks it.
-      const agentGranted = String(claims.scope || '').split(/\s+/);
-      const agentWidened = agentBinding && String(body.scope || '')
-        .split(/\s+/).some(function (one: string): boolean {
-          return !!one && agentGranted.indexOf(one) < 0;
-        });
-      if (agentWidened) {
-        errorCodes.mark(res, 'STS-AGENT-0106');
-        log.debug("Leaving OAuth2Server.tokenGrant(). Wider than the " +
-                  "agent's delegation.");
-        return self.oauthError(res, 400, 'invalid_scope',
-          'The refresh asks for a scope the delegation did not grant.');
-      }
+      // A wider scope is already refused, by checkRefreshRequest().
       const agentProblem = agentBinding
         ? require('./agent_renewal').refusal(agentBinding,
                                              [String(client.client_id || '')])
@@ -22161,6 +22146,8 @@ class OAuth2Server {
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,
+          ownSubject: ownSubject,
+          semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
           decision: decision,
@@ -22339,6 +22326,8 @@ class OAuth2Server {
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,
+          ownSubject: ownSubject,
+          semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
           decision: decision,
