@@ -9,6 +9,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // tests
 
+mod gate;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,16 +48,13 @@ fn stack_where(one_factor: bool) -> SignInStack {
 
 /// `policy`: the realm's stored authentication policy, by attribute.
 fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
-    stack_holding(one_factor, policy, &[])
+    stack_over(one_factor, policy, gate::Gate::Everybody)
 }
 
-/// An entry below the realm's base: its container, name and attributes.
-type Held<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
-
-fn stack_holding(
+fn stack_over(
     one_factor: bool,
     policy: &[(&str, &str)],
-    more: &[Held<'_>],
+    gate: gate::Gate,
 ) -> SignInStack {
     let settings = Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" },
@@ -125,22 +124,9 @@ fn stack_holding(
         }
         directory.put("default", e);
     }
-    for (ou, name, attributes) in more {
-        let mut e = StoredEntry {
-            dn: format!("cn={name},ou={ou},{base}"),
-            ..StoredEntry::default()
-        };
-        e.attributes.insert("cn".into(), vec![name.to_string()]);
-        for (key, value) in *attributes {
-            e.attributes
-                .entry(key.to_lowercase())
-                .or_default()
-                .push(value.to_string());
-        }
-        directory.put("default", e);
-    }
     SignInStack::declare(RuntimeParts {
         backchannel: None,
+        gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
@@ -263,6 +249,22 @@ async fn every_name_is_answered_as_a_holder_is() {
         assert_eq!(one, &told[1][n], "a person with no passkey, answer {n}");
         assert_eq!(one, &told[2][n], "a name nobody has, answer {n}");
     }
+}
+
+/// An application that would let nobody in says so once a key has
+/// answered, and not to somebody who has only typed a name.
+#[tokio::test]
+async fn a_refused_application_does_not_say_who_holds_a_passkey() {
+    let s = stack_over(true, &[], gate::Gate::Nobody);
+    let mut told = Vec::new();
+    for who in [HOLDER, PLAIN, NOBODY] {
+        let (a, step) = begun(&s, who).await;
+        assert_eq!(a.status, 200, "{who}: {}", a.body);
+        assert!(!a.body.to_string().contains("AUDITORS"), "{}", a.body);
+        told.push(seen(&a.body, who, &step));
+    }
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0], told[2]);
 }
 
 fn assertion(id: &str) -> Json {
@@ -388,87 +390,4 @@ fn a_realms_own_authentication_policy_is_in_force() {
     assert!(allows(&s, "hotp", false));
     let demand = s.signin.credentials.second_factor_demand(PLAIN);
     assert_eq!(demand["needed"], json!(true), "{demand}");
-}
-
-/// A password typed for a sign-in to an application.
-async fn typed(s: &SignInStack, application: &str) -> Answer {
-    let id = format!("pending-{application}");
-    let record = json!({ "id": id, "returnTo": "/after", "protocol": "test",
-        "application": application,
-        "expires": sts_core::time::now_ms_f64() + 600_000.0 });
-    s.signin.stores.pending.set(&id, record.clone());
-    let fields = Fields {
-        action: "login".into(),
-        username: PLAIN.into(),
-        password: "a password nobody guesses".into(),
-        ..Fields::default()
-    };
-    answered(s.signin.screen_act(&call(), record, &fields).await)
-}
-
-/// The named authentication policy an application or a group names decides
-/// what may sign in, the lowest precedence first, and one that does not
-/// exist allows nobody.
-#[tokio::test]
-async fn a_named_authentication_policy_is_held_at_the_sign_in() {
-    let held: &[Held<'_>] = &[
-        (
-            "authnPolicies",
-            "keys",
-            &[
-                ("stsAuthnPolicyMechanism", "webauthn"),
-                ("stsAuthnPolicyPrecedence", "10"),
-            ],
-        ),
-        (
-            "authnPolicies",
-            "words",
-            &[
-                ("stsAuthnPolicyMechanism", "password"),
-                ("stsAuthnPolicyPrecedence", "5"),
-            ],
-        ),
-        ("applications", "free-app", &[("appIdentifier", "free-app")]),
-        (
-            "applications",
-            "keys-app",
-            &[("appIdentifier", "keys-app"), ("appAuthnPolicy", "keys")],
-        ),
-        (
-            "applications",
-            "lost-app",
-            &[("appIdentifier", "lost-app"), ("appAuthnPolicy", "nowhere")],
-        ),
-    ];
-    let s = stack_holding(true, &[], held);
-    let base = s
-        .profiles
-        .registry
-        .base_dn_of(&s.profiles.registry.default_realm());
-    assert_eq!(typed(&s, "free-app").await.code, None);
-    assert_eq!(
-        typed(&s, "keys-app").await.code,
-        Some(codes::STS_AUTHN_0298)
-    );
-    assert_eq!(
-        typed(&s, "lost-app").await.code,
-        Some(codes::STS_AUTHN_0298)
-    );
-    let lost = s.profiles.mechanisms_for("lost-app", "");
-    assert_eq!(lost.missing.as_deref(), Some("nowhere"));
-
-    // A group of theirs names the policy with the lower precedence.
-    let mut e = StoredEntry {
-        dn: format!("cn=typists,ou=groups,{base}"),
-        ..StoredEntry::default()
-    };
-    for (key, value) in [
-        ("cn", "typists".to_string()),
-        ("stsauthnpolicy", "words".to_string()),
-        ("member", format!("uid={PLAIN},ou=users,{base}")),
-    ] {
-        e.attributes.insert(key.into(), vec![value]);
-    }
-    s.profiles.directory.put("default", e);
-    assert_eq!(typed(&s, "keys-app").await.code, None);
 }

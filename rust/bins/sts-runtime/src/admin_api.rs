@@ -818,7 +818,7 @@ impl rp::BootstrapName for Bootstrap {
     /// `BootstrapName.current()`, in the ambient realm's mode: the roster
     /// counts the account the seeding makes (`admin-<hmac>` in product).
     fn current(&self) -> String {
-        bootstrap::bootstrap_name(&self.0, &self.1, &self.2)
+        bootstrap::known_name(&self.0, &self.1, &self.2)
     }
 }
 
@@ -1035,6 +1035,13 @@ impl RosterRoles {
             )),
             self.claims(realm_id),
         )
+    }
+
+    /// `BootstrapName.current()`, in the ambient realm's mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bootstrap_name(&self) -> String {
+        let secrets = self.dir.persistence.cluster_secrets();
+        bootstrap::known_name(&self.settings, &self.mode.mode, &secrets)
     }
 
     /// What keeps two removals of a realm's last Security Administrators
@@ -2269,7 +2276,13 @@ struct Setup {
 impl SetupPorts for Setup {
     fn build_realm(&self, realm: &str) {
         // `ldap_server.js`'s `realms.onCreate()` builder.
-        self.builder.build(realm);
+        if let Err(why) = self.builder.build(realm) {
+            tracing::error!(
+                "{}ldap: the \"{realm}\" realm was made and nothing in it \
+                 was: {why}. A start of this service builds it.",
+                sts_core::log::tag(sts_core::errors::codes::STS_REG_0002)
+            );
+        }
     }
     fn seed_administrator(&self, realm: &str) -> Seeded {
         // `rbac.seedBootstrapAdministrator()` (`admin_bootstrap.rs`).
@@ -2561,6 +2574,8 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// Which certificates an application may register.
+    pub trust: Arc<sts_trust::door::Door>,
     pub forgetters: sts_registers::cascade::Forgetters,
     pub gnap: crate::family_gnap::Seam,
 }
@@ -2597,6 +2612,9 @@ impl Registers {
         );
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
+            parts.trust.clone(),
+            settings.clone(),
+            parts.mode.clone(),
             parts.signals.clone(),
             parts.gnap.clone(),
         );
@@ -2806,6 +2824,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            trust: parts.trust.door.clone(),
             forgetters: parts.forgetters.clone(),
             gnap: parts.oauth.gnap.clone(),
         };
@@ -2873,6 +2892,8 @@ impl AdminStack {
             settings: settings.clone(),
             mode: mode.clone(),
             registry: parts.registry.clone(),
+            audit: parts.audit.clone(),
+            persistence: parts.persistence.clone(),
         });
         let register = parts.oauth.tokens.register.clone();
         let identity_register = Arc::new(views::IdentityRegister::over(
@@ -2945,6 +2966,7 @@ impl AdminStack {
             seeder: seeder.clone(),
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
+            crypto: parts.threads.crypto.clone(),
         };
         // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
         // (rule 3bq), and the claim the console's sign-in makes, over

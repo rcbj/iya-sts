@@ -1022,9 +1022,9 @@ fn engine_verify(
     else {
         return fail();
     };
-    // A value that does not read is empty, which no signature is.
-    let signature_bytes =
-        decode_base64(&strip_ws(&copy.text(sv))).unwrap_or_default();
+    let Some(signature_bytes) = decode_base64(&strip_ws(&copy.text(sv))) else {
+        return fail();
+    };
     let signature_valid = verifier(&si_octets, &signature_bytes);
 
     let mut outcomes: Vec<(String, bool, String)> = Vec::new();

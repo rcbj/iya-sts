@@ -159,6 +159,9 @@ impl AppEffects for Effects {
     fn kerberos_accepts_realm(&self, realm: &str) -> bool {
         NoEffects.kerberos_accepts_realm(realm)
     }
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String> {
+        NoEffects.xml_rsa_floor_problem(der)
+    }
     fn dial_problem(&self, url: &str) -> String {
         NoEffects.dial_problem(url)
     }

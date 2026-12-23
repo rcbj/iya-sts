@@ -140,16 +140,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::GetFederationRelationships
-        | Operation::CreateFederationRelationship
-        | Operation::SetFederationField
-        | Operation::AddFederationValue
-        | Operation::RemoveFederationValue
-        | Operation::EnableFederationRelationship
-        | Operation::DisableFederationRelationship
-        | Operation::CheckFederationPartner
-        | Operation::RegisterAtFederationPartner
-        | Operation::RotateFederationKey
         | Operation::DiscoverFederationSignals
         | Operation::CreateFederationSignalsStream
         | Operation::ReadFederationSignalsStream
@@ -163,7 +153,6 @@ macro_rules! not_yet_ported {
         | Operation::AddFederationSignalsSubject
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
-        | Operation::DeleteFederationRelationship
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::EnableApplicationFga

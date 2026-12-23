@@ -922,7 +922,8 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
 }
 
 /// The random identifiers Node's `randomId()` mints: base64url.
-fn random_id(n: usize) -> String {
+// A hot path: no span.
+pub(crate) fn random_id(n: usize) -> String {
     sts_crypto::b64::encode(&sts_crypto::random::or_stop(
         sts_crypto::random::random_bytes(n),
     ))
@@ -951,6 +952,9 @@ impl OAuthStack {
             }),
             crate::solo::AuditedEffects::new(
                 parts.audit.clone(),
+                parts.trust.door.clone(),
+                settings.clone(),
+                mode.clone(),
                 parts.signals.clone(),
                 gnap.clone(),
             ),
@@ -1104,6 +1108,9 @@ impl OAuthStack {
         // and pushes leave on.
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
+            parts.trust.door.clone(),
+            settings.clone(),
+            mode.clone(),
             parts.signals.clone(),
             gnap.clone(),
         );
@@ -1279,6 +1286,13 @@ impl OAuthStack {
             consent: Some(consent.clone()),
             request_objects: Some(Arc::new(
                 sts_oauth::request_object::RequestObjects {
+                    uris: Arc::new(crate::request_uris::RequestUris::new(
+                        settings.clone(),
+                        mode.clone(),
+                        parts.trust.outbound.clone(),
+                        apps.clone(),
+                        &parts.caches,
+                    )),
                     settings: settings.clone(),
                     mode: mode.clone(),
                     pushed: sts_oauth::par::PushedRequests::declare(
@@ -2320,6 +2334,8 @@ impl OAuthStack {
         oidc: bool,
         issuer: Option<String>,
     ) -> Response {
+        // It names the access types that the applications declare.
+        self.reload_directory();
         self.ensure_keys().await;
         let (base, _, _, _) = self.arrived(&http, &request);
         let id = named::current();
@@ -2382,6 +2398,7 @@ impl OAuthStack {
     /// own profile on it or not.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn own_document(&self, profiled: bool) -> Json {
+        self.reload_directory();
         let base = self.own_base();
         let own = self.servers.fapi_of(named::DEFAULT_ID);
         let built = named::inside_fapi(own, || {
@@ -2555,7 +2572,10 @@ impl OAuthStack {
         // A NAMED SERVER'S OWN FAPI PROFILE (#138): in force for its
         // requests, the realm's where it names none.
         let own = self.servers.fapi_of(&id);
-        named::run(id, named::with_fapi(own, handler())).await
+        // On the heap: this is a second future around the whole of an
+        // endpoint's, and a request thread's stack holds one.
+        let work = Box::pin(handler());
+        named::run(id, named::with_fapi(own, work)).await
     }
 }
 

@@ -588,6 +588,7 @@ fn acted_on(nodes: &[Arc<Service>], partner: &str) -> HashSet<String> {
 /// was sealed under, and the other crates' tests have theirs.
 async fn one_partner_set_at_two_nodes(atomic: bool) {
     const SENT: usize = 12;
+    const ROOM: usize = 100;
     let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
         eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
         return;
@@ -606,6 +607,7 @@ async fn one_partner_set_at_two_nodes(atomic: bool) {
         out["persistence"]["databaseUrl"] = json!(url);
         out["persistence"]["databaseTlsRejectUnauthorized"] = json!(false);
         out["ssf"]["actOnSignalsInDevelopment"] = json!(true);
+        out["ssf"]["foreignInboxMax"] = json!(ROOM);
         out["cluster"] = json!({ "mode": "active-active", "nodeName": node });
         out["keys"] = json!({ "source": "persisted", "kekProvider": "file",
                               "kekFile": kek.to_str().unwrap() });
@@ -613,6 +615,16 @@ async fn one_partner_set_at_two_nodes(atomic: bool) {
         out
     };
     let first = Arc::new(Service::start(more("one")).await);
+    // Full already, so that every arrival has the same oldest rows to let go.
+    let inbox = first.stack.handles.handle_for("ssf.relationshipInbox");
+    let inbox = inbox.unwrap();
+    for n in 0..ROOM {
+        let old = json!({ "relationship": "old", "verified": true });
+        inbox
+            .access
+            .write("default", &format!("old-{run}|{n}"), Some(old))
+            .unwrap();
+    }
     let one = &first.stack.persistence;
     one.directory_through(one.generation()).await;
     let nodes = [first, Arc::new(Service::start(more("two")).await)];
@@ -651,6 +663,10 @@ async fn one_partner_set_at_two_nodes(atomic: bool) {
         one.await.unwrap();
     }
     assert_eq!(acted_on(&nodes, &partner).len(), SENT);
+    // Room was made. Two nodes making it at once may leave a few rows over,
+    // which the next arrival lets go.
+    let held = nodes[0].rows("ssf.relationshipInbox").len();
+    assert!(held < ROOM + SENT, "{held}");
     for on in nodes {
         Arc::into_inner(on).unwrap().stop().await;
     }

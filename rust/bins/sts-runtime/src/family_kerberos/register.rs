@@ -116,7 +116,7 @@ impl Register {
         let env = Arc::new(crate::oauth::SealingEnv {
             core: sts_registers::applications::env::CoreEnv {
                 settings: settings.clone(),
-                mode,
+                mode: mode.clone(),
             },
             persistence: persistence.clone(),
         });

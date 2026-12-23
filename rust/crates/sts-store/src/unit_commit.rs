@@ -218,7 +218,6 @@ impl Persistence {
                     Err(refusal) => tell(one.tell, Err(refusal)),
                 }
             }
-            keys.settle().await;
             let store = Store::new(driver);
             self.commit_group(&store, group, minted.as_deref(), &keys)
                 .await;
@@ -240,6 +239,9 @@ impl Persistence {
             }
             let mut batch = together(&group);
             self.whole_files(&group, &mut batch);
+            // Nothing is stored before the keys it was sealed under, and a
+            // whole file has what others sealed as well.
+            keys.settle().await;
             let fate = if batch.is_empty() {
                 Fate::Stored(FlushAnswer::default())
             } else {

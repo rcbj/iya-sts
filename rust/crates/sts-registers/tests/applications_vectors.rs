@@ -228,6 +228,10 @@ impl AppEffects for Effects {
         None
     }
 
+    fn xml_rsa_floor_problem(&self, _der: &[u8]) -> Option<String> {
+        None
+    }
+
     fn dial_problem(&self, _url: &str) -> String {
         String::new()
     }

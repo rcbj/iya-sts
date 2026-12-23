@@ -1394,23 +1394,32 @@ impl Scep {
         if req.method != "GET" && req.method != "POST" && req.method != "HEAD" {
             return None;
         }
-        let tail = crate::acme::strip_prefix_ci(&req.path, "/enroll/scep")?;
+        let url_profile = Scep::routed(&req.path)?;
+        Some(self.serve(req, &url_profile).await)
+    }
+
+    /// The profile a path names (`''` for none), or `None` for a path that
+    /// is no SCEP route.
+    #[tracing::instrument(level = "debug")]
+    pub fn routed(path: &str) -> Option<String> {
+        let tail = crate::acme::strip_prefix_ci(path, "/enroll/scep")?;
         let segments: Vec<String> = tail
             .trim_end_matches('/')
             .split('/')
             .skip(1)
             .map(crate::acme::percent_decode)
             .collect();
-        let url_profile = match segments.as_slice() {
-            [] => String::new(),
-            [one] if one.eq_ignore_ascii_case("pkiclient.exe") => String::new(),
-            [one] => one.clone(),
-            [one, exe] if exe.eq_ignore_ascii_case("pkiclient.exe") => {
-                one.clone()
+        match segments.as_slice() {
+            [] => Some(String::new()),
+            [one] if one.eq_ignore_ascii_case("pkiclient.exe") => {
+                Some(String::new())
             }
-            _ => return None,
-        };
-        Some(self.serve(req, &url_profile).await)
+            [one] => Some(one.clone()),
+            [one, exe] if exe.eq_ignore_ascii_case("pkiclient.exe") => {
+                Some(one.clone())
+            }
+            _ => None,
+        }
     }
 
     async fn serve(&self, req: &Req, url_profile: &str) -> Reply {
@@ -1585,4 +1594,20 @@ fn merge(target: &mut Json, more: &Json) {
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn get_binding(message: &[u8]) -> String {
     STANDARD.encode(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a method SCEP does not take is answered 405 for.
+    #[test]
+    fn a_scep_path_names_its_profile() {
+        let at = |path: &str| Scep::routed(path);
+        assert_eq!(at("/enroll/scep").as_deref(), Some(""));
+        assert_eq!(at("/ENROLL/scep/pkiclient.exe").as_deref(), Some(""));
+        assert_eq!(at("/enroll/scep/device/pkiclient.exe").unwrap(), "device");
+        assert_eq!(at("/enroll/scep/a/b"), None);
+        assert_eq!(at("/enroll/acme"), None);
+    }
 }

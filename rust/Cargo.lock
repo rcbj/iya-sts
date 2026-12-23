@@ -5379,6 +5379,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-federation"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-directory",
+ "sts-pdp",
+ "sts-registers",
+ "sts-saml",
+ "sts-xml",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-gnap"
 version = "0.1.0"
 dependencies = [
@@ -5933,12 +5954,15 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "flate2",
  "futures-util",
  "hyper 1.11.1",
  "hyper-util",
  "indexmap 2.14.2",
  "jsonschema",
+ "mysql_async",
  "openssl",
+ "postgres-openssl",
  "prost",
  "prost-types",
  "rustix",
@@ -5955,6 +5979,7 @@ dependencies = [
  "sts-deliveries",
  "sts-directory",
  "sts-enroll",
+ "sts-federation",
  "sts-gnap",
  "sts-http",
  "sts-kdc",
@@ -5983,6 +6008,7 @@ dependencies = [
  "sts-xml",
  "tokio",
  "tokio-openssl",
+ "tokio-postgres",
  "tonic",
  "tower",
  "tracing",

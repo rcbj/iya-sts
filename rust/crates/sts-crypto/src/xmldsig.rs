@@ -1264,6 +1264,33 @@ pub fn ecdsa_curve_problem(
     ))
 }
 
+/// `xmlRsaFloorRegistrationProblem(certificate)`: why a certificate (DER) that is
+/// being registered to verify XML signatures is refused for the size of its
+/// RSA key, or `None`; one that cannot be read is another rule's to refuse.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn rsa_floor_registration_problem(
+    certificate: &[u8],
+    policy: &XmlPolicy,
+) -> Option<String> {
+    let key = X509::from_der(certificate).ok()?.public_key().ok()?;
+    under_the_floor(&key, policy)
+}
+
+fn under_the_floor(
+    key: &PKeyRef<Public>,
+    policy: &XmlPolicy,
+) -> Option<String> {
+    let v = rsa_floor_verdict(key, policy, true, false)?;
+    Some(format!(
+        "its RSA key is {} bits, under the {} bits \
+         saml.xmlSignatureMinRsaBits requires of a key that signs XML, so \
+         every signature it made would be refused. Lower \
+         saml.xmlSignatureMinRsaBits, or list this key's SHA-256 {} in \
+         saml.xmlSignatureRsaExemptKeys, to register it",
+        v.bits, v.floor, v.thumbprint
+    ))
+}
+
 /// Why a certificate's key can make no XML signature verified here, or
 /// `None` — what a registration asks before trusting one.
 pub fn xml_signature_key_problem(
@@ -1283,15 +1310,8 @@ pub fn xml_signature_key_problem(
     // Under the realm's RSA floor: a certificate every signature of which
     // would be refused is refused where it is registered. The grandfather
     // record is not asked, since a NEW registration is not grandfathered.
-    if let Some(v) = rsa_floor_verdict(&found.key, policy, true, false) {
-        return Some(format!(
-            "its RSA key is {} bits, under the {} bits \
-             saml.xmlSignatureMinRsaBits requires of a key that signs XML, \
-             so every signature it made would be refused. Lower \
-             saml.xmlSignatureMinRsaBits, or list this key's SHA-256 {} in \
-             saml.xmlSignatureRsaExemptKeys, to register it",
-            v.bits, v.floor, v.thumbprint
-        ));
+    if let Some(weak) = under_the_floor(&found.key, policy) {
+        return Some(weak);
     }
     let usable = METHODS.iter().any(|m| m.key_types.contains(&kind));
     if usable {
@@ -1601,15 +1621,18 @@ pub fn verify_signature_value(
         return false;
     }
     if matches!(method.family, Family::Rsa | Family::RsaPss) {
-        if let Ok(public) = PKey::public_key_from_der(
-            &key.public_key_to_der().unwrap_or_default(),
-        ) {
-            // An exponent or a modulus that makes a forgery. The SIZE floor
-            // is asked where each verifier resolves its key
-            // (`rsa_floor_problem`), under a code of its own.
-            if rsa_key_problem(&public, 0, KeyPolicy::LENIENT).is_some() {
-                return false;
-            }
+        let public = key
+            .public_key_to_der()
+            .and_then(|der| PKey::public_key_from_der(&der));
+        // A key that cannot be read again is one nobody has checked.
+        let Ok(public) = public else {
+            return false;
+        };
+        // An exponent or a modulus that makes a forgery. The SIZE floor
+        // is asked where each verifier resolves its key
+        // (`rsa_floor_problem`), under a code of its own.
+        if rsa_key_problem(&public, 0, KeyPolicy::LENIENT).is_some() {
+            return false;
         }
     }
     if method.family == Family::Ecdsa {
@@ -2020,14 +2043,10 @@ fn transform_octets(
         } else if alg == TRANSFORM_BASE64 {
             let mut text = String::new();
             text_of_node_set(doc, target, &exclude, &mut text);
-            // What a digest is taken over: nothing is not what was signed.
-            octets =
-                Some(decode_base64(&strip_ws(&text)).ok_or_else(|| {
-                    CryptoError::new(
-                        "The base64 transform was given text that is not \
-                         base64.",
-                    )
-                })?);
+            let read = decode_base64(&strip_ws(&text));
+            octets = Some(read.ok_or_else(|| {
+                CryptoError::new("The base64 transform's text is not base64.")
+            })?);
         } else if alg == TRANSFORM_XPATH {
             if !t.has_xpath {
                 return Err(CryptoError::new(
@@ -2941,27 +2960,18 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         verdict.code = Some(codes::STS_KEYS_0266);
         return verdict;
     }
-    let octets = canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None);
-    let si_octets = match octets {
-        Ok(octets) => octets,
-        // Never verified as if nothing had been signed.
-        Err(e) => {
-            verdict.why = format!("the signature cannot be checked: {e}");
-            verdict.code = Some(codes::STS_KEYS_0266);
-            return verdict;
-        }
-    };
-    // A value that does not read is empty, which no signature is.
-    let signature_bytes =
-        decode_base64(&strip_ws(&doc.text(sv))).unwrap_or_default();
-    let signature_valid = verify_signature_value(
-        method,
-        &key.key,
-        &si_octets,
-        &signature_bytes,
-        pss,
-        &o.policy,
-    );
+    let si_octets =
+        canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None).ok();
+    let signature_bytes = decode_base64(&strip_ws(&doc.text(sv)));
+    // What was not read is not checked as if it were empty.
+    let signature_valid =
+        si_octets
+            .zip(signature_bytes)
+            .is_some_and(|(octets, signature)| {
+                verify_signature_value(
+                    method, &key.key, &octets, &signature, pss, &o.policy,
+                )
+            });
 
     // The references.
     let mut references = Vec::new();
@@ -3183,16 +3193,17 @@ pub fn verify_query_string(
     let Some(method) = signature_method(sig_alg) else {
         return unusable(&algorithms.problem, codes::STS_KEYS_0061);
     };
-    // A value that does not read is empty, which no signature is.
-    let bytes = decode_base64(&signature).unwrap_or_default();
-    if verify_signature_value(
-        method,
-        &found.key,
-        query.as_bytes(),
-        &bytes,
-        None,
-        policy,
-    ) {
+    let verified = decode_base64(&signature).is_some_and(|bytes| {
+        verify_signature_value(
+            method,
+            &found.key,
+            query.as_bytes(),
+            &bytes,
+            None,
+            policy,
+        )
+    });
+    if verified {
         return QueryVerdict {
             ok: true,
             usable: true,

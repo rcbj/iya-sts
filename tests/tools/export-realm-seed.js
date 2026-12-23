@@ -38,9 +38,14 @@
 //   * `default`: what only the DEFAULT realm is seeded with, `seed` the
 //     entries (the TLS trust anchors' container) and `applications` the
 //     specs of `realmScope: 'default'` (the protocol debugger, its own
-//     listener's base written as `@@DEBUGGER@@`). The development trust
-//     under `ou=kerberosTrusts` is left out: its keys are sealed under this
-//     process's own key-encryption key, so the row would open nowhere.
+//     listener's base written as `@@DEBUGGER@@`), and `development` the
+//     Kerberos trust a development realm has. The trust's instants are
+//     `@@NOW@@`, and its keys are the constant this process would seal under
+//     a key of its own, with `sealed` naming the attribute and the label it
+//     is sealed under where the service has one.
+//   * `fills`: what `seedInternalApplications()` gives an entry an EARLIER
+//     release seeded (`fillApiPermissions()` and the three beside it), as
+//     the values each writes.
 //
 // It loads the whole stack, so it runs where TypeScript is compiled: the
 // tests image.
@@ -82,7 +87,32 @@ function exposeInternalApplications() {
   Module.prototype._compile = function (content, filename) {
     if (filename === wanted) {
       content = content + '\nmodule.exports.__internalApplications = ' +
-        'internalApplications;\n';
+        'internalApplications;\n' +
+        'module.exports.__fills = function () {\n' +
+        '  const permissions = {};\n' +
+        '  Object.keys(PERMISSIONS_ADDED_SINCE_SEED).forEach(' +
+        'function (id) {\n' +
+        '    permissions[id] = API_PERMISSIONS[id].permissions' +
+        '.filter(function (row) {\n' +
+        '      return PERMISSIONS_ADDED_SINCE_SEED[id]' +
+        '.indexOf(row[0]) >= 0;\n' +
+        '    }).map(function (row) {\n' +
+        '      return permissionValueOf(row[0], row[1]);\n' +
+        '    });\n' +
+        '  });\n' +
+        '  const grants = {};\n' +
+        '  Object.keys(CLIENT_GRANTS_ADDED_SINCE_SEED).forEach(' +
+        'function (id) {\n' +
+        '    const one = CLIENT_GRANTS_ADDED_SINCE_SEED[id];\n' +
+        '    grants[id] = {\n' +
+        '      grants: delegatedPermissionGrants(one.grants),\n' +
+        '      consents: one.consents };\n' +
+        '  });\n' +
+        '  return { permissions: permissions, grants: grants,\n' +
+        '    retiredFlags: CLIENT_FLAGS_RETIRED_SINCE_SEED,\n' +
+        '    staticSurfaces: STATIC_SURFACE_CLIENT_IDS,\n' +
+        '    responseModes: STATIC_SURFACE_RESPONSE_MODES };\n' +
+        '};\n';
     }
     return compile.call(this, content, filename);
   };
@@ -186,13 +216,37 @@ function specOf(value, names, key) {
 }
 
 /**
+ * The development trust as a row: its instants marked, and its keys as they
+ * are before they are sealed.
+ *
+ * @param {any} stored - the stored entry
+ * @param {any} names - the realm's names
+ * @returns {any} the row
+ */
+function trustRow(stored, names) {
+  log.debug("Entering trustRow().");
+  const row = seedRow(stored, names, {});
+  if (!/^\{/.test(row.attributes.stskrb5trustkeys[0])) {
+    throw new Error('the trust\'s keys are sealed: run this in development ' +
+                    'mode with no key-encryption key');
+  }
+  row.attributes.stskrb5trustdata = row.attributes.stskrb5trustdata
+    .map(function (one) {
+      return one.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, '@@NOW@@');
+    });
+  row.sealed = { stskrb5trustkeys: 'kerberos-trust-keys' };
+  log.debug("Leaving trustRow().");
+  return row;
+}
+
+/**
  * What the default realm is seeded with and no other realm is.
  *
  * @param {any} ldap - the directory module
  * @param {any} applications - the application registry
  * @param {any} config - the settings
  * @param {any} everywhere - the rows of every realm, by mode
- * @returns {any} `{ seed, applications }`
+ * @returns {any} `{ seed, development, applications }`
  */
 function defaultRealm(ldap, applications, config, everywhere) {
   log.debug("Entering defaultRealm().");
@@ -205,7 +259,12 @@ function defaultRealm(ldap, applications, config, everywhere) {
     return row.dn.toLowerCase();
   });
   const seed = [];
+  const development = [];
   ldap.entries.forEach(function (stored) {
+    if (stored.origin === 'seed' &&
+        /,ou=kerberosTrusts,/i.test(stored.dn)) {
+      development.push(trustRow(stored, names));
+    }
     const row = stored.origin === 'seed' ? seedRow(stored, names, {}) : null;
     if (row && known.indexOf(row.dn.toLowerCase()) < 0 &&
         !/,ou=kerberosTrusts,/i.test(row.dn) &&
@@ -221,7 +280,7 @@ function defaultRealm(ldap, applications, config, everywhere) {
       .join('@@DEBUGGER@@')), names, '');
   });
   log.debug("Leaving defaultRealm().");
-  return { seed: seed, applications: own };
+  return { seed: seed, development: development, applications: own };
 }
 
 /**
@@ -298,6 +357,7 @@ async function tables() {
     });
   });
   out.default = defaultRealm(ldap, applications, config, out.seed);
+  out.fills = applications.__fills();
   out.roleGroupSettings = ROLE_GROUP_SETTINGS.slice();
   log.debug("Leaving tables().");
   return out;

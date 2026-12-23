@@ -150,6 +150,10 @@ pub trait AppEffects: Send + Sync {
         usage: &str,
         der: &[u8],
     ) -> Option<(String, ErrorCode)>;
+    /// `crypto.xmlRsaFloorRegistrationProblem(der)`: why a certificate
+    /// whose RSA key is under the realm's floor for a key that signs XML is
+    /// not registered (#2404).
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String>;
     /// `federation_http.urlProblem(url)`: '' when this service may dial
     /// it.
     fn dial_problem(&self, url: &str) -> String;
