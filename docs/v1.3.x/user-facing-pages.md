@@ -295,8 +295,10 @@ signed-in person, twenty at a time.
 
 #### Agent notifications
 
-`/portal/agent-notifications` lists what that person has been told,
-twenty at a time.
+`/portal/agent-notifications` lists what that person has been told about
+agents, the newest first, twenty at a time: a [restriction
+hold](agents.md#restriction-holds) placed or restored. A realm's
+administrators see there what they were told too.
 
 #### Agent hosts
 

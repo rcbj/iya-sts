@@ -22,13 +22,16 @@
 // that caller as their own argument. A name on the body, including
 // `actor`, is not recorded.
 //
-// RESTORE READS THE ROW. A status on the body does not. A cleared
-// hold stays cleared. Place may hold it again afterwards; that is a
-// new place, not a restore.
+// RESTORE READS THE ROW. A status on the body does not. A hold that is
+// already cleared is refused, and nobody is told anything: a restore is one
+// act with one notice, and two administrators who restore at once are one
+// restore and one refusal. What decides between them is a claim every
+// process shares. Place may hold it again afterwards; that is a new place.
 //
-// STANDING-APPROVAL IDS LIVE ON THE HOLD. Place unions ids it is
-// given and never drops one already stored. Restore returns that
-// same list. Neither call is a delete.
+// STANDING APPROVALS ARE NOT THIS MODULE'S TO KEEP OR TO DROP. A hold stops
+// them being used and changes none of them. What a hold answers under
+// `standingApprovalIds` is read from their own register when it is asked,
+// never from a caller, and is null when that register cannot be read.
 //
 // `check` is what token exchange, redeem, and continuous evaluation
 // call. A held agent is refused. An unknown hold id is a refusal,
@@ -39,25 +42,27 @@
 // (`common/agent_store.ts`), in the ambient realm, kept across a
 // restart. A user has ONE row per host, under a key made from the two,
 // so two nodes placing the same hold write the same row, and a check
-// that names the user reads one key. A check that names no user asks
-// the index: the holds on the host that cover every agent, and the ones
-// that list this agent. Neither walks the holds.
+// that names the user reads one key. A check that names no user is held
+// by any hold on the host: it did not say it was not that person's agent.
+//
+// A HOLD COVERS EVERY AGENT OF THAT PERSON ON THAT HOST (rcbj, 2026-12-21).
+// It takes no list of agents.
 //
 // A RESTORE CLEARS THE PLACES IT SAW. Each place adds a random mark to
 // the row, and a restore lifts the marks on it. The row is held while
 // one mark is not lifted. So a restore on one node cannot lift a hold
 // that another node was placing at the same time.
 //
-// USERS AND AGENTS ARE COMPARED BY WHO THEY ARE. A username and the
-// DN of the same person are one user, and an agent's URN and its DN are
-// one agent, so a hold is not avoided by another spelling. A name the
-// directory does not know is compared as text, without case.
+// USERS ARE COMPARED BY WHO THEY ARE. A username and the DN of the same
+// person are one user, so a hold is not avoided by another spelling. A
+// name the directory does not know is compared as text, without case.
 //
 // A FULL REALM NEVER LIFTS A HOLD. At the cap the oldest cleared rows
 // make room. When every row is held the place is refused and says so,
 // because the other answer is to release somebody's agents silently.
 //
-// PLACE AND RESTORE EMIT A SIGNAL. The types are `hold-placed` and
+// A CHANGE EMITS A SIGNAL. A place on a person already held is recorded
+// on the hold and tells nobody anything. The types are `hold-placed` and
 // `hold-restored`. The emitter is a dependency. The production
 // instance uses the `agent_signals` module singleton, so a discarded
 // hold shares that inbox's block map with token use. The singleton
@@ -67,17 +72,13 @@
 // nothing, so a missing transmitter cannot throw into the act. A
 // throw from `emit` is logged and the act still succeeds.
 //
-// NOTIFY THE USER AND ONE ADMINISTRATOR. After the row is stored,
-// `deps.notify` mails the affected user and one realm administrator
-// through `Mail.send`. Each recipient is a directory username: the
-// uid of a distinguished name, or a plain username. An address on
-// the body is not read, and a raw address is not mailed. A
-// distinguished name with no uid is skipped, and the reason is
-// logged. The actor is the caller argument. A mail failure is logged
-// and does not undo the hold. It does not throw.
+// THE PERSON AND EVERY ADMINISTRATOR ARE TOLD. After the row is stored,
+// `deps.notify` hands the change to `agent_notices.ts`, which keeps a
+// notice and mails each of them. A failure there is recorded under its
+// code and does not undo the hold.
 //
-// A library. It registers no route. Standing approvals are kept.
-// The codes are marked on the refusal and are not sent.
+// A library. It registers no route. The codes are marked on the refusal
+// and are not sent.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
@@ -87,6 +88,8 @@ import realms = require('./realms');
 import stsCrypto = require('./crypto');
 import AgentStore = require('./agent_store');
 import agentSignals = require('../ssf/agent_signals');
+import agentNotices = require('./agent_notices');
+import clusterClaims = require('../cluster/cluster_claims');
 
 const log = bunyan.createLogger({
   name: 'sts-agent-holds',
@@ -116,6 +119,14 @@ const HELD = 'That agent is held on this host.';
 const FULL = 'This realm has no room for another hold. Restore one ' +
   'first.';
 
+const NOT_HELD = 'That hold is already restored.';
+
+const AGAIN = 'The hold was placed again or restored while this was ' +
+  'asked. Read it again.';
+
+const UNCONFIRMED = 'The restore could not be confirmed, so the hold ' +
+  'stays.';
+
 interface HoldLog {
   debug(message: string): void;
   warn(message: string): void;
@@ -136,16 +147,9 @@ interface HoldSignal {
   emit(body: HoldSignalBody): unknown;
 }
 
-interface HoldMailRequest {
-  username: string;
-  template: string;
-  values?: { [key: string]: string };
-  via?: string;
-  actor?: string;
-}
-
-interface HoldMail {
-  send(req: HoldMailRequest): { ok?: boolean };
+interface HoldClaims {
+  claim(opts: { scope: string; value: string; ttlMs: number;
+    realm: string }): Promise<{ ok: boolean; reason?: string }>;
 }
 
 interface HoldDeps {
@@ -157,9 +161,10 @@ interface HoldDeps {
   now(): number;
   id(): string;
   signals: HoldSignal;
-  mail: HoldMail;
-  administrators(): string[];
+  claims: HoldClaims;
   notify(notice: HoldNotice): void;
+  /** The ids of a person's standing approvals on a host. */
+  standing(userId: string, hostId: string): string[];
   /** Who a user id is, spelled one way. '' when nobody is known. */
   person(userId: string): string;
   holds: AgentStore<HoldRow>;
@@ -182,11 +187,6 @@ interface HoldRow {
   places: string[];
   /** Places a restore lifted, the newest last. */
   lifted: string[];
-  agentIds: string[];
-  /** `agentIds`, spelled one way. What the index files. */
-  agentKeys: string[];
-  allAgents: boolean;
-  standingApprovalIds: string[];
   events: HoldEvent[];
 }
 
@@ -197,8 +197,8 @@ interface HoldView {
   hostId: string;
   status: 'held' | 'cleared';
   actor: string;
-  agentIds: string[];
-  standingApprovalIds: string[];
+  /** Read from their register. Null when it cannot be read. */
+  standingApprovalIds: string[] | null;
   events: HoldEvent[];
 }
 
@@ -223,7 +223,6 @@ interface CheckOk {
   held: false;
   status: 'cleared' | 'none';
   holdId: string | null;
-  standingApprovalIds: string[];
   at: number;
 }
 
@@ -262,10 +261,6 @@ interface PlaceReady {
   hostId: string;
   hostKey: string;
   actor: string;
-  agentIds: unknown;
-  oneAgent: string;
-  approvals: unknown;
-  namedAgents: boolean;
 }
 
 /** Events kept on one hold. Older ones are dropped. */
@@ -276,8 +271,7 @@ const LIFTED_CAP = 100;
 
 /**
  * What two processes' copies of one hold become. A mark either side
- * lifted is lifted; every other mark stands. The agents, the approvals
- * and the events are both sides'.
+ * lifted is lifted; every other mark stands. The events are both sides'.
  *
  * @param mine - this process's copy
  * @param theirs - the other's
@@ -303,11 +297,6 @@ function mergeHold(mine: HoldRow, theirs: HoldRow): HoldRow {
         return lifted.indexOf(mark) < 0;
       }),
     lifted: lifted.slice(-2 * LIFTED_CAP),
-    agentIds: AgentStore.union(mine.agentIds, theirs.agentIds),
-    agentKeys: AgentStore.union(mine.agentKeys, theirs.agentKeys),
-    allAgents: mine.allAgents || theirs.allAgents,
-    standingApprovalIds: AgentStore.union(mine.standingApprovalIds,
-      theirs.standingApprovalIds),
     events: events.slice(-EVENT_CAP)
   });
   log.debug("Leaving mergeHold().");
@@ -317,14 +306,8 @@ function mergeHold(mine: HoldRow, theirs: HoldRow): HoldRow {
 const HOLD_ROWS = {
   persist: 'agents.holds',
   indexBy: function (row: HoldRow): string[] {
-    if (!row.places.length) {
-      return ['cleared', 'host:' + row.hostKey];
-    }
-    return ['host:' + row.hostKey].concat(row.allAgents
-      ? ['every:' + row.hostKey]
-      : row.agentKeys.map(function (key) {
-        return 'agent:' + row.hostKey + ' ' + key;
-      }));
+    return ['host:' + row.hostKey,
+      row.places.length ? 'held:' + row.hostKey : 'cleared'];
   },
   mergeRow: mergeHold
 };
@@ -336,19 +319,13 @@ const sharedHolds = AgentStore.shared<HoldRow>(HOLD_ROWS);
  *
  * Every instance reads the rows all processes share, unless a test
  * gives it a store of its own. A successful place or restore
- * emits a signal and mails the affected user and one administrator.
- * The actor on that message is the caller. A mail failure does not
- * undo the hold, and this module writes no audit row of its own.
+ * emits a signal and tells the person and the realm's administrators.
+ * The actor they are told of is the caller. A failure to tell them does
+ * not undo the hold. The doors write the audit rows of the act.
  */
 class AgentHolds {
   /** Holds in one realm, held and cleared. */
   static readonly HOLD_CAP = 10000;
-
-  /** Standing-approval ids on one hold. Further ids are not added. */
-  static readonly APPROVAL_CAP = 1000;
-
-  /** Agents one hold lists. A longer list holds every agent instead. */
-  static readonly AGENT_CAP = 1000;
 
   static readonly EVENT_CAP = EVENT_CAP;
 
@@ -386,10 +363,18 @@ class AgentHolds {
 
   static readonly CODE_FULL = 'STS-AGENT-0311';
 
-  /** The notice. Not `administrator-alert`. */
-  static readonly HOLD_PLACED = 'agent-hold-placed';
+  static readonly CODE_CLEARED = 'STS-AGENT-0466';
 
-  static readonly HOLD_RESTORED = 'agent-hold-restored';
+  static readonly CODE_AGAIN = 'STS-AGENT-0467';
+
+  static readonly CODE_UNCONFIRMED = 'STS-AGENT-0468';
+
+  static readonly CODE_STANDING = 'STS-AGENT-0469';
+
+  static readonly CLAIM_SCOPE = 'agent-hold-restore';
+
+  /** Longer than two restores of one hold can overlap. */
+  static readonly CLAIM_MS = 10 * 60 * 1000;
 
   private readonly deps: HoldDeps;
 
@@ -407,229 +392,47 @@ class AgentHolds {
   }
 
   /**
-   * Logs the notice, then mails the user and one administrator. The
-   * hold is already stored. A logger problem and a mail problem are
-   * recorded and are not a throw.
+   * Tells the person and the administrators, naming the person and the
+   * host as people know them.
    *
    * @param notice - the hold, the kind, and the caller who acted
-   * @param logger - where a skipped recipient is recorded
-   * @param mailer - `Mail.send`, by directory username
-   * @param administrators - the realm's Admin Write usernames
    */
-  private static defaultNotify(notice: HoldNotice, logger: HoldLog,
-      mailer: HoldMail, administrators: () => string[]): void {
+  private static defaultNotify(notice: HoldNotice): void {
     log.debug("Entering AgentHolds.defaultNotify().");
-    try {
-      const hold = notice && notice.hold;
-      const user = hold && typeof hold.userId === 'string' ?
-        hold.userId : '';
-      const actor = notice && typeof notice.actor === 'string' ?
-        notice.actor : '';
-      const kind = notice && typeof notice.kind === 'string' ?
-        notice.kind : '';
-      log.info('Notifying the user ' + user +
-        ' and an administrator of ' + kind + ' by ' + actor + '.');
-    } catch (e) {
-      // The hold is already stored. A logger problem must not skip
-      // the notice, and must not become a failed place or restore.
-      log.debug("Caught in AgentHolds.defaultNotify(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      AgentHolds.mailHold(notice, logger, mailer, administrators);
-    } catch (e) {
-      // The hold is already stored. mailHold records a send that
-      // throws. A throw past that still must not undo the act.
-      log.debug("Caught in AgentHolds.defaultNotify(): " +
-        ((e && (e as Error).message) || e));
-    }
+    const hold = notice.hold;
+    const got = require('./agent_hosts').get(hold.hostId);
+    agentNotices.announce({
+      person: hold.userId,
+      kind: notice.kind,
+      ref: hold.id,
+      values: {
+        user: agentNotices.usernameOf(hold.userId),
+        actor: notice.actor,
+        host: String((got && got.ok === true && got.host.displayName) ||
+          hold.hostId)
+      }
+    });
     log.debug("Leaving AgentHolds.defaultNotify().");
   }
 
   /**
-   * The uid on a distinguished name, or a plain directory username.
-   * An address is not a username `Mail.send` may take, and a
-   * distinguished name with no uid is not mailed.
+   * The ids of a person's standing approvals on a host, from their
+   * register.
    *
-   * @param userId - the hold's user, or one roster entry
-   * @param logger - where the skip is recorded, without the address
-   * @returns the username, or ''
+   * @param userId - the person
+   * @param hostId - the host
+   * @returns the ids
    */
-  private static directoryUsername(userId: string,
-      logger: HoldLog): string {
-    logger.debug("Entering AgentHolds.directoryUsername().");
-    const raw = typeof userId === 'string' ? userId.trim() : '';
-    if (!raw) {
-      logger.debug("Leaving AgentHolds.directoryUsername(). " +
-        "Not a directory username.");
-      return '';
+  private static standingIds(userId: string, hostId: string): string[] {
+    log.debug("Entering AgentHolds.standingIds().");
+    const rows = require('./agent_standing').forPersonOnHost(userId, hostId);
+    if (!Array.isArray(rows)) {
+      throw new Error('the standing approvals did not answer a list');
     }
-    if (raw.indexOf('=') >= 0) {
-      const matched = /^uid=([^,]+)/i.exec(raw);
-      const uid = matched && matched[1] ? matched[1] : '';
-      let out = '';
-      if (uid && uid.indexOf('@') < 0 && !/\s/.test(uid)) {
-        out = uid;
-      }
-      logger.debug("Leaving AgentHolds.directoryUsername(). " +
-        (out ? 'Resolved.' : 'No uid on the distinguished name.'));
-      return out;
-    }
-    if (raw.indexOf('@') >= 0 || /\s/.test(raw)) {
-      logger.debug("Leaving AgentHolds.directoryUsername(). " +
-        "Not a directory username.");
-      return '';
-    }
-    logger.debug("Leaving AgentHolds.directoryUsername(). Plain.");
-    return raw;
-  }
-
-  /**
-   * The first roster entry that is a directory username. Later
-   * entries are not mailed. An address on the roster is skipped.
-   *
-   * @param administrators - the realm's Admin Write usernames
-   * @param logger - where a skip is recorded
-   * @returns one username, or ''
-   */
-  private static oneAdministrator(administrators: () => string[],
-      logger: HoldLog): string {
-    logger.debug("Entering AgentHolds.oneAdministrator().");
-    const roster = administrators() || [];
-    let out = '';
-    for (let i = 0; i < roster.length; i += 1) {
-      const name = AgentHolds.directoryUsername(
-        String(roster[i] || ''), logger);
-      if (name) {
-        out = name;
-        break;
-      }
-    }
-    logger.debug("Leaving AgentHolds.oneAdministrator(). " +
-      (out ? 'One.' : 'None.'));
-    return out;
-  }
-
-  /**
-   * Mails the affected user, when that id is a directory username,
-   * and one administrator. The actor is the caller on the notice.
-   * The body is not read. A failure is logged per recipient and is
-   * not a throw, so the hold stays.
-   *
-   * @param notice - the hold, the kind, and the caller who acted
-   * @param logger - where a skip or a refusal is recorded
-   * @param mailer - `Mail.send`, by directory username
-   * @param administrators - the realm's Admin Write usernames
-   */
-  private static mailHold(notice: HoldNotice, logger: HoldLog,
-      mailer: HoldMail, administrators: () => string[]): void {
-    logger.debug("Entering AgentHolds.mailHold().");
-    const hold = notice && notice.hold;
-    const userId = hold && typeof hold.userId === 'string' ?
-      hold.userId : '';
-    const actor = notice && typeof notice.actor === 'string' ?
-      notice.actor : '';
-    const host = hold && typeof hold.hostId === 'string' ?
-      hold.hostId : '';
-    const restored = notice && notice.kind === 'hold-restored';
-    const template = restored ? AgentHolds.HOLD_RESTORED :
-      AgentHolds.HOLD_PLACED;
-    const userName = AgentHolds.directoryUsername(userId, logger);
-    let admin = '';
-    try {
-      admin = AgentHolds.oneAdministrator(administrators, logger);
-    } catch (e) {
-      // The roster is a dependency. A throw there skips the
-      // administrator and still tries the user.
-      logger.debug("Caught in AgentHolds.mailHold(): " +
-        ((e && (e as Error).message) || e));
-      admin = '';
-    }
-    const names: string[] = [];
-    if (userName) {
-      names.push(userName);
-    } else {
-      logger.debug("AgentHolds.mailHold(): the user was skipped. " +
-        "No directory username.");
-    }
-    if (admin && names.indexOf(admin) < 0) {
-      names.push(admin);
-    }
-    const values: { [key: string]: string } = {
-      user: userName || 'the user',
-      actor: actor,
-      host: host
-    };
-    for (let i = 0; i < names.length; i += 1) {
-      const username = names[i];
-      try {
-        const sent = mailer.send({
-          username: username,
-          template: template,
-          values: values,
-          via: 'a restriction hold',
-          actor: actor
-        });
-        if (!sent || sent.ok !== true) {
-          logger.debug("AgentHolds.mailHold(): the notice did " +
-            "not queue.");
-        }
-      } catch (e) {
-        // One recipient's failure must not skip the other, and
-        // must not undo the hold.
-        logger.debug("Caught in AgentHolds.mailHold(): " +
-          ((e && (e as Error).message) || e));
-      }
-    }
-    logger.debug("Leaving AgentHolds.mailHold().");
-  }
-
-  /**
-   * The real mail channel. Loaded here so a test that replaces
-   * `mail` does not construct it, and so loading this file does not
-   * pull the channel in.
-   *
-   * @param req - a directory username and the notice
-   * @returns what `Mail.send` answered
-   */
-  private static sendHold(req: HoldMailRequest): { ok?: boolean } {
-    log.debug("Entering AgentHolds.sendHold().");
-    const channel = require('./mail');
-    const sent = channel.send(req);
-    log.debug("Leaving AgentHolds.sendHold().");
-    return sent;
-  }
-
-  /**
-   * Usernames on the realm's Admin Write roster. One notice uses the
-   * first that resolves. A roster problem is an empty list.
-   *
-   * @returns the present usernames, or []
-   */
-  private static realmAdministrators(): string[] {
-    log.debug("Entering AgentHolds.realmAdministrators().");
-    let names: string[] = [];
-    try {
-      const rbac = require('../admin-ui/admin_rbac');
-      const roster = rbac.rosterFor('write');
-      const members = (roster && roster.members) || [];
-      names = members.filter(function (member: {
-        present?: boolean;
-        username?: string;
-      }): boolean {
-        return !!(member && member.present && member.username);
-      }).map(function (member: { username?: string }): string {
-        return String(member.username);
-      });
-    } catch (e) {
-      // No directory, or the roster could not be read. The user
-      // can still be told. The hold is already stored.
-      log.debug("Caught in AgentHolds.realmAdministrators(): " +
-        ((e && (e as Error).message) || e));
-      names = [];
-    }
-    log.debug("Leaving AgentHolds.realmAdministrators().");
-    return names;
+    log.debug("Leaving AgentHolds.standingIds(). " + rows.length);
+    return rows.map(function (one: string | { id: string }): string {
+      return typeof one === 'string' ? one : String(one.id);
+    });
   }
 
   /**
@@ -656,15 +459,13 @@ class AgentHolds {
   }
 
   /**
-   * The logger, the clock, the realm, a random id, the emitter and
-   * the notify hook.
+   * The logger, the clock, the realm, a random id, the emitter, the
+   * claims, the standing approvals and the notify hook.
    *
    * @returns the default dependencies
    */
   static defaultDeps(): HoldDeps {
     log.debug("Entering AgentHolds.defaultDeps().");
-    const mailer: HoldMail = { send: AgentHolds.sendHold };
-    const administrators = AgentHolds.realmAdministrators;
     const deps: HoldDeps = {
       log: log,
       errorCodes: errorCodes,
@@ -676,12 +477,9 @@ class AgentHolds {
         return nodeCrypto.randomUUID();
       },
       signals: AgentHolds.defaultSignals(),
-      mail: mailer,
-      administrators: administrators,
-      notify: function (notice: HoldNotice): void {
-        AgentHolds.defaultNotify(notice, log, mailer,
-          administrators);
-      },
+      claims: clusterClaims as unknown as HoldClaims,
+      notify: AgentHolds.defaultNotify,
+      standing: AgentHolds.standingIds,
       person: AgentHolds.personDn,
       holds: sharedHolds
     };
@@ -733,36 +531,15 @@ class AgentHolds {
    */
   private static resolveDeps(deps?: Partial<HoldDeps>): HoldDeps {
     log.debug("Entering AgentHolds.resolveDeps().");
-    const base = AgentHolds.defaultDeps();
-    const given = deps || {};
-    const logger = given.log || base.log;
-    const mailer = given.mail || base.mail;
-    const administrators = given.administrators ||
-      base.administrators;
-    const out: HoldDeps = {
-      log: logger,
-      errorCodes: given.errorCodes || base.errorCodes,
-      realms: given.realms || base.realms,
-      now: given.now || base.now,
-      id: given.id || base.id,
-      signals: given.signals || base.signals,
-      mail: mailer,
-      administrators: administrators,
-      person: given.person || base.person,
-      holds: given.holds || base.holds,
-      notify: given.notify || function (notice: HoldNotice): void {
-        AgentHolds.defaultNotify(notice, logger, mailer,
-          administrators);
-      }
-    };
+    const out: HoldDeps = Object.assign(AgentHolds.defaultDeps(),
+      deps || {});
     log.debug("Leaving AgentHolds.resolveDeps().");
     return out;
   }
 
   /**
    * Holds every agent acting for the user on the host. The actor is
-   * the caller argument. Standing-approval ids already on the hold
-   * stay there.
+   * the caller argument.
    *
    * @param body - the user, the host id, and the server's host list
    * @param caller - the authenticated administrator or operator
@@ -793,47 +570,40 @@ class AgentHolds {
         hostKey: ready.hostKey,
         places: [],
         lifted: [],
-        agentIds: [],
-        agentKeys: [],
-        allAgents: !ready.namedAgents,
-        standingApprovalIds: [],
         events: []
       });
     }
     const self = this;
+    let already = false;
     const row = holds.change(id, function (copy) {
+      already = copy.places.length > 0;
       copy.hostId = ready.hostId;
       if (copy.places.length < AgentHolds.PLACE_CAP) {
         copy.places.push(self.deps.id());
       }
-      // A later place that names no agent must not narrow a hold that
-      // already covers every agent, and must not widen one that listed
-      // agents. Omitting the ids leaves that choice as it was stored.
-      if (!copy.allAgents && ready.namedAgents) {
-        self.nameAgents(copy, ready);
-      }
-      self.unionIds(copy.standingApprovalIds, ready.approvals,
-        AgentHolds.APPROVAL_CAP);
       self.touch(copy, 'place', ready.actor);
     }) as HoldRow;
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
     // The row is stored. A signal or a hook that throws is not a
     // failed place, and the actor is the caller, not the body.
-    this.announce('hold-placed', out.hold, ready.actor);
+    if (!already) {
+      this.announce('hold-placed', out.hold, ready.actor);
+    }
     logger.debug("Leaving AgentHolds.place().");
     return out;
   }
 
   /**
    * Clears a hold after review. The status read is the row's, not the
-   * body's. A cleared hold stays cleared. Standing-approval ids are
-   * returned as stored.
+   * body's, and a hold already cleared is a refusal. Two restores at
+   * once, here or on two nodes, are one restore.
    *
    * @param body - the hold id and the server's host list
    * @param caller - the authenticated administrator or operator
    * @returns the hold, or one sentence
    */
-  restore(body: unknown, caller: unknown): PlaceOk | Refusal {
+  async restore(body: unknown, caller: unknown):
+      Promise<PlaceOk | Refusal> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.restore().");
     const record = this.recordOf(body);
@@ -867,6 +637,23 @@ class AgentHolds {
       logger.debug("Leaving AgentHolds.restore(). No caller.");
       return refusal;
     }
+    if (!row.places.length) {
+      logger.debug("Leaving AgentHolds.restore(). Cleared already.");
+      return this.refuse(AgentHolds.CODE_CLEARED, NOT_HELD);
+    }
+    const seen = row.places.slice().sort().join(' ');
+    const taken = await this.claimRestore(holdId, seen);
+    if (taken) {
+      logger.debug("Leaving AgentHolds.restore(). Not claimed.");
+      return taken;
+    }
+    // The row as it is after the wait. One that was placed again is a
+    // hold this caller has not reviewed.
+    const now = this.deps.holds.get(holdId);
+    if (!now || now.places.slice().sort().join(' ') !== seen) {
+      logger.debug("Leaving AgentHolds.restore(). Changed.");
+      return this.refuse(AgentHolds.CODE_AGAIN, AGAIN);
+    }
     const self = this;
     const written = this.deps.holds.change(holdId, function (copy) {
       copy.lifted = copy.lifted.concat(copy.places).slice(-LIFTED_CAP);
@@ -874,10 +661,45 @@ class AgentHolds {
       self.touch(copy, 'restore', actor);
     }) as HoldRow;
     const out: PlaceOk = { ok: true, hold: this.copy(written) };
-    // The status read was the row's. Approvals are not deleted, and
-    // a signal or a hook that throws does not undo the restore.
+    // The status read was the row's. A signal or a hook that throws does
+    // not undo the restore.
     this.announce('hold-restored', out.hold, actor);
     logger.debug("Leaving AgentHolds.restore().");
+    return out;
+  }
+
+  /**
+   * Takes the restore of the places this caller saw, once for the whole
+   * cluster.
+   *
+   * @param holdId - the hold
+   * @param places - the marks on it, in one order
+   * @returns null when it is this caller's, or a refusal
+   */
+  private async claimRestore(holdId: string, places: string):
+      Promise<Refusal | null> {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.claimRestore().");
+    let claimed: { ok: boolean; reason?: string } | null = null;
+    try {
+      claimed = await this.deps.claims.claim({
+        scope: AgentHolds.CLAIM_SCOPE,
+        value: holdId + ' ' + places,
+        ttlMs: AgentHolds.CLAIM_MS,
+        realm: this.realmNow()
+      });
+    } catch (e) {
+      // Nobody can say whether another node restored it. It stays held.
+      logger.debug("Caught in AgentHolds.claimRestore(): " +
+        ((e && (e as Error).message) || e));
+    }
+    let out: Refusal | null = null;
+    if (!claimed || claimed.ok !== true) {
+      out = claimed && claimed.reason === 'used'
+        ? this.refuse(AgentHolds.CODE_AGAIN, AGAIN)
+        : this.refuse(AgentHolds.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
+    logger.debug("Leaving AgentHolds.claimRestore(). " + !out);
     return out;
   }
 
@@ -917,19 +739,17 @@ class AgentHolds {
         return refusal;
       }
     }
-    if (this.covered(host.key, agentId, userId)) {
+    if (this.covered(host.key, userId)) {
       const refusal = this.refuse(AgentHolds.CODE_HELD, HELD);
       logger.debug("Leaving AgentHolds.check(). Held.");
       return refusal;
     }
     let status: 'cleared' | 'none' = 'none';
-    let ids: string[] = [];
     let answered: string | null = null;
     if (named && named.hostKey === host.key) {
       answered = named.id;
       if (!named.places.length) {
         status = 'cleared';
-        ids = this.copyIds(named.standingApprovalIds);
       }
     }
     const out: CheckOk = {
@@ -937,7 +757,6 @@ class AgentHolds {
       held: false,
       status: status,
       holdId: answered,
-      standingApprovalIds: ids,
       at: this.deps.now()
     };
     logger.debug("Leaving AgentHolds.check().");
@@ -1043,10 +862,11 @@ class AgentHolds {
     try {
       this.deps.notify({ kind: kind, hold: hold, actor: actor });
     } catch (e) {
-      // Notification is not the act. A hook that throws is recorded
-      // and does not undo the hold. The default hook does not throw.
-      // A mail failure is logged inside it and the hold stays.
-      logger.debug("Caught in AgentHolds.announce(): " +
+      // Telling people is not the act, and the hold stays. `announce()`
+      // of the notices records what it could not do and does not throw,
+      // so this is the hook itself.
+      logger.warn(this.deps.errorCodes.tag('STS-AGENT-0462') +
+        'agent holds: nobody was told of ' + kind + ': ' +
         ((e && (e as Error).message) || e));
     }
     logger.debug("Leaving AgentHolds.announce().");
@@ -1101,17 +921,12 @@ class AgentHolds {
       logger.debug("Leaving AgentHolds.readPlace(). No caller.");
       return refusal;
     }
-    const namedAgents = this.namedAgents(record);
     const ready: PlaceReady = {
       ok: true,
       userId: userId,
       hostId: host.id,
       hostKey: host.key,
-      actor: actor,
-      agentIds: record ? record.agentIds : undefined,
-      oneAgent: record ? this.text(record.agentId) : '',
-      approvals: record ? record.standingApprovalIds : undefined,
-      namedAgents: namedAgents
+      actor: actor
     };
     logger.debug("Leaving AgentHolds.readPlace().");
     return ready;
@@ -1252,33 +1067,6 @@ class AgentHolds {
   }
 
   /**
-   * True when the body named at least one agent id. An empty list
-   * did not: that hold covers every agent for the user.
-   *
-   * @param record - the place body, or null
-   * @returns true when an agent id was named
-   */
-  private namedAgents(record: Record<string, unknown> | null): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.namedAgents().");
-    let named = false;
-    if (record && this.text(record.agentId)) {
-      named = true;
-    }
-    const list = record ? record.agentIds : undefined;
-    if (!named && Array.isArray(list)) {
-      for (let i = 0; i < list.length; i += 1) {
-        if (this.text(list[i])) {
-          named = true;
-          break;
-        }
-      }
-    }
-    logger.debug("Leaving AgentHolds.namedAgents().");
-    return named;
-  }
-
-  /**
    * The authenticated caller's name. A string is that name. An
    * object uses `name`, then `sub`. The body is not consulted.
    *
@@ -1377,23 +1165,6 @@ class AgentHolds {
   }
 
   /**
-   * The agent, spelled one way: its register id, whether the caller
-   * sent the id, its URN or its DN.
-   *
-   * @param agentId - the agent, as a caller spelled it
-   * @returns the key
-   */
-  private agentKey(agentId: string): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.agentKey().");
-    const lower = agentId.toLowerCase();
-    const found = /^urn:uuid:(.+)$/.exec(lower) ||
-      /^cn=([^,]+),\s*ou=agents,/.exec(lower);
-    logger.debug("Leaving AgentHolds.agentKey().");
-    return found ? found[1].trim() : lower;
-  }
-
-  /**
    * The one id a user's hold on a host has. The digest keeps the name
    * out of it.
    *
@@ -1411,74 +1182,14 @@ class AgentHolds {
   }
 
   /**
-   * Adds the agents a place names. A list longer than the cap holds
-   * every agent of the user: an agent left off the list would not be
-   * held, and nothing would say so.
-   *
-   * @param row - the copy being written
-   * @param ready - the place
-   */
-  private nameAgents(row: HoldRow, ready: PlaceReady): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.nameAgents().");
-    const given = Array.isArray(ready.agentIds) ? ready.agentIds : [];
-    this.unionIds(row.agentIds, given.concat([ready.oneAgent]),
-      AgentHolds.AGENT_CAP + 1);
-    if (row.agentIds.length > AgentHolds.AGENT_CAP) {
-      row.agentIds = [];
-      row.allAgents = true;
-    }
-    const self = this;
-    row.agentKeys = row.agentIds.map(function (id) {
-      return self.agentKey(id);
-    });
-    logger.debug("Leaving AgentHolds.nameAgents().");
-  }
-
-  /**
-   * Adds ids that are not already stored. Nothing already stored is
-   * removed, including when `incoming` is empty or shorter.
-   *
-   * @param existing - the row's list, mutated in place
-   * @param incoming - the caller's ids, or not a list
-   * @param cap - how many ids the list may hold
-   */
-  private unionIds(existing: string[], incoming: unknown,
-      cap: number): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.unionIds().");
-    if (Array.isArray(incoming)) {
-      const seen: Record<string, boolean> = {};
-      for (let i = 0; i < existing.length; i += 1) {
-        seen[existing[i]] = true;
-      }
-      for (let j = 0; j < incoming.length; j += 1) {
-        if (existing.length >= cap) {
-          break;
-        }
-        const id = this.text(incoming[j]);
-        if (id && !seen[id]) {
-          seen[id] = true;
-          existing.push(id);
-        }
-      }
-    }
-    logger.debug("Leaving AgentHolds.unionIds().");
-  }
-
-  /**
-   * Whether a hold stops this agent on this host. With the user named,
-   * that user's hold covers every agent of theirs and nobody else's
-   * does. With no user named, a hold that covers every agent, or lists
-   * this one, stops it, whoever the user is.
+   * Whether this user is held on this host. With no user named, any hold on
+   * the host answers yes.
    *
    * @param hostKey - the host id, lower case
-   * @param agentId - the agent being checked
    * @param userId - the user, or '' when the check did not name one
-   * @returns true when the agent is held
+   * @returns true when held
    */
-  private covered(hostKey: string, agentId: string,
-      userId: string): boolean {
+  private covered(hostKey: string, userId: string): boolean {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.covered().");
     let yes = false;
@@ -1486,12 +1197,32 @@ class AgentHolds {
       const row = holds.get(this.idOf(userId, hostKey));
       yes = !!row && row.places.length > 0;
     } else {
-      yes = holds.keys('every:' + hostKey).length > 0 ||
-        holds.keys('agent:' + hostKey + ' ' +
-          this.agentKey(agentId)).length > 0;
+      yes = holds.keys('held:' + hostKey).length > 0;
     }
     logger.debug("Leaving AgentHolds.covered(). " + yes);
     return yes;
+  }
+
+  /**
+   * The standing approvals under a hold, or null when their register cannot
+   * be read. A hold is answered either way.
+   *
+   * @param row - the hold
+   * @returns the ids, or null
+   */
+  private approvalsUnder(row: HoldRow): string[] | null {
+    const { log: logger, errorCodes: codes } = this.deps;
+    logger.debug("Entering AgentHolds.approvalsUnder().");
+    let ids: string[] | null = null;
+    try {
+      ids = this.deps.standing(row.userId, row.hostId);
+    } catch (e) {
+      logger.warn(codes.tag(AgentHolds.CODE_STANDING) + 'agent holds: the ' +
+        'standing approvals under a hold could not be read: ' +
+        ((e && (e as Error).message) || e));
+    }
+    logger.debug("Leaving AgentHolds.approvalsUnder().");
+    return ids;
   }
 
   /**
@@ -1540,8 +1271,8 @@ class AgentHolds {
   }
 
   /**
-   * A copy. Mutating it does not change the row, and does not delete
-   * standing-approval ids.
+   * A copy, with the standing approvals under the hold. Mutating it does
+   * not change the row.
    *
    * @param row - the stored row
    * @returns the same fields
@@ -1567,30 +1298,13 @@ class AgentHolds {
       hostId: row.hostId,
       status: row.places.length ? 'held' : 'cleared',
       actor: last ? last.actor : '',
-      agentIds: this.copyIds(row.agentIds),
-      standingApprovalIds: this.copyIds(row.standingApprovalIds),
+      standingApprovalIds: this.approvalsUnder(row),
       events: events
     };
     logger.debug("Leaving AgentHolds.copy().");
     return out;
   }
 
-  /**
-   * A copy of a list of ids.
-   *
-   * @param ids - the stored ids
-   * @returns the same ids, in the same order
-   */
-  private copyIds(ids: string[]): string[] {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.copyIds().");
-    const out: string[] = [];
-    for (let i = 0; i < ids.length; i += 1) {
-      out.push(ids[i]);
-    }
-    logger.debug("Leaving AgentHolds.copyIds().");
-    return out;
-  }
 }
 
 // Shares the agent_signals inbox. defaultSignals() stays the emitter

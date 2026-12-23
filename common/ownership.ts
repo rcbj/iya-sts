@@ -95,6 +95,11 @@ const KINDS = Object.freeze(['role', 'group', 'service-account',
 // agent register's own rule.
 const AGENT = 'agent';
 
+// An agent host (#3028), on the same terms: its owners and its operators
+// hold and restore the agents on it. What else they may do to the host is
+// the host register's own rule, at the portal.
+const AGENT_HOST = 'agent-host';
+
 // The reason an administrator's mark gives (rcbj's decision 4), named once so
 // `objectOf()` can say whether the mark is set as well as why it is closed.
 // THE CONSOLE MATCHES IT TO THE LETTER — `admin-ui/web_answers.ts`'s
@@ -142,6 +147,7 @@ interface OwnershipDeps {
   serviceAccounts: () => Json;
   scopePolicy: () => Json;
   agents: () => Json;
+  agentHosts: () => Json;
 }
 
 /**
@@ -215,6 +221,11 @@ class Ownership {
         log.debug("Entering agents().");
         log.debug("Leaving agents().");
         return require('./agents');
+      },
+      agentHosts: function agentHosts() {
+        log.debug("Entering agentHosts().");
+        log.debug("Leaving agentHosts().");
+        return require('./agent_hosts');
       }
     };
   }
@@ -308,8 +319,8 @@ class Ownership {
   // ---------------------------------------------------------------------------
   /**
    * Tells whether a person owns anything of the four kinds, or owns or
-   * operates an agent, in the ambient realm, directly or through a group
-   * they are in.
+   * operates an agent or an agent host, in the ambient realm, directly
+   * or through a group they are in.
    *
    * @param username - the person's username
    * @returns true when some object names them or a group of theirs
@@ -329,6 +340,11 @@ class Ownership {
         log.debug("Entering agents().");
         log.debug("Leaving agents().");
         return self.deps.agents().ownsAny(who.keys);
+      },
+      function agentHosts(): boolean {
+        log.debug("Entering agentHosts().");
+        log.debug("Leaving agentHosts().");
+        return self.deps.agentHosts().ownsAny(who.keys);
       },
       function roles(): boolean {
         log.debug("Entering roles().");
@@ -399,9 +415,10 @@ class Ownership {
    * One object's ownership facts in the ambient realm: its DN, its owners as
    * stored, and whether it is closed to them and why.
    *
-   * @param kind - one of `KINDS`, or `agent`
+   * @param kind - one of `KINDS`, `agent` or `agent-host`
    * @param name - a role's name, a group's cn or DN, a service account's
-   *   username, an application's identifier, an agent's id
+   *   username, an application's identifier, an agent's or an
+   *   agent host's id
    * @returns the facts; `found: false` where there is no such object
    */
   objectOf(kind: unknown, name: unknown): ObjectFacts {
@@ -411,7 +428,8 @@ class Ownership {
                                name: String(name == null ? '' : name).trim(),
                                dn: '', owners: [], protected: false,
                                reasons: [], marked: false };
-    if ((out.kind !== AGENT && !Ownership.isKind(out.kind)) || !out.name) {
+    const agentKind = out.kind === AGENT || out.kind === AGENT_HOST;
+    if ((!agentKind && !Ownership.isKind(out.kind)) || !out.name) {
       log.debug("Leaving Ownership.objectOf(). Nothing named.");
       return out;
     }
@@ -459,6 +477,15 @@ class Ownership {
           }
           break;
         }
+        case AGENT_HOST: {
+          const host = this.deps.agentHosts().ownership(out.name);
+          if (host) {
+            out.found = true;
+            out.name = host.id;
+            out.owners = host.owners.slice(0);
+          }
+          break;
+        }
         default: {
           const app = this.deps.applications().get(out.name);
           if (app) {
@@ -478,7 +505,7 @@ class Ownership {
                 ((e && e.message) || e));
       out.found = false;
     }
-    if (out.found && out.kind !== AGENT) {
+    if (out.found && !agentKind) {
       out.reasons = this.protectionOf(out.kind, out.name);
       out.protected = out.reasons.length > 0;
       out.marked = out.reasons.indexOf(MARKED) >= 0;

@@ -71,3 +71,9 @@ and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+A restriction hold covers every agent of one person on one host. An owner or
+an operator of the host may place and restore it without being an
+administrator, and an agent may not. A hold already restored is refused. The
+person and every administrator of the realm are told, by mail and on the
+portal.

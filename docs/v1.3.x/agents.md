@@ -314,14 +314,33 @@ A hold stops the agents acting for one person on one host. It is not a
 lifecycle: another person's agents on that host, and the same person's
 agents on another host, carry on.
 
-`POST /admin-api/agent-holds/place` takes `userId` and `hostId`, and
-optionally `agentId` or `agentIds` to hold only those. The person has to be
-in the realm's directory and the host in its register. The person and an
-administrator are mailed. From the moment it is answered, a request for a
-token is refused by every process and every node. `restore`
-takes the `holdId` and clears it. Standing approvals are kept throughout.
-`check` answers whether an agent may proceed, and `GET
-/admin-api/agent-holds` lists the holds.
+`POST /admin-api/agent-holds/place` takes `userId` and `hostId`, and holds
+every agent acting for that person there. The person has to be in the realm's
+directory and the host in its register. From the moment it is answered, a
+request for a token is refused by every process and every node. `restore`
+takes the `holdId` and clears it. A hold already restored is refused, and of
+several restores at once one succeeds. `check` answers whether an agent may
+proceed; a check that names no user is refused while anybody is held on that
+host. `GET /admin-api/agent-holds` lists the holds.
+
+An administrator places and restores holds. So does an owner or an operator
+of that host, with a token that carries `owner:write`, on that host alone; an
+administrator can take this away with the `ownerAgentHostActions` parameter
+of the access-control policy. An agent never does, whatever its token
+carries. An operator who is the person held cannot restore the hold on
+themselves; an administrator or another operator does.
+
+A hold stops standing approvals from being used and removes none of them. The
+answer lists the ones the person has on that host, or `null` when they cannot
+be read.
+
+The person and every administrator of the realm are told when a hold is
+placed and when it is restored, by mail and under **Agent notifications** on
+the portal. Placing a hold that is already in place, and a refused restore,
+tell nobody. A message that cannot be sent is recorded in the audit log as
+`agent.notice.failed` and does not undo the hold. A notice is kept for 90
+days, and a person keeps their newest 200. At most 100 administrators are
+told of one hold.
 
 A realm holds at most 10000 holds. Cleared ones make room for new ones. When
 every one is still held, a new hold is refused until one is restored: a

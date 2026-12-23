@@ -7948,13 +7948,13 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'places a restriction hold',
     what: 'NON-SPEC (#3028). Stops the agents acting for one ' +
           'person on one agent host, in every process, and ' +
-          'notifies the person and an administrator. Mirrors POST ' +
-          '/admin/agent-holds/place.' },
+          'notifies the person and every administrator. Mirrors ' +
+          'POST /admin/agent-holds/place.' },
   { path: '/admin-api/agent-holds/restore', group: 'Management API',
     name: 'Restore held agents', specs: ['openapi'],
     effect: 'clears a restriction hold',
-    what: 'NON-SPEC (#3028). Clears a hold and keeps its standing ' +
-          'approvals. Mirrors POST /admin/agent-holds/restore.' },
+    what: 'NON-SPEC (#3028). Clears a hold once and keeps the ' +
+          'standing approvals under it. Mirrors POST /admin/agent-holds/restore.' },
   { path: '/admin-api/agent-holds/check', group: 'Management API',
     name: 'Check a hold', specs: ['openapi'],
     what: 'NON-SPEC (#3028). Whether an agent may proceed on a ' +

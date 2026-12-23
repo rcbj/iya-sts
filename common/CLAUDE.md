@@ -88,7 +88,7 @@ more than one family needs it, not because it felt general.
 | `own_members.ts` | **A NAME A CALLER CHOSE READS AN OWN MEMBER, NEVER AN INHERITED ONE (2026-11-12).** `has(node, key)` (an own member, or digits below an array's length — #1664's `ownStep()`, moved here), `read(node, key)` (that member or `undefined`) and `put(node, key, value)` (an own data member, `__proto__` included, never the prototype). Every lookup of a name from a request, an RFC 9396 detail, an AuthZEN request, a policy or a stored row in a plain-object table in `xacml/`, `authzen/` and `oauth-oidc/authorization_details.ts` goes through it; `xacml/CLAUDE.md` lists them. A leaf over `helpers`. `tests/own_members.js`. |
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
-| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
+| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
@@ -2064,7 +2064,7 @@ request worker possible at all.
 | 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
 | 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
 | 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
-| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The three stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
+| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The four stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
 | 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
@@ -20066,7 +20066,21 @@ none of these is an identity.
 **A hold is a set of marks and not a flag.** Each place adds a random mark
 and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
-than lift one**; only cleared holds make room.
+than lift one**; only cleared holds make room. **A restore is claimed** on the
+hold's id and the marks it saw, so of several at once, on any nodes, one is
+made and one is told of; one whose claim no store can confirm is refused and
+the hold stays. The standing approvals under a hold are read from their own
+register at the answer (`STS-AGENT-0469` and `null` when they cannot be), and
+never kept on the hold.
+
+**`agent_notices.ts` is what people are told.** `record({ person, kind, ref,
+values })` files one notice for one person; `announce()` files and mails it to
+the person and every administrator of the realm. Neither throws, so a caller
+does not undo its act over one; a failure is one `agent.notice.failed` row
+with the first code. **A new kind is a row in `KINDS`**, a sentence in
+`common/locales/portalAgents/en.json`, a mail template, and the enum in
+`models/api/agent_portal.tsp`. The sentence is written when it is read, in the
+reader's language, from values kept as text.
 
 **`agent_sessions.ts`, `agent_projection.ts` and `agent_correlation.ts` are
 on it too, and none of them asks to be told that a delegation ended.** A

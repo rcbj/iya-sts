@@ -4549,6 +4549,14 @@ const TEMPLATES: TemplateRow[] = [
               'reach it by this rule too, and whatever is listed here an ' +
               'operator never changes the owner, the sponsor or the ' +
               'operators. Never create.' },
+      { name: 'ownerAgentHostActions',
+        label: 'What an owner or an operator may do on an agent host',
+        dflt: 'read, place, restore', type: 'list',
+        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028): hold every agent ' +
+              'acting for one person on that host, and restore them. An ' +
+              'operator who is the person held cannot restore the hold, ' +
+              'whatever is listed here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4877,7 +4885,9 @@ const TEMPLATES: TemplateRow[] = [
           'read, update, activate, suspend, resume, restrict, expire, ' +
           'revoke, terminate, issueCredential, rotateCredential, ' +
           'activateCredential, suspendCredential, revokeCredential, ' +
-          'attestWorkload')
+          'attestWorkload'),
+        'agent-host': listedOr('ownerAgentHostActions',
+          'read, place, restore')
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —
