@@ -5989,6 +5989,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-report"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-registers",
+ "sts-xacml",
+ "tracing",
+]
+
+[[package]]
 name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
