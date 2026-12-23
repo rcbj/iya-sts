@@ -29,6 +29,7 @@
 // ---------------------------------------------------------------------------
 
 import kit = require('./web_portal_kit');
+import TokensPages = require('./web_tokens');
 
 type Json = any;
 type PortalPage = import('../types/account-api').PortalPage;
@@ -209,7 +210,12 @@ class KeysPages {
       '<input type="hidden" name="credentialId" value="' +
       kit.esc(one.credentialId) + '"><button class="danger" aria-label="' +
       kit.esc(t.text('portal.keys.removeLabel', { name: one.name })) + '">' +
-      t.html('portal.keys.remove') + '</button></form></div></li>';
+      t.html('portal.keys.remove') + '</button></form>' +
+      // THE DEVICE IT IS ON, LOST OR STOLEN (#3147): the whole token where
+      // it is registered, and this passkey where the device gave no serial.
+      TokensPages.lossForms('credentialId', one.credentialId, t,
+        'portalTokens.device.lost', 'portalTokens.device.stolen') +
+      '</div></li>';
   }
 
   // *LEARN MORE* (#470): the benefit first, then a fold for how this

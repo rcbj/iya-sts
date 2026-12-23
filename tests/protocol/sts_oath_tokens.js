@@ -17,8 +17,10 @@
 //   c. the inventory lists it unassigned by its serial; it is assigned to a
 //      person made here, listed assigned, and refused a second assignment
 //      (409) and a removal while assigned (409); an unknown token is 404;
-//   d. reporting its hardware token lost retires it, and the retired row is
-//      then removed.
+//   d. reporting its hardware token stolen retires it and blocks the device
+//      (#3147): its seed file is not imported again, an unblock with no
+//      reason is 400, and once unblocked with one the file is imported and
+//      the token assigned again; reported lost, the retired row is removed.
 //
 // The keys of the seed file are drawn in the run and never written down.
 // What a code from the token does at a sign-in is `tests/oath_tokens.js`'s
@@ -325,7 +327,54 @@ async function test() {
       }), after.raw.slice(0, 400));
     });
 
-    log.info("=== d. lost, retired and removed ===");
+    log.info("=== d. stolen, blocked, unblocked and used again ===");
+    const device = "run-vendor/" + serial;
+    const importAgain = function () {
+      log.debug("Entering importAgain().");
+      log.debug("Leaving importAgain().");
+      return send("POST", OPERATION + "/import-pskc",
+        { json: { pskc: made.xml, preSharedKey: key.toString("hex") } });
+    };
+    const badReason = await send("POST", OPERATION + "/lost",
+      { json: { key: device, reason: "eaten" } });
+    const stolen = await send("POST", OPERATION + "/lost",
+      { json: { key: device, reason: "stolen" } });
+    const refusedImport = await importAgain();
+    const noReason = await send("POST", OPERATION + "/unblock",
+      { json: { key: device } });
+    const unblocked = await send("POST", OPERATION + "/unblock",
+      { json: { key: device, reason: "found by " + RUN } });
+    const twice = await send("POST", OPERATION + "/unblock",
+      { json: { key: device, reason: "again" } });
+    const reimported = await importAgain();
+    const reassigned = await send("POST", OPERATION + "/assign-oath",
+      { json: { key: tokenKey, username: person } });
+    check("a device reported stolen is refused until an administrator " +
+          "unblocks it with a reason, and is then used again", function () {
+      assert.strictEqual(badReason.status, HttpStatus.BAD_REQUEST,
+                         badReason.raw.slice(0, 300));
+      assert.strictEqual(stolen.status, HttpStatus.OK,
+                         stolen.raw.slice(0, 400));
+      assert.strictEqual(stolen.json.token.blocked, true);
+      assert.strictEqual(stolen.json.token.lossReason, "stolen");
+      assert.strictEqual(refusedImport.json.imported.length, 0,
+                         refusedImport.raw.slice(0, 400));
+      assert.strictEqual(noReason.status, HttpStatus.BAD_REQUEST,
+                         noReason.raw.slice(0, 300));
+      assert.strictEqual(unblocked.status, HttpStatus.OK,
+                         unblocked.raw.slice(0, 400));
+      assert.strictEqual(unblocked.json.token.blocked, false);
+      assert.strictEqual(unblocked.json.token.unblockReason,
+                         "found by " + RUN);
+      assert.strictEqual(twice.status, HttpStatus.CONFLICT,
+                         twice.raw.slice(0, 300));
+      assert.strictEqual(reimported.json.imported.length, 1,
+                         reimported.raw.slice(0, 400));
+      assert.strictEqual(reassigned.status, HttpStatus.OK,
+                         reassigned.raw.slice(0, 400));
+    });
+
+    log.info("=== d-ii. lost, retired and removed ===");
     const lost = await send("POST", OPERATION + "/lost",
       { json: { key: "run-vendor/" + serial } });
     const retired = await send("GET", OPERATION + "/oath?status=retired&q=" +

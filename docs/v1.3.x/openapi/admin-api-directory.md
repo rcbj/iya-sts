@@ -5074,6 +5074,10 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `blockCheck` | object | yes | Whether the process that answered can tell which devices were reported lost or stolen on other nodes (#3147). `refusing` true: it cannot, and the realm is in product mode, so it refuses sign-ins and enrolments with a passkey, client certificate or imported code token. In development mode `refusing` is always false and `why` still says so. `why` is `switched-off` (its change-log pull is switched off in the scheduler), `behind` (no pull has completed for a minute) or empty. `lastHeardAt` is when it last read the others' changes, null where it does not coordinate. |
+| `blockCheck.lastHeardAt` | string, or null | yes |  |
+| `blockCheck.refusing` | boolean | yes |  |
+| `blockCheck.why` | one of empty, `switched-off`, `behind` | yes |  |
 | `capped` | boolean | yes |  |
 | `escrowed` | list | yes | The escrowed piv-key-management certificates of the person `q` names; empty for a serial, nobody, or no search. |
 | `escrowed[].issuedAt` | string | yes |  |
@@ -5112,6 +5116,7 @@ Scope: `admin:read`.
 | `status` | string | yes |  |
 | `tokens` | list | yes |  |
 | `tokens[].attested` | boolean | yes |  |
+| `tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `tokens[].credentials` | list | yes |  |
 | `tokens[].credentials[].addedAt` | string | yes |  |
 | `tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -5128,12 +5133,16 @@ Scope: `admin:read`.
 | `tokens[].formFactor` | string | yes |  |
 | `tokens[].holder` | string | yes | Who holds it, by username; empty for an entry since deleted. |
 | `tokens[].key` | string | yes | `<vendor>/<serial>`, what `reportHardwareTokenLost` names. |
+| `tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `tokens[].lostAt` | string | yes |  |
 | `tokens[].lostBy` | string | yes |  |
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes |  |
 | `tokens[].status` | string | yes | `active` or `lost`. |
+| `tokens[].unblockReason` | string | yes | The reason they gave, or empty. |
+| `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
+| `tokens[].unblockedBy` | string | yes | Who unblocked it, or empty. |
 | `tokens[].updatedAt` | string | yes |  |
 | `tokens[].vendor` | string | yes |  |
 
@@ -5739,9 +5748,9 @@ Scope: `admin:write`.
 
 `reportHardwareTokenLost`
 
-**Report a hardware token lost (#1955)**
+**Report a hardware token lost or stolen (#1955, #3147)**
 
-Marks the token lost, then retires every credential on it by its kind: a passkey is removed from its holder's entry (passing the last-way-in guard) and the sessions it signed in end, a certificate is revoked for keyCompromise; a CAEP credential-change goes for each. `retired` and `notRetired` list them; a credential not retired is still live. The token is named by its `<vendor>/<serial>` or by a credential on it: an OATH token by the `key` the PSKC import answered. 404 for no such token, 409 for one already lost. Acting on a Security Administrator's token needs admin:security.
+Blocks the device and every key on it in this realm, marks the token lost, then retires every credential on it by its kind: a passkey is removed from its holder's entry (passing the last-way-in guard) and the sessions it signed in end, a certificate is revoked for keyCompromise; a CAEP credential-change goes for each. `retired` and `notRetired` list them; a credential not retired is still live. The token is named by its `<vendor>/<serial>` or by a credential on it: an OATH token by the `key` the PSKC import answered. A passkey whose device gave no serial is named by `username` and `credentialId` instead, and `token` is then null. A blocked device or key is refused at every registration and sign-in until `unblockHardwareToken`. 404 for no such token, 409 for one already lost. Acting on a Security Administrator's token needs admin:security.
 
 **Mirrors** `POST /admin/hardware-tokens` on the admin console.
 
@@ -5758,7 +5767,10 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `key` | string | yes | The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`). |
+| `credentialId` | string |  | A passkey whose device gave no serial, by its credential id (base64url). |
+| `key` | string |  | The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`). |
+| `reason` | one of `lost`, `stolen` |  | What happened to it; `lost` where none is given. |
+| `username` | string |  | With `credentialId` and no `key`: whose passkey it is. |
 
 **200**: The token is lost, and what was retired.
 
@@ -5780,8 +5792,9 @@ Scope: `admin:write`.
 | `retired[].ref` | string | yes |  |
 | `retired[].sessionsEnded` | integer |  |  |
 | `retired[].why` | string | yes | Why it was not retired, in English; empty where it was. |
-| `token` | object | yes |  |
+| `token` | object | yes | The token as it now is. For a passkey whose device gave no serial, the same members with `key`, `vendor` and `serial` empty: the passkey is refused while `blocked` is true, and a new one made on that device cannot be recognized. `blocked` is false where too many such passkeys of one person were reported in a year: the passkey is removed, and its key is not refused (#3147). |
 | `token.attested` | boolean | yes |  |
+| `token.blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `token.credentials` | list | yes |  |
 | `token.credentials[].addedAt` | string | yes |  |
 | `token.credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -5798,12 +5811,16 @@ Scope: `admin:write`.
 | `token.formFactor` | string | yes |  |
 | `token.holder` | string | yes | Who holds it, by username; empty for an entry since deleted. |
 | `token.key` | string | yes | `<vendor>/<serial>`, what `reportHardwareTokenLost` names. |
+| `token.lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `token.lostAt` | string | yes |  |
 | `token.lostBy` | string | yes |  |
 | `token.model` | string | yes |  |
 | `token.registeredAt` | string | yes |  |
 | `token.serial` | string | yes |  |
 | `token.status` | string | yes | `active` or `lost`. |
+| `token.unblockReason` | string | yes | The reason they gave, or empty. |
+| `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
+| `token.unblockedBy` | string | yes | Who unblocked it, or empty. |
 | `token.updatedAt` | string | yes |  |
 | `token.vendor` | string | yes |  |
 
@@ -6347,6 +6364,124 @@ Scope: `admin:read`.
 | `certificates[].revokedAt` | string | yes | When it was revoked; empty for one that was not. |
 | `certificates[].serialHex` | string | yes | The serial, lower-case hex: what `revokeUserSshCertificate` names. |
 | `username` | string | yes |  |
+
+## POST /admin-api/hardware-tokens/unblock
+
+`unblockHardwareToken`
+
+**Unblock a recovered hardware token (#3147)**
+
+A device reported lost or stolen that was recovered may be registered in this realm again. `reason` is required and is on the audit row. The credentials that were on it stay revoked and their keys stay refused; new ones are registered on it as on any device. An imported one-time code token's seed file is imported again first. Asks for a sign-in within `account.recentAuthMinutes`. 404 for no such token, 409 for one that is not blocked.
+
+**Mirrors** `POST /admin/hardware-tokens` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `key` | string | yes | The token: its `<vendor>/<serial>`, or the `key` the PSKC import answered for an OATH token on it (`<vendor>/<serial>/<key id>`). |
+| `reason` | string | yes | Why it is unblocked. |
+
+**200**: The device may be registered again.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `token` | object | yes |  |
+| `token.attested` | boolean | yes |  |
+| `token.blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
+| `token.credentials` | list | yes |  |
+| `token.credentials[].addedAt` | string | yes |  |
+| `token.credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
+| `token.credentials[].holder` | string | yes | Who registered it, by username. |
+| `token.credentials[].kind` | string | yes | `fido`, `x509`, or since #1955 P4 `hotp` or `totp` (an imported OATH token), and since P5 `yubico-otp` (later `ssh`, `openpgp`). |
+| `token.credentials[].label` | string | yes |  |
+| `token.credentials[].ref` | string | yes | The credential id, the certificate's serial in lower-case hex, or an imported OATH token's inventory key. |
+| `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
+| `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
+| `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources[]` | string |  |  |
+| `token.firmware` | string | yes |  |
+| `token.formFactor` | string | yes |  |
+| `token.holder` | string | yes | Who holds it, by username; empty for an entry since deleted. |
+| `token.key` | string | yes | `<vendor>/<serial>`, what `reportHardwareTokenLost` names. |
+| `token.lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
+| `token.lostAt` | string | yes |  |
+| `token.lostBy` | string | yes |  |
+| `token.model` | string | yes |  |
+| `token.registeredAt` | string | yes |  |
+| `token.serial` | string | yes |  |
+| `token.status` | string | yes | `active` or `lost`. |
+| `token.unblockReason` | string | yes | The reason they gave, or empty. |
+| `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
+| `token.unblockedBy` | string | yes | Who unblocked it, or empty. |
+| `token.updatedAt` | string | yes |  |
+| `token.vendor` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such token in this realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: The token is not blocked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
 
 ## POST /admin-api/hardware-tokens/ykval-client-add
 

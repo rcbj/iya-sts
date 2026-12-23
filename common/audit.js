@@ -736,6 +736,9 @@ const ACTIONS = [
            'one who held it' },
   { action: 'hardware-token.lost', category: 'directory',
     label: 'A hardware token was reported lost and its credentials retired' },
+  { action: 'hardware-token.unblock', category: 'directory',
+    label: 'A lost or stolen hardware token was unblocked by an ' +
+           'administrator' },
   { action: 'hardware-token.entry-removed', category: 'directory',
     label: 'A hardware token was removed from a person\'s entry, ' +
            'and their credentials on it left the register' },
