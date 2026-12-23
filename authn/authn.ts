@@ -16379,6 +16379,9 @@ class Authn {
     if (smartCard) {
       credential.smartCard = true;
     }
+    if (holder.pivCard === true) {
+      credential.pivCard = true;
+    }
     if (holder.cardAuth === true) {
       credential.cardAuth = true;
     }

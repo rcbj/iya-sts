@@ -13956,20 +13956,24 @@ class Credentials {
   // THE PIV CARDS A RECOVERY MUST BE NO WEAKER THAN (#3149). A person whose
   // strong sign-in is a smart card is covered by `recoveryAssurance` as a
   // passkey holder is. Two things say so, both already on the entry: a valid
-  // `piv-auth` certificate enrolled here, and, where the realm trusts an
-  // outside issuer (`piv.externalIssuers`), a card UUID in `stsPivCardUuid`.
-  // The card authentication key (`piv-card-auth`, slot 9e) works with no PIN
-  // and is not counted. THROWS where the certificates cannot be read; each
+  // certificate enrolled here that is a card a person signs in with
+  // (`PivAttestation.isSignInCard()`: `piv-auth`, or a key attested on a card
+  // under another sign-in profile, which the TLS door takes as a smart card
+  // too), and, where the realm trusts an outside issuer
+  // (`piv.externalIssuers`), a card UUID in `stsPivCardUuid`. The card
+  // authentication key (slot 9e) works with no PIN and is not counted. THROWS where the certificates cannot be read; each
   // caller decides what that means, and both decide the safe way.
   // ---------------------------------------------------------------------------
   private smartCardCertificatesOf(name: string): any[] {
     const { log } = this.deps;
     log.debug("Entering Credentials.smartCardCertificatesOf().");
+    // Required at the moment of use, as the enrolment register is.
+    const cards = require('./piv_attestation').PivAttestation;
     const out = (this.deps.loadEnrollment()
       .enrolledOf({ kind: 'person', id: name }) || [])
       .filter(function (one: any) {
-        return String(one.profile || '') === 'piv-auth' &&
-               String(one.status || '') === 'valid';
+        return String(one.status || '') === 'valid' &&
+               cards.isSignInCard(one);
       });
     log.debug("Leaving Credentials.smartCardCertificatesOf(). " + out.length);
     return out;
@@ -14031,9 +14035,13 @@ class Credentials {
   // otherwise complete the recovery that produced it. So a certificate
   // enrolled here counts when it was issued BEFORE the recovery, or by an
   // administrator who is somebody else, or over an attested hardware key,
-  // which is what registering a new passkey under the policy proves. One not
-  // enrolled here (an outside card) was vouched for by its own issuer. The
-  // card authentication key never counts: it asks for no PIN.
+  // which is what registering a new passkey under the policy proves. It must
+  // still be valid: a card reported lost must not clear the recovery its own
+  // loss recorded. One not enrolled here counts only as an outside PIV card
+  // the realm mapped by its card UUID (`pivCard`), which an administrator put
+  // on the entry; a card a `certSignIn.profiles` profile covers may be bound
+  // by a mail address, which is what the recovery itself proved. The card
+  // authentication key never counts: it asks for no PIN.
   // ---------------------------------------------------------------------------
   /**
    * Whether the certificate that signed a person in is a smart card that
@@ -14041,7 +14049,7 @@ class Credentials {
    *
    * @param username - the person
    * @param credential - the session's certificate credential: `kind`,
-   *   `serial`, `smartCard`, `cardAuth`
+   *   `serial`, `smartCard`, `pivCard`, `cardAuth`
    * @returns true when it answers a recovery as a passkey does
    */
   smartCardAnswersRecovery(username, credential) {
@@ -14068,10 +14076,16 @@ class Credentials {
       log.debug("Leaving Credentials.smartCardAnswersRecovery(). Unread.");
       return false;
     }
+    if (!record || String(record.status || '') !== 'valid') {
+      const outside = !record && given.pivCard === true;
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). " +
+                (record ? 'Not valid.' : 'An outside card: ' + outside));
+      return outside;
+    }
     const pending = this.recoveryPending(name);
-    const by = (record && record.requestedBy) || {};
+    const by = record.requestedBy || {};
     const since = pending ? Date.parse(pending.at) : NaN;
-    const out = !record || !pending ||
+    const out = !pending ||
       Date.parse(String(record.issuedAt || '')) < since ||
       (by.admin === true && !!by.id &&
        String(by.id).toLowerCase() !== name.toLowerCase()) ||

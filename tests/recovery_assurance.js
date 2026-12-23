@@ -1315,7 +1315,7 @@ function childMain() {
         const core = require(ROOT + '/common/cert_enrollment');
         const crypto = require('crypto');
         config.setOverride('est.allowedProfiles',
-                           'tls-client,piv-auth,piv-sign');
+                           'tls-client,smartcard-logon,piv-auth,piv-sign');
         const pki = require(ROOT + '/common/pki');
         if (!pki.hasRoot()) {
           await pki.start({});
@@ -1438,6 +1438,87 @@ function childMain() {
         pw = tryIn(PLAIN, { kind: 'password' }, ['pwd']);
         note(pw.ok && doorOf(PLAIN) === '',
              'K12. a person with neither is not held', JSON.stringify(pw));
+
+        // A CARD UNDER ANOTHER SIGN-IN PROFILE (the #3154 review), as the
+        // TLS door reads it: `smartCardOf()`, never a credential made here.
+        const pivKit = require(ROOT + '/tests/piv_attestation_kit');
+        const tls = require(ROOT + '/tls/tls_server');
+        const LOGON = 'ra-logon-' + STAMP;
+        ldapServer.createUser(LOGON, {});
+        const dev = await pivKit.device({});
+        config.setOverride('piv.attestationAnchors', dev.rootPem);
+        const attested = async function (who, opts) {
+          const slot = await pivKit.slotKey(dev,
+            Object.assign({ inRequest: true }, opts || {}));
+          const csr = await core.parseCsr(slot.csrDer, {});
+          const out = await core.issue({ family: 'est',
+            profile: 'smartcard-logon',
+            principal: core.sessionPrincipal(who, 'test', { admin: false }),
+            target: { kind: 'person', id: who },
+            publicKeyPem: csr.publicKeyPem, requested: csr.requested,
+            keySource: 'client', keyAlg: csr.keyAlg,
+            attestations: csr.attestations, via: 'test' });
+          return out.ok ? out.record : { failed: JSON.stringify(out.errors) };
+        };
+        const logon = await attested(LOGON);
+        const read = function (record, gated) {
+          const der = Buffer.from(String(record.certificatePem || '')
+            .replace(/-----[^-]+-----|\s/g, ''), 'base64');
+          const cert = { raw: der, serialNumber: String(record.serialHex),
+            fingerprint256: crypto.createHash('sha256').update(der)
+              .digest('hex').toUpperCase().replace(/(..)(?!$)/g, '$1:') };
+          return Object.assign({ kind: 'certificate',
+            id: cert.fingerprint256, serial: cert.serialNumber },
+            tls.smartCardOf(cert, gated || null,
+                            tls.certificateAmrOf(cert, LOGON)));
+        };
+        const seen = read(logon);
+        await tick();
+        note(seen.smartCard === true && seen.cardAuth === false &&
+             credentials.recoveryCovered(LOGON) === true,
+             'K14. AN ATTESTED CARD UNDER smartcard-logon, a smart card to ' +
+             'the TLS door, covers its holder',
+             JSON.stringify([logon.failed, seen]));
+        const plainLogon = await enrol(PLAIN, 'smartcard-logon');
+        note(credentials.recoveryCovered(PLAIN) === false,
+             'K15. a software key under that profile does not', plainLogon);
+        await recoverBy(LOGON, 'Logon-Pass-111!');
+        pw = tryIn(LOGON, { kind: 'password' }, ['pwd']);
+        note(!pw.ok && pw.code === 'STS-AUTHN-0381' &&
+             tryIn(LOGON, seen).ok && doorOf(LOGON) === '',
+             'K16. its recovery is held, and the card completes it',
+             JSON.stringify(pw));
+
+        // A certificate the realm did not enrol.
+        await recoverBy(LOGON, 'Logon-Pass-222!');
+        const stranger = { serialHex: 'abcdef0123456789',
+                           certificatePem: logon.certificatePem };
+        const byProfile = read(stranger, { accepted: true,
+                                           smartCard: true });
+        got = tryIn(LOGON, byProfile);
+        note(byProfile.smartCard === true && !got.ok &&
+             doorOf(LOGON) === 'admin-reset',
+             'K17. A CARD KNOWN ONLY BY A SIGN-IN PROFILE does not complete ' +
+             'a recovery', JSON.stringify([byProfile, got]));
+        const byUuid = read(stranger, { accepted: true, pivCard: true });
+        got = tryIn(LOGON, byUuid);
+        note(got.ok && doorOf(LOGON) === '',
+             'K18. an outside PIV card mapped by its card UUID does',
+             JSON.stringify([byUuid, got]));
+
+        // Reported lost, and held by whoever found it.
+        const tokens = require(ROOT + '/common/hardware_tokens');
+        const lost = await tokens.markLost({
+          key: ((await tokens.tokensOf(LOGON))[0] || {}).key,
+          actor: LOGON, via: 'test' });
+        note(lost.ok && doorOf(LOGON) === 'lost-key',
+             'K19. reported lost, it leaves a lost-key recovery',
+             JSON.stringify([lost.errors, lost.notRetired, doorOf(LOGON)]));
+        got = tryIn(LOGON, seen);
+        note(!got.ok && doorOf(LOGON) === 'lost-key',
+             'K20. A REVOKED CARD DOES NOT COMPLETE THE RECOVERY ITS LOSS ' +
+             'RECORDED', JSON.stringify(got));
+        config.clearOverride('piv.attestationAnchors');
 
         rows('operator-only');
         const mine = credentials.issuePasswordReset(CARD, { source: 'self' });

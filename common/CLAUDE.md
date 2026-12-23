@@ -18701,13 +18701,18 @@ not refused, and the default stays.
   "covered" was `holdsPasskey()` alone, and a person whose strong sign-in was
   a card recovered with a mailed link. The question every caller asks is now
   `credentials.recoveryCovered()`: `holdsPasskey()` or `holdsSmartCard()` (a
-  valid `piv-auth` certificate, or `stsPivCardUuid` where
-  `piv.externalIssuers` is set; unreadable certificates count as held).
+  valid certificate `PivAttestation.isSignInCard()` takes, or
+  `stsPivCardUuid` where `piv.externalIssuers` is set; unreadable
+  certificates count as held). **That rule must stay as wide as the TLS
+  door's `smartCardOf()`** (the #3154 review): `piv-auth` alone missed a card
+  attested under `smartcard-logon`, a default profile.
   **`smartCardAnswersRecovery()` says which card completes one**, and the
   trap it closes is that a recovered password can enrol a certificate over
   EST, and `piv-auth` proves nothing about where the key is: the certificate
-  must be older than the recovery, issued by another person who is an
-  administrator, or attested hardware. So **a pending recovery keeps its
+  must be valid, and older than the recovery, issued by another person who is
+  an administrator, or attested hardware. One this realm did not enrol counts
+  only as `pivCard`, mapped by its card UUID: a `certSignIn.profiles` profile
+  may bind by a mail address, which the recovery itself proved. So **a pending recovery keeps its
   FIRST instant**, or a second recovery would make a certificate enrolled
   after the first look old. An activation link covers an enrolled card, not
   an outside one, whose binding carries no date.

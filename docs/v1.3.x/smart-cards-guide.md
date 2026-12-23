@@ -358,10 +358,17 @@ A certificate the person enrolls themselves during the recovery, with no
 attestation, does not count: its key may be in a file. Neither does a card
 authentication certificate (slot 9e), which asks for no PIN.
 
+A card that was revoked or reported lost does not count either.
+
 **Who is covered.** A person with a valid `piv-auth` certificate enrolled in
-the realm, or with an outside card's UUID on their entry where
-`piv.externalIssuers` is set, and a person whose last card was reported lost.
-A card known only through a `certSignIn.profiles` profile is not counted.
+the realm, or a valid certificate under another sign-in profile (such as
+`smartcard-logon`) whose key has a verified card attestation; a person with an
+outside card's UUID on their entry where `piv.externalIssuers` is set; and a
+person whose last card was reported lost.
+
+**A card known only through a `certSignIn.profiles` profile** neither covers a
+person nor completes a recovery. Such a profile may match a card by a mail
+address, and a mailbox is often what the recovery itself proved.
 
 ## A lost card
 

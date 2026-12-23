@@ -717,6 +717,25 @@ class PivAttestation {
                slot === CARD_AUTH_SLOT };
   }
 
+  /**
+   * Whether an enrolled certificate's record is a PIN-protected card a
+   * person signs in with (#3149): `piv-auth`, or a key attested on a card
+   * under any profile that signs in. Never slot 9e, which asks for no PIN.
+   *
+   * @param record - an enrolled certificate's record
+   * @returns true for such a card, whatever the record's status
+   */
+  static isSignInCard(record: Json): boolean {
+    helpers.log.debug("Entering PivAttestation.isSignInCard().");
+    const profile = String((record && record.profile) || '');
+    const slot = String(((record && record.attestation) || {}).slot || '')
+      .toLowerCase();
+    const out = SIGN_IN_PROFILES.indexOf(profile) >= 0 &&
+      slot !== CARD_AUTH_SLOT && (profile === 'piv-auth' || slot !== '');
+    helpers.log.debug("Leaving PivAttestation.isSignInCard(). " + out);
+    return out;
+  }
+
   // -------------------------------------------------------------------------
   // D8 (header). Answers null when the mapping does not apply (no issuers
   // configured, or the certificate is not one of theirs), so the caller's
