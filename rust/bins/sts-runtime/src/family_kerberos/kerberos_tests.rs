@@ -700,7 +700,8 @@ async fn a_ticket_signs_a_browser_in_once() {
     let all = all.join_all().await;
     let (inside, turned): (Vec<_>, Vec<_>) =
         all.iter().partition(|said| said.status == 200);
-    assert_eq!((inside.len(), turned.len()), (1, 7));
+    let said: Vec<_> = all.iter().map(|s| (s.status, &s.body)).collect();
+    assert_eq!((inside.len(), turned.len()), (1, 7), "{said:#?}");
     let inside = inside[0];
     assert!(inside.proved(&session));
     assert_eq!(inside.header("cache-control"), "no-store");
