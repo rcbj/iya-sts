@@ -19,7 +19,7 @@
 //   D  a hold placed at the other node stops the agent here; one restored
 //      there lets it proceed; a restore here does not lift a place there
 //      that it had not seen; of a restore here and one there at once, one
-//      is made
+//      is made; of a place at each at once, people are told of one
 //   H  a notice recorded at the other node is the person's here, and one
 //      swept there does not come back; an operator set at the other node
 //      is one here
@@ -41,7 +41,7 @@ const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
 const NOTICES = 'agents.notices';
-const ASSERTIONS = 28;
+const ASSERTIONS = 29;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
@@ -136,7 +136,10 @@ async function holdCases(t, node, hostId) {
   const holds = require('../common/agent_holds');
   const Holds = holds.constructor;
   const list = [{ id: hostId }];
-  const quiet = { notify: function () {},
+  let told = 0;
+  const quiet = { notify: function () {
+    told += 1;
+  },
                   signals: { emit: function () {} } };
   const mine = new Holds(quiet);
   const asked = { userId: ALICE, hostId: hostId, hosts: list };
@@ -190,6 +193,16 @@ async function holdCases(t, node, hostId) {
     return one.ok;
   }).length === 1, 'D. of two restores at two nodes one is made',
   JSON.stringify(both));
+  // Both have the row as that restore left it, and both place it.
+  await node.minted.flush();
+  rows.put(id, node.stored(HOLDS, id));
+  told = 0;
+  const twice = await Promise.all([mine.place(asked, 'root'),
+    other.place(asked, 'root')]);
+  t.check(told === 1 && twice.every(function (one) {
+    return one.ok;
+  }) && !passes(), 'D. of one hold placed at two nodes at once, people are ' +
+    'told once', told + ' ' + JSON.stringify(twice));
   settles(t, Holds.HOLD_ROWS.mergeRow,
           [lone, late, node.stored(HOLDS, id)], 'two hold rows');
   log.debug("Leaving holdCases().");

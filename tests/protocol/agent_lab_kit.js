@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_lab_kit.js
+//
+// ---------------------------------------------------------------------------
+// THE COMPANION'S AGENT LAB, SET UP FOR ONE REALM (#3028, section 11).
+//
+// Makes a realm with a person, a web application they sign in to, four agents
+// the lab plays, the gateway's own agent, the client that asks AuthZEN, and
+// four tools. Every client of the lab's authenticates with the key `_setup`
+// made for it, registered here as its JWKS. A fifth agent's secret is this
+// side's, for what a job has to try with its own hands.
+//
+// Not a job. The companion is the container of the stack; `STS_COMPANION_URL`
+// says where, and `declines()` is the skip where a run has none.
+// ---------------------------------------------------------------------------
+
+const assert = require('assert');
+const fs = require('fs');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const registry = require('./sts_applications.js');
+const expectation = require('./expectation.js');
+
+const log = require('bunyan').createLogger({ name: 'agent_lab_kit',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+const ACCESS_TOKEN = 'urn:ietf:params:oauth:token-type:access_token';
+const COMPANION = String(process.env.STS_COMPANION_URL || '')
+  .replace(/\/+$/, '');
+const TOOLS = [['directory.search', 'search'], ['notes.read', 'read'],
+  ['orders.send', 'send'], ['vault.open', 'open']];
+// In no delegation.
+const OUTSIDE = 'vault.open';
+
+// The realm's own policy lets every AuthZEN question through, so what the
+// agents are refused is the agent policy's.
+const OPEN = [
+  'namespace agl {',
+  '    attribute protocol { category = environmentCat',
+  '        id = "urn:sts:xacml:protocol" type = string }',
+  '    policy open {',
+  '        apply firstApplicable',
+  '        target clause protocol == "authzen"',
+  '        rule all { permit }',
+  '    }',
+  '}'].join('\n');
+
+// True, having said so, where this run has no companion.
+function declines() {
+  log.debug('Entering declines().');
+  if (!COMPANION) {
+    expectation.declineToRun(log, 'this run has no companion ' +
+      '(STS_COMPANION_URL is unset). ./run-tests.sh starts one in every ' +
+      'local mode.');
+  }
+  log.debug('Leaving declines().');
+  return !COMPANION;
+}
+
+// The run's trust anchors, which no companion image can hold.
+function anchors() {
+  log.debug('Entering anchors().');
+  const file = String(process.env.NODE_EXTRA_CA_CERTS || '');
+  log.debug('Leaving anchors().');
+  return file ? fs.readFileSync(file, 'utf8') : '';
+}
+
+/**
+ * Makes the realm and sets the lab up for it.
+ *
+ * @param root - the service's base URL
+ * @param realm - the realm to make
+ * @returns the lab: its agents, tools and the ways to use them
+ */
+async function lab(root, realm) {
+  log.debug('Entering lab(). ' + realm);
+  const base = root + '/realm/' + realm;
+  const stamp = kit.stamp();
+  const secrets = {};
+  const username = 'agl-p-' + stamp;
+  const password = 'Agent-' + kit.stamp() + '-9a!B';
+  const web = 'agl-web-' + stamp;
+  const redirect = 'https://' + web + '.example.com/callback';
+  const pep = 'agl-pep-' + stamp;
+  const gateway = 'https://agl-gateway-' + stamp + '.example.com';
+  const tools = TOOLS.map(function (one) {
+    const audience = 'https://' + one[0].replace('.', '-') + '-' + stamp +
+      '.example.com';
+    return { name: one[0], description: 'To ' + one[1] + '.',
+      audience: audience, resource: audience, scope: 'agl.' + one[1],
+      operation: one[1] };
+  });
+  const within = tools.filter(function (one) {
+    return one.name !== OUTSIDE;
+  });
+  const scopes = tools.map(function (one) {
+    return one.scope;
+  });
+  const clientOf = function (name) {
+    log.debug('Entering clientOf().');
+    log.debug('Leaving clientOf().');
+    return 'agl-' + name + '-' + stamp;
+  };
+  const played = ['worker', 'helper', 'careful'];
+
+  async function setup(changed) {
+    log.debug('Entering setup().');
+    const r = await kit.call('POST', COMPANION + '/agent-lab/_setup',
+      Object.assign({ lab: realm, base: base, caPem: anchors(),
+        gateway: { audience: gateway, client: clientOf('gateway'),
+                   pep: pep }, tools: tools,
+        agents: played.map(function (name) {
+          return { name: name, client: clientOf(name) };
+        }) }, changed || {}));
+    log.debug('Leaving setup(). ' + r.status);
+    return r;
+  }
+
+  async function application(identifier, jwk, fields) {
+    log.debug('Entering application(). ' + identifier);
+    secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
+    await kit.admin(base, '/applications/create', { identifier: identifier,
+      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      fields: Object.assign({ oauthClientId: [identifier],
+        oauthConfidential: 'TRUE', oauthAllowedScope: scopes }, jwk ? {
+        oauthTokenEndpointAuthMethod: 'private_key_jwt',
+        oauthJwks: JSON.stringify({ keys: [jwk] }) } : {
+        oauthTokenEndpointAuthMethod: 'client_secret_post',
+        oauthClientSecret: secrets[identifier] }, fields) });
+    log.debug('Leaving application().');
+  }
+
+  function token(identifier, form) {
+    log.debug('Entering token(). ' + form.grant_type);
+    log.debug('Leaving token().');
+    return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
+      Object.assign({ client_id: identifier,
+        client_secret: secrets[identifier] }, form)));
+  }
+
+  function taken(r, what) {
+    log.debug('Entering taken().');
+    assert.ok(r.status === HttpStatus.OK && r.json.access_token,
+      what + ': ' + r.status + ' ' + r.text.slice(0, 400));
+    log.debug('Leaving taken().');
+    return r.json.access_token;
+  }
+
+  // The person's own token. One an agent exchanged is refused to another.
+  async function signIn(audience) {
+    log.debug('Entering signIn().');
+    const granted = await chain.authorizationCode(base, { clientId: web,
+      redirectUri: redirect, username: username, password: password,
+      scope: scopes.join(' '), extra: { resource: audience || gateway } });
+    log.debug('Leaving signIn().');
+    return taken(await token(web, { grant_type: 'authorization_code',
+      code: granted.code, redirect_uri: redirect,
+      code_verifier: granted.verifier }), 'the web application\'s code');
+  }
+
+  // A token of the agent whose secret is here.
+  async function own(audience, scope) {
+    log.debug('Entering own().');
+    const subject = await signIn();
+    log.debug('Leaving own().');
+    return taken(await token(clientOf('own'), { grant_type: EXCHANGE,
+      subject_token: subject, subject_token_type: ACCESS_TOKEN,
+      resource: audience, scope: scope }), 'this side\'s agent');
+  }
+
+  function at(path, body, headers) {
+    log.debug('Entering at(). ' + path);
+    log.debug('Leaving at().');
+    return kit.call(body === undefined ? 'GET' : 'POST',
+      COMPANION + '/agent-lab/labs/' + realm + path, body, headers);
+  }
+
+  function bearer(value) {
+    log.debug('Entering bearer().');
+    log.debug('Leaving bearer().');
+    return { Authorization: 'Bearer ' + value };
+  }
+
+  // Plays a script, or goes on with one: `asked` is `{ run }` then.
+  async function run(name, asked) {
+    log.debug('Entering run(). ' + name);
+    const r = await at('/agents/' + name + '/run', asked);
+    assert.ok(r.status === HttpStatus.OK && r.json.ran === true,
+      name + ' ' + asked.script + ': ' + r.status + ' ' +
+      r.text.slice(0, 400));
+    assert.ok(r.text.indexOf('eyJ') < 0, 'a token was answered');
+    log.debug('Leaving run().');
+    return r.json;
+  }
+
+  await kit.admin(root, '/realms/create', { id: realm,
+    domain: realm + '.example.net', name: 'agent lab (#3028)',
+    overrides: { 'global.mode': 'development', 'mail.transport': 'off',
+                 'authzen.callerAuthentication': 'bearer' } });
+  const set = await setup();
+  assert.strictEqual(set.status, HttpStatus.OK, 'the lab: ' +
+    set.text.slice(0, 400));
+  const keys = set.json.keys;
+
+  await registry.ensurePerson(base, username, password);
+  const dn = await kit.personDn(base, username);
+  await application(web, null, { oauthRedirectUri: [redirect],
+    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
+  const receivers = [];
+  for (const one of tools.concat([{ name: 'gateway-api',
+    audience: gateway }])) {
+    receivers.push(clientOf('for-' + one.name.replace('.', '-')));
+    await application(receivers[receivers.length - 1], null,
+      { oauthAudience: [one.audience] });
+  }
+
+  await application(pep, keys[pep], {
+    oauthGrantType: ['client_credentials'], oauthAllowedScope: [] });
+  await kit.admin(base, '/permissions/grant-permission', { client: pep,
+    permission: 'urn:sts:authzen-api:authzen:evaluate' });
+  const entry = await kit.call('GET', base +
+    '/admin-api/applications?application=' + encodeURIComponent(pep));
+  await kit.admin(base, '/groups/add-member', { group: 'authzen-peps',
+    member: entry.json.dn || (entry.json.application || {}).dn });
+  await kit.admin(base, '/xacml/import-alfa', { name: 'agl-open',
+                                                alfa: OPEN });
+  await kit.admin(base, '/xacml/set-root', { name: 'agl-open' });
+
+  const agents = {};
+  for (const name of played.concat(['gateway', 'own'])) {
+    const client = clientOf(name);
+    await application(client, keys[client], {
+      oauthAudience: ['https://' + client + '.example.com'],
+      oauthGrantType: [EXCHANGE],
+      appDelegationSemantics: ['delegation', 'impersonation'],
+      appAllowedToDelegateTo: receivers });
+    agents[name] = await kit.agent(base, username, client,
+                                   name + ' ' + stamp);
+    agents[name].host = (await kit.host(base, dn, client)).id;
+  }
+  const audiences = [gateway].concat(within.map(function (one) {
+    return one.audience;
+  }));
+  const held = within.map(function (one) {
+    return one.scope;
+  });
+
+  // One delegation, `to` below `from`'s own when it has one.
+  async function delegate(from, to, terms) {
+    log.debug('Entering delegate(). ' + to);
+    const made = await kit.delegate(base, from ? agents[from].urn : dn,
+      agents[to].urn, dn, Object.assign({ scopes: held, heldScopes: held,
+        audiences: audiences, resources: audiences, operations: ['list']
+          .concat(within.map(function (one) {
+            return one.operation;
+          })), approval: 'none', depth: 1 },
+      from ? { parent: agents[from].delegation } : {}, terms || {}));
+    log.debug('Leaving delegate().');
+    return made.id;
+  }
+
+  const door = agents.gateway.urn;
+  agents.worker.delegation = await delegate('', 'worker', { depth: 3,
+    delegates: [door, agents.helper.urn] });
+  agents.worker.onward = await delegate('worker', 'gateway');
+  agents.helper.delegation = await delegate('worker', 'helper', { depth: 2,
+    delegates: [door] });
+  await delegate('helper', 'gateway');
+  agents.careful.delegation = await delegate('', 'careful', { depth: 2,
+    delegates: [door] });
+  await delegate('careful', 'gateway', { approval: 'ciba' });
+  agents.own.delegation = await delegate('', 'own', { depth: 2,
+    delegates: [door] });
+  await delegate('own', 'gateway');
+
+  log.debug('Leaving lab().');
+  return { base: base, realm: realm, username: username, password: password,
+    dn: dn, gateway: gateway, agents: agents, setup: setup, signIn: signIn,
+    own: own, at: at, bearer: bearer, run: run,
+    tool: function (name) {
+      return tools.filter(function (one) {
+        return one.name === name;
+      })[0];
+    },
+    mcp: function (value, method, params) {
+      return at('/mcp', { jsonrpc: '2.0', id: 1, method: method,
+                          params: params || {} }, bearer(value));
+    },
+    calls: async function () {
+      return (await at('/_calls')).json.calls;
+    } };
+}
+
+module.exports = { lab: lab, declines: declines, OUTSIDE: OUTSIDE };

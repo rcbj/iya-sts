@@ -454,6 +454,31 @@ text, and the reason. It does not change when the policy does. The
 for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
 recorded is answered as an error.
 
+## What happened in a run
+
+`GET /admin-api/agent-sessions?session=<id>` answers one execution session
+and, in `correlation`, everything recorded about the run it belongs to. The
+id is the token's `sessionId`, the audit log's `detail.sessionId` and the
+session in an AuthZEN answer.
+
+An agent that hands its token to another agent, a tool gateway for one, goes
+on in a session of that agent's. `correlation.trail` lists every session of
+the run, the first one first, whichever of them was asked for, up to 50.
+Each has:
+
+| Member | What it says |
+|---|---|
+| `agent`, `person`, `sponsor`, `chain` | who acted, for whom, who answers for the agent, and the delegations from this one to the first |
+| `audience` | what the session's tokens are for |
+| `events` | the tokens issued (by `jti`), the approvals, the risk levels read, the agent hosts, the signals and the end |
+| `decisions` | what AuthZEN was asked in the session: the operation, the resource, the answer, the policy with its revision, and the caller's `X-Request-ID` |
+
+A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
+the decision to the tool call. A signal is a delegation granted, suspended or
+revoked, a credential issued or rotated, or a hold placed or restored; it is
+recorded in each session it is about that has not ended. Tokens are never
+recorded: an opaque word or an `access_token=` value is replaced.
+
 ## Agent hosts
 
 An agent host is where agents run: a gateway, a laptop fleet, a build

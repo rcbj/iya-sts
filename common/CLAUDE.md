@@ -20140,6 +20140,15 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**A run through several agents is several sessions, and `agent_correlation.ts`
+links them.** `AgentExchange.onward()` answers the presented token's session
+with the relationship, `evaluate()` writes `from` and `onward` into the two
+rows, and `trail()` walks them. A door has nothing to pass on. The links are
+kept when a full row drops its oldest events. `ssf/agent_signals.ts`'s
+`emit()` hands each signal to `signalled()`: a hold names its host and its
+person, and anything else an agent or a delegation, so a new signal needs one
+of those two shapes or it is in no session.
+
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
 it asks or spends in the same call.** The row's key is the delegation and the
 `payment_id`, so the same payment with another amount finds the first request

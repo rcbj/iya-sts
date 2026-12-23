@@ -94,6 +94,11 @@ the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
 
+**One id leads an auditor to a whole run.** The session of any token in it,
+at `GET /admin-api/agent-sessions?session=`, answers each agent's session in
+order, with the person, the sponsor, the hosts, the tokens issued, the
+approvals, the signals and each decision with its policy's revision.
+
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The

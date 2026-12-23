@@ -194,6 +194,7 @@ class AgentSignals {
       this.log.debug("Leaving AgentSignals.emit().");
       return refused;
     }
+    require('../common/agent_correlation').signalled(body);
     const out = {
       ok: true,
       id: event.id,

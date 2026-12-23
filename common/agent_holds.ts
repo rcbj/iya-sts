@@ -139,7 +139,10 @@ interface HoldCodes {
 
 interface HoldSignalBody {
   type: string;
+  // The person the hold covers.
   subject: string;
+  holdId: string;
+  hostId: string;
   realm: string;
 }
 
@@ -907,6 +910,8 @@ class AgentHolds {
       this.deps.signals.emit({
         type: kind,
         subject: hold.userId,
+        holdId: hold.id,
+        hostId: hold.hostId,
         realm: hold.realm
       });
     } catch (e) {

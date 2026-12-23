@@ -1,0 +1,283 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+"use strict";
+//
+// File: companion/agent_gateway.js
+//
+// ===========================================================================
+// THE GATEWAY IN FRONT OF THE LAB'S TOOLS (#3028, section 11): MCP over HTTP
+// at `POST /agent-lab/mcp`, and the external-authorization check at
+// `POST /agent-lab/ext-authz`.
+//
+// THE REALM DECIDES. The gateway holds no policy. For a caller whose token
+// the realm issued for this gateway, it asks AuthZEN about the agent, on the
+// delegation and the session the TOKEN names, and:
+//
+//   `tools/list`   one question for each tool, about seeing it. A tool the
+//                  answer is no for is left out.
+//   `tools/call`   another question, about the tool's own operation. On a
+//                  yes, the gateway exchanges the caller's token (RFC 8693)
+//                  as the agent it is itself, for a token addressed to that
+//                  one tool, and calls the tool with it.
+//
+// THE CALLER'S TOKEN GOES NO FURTHER, and neither does a decision: nothing
+// is remembered between two calls, so a delegation revoked between them
+// stops the second.
+//
+// AN APPROVAL IS THE EXCHANGE'S. A call that needs one names it in
+// `params._meta.authorization_details`. The exchange answers that a person
+// has not said yes yet, or issues the one token the yes was for. What was
+// approved is in that token, and the tool holds the arguments against it.
+//
+// `Txn-Token` is passed on as it arrived, beside the tool's access token.
+//
+// PASSTHROUGH IS THE WRONG WAY, KEPT TO BE REFUSED: in that mode the
+// inbound bearer is forwarded unread. The tool is what refuses it.
+// ===========================================================================
+
+const crypto = require("crypto");
+const util = require("./companion_util.js");
+
+const log = util.logger("iya-sts-companion-agent-gateway");
+
+const PROTOCOL = "2025-06-18";
+const RPC = { PARSE: -32700, REQUEST: -32600, METHOD: -32601,
+              PARAMS: -32602, REFUSED: -32001 };
+
+const SAID = {
+  "not-permitted": "The realm did not permit the call.",
+  "approval-pending": "The call waits for a person to approve it.",
+  "not-exchanged": "The realm issued no token for the tool.",
+  "tool-refused": "The tool refused the call."
+};
+
+/**
+ * The gateway of one lab.
+ */
+class AgentGateway {
+  /**
+   * @param {object} lab - the lab: `service`, `config`, `tool(name)`,
+   *   `note(row)` and `callTool(name, headers, body)`
+   */
+  constructor(lab) {
+    log.debug("Entering AgentGateway.constructor().");
+    this.lab = lab;
+    log.debug("Leaving AgentGateway.constructor().");
+  }
+
+  /**
+   * One question to the realm.
+   *
+   * @param {object} read - the caller's token, as `agentBearer()` read it
+   * @param {object} tool - the tool
+   * @param {string} operation - what the agent would do with it
+   * @returns {Promise<object>} `{ permit, requestId }`
+   */
+  async decide(read, tool, operation) {
+    log.debug("Entering AgentGateway.decide(). " + tool.name);
+    const requestId = crypto.randomUUID();
+    const caller = read.caller;
+    const named = { session: caller.session, delegation: caller.delegation };
+    const details = read.claims.authorization_details;
+    if (Array.isArray(details) && details.length === 1) {
+      Object.assign(named, { transaction: details[0],
+        scopes: String(read.claims.scope || "").split(" ").filter(Boolean),
+        audiences: [].concat(read.claims.aud) });
+    }
+    const got = await this.lab.service.evaluate({
+      subject: { type: "agent", id: caller.agent },
+      action: { name: operation },
+      resource: { type: "tool", id: tool.resource },
+      context: { sts_agent: named } }, requestId);
+    this.lab.note(Object.assign({ kind: "decision", tool: tool.name,
+      operation: operation, ok: got.permit, requestId: requestId,
+      decision: String(got.context.decision_id || "") }, caller));
+    log.debug("Leaving AgentGateway.decide(). " + got.permit);
+    return { permit: got.permit, requestId: requestId };
+  }
+
+  /**
+   * The tools the caller may see.
+   *
+   * @param {object} read - the caller's token
+   * @returns {Promise<object>} the MCP result
+   */
+  async list(read) {
+    log.debug("Entering AgentGateway.list().");
+    const tools = this.lab.config.tools;
+    const seen = await Promise.all(tools.map((tool) => {
+      return this.decide(read, tool, this.lab.config.discovery);
+    }));
+    log.debug("Leaving AgentGateway.list().");
+    return { tools: tools.filter(function (tool, i) {
+      return seen[i].permit;
+    }).map(function (tool) {
+      return { name: tool.name, description: tool.description,
+               inputSchema: { type: "object" } };
+    }) };
+  }
+
+  /**
+   * Calls a tool as the agent the gateway is.
+   *
+   * @param {object} read - the caller's token
+   * @param {object} tool - the tool
+   * @param {object} params - the MCP parameters
+   * @param {object} headers - the request's headers
+   * @returns {Promise<object>} `{ result }`, or `{ reason, error }`
+   */
+  async invoke(read, tool, params, headers) {
+    log.debug("Entering AgentGateway.invoke(). " + tool.name);
+    const decided = await this.decide(read, tool, tool.operation);
+    if (!decided.permit) {
+      log.debug("Leaving AgentGateway.invoke(). Not permitted.");
+      return { reason: "not-permitted" };
+    }
+    const got = await this.lab.service.exchange(this.lab.config.gateway.client,
+      read.token, { audience: tool.audience, scope: tool.scope,
+        details: (params._meta || {}).authorization_details });
+    this.lab.note(Object.assign({ kind: "exchange", tool: tool.name,
+      ok: !got.error, why: got.error || "", audience: tool.audience,
+      requestId: decided.requestId }, read.caller));
+    if (got.error) {
+      log.debug("Leaving AgentGateway.invoke(). " + got.error);
+      return { reason: got.error === "authorization_pending"
+        ? "approval-pending" : "not-exchanged", error: got.error };
+    }
+    const out = await this.forward(tool.name, "Bearer " + got.token, params,
+                                   headers, decided.requestId);
+    log.debug("Leaving AgentGateway.invoke().");
+    return out;
+  }
+
+  /**
+   * Sends one call to a tool.
+   *
+   * @param {string} name - the tool
+   * @param {string} authorization - the header it gets
+   * @param {object} params - the MCP parameters
+   * @param {object} headers - the request's headers
+   * @param {string} requestId - the decision's request id, or ''
+   * @returns {Promise<object>} `{ result }`, or `{ reason, error }`
+   */
+  async forward(name, authorization, params, headers, requestId) {
+    log.debug("Entering AgentGateway.forward(). " + name);
+    const sent = { "Content-Type": "application/json",
+                   Authorization: authorization, "X-Request-ID": requestId };
+    if (headers["txn-token"]) {
+      sent["Txn-Token"] = String(headers["txn-token"]);
+    }
+    const r = await this.lab.callTool(name, sent,
+                                      { arguments: params.arguments || {} });
+    log.debug("Leaving AgentGateway.forward(). " + r.status);
+    return r.json.ok === true ? { result: r.json }
+      : { reason: "tool-refused", error: String(r.json.reason || "") };
+  }
+
+  /**
+   * `tools/call`, for a caller already read or in passthrough.
+   *
+   * @param {object|null} read - the caller's token, or null in passthrough
+   * @param {object} params - the MCP parameters
+   * @param {object} headers - the request's headers
+   * @returns {Promise<object>} the JSON-RPC `result` or `error` member
+   */
+  async call(read, params, headers) {
+    log.debug("Entering AgentGateway.call().");
+    const tool = this.lab.tool(params.name);
+    if (!tool) {
+      log.debug("Leaving AgentGateway.call(). No such tool.");
+      return { error: { code: RPC.PARAMS, message: "No such tool." } };
+    }
+    const out = read ? await this.invoke(read, tool, params, headers)
+      : await this.forward(tool.name, String(headers.authorization || ""),
+                           params, headers, "");
+    log.debug("Leaving AgentGateway.call(). " + (out.reason || "Called."));
+    return out.reason ? { error: { code: RPC.REFUSED,
+      message: SAID[out.reason], data: { reason: out.reason,
+        error: out.error || "", tool: tool.name } } }
+      : { result: { structuredContent: out.result, isError: false,
+          content: [{ type: "text", text: JSON.stringify(out.result) }] } };
+  }
+
+  /**
+   * One MCP message.
+   *
+   * @param {object} headers - the request's headers, names in lower case
+   * @param {object|null} message - the JSON-RPC request, null when it could
+   *   not be read
+   * @returns {Promise<object>} `{ status, body, headers }`
+   */
+  async mcp(headers, message) {
+    log.debug("Entering AgentGateway.mcp().");
+    const m = message && typeof message === "object" ? message : {};
+    const answer = function (status, member, more) {
+      log.debug("Entering answer(). " + status);
+      log.debug("Leaving answer().");
+      return { status: status, headers: more || {},
+        body: Object.assign({ jsonrpc: "2.0",
+          id: m.id === undefined ? null : m.id }, member) };
+    };
+    if (!message || m.jsonrpc !== "2.0" || typeof m.method !== "string") {
+      log.debug("Leaving AgentGateway.mcp(). Not a request.");
+      return answer(400, { error: { code: message ? RPC.REQUEST : RPC.PARSE,
+                                    message: "Not a JSON-RPC request." } });
+    }
+    const passes = this.lab.config.mode === "passthrough";
+    const read = passes ? null : await this.lab.service.agentBearer(
+      headers.authorization, this.lab.config.gateway.audience);
+    if (read && read.why) {
+      this.lab.note({ kind: "refusal", ok: false, why: read.why,
+                      bearer: headers.authorization });
+      log.debug("Leaving AgentGateway.mcp(). " + read.why);
+      return answer(401, { error: { code: RPC.REFUSED,
+        message: "The token is not an agent's for this gateway.",
+        data: { reason: read.why } } },
+      { "WWW-Authenticate": "Bearer error=\"invalid_token\"" });
+    }
+    const params = m.params && typeof m.params === "object" ? m.params : {};
+    let out = { error: { code: RPC.METHOD, message: "No such method." } };
+    if (m.method === "initialize") {
+      out = { result: { protocolVersion: PROTOCOL,
+        capabilities: { tools: {} },
+        serverInfo: { name: "iya-sts-companion-agent-lab",
+                      version: "1.0.0" } } };
+    } else if (m.method === "ping") {
+      out = { result: {} };
+    } else if (m.method === "tools/list" && read) {
+      out = { result: await this.list(read) };
+    } else if (m.method === "tools/call") {
+      out = await this.call(read, params, headers);
+    } else if (m.id === undefined) {
+      log.debug("Leaving AgentGateway.mcp(). A notification.");
+      return { status: 202, headers: {}, body: {} };
+    }
+    log.debug("Leaving AgentGateway.mcp().");
+    return answer(200, out);
+  }
+
+  /**
+   * The check another gateway asks before it forwards an MCP message: the
+   * same questions, and nothing exchanged or called.
+   *
+   * @param {object} headers - the request's headers
+   * @param {object|null} message - the MCP message it is about
+   * @returns {Promise<object>} `{ status, body, headers }`
+   */
+  async check(headers, message) {
+    log.debug("Entering AgentGateway.check().");
+    const read = await this.lab.service.agentBearer(headers.authorization,
+      this.lab.config.gateway.audience);
+    const m = message || {};
+    const tool = m.method === "tools/call" && m.params
+      ? this.lab.tool(m.params.name) : null;
+    const yes = !read.why && !!tool &&
+      (await this.decide(read, tool, tool.operation)).permit;
+    log.debug("Leaving AgentGateway.check(). " + yes);
+    return { status: yes ? 200 : (read.why ? 401 : 403), headers: {},
+             body: { allowed: yes } };
+  }
+}
+
+module.exports = { AgentGateway: AgentGateway };

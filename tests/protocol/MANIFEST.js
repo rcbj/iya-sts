@@ -313,6 +313,13 @@ const JOBS = [
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
   { file: 'sts_agent_authz.js',          browser: false, local: true },
+  // AGENTS, A TOOL GATEWAY AND TOOLS (#3028, section 11), in the companion
+  // container: seven scripts over real tokens, each call decided by the
+  // realm. The second job reads one run back by any of its session ids.
+  // In a realm each. `local: true`: the lab is ours. They skip where
+  // STS_COMPANION_URL is unset, which is an AWS target's case.
+  { file: 'sts_agent_mcp.js',            browser: false, local: true },
+  { file: 'sts_agent_audit.js',          browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
@@ -3773,6 +3780,9 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // THE COMPANION'S AGENT LAB, SET UP FOR A REALM (#3028): its clients with
+  // the keys the lab made, their delegations and the tools. Not a job.
+  'agent_lab_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

@@ -14,8 +14,10 @@
 // not change the next retrieve. The cap drops the oldest. Two instances
 // over one store see each other's rows, as two processes do. Events are
 // kept once each, the newest hundred, and two copies of a row become
-// their union. A replacement drops a field that held a token. Authority is not a fact. The store source does not
-// name the audit module.
+// their union. Any session of a run answers its whole trail, and a signal
+// is in the sessions it is about. A replacement drops a field that held a
+// token. Authority is not a fact. The store source does not name the audit
+// module.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -488,6 +490,82 @@ function sourceSays(t) {
   log.debug('Leaving sourceSays().');
 }
 
+function trailed(t) {
+  log.debug('Entering trailed().');
+  const clock = { now: Date.parse('2030-01-01T00:00:00Z') };
+  const open = { 'agent-1': ['a', 'b'] };
+  const s = fresh(0, { now: function () {
+    clock.now += 1;
+    return clock.now;
+  }, openSessions: function (id) {
+    if (id === 'broken') {
+      throw new Error('no register');
+    }
+    return open[id] || [];
+  }, person: function (name) {
+    return { alice: 'uid=alice,dc=x', bob: 'uid=bob,dc=x' }[name] || '';
+  } });
+  const ids = function (from) {
+    return s.trail(from).map(function (one) {
+      return one.id;
+    }).join();
+  };
+  ['a', 'b', 'c', 'other'].forEach(function (id) {
+    s.record({ correlationId: id, person: 'uid=alice, dc=x' });
+  });
+  s.follow('a', 'b');
+  s.follow('b', 'c');
+  s.follow('a', 'b');
+  s.follow('a', 'a');
+  s.follow('', 'c');
+  t.check(ids('a') === 'a,b,c' && ids('b') === 'a,b,c' &&
+    ids('c') === 'a,b,c' && ids('other') === 'other' && ids('none') === '',
+    '11a. a run is one trail, from any of its sessions', ids('c'));
+  s.follow('c', 'a');
+  t.check(ids('b').length === 5, '11b. a circle ends', ids('b'));
+  for (let i = 0; i < 150; i += 1) {
+    s.append('a', 'issuance', 'jti-' + i);
+  }
+  const kept = s.retrieve('a').events;
+  t.check(kept.length === correlation.constructor.EVENT_CAP &&
+    kept.some(function (one) {
+      return one.kind === 'onward' && one.ref === 'b';
+    }), '11c. a full row keeps its links', String(kept.length));
+  for (let i = 0; i < 80; i += 1) {
+    s.follow('hub', 'leaf-' + i);
+  }
+  t.check(s.trail('hub').length === correlation.constructor.TRAIL_CAP,
+    '11d. a trail is bounded', String(s.trail('hub').length));
+
+  const told = function (id) {
+    return s.retrieve(id).events.filter(function (one) {
+      return one.kind === 'signal';
+    }).map(function (one) {
+      return one.ref;
+    }).join();
+  };
+  s.signalled({ type: 'delegation-suspended', subject: 'agent-1' });
+  s.signalled({ type: 'delegation-suspended', subject: 'agent-1' });
+  s.signalled({ type: 'delegation-suspended', subject: 'broken' });
+  t.check(told('b') === 'delegation-suspended agent-1,' +
+    'delegation-suspended agent-1' && told('other') === '',
+    '11e. each signal is in the sessions it is about', told('b'));
+  s.record({ correlationId: 'ended', person: 'uid=alice,dc=x' });
+  s.record({ correlationId: 'bobs', person: 'uid=bob,dc=x' });
+  ['c', 'ended', 'bobs'].forEach(function (id) {
+    s.append(id, 'workload', 'HOST-1');
+  });
+  s.append('other', 'workload', 'host-2');
+  s.append('ended', 'end', 'terminated');
+  s.signalled({ type: 'hold-placed', subject: 'alice', holdId: 'h1',
+                hostId: 'host-1' });
+  t.check(told('c') === 'hold-placed h1' && !told('ended') &&
+    !told('bobs') && !told('other'),
+    '11f. a hold is in the person\'s sessions at that host, not in an ' +
+      'ended one, another person\'s or another host\'s', told('c'));
+  log.debug('Leaving trailed().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. one id returns the supplied facts ===');
@@ -510,6 +588,8 @@ function run(t) {
   noAuthority(t);
   t.log.info('=== 10. the store does not name audit.js ===');
   sourceSays(t);
+  t.log.info('=== 11. the trail and the signals ===');
+  trailed(t);
   log.debug('Leaving run().');
 }
 
