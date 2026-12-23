@@ -80,7 +80,9 @@ assertion with no interaction is refused, and derives its token instead.
 An agent may exchange a token another agent was issued for a person. The
 delegation it needs is the one from that agent to it, made under the
 delegation the presented token names, and the issued token names it. The
-`act` claim of the presented token grants nothing.
+`act` claim of the presented token grants nothing. An exchange with
+impersonation semantics is refused to an agent, as WS-Trust's OnBehalfOf is,
+because its token would not name the agent.
 
 A delegation that requires an approval is used by a token exchange, which is
 the one request that can carry the approval. The assertion grants, a GNAP

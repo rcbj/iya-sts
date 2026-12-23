@@ -1,0 +1,134 @@
+---
+title: "Agent sessions and tokens"
+---
+
+# Agent sessions and tokens
+
+> **Draft for 1.3.0.** A heading marked *(planned)* is not in the service
+> yet. [Agent identity](agent-identity.md#status) lists what is in place.
+
+An agent gets a token through the protocols the realm already speaks. What
+changes is what the realm reads first: the agent, its host, its delegation and
+everything above it.
+
+## Execution sessions
+
+An execution session is one run of one agent under one delegation, for one
+audience. An agent may have several at once. Ending one leaves the delegation
+and the other sessions as they were.
+
+`POST /admin-api/agent-sessions/open` takes `agentId`, `delegationId` and
+`audience`. `terminate` takes the session's `id`, and
+`GET /admin-api/agent-sessions` lists them. The session's id is what ties the
+tokens, approvals and audit rows of one run together.
+
+## Token exchange
+
+The agent authenticates as its own client and presents the person's token.
+
+```
+POST /oauth2/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+subject_token=<the person's access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
+resource=https://payroll.example.com
+scope=payroll.read
+```
+
+The issued token holds the overlap of what was asked, what the delegation
+allows and what the delegator still holds. It is addressed to one audience. If
+nothing is left, the request is refused.
+
+An agent needs its delegation whether or not it sends an `actor_token`. An
+`actor_token` that names anybody else is refused.
+
+**The person's token is never passed to a tool.** The agent exchanges it for a
+token addressed to that tool, and a tool refuses a token addressed to another.
+
+A refresh token issued in an exchange stands on the same delegation. The
+agent, its credential, the delegation and any hold are read again at each
+refresh.
+
+## GNAP and WS-Trust
+
+The same delegation decides in both. An agent that presents a token to derive
+another one with [GNAP](gnap.md) gets no more than the exchange would have
+given it. [WS-Trust](ws-trust.md)'s `ActAs` follows the same rule.
+`OnBehalfOf` hides the actor, so it is refused for an agent.
+
+A delegation that requires an approval can be used by a token exchange only.
+
+## What the token says
+
+| Claim | Meaning |
+|---|---|
+| `sub` | The person, or the agent when it acts for its sponsor |
+| `act` | The agents acting, the current one outermost |
+| `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
+| `relationshipId` | The delegation it was issued on |
+| `sessionId` | The execution session, when there is one |
+
+Introspection returns the same members, and reads the agent, the delegation
+and the session again. `act` describes the chain. It grants nothing to whoever
+presents it.
+
+## Agents from an outside platform *(planned)*
+
+A platform that runs agents can vouch for them with the
+[Workload Authorization Grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/):
+a short-lived JWT that names one agent, presented as an RFC 7523 assertion.
+
+An administrator registers the platform's issuer once, with:
+
+* how its keys are found;
+* a sponsor for its agents;
+* the most scopes and audiences those agents may have;
+* the claim that tells its tenants apart, when one issuer serves several.
+
+An agent is known by its issuer and its `sub` together, so two platforms can
+use the same name without meeting. By default an agent the realm does not know
+is refused. An option on the issuer creates the agent at its first request,
+with a delegation from the sponsor and within those limits.
+
+There is no refresh token. A long-running agent presents a new grant each
+time, so retiring it at the platform takes effect within one grant's lifetime.
+A refusal says who has to act: the realm's administrator or the platform.
+
+## A person from an outside identity provider *(planned)*
+
+With the
+[Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
+(ID-JAG), a person signs in at their company, and their assistant reaches a
+tool in another domain. The assertion names the person and the client. The
+realm finds the agent from the client it is bound to.
+
+The person or an administrator has to have made the delegation beforehand.
+Redeeming an assertion never makes one and never shows a consent screen. A
+valid assertion with no delegation behind it is refused with `access_denied`.
+
+## Transaction Tokens *(planned)*
+
+One request to a gateway can become a dozen calls between services. A
+[Transaction Token](https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/)
+is a signed, short-lived record of why those calls are happening. The gateway
+asks for one with a token exchange:
+
+```
+requested_token_type=urn:ietf:params:oauth:token-type:txn_token
+```
+
+| Claim | Here |
+|---|---|
+| `txn` | A new id for this transaction. The audit log records it beside the session |
+| `sub` | Who the transaction is for |
+| `aud` | The realm. It is not one tool |
+| `scope` | What the transaction is for, never more than the token it was made from |
+| `req_wl` | The gateway or workload that asked |
+| `tctx` | The session, delegation, approval and risk references, from the realm's own records |
+
+Services pass it on unchanged in the `Txn-Token` header.
+
+**It goes beside an access token and does not replace one.** Each tool still
+gets an access token of its own. The Transaction Token is refused as an access
+token and as a way to authenticate. What it adds is context every service can
+check: a payment tool can refuse a payee other than the one in `tctx`.

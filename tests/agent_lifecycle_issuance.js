@@ -26,6 +26,7 @@
 //    each protocol's own question about the client that asked is what
 //    refuses then; the relationship is put back to active first, so the
 //    refusal is not the relationship's.
+// 6. Nor does any of them issue on a relationship that has not begun.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -194,11 +195,18 @@ function chain(t, ctx) {
   const first = exchange(ctx.server, client, parent.urn);
   t.check(issued(first), '3. the child is issued while its parent is active',
     JSON.stringify(first));
+  const renewable = AgentRenewal.refusal({ agentId: child.urn,
+    relationshipId: hop.relationship.id }, [client]);
   const past = later(2 * HOUR, function () {
     return { child: agents.lifecycleOf(child.urn),
              parent: agents.lifecycleOf(parent.urn),
-             result: exchange(ctx.server, client, parent.urn) };
+             result: exchange(ctx.server, client, parent.urn),
+             renewal: AgentRenewal.refusal({ agentId: child.urn,
+               relationshipId: hop.relationship.id }, [client]) };
   });
+  t.check(renewable === null && (past.renewal || {}).code === CODE,
+    '3. and the child\'s token is no longer renewed',
+    JSON.stringify([renewable, past.renewal]));
   t.check(past.child === 'active' && past.parent === 'expired' &&
     past.result.refused === true && past.result.code === CODE,
     '3. an expired agent above it on the chain refuses the child',
@@ -261,7 +269,7 @@ function doorsOf(ctx, client, agent, relationshipId) {
     },
     'a GNAP derivation': function () {
       const out = ctx.gnap.projectDerived(
-        { id: 'life-' + STAMP, client: { instanceId: client } },
+        { id: client + '-gnap', client: { instanceId: client } },
         { identifier: 'life-rs-' + STAMP },
         { sub: ctx.dn, username: ctx.name },
         [{ access: [{ actions: [SCOPE], locations: [AUDIENCE] }] }],
@@ -271,7 +279,7 @@ function doorsOf(ctx, client, agent, relationshipId) {
     'a WS-Trust request': function () {
       const out = ctx.wst.projectDelegation({ subject: ctx.dn,
         delegation: { element: 'ActAs', requester: client,
-          tokenId: 'life-wst-' + STAMP } }, AUDIENCE,
+          tokenId: client + '-wst' } }, AUDIENCE,
       WsModel.term('wst.tokenType', 'jwt'));
       return { ok: out.ok === true && out.applies === true,
                code: out.errorCode };
@@ -351,6 +359,32 @@ function everyDoor(t, ctx) {
   log.debug('Leaving everyDoor().');
 }
 
+// 6. A relationship that is stored active and has not begun.
+function notBegun(t, ctx) {
+  log.debug('Entering notBegun().');
+  const agent = agentOf(ctx.name, 'early');
+  const client = 'life-e-' + STAMP;
+  applications.createApplication({ identifier: client,
+    protocols: ['oauth2', 'wstrust'],
+    fields: { oauthClientId: [client], oauthAllowedScope: [SCOPE],
+      wstrustJwtScope: [SCOPE], wstrustAppliesTo: [AUDIENCE] } });
+  const ready = act('activate', agent) && clientFor(agent, client, ctx.dn);
+  const row = delegations.grant(grantBody(ctx.dn, agent.urn, ctx.dn,
+    { notBefore: new Date(Date.now() + HOUR).toISOString() }));
+  const id = row.ok ? row.relationship.id : '';
+  sessions.open({ agentId: agent.urn, delegationId: id,
+    audience: AUDIENCE });
+  t.check(ready && !!id && row.relationship.status === 'active',
+    'fixture: a relationship that begins in an hour', JSON.stringify(row));
+  const doors = doorsOf(ctx, client, agent, id);
+  Object.keys(doors).forEach(function (name) {
+    const got = attempt(doors[name]);
+    t.check(got.ok === false, '6. ' + name + ' on a relationship that has ' +
+      'not begun is refused', JSON.stringify(got));
+  });
+  log.debug('Leaving notBegun().');
+}
+
 function attempt(fn) {
   log.debug('Entering attempt().');
   let out = null;
@@ -375,6 +409,7 @@ function run(t) {
   chain(t, ctx);
   writes(t, ctx);
   everyDoor(t, ctx);
+  notBegun(t, ctx);
   log.debug('Leaving run().');
 }
 

@@ -7008,6 +7008,7 @@ refusal there: those sessions are one process's memory.
 
 **An agent acting for an agent is issued on the stored row between them**
 (`onwardDelegation()`). The presented token's `relationshipId` says which row
-it was issued on; the next row must be live, have that one as its parent, and
-lead back to a delegation the subject made. The `act` chain is not read for
-it, because the chain is not authority.
+it was issued on; the next row must be live and have that one as its parent.
+Only a token this realm signed is asked (`ownSubject`): development reads
+others unverified. The `act` chain is not read for it, because the chain is
+not authority.

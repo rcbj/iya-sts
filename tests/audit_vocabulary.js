@@ -222,6 +222,8 @@ const BUILT = {
   // ---- mgmt-api: an agent's session and hold (#3028).
   'mgmt-api/agent_sessions_api.ts|action': {
     values: ['agent.session.opened', 'agent.session.terminated'] },
+  "mgmt-api/agent_hosts_api.ts|'agent.host.' + action": {
+    via: { call: 'this.recorded', arg: 1, prefix: 'agent.host.' } },
   'mgmt-api/agent_holds_api.ts|name': {
     values: ['agent.hold.placed', 'agent.hold.restored'] },
   // ---- oauth-oidc
