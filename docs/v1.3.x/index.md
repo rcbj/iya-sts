@@ -77,6 +77,7 @@ It runs from an image: part of the service is TypeScript, compiled while the
 image is built, and a checkout does not run on its own.
 
 To watch it before running it,
+[Introducing iya-sts](introduction-video.md) is a five-minute tour, and
 [OpenID Connect and SAML, with idptools.com](oidc-saml-flow-demos.md) has ten
 short videos. Each one registers an application in product mode and signs a
 person in to it, once for every OpenID Connect flow in which a person signs in
