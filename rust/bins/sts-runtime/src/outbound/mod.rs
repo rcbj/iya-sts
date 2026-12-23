@@ -100,6 +100,9 @@ impl Resolver for SystemResolver {
 /// How a request came to no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum How {
+    /// It changes something at the other party, and was asked for inside a
+    /// unit of work.
+    InUnit,
     /// The family's requests are turned off.
     Off,
     /// Not a URL this service dials.
@@ -203,6 +206,34 @@ impl Answer {
     }
 }
 
+/// What a request does at the other party. The caller says, because the
+/// method does not: a token request and a delivery are both a POST.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// It asks, and changes nothing a rollback here would have to take back:
+    /// a document, a token request, a search.
+    Asks,
+    /// It changes something there: a delivery, a push, a registration. It
+    /// does not leave from inside a unit of work.
+    Changes,
+}
+
+impl Effect {
+    /// The log names the host, never a path or a query.
+    #[tracing::instrument(level = "debug")]
+    fn may_go(self, what: &str, host: &str) -> Result<(), Unanswered> {
+        if self == Effect::Asks || !sts_core::unit::inside() {
+            return Ok(());
+        }
+        match sts_core::unit::held_back(&format!("a {what} to {host}")) {
+            Some(why) => {
+                Err(Unanswered::coded(How::InUnit, codes::STS_STORE_0212, why))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
 /// One HTTP request under a family's settings.
 #[derive(Clone)]
 pub struct Ask<'a> {
@@ -224,6 +255,24 @@ pub struct Ask<'a> {
     /// The answer is a signed document whose signature is checked before a
     /// byte of it is believed, so it may come over plain http.
     pub signed_artifact: bool,
+    pub effect: Effect,
+}
+
+impl Ask<'_> {
+    /// `writeInsideUnit()`. Of the methods that carry a body only a POST may
+    /// be a question, whatever the caller says.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn may_go(&self) -> Result<(), Unanswered> {
+        let asks = [Method::GET, Method::HEAD, Method::POST];
+        let effect = if asks.contains(&self.method) {
+            self.effect
+        } else {
+            Effect::Changes
+        };
+        let url = Url::parse(self.url).ok();
+        let host = url.as_ref().and_then(Url::host_str);
+        effect.may_go(self.method.as_str(), host.unwrap_or("a partner"))
+    }
 }
 
 /// How the server is held to its certificate, where that is not the
@@ -385,6 +434,7 @@ impl AsyncWrite for Connection {
 /// An HTTP request whose destination is settled.
 struct Exchange {
     to: Destination,
+    effect: Effect,
     url: Url,
     method: Method,
     headers: HeaderMap,
@@ -520,6 +570,7 @@ impl OutboundDoor {
         ask: Ask<'_>,
         server: Server,
     ) -> Result<Answer, Unanswered> {
+        ask.may_go()?;
         if !self
             .parts
             .settings
@@ -604,6 +655,7 @@ impl OutboundDoor {
             None
         };
         self.exchange(Exchange {
+            effect: ask.effect,
             to: Destination {
                 host,
                 port: url.port_or_known_default().unwrap_or(443),
@@ -622,12 +674,14 @@ impl OutboundDoor {
     }
 
     /// A connection to a host that was vetted, its TLS done and its peer
-    /// accepted.
+    /// accepted. `effect` is of all that will be said over it.
     #[tracing::instrument(level = "debug", skip_all, fields(host = %to.host))]
     pub async fn connect(
         &self,
         to: &Destination,
+        effect: Effect,
     ) -> Result<Connection, Unanswered> {
+        effect.may_go("connection", &to.host)?;
         let per_host = self.whole("federation.outboundMaxSockets", 1);
         let in_all = self
             .whole("federation.outboundMaxTotalSockets", 1)
@@ -766,7 +820,7 @@ impl OutboundDoor {
         asked: Exchange,
     ) -> Result<Answer, Unanswered> {
         let request = request_of(&asked)?;
-        let connection = self.connect(&asked.to).await?;
+        let connection = self.connect(&asked.to, asked.effect).await?;
         let (mut sender, conversation) =
             hyper::client::conn::http1::Builder::new()
                 .max_buf_size(ANSWER_HEADERS_MAX)
@@ -946,6 +1000,8 @@ impl OutboundDoor {
         }
         let answered = self
             .exchange(Exchange {
+                // A status, a list or a certificate: OCSP asks by POST.
+                effect: Effect::Asks,
                 to: Destination {
                     host: url.host_str().unwrap_or("").to_string(),
                     port: url.port_or_known_default().unwrap_or(443),
@@ -995,7 +1051,7 @@ impl OutboundDoor {
             tls: asked.tls.then(|| trusting(asked.trust)),
         };
         let work = async {
-            match self.connect(&to).await {
+            match self.connect(&to, Effect::Asks).await {
                 Ok(connection) => {
                     ldap::search(connection, &search, asked.cap).await
                 }

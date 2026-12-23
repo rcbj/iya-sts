@@ -349,6 +349,8 @@ impl Outbound for Evidence {
         let kubelet =
             ask.kubelet && !door.policy().skips_verification(&FEDERATION);
         let asked = outbound::Ask {
+            // A document, a challenge or a token review: nothing changes there.
+            effect: outbound::Effect::Asks,
             family: if kubelet { &KUBELET } else { &FEDERATION },
             url,
             method,
@@ -403,6 +405,8 @@ impl Outbound for Evidence {
             return Err(format!("\"{host}\" is not a host name"));
         }
         let asked = outbound::Ask {
+            // A document, a challenge or a token review: nothing changes there.
+            effect: outbound::Effect::Asks,
             family: &FEDERATION,
             url: &url,
             method: Method::GET,

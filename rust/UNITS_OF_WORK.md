@@ -416,6 +416,9 @@ operation as it is and every store writes at once, as before.
   STS-STORE-0212). The mail channel asks it; a message handed over inside a
   unit stays queued. GNAP's push and the SCIM client ask it through the port
   the runtime will fill.
+  The outbound door (`bins/sts-runtime/src/outbound/`) is told by each
+  caller what its request does there, `Effect::Asks` or `Effect::Changes`,
+  and refuses the second.
 * **Step 5 is done for what the runtime runs.** No request of the runtime
   calls a partner yet, so `unit::outside()` has no caller outside the tests:
   each family that is wired in puts its call there. Nor is an import wired in;
