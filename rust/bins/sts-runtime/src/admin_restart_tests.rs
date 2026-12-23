@@ -3,11 +3,17 @@
 
 //! What a start finds in a store that has been started on before, and what
 //! two that start on an empty one at once make of it (#444). Each over
-//! files, and over the PostgreSQL that `STS_TEST_SEED_DATABASE_URL` names
-//! (unset: said, and passed): a database built from `postgres/schema.sql`
-//! that nobody is connected to, which every test here copies. Product mode
-//! dials no database it cannot authenticate, so
-//! `STS_TEST_SEED_DATABASE_CA` is the file its certificate is trusted by.
+//! files, and over the two databases, in one of the test's own:
+//!
+//!   * `STS_TEST_SEED_DATABASE_URL`, PostgreSQL: a database built from
+//!     `postgres/schema.sql` that nobody is connected to, which is copied;
+//!   * `STS_TEST_SEED_MARIADB_URL`, MariaDB, as an account that may make
+//!     databases: `mariadb/schema.sql` is run in a new one.
+//!
+//! Product mode dials no database it cannot authenticate, so
+//! `STS_TEST_SEED_DATABASE_CA` and `STS_TEST_SEED_MARIADB_CA` are the files
+//! their certificates are trusted by. AN ENGINE WITH NO URL IS NOT CHECKED,
+//! which its test says and then passes.
 //!
 //! In both modes, with `persistence.atomicUnits` unset and on.
 
@@ -16,6 +22,7 @@
 use std::collections::BTreeMap;
 use std::process::{Child, Command};
 
+use mysql_async::prelude::Queryable as _;
 use serde_json::{json, Value as Json};
 
 use super::super::LiveDir;
@@ -32,7 +39,45 @@ const KINDS: [(&str, bool); 4] = [
     ("product", true),
 ];
 
+#[derive(Clone, Copy)]
+enum Engine {
+    Postgres,
+    Mariadb,
+}
+
+impl Engine {
+    /// `persistence.mode`.
+    fn name(self) -> &'static str {
+        match self {
+            Engine::Postgres => "postgres",
+            Engine::Mariadb => "mariadb",
+        }
+    }
+
+    /// The names of its URL and of its certificate's file.
+    fn variables(self) -> (&'static str, &'static str) {
+        match self {
+            Engine::Postgres => {
+                ("STS_TEST_SEED_DATABASE_URL", "STS_TEST_SEED_DATABASE_CA")
+            }
+            Engine::Mariadb => {
+                ("STS_TEST_SEED_MARIADB_URL", "STS_TEST_SEED_MARIADB_CA")
+            }
+        }
+    }
+}
+
 type Client = tokio_postgres::Client;
+
+async fn connect_mariadb(url: &str) -> mysql_async::Conn {
+    let ssl = mysql_async::SslOpts::default()
+        .with_danger_accept_invalid_certs(true)
+        .with_danger_skip_domain_validation(true);
+    let url = url.replacen("mariadb://", "mysql://", 1);
+    let opts = mysql_async::Opts::from_url(&url).unwrap();
+    let opts = mysql_async::OptsBuilder::from_opts(opts).ssl_opts(ssl);
+    mysql_async::Conn::new(opts).await.unwrap()
+}
 
 async fn connect(url: &str) -> Client {
     use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
@@ -46,18 +91,25 @@ async fn connect(url: &str) -> Client {
 
 /// One database of a test's own.
 struct Database {
+    engine: Engine,
     url: String,
 }
 
 impl Database {
-    async fn new() -> Option<Database> {
-        let Ok(from) = std::env::var("STS_TEST_SEED_DATABASE_URL") else {
-            eprintln!("STS_TEST_SEED_DATABASE_URL is not set: not checked");
+    async fn new(engine: Engine) -> Option<Database> {
+        let (named, _) = engine.variables();
+        let Ok(from) = std::env::var(named) else {
+            eprintln!("{named} is not set: not checked");
             return None;
         };
         let (server, template) = from.rsplit_once('/').unwrap();
         let run = sts_crypto::random::random_uuid().unwrap();
         let name = format!("seed_{}", run.replace('-', ""));
+        let url = format!("{server}/{name}");
+        if let Engine::Mariadb = engine {
+            Database::fill_mariadb(&from, &name, &url).await;
+            return Some(Database { engine, url });
+        }
         let owner = connect(&format!("{server}/postgres")).await;
         // One copy of a template at a time.
         owner
@@ -77,14 +129,46 @@ impl Database {
             ))
             .await
             .unwrap();
-        Some(Database {
-            url: format!("{server}/{name}"),
-        })
+        Some(Database { engine, url })
+    }
+
+    /// Its tables, and one of this test's that is told of every write of an
+    /// entry, whatever the write changed.
+    async fn fill_mariadb(from: &str, name: &str, url: &str) {
+        let mut owner = connect_mariadb(from).await;
+        let made = format!("CREATE DATABASE {name}");
+        owner.query_drop(made).await.unwrap();
+        let mut own = connect_mariadb(url).await;
+        let schema = include_str!("../../../../mariadb/schema.sql");
+        own.query_drop(schema).await.unwrap();
+        own.query_drop("CREATE TABLE seen_writes (n INT)")
+            .await
+            .unwrap();
+        for act in ["INSERT", "UPDATE", "DELETE"] {
+            own.query_drop(format!(
+                "CREATE TRIGGER seen_{act} AFTER {act} ON sts_ldap_entries \
+                 FOR EACH ROW INSERT INTO seen_writes VALUES (1)"
+            ))
+            .await
+            .unwrap();
+        }
     }
 
     /// Every stored entry, with the transaction that wrote it: a row that
-    /// is written again has another, whatever is in it.
+    /// is written again has another, whatever is in it. On MariaDB, with
+    /// how many writes there have been.
     async fn rows(&self) -> Vec<String> {
+        if let Engine::Mariadb = self.engine {
+            let sql = "SELECT CONCAT(realm, ' ', dn, ' ', \
+                       CONVERT(attrs USING utf8mb4) \
+                       COLLATE utf8mb4_nopad_bin) \
+                       FROM sts_ldap_entries \
+                       UNION ALL SELECT COUNT(*) FROM seen_writes ORDER BY 1";
+            let mut own = connect_mariadb(&self.url).await;
+            let rows: Vec<String> = own.query(sql).await.unwrap();
+            assert!(rows.len() > 40, "the directory is in the database");
+            return rows;
+        }
         let sql = "SELECT t.xmin::text || ' ' || t::text \
                    FROM sts.sts_ldap_entries t ORDER BY 1";
         let rows = connect(&self.url).await.query(sql, &[]).await.unwrap();
@@ -126,11 +210,11 @@ fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
         out["persistence"]["atomicUnits"] = json!(true);
     }
     if let Kept::Database(d) = kept {
-        out["persistence"]["mode"] = json!("postgres");
+        out["persistence"]["mode"] = json!(d.engine.name());
         out["persistence"]["databaseUrl"] = json!(d.url);
-        let ca = std::env::var("STS_TEST_SEED_DATABASE_CA");
-        out["persistence"]["databaseTlsCaFile"] =
-            json!(ca.expect("STS_TEST_SEED_DATABASE_CA is set beside the URL"));
+        let (_, ca) = d.engine.variables();
+        let ca = std::env::var(ca).expect("it is set beside the URL");
+        out["persistence"]["databaseTlsCaFile"] = json!(ca);
         out["keys"]["source"] = json!("persisted");
         out["keys"]["kekProvider"] = json!("file");
     }
@@ -220,12 +304,11 @@ fn secrets(stack: &Stack) -> Vec<(String, i64)> {
 }
 
 async fn starts_again(kept: Kept, kind: (&str, bool)) {
-    let what = format!(
-        "restart-{}-{}-{}",
-        kind.0,
-        kind.1,
-        matches!(kept, Kept::Files)
-    );
+    let on = match &kept {
+        Kept::Files => "files",
+        Kept::Database(d) => d.engine.name(),
+    };
+    let what = format!("restart-{on}-{}-{}", kind.0, kind.1);
     let scratch = Scratch::new(&what);
     let mut with = operator(&kept, &scratch, kind);
     with["adminApi"] = json!({ "clientSecret": "the first secret" });
@@ -315,8 +398,8 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     let held = secrets(&second);
     assert_eq!(held[0].0, "the second secret", "{what}: adopted");
     let old = held.iter().find(|one| one.0 == "the first secret");
-    let ends = old.map(|one| one.1).unwrap();
-    assert!(ends > 0, "{what}: the one it replaces ends");
+    // The one it replaces ends.
+    assert!(old.is_some_and(|one| one.1 > 0), "{what}: {held:?}");
     // Whoever administers it is who did, with the password they had.
     for (dn, before) in &made {
         if before.contains_key("stsbootstrapadministrator") {
@@ -336,6 +419,15 @@ async fn starts_again(kept: Kept, kind: (&str, bool)) {
     assert!(kept.rows(&scratch).await == stored, "{what}: written again");
 }
 
+async fn starts_again_over(engine: Engine) {
+    for kind in KINDS {
+        let Some(database) = Database::new(engine).await else {
+            return;
+        };
+        starts_again(Kept::Database(database), kind).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_start_over_files() {
     for kind in KINDS {
@@ -345,12 +437,12 @@ async fn a_second_start_over_files() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_start_over_postgres() {
-    for kind in KINDS {
-        let Some(database) = Database::new().await else {
-            return;
-        };
-        starts_again(Kept::Database(database), kind).await;
-    }
+    starts_again_over(Engine::Postgres).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_start_over_mariadb() {
+    starts_again_over(Engine::Mariadb).await;
 }
 
 fn child(test: &str, is: &Json) -> Child {
@@ -376,8 +468,7 @@ fn name_of(test: &str) -> String {
 /// TWO PROCESSES ON ONE EMPTY STORE AT ONCE. Whichever builds the realm, what
 /// each holds the moment it has started is the same realm: one secret for
 /// each client, one administrator, one password.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn two_processes_on_an_empty_store_serve_one_realm() {
+async fn two_processes(engine: Engine, test: &str) {
     if let Some(is) = told() {
         let stack = started(is["operator"].clone()).await;
         let out = json!({ "entries": entries(&stack).await });
@@ -386,10 +477,10 @@ async fn two_processes_on_an_empty_store_serve_one_realm() {
         return;
     }
     for kind in KINDS {
-        let Some(database) = Database::new().await else {
+        let Some(database) = Database::new(engine).await else {
             return;
         };
-        let what = format!("two-{}-{}", kind.0, kind.1);
+        let what = format!("two-{}-{}-{}", engine.name(), kind.0, kind.1);
         let scratch = Scratch::new(&what);
         let kept = Kept::Database(database);
         let mut both = Vec::new();
@@ -401,9 +492,7 @@ async fn two_processes_on_an_empty_store_serve_one_realm() {
                 json!({ "mode": "active-active", "nodeName": name });
             let out = scratch.0.join(format!("{name}.json"));
             let is = json!({ "operator": with, "out": out });
-            let test =
-                name_of("two_processes_on_an_empty_store_serve_one_realm");
-            both.push((child(&test, &is), out));
+            both.push((child(&name_of(test), &is), out));
         }
         let mut seen: Vec<Entries> = Vec::new();
         for (mut one, out) in both {
@@ -429,4 +518,16 @@ async fn two_processes_on_an_empty_store_serve_one_realm() {
             assert!(sts_crypto::secrets::verify_secret(password, held));
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_processes_on_an_empty_postgres_serve_one_realm() {
+    let test = "two_processes_on_an_empty_postgres_serve_one_realm";
+    two_processes(Engine::Postgres, test).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_processes_on_an_empty_mariadb_serve_one_realm() {
+    let test = "two_processes_on_an_empty_mariadb_serve_one_realm";
+    two_processes(Engine::Mariadb, test).await;
 }
