@@ -7020,15 +7020,19 @@ approval was spent there is no refresh token, because the approval was for one
 transaction. An execution session that has ended refuses, and the same class
 answers introspection and every door a derived token comes back to (`ended()`).
 **A token has what its delegator still holds**: introspection and this
-service's own resource endpoints read the scope claim through `scopeNow()`,
-and a token with no scope left, or for no API left, has ended. RFC 7662
+service's own resource endpoints read the scope claim through
+`AgentRenewal.use()`, and a token with no scope left, or for no API left, has ended. RFC 7662
 section 2.2 lets the answer differ from the token. A permission is matched
 under its bare name only on a token for its own API.
 
-**Every door asks for the hold in `AgentRenewal.hold()`**, which names the
-person at the root of the stored chain. A hold is on one person's agents at
-one host, so a check without the person would stop everybody's; the person is
-never taken from the request, and a chain that does not say who it is refuses.
+**What the delegation allows is the PDP's to answer** (`xacml/CLAUDE.md`, *THE
+TWO AGENT POLICIES*). A grant checks that its request is whole and in time, and
+asks `common/agent_issuance.ts` for the rest: `agent_projection.ts` binds the
+subject token, `agent_workload_grant.ts` and `agent_identity_assertion.ts` read
+theirs, and none compares a scope with a delegation. An agent's own
+`client_credentials` token asks too, and carries `sts_agent`, so that a later
+use can be decided. **A hold stops a live token while it stands**, and the
+same token is good again once it is lifted.
 
 **An agent acting for an agent is issued on the stored row between them**
 (`agent_exchange.ts`, `onward()`, at every door). The presented token's

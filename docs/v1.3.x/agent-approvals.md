@@ -82,6 +82,8 @@ when that happened. A client of the account API sends `endSession` with a
 ### What an approval does not do
 
 Approving does not widen the delegation. An action outside it stays refused.
+An approval is for one operation on one resource, and it counts for no other,
+at an enforcement point too.
 
 ## A recurring activity
 

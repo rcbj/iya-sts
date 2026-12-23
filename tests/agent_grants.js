@@ -6,15 +6,13 @@
 // File: agent_grants.js
 //
 // ===========================================================================
-// WAG AND ID-JAG, THE PURE CHECKS (#3028, section 20), in process.
+// WAG AND ID-JAG (#3028, section 20), in process.
 //
-// The real modules, not a stub and not a scan of their source.
-// payroll.write against payroll.read is refused, and the refusal is
-// not the requested scope. A wider ask is not what is issued. A future
-// nbf or iat is refused. A missing holder confirmation is refused.
-// An identity assertion's client id is a credential: equalling the
-// delegate, the delegator, or the relationship id does not select the
-// agent. The agent is agentId, on a live human-to-agent relationship.
+// The real modules, not a stub and not a scan of their source. A future
+// nbf or iat is refused, and so is a missing holder confirmation. An
+// identity assertion's client id is a credential: it never selects the
+// agent. What the delegation allows is the boundary policy's to answer, and
+// section 3 asks the real one.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -22,6 +20,7 @@ delete process.env.CONFIG_FILE;
 const grant = require('../oauth-oidc/agent_workload_grant');
 const assertion = require('../oauth-oidc/agent_identity_assertion');
 const errorCodes = require('../common/error_codes');
+const kit = require('./tools/agent_facts_kit');
 
 const log = require('bunyan').createLogger({
   name: 'agent_grants',
@@ -30,9 +29,6 @@ const log = require('bunyan').createLogger({
 
 const BASE = 'dc=example,dc=com';
 const PERSON = 'uid=alice,ou=users,' + BASE;
-const PERSON_FOLD = 'UID=Alice,OU=Users,DC=Example,DC=Com';
-const NESTED = 'uid=carol,ou=users,ou=agents,' + BASE;
-const GROUP = 'cn=staff,ou=groups,' + BASE;
 const APP = 'cn=payroll,ou=applications,' + BASE;
 const SECRET = 'cn=carol,ou=secret-agents,' + BASE;
 const SMITH = 'cn=carol,ou=agentsmith,' + BASE;
@@ -49,7 +45,6 @@ const WRITE = 'payroll.write';
 const ADMIN = 'payroll.admin';
 const PAY = 'https://payroll.example/api';
 const OTHER_AUD = 'https://other.example/api';
-const EVIL = 'https://evil.example/api';
 const JKT = 'holder-thumbprint-abc';
 const NOW = Date.parse('2026-06-01T00:00:00Z');
 const NOW_MS = 1766000000000;
@@ -60,36 +55,25 @@ const PAST = '2000-01-01T00:00:00Z';
 const FUTURE_AT = '2099-01-01T00:00:00Z';
 
 const NAME_RELATIONSHIP = 'Name the relationship.';
-const NOT_LIVE = 'The relationship is not live.';
-const SCOPE = 'The requested scope is outside the relationship.';
-const AUDIENCE = 'The requested audience is outside the relationship.';
 const JKT_SENTENCE = 'Name the holder confirmation.';
 const NBF_FUTURE = 'The not-before time is in the future.';
 const NBF_BAD = 'The not-before time cannot be read.';
 const IAT_FUTURE = 'The issued-at time is in the future.';
 const IAT_BAD = 'The issued-at time cannot be read.';
-const DELEGATE = 'Name the agent the grant is for.';
 const CLIENT_SENTENCE = 'Name the client credential.';
 const AGENT_SENTENCE = 'Name the agent.';
-const MATCH = 'The named agent is not the delegate.';
-const PERSON_SENTENCE = 'The delegator is not a person.';
-const NOT_AGENT = 'The delegate is not an agent.';
 
 const MISSING_RELATIONSHIP = 'STS-AGENT-0275';
-const NOT_LIVE_CODE = 'STS-AGENT-0276';
-const SCOPE_CODE = 'STS-AGENT-0277';
-const AUDIENCE_CODE = 'STS-AGENT-0278';
+const EMPTY_CODE = 'STS-AGENT-0106';
+const EMPTY = 'The intersection of the request and the relationship ' +
+  'is empty.';
 const JKT_CODE = 'STS-AGENT-0279';
 const NBF_CODE = 'STS-AGENT-0280';
 const IAT_CODE = 'STS-AGENT-0281';
-const DELEGATE_CODE = 'STS-AGENT-0282';
 const CLIENT_CODE = 'STS-AGENT-0283';
 const AGENT_CODE = 'STS-AGENT-0284';
 const RELATIONSHIP_CODE = 'STS-AGENT-0285';
-const MATCH_CODE = 'STS-AGENT-0286';
 const ASSERTION_JKT = 'STS-AGENT-0287';
-const PERSON_CODE = 'STS-AGENT-0288';
-const NOT_AGENT_CODE = 'STS-AGENT-0289';
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -173,399 +157,152 @@ function map(extra) {
   return result;
 }
 
+// What the delegation allows is the policies' to answer, after this
+// (`agent_tokens.js`): the grant says what was asked for.
 function workload(t) {
   log.debug('Entering workload().');
-  const write = issue({ requestedScope: WRITE });
-  const wider = issue({ requestedScope: READ + ' ' + WRITE });
-  const listed = issue({
-    relationship: relationship({ scopes: [READ, ADMIN] }),
-    requestedScope: [READ, WRITE]
-  });
-  const kept = issue({
-    relationship: relationship({ scopes: [READ, WRITE] }),
-    requestedScope: READ
-  });
-  const order = issue({
-    relationship: relationship({
-      scopes: [ADMIN, READ],
-      audiences: [OTHER_AUD, PAY]
-    }),
-    requestedScope: [READ, ADMIN],
-    requestedAudience: [PAY, OTHER_AUD]
-  });
-  const shared = relationship({ scopes: [READ, ADMIN] });
-  const copied = issue({
-    relationship: shared,
-    requestedScope: READ + ' ' + ADMIN
-  });
-  const caseFold = issue({ requestedScope: 'Payroll.Read' });
-  const prefix = issue({ requestedScope: 'payroll' });
-  const missingScope = issue({ requestedScope: undefined });
-  const missingAudience = issue({
-    requestedAudience: undefined,
-    relationship: relationship({ audiences: [PAY, OTHER_AUD] })
-  });
-  const otherAudience = issue({ requestedAudience: EVIL });
-  const partialAudience = issue({
-    relationship: relationship({ audiences: [PAY, OTHER_AUD] }),
-    requestedAudience: PAY + ' ' + EVIL
-  });
-  const noJkt = issue({ holderJkt: undefined });
-  const blankJkt = issue({ holderJkt: '   ' });
-  const futureNbf = issue({ nbf: FUTURE_AT });
-  const futureIat = issue({ iat: FUTURE_AT, nbf: PAST });
-  const futureSeconds = issue({
-    now: NOW_MS,
-    nbf: FUTURE_S,
-    relationship: relationship({ expiresAt: FUTURE_AT })
-  });
-  const pastSeconds = issue({
-    now: NOW_MS,
-    nbf: PAST_S,
-    iat: PAST_S,
-    relationship: relationship({ expiresAt: FUTURE_AT })
-  });
-  const badNbf = issue({ nbf: 'tomorrow' });
-  const badIat = issue({ iat: 'tomorrow' });
-  const equalNow = issue({ nbf: NOW, iat: NOW });
-  const idle = issue({
-    relationship: relationship({ status: 'revoked' })
-  });
-  const suspended = issue({
-    relationship: relationship({ status: 'suspended' })
-  });
-  const expired = issue({
-    relationship: relationship({ expiresAt: PAST })
-  });
-  const noExpiry = issue({
-    relationship: relationship({ expiresAt: undefined })
-  });
-  const noDelegate = issue({
-    relationship: relationship({ delegate: '' })
-  });
-  const planted = issue({ agentId: OTHER });
-  const absent = grant.issue({
-    requestedScope: READ,
-    holderJkt: JKT,
-    now: NOW
-  });
-  const none = grant.issue(null);
-
-  expect(t, write, SCOPE_CODE, SCOPE,
-    '1a. payroll.write on payroll.read is refused');
-  t.check(JSON.stringify(write).indexOf(WRITE) < 0 &&
-    JSON.stringify(write).indexOf(READ) < 0,
-    '1b. the refusal is not the requested scope and not the ' +
-      'relationship',
-    JSON.stringify(write));
-  t.check(wider.ok === true && wider.scopes.join(' ') === READ &&
-    wider.scopes.indexOf(WRITE) < 0 && wider.authority !== true,
-    '1c. a wider request issues the intersection, not the request',
+  const wider = issue({ requestedScope: READ + ' ' + WRITE + ' ' + READ });
+  const listed = issue({ requestedScope: [READ, ADMIN],
+    requestedAudience: [PAY, OTHER_AUD] });
+  const seconds = { now: NOW_MS, relationship: relationship({
+    expiresAt: FUTURE_AT }) };
+  t.check(wider.ok === true && wider.scopes.join(' ') === READ + ' ' +
+    WRITE && wider.audiences.join(' ') === PAY && wider.authority !== true,
+    '1a. the scopes asked for are answered, each once',
     JSON.stringify(wider));
-  t.check(listed.ok === true && listed.scopes.join(' ') === READ &&
-    kept.ok === true && kept.scopes.join(' ') === READ &&
-    kept.scopes.indexOf(WRITE) < 0,
-    '1d. the relationship\'s other scopes are not issued',
-    JSON.stringify([listed, kept]));
-  t.check(order.ok === true && order.scopes.join(',') ===
-    ADMIN + ',' + READ &&
-    order.audiences.join(',') === OTHER_AUD + ',' + PAY,
-    '1e. the intersection keeps the relationship\'s order',
-    JSON.stringify(order));
-  if (copied.ok === true) {
-    copied.scopes.push(WRITE);
-  }
-  t.check(copied.ok === true && shared.scopes.join(',') ===
-    READ + ',' + ADMIN && shared.scopes.indexOf(WRITE) < 0 &&
-    copied.scopes.indexOf(WRITE) >= 0,
-    '1f. the issued list is not the relationship\'s array',
-    JSON.stringify({
-      issued: copied.scopes,
-      stored: shared.scopes
-    }));
-  expect(t, caseFold, SCOPE_CODE, SCOPE,
-    '1g. a scope compared in another case is outside');
-  expect(t, prefix, SCOPE_CODE, SCOPE,
-    '1h. a prefix of a scope is outside');
-  expect(t, missingScope, SCOPE_CODE, SCOPE,
-    '1i. a missing requested scope is not the relationship\'s list');
-  expect(t, missingAudience, AUDIENCE_CODE, AUDIENCE,
-    '1j. a missing requested audience is not the relationship\'s list');
-  expect(t, otherAudience, AUDIENCE_CODE, AUDIENCE,
-    '1k. an audience the relationship does not name is refused');
-  t.check(JSON.stringify(otherAudience).indexOf(EVIL) < 0,
-    '1l. the refused audience is not copied onto the result',
-    JSON.stringify(otherAudience));
-  t.check(partialAudience.ok === true &&
-    partialAudience.audiences.join(' ') === PAY &&
-    partialAudience.audiences.indexOf(EVIL) < 0,
-    '1m. a wider audience issues the intersection',
-    JSON.stringify(partialAudience));
-  expect(t, noJkt, JKT_CODE, JKT_SENTENCE,
-    '1n. a missing holder confirmation is refused');
-  expect(t, blankJkt, JKT_CODE, JKT_SENTENCE,
-    '1o. a blank holder confirmation is refused');
-  expect(t, futureNbf, NBF_CODE, NBF_FUTURE,
-    '1p. a not-before time in the future is refused');
-  expect(t, futureIat, IAT_CODE, IAT_FUTURE,
-    '1q. an issued-at time in the future is refused');
-  expect(t, futureSeconds, NBF_CODE, NBF_FUTURE,
-    '1r. a future not-before in seconds is refused against a ' +
+  t.check(listed.ok === true && listed.scopes.join(' ') === READ + ' ' +
+    ADMIN && listed.audiences.join(' ') === PAY + ' ' + OTHER_AUD,
+    '1b. and a list is read as a list', JSON.stringify(listed));
+  expect(t, issue({ requestedScope: undefined }), EMPTY_CODE, EMPTY,
+    '1c. a request that names no scope is refused');
+  expect(t, issue({ requestedAudience: undefined }), EMPTY_CODE, EMPTY,
+    '1d. a request that names no audience is refused');
+  expect(t, issue({ holderJkt: undefined }), JKT_CODE, JKT_SENTENCE,
+    '1e. a missing holder confirmation is refused');
+  expect(t, issue({ holderJkt: '   ' }), JKT_CODE, JKT_SENTENCE,
+    '1f. a blank holder confirmation is refused');
+  expect(t, issue({ nbf: FUTURE_AT }), NBF_CODE, NBF_FUTURE,
+    '1g. a not-before time in the future is refused');
+  expect(t, issue({ iat: FUTURE_AT, nbf: PAST }), IAT_CODE, IAT_FUTURE,
+    '1h. an issued-at time in the future is refused');
+  expect(t, issue(Object.assign({ nbf: FUTURE_S }, seconds)), NBF_CODE,
+    NBF_FUTURE, '1i. a future not-before in seconds is refused against a ' +
       'millisecond clock');
-  t.check(pastSeconds.ok === true && pastSeconds.scopes.join(' ') === READ,
-    '1s. a past not-before in seconds is not a future time',
-    JSON.stringify(pastSeconds));
-  expect(t, badNbf, NBF_CODE, NBF_BAD,
-    '1t. an unreadable not-before time is refused');
-  expect(t, badIat, IAT_CODE, IAT_BAD,
-    '1u. an unreadable issued-at time is refused');
+  t.check(issue(Object.assign({ nbf: PAST_S, iat: PAST_S }, seconds))
+    .ok === true, '1j. a past not-before in seconds is not a future time');
+  expect(t, issue({ nbf: 'tomorrow' }), NBF_CODE, NBF_BAD,
+    '1k. an unreadable not-before time is refused');
+  expect(t, issue({ iat: 'tomorrow' }), IAT_CODE, IAT_BAD,
+    '1l. an unreadable issued-at time is refused');
+  const equalNow = issue({ nbf: NOW, iat: NOW, agentId: OTHER });
   t.check(equalNow.ok === true && equalNow.stsAgent === AGENT &&
-    equalNow.holderJkt === undefined && equalNow.requestedScope === undefined,
-    '1v. a time equal to now is usable, and the ask is not copied',
+    equalNow.holderJkt === undefined &&
+    equalNow.requestedScope === undefined,
+    '1m. a time equal to now is usable, the agent is the delegate and not ' +
+      'a request field, and the ask is not copied',
     JSON.stringify(equalNow));
-  expect(t, idle, NOT_LIVE_CODE, NOT_LIVE,
-    '1w. a revoked relationship is refused');
-  expect(t, suspended, NOT_LIVE_CODE, NOT_LIVE,
-    '1x. a suspended relationship is refused');
-  expect(t, expired, NOT_LIVE_CODE, NOT_LIVE,
-    '1y. an expired relationship is refused');
-  expect(t, noExpiry, NOT_LIVE_CODE, NOT_LIVE,
-    '1z. a relationship with no expiry is refused');
-  expect(t, noDelegate, DELEGATE_CODE, DELEGATE,
-    '1aa. a relationship with no delegate is refused');
-  t.check(planted.ok === true && planted.stsAgent === AGENT &&
-    planted.stsAgent !== OTHER && planted.scopes.join(' ') === READ &&
-    planted.audiences.join(' ') === PAY,
-    '1ab. stsAgent is the delegate, not a request field',
-    JSON.stringify(planted));
-  expect(t, absent, MISSING_RELATIONSHIP, NAME_RELATIONSHIP,
-    '1ac. a workload grant without a relationship is refused');
-  expect(t, none, MISSING_RELATIONSHIP, NAME_RELATIONSHIP,
-    '1ad. a workload grant without an input is refused');
-  const optional = issue({
-    holderJkt: undefined,
-    holderRequired: false
-  });
-  const stillRequired = issue({
-    holderJkt: undefined,
-    holderRequired: true
-  });
-  const blankOptional = issue({
-    holderJkt: '   ',
-    holderRequired: false
-  });
-  const futureUnbound = issue({
-    holderJkt: undefined,
-    holderRequired: false,
-    nbf: FUTURE_AT
-  });
-  const widerUnbound = issue({
-    holderJkt: undefined,
-    holderRequired: false,
-    requestedScope: READ + ' ' + WRITE
-  });
-  t.check(optional.ok === true && optional.scopes.join(' ') === READ &&
-    optional.audiences.join(' ') === PAY &&
-    optional.stsAgent === AGENT && optional.holderJkt === undefined,
-    '1ae. a realm that does not require a proof does not refuse a ' +
-      'missing confirmation',
-    JSON.stringify(optional));
-  expect(t, stillRequired, JKT_CODE, JKT_SENTENCE,
-    '1af. holderRequired true still refuses a missing confirmation');
-  t.check(blankOptional.ok === true &&
-    blankOptional.scopes.join(' ') === READ,
-    '1ag. a blank confirmation is not required when the realm does ' +
-      'not require a proof',
-    JSON.stringify(blankOptional));
-  expect(t, futureUnbound, NBF_CODE, NBF_FUTURE,
-    '1ah. a missing confirmation does not skip a future not-before');
-  t.check(widerUnbound.ok === true &&
-    widerUnbound.scopes.join(' ') === READ &&
-    widerUnbound.scopes.indexOf(WRITE) < 0,
-    '1ai. a missing confirmation does not widen the scope',
-    JSON.stringify(widerUnbound));
+  expect(t, grant.issue({ requestedScope: READ, holderJkt: JKT, now: NOW }),
+    MISSING_RELATIONSHIP, NAME_RELATIONSHIP,
+    '1n. a workload grant without a relationship is refused');
+  expect(t, grant.issue(null), MISSING_RELATIONSHIP, NAME_RELATIONSHIP,
+    '1o. a workload grant without an input is refused');
+  const unbound = { holderJkt: undefined, holderRequired: false };
+  t.check(issue(unbound).ok === true &&
+    issue({ holderJkt: '  ', holderRequired: false }).ok === true,
+    '1p. a realm that does not require a proof does not refuse a missing ' +
+      'confirmation');
+  expect(t, issue({ holderJkt: undefined, holderRequired: true }), JKT_CODE,
+    JKT_SENTENCE, '1q. holderRequired true still refuses it');
+  expect(t, issue(Object.assign({ nbf: FUTURE_AT }, unbound)), NBF_CODE,
+    NBF_FUTURE,
+    '1r. a missing confirmation does not skip a future not-before');
   log.debug('Leaving workload().');
 }
 
+// Whether the named agent IS the delegate, and the delegator a person, is
+// the policies' to answer: section 3.
 function identity(t) {
   log.debug('Entering identity().');
   const mapped = map();
-  const otherClient = map({ clientId: 'other-client' });
-  const clientIsDelegate = map({
-    clientId: AGENT,
-    agentId: OTHER
-  });
-  const clientIsPerson = map({
-    clientId: PERSON,
-    agentId: undefined
-  });
-  const clientIsScope = map({
-    clientId: READ,
-    agentId: ''
-  });
-  const clientIsId = map({ clientId: 'rel-1', agentId: OTHER });
-  const clientIsIdAndAgent = map({ clientId: 'rel-1' });
-  const clientEqualsAgent = map({ clientId: AGENT, agentId: AGENT });
-  const folded = map({ agentId: AGENT_FOLD });
-  const byDn = map({
-    agentId: AGENT,
-    relationship: relationship({ delegate: AGENT_DN })
-  });
-  const named = map({
-    agentId: NAMED_DN,
-    relationship: relationship({ delegate: NAMED_DN })
-  });
-  const prefix = map({
-    agentId: PREFIX,
-    relationship: relationship({ delegate: AGENT_DN })
-  });
-  const nested = map({
-    relationship: relationship({ delegator: NESTED })
-  });
-  const foldedPerson = map({
-    relationship: relationship({ delegator: PERSON_FOLD })
-  });
-  const agentDelegator = map({
-    relationship: relationship({ delegator: OTHER, delegate: AGENT })
-  });
-  const group = map({
-    relationship: relationship({ delegator: GROUP })
-  });
-  const application = map({
-    relationship: relationship({ delegate: APP })
-  });
-  const secret = map({
-    relationship: relationship({ delegate: SECRET })
-  });
-  const smith = map({
-    relationship: relationship({ delegate: SMITH })
-  });
-  const noJkt = map({ holderJkt: undefined });
-  const blankJkt = map({ holderJkt: '  ' });
-  const noClient = map({ clientId: undefined });
-  const noAgent = map({ agentId: undefined, clientId: AGENT });
-  const idle = map({
-    relationship: relationship({ status: 'suspended' })
-  });
-  const expired = map({
-    relationship: relationship({ expiresAt: PAST })
-  });
-  const noExpiry = map({
-    relationship: relationship({ expiresAt: null })
-  });
-  const missing = assertion.map({
-    clientId: CLIENT,
-    agentId: AGENT,
-    holderJkt: JKT,
-    now: NOW
-  });
-  const reversed = map({
-    agentId: AGENT,
-    relationship: relationship({ delegator: AGENT, delegate: PERSON })
-  });
-
+  const other = map({ clientId: 'other-client' });
+  const same = map({ clientId: AGENT, agentId: OTHER });
   t.check(mapped.ok === true && mapped.agentId === AGENT &&
     mapped.stsAgent === AGENT && mapped.clientId === CLIENT &&
-    mapped.agentId !== mapped.clientId && mapped.scopes === undefined &&
-    mapped.audiences === undefined && mapped.authority !== true,
-    '2a. the agent is the delegate, and the client is only echoed',
+    mapped.scopes === undefined && mapped.audiences === undefined &&
+    mapped.authority !== true && mapped.holderJkt === undefined,
+    '2a. the agent is the one named, and the client is only echoed',
     JSON.stringify(mapped));
-  t.check(otherClient.ok === true && otherClient.stsAgent === AGENT &&
-    otherClient.clientId === 'other-client' &&
-    otherClient.scopes === undefined,
-    '2b. a client id that matches nothing on the relationship still ' +
-      'maps when the agent does',
-    JSON.stringify(otherClient));
-  expect(t, clientIsDelegate, MATCH_CODE, MATCH,
-    '2c. a client id equal to the delegate is not the agent');
-  expect(t, clientIsPerson, AGENT_CODE, AGENT_SENTENCE,
-    '2d. a client id equal to the delegator does not fill in the agent');
-  expect(t, clientIsScope, AGENT_CODE, AGENT_SENTENCE,
-    '2e. a client id equal to a scope does not fill in the agent');
-  expect(t, clientIsId, MATCH_CODE, MATCH,
-    '2f. a client id equal to the relationship id is not the agent');
-  t.check(clientIsIdAndAgent.ok === true &&
-    clientIsIdAndAgent.stsAgent === AGENT &&
-    clientIsIdAndAgent.clientId === 'rel-1',
-    '2g. equalling the relationship id is not what selects the agent',
-    JSON.stringify(clientIsIdAndAgent));
-  t.check(clientEqualsAgent.ok === true &&
-    clientEqualsAgent.stsAgent === AGENT &&
-    clientEqualsAgent.agentId === AGENT,
-    '2h. the agent id is used even when the client id is the same text',
-    JSON.stringify(clientEqualsAgent));
-  t.check(folded.ok === true && folded.stsAgent === AGENT,
-    '2i. the agent urn matches in either case',
-    JSON.stringify(folded));
-  t.check(byDn.ok === true && byDn.stsAgent === AGENT_DN &&
-    byDn.stsAgent !== CLIENT,
-    '2j. a urn and the agent DN of that uuid are the same delegate',
-    JSON.stringify(byDn));
-  t.check(named.ok === true && named.stsAgent === NAMED_DN,
-    '2k. an agent DN whose name is not a uuid matches exactly',
-    JSON.stringify(named));
-  expect(t, prefix, MATCH_CODE, MATCH,
-    '2l. a cn= prefix is not the delegate');
-  t.check(nested.ok === true && nested.stsAgent === AGENT,
-    '2m. a person under ou=users stays a person when a later RDN is ' +
-      'ou=agents',
-    JSON.stringify(nested));
-  t.check(foldedPerson.ok === true && foldedPerson.agentId === AGENT,
-    '2n. a person DN matches in either case',
-    JSON.stringify(foldedPerson));
-  expect(t, agentDelegator, PERSON_CODE, PERSON_SENTENCE,
-    '2o. an agent-to-agent relationship is not this grant');
-  expect(t, group, PERSON_CODE, PERSON_SENTENCE,
-    '2p. a group delegator is not a person');
-  expect(t, application, NOT_AGENT_CODE, NOT_AGENT,
-    '2q. an application delegate is not an agent');
-  expect(t, secret, NOT_AGENT_CODE, NOT_AGENT,
-    '2r. ou=secret-agents is not an agent');
-  expect(t, smith, NOT_AGENT_CODE, NOT_AGENT,
-    '2s. ou=agentsmith is not an agent');
-  expect(t, noJkt, ASSERTION_JKT, JKT_SENTENCE,
-    '2t. a missing holder confirmation is refused');
-  expect(t, blankJkt, ASSERTION_JKT, JKT_SENTENCE,
-    '2u. a blank holder confirmation is refused');
-  expect(t, noClient, CLIENT_CODE, CLIENT_SENTENCE,
-    '2v. a missing client credential is refused');
-  expect(t, noAgent, AGENT_CODE, AGENT_SENTENCE,
-    '2w. a missing agent id is not filled from the client id');
-  expect(t, idle, RELATIONSHIP_CODE, NOT_LIVE,
-    '2x. a suspended relationship is refused');
-  expect(t, expired, RELATIONSHIP_CODE, NOT_LIVE,
-    '2y. an expired relationship is refused');
-  expect(t, noExpiry, RELATIONSHIP_CODE, NOT_LIVE,
-    '2z. a relationship with no expiry is refused');
-  expect(t, missing, RELATIONSHIP_CODE, NAME_RELATIONSHIP,
-    '2aa. an assertion without a relationship is refused');
-  expect(t, reversed, PERSON_CODE, PERSON_SENTENCE,
-    '2ab. the reverse direction, agent to person, is not this grant');
-  const optional = map({
-    holderJkt: undefined,
-    holderRequired: false
-  });
-  const stillRequired = map({
-    holderJkt: '',
-    holderRequired: true
-  });
-  const clientStill = map({
-    clientId: AGENT,
-    agentId: OTHER,
-    holderRequired: false,
-    holderJkt: undefined
-  });
+  t.check(other.ok === true && other.agentId === AGENT &&
+    same.ok === true && same.agentId === OTHER,
+    '2b. the client id never decides which agent it is',
+    JSON.stringify([other, same]));
+  expect(t, map({ clientId: AGENT, agentId: undefined }), AGENT_CODE,
+    AGENT_SENTENCE, '2c. a missing agent is not filled from the client id');
+  expect(t, map({ clientId: READ, agentId: '' }), AGENT_CODE,
+    AGENT_SENTENCE, '2d. nor a blank one');
+  expect(t, map({ clientId: undefined }), CLIENT_CODE, CLIENT_SENTENCE,
+    '2e. a missing client credential is refused');
+  expect(t, map({ holderJkt: undefined }), ASSERTION_JKT, JKT_SENTENCE,
+    '2f. a missing holder confirmation is refused');
+  expect(t, map({ holderJkt: '  ' }), ASSERTION_JKT, JKT_SENTENCE,
+    '2g. a blank holder confirmation is refused');
+  expect(t, map({ relationship: undefined }), RELATIONSHIP_CODE,
+    NAME_RELATIONSHIP, '2h. an assertion without a relationship is refused');
+  const optional = map({ holderJkt: undefined, holderRequired: false });
   t.check(optional.ok === true && optional.agentId === AGENT &&
-    optional.stsAgent === AGENT && optional.clientId === CLIENT &&
-    optional.scopes === undefined && optional.holderJkt === undefined,
-    '2ac. a realm that does not require a proof still names the agent',
+    optional.holderJkt === undefined,
+    '2i. a realm that does not require a proof still names the agent',
     JSON.stringify(optional));
-  expect(t, stillRequired, ASSERTION_JKT, JKT_SENTENCE,
-    '2ad. holderRequired true still refuses a missing confirmation');
-  expect(t, clientStill, MATCH_CODE, MATCH,
-    '2ae. dropping the proof does not let the client id select the ' +
-      'agent');
+  expect(t, map({ holderJkt: '', holderRequired: true }), ASSERTION_JKT,
+    JKT_SENTENCE,
+    '2j. holderRequired true still refuses a missing confirmation');
   log.debug('Leaving identity().');
+}
+
+// THE POLICY'S HALF: the delegate, the person, and what ended.
+function decided(t) {
+  log.debug('Entering decided().');
+  const ask = function (over, asked) {
+    return kit.issuance(new Map([['rel-1', relationship(Object.assign({
+      operations: ['read'] }, over))]])).issue(Object.assign({
+      agentId: AGENT, relationshipId: 'rel-1', audience: PAY,
+      audiences: [PAY], scopes: [READ], hostIds: ['host-1'],
+      grant: 'id-jag' }, asked || {}));
+  };
+  const no = function (over, asked, code, what) {
+    const got = ask(over, asked);
+    t.check(got.ok === false && codeOf(got) === code && clean(got), what,
+            codeOf(got) + ' ' + JSON.stringify(got));
+  };
+  t.check(ask().ok === true, '3a. the person\'s own agent is issued a token',
+          JSON.stringify(ask()));
+  t.check(ask({}, { agentId: AGENT_FOLD }).ok === true &&
+    ask({ delegate: AGENT_DN }).ok === true &&
+    ask({ delegate: NAMED_DN }, { agentId: NAMED_DN }).ok === true,
+    '3b. a urn in either case and the agent\'s DN are one delegate');
+  no({}, { agentId: OTHER }, 'STS-AGENT-0107',
+     '3c. another agent is not the delegate');
+  no({ delegate: AGENT_DN }, { agentId: PREFIX }, 'STS-AGENT-0107',
+     '3d. nor is a part of its name');
+  [APP, SECRET, SMITH, ''].forEach(function (one) {
+    no({ delegate: one }, {}, 'STS-AGENT-0107',
+       '3e. a delegate that is no agent: ' + (one || 'none'));
+  });
+  no({ principalKind: 'agent' }, {}, 'STS-AGENT-0288',
+     '3f. a delegation that does not start at a person');
+  [{ status: 'revoked' }, { status: 'suspended' }, { expiresAt: PAST },
+   { expiresAt: undefined }].forEach(function (one) {
+    const got = ask(one);
+    t.check(got.ok === false && /^STS-AGENT-007[278]$/.test(codeOf(got)),
+      '3g. one that is not live: ' + JSON.stringify(one), codeOf(got));
+  });
+  no({ scopes: [ADMIN] }, {}, 'STS-AGENT-0106',
+     '3h. a scope it does not hold');
+  no({}, { scopes: ['Payroll.Read'] }, 'STS-AGENT-0106',
+     '3i. a scope is compared in its own case');
+  no({}, { scopes: ['payroll'] }, 'STS-AGENT-0106',
+     '3j. and whole');
+  log.debug('Leaving decided().');
 }
 
 function run(t) {
@@ -573,10 +310,12 @@ function run(t) {
   t.check(typeof grant.issue === 'function' &&
     typeof assertion.map === 'function',
     'the workload grant and the identity assertion are exported');
-  t.log.info('=== 1. the workload grant is the intersection ===');
+  t.log.info('=== 1. what the workload grant asks for ===');
   workload(t);
   t.log.info('=== 2. the identity assertion names the agent ===');
   identity(t);
+  t.log.info('=== 3. what the policy decides about them ===');
+  decided(t);
   log.debug('Leaving run().');
 }
 
