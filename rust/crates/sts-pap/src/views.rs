@@ -55,7 +55,9 @@ impl PolicyViews {
         }
     }
 
-    fn is_on(&self, realm: &str, key: &str) -> bool {
+    /// Whether a switch of the realm's is on: anything but `false`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn is_on(&self, realm: &str, key: &str) -> bool {
         self.engine.environment().value(realm, key) != Json::Bool(false)
     }
 

@@ -9,6 +9,10 @@
 //! refused**: this service saw the answer and never the enforcement, so for
 //! such an asker both are null, and
 //! `allowed + refused + unenforced == decisions` holds in every total.
+//!
+//! **THE COUNTS ARE THIS PROCESS'S OWN.** Node keeps them in a store its
+//! nodes merge (`xacml_monitor.counters`); [`Elsewhere`] is where the other
+//! nodes' rows come in, once there is such a store here.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

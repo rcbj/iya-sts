@@ -70,6 +70,48 @@ pub const EDITOR_ACTIONS: [&str; 35] = [
     "edit-reference",
 ];
 
+/// `PEP_ACTIONS`: the remote enforcement points' acts, which are not here.
+pub const PEP_ACTIONS: [&str; 22] = [
+    "enable-pep",
+    "disable-pep",
+    "forget-pep",
+    "sync-pep",
+    "issue-pep-certificate",
+    "issue-pep-credential",
+    "set-pep-application",
+    "clear-pep-application",
+    "set-pep-proxy",
+    "clear-pep-proxy",
+    "set-pep-route-identity",
+    "set-pep-settings",
+    "clear-pep-settings",
+    "set-pep-listener",
+    "remove-pep-listener",
+    "renew-pep-listener-certificate",
+    "set-pep-environment-tuning",
+    "set-pep-route",
+    "remove-pep-route",
+    "set-pep-route-application",
+    "set-pep-route-authorization",
+    "generate-pep-route-policy",
+];
+
+/// `CLUSTER_ACTIONS`: their clusters' acts, which are not here either.
+pub const CLUSTER_ACTIONS: [&str; 12] = [
+    "create-pep-cluster",
+    "delete-pep-cluster",
+    "add-pep-cluster-member",
+    "remove-pep-cluster-member",
+    "set-pep-cluster-member",
+    "set-pep-cluster-proxy",
+    "set-pep-cluster-settings",
+    "set-pep-cluster-route",
+    "remove-pep-cluster-route",
+    "generate-pep-cluster-route-policy",
+    "set-pep-cluster-listener",
+    "remove-pep-cluster-listener",
+];
+
 /// The applications' fine-grained authorization, as the policy pages ask it.
 pub trait Applications: Send + Sync {
     /// `applications.fgaStateOf()`: `{ known, policy, enforced }`.
@@ -155,6 +197,38 @@ impl PolicyAdmin {
                 ),
             ))),
         }
+    }
+
+    /// `combinedAction()`: the act the body names, whichever tab it is on.
+    /// `None` for one of the remote enforcement points'.
+    #[tracing::instrument(level = "debug", skip(self, body))]
+    pub fn act(&self, realm: &str, body: &Json) -> Asked<Option<Done>> {
+        let action = js::text(body.get("action"));
+        let is_in = |list: &[&str]| list.contains(&action.as_str());
+        if is_in(&POLICY_ACTIONS) {
+            return self.policy_action(realm, body).map(Some);
+        }
+        if is_in(&EDITOR_ACTIONS) {
+            return self.editor_action(realm, body).map(Some);
+        }
+        if is_in(&PEP_ACTIONS) || is_in(&CLUSTER_ACTIONS) {
+            return Ok(None);
+        }
+        let all = [
+            &POLICY_ACTIONS[..],
+            &EDITOR_ACTIONS,
+            &PEP_ACTIONS,
+            &CLUSTER_ACTIONS,
+        ]
+        .concat();
+        Ok(Some(Err(Refused::new(
+            codes::STS_XACML_0032,
+            format!(
+                "Unknown action \"{action}\". There are {}: {}.",
+                all.len(),
+                all.join(", ")
+            ),
+        ))))
     }
 
     // A new policy, the root where the repository has none. `Ok(true)` when

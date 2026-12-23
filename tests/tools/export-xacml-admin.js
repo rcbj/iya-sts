@@ -35,6 +35,10 @@ const log = bunyan.createLogger({ name: 'export-xacml-admin',
 
 const ROOT = path.join(__dirname, '..', '..');
 
+// The whole stack, before any module of it: an endpoint's name and methods
+// are read off its router.
+require(path.join(ROOT, 'common', 'protocol_stack'));
+
 /**
  * The document, as the Rust crate reads it.
  *
@@ -46,6 +50,7 @@ function surface() {
   const templates = require(path.join(ROOT, 'xacml', 'xacml_templates'));
   const monitor = require(path.join(ROOT, 'xacml', 'xacml_monitor'));
   const out = {
+    endpoints: endpoints(),
     // The two policies of this service's own, as the list describes them.
     serviceOwn: serviceOwn(),
     // Who asks the engine, as the monitor's page describes each.
@@ -62,6 +67,39 @@ function surface() {
     })
   };
   log.debug("Leaving surface().");
+  return out;
+}
+
+/**
+ * The `protocolEndpoints` each view answers, by operation: a GET that
+ * mirrors exactly one Protocols page carries that page's. Each `url` is what
+ * follows the realm's base.
+ *
+ * @returns {any} the rows by operationId
+ */
+function endpoints() {
+  log.debug("Entering endpoints().");
+  const page = require(path.join(ROOT, 'admin-core', 'protocol_endpoints'));
+  const api = require(path.join(ROOT, 'mgmt-api', 'admin_api'));
+  const base = 'https://marker.invalid';
+  const req = { headers: { host: 'marker.invalid' }, protocol: 'https',
+                secure: true, socket: {}, connection: {},
+                get: function (name) {
+                  return this.headers[String(name).toLowerCase()];
+                } };
+  const out = {};
+  api.ROUTES.filter(function (one) {
+    return one.tag === 'XACML' && one.method === 'GET';
+  }).forEach(function (one) {
+    const mirrored = /^GET (\/admin\S*)$/.exec(String(one.mirrors || ''));
+    if (mirrored && page.pages().indexOf(mirrored[1]) >= 0) {
+      out[one.operationId] = page.forPage(req, mirrored[1]).map(function (row) {
+        return Object.assign({}, row,
+                             { url: String(row.url).replace(base, '') });
+      });
+    }
+  });
+  log.debug("Leaving endpoints().");
   return out;
 }
 

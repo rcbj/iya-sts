@@ -1,4 +1,696 @@
 {
+ "endpoints": {
+  "getXacml": [
+   {
+    "name": "What the XACML surface is",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml",
+    "route": "/xacml"
+   },
+   {
+    "name": "A decision",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pdp",
+    "route": "/xacml/pdp"
+   },
+   {
+    "name": "The policy repository",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/policies",
+    "route": "/xacml/policies"
+   },
+   {
+    "name": "A remote PEP registers",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/register",
+    "route": "/xacml/pep/register"
+   },
+   {
+    "name": "The repository, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/policies",
+    "route": "/xacml/pep/policies"
+   },
+   {
+    "name": "The AuthZEN catalogue, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-catalogue",
+    "route": "/xacml/pep/authzen-catalogue"
+   },
+   {
+    "name": "The AuthZEN callers, for a remote PEP to ADMIT",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-callers",
+    "route": "/xacml/pep/authzen-callers"
+   },
+   {
+    "name": "The reverse-proxy configuration, for a remote PEP to ENFORCE",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/proxy",
+    "route": "/xacml/pep/proxy"
+   },
+   {
+    "name": "A remote PEP's managed settings, for it to APPLY",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/settings",
+    "route": "/xacml/pep/settings"
+   },
+   {
+    "name": "A remote PEP listener's certificate, over its own key",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/listener-certificate",
+    "route": "/xacml/pep/listener-certificate"
+   },
+   {
+    "name": "Token introspection, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/introspect",
+    "route": "/xacml/pep/introspect"
+   },
+   {
+    "name": "HTTP Basic, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/basic",
+    "route": "/xacml/pep/basic"
+   },
+   {
+    "name": "A SAML 2.0 assertion, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/saml",
+    "route": "/xacml/pep/saml"
+   },
+   {
+    "name": "Is a sign-on session live, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/session",
+    "route": "/xacml/pep/session"
+   },
+   {
+    "name": "What a remote PEP's route forwards to its application",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/identity",
+    "route": "/xacml/pep/identity"
+   },
+   {
+    "name": "What a remote PEP has enforced",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/heartbeat",
+    "route": "/xacml/pep/heartbeat"
+   },
+   {
+    "name": "The Policy Information Point, over HTTP",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pip",
+    "route": "/xacml/pip"
+   }
+  ],
+  "getXacmlPolicies": [
+   {
+    "name": "What the XACML surface is",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml",
+    "route": "/xacml"
+   },
+   {
+    "name": "A decision",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pdp",
+    "route": "/xacml/pdp"
+   },
+   {
+    "name": "The policy repository",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/policies",
+    "route": "/xacml/policies"
+   },
+   {
+    "name": "A remote PEP registers",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/register",
+    "route": "/xacml/pep/register"
+   },
+   {
+    "name": "The repository, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/policies",
+    "route": "/xacml/pep/policies"
+   },
+   {
+    "name": "The AuthZEN catalogue, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-catalogue",
+    "route": "/xacml/pep/authzen-catalogue"
+   },
+   {
+    "name": "The AuthZEN callers, for a remote PEP to ADMIT",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-callers",
+    "route": "/xacml/pep/authzen-callers"
+   },
+   {
+    "name": "The reverse-proxy configuration, for a remote PEP to ENFORCE",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/proxy",
+    "route": "/xacml/pep/proxy"
+   },
+   {
+    "name": "A remote PEP's managed settings, for it to APPLY",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/settings",
+    "route": "/xacml/pep/settings"
+   },
+   {
+    "name": "A remote PEP listener's certificate, over its own key",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/listener-certificate",
+    "route": "/xacml/pep/listener-certificate"
+   },
+   {
+    "name": "Token introspection, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/introspect",
+    "route": "/xacml/pep/introspect"
+   },
+   {
+    "name": "HTTP Basic, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/basic",
+    "route": "/xacml/pep/basic"
+   },
+   {
+    "name": "A SAML 2.0 assertion, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/saml",
+    "route": "/xacml/pep/saml"
+   },
+   {
+    "name": "Is a sign-on session live, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/session",
+    "route": "/xacml/pep/session"
+   },
+   {
+    "name": "What a remote PEP's route forwards to its application",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/identity",
+    "route": "/xacml/pep/identity"
+   },
+   {
+    "name": "What a remote PEP has enforced",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/heartbeat",
+    "route": "/xacml/pep/heartbeat"
+   },
+   {
+    "name": "The Policy Information Point, over HTTP",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pip",
+    "route": "/xacml/pip"
+   }
+  ],
+  "getXacmlEditor": [
+   {
+    "name": "What the XACML surface is",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml",
+    "route": "/xacml"
+   },
+   {
+    "name": "A decision",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pdp",
+    "route": "/xacml/pdp"
+   },
+   {
+    "name": "The policy repository",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/policies",
+    "route": "/xacml/policies"
+   },
+   {
+    "name": "A remote PEP registers",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/register",
+    "route": "/xacml/pep/register"
+   },
+   {
+    "name": "The repository, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/policies",
+    "route": "/xacml/pep/policies"
+   },
+   {
+    "name": "The AuthZEN catalogue, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-catalogue",
+    "route": "/xacml/pep/authzen-catalogue"
+   },
+   {
+    "name": "The AuthZEN callers, for a remote PEP to ADMIT",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-callers",
+    "route": "/xacml/pep/authzen-callers"
+   },
+   {
+    "name": "The reverse-proxy configuration, for a remote PEP to ENFORCE",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/proxy",
+    "route": "/xacml/pep/proxy"
+   },
+   {
+    "name": "A remote PEP's managed settings, for it to APPLY",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/settings",
+    "route": "/xacml/pep/settings"
+   },
+   {
+    "name": "A remote PEP listener's certificate, over its own key",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/listener-certificate",
+    "route": "/xacml/pep/listener-certificate"
+   },
+   {
+    "name": "Token introspection, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/introspect",
+    "route": "/xacml/pep/introspect"
+   },
+   {
+    "name": "HTTP Basic, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/basic",
+    "route": "/xacml/pep/basic"
+   },
+   {
+    "name": "A SAML 2.0 assertion, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/saml",
+    "route": "/xacml/pep/saml"
+   },
+   {
+    "name": "Is a sign-on session live, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/session",
+    "route": "/xacml/pep/session"
+   },
+   {
+    "name": "What a remote PEP's route forwards to its application",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/identity",
+    "route": "/xacml/pep/identity"
+   },
+   {
+    "name": "What a remote PEP has enforced",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/heartbeat",
+    "route": "/xacml/pep/heartbeat"
+   },
+   {
+    "name": "The Policy Information Point, over HTTP",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pip",
+    "route": "/xacml/pip"
+   }
+  ],
+  "getXacmlDecision": [
+   {
+    "name": "What the XACML surface is",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml",
+    "route": "/xacml"
+   },
+   {
+    "name": "A decision",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pdp",
+    "route": "/xacml/pdp"
+   },
+   {
+    "name": "The policy repository",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/policies",
+    "route": "/xacml/policies"
+   },
+   {
+    "name": "A remote PEP registers",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/register",
+    "route": "/xacml/pep/register"
+   },
+   {
+    "name": "The repository, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/policies",
+    "route": "/xacml/pep/policies"
+   },
+   {
+    "name": "The AuthZEN catalogue, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-catalogue",
+    "route": "/xacml/pep/authzen-catalogue"
+   },
+   {
+    "name": "The AuthZEN callers, for a remote PEP to ADMIT",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-callers",
+    "route": "/xacml/pep/authzen-callers"
+   },
+   {
+    "name": "The reverse-proxy configuration, for a remote PEP to ENFORCE",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/proxy",
+    "route": "/xacml/pep/proxy"
+   },
+   {
+    "name": "A remote PEP's managed settings, for it to APPLY",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/settings",
+    "route": "/xacml/pep/settings"
+   },
+   {
+    "name": "A remote PEP listener's certificate, over its own key",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/listener-certificate",
+    "route": "/xacml/pep/listener-certificate"
+   },
+   {
+    "name": "Token introspection, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/introspect",
+    "route": "/xacml/pep/introspect"
+   },
+   {
+    "name": "HTTP Basic, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/basic",
+    "route": "/xacml/pep/basic"
+   },
+   {
+    "name": "A SAML 2.0 assertion, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/saml",
+    "route": "/xacml/pep/saml"
+   },
+   {
+    "name": "Is a sign-on session live, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/session",
+    "route": "/xacml/pep/session"
+   },
+   {
+    "name": "What a remote PEP's route forwards to its application",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/identity",
+    "route": "/xacml/pep/identity"
+   },
+   {
+    "name": "What a remote PEP has enforced",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/heartbeat",
+    "route": "/xacml/pep/heartbeat"
+   },
+   {
+    "name": "The Policy Information Point, over HTTP",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pip",
+    "route": "/xacml/pip"
+   }
+  ],
+  "getXacmlAuthzen": [
+   {
+    "name": "What the XACML surface is",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml",
+    "route": "/xacml"
+   },
+   {
+    "name": "A decision",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pdp",
+    "route": "/xacml/pdp"
+   },
+   {
+    "name": "The policy repository",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/policies",
+    "route": "/xacml/policies"
+   },
+   {
+    "name": "A remote PEP registers",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/register",
+    "route": "/xacml/pep/register"
+   },
+   {
+    "name": "The repository, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/policies",
+    "route": "/xacml/pep/policies"
+   },
+   {
+    "name": "The AuthZEN catalogue, for a remote PEP to LOAD",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-catalogue",
+    "route": "/xacml/pep/authzen-catalogue"
+   },
+   {
+    "name": "The AuthZEN callers, for a remote PEP to ADMIT",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/authzen-callers",
+    "route": "/xacml/pep/authzen-callers"
+   },
+   {
+    "name": "The reverse-proxy configuration, for a remote PEP to ENFORCE",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/proxy",
+    "route": "/xacml/pep/proxy"
+   },
+   {
+    "name": "A remote PEP's managed settings, for it to APPLY",
+    "methods": [
+     "GET"
+    ],
+    "url": "/xacml/pep/settings",
+    "route": "/xacml/pep/settings"
+   },
+   {
+    "name": "A remote PEP listener's certificate, over its own key",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/listener-certificate",
+    "route": "/xacml/pep/listener-certificate"
+   },
+   {
+    "name": "Token introspection, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/introspect",
+    "route": "/xacml/pep/introspect"
+   },
+   {
+    "name": "HTTP Basic, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/basic",
+    "route": "/xacml/pep/basic"
+   },
+   {
+    "name": "A SAML 2.0 assertion, validated for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/saml",
+    "route": "/xacml/pep/saml"
+   },
+   {
+    "name": "Is a sign-on session live, for a remote PEP's proxy",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/session",
+    "route": "/xacml/pep/session"
+   },
+   {
+    "name": "What a remote PEP's route forwards to its application",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/identity",
+    "route": "/xacml/pep/identity"
+   },
+   {
+    "name": "What a remote PEP has enforced",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pep/heartbeat",
+    "route": "/xacml/pep/heartbeat"
+   },
+   {
+    "name": "The Policy Information Point, over HTTP",
+    "methods": [
+     "POST"
+    ],
+    "url": "/xacml/pip",
+    "route": "/xacml/pip"
+   }
+  ]
+ },
  "serviceOwn": {
   "issuance": {
    "key": "issuance",
