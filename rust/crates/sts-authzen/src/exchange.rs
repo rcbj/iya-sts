@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use serde_json::{json, Map, Value};
-use sts_core::errors::codes;
+use sts_core::errors::{codes, ErrorCode};
 use sts_xacml::js::{js_length, js_text, js_words};
 
 use crate::catalogue::BINDING_CONTEXT;
@@ -205,7 +205,7 @@ pub struct ScopeRefused {
     pub scope: String,
     /// `refuse` or `drop`.
     pub verdict: String,
-    pub code: String,
+    pub code: Option<ErrorCode>,
 }
 
 /// The scopes one party asks for, put to the exchange stage.
@@ -839,11 +839,10 @@ impl<'w> TokenExchange<'w> {
                     } else {
                         "drops"
                     };
-                    let code = if one.code.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" ({})", one.code)
-                    };
+                    let code = one
+                        .code
+                        .map(|code| format!(" ({})", code.as_str()))
+                        .unwrap_or_default();
                     refuse(
                         &one.scope,
                         codes::STS_AUTHZEN_0111.as_str(),
@@ -1175,6 +1174,7 @@ const MAX_ITEM: usize = 256;
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// A whole number JavaScript holds exactly.
+/// A hot path, so it carries no span (the logging rule's exemption).
 pub(crate) fn whole(value: &Value) -> Option<i64> {
     let n = value.as_f64()?;
     (n.fract() == 0.0 && n.abs() <= MAX_SAFE).then_some(n as i64)
@@ -1236,9 +1236,7 @@ pub fn act_depth(act: &Value) -> Option<usize> {
 /// which the catalogue then reads as any other.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn read_context(body: &Value) -> Result<(Fixed, Value), Refusal> {
-    let bad = |message: String| {
-        Refusal::bad(codes::STS_AUTHZEN_0100.as_str(), message)
-    };
+    let bad = |message: String| Refusal::bad(codes::STS_AUTHZEN_0100, message);
     let mut rest = body.clone();
     let mut fixed = Fixed::default();
     let Some(context) = body["context"].as_object() else {
@@ -1321,7 +1319,7 @@ pub fn subject_type_problem(kind: EntryKind, body: &Value) -> Option<Refusal> {
         .is_some_and(|one| SUBJECT_TYPES.contains(&one));
     (is_typed && !known).then(|| {
         Refusal::bad(
-            codes::STS_AUTHZEN_0102.as_str(),
+            codes::STS_AUTHZEN_0102,
             format!(
                 "subject.type of a token-exchange tuple is one of {} (the \
                  Token Issuance Profile's registry).",
@@ -1376,7 +1374,7 @@ mod tests {
                 .map(|scope| ScopeRefused {
                     scope: scope.clone(),
                     verdict: "refuse".into(),
-                    code: String::new(),
+                    code: None,
                 })
                 .collect()
         }

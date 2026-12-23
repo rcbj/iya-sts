@@ -35,7 +35,7 @@ use sts_authzen::service::{
     self, Evaluator, EVALUATIONS_PATH, EVALUATION_PATH, METADATA_PATH,
     SEARCH_PATH,
 };
-use sts_core::errors::{codes, known, ErrorCode};
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_pap::peps::acts::PepAdmin;
@@ -84,8 +84,7 @@ fn refuse(status: u16, code: ErrorCode, message: &str) -> Refused {
 }
 
 fn refused(refusal: &Refusal) -> Refused {
-    let code = known(refusal.code).unwrap_or(codes::STS_AUTHZEN_0028);
-    refuse(refusal.status, code, &refusal.message)
+    refuse(refusal.status, refusal.code, &refusal.message)
 }
 
 /// `^[\x21-\x7e]{1,128}$`.

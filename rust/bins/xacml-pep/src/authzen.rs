@@ -1164,7 +1164,7 @@ impl Pep {
             Err(refusal) => {
                 return ItemResult::failed(
                     refusal.status,
-                    refusal.code,
+                    refusal.code.as_str(),
                     refusal.message,
                 )
             }

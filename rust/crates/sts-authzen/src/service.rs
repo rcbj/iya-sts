@@ -13,7 +13,7 @@
 //! PEP presents is `approval_unverifiable`, as it is in Node with the
 //! profile off: it is audited, answered with its reason, and adds nothing to
 //! the question. UMA is not either: an evaluation about a `uma_resource` is
-//! answered by [`World::decide_uma`], which has nothing to permit.
+//! not applicable, since no resource was ever registered: a denial.
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
@@ -99,8 +99,6 @@ pub trait World: ExchangeWorld + Candidates {
         request: &mut Request,
         resolve: bool,
     ) -> Result<(Decided, DecidedBy), Unusable>;
-    /// An evaluation about a UMA resource.
-    fn decide_uma(&self, asked: &Evaluation, application: &str) -> Outcome;
     fn audit(&self, row: &Recorded);
     /// The decision monitor's count, for the `authzen` PEP.
     fn count(&self, decision: &str);
@@ -252,7 +250,7 @@ impl<'w> Evaluator<'w> {
         at: &str,
     ) -> Result<Item, Refusal> {
         if let Some(stray) = self.binding().stray_context(body) {
-            return Err(Refusal::bad(codes::STS_AUTHZEN_0101.as_str(), stray));
+            return Err(Refusal::bad(codes::STS_AUTHZEN_0101, stray));
         }
         let asked = map::read(body, &self.rows)?;
         let application =
@@ -288,7 +286,7 @@ impl<'w> Evaluator<'w> {
             );
             return Err(Refusal {
                 status: 500,
-                code: codes::STS_AUTHZEN_0028.as_str(),
+                code: codes::STS_AUTHZEN_0028,
                 message: "The PDP could not evaluate the request.".to_string(),
             });
         }
@@ -385,7 +383,11 @@ impl<'w> Evaluator<'w> {
         application: &str,
     ) -> Result<Judged, Unusable> {
         if asked.resource_type == UMA_RESOURCE_TYPE {
-            let outcome = self.world.decide_uma(asked, application);
+            let outcome = Outcome {
+                xacml_decision: "NotApplicable".to_string(),
+                why: "no such UMA resource of this resource server".to_string(),
+                ..Outcome::default()
+            };
             self.world.count(if outcome.fault {
                 "Indeterminate"
             } else {
@@ -487,7 +489,7 @@ impl<'w> Evaluator<'w> {
         let most = self.settings.max_body_bytes;
         if raw.len() > most {
             return Err(Refusal::bad(
-                codes::STS_AUTHZEN_0037.as_str(),
+                codes::STS_AUTHZEN_0037,
                 format!(
                     "The request is larger than this realm's \
                      authzen.maxBodyBytes ({most} bytes)."
@@ -506,7 +508,7 @@ impl<'w> Evaluator<'w> {
         let most = self.settings.max_evaluations;
         if items.len() > most {
             return Err(Refusal::bad(
-                codes::STS_AUTHZEN_0038.as_str(),
+                codes::STS_AUTHZEN_0038,
                 format!(
                     "The request carries {} evaluations, and this realm \
                      answers at most {most} in one (authzen.maxEvaluations).",
@@ -532,7 +534,7 @@ impl<'w> Evaluator<'w> {
                 );
                 Refusal {
                     status: 500,
-                    code: codes::STS_AUTHZEN_0028.as_str(),
+                    code: codes::STS_AUTHZEN_0028,
                     message: "The PDP could not evaluate the request."
                         .to_string(),
                 }
@@ -618,7 +620,7 @@ impl<'w> Evaluator<'w> {
         let print = self.world.fingerprint(&asked.fingerprint_text);
         let Some(offset) = search::offset_of(&asked.token, &print) else {
             return Err(Refusal::bad(
-                codes::STS_AUTHZEN_0043.as_str(),
+                codes::STS_AUTHZEN_0043,
                 "page.token is not one this search issued, or the request \
                  changed since it was issued; a continued request must \
                  repeat every entity and the limit unchanged (section 8.2).",
@@ -732,7 +734,7 @@ impl<'w> Evaluator<'w> {
 fn unusable_refusal() -> Refusal {
     Refusal {
         status: 500,
-        code: codes::STS_AUTHZEN_0046.as_str(),
+        code: codes::STS_AUTHZEN_0046,
         message: UNUSABLE.to_string(),
     }
 }

@@ -20,6 +20,7 @@ use super::*;
 use crate::listener::{build_context, TlsListener};
 use crate::stack::Stack;
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
     let own = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
@@ -109,6 +110,7 @@ async fn plain() -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
     (port, served, tasks)
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn certificate(name: &str, ips: &[&str]) -> ListenerCertificate {
     bootstrap(
         &ListenerIdentity {
@@ -132,6 +134,7 @@ async fn secure(
 }
 
 /// These routes over TLS, until the test ends.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn serving(
     certificate: &ListenerCertificate,
     router: axum::Router,

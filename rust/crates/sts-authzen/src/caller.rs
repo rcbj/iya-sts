@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
-use sts_core::errors::codes;
+use sts_core::errors::{codes, ErrorCode};
 use sts_xacml::js::js_slice;
 
 use crate::model::Refusal;
@@ -126,7 +126,7 @@ pub fn application_of(
     scope: &[String],
     asked: &str,
 ) -> Result<String, Refusal> {
-    let forbidden = |code: &'static str, message: String| Refusal {
+    let forbidden = |code: ErrorCode, message: String| Refusal {
         status: 403,
         code,
         message,
@@ -136,7 +136,7 @@ pub fn application_of(
             return Ok(asked.to_string());
         }
         return Err(forbidden(
-            codes::STS_AUTHZEN_0025.as_str(),
+            codes::STS_AUTHZEN_0025,
             format!(
                 "context.application \"{}\" is not one this caller may ask \
                  about.",
@@ -147,13 +147,13 @@ pub fn application_of(
     match scope {
         [only] => Ok(only.clone()),
         [] => Err(forbidden(
-            codes::STS_AUTHZEN_0026.as_str(),
+            codes::STS_AUTHZEN_0026,
             "This caller is scoped to no application. An administrator names \
              the applications a caller may ask about on its entry."
                 .to_string(),
         )),
         many => Err(Refusal::bad(
-            codes::STS_AUTHZEN_0027.as_str(),
+            codes::STS_AUTHZEN_0027,
             format!(
                 "This caller may ask about {} applications, so the request \
                  must name one in context.application.",

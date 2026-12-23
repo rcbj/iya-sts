@@ -27,17 +27,6 @@ bins/xacml-pep/src/authzen.rs refused_here
 bins/xacml-pep/src/authzen.rs request_id
 bins/xacml-pep/src/authzen_binding.rs binding_message
 bins/xacml-pep/src/authzen_binding.rs classify
-bins/xacml-pep/src/authzen_catalogue.rs js_keys
-bins/xacml-pep/src/authzen_catalogue.rs js_length
-bins/xacml-pep/src/authzen_catalogue.rs js_slice
-bins/xacml-pep/src/authzen_catalogue.rs js_space
-bins/xacml-pep/src/authzen_catalogue.rs js_trim
-bins/xacml-pep/src/authzen_catalogue.rs parse
-bins/xacml-pep/src/authzen_catalogue.rs reserved_problem
-bins/xacml-pep/src/authzen_map.rs outcome
-bins/xacml-pep/src/authzen_map.rs read
-bins/xacml-pep/src/authzen_map.rs reasons
-bins/xacml-pep/src/authzen_map.rs request
 bins/xacml-pep/src/credential.rs announce
 bins/xacml-pep/src/credential.rs ath
 bins/xacml-pep/src/credential.rs challenge_error

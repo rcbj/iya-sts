@@ -16,6 +16,7 @@ use sts_authzen::search::{Candidates, SearchedApplication};
 use sts_authzen::service::{
     Decided, DecidedBy, Recorded, Settings, Unusable, World,
 };
+use sts_core::errors::known;
 use sts_core::realm;
 use sts_core::settings::SettingValue;
 use sts_directory::Directory;
@@ -238,7 +239,7 @@ impl ExchangeWorld for Authzen {
                 (!is_kept).then(|| ScopeRefused {
                     scope: one.clone(),
                     verdict,
-                    code: said.map(|v| text(&v["code"])).unwrap_or_default(),
+                    code: said.and_then(|v| known(&text(&v["code"]))),
                 })
             })
             .collect()
@@ -480,15 +481,6 @@ impl World for Authzen {
             version: by.version,
         };
         Ok((self.decided(made), by))
-    }
-
-    // UMA is not in this runtime, so it has registered no resource.
-    fn decide_uma(&self, _: &Evaluation, _: &str) -> Outcome {
-        Outcome {
-            xacml_decision: "NotApplicable".to_string(),
-            why: "no such UMA resource of this resource server".to_string(),
-            ..Outcome::default()
-        }
     }
 
     fn audit(&self, row: &Recorded) {

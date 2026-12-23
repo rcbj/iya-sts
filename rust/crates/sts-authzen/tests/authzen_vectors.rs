@@ -46,7 +46,8 @@ fn texts(value: &Json) -> Vec<String> {
 }
 
 fn refusal(one: &Refusal) -> Json {
-    json!({ "status": one.status, "code": one.code, "message": one.message })
+    json!({ "status": one.status, "code": one.code.as_str(),
+            "message": one.message })
 }
 
 /// Every difference, the first few of them drawn.

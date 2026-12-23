@@ -119,6 +119,7 @@ fn matches(pattern: &Option<Regex>, text: &str) -> bool {
 }
 
 /// `names(...).join(', ')` over a table of short names.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn short_names(table: &[(&str, &str)]) -> String {
     let names: Vec<&str> = table.iter().map(|(name, _)| *name).collect();
     names.join(", ")

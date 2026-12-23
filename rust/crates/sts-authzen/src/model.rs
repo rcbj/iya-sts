@@ -19,7 +19,7 @@
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value as Json};
-use sts_core::errors::codes;
+use sts_core::errors::{codes, known, ErrorCode};
 use sts_core::log::tag;
 use sts_xacml::js::{js_keys, js_length, js_slice};
 
@@ -36,14 +36,14 @@ static MODEL: LazyLock<Json> = LazyLock::new(|| {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
     pub status: u16,
-    pub code: &'static str,
+    pub code: ErrorCode,
     pub message: String,
 }
 
 impl Refusal {
     /// A 400.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn bad(code: &'static str, message: impl Into<String>) -> Refusal {
+    pub fn bad(code: ErrorCode, message: impl Into<String>) -> Refusal {
         Refusal {
             status: 400,
             code,
@@ -54,6 +54,11 @@ impl Refusal {
 
 fn list(value: &'static Json) -> &'static [Json] {
     value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// A code the model names, which a test holds to the table.
+fn coded(code: &str) -> ErrorCode {
+    known(code).unwrap_or(codes::STS_AUTHZEN_0001)
 }
 
 fn text(value: &'static Json) -> &'static str {
@@ -141,7 +146,7 @@ impl Request {
             values.retain(|(key, _)| *key != "path");
             values.push(("path", inherited.path.clone()));
         }
-        Refusal::bad(code, fill(said, &values))
+        Refusal::bad(coded(code), fill(said, &values))
     }
 
     /// `check()`: one field's value, `None` being a member not sent.
@@ -361,13 +366,13 @@ fn kind_problem(
 pub fn read(id: &str, body: &Json) -> Result<(), Refusal> {
     let Some(request) = Request::named(id) else {
         return Err(Refusal::bad(
-            codes::STS_AUTHZEN_0001.as_str(),
+            codes::STS_AUTHZEN_0001,
             "This request cannot be read.",
         ));
     };
     let Some(given) = body.as_object() else {
         return Err(Refusal::bad(
-            request.code("notObject"),
+            coded(request.code("notObject")),
             text(&request.0["notObject"]),
         ));
     };
@@ -397,7 +402,7 @@ pub fn item(id: &str, path: &str, value: &Json) -> Result<(), Refusal> {
         .or_else(|| Request::named(id).map(|one| one.code("notObject")))
         .unwrap_or(codes::STS_AUTHZEN_0001.as_str());
     let said = field.map_or("", |one| text(&one["itemRefusal"]));
-    Err(Refusal::bad(code, said))
+    Err(Refusal::bad(coded(code), said))
 }
 
 /// The names of the fields under a path of a request, in the model's order.
@@ -578,7 +583,7 @@ mod tests {
     #[test]
     fn a_missing_entity_is_named_with_its_members() {
         let refusal = read("evaluation", &json!({})).unwrap_err();
-        assert_eq!(refusal.code, "STS-AUTHZEN-0002");
+        assert_eq!(refusal.code, codes::STS_AUTHZEN_0002);
         assert_eq!(
             refusal.message,
             "The request has no subject, which AuthZEN requires \
@@ -596,8 +601,14 @@ mod tests {
         };
         assert!(asked(json!("execute_all")).is_ok());
         assert!(asked(json!(["execute_all"])).is_ok());
-        assert_eq!(asked(json!("all")).unwrap_err().code, "STS-AUTHZEN-0036");
-        assert_eq!(asked(json!(null)).unwrap_err().code, "STS-AUTHZEN-0036");
+        assert_eq!(
+            asked(json!("all")).unwrap_err().code,
+            codes::STS_AUTHZEN_0036
+        );
+        assert_eq!(
+            asked(json!(null)).unwrap_err().code,
+            codes::STS_AUTHZEN_0036
+        );
     }
 
     #[test]

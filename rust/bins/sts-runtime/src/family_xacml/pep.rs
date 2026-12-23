@@ -84,6 +84,7 @@ fn not_written(refused: &NotWritten) -> Response {
 
 impl Xacml {
     /// The point behind a request that may do this.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn point(
         &self,
         rt: &Handle,

@@ -25,7 +25,7 @@
 //! otherwise a Permit that carries one stays `false`.
 
 use serde_json::{json, Map, Value};
-use sts_core::errors::codes;
+use sts_core::errors::{codes, ErrorCode};
 use sts_xacml::attribute_rows::{Kind, Walk, WalkRow, Walked};
 use sts_xacml::builder::{
     AuthorizationRequest, AuthzenApproval, AuthzenAttribute, AuthzenFacts,
@@ -119,13 +119,13 @@ pub struct Outcome {
 }
 
 /// `VALUE_CODES`, and the code of a member no row declares.
-fn code_of(kind: Kind) -> &'static str {
+fn code_of(kind: Kind) -> ErrorCode {
     match kind {
-        Kind::Undeclared => codes::STS_AUTHZEN_0004.as_str(),
-        Kind::Null => codes::STS_AUTHZEN_0005.as_str(),
-        Kind::Type => codes::STS_AUTHZEN_0006.as_str(),
-        Kind::Array => codes::STS_AUTHZEN_0007.as_str(),
-        Kind::Object | Kind::Depth => codes::STS_AUTHZEN_0008.as_str(),
+        Kind::Undeclared => codes::STS_AUTHZEN_0004,
+        Kind::Null => codes::STS_AUTHZEN_0005,
+        Kind::Type => codes::STS_AUTHZEN_0006,
+        Kind::Array => codes::STS_AUTHZEN_0007,
+        Kind::Object | Kind::Depth => codes::STS_AUTHZEN_0008,
     }
 }
 
@@ -534,7 +534,7 @@ pub(crate) mod tests {
             let read = read(&case["body"], &rows);
             let code = match &read {
                 Ok(_) => "",
-                Err(refusal) => refusal.code,
+                Err(refusal) => refusal.code.as_str(),
             };
             assert_eq!(
                 code,
