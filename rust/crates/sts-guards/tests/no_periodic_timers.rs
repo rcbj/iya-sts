@@ -39,6 +39,12 @@ use sts_guards::{is_service_code, listed, ratchet, Workspace};
 
 /// `file|function|kind` → why it stays.
 const ALLOWED: &[(&str, &str)] = &[
+    // One request's wait for another's answer to the same question
+    // (`gnap_store.ts`'s `questionEnded()`), two seconds at most.
+    (
+        "bins/sts-runtime/src/family_gnap/stores.rs|answered|loop",
+        "a bounded wait of one request",
+    ),
     // Node's 'cluster/cluster.js|scheduleHeartbeat|timeout': the cluster
     // heartbeat. The scheduler's own leadership is a lease this renews, so
     // it cannot run on the scheduler.

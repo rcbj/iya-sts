@@ -741,6 +741,8 @@ pub struct LogoutParts {
     pub pending: sts_core::realm_store::RealmMap<Value>,
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
+    /// The GNAP grants a person gave; `None` in a process without GNAP.
+    pub gnap: Option<Arc<dyn GnapPort>>,
 }
 
 /// The sign-out, built.
@@ -832,7 +834,7 @@ impl LogoutStack {
             oid4vc: unported.clone(),
             krb5: unported.clone(),
             ldap: unported.clone(),
-            gnap: unported.clone(),
+            gnap: parts.gnap.unwrap_or_else(|| unported.clone()),
             grants: unported.clone(),
             uma: unported,
             host: Arc::new(Host {

@@ -418,6 +418,24 @@ function appconfig(name) {
   };
 }
 
+// THE JSON-LD CONTEXTS a Data Integrity proof is canonicalised with (#444,
+// sts_crypto::jsonld): copied byte for byte, because a crate compiles in
+// only what is under it, and a context that differed in one byte would be
+// another context.
+const CONTEXTS = path.join(ROOT, 'rust', 'crates', 'sts-crypto', 'contexts');
+const CONTEXT_SOURCES = ['common/crypto_impl/contexts', 'oid4vc/contexts'];
+
+function contexts() {
+  return CONTEXT_SOURCES.reduce(function (out, dir) {
+    return out.concat(fs.readdirSync(path.join(ROOT, dir)).sort()
+      .filter(function (name) { return /\.json$/.test(name); })
+      .map(function (name) {
+        return { file: path.join(CONTEXTS, name),
+                 text: fs.readFileSync(path.join(ROOT, dir, name), 'utf8') };
+      }));
+  }, []);
+}
+
 // The text each export should hold.
 function rendered() {
   return EXPORTS.map(function (one) {
@@ -426,7 +444,7 @@ function rendered() {
   }).concat(APPCONFIG.map(function (name) {
     return { file: path.join(ROOT, 'env', name + '.json'),
              text: JSON.stringify(appconfig(name)(), null, 2) + '\n' };
-  }));
+  })).concat(contexts());
 }
 
 // The exports whose committed file differs from what the table says.
@@ -459,6 +477,7 @@ if (require.main === module) {
     fs.mkdirSync(CRYPTO_DATA, { recursive: true });
     fs.mkdirSync(OAUTH_DATA, { recursive: true });
     fs.mkdirSync(TRUST_DATA, { recursive: true });
+    fs.mkdirSync(CONTEXTS, { recursive: true });
     // A file under env/ is written only where its directory exists.
     rendered().forEach(function (one) {
       fs.writeFileSync(one.file, one.text);

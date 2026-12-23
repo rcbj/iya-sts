@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! HTTP MESSAGE SIGNATURES (RFC 9421) AND CONTENT-DIGEST (RFC 9530), as
-//! `common/crypto.js` verifies them for GNAP's `httpsig` proof (RFC 9635
-//! section 7.3.1).
+//! `common/crypto.js` verifies them: for GNAP's `httpsig` proof (RFC 9635
+//! section 7.3.1), and for whatever else signs a request.
 //!
 //! The signature base is built here and the bytes are verified by
-//! `sts-crypto`: every algorithm of the HTTP Signature Algorithms registry
+//! [`crate::jws`]: every algorithm of the HTTP Signature Algorithms registry
 //! is one of RFC 7518's under another name, so one verifier serves both.
 //! The message is a request; a component of a response is refused.
 //!
@@ -15,24 +15,30 @@
 
 use std::sync::LazyLock;
 
+use crate::algorithms::{SignaturePolicy, Surface};
+use crate::jws::verify_input;
+use crate::jws_alg::{Family, Hash, JwsAlg, ALGS};
+use crate::keys::{peer_rsa_key_problem, JwsKey, KeyPolicy, Material};
+use crate::raw_sig::public_key_from_spki;
+use crate::secrets::constant_time_equals;
 use regex::Regex;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
-use sts_crypto::algorithms::{SignaturePolicy, Surface};
-use sts_crypto::jws::verify_input;
-use sts_crypto::jws_alg::{Family, Hash, JwsAlg, ALGS};
-use sts_crypto::keys::{peer_rsa_key_problem, JwsKey, KeyPolicy, Material};
-use sts_crypto::raw_sig::public_key_from_spki;
-use sts_crypto::secrets::constant_time_equals;
 
-use crate::js;
-use crate::sf::{self, Bare, InnerList, Item, Member, Params};
+use crate::structured_fields::{
+    self as sf, Bare, InnerList, Item, Member, Params,
+};
 
 /// Why a signature or a digest is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpsigRefusal {
     pub code: ErrorCode,
     pub why: String,
+}
+
+/// A value as JSON writes a string.
+fn quoted(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
 }
 
 type Checked<T> = Result<T, HttpsigRefusal>;
@@ -414,7 +420,7 @@ fn derived_value(
             format!(
                 "The request has no absolute target URI to derive {name} \
                  from (RFC 9421 section 2.2.2); got {}.",
-                js::quoted(request.target_uri)
+                quoted(request.target_uri)
             ),
         );
     };
@@ -1034,7 +1040,7 @@ pub fn verify(
     if tagged.is_empty() {
         let present: Vec<String> = all
             .iter()
-            .map(|s| s.text("tag").map_or("null".to_string(), js::quoted))
+            .map(|s| s.text("tag").map_or("null".to_string(), quoted))
             .collect();
         return refuse(
             codes::STS_KEYS_0144,
@@ -1167,7 +1173,7 @@ fn verify_one(
             codes::STS_KEYS_0134,
             format!(
                 "The signature algorithm {} is not supported.",
-                expect.algorithm.map_or("null".to_string(), js::quoted)
+                expect.algorithm.map_or("null".to_string(), quoted)
             ),
         );
     };

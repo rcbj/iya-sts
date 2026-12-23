@@ -54,6 +54,7 @@
 
 #![forbid(unsafe_code)]
 
+mod account_events;
 mod admin_api;
 mod admin_families;
 mod admin_node;
@@ -65,6 +66,7 @@ mod certificates;
 mod family;
 mod family_account;
 mod family_gate;
+mod family_gnap;
 mod family_home;
 mod family_kerberos;
 mod family_launch;

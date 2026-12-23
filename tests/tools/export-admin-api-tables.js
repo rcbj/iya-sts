@@ -197,7 +197,7 @@ function familyViewTables() {
                    } };
   out.protocolEndpoints = {};
   ['getPki', 'getAcme', 'getEst', 'getScep', 'getVerifierRequest',
-   'getVerifications'].forEach(function (id) {
+   'getVerifications', 'getCredentialClaims'].forEach(function (id) {
     const row = api.ROUTES.filter(function (one) {
       return one.operationId === id;
     })[0];

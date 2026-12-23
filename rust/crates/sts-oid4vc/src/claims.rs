@@ -173,7 +173,9 @@ fn digits(value: &str) -> String {
 }
 
 impl As {
-    fn write(self, value: &str) -> String {
+    /// `toClaim()`.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write(self, value: &str) -> String {
         match self {
             As::Text => value.to_string(),
             As::Icao => icao_nationality(value),
@@ -336,13 +338,14 @@ fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
     }
 }
 
-/// `valueFor()`: the claim's value, and the raw one it was made from. The
-/// access token first, then the directory, then the persona.
-fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
+/// `valueFor()`: the claim's value, the raw one it was made from, and where
+/// that came from. The access token first, then the directory, then the
+/// persona.
+fn value_for(row: &Row, known: &Known) -> Option<(Json, String, Source)> {
     if let [claim] = row.claim {
         let said = known.token.get(*claim).and_then(Json::as_str);
         if let Some(said) = said.filter(|said| !said.is_empty()) {
-            return Some((json!(said), said.to_string()));
+            return Some((json!(said), said.to_string(), "access token"));
         }
     }
     let multi = row.ldap == "schacCountryOfCitizenship";
@@ -356,11 +359,12 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
             if let Some(first) = values.first() {
                 let all: Vec<String> =
                     values.iter().map(|one| row.reads.write(one)).collect();
-                return Some((json!(all), (*first).clone()));
+                return Some((json!(all), (*first).clone(), "directory"));
             }
         }
         if let Some(raw) = stored.first().filter(|raw| !raw.is_empty()) {
-            return Some((json!(row.reads.write(raw)), raw.clone()));
+            let value = json!(row.reads.write(raw));
+            return Some((value, raw.clone(), "directory"));
         }
     }
     if row.from.is_empty() {
@@ -372,8 +376,11 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
     }
     let value = row.reads.write(&raw);
     let value = if multi { json!([value]) } else { json!(value) };
-    Some((value, raw))
+    Some((value, raw, "generated"))
 }
+
+/// Where a value came from, as the preview words it.
+type Source = &'static str;
 
 /// `subjectClaimsFor()`: the claims about a person, without `sub`.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -381,19 +388,47 @@ pub fn subject_claims(
     rows: &[&'static Row],
     known: &Known,
 ) -> Map<String, Json> {
-    let mut out = Map::new();
+    subject_report(rows, known).0
+}
+
+/// The same, with what an administrator is shown of each: its attribute,
+/// its claim and value, and where that came from.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn subject_report(
+    rows: &[&'static Row],
+    known: &Known,
+) -> (Map<String, Json>, Vec<Json>) {
+    let (mut out, mut report) = (Map::new(), Vec::new());
     for row in rows {
-        let Some((value, raw)) = value_for(row, known) else {
+        let Some((value, raw, source)) = value_for(row, known) else {
             continue;
         };
+        report.push(json!({
+            "ldap": row.ldap, "claim": row.claim.join("."), "value": value,
+            "source": source, "ldpTerm": row.ldp_term,
+        }));
         put(&mut out, row.claim, value);
         // The Claims Registration's `address.country_code`: the country
         // once more, as alpha-3.
         if row.ldap == "c" {
-            put(&mut out, &["address", "country_code"], json!(alpha3(&raw)));
+            let code = json!(alpha3(&raw));
+            report.push(json!({
+                "ldap": row.ldap, "claim": "address.country_code",
+                "value": code, "source": source, "ldpTerm": null,
+            }));
+            put(&mut out, &["address", "country_code"], code);
         }
     }
-    out
+    (out, report)
+}
+
+/// The catalogue's row of an attribute, however its name is cased.
+#[tracing::instrument(level = "debug")]
+pub fn listed(name: &str) -> Option<&'static Row> {
+    let wanted = name.trim_matches(js::is_space).to_lowercase();
+    CATALOGUE
+        .iter()
+        .find(|row| row.ldap.to_lowercase() == wanted)
 }
 
 #[cfg(test)]

@@ -5,9 +5,10 @@
 //! [`Credentials`] over the authorization server, the passwords, the
 //! console's roster and the register of applications.
 //!
-//! Two credentials have no verifier in this runtime, and are refused: a
-//! GNAP access token cannot be judged, and a client certificate is not an
-//! identity here, so a request that shows one is a request that shows none.
+//! A GNAP access token is judged by the GNAP family (`family_gnap::Seam`).
+//! One credential has no verifier in this runtime, and is refused: a client
+//! certificate is not an identity here, so a request that shows one is a
+//! request that shows none.
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
@@ -16,15 +17,16 @@ use sts_credentials::limits::Limit;
 use sts_oauth::answer::Body;
 use sts_oauth::userinfo::UserinfoAsk;
 use sts_ssf::auth::{
-    principal_of_claims, AuthMode, AuthRefusal, Caller, CertificateAnswer,
-    CertificateHolder, Credentials, Gate, GnapAnswer, Need, PasswordAnswer,
-    Request, TokenAnswer,
+    AuthMode, AuthRefusal, Caller, CertificateAnswer, CertificateHolder,
+    Credentials, Gate, GnapAnswer, GnapToken, Need, PasswordAnswer, Request,
+    TokenAnswer,
 };
-use sts_ssf::ports::People as _;
 use tokio::runtime::Handle;
 
+use crate::family_gnap::Carrying;
+
 use super::here::Here;
-use super::stores::{field, object, Object};
+use super::stores::{field, object};
 use super::wire::Arrived;
 
 /// The door guesses at a password are counted at.
@@ -81,44 +83,6 @@ impl Asking<'_> {
             address: None,
         }
     }
-    /// THE ROLE CHECK, here until a token is issued with only the scopes its
-    /// roles authorize (`narrowScope()` and its `ssfRoleCheck()`); this
-    /// function and its one call go then. A Shared Signals permission stands
-    /// while the application is a member of the role that authorizes it and,
-    /// where the token is a person's, the person is in one of the role's
-    /// groups.
-    fn keep_authorized(&self, claims: &mut Object) {
-        let roles = &self.here.shared.registers.roles;
-        let client = field(claims, "client_id").to_lowercase();
-        let person = Some(principal_of_claims(claims))
-            .filter(|who| who.to_lowercase() != client)
-            .map(|sub| {
-                let name = self.here.name_for_subject(&sub);
-                let name = if name.is_empty() { sub } else { name };
-                roles.groups_of(&name)
-            });
-        let has = |all: &[String], one: &str| {
-            all.iter().any(|held| held.eq_ignore_ascii_case(one))
-        };
-        let stands = |scope: &str| {
-            let role = match scope {
-                "ssf.read" => "SSF_READ",
-                "ssf.manage" => "SSF_MANAGE",
-                _ => return true,
-            };
-            roles.read(role).is_some_and(|row| {
-                !client.is_empty()
-                    && has(&row.applications, &client)
-                    && person.as_ref().is_none_or(|groups| {
-                        groups.iter().any(|one| has(&row.groups, one))
-                    })
-            })
-        };
-        let scope = field(claims, "scope");
-        let kept: Vec<&str> =
-            scope.split_whitespace().filter(|one| stands(one)).collect();
-        claims.insert("scope".to_string(), json!(kept.join(" ")));
-    }
     fn counts(&self) -> bool {
         self.here.mode("verifiesCredentials", true)
     }
@@ -145,12 +109,11 @@ impl Credentials for Asking<'_> {
         let oauth = &self.here.shared.deps.oauth;
         match oauth.userinfo.presented(&ask, "the SSF endpoints").await {
             Ok(token) if token.verified => {
-                let mut claims = object(token.claims);
+                let claims = object(token.claims);
                 let jti = field(&claims, "jti");
                 if !jti.is_empty() && oauth.tokens.register.is_revoked(&jti) {
                     return TokenAnswer::Unverified;
                 }
-                self.keep_authorized(&mut claims);
                 TokenAnswer::Verified {
                     claims,
                     dpop: token.scheme == "dpop",
@@ -181,11 +144,46 @@ impl Credentials for Asking<'_> {
     }
 
     async fn gnap_token(&self) -> GnapAnswer {
-        GnapAnswer::Unjudged
+        let sent = self.sent;
+        // No certificate reaches here, so a token bound to one is refused.
+        let asked = Carrying {
+            method: &sent.method,
+            base: &sent.base,
+            target: &sent.target,
+            headers: &sent.headers,
+            body: sent.body.as_bytes(),
+            peer: None,
+        };
+        let gnap = &self.here.shared.deps.oauth.gnap;
+        match gnap.authenticate(&asked).await {
+            None => GnapAnswer::Unjudged,
+            Some(Err(no)) => GnapAnswer::Refused {
+                code: Some(no.code),
+                why: no.why,
+                err: no.gnap_error.to_string(),
+            },
+            Some(Ok(token)) => {
+                let said =
+                    |name: &str| field(&object(token.record.clone()), name);
+                GnapAnswer::Accepted(GnapToken {
+                    instance_id: said("instanceId"),
+                    format: said("format"),
+                    method: token.method.to_string(),
+                    rs_identifiers: token.record["rsIdentifiers"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|one| one.as_str().unwrap_or("?").to_string())
+                        .collect(),
+                    access: token.record["access"].clone(),
+                })
+            }
+        }
     }
 
-    fn gnap_covers(&self, _: &Json, _: &Json) -> bool {
-        false
+    fn gnap_covers(&self, access: &Json, wanted: &Json) -> bool {
+        let access = access.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        sts_gnap::access::covers(access, std::slice::from_ref(wanted))
     }
 
     async fn door_blocked(&self, user: &str) -> bool {

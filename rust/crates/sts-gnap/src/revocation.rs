@@ -209,7 +209,13 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         let Some(app) = self.service.application(identifier) else {
             return self.end_for_client(identifier, how);
         };
-        let named = self.entry_key_identities(&app);
+        self.end_for_keys_left(&app, how)
+    }
+
+    /// The same, of the entry as whoever changed it holds it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn end_for_keys_left(&self, app: &Application, how: &Ending) -> usize {
+        let named = self.entry_key_identities(app);
         self.end_where(how, |grant| {
             let held = self.grant_key_identities(grant);
             grant.client() == app.identifier

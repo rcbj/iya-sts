@@ -43,6 +43,10 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|kind`, once for each.
 const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/admin_identity.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -110,6 +114,11 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap.rs|expiry_job",
+        "each row by a statement of its own: an ended grant is ended again \
+         by the next run",
     ),
     (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",

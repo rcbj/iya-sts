@@ -165,7 +165,8 @@ fn words(format: Format) -> Words {
 }
 
 /// `admin.listField()` of a body that was read already.
-fn list_field(body: &Json, name: &str) -> Vec<String> {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(super) fn list_field(body: &Json, name: &str) -> Vec<String> {
     match body.get(name) {
         Some(Json::Array(all)) => {
             all.iter().map(|one| js::or_empty(Some(one))).collect()
@@ -177,7 +178,8 @@ fn list_field(body: &Json, name: &str) -> Vec<String> {
     }
 }
 
-fn joined(names: &[String], none: &str) -> String {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(super) fn joined(names: &[String], none: &str) -> String {
     if names.is_empty() {
         none.to_string()
     } else {

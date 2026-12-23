@@ -7,36 +7,22 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::sync::{Arc, Mutex};
-
 use serde_json::json;
-use sts_core::realm;
 use sts_directory::protected::ProtectedFields;
 use sts_directory::{Operation, Request};
-use sts_registers::port::Approvals;
 
 use crate::admin_api::first_start::tests::started;
 use crate::stack::Stack;
 
 /// THE SLOTS THIS RUNTIME HAS NO FAMILY FOR YET. Take a line out with the
 /// change that fills it; a line is never added for a slot that was filled.
-const NOT_HERE_YET: [&str; 2] =
-    ["GNAP approvals", "Shared Signals of a changed credential"];
+const NOT_HERE_YET: [&str; 0] = [];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_slot_is_filled_but_those_known_to_be_missing() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
     assert_eq!(stack.unfilled(), NOT_HERE_YET);
     stack.stop().await;
-}
-
-struct Told(Mutex<Vec<(String, String)>>);
-
-impl Approvals for Told {
-    fn forget_approver(&self, name: &str) {
-        let one = (realm::current_id(), name.to_string());
-        self.0.lock().unwrap().push(one);
-    }
 }
 
 /// A deletion through the door SCIM's, LDAP's and the API's share.
@@ -56,38 +42,33 @@ fn delete(stack: &Stack, dn: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
-    let told = Arc::new(Told(Mutex::default()));
-    // Another family's filling, or this one: the first is the one kept.
-    if !stack.forgetters.approvals(told.clone()) {
-        stack.stop().await;
-        return;
-    }
+    let approvers = stack.handles.handle_for("gnap.approvers").unwrap();
+    let approvers = &approvers.access;
+    let all = Some(json!(["dora", "emil", "keepers"]));
+    approvers.write("default", "app", all.clone()).unwrap();
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let admin = &stack.admin;
-    for name in ["dora", "emil"] {
-        let dn = format!("uid={name},ou=users,{base}");
+    let make = |dn: &str, attribute: &str, name: &str| {
         admin.dir.reload();
         admin.act(|t| {
-            let held = [("uid".to_string(), vec![name.to_string()])];
-            t.put_entry(0, &dn, &held, Some("test"), None).unwrap();
+            let held = [(attribute.to_string(), vec![name.to_string()])];
+            t.put_entry(0, dn, &held, Some("test"), None).unwrap();
         });
         admin.dir.reload();
-        delete(&stack, &dn);
-    }
+    };
     // A group is nobody's approver.
     let group = format!("cn=keepers,ou=groups,{base}");
-    admin.dir.reload();
-    admin.act(|t| {
-        let held = [("cn".to_string(), vec!["keepers".to_string()])];
-        t.put_entry(0, &group, &held, Some("test"), None).unwrap();
-    });
-    admin.dir.reload();
+    make(&group, "cn", "keepers");
     delete(&stack, &group);
-    let heard = told.0.lock().unwrap().clone();
-    let default = realm::DEFAULT_ID.to_string();
-    assert_eq!(
-        heard,
-        [(default.clone(), "dora".into()), (default, "emil".into())]
-    );
+    assert_eq!(approvers.read("default", "app"), all);
+    for (name, left) in [
+        ("Dora", json!(["emil", "keepers"])),
+        ("emil", json!(["keepers"])),
+    ] {
+        let dn = format!("uid={name},ou=users,{base}");
+        make(&dn, "uid", name);
+        delete(&stack, &dn);
+        assert_eq!(approvers.read("default", "app"), Some(left));
+    }
     stack.stop().await;
 }
