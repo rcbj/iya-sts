@@ -113,6 +113,17 @@ where
         .collect()
 }
 
+/// Takes out this realm's rows past their life: housekeeping, and no
+/// unit's (`RealmView::retain`).
+fn sweep<V>(map: &RealmMap<V>, expires_ms: impl Fn(&V) -> i64)
+where
+    V: Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+{
+    let now = sts_core::time::now_ms_f64() as i64;
+    map.in_realm(&realm::current_id())
+        .retain(|_, row| expires_ms(row) >= now);
+}
+
 impl Stores {
     /// What this realm's credentials assert.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -275,6 +286,7 @@ impl OfferStore for Stores {
         self.issuer_states.set(key, record);
     }
     fn put_code(&self, key: &str, record: PreAuthorized) {
+        sweep(&self.codes, |row| row.expires_ms);
         self.codes.set(key, record);
     }
     fn code(&self, key: &str) -> Option<PreAuthorized> {
@@ -287,10 +299,7 @@ impl OfferStore for Stores {
 
 impl NonceStore for Stores {
     fn put(&self, key: &str, expires_ms: i64) {
-        let now = sts_core::time::now_ms_f64();
-        self.nonces
-            .in_realm(&realm::current_id())
-            .retain(|_, expires| *expires >= now as i64);
+        sweep(&self.nonces, |at| *at);
         // The value is the expiry, so the one that ends first is the oldest.
         make_room(&self.nonces, self.most("oid4vci.cNonceCacheSize"), |at| *at);
         self.nonces.set(key, expires_ms);
@@ -305,16 +314,14 @@ impl NonceStore for Stores {
 
 impl DeferredStore for Stores {
     fn put(&self, key: &str, record: Deferred) {
+        sweep(&self.deferred, |row| row.expires_ms);
         self.deferred.set(key, record);
     }
     fn get(&self, key: &str) -> Option<Deferred> {
         self.deferred.get(key)
     }
-    // Once in this process. The caller claims the transaction as well, which
-    // is what holds between nodes.
-    fn take(&self, key: &str) -> Option<Deferred> {
-        let held = self.deferred.get(key)?;
-        self.deferred.delete(key).then_some(held)
+    fn remove(&self, key: &str) {
+        self.deferred.delete(key);
     }
 }
 

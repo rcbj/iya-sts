@@ -210,6 +210,7 @@ fn transaction_of(v: &Json) -> Transaction {
     let queries = v["queries"].as_object().unwrap();
     let sign_in = Some(&v["signIn"]).filter(|one| one.is_object());
     Transaction {
+        completion_uri: String::new(),
         id: or_text(&v["id"]),
         state: or_text(&v["state"]),
         nonce: or_text(&v["nonce"]),

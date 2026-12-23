@@ -777,8 +777,8 @@ impl DeferredStore for Waiting {
     fn get(&self, key: &str) -> Option<Deferred> {
         self.0.lock().unwrap().get(key).cloned()
     }
-    fn take(&self, key: &str) -> Option<Deferred> {
-        self.0.lock().unwrap().remove(key)
+    fn remove(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
     }
 }
 
@@ -798,18 +798,19 @@ fn later(store: &Waiting) -> String {
     defer(store, &Counting(AtomicU64::new(0)), record).unwrap()
 }
 
-#[test]
-fn deferred_credentials_and_notifications_are_nodes() {
+#[tokio::test]
+async fn deferred_credentials_and_notifications_are_nodes() {
     let Some(all) = issuing("later") else { return };
     let mut t = Tally::default();
     let cases = list(&all["deferred"]);
     for turns in cases.chunks(3) {
         let store = Waiting::default();
+        let once = Once::default();
         let id = later(&store);
         for case in turns {
             let asked = if case["id"] == "tx" { &id } else { "other" };
             let at = case["at"].as_i64().unwrap();
-            let rust = match collect(&store, asked, at) {
+            let rust = match collect(&store, &once, asked, at).await {
                 Ok(Collected::Pending) => (202, String::new()),
                 Ok(Collected::Ready(_)) => (200, String::new()),
                 Err(e) => (400, e.code.as_str().to_string()),
@@ -865,14 +866,16 @@ fn deferred_credentials_and_notifications_are_nodes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_deferred_credential_is_collected_once() {
     let store = Arc::new(Waiting::default());
+    let once = Arc::new(Once::default());
     let id = later(&store);
     let barrier = Arc::new(tokio::sync::Barrier::new(32));
     let mut tasks = Vec::new();
     for _ in 0..32 {
         let (store, id, barrier) = (store.clone(), id.clone(), barrier.clone());
+        let once = once.clone();
         tasks.push(tokio::spawn(async move {
             barrier.wait().await;
-            collect(&*store, &id, T + 5000).is_ok()
+            collect(&*store, &*once, &id, T + 5000).await.is_ok()
         }));
     }
     let mut collected = 0;

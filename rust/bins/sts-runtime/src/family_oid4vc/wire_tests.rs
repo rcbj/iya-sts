@@ -33,25 +33,35 @@ pub(super) struct Reply {
 }
 
 impl Reply {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn text(&self) -> String {
         String::from_utf8_lossy(&self.raw).to_string()
     }
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn json(&self) -> Json {
         serde_json::from_slice(&self.raw)
             .unwrap_or_else(|e| panic!("{e}: {}", self.text()))
     }
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn error(&self) -> (u16, String) {
         let error = self.json()["error"].as_str().unwrap_or("").to_string();
         (self.status, error)
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) async fn start(more: Json) -> Running {
     let mut operator = json!({ "persistence": { "mode": "memory" } });
     for (group, values) in more.as_object().unwrap() {
         operator[group] = values.clone();
     }
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    // The whole of these tests is run with units of work on and off.
+    let units = "STS_PERSISTENCE_ATOMIC_UNITS";
+    let env: HashMap<String, String> = std::env::var(units)
+        .map(|on| (units.to_string(), on))
+        .into_iter()
+        .collect();
+    let settings = Arc::new(Settings::new(operator, env));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     let stack = Arc::new(stack);
@@ -75,6 +85,7 @@ pub(super) async fn start(more: Json) -> Running {
 
 impl Running {
     /// The base URL of a realm, `''` for the default one.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn base(&self, realm: &str) -> String {
         let prefix = match realm {
             "" => String::new(),
@@ -83,6 +94,7 @@ impl Running {
         format!("http://{}{prefix}", self.at)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn send(
         &self,
         method: &str,
@@ -117,10 +129,12 @@ impl Running {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn get(&self, url: &str) -> Reply {
         self.send("GET", url, &[], "").await
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn post(
         &self,
         url: &str,
@@ -135,6 +149,7 @@ impl Running {
         self.send("POST", url, &headers, &body.to_string()).await
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn nonce(&self, base: &str) -> String {
         let url = format!("{base}/oid4vci/nonce");
         let said = self.post(&url, "", &json!({})).await;
@@ -144,6 +159,7 @@ impl Running {
     }
 
     /// An access token this realm signs.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn token(&self, realm_id: &str, more: Json) -> String {
         let registry = &self.stack.registry;
         let one = match realm_id {
@@ -174,6 +190,7 @@ impl Running {
         .await
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn stop(self) {
         self.server.abort();
         self.stack.stop().await;
@@ -186,12 +203,14 @@ pub(super) struct Wallet {
 }
 
 impl Wallet {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn new() -> Wallet {
         let key = sts_crypto::jws::generate_key("ES256").unwrap();
         let jwk = key.public_jwk().unwrap().unwrap();
         Wallet { key, jwk }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn sign(&self, header: &Json, payload: &Json) -> String {
         let input = format!(
             "{}.{}",
@@ -202,6 +221,7 @@ impl Wallet {
         format!("{input}.{}", sts_crypto::b64::encode(&made))
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn proof(&self, issuer: &str, nonce: &str) -> String {
         self.sign(
             &json!({ "alg": "ES256", "typ": "openid4vci-proof+jwt",
@@ -212,17 +232,20 @@ impl Wallet {
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn request(config: &str, proof: &str) -> Json {
     json!({ "credential_configuration_id": config,
             "proofs": { "jwt": [proof] } })
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn claims_of(jws: &str) -> (Json, Json) {
     let read = sts_crypto::jws::decode_jws(jws).unwrap();
     (read.header, read.payload)
 }
 
 /// Whether one of the keys published verifies a JWS.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn verified_by(jws: &str, jwk: &Json) -> bool {
     let (input, signature) = jws.rsplit_once('.').unwrap();
     let alg = claims_of(jws).0["alg"].as_str().unwrap().to_string();
@@ -359,7 +382,16 @@ async fn a_token_and_a_proof_are_held_to_the_rules_of_product_mode() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn of_many_requests_with_one_nonce_one_is_issued() {
-    let run = Arc::new(start(json!({})).await);
+    one_nonce_many_requests(false).await;
+    one_nonce_many_requests(true).await;
+}
+
+/// With units of work on, a loser that wrote to the nonce's row would undo
+/// the winner, and nobody would have a credential.
+async fn one_nonce_many_requests(units: bool) {
+    let units = json!({ "persistence": { "mode": "memory",
+                                         "atomicUnits": units } });
+    let run = Arc::new(start(units).await);
     let base = run.base("");
     let token = run.token("", json!({})).await;
     let wallet = Wallet::new();
@@ -392,7 +424,15 @@ async fn of_many_requests_with_one_nonce_one_is_issued() {
 /// collected once, by however many ask at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn a_deferred_credential_is_collected_once() {
-    let run = start(json!({ "oid4vci": { "deferredReadyMs": 300 } })).await;
+    one_collected(false).await;
+    one_collected(true).await;
+}
+
+async fn one_collected(units: bool) {
+    let more = json!({ "oid4vci": { "deferredReadyMs": 300 },
+                       "persistence": { "mode": "memory",
+                                        "atomicUnits": units } });
+    let run = start(more).await;
     let run = Arc::new(run);
     let base = run.base("");
     let token = run.token("", json!({})).await;

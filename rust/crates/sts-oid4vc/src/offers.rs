@@ -367,7 +367,7 @@ impl Offers<'_> {
             ));
         };
         if record.expires_ms < self.now_ms {
-            self.store.remove_code(&key);
+            // The store's own expiry takes it out.
             return Ok(refuse(
                 codes::STS_OAUTH_0208,
                 "The pre-authorized code has expired.",
@@ -425,16 +425,20 @@ impl Offers<'_> {
             ));
         };
         if failures >= limit {
-            self.store.remove_code(key);
             // Whoever else held it is refused; an answer of "used" is the
-            // same end.
-            if let Claimed::Unavailable(why) = self.claim(code, &record).await {
-                tracing::error!(
-                    "{}vc_offers: a pre-authorized code could not be spent \
-                     ({}).",
-                    tag(codes::STS_VC_0051),
-                    why
-                );
+            // same end, and that request took the row out.
+            match self.claim(code, &record).await {
+                Claimed::First => self.store.remove_code(key),
+                Claimed::Used => {}
+                Claimed::Unavailable(why) => {
+                    self.store.remove_code(key);
+                    tracing::error!(
+                        "{}vc_offers: a pre-authorized code could not be \
+                         spent ({}).",
+                        tag(codes::STS_VC_0051),
+                        why
+                    );
+                }
             }
             tracing::warn!(
                 "{}vc_offers: a pre-authorized code was SPENT after {} wrong \
@@ -521,9 +525,13 @@ impl Offers<'_> {
         checked: Checked,
     ) -> VcResult<Result<Redeemed, GrantRefusal>> {
         let Checked { code, record } = checked;
-        self.store.remove_code(&key_of(&code)?);
         Ok(match self.claim(&code, &record).await {
-            Claimed::First => Ok(Redeemed { record }),
+            Claimed::First => {
+                // The winner's to write, and nobody else's: a loser that
+                // took the row out would undo the one that redeemed it.
+                self.store.remove_code(&key_of(&code)?);
+                Ok(Redeemed { record })
+            }
             Claimed::Used => {
                 tracing::warn!(
                     "{}vc_offers: a pre-authorized code this process still \
@@ -537,6 +545,7 @@ impl Offers<'_> {
                 )
             }
             Claimed::Unavailable(why) => {
+                self.store.remove_code(&key_of(&code)?);
                 tracing::error!(
                     "{}vc_offers: whether a pre-authorized code was already \
                      redeemed could not be asked of the claim store ({}). It \

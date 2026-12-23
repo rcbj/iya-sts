@@ -33,9 +33,7 @@ use sts_oid4vc::mdoc_issue::{
     element_for_oidc, name_of, post_quantum_algs, MdocIssuer, NewMdoc,
 };
 use sts_oid4vc::offers::{key_of, random_id, Offers};
-use sts_oid4vc::ports::{
-    Claimed, JosePolicy as _, OneTimeValues, Settings as _,
-};
+use sts_oid4vc::ports::{JosePolicy as _, Settings as _};
 use sts_oid4vc::proofs::{
     HolderKey, HolderKeys, Nonces, ProofVerifier, Proofs, VciRefusal,
 };
@@ -52,8 +50,6 @@ use super::{
 };
 
 const LAST: &str = "last";
-/// A deferred credential is one request's, on every node.
-const COLLECTED: &str = "oid4vci.deferred-transaction";
 
 /// The access token a request presented, and whom it is about.
 struct Token {
@@ -1224,22 +1220,13 @@ impl Vc {
         let body = self.body(asked).await?;
         let id = js::or_empty(body.get("transaction_id"));
         let stores: &Stores = &self.stores;
-        let ready = match request::collect(stores, &id, now_ms()) {
+        let once = &self.once;
+        let found = request::collect(stores, once, &id, now_ms()).await;
+        let ready = match found {
             Err(e) => return Err(sent(&e)),
             Ok(Collected::Pending) => return Ok(self.pending(&id)),
             Ok(Collected::Ready(ready)) => *ready,
         };
-        // Another node may hold the row still: the claim is one request's.
-        let left = (ready.expires_ms - now_ms()).max(0) + 60_000;
-        let claimed = self.once.claim(COLLECTED, &id, left).await;
-        if claimed != Claimed::First {
-            return Err(sent(&VciRefusal::new(
-                "invalid_transaction_id",
-                codes::STS_VC_0020,
-                "That transaction_id was not issued by this Credential \
-                 Issuer, or it has already been used.",
-            )));
-        }
         let config = sts_oid4vc::configs::config(&ready.config_id)
             .unwrap_or(&CONFIGS[0]);
         if !ready.holder_kids.is_empty() {
