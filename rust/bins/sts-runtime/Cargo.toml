@@ -26,6 +26,7 @@ sts-oauth.workspace = true
 sts-tls.workspace = true
 sts-authn.workspace = true
 sts-authn-api.workspace = true
+sts-authzen.workspace = true
 sts-devices.workspace = true
 sts-directory.workspace = true
 sts-registers.workspace = true

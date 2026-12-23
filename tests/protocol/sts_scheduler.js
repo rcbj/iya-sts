@@ -32,6 +32,9 @@
 //      purpose has its realm jobs listed, and once it is removed no answer —
 //      through the balancer, from every node — lists a job or a run in it,
 //      and the history job is a cluster job every ten minutes.
+//   8. A PART OF THE REPORT IS ASKED FOR: a page of the jobs, the runs of one
+//      job, those of one outcome, and one run by its id; and asked for by
+//      many at once, a run of a job is queued once.
 //
 // No sleep waits for a job: each wait is a bounded poll on the condition, at
 // the tick the service runs at (`scheduler.tickS`).
@@ -819,6 +822,114 @@ async function aRemovedRealmsJobsGo() {
   log.debug("Leaving aRemovedRealmsJobsGo().");
 }
 
+async function aPartOfTheReport() {
+  log.debug("Entering aPartOfTheReport().");
+  log.info("=== 8. a page, a filter, one run; and one run asked by many ===");
+  const HISTORY = "scheduler.history";
+  const page = await api("GET", "/admin-api/scheduler?per=3");
+  check("a page of three holds three jobs, and says how many there are",
+        function () {
+          assert.strictEqual(page.status, HttpStatus.OK, page.text.slice(0,
+            300));
+          assert.strictEqual(page.body.jobs.length, 3, page.text.slice(0,
+            300));
+          assert.ok(page.body.runs.length <= 3, "it holds " +
+                    page.body.runs.length + " runs");
+          const paging = page.body.jobsPaging;
+          assert.ok(paging.total > 3, JSON.stringify(paging));
+          assert.strictEqual(paging.pages, Math.ceil(paging.total / 3),
+                             JSON.stringify(paging));
+        });
+  const next = await api("GET",
+                         "/admin-api/scheduler?per=3&jobsPage=2");
+  check("and the next page holds others", function () {
+    const first = page.body.jobs.map(function (j) {
+      return j.id + "@" + j.realm;
+    });
+    assert.ok(next.body.jobs.length > 0, next.text.slice(0, 300));
+    next.body.jobs.forEach(function (j) {
+      assert.ok(first.indexOf(j.id + "@" + j.realm) < 0,
+                j.id + "@" + j.realm + " is on both pages");
+    });
+  });
+  // ASKED BY MANY AT ONCE. A run that is queued is the one everybody else
+  // who asks is given; the leader may start it between two of the requests,
+  // and whoever asks after that is given the next. How many runs that makes
+  // is a question of how fast the service answers, so it is not asked; that
+  // no run was queued while another was still waiting is.
+  const asked = [];
+  for (let i = 0; i < 12; i++) {
+    asked.push(api("POST", "/admin-api/scheduler/run", { job: HISTORY }));
+  }
+  const answers = await Promise.all(asked);
+  const made = [];
+  check("twelve who ask at once are each given a run, one of them its first",
+        function () {
+          answers.forEach(function (r) {
+            assert.strictEqual(r.status, HttpStatus.ACCEPTED, r.text.slice(0,
+              300));
+            if (made.indexOf(r.body.runId) < 0) {
+              made.push(r.body.runId);
+            }
+          });
+          const joined = answers.filter(function (r) {
+            return r.body.alreadyQueued === true;
+          }).length;
+          assert.strictEqual(made.length + joined, answers.length,
+                             made.length + " run(s), " + joined +
+                             " who were told of one already queued");
+        });
+  const details = [];
+  for (let i = 0; i < made.length; i++) {
+    await until("the run " + made[i] + " to succeed", async function () {
+      const r = await api("GET", "/admin-api/scheduler?run=" +
+                          encodeURIComponent(made[i]));
+      if (r.body && r.body.found && r.body.detail.state === "succeeded") {
+        details.push(r.body.detail);
+        return true;
+      }
+      return false;
+    });
+  }
+  check("and no run was queued while another was still waiting", function () {
+    const inOrder = details.map(function (d) {
+      return { id: d.runId, queued: new Date(d.queuedAt).getTime(),
+               started: new Date(d.startedAt).getTime() };
+    }).sort(function (a, b) {
+      return a.queued - b.queued;
+    });
+    inOrder.forEach(function (one, i) {
+      assert.ok(one.queued > 0 && one.started >= one.queued,
+                JSON.stringify(one));
+      assert.ok(i === 0 || inOrder[i - 1].started <= one.queued,
+                JSON.stringify([inOrder[i - 1], one]));
+    });
+  });
+  const runId = made[0];
+  const ofOne = await api("GET", "/admin-api/scheduler?job=" + HISTORY +
+                          "&outcome=succeeded&per=200");
+  check("the runs of one job that succeeded are those alone, this one " +
+        "among them", function () {
+    const runs = ofOne.body.runs;
+    assert.ok(runs.some(function (r) {
+      return r.runId === runId;
+    }), "the run is not among " + runs.length);
+    runs.forEach(function (r) {
+      assert.strictEqual(r.jobId, HISTORY, JSON.stringify(r));
+      assert.strictEqual(r.state, "succeeded", JSON.stringify(r));
+    });
+    assert.deepStrictEqual(ofOne.body.filters,
+                           { job: HISTORY, outcome: "succeeded" });
+  });
+  const none = await api("GET", "/admin-api/scheduler?run=no-such-run");
+  check("a run nobody made is not found, with 200", function () {
+    assert.strictEqual(none.status, HttpStatus.OK, none.text.slice(0, 300));
+    assert.strictEqual(none.body.found, false, none.text.slice(0, 300));
+    assert.strictEqual(none.body.detail, null, none.text.slice(0, 300));
+  });
+  log.debug("Leaving aPartOfTheReport().");
+}
+
 async function main() {
   log.debug("Entering main().");
   const admin = "sched-admin-" + STAMP;
@@ -831,6 +942,7 @@ async function main() {
   await aRealmTokenIsConfined();
   await theClusterAgrees();
   await aRemovedRealmsJobsGo();
+  await aPartOfTheReport();
   log.info("sts_scheduler: " + checks + " check(s) passed.");
   log.debug("Leaving main().");
 }

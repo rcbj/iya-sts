@@ -624,7 +624,17 @@ impl Federation {
                 // Another node was as quick, and its client is the one.
                 ClaimRefused::Held => NotMade::Busy,
                 ClaimRefused::Store(why) => {
-                    NotMade::Done(no(codes::STS_FED_0271, why))
+                    let code = codes::STS_CLUSTER_0013;
+                    tracing::error!(
+                        "{}federation: whether another node registered {id} \
+                         could not be asked: {why}",
+                        sts_core::log::tag(code)
+                    );
+                    NotMade::Done(no(
+                        code,
+                        "Whether another request registered this \
+                         relationship could not be asked just now. Try again.",
+                    ))
                 }
             })?)
         };

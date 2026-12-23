@@ -3052,6 +3052,11 @@ const JOBS = [
   { file: 'sts_federation_consumer_providers.js', browser: false,
     optIn: '444',
     local: true },
+  // #444: a person's connected accounts through the portal's own token:
+  // connected, refused, asked to sign in again and taken away. Dialled at
+  // OUTBOUND_TEST_HOST.
+  { file: 'sts_connected_accounts.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): one sign-in through each named social provider's dummy —
   // companion/social_idps.js served by this job, dialled at
   // OUTBOUND_TEST_HOST (social_idp_signins).
@@ -3198,6 +3203,11 @@ const JOBS = [
   // /access/v1/evaluation(s), in both modes (authzen_token_exchange).
   // Posts an outside test Root to the client truststore and removes it.
   { file: 'sts_authzen_token_exchange.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): the external AuthZEN PDP asked before a token exchange
+  // issues: a listener of this job's is the decision point. Its own realm
+  // (authzen_external_pdp).
+  { file: 'sts_authzen_external_pdp.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): the access-control policy as a request reaches it — the
   // portal's own account, a realm's override refusing it, disabled and

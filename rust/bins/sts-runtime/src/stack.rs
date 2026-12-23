@@ -1270,6 +1270,7 @@ impl Stack {
                 documents: documents.clone(),
                 signals: signals.clone(),
                 claims: enroll_claims.clone(),
+                scheduler: scheduler.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),

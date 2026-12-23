@@ -349,6 +349,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         consents: None,
         offers: none_offered(),
         uma: Default::default(),
+        fine: Arc::default(),
         servers: None,
         sightings: Default::default(),
     }

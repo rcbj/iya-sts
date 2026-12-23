@@ -2,61 +2,44 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! AN AUTHZEN ACCESS EVALUATION, AS AN XACML REQUEST, AND ITS DECISION BACK
-//! — PORTED (#1179). A port of `authzen/authzen_map.ts`, which argues every
-//! rule; PURE, as that file is: no I/O, no route, no store.
+//! (`authzen/authzen_map.ts`, which argues every rule). PURE, as that file
+//! is: no I/O, no route, no store.
 //!
-//! **ONE REQUEST IS MAPPED ONE WAY IN BOTH PLACES.** The same members
-//! refused, the same identifiers, the same value rules (the row's datatype
-//! wins; `null` refused; an array only for a `bag` row; a nested object only
-//! through declared dotted rows; an undeclared property refused in every
-//! mode; absent and empty kept apart by the trusted `supplied` bag), the
-//! same codes and statuses, and the request built by `sts-xacml`'s
-//! `AuthorizationRequest::authzen()`, the port of `xacml_request.js`'s.
-//! `xacml-pep/authzen_cases.json` is the one table both are held to.
+//! **ONE REQUEST IS MAPPED ONE WAY**, by the service and by the remote PEP
+//! (#1179): the shape is the model's, a property reaches the policy only by
+//! a declared catalogue row, and the request is built by `sts-xacml`'s
+//! `AuthorizationRequest`. `xacml-pep/authzen_cases.json` is the one table
+//! this file and Node's are held to.
 //!
 //! **THE RESULT IS FAIL-CLOSED** (decision 8 on #563): `true` only on a
-//! Permit carrying nothing this PDP cannot discharge — `enforce.rs`
-//! deny-biased, whatever `PEP_BIAS` says, because the bias is this PEP's
-//! rule for `/protected` and the AuthZEN caller enforces the answer itself.
-//! Deny, NotApplicable and an Indeterminate over a missing attribute are an
-//! ordinary `false`; an Indeterminate over a processing or syntax error, or
-//! a root policy this container would not load, is a FAULT — a 500, or a
-//! batch item's `context.error` — never a denial.
+//! Permit carrying nothing this PDP cannot discharge, whatever bias a PEP
+//! is configured with, because the AuthZEN caller enforces the answer
+//! itself. Deny, NotApplicable and an Indeterminate over a missing attribute
+//! are an ordinary `false`; an Indeterminate over a processing or syntax
+//! error, or a policy that would not load, is a FAULT — a 500, or a batch
+//! item's `context.error` — never a denial.
 //! `urn:sts:xacml:obligation:log` is the one obligation discharged. An
 //! obligation of any other id is handed in `context.obligations` only when
 //! the PEP declared, in `context.supported_obligations`, every type the
 //! answer carries and the realm's obligations profile is on (#1177, #1205);
 //! otherwise a Permit that carries one stays `false`.
-//!
-//! **WHAT IS NOT BYTE-FOR-BYTE THE SERVICE'S**: the sentence a refusal
-//! carries when a STRING will not parse at the row's datatype quotes this
-//! engine's error rather than the JavaScript one's, and `reason_admin` is
-//! `enforce.rs`'s sentence rather than `xacml.ts`'s. Neither decides
-//! anything; the code, the status and the decision are the contract.
 
 use serde_json::{json, Map, Value};
-use sts_core::errors::codes;
+use sts_core::errors::{codes, ErrorCode};
+use sts_xacml::attribute_rows::{Kind, Walk, WalkRow, Walked};
 use sts_xacml::builder::{
-    AuthorizationRequest, AuthzenAttribute, AuthzenFacts,
+    AuthorizationRequest, AuthzenApproval, AuthzenAttribute, AuthzenFacts,
 };
-use sts_xacml::datatypes::DataTypes;
-use sts_xacml::model::{types, Decision, StatusCode};
+use sts_xacml::js::js_slice;
+use sts_xacml::model::{Decision, StatusCode};
 use sts_xacml::request::{Request, Response};
-use sts_xacml::value::js_number_string;
 
-use crate::authzen_catalogue::{
-    js_keys, js_length, js_slice, Row, RESERVED_CONTEXT, TYPE_NAMES,
-};
-use crate::enforce::Outcome as Enforcement;
+use crate::catalogue::{Row, RESERVED_CONTEXT};
+use crate::model;
+pub use crate::model::Refusal;
 
 /// The longest a type, an id or a name may be.
 pub const MAX_TEXT: usize = 1024;
-
-/// The longest a string property's value may be.
-const MAX_VALUE: usize = 8192;
-
-/// The most values a bag may carry.
-const MAX_BAG: usize = 256;
 
 /// `urn:sts:xacml:authzen:obligation:<type>` names a registered type.
 const OBLIGATION_PREFIX: &str = "urn:sts:xacml:authzen:obligation:";
@@ -75,14 +58,6 @@ pub use sts_model_pep::authzen_obligations::SUPPORTED_OBLIGATION_TYPES;
 /// never copied here.
 use sts_model_pep::authzen_obligations::OBLIGATION_RULES;
 
-/// A request that cannot be evaluated.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Refusal {
-    pub status: u16,
-    pub code: &'static str,
-    pub message: String,
-}
-
 /// One evaluation, read and checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evaluation {
@@ -95,23 +70,39 @@ pub struct Evaluation {
     /// `context.supported_obligations` when the request carried it (#1177).
     /// Not an attribute: the catalogue may not name it.
     pub supported_obligations: Option<Vec<String>>,
-    /// `context.approval` was present and well-formed (#1180). The object
-    /// itself is not kept: this edge does not verify an approval, and an
-    /// unverified one is not written into the XACML request.
-    pub approval_present: bool,
+    /// `context.approval` when it was present and well-formed (#1180): what
+    /// the CALLER says, to be verified against the task it names and never
+    /// written into a request as it came.
+    pub approval: Option<Value>,
     pub attributes: Vec<AuthzenAttribute>,
     pub supplied: Vec<String>,
 }
 
-/// What the adapter knows about the caller, written as trusted facts.
+/// What the adapter knows about the question, written as trusted facts.
+#[derive(Debug, Clone, Default)]
 pub struct Trusted<'a> {
     pub realm: &'a str,
     pub caller: &'a str,
     pub application: &'a str,
+    /// The application's own fine-grained policy decides (#564, P4), which
+    /// adds the two facts such a policy reads.
+    pub fga: bool,
+    /// An approval VERIFIED against its task (#1180).
+    pub approval: Option<AuthzenApproval>,
+}
+
+/// What a PEP makes of a decision, whichever enforces it: the embedded one
+/// or the remote one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Enforced {
+    pub allowed: bool,
+    pub why: String,
+    pub discharged: Vec<String>,
+    pub undischargeable: Vec<String>,
 }
 
 /// A decision mapped back.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Outcome {
     pub fault: bool,
     pub decision: bool,
@@ -127,138 +118,41 @@ pub struct Outcome {
     pub obligation_problems: Vec<String>,
 }
 
-fn refused(code: &'static str, message: String) -> Refusal {
-    Refusal {
-        status: 400,
-        code,
-        message,
+/// `VALUE_CODES`, and the code of a member no row declares.
+fn code_of(kind: Kind) -> ErrorCode {
+    match kind {
+        Kind::Undeclared => codes::STS_AUTHZEN_0004,
+        Kind::Null => codes::STS_AUTHZEN_0005,
+        Kind::Type => codes::STS_AUTHZEN_0006,
+        Kind::Array => codes::STS_AUTHZEN_0007,
+        Kind::Object | Kind::Depth => codes::STS_AUTHZEN_0008,
     }
 }
 
 /// Reads one access evaluation request (section 5) against the realm's
-/// catalogue rows, as `AuthzenMap.read()` does.
+/// catalogue rows, as `AuthzenMap.read()` does. The shape is the model's.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn read(body: &Value, rows: &[Row]) -> Result<Evaluation, Refusal> {
-    let Some(given) = body.as_object() else {
-        return Err(refused(
-            codes::STS_AUTHZEN_0001.as_str(),
-            "An access evaluation request is a JSON object with subject, \
-             action, resource and optionally context."
-                .into(),
-        ));
+    model::read("evaluation", body)?;
+    let member = |entity: &str, name: &str| -> String {
+        body[entity][name].as_str().unwrap_or("").to_string()
     };
-    // A MEMBER AUTHZEN 1.0 DOES NOT DEFINE IS IGNORED, at the top and in
-    // each entity (section 10.1.1, "receivers MUST ignore unknown fields";
-    // rcbj's decision on #936, 2026-11-13). Until then it was refused with
-    // STS-AUTHZEN-0009, which is retired, as the service's model is.
-    let shapes: [(&str, &[&str]); 3] = [
-        ("subject", &["type", "id"]),
-        ("action", &["name"]),
-        ("resource", &["type", "id"]),
-    ];
-    let mut parts: Vec<Vec<String>> = Vec::new();
-    for (name, required) in shapes {
-        let Some(object) = given.get(name) else {
-            let joined = required.join(&format!(" and {}.", name));
-            return Err(refused(
-                codes::STS_AUTHZEN_0002.as_str(),
-                format!(
-                    "The request has no {}, which AuthZEN requires ({}.{}).",
-                    name, name, joined
-                ),
-            ));
-        };
-        let Some(object) = object.as_object() else {
-            return Err(refused(
-                codes::STS_AUTHZEN_0003.as_str(),
-                format!("{} must be a JSON object.", name),
-            ));
-        };
-        let mut values = Vec::new();
-        for member in required {
-            let value = object.get(*member);
-            let missing = match value {
-                None | Some(Value::Null) => true,
-                Some(Value::String(s)) => s.is_empty(),
-                _ => false,
-            };
-            if missing {
-                return Err(refused(
-                    codes::STS_AUTHZEN_0002.as_str(),
-                    format!(
-                        "{}.{} is required, and a non-empty string.",
-                        name, member
-                    ),
-                ));
-            }
-            match value.and_then(Value::as_str) {
-                Some(text) if js_length(text) <= MAX_TEXT => {
-                    values.push(text.to_string())
-                }
-                _ => {
-                    return Err(refused(
-                        codes::STS_AUTHZEN_0003.as_str(),
-                        format!(
-                            "{}.{} must be a string of at most {} characters.",
-                            name, member, MAX_TEXT
-                        ),
-                    ))
-                }
-            }
-        }
-        if let Some(properties) = object.get("properties") {
-            if !properties.is_object() {
-                return Err(refused(
-                    codes::STS_AUTHZEN_0003.as_str(),
-                    format!("{}.properties must be a JSON object.", name),
-                ));
-            }
-        }
-        parts.push(values);
-    }
     let empty = Map::new();
-    let context = match given.get("context") {
-        None => &empty,
-        Some(Value::Object(map)) => map,
-        Some(_) => {
-            return Err(refused(
-                codes::STS_AUTHZEN_0003.as_str(),
-                "context must be a JSON object.".into(),
-            ))
-        }
-    };
-    let mut application = String::new();
-    if let Some(asked) = context.get("application") {
-        match asked.as_str() {
-            Some(text) if !text.is_empty() && js_length(text) <= MAX_TEXT => {
-                application = text.to_string()
-            }
-            _ => {
-                return Err(refused(
-                    codes::STS_AUTHZEN_0003.as_str(),
-                    "context.application must be a non-empty string naming \
-                     one of the applications this caller is scoped to."
-                        .into(),
-                ))
-            }
-        }
-    }
-    // THE OBLIGATIONS PROFILE'S DECLARATION (#1177), the model's field: an
-    // array of at most 32 type names, each a string of at most 64
-    // characters. The field's own sentence, not the generic one.
-    let supported_obligations = match context.get("supported_obligations") {
-        None => None,
-        Some(value) => Some(obligation_declaration(value)?),
-    };
-    // `context.approval` (#1180): its shape is the model's. Whether it is
-    // an approval is the service's, against the store this edge does not
-    // hold, so a well-formed one is noted and then not used.
-    let approval_present = match context.get("approval") {
-        None => false,
-        Some(value) => {
-            approval_shape(value)?;
-            true
-        }
-    };
+    let context = body["context"].as_object().unwrap_or(&empty);
+    let application = context
+        .get("application")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let supported_obligations = context
+        .get("supported_obligations")
+        .and_then(Value::as_array)
+        .map(|all| {
+            all.iter()
+                .filter_map(|one| one.as_str().map(str::to_string))
+                .collect::<Vec<String>>()
+        });
+    let approval = context.get("approval").cloned();
     let mut supplied: Vec<String> = [
         "subject.type",
         "subject.id",
@@ -275,342 +169,93 @@ pub fn read(body: &Value, rows: &[Row]) -> Result<Evaluation, Refusal> {
     if supported_obligations.is_some() {
         supplied.push("context.supported_obligations".into());
     }
-    if approval_present {
+    if approval.is_some() {
         supplied.push("context.approval".into());
     }
-    let mut attributes = Vec::new();
-    let properties_of = |name: &str| -> Map<String, Value> {
-        given
-            .get(name)
-            .and_then(|o| o.get("properties"))
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default()
+    let rest: Map<String, Value> = context
+        .iter()
+        .filter(|(key, _)| !RESERVED_CONTEXT.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    let mut walked = Walked {
+        attributes: Vec::new(),
+        supplied,
     };
-    let mut context_rest = Map::new();
-    for key in js_keys(context) {
-        if !RESERVED_CONTEXT.contains(&key.as_str()) {
-            if let Some(value) = context.get(key) {
-                context_rest.insert(key.clone(), value.clone());
-            }
-        }
-    }
-    let walked = [
-        ("subject", properties_of("subject"), "subject.properties."),
-        ("action", properties_of("action"), "action.properties."),
+    for (object, members, shown) in [
+        (
+            "subject",
+            properties(body, "subject"),
+            "subject.properties.",
+        ),
+        ("action", properties(body, "action"), "action.properties."),
         (
             "resource",
-            properties_of("resource"),
+            properties(body, "resource"),
             "resource.properties.",
         ),
-        ("context", context_rest, "context."),
-    ];
-    for (object, members, shown) in &walked {
-        walk(
-            object,
-            members,
-            "",
+        ("context", Some(&rest), "context."),
+    ] {
+        let own = walk_rows(rows, object);
+        let walk = Walk {
             shown,
-            rows,
-            &mut attributes,
-            &mut supplied,
-            0,
-        )?;
-    }
-    let mut parts = parts.into_iter();
-    let subject = parts.next().unwrap_or_default();
-    let action = parts.next().unwrap_or_default();
-    let resource = parts.next().unwrap_or_default();
-    let at = |list: &Vec<String>, i: usize| -> String {
-        list.get(i).cloned().unwrap_or_default()
-    };
-    Ok(Evaluation {
-        subject_type: at(&subject, 0),
-        subject_id: at(&subject, 1),
-        action_name: at(&action, 0),
-        resource_type: at(&resource, 0),
-        resource_id: at(&resource, 1),
-        application,
-        supported_obligations,
-        approval_present,
-        attributes,
-        supplied,
-    })
-}
-
-/// `context.supported_obligations` as the model reads it (#1177).
-fn obligation_declaration(value: &Value) -> Result<Vec<String>, Refusal> {
-    let sentence = "context.supported_obligations must be an array of at \
-                    most 32 obligation type names.";
-    let Some(list) = value.as_array() else {
-        return Err(refused(codes::STS_AUTHZEN_0003.as_str(), sentence.into()));
-    };
-    if list.len() > 32 {
-        return Err(refused(codes::STS_AUTHZEN_0003.as_str(), sentence.into()));
-    }
-    let mut names = Vec::with_capacity(list.len());
-    for item in list {
-        match item.as_str() {
-            Some(text) if js_length(text) <= 64 => names.push(text.to_string()),
-            _ => {
-                return Err(refused(
-                    codes::STS_AUTHZEN_0003.as_str(),
-                    sentence.into(),
-                ))
-            }
-        }
-    }
-    Ok(names)
-}
-
-/// `context.approval` as the model reads it (#1180): an object whose `id`
-/// is a non-empty string of at most 1024 characters. Any other member is
-/// ignored. A failure uses the field's sentence, including a missing id.
-fn approval_shape(value: &Value) -> Result<(), Refusal> {
-    let sentence = "context.approval must be the approval object a \
-                    completed access request returned, with its id.";
-    let Some(object) = value.as_object() else {
-        return Err(refused(codes::STS_AUTHZEN_0003.as_str(), sentence.into()));
-    };
-    match object.get("id").and_then(Value::as_str) {
-        Some(text) if !text.is_empty() && js_length(text) <= MAX_TEXT => Ok(()),
-        _ => Err(refused(codes::STS_AUTHZEN_0003.as_str(), sentence.into())),
-    }
-}
-
-/// Walks one object's members against the catalogue, mapping each declared
-/// one and refusing the rest.
-#[allow(clippy::too_many_arguments)]
-fn walk(
-    object: &str,
-    value: &Map<String, Value>,
-    prefix: &str,
-    shown: &str,
-    rows: &[Row],
-    out: &mut Vec<AuthzenAttribute>,
-    supplied: &mut Vec<String>,
-    depth: usize,
-) -> Result<(), Refusal> {
-    for key in js_keys(value) {
-        let path = if prefix.is_empty() {
-            key.clone()
-        } else {
-            format!("{}.{}", prefix, key)
+            rows: &own,
+            skip: None,
         };
-        let named = format!("{}{}", shown, path);
-        let member = value.get(key).unwrap_or(&Value::Null);
-        let row = rows
-            .iter()
-            .find(|one| one.object == object && one.property == path);
-        let branch = row.is_none()
-            && rows.iter().any(|one| {
-                one.object == object
-                    && one.property.starts_with(&format!("{}.", path))
-            });
-        if row.is_none() && !(branch && member.is_object()) {
-            return Err(refused(
-                codes::STS_AUTHZEN_0004.as_str(),
+        let Some(members) = members else {
+            continue;
+        };
+        walk.run(members, &mut walked).map_err(|problem| {
+            let message = if problem.kind == Kind::Undeclared {
                 format!(
                     "{} is not in this realm's AuthZEN attribute catalogue, \
                      and an undeclared property is refused in every mode. An \
                      administrator declares it on the sts-authzen-api \
                      application.",
-                    js_slice(&named, 200)
-                ),
-            ));
-        }
-        if member.is_null() {
-            return Err(refused(
-                codes::STS_AUTHZEN_0005.as_str(),
-                format!(
-                    "{} is null, which is neither an empty value nor an \
-                     absent one. Leave the member out, or send a value.",
-                    js_slice(&named, 200)
-                ),
-            ));
-        }
-        supplied.push(named.clone());
-        let Some(row) = row else {
-            if depth + 1 > 8 {
-                return Err(refused(
-                    codes::STS_AUTHZEN_0008.as_str(),
-                    format!("{} is nested too deeply.", js_slice(&named, 200)),
-                ));
-            }
-            let empty = Map::new();
-            let deeper = member.as_object().unwrap_or(&empty);
-            walk(object, deeper, &path, shown, rows, out, supplied, depth + 1)?;
-            continue;
-        };
-        let lexical = values_of(row, member, &named)?;
-        out.push(AuthzenAttribute {
-            category: row.category.clone(),
-            attribute_id: row.attribute_id.clone(),
-            data_type: row.data_type.clone(),
-            values: lexical,
-        });
-    }
-    Ok(())
-}
-
-/// A JSON value's `typeof`, for a message.
-fn type_of(value: &Value) -> &'static str {
-    match value {
-        Value::String(_) => "string",
-        Value::Number(_) => "number",
-        Value::Bool(_) => "boolean",
-        _ => "object",
-    }
-}
-
-/// Converts one member's JSON value to the lexical values its row sends.
-fn values_of(
-    row: &Row,
-    member: &Value,
-    named: &str,
-) -> Result<Vec<String>, Refusal> {
-    let shown = js_slice(named, 200);
-    if member.is_object() {
-        return Err(refused(
-            codes::STS_AUTHZEN_0008.as_str(),
-            format!(
-                "{} is an object, and its row sends one {}. A nested object \
-                 reaches a request only through rows for its own members \
-                 ({}.<member>).",
-                shown,
-                if row.multiplicity == "bag" {
-                    "bag of values"
-                } else {
-                    "value"
-                },
-                shown
-            ),
-        ));
-    }
-    if member.is_array() && row.multiplicity != "bag" {
-        return Err(refused(
-            codes::STS_AUTHZEN_0007.as_str(),
-            format!(
-                "{} is an array, and its row sends a single value. A row \
-                 whose multiplicity is bag takes an array.",
-                shown
-            ),
-        ));
-    }
-    let list: Vec<&Value> = match member {
-        Value::Array(items) => items.iter().collect(),
-        other => vec![other],
-    };
-    if list.len() > MAX_BAG {
-        return Err(refused(
-            codes::STS_AUTHZEN_0007.as_str(),
-            format!("{} carries more than {} values.", shown, MAX_BAG),
-        ));
-    }
-    let mut lexical = Vec::new();
-    for one in list {
-        if one.is_null() {
-            return Err(refused(
-                codes::STS_AUTHZEN_0005.as_str(),
-                format!("{} holds a null, which is not a value.", shown),
-            ));
-        }
-        if one.is_object() || one.is_array() {
-            return Err(refused(
-                codes::STS_AUTHZEN_0008.as_str(),
-                format!(
-                    "{} holds an object or an array; a bag is of scalars.",
-                    shown
-                ),
-            ));
-        }
-        let Some(text) = lexical_of(&row.data_type, one) else {
-            return Err(refused(
-                codes::STS_AUTHZEN_0006.as_str(),
-                format!(
-                    "{} is a JSON {}, and its row sends {}. {}",
-                    shown,
-                    type_of(one),
-                    type_name(&row.data_type),
-                    type_advice(&row.data_type)
-                ),
-            ));
-        };
-        if let Err(error) = DataTypes::standard().parse(&row.data_type, &text) {
-            return Err(refused(
-                codes::STS_AUTHZEN_0006.as_str(),
-                format!(
-                    "{} is not a valid {}: {}",
-                    shown,
-                    type_name(&row.data_type),
-                    js_slice(&error.message, 200)
-                ),
-            ));
-        }
-        lexical.push(text);
-    }
-    Ok(lexical)
-}
-
-/// The largest integer a JavaScript number holds exactly.
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-
-/// The lexical form of one JSON scalar at a datatype, or `None` when that
-/// JSON type may not reach it. A string reaches every type (parsed after);
-/// a boolean only a boolean; a number only an integer — and then only a
-/// whole one — or a double. A number is read as JavaScript reads it, a
-/// double, so `3.0` is the whole number 3 and an integer past 2^53 is not
-/// one exactly.
-fn lexical_of(type_uri: &str, value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => {
-            if js_length(text) > MAX_VALUE {
-                None
+                    problem.named
+                )
             } else {
-                Some(text.clone())
-            }
-        }
-        Value::Bool(b) => (type_uri == types::BOOLEAN).then(|| b.to_string()),
-        Value::Number(number) => {
-            let n = number.as_f64()?;
-            if !n.is_finite() {
-                return None;
-            }
-            if type_uri == types::INTEGER {
-                let whole = n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER;
-                return whole.then(|| js_number_string(n));
-            }
-            (type_uri == types::DOUBLE).then(|| js_number_string(n))
-        }
-        _ => None,
+                problem.message
+            };
+            Refusal::bad(code_of(problem.kind), message)
+        })?;
     }
+    Ok(Evaluation {
+        subject_type: member("subject", "type"),
+        subject_id: member("subject", "id"),
+        action_name: member("action", "name"),
+        resource_type: member("resource", "type"),
+        resource_id: member("resource", "id"),
+        application,
+        supported_obligations,
+        approval,
+        attributes: walked.attributes,
+        supplied: walked.supplied,
+    })
 }
 
-/// A datatype's short name, for a message.
-fn type_name(type_uri: &str) -> String {
-    TYPE_NAMES
-        .iter()
-        .find(|(_, uri)| *uri == type_uri)
-        .map(|(name, _)| name.to_string())
-        .unwrap_or_else(|| type_uri.to_string())
+fn properties<'b>(
+    body: &'b Value,
+    entity: &str,
+) -> Option<&'b Map<String, Value>> {
+    body[entity]["properties"].as_object()
 }
 
-/// What a caller should send for a datatype, for a message.
-fn type_advice(type_uri: &str) -> &'static str {
-    if type_uri == types::BOOLEAN {
-        "Send true or false."
-    } else if type_uri == types::INTEGER {
-        "Send a whole number; a fraction is refused."
-    } else if type_uri == types::DOUBLE {
-        "Send a number."
-    } else if type_uri == types::STRING {
-        "Send a string; a number or a boolean is not quietly one."
-    } else {
-        "Send a string in its lexical form."
-    }
+/// The catalogue's rows of one object, as the walk reads them.
+fn walk_rows<'r>(rows: &'r [Row], object: &str) -> Vec<WalkRow<'r>> {
+    rows.iter()
+        .filter(|one| one.object == object)
+        .map(|one| WalkRow {
+            path: &one.property,
+            attribute_id: &one.attribute_id,
+            category: &one.category,
+            data_type: &one.data_type,
+            multiplicity: &one.multiplicity,
+        })
+        .collect()
 }
 
 /// Builds the XACML request for one evaluation, through the one builder.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn request(evaluation: &Evaluation, trusted: &Trusted) -> Request {
     let facts = AuthzenFacts {
         subject_type: evaluation.subject_type.clone(),
@@ -623,22 +268,25 @@ pub fn request(evaluation: &Evaluation, trusted: &Trusted) -> Request {
         application: trusted.application.to_string(),
         supplied: evaluation.supplied.clone(),
         attributes: evaluation.attributes.clone(),
-        // An approved access request is the service's to carry (#1180):
-        // this edge PDP keeps no approval store, so one that was presented
-        // is recorded and never given to the policy.
-        approval: None,
+        approval: trusted.approval.clone(),
     };
-    AuthorizationRequest::default().authzen(&facts).build()
+    let mut builder = AuthorizationRequest::default();
+    builder.authzen(&facts);
+    if trusted.fga {
+        builder.fga_access(trusted.application);
+    }
+    builder.build()
 }
 
 /// Maps the engine's answer and its deny-biased enforcement to an AuthZEN
-/// decision, fail-closed. `root_fault` is a root policy this container
-/// would not load — the service's `STS-XACML-0012`. `supported` is the
+/// decision, fail-closed. `root_fault` is a policy that would not load —
+/// the service's `STS-XACML-0012`. `supported` is the
 /// PEP's `context.supported_obligations` while the realm's obligations
 /// profile is on, or `None` to hand nothing (#1177, #1205).
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn outcome(
     answer: &Response,
-    enforcement: &Enforcement,
+    enforcement: &Enforced,
     root_fault: bool,
     supported: Option<&[String]>,
 ) -> Outcome {
@@ -796,6 +444,7 @@ fn obligations_of(answer: &Response) -> (Vec<Value>, Vec<String>) {
 /// The `context` a decision carries when `authzen.returnReasons` is on:
 /// explanatory, and kept apart from `decision`, which alone says whether to
 /// allow (section 5.5).
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn reasons(outcome: &Outcome) -> Value {
     let mut out = json!({
         "xacml_decision": outcome.xacml_decision,
@@ -818,11 +467,29 @@ pub fn reasons(outcome: &Outcome) -> Value {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::authzen_catalogue::parse;
-    use crate::enforce::Enforcer;
-    use crate::options::Bias;
-    use sts_xacml::model::{attribute, category};
+    use crate::catalogue::parse;
+    use sts_xacml::model::{attribute, category, types};
     use sts_xacml::request::{ResolvedAssignment, ResolvedObligation, Status};
+
+    /// The deny-biased rule of section 7.2, as both PEPs hold it.
+    fn enforce(answer: &Response) -> Enforced {
+        let ids = |ours: bool| -> Vec<String> {
+            answer
+                .obligations
+                .iter()
+                .map(|one| one.id.clone())
+                .filter(|id| (id == DISCHARGED_OBLIGATION) == ours)
+                .collect()
+        };
+        let undischargeable = ids(false);
+        Enforced {
+            allowed: answer.decision == Decision::Permit
+                && undischargeable.is_empty(),
+            why: format!("The policy said {}.", answer.decision),
+            discharged: ids(true),
+            undischargeable,
+        }
+    }
 
     /// `xacml-pep/authzen_cases.json`, the table this file and
     /// `authzen/authzen_map.ts` are both held to.
@@ -867,7 +534,7 @@ pub(crate) mod tests {
             let read = read(&case["body"], &rows);
             let code = match &read {
                 Ok(_) => "",
-                Err(refusal) => refusal.code,
+                Err(refusal) => refusal.code.as_str(),
             };
             assert_eq!(
                 code,
@@ -923,6 +590,7 @@ pub(crate) mod tests {
                 realm: "acme",
                 caller: "cn=pep-1,ou=users,dc=acme",
                 application: "portal",
+                ..Trusted::default()
             },
         );
         use sts_xacml::builder::vocabulary as v;
@@ -969,9 +637,8 @@ pub(crate) mod tests {
         let bare = request(
             &evaluation,
             &Trusted {
-                realm: "",
                 caller: "c",
-                application: "",
+                ..Trusted::default()
             },
         );
         assert!(values_in(&bare, e, v::REALM).is_empty());
@@ -1043,8 +710,7 @@ pub(crate) mod tests {
                 advice: Vec::new(),
                 policy_identifiers: Vec::new(),
             };
-            let enforced = Enforcer::new(Bias::DenyBiased)
-                .enforce(response.decision, &response.obligations);
+            let enforced = enforce(&response);
             let supported: Option<Vec<String>> =
                 serde_json::from_value(case["supported"].clone()).unwrap();
             let declared = if case["profile"].as_bool().unwrap() {
@@ -1084,14 +750,8 @@ pub(crate) mod tests {
     /// D: the decision, fail-closed — the service's D1 to D9.
     #[test]
     fn maps_the_decision_fail_closed() {
-        let enforcer = Enforcer::new(Bias::DenyBiased);
         let map = |a: &Response, root_fault: bool| {
-            outcome(
-                a,
-                &enforcer.enforce(a.decision, &a.obligations),
-                root_fault,
-                None,
-            )
+            outcome(a, &enforce(a), root_fault, None)
         };
         let ok = StatusCode::Ok;
         let permit = map(&answer(Decision::Permit, ok, &[]), false);
@@ -1153,7 +813,6 @@ pub(crate) mod tests {
     /// required property missing, stays false and hands nothing.
     #[test]
     fn hands_a_declared_obligation() {
-        let enforcer = Enforcer::new(Bias::DenyBiased);
         let step_up = "urn:sts:xacml:authzen:obligation:step-up";
         let mut permit = answer(Decision::Permit, StatusCode::Ok, &[step_up]);
         permit.obligations[0].assignments = vec![
@@ -1161,7 +820,7 @@ pub(crate) mod tests {
             assigned("amr_values", "pwd"),
             assigned("amr_values", "otp"),
         ];
-        let enforced = enforcer.enforce(permit.decision, &permit.obligations);
+        let enforced = enforce(&permit);
         let none = outcome(&permit, &enforced, false, None);
         assert!(!none.decision && none.obligations.is_empty());
         assert_eq!(none.undischargeable, [step_up]);
@@ -1187,7 +846,7 @@ pub(crate) mod tests {
         );
         assert!(!other.decision && other.obligations.is_empty());
         let bare = answer(Decision::Permit, StatusCode::Ok, &[step_up]);
-        let bare_enforced = enforcer.enforce(bare.decision, &bare.obligations);
+        let bare_enforced = enforce(&bare);
         let broken = outcome(
             &bare,
             &bare_enforced,
@@ -1198,8 +857,7 @@ pub(crate) mod tests {
         assert!(!broken.obligation_problems.is_empty());
         let custom_id = "urn:example:obligation:notify";
         let custom = answer(Decision::Permit, StatusCode::Ok, &[custom_id]);
-        let custom_enforced =
-            enforcer.enforce(custom.decision, &custom.obligations);
+        let custom_enforced = enforce(&custom);
         let handed = outcome(
             &custom,
             &custom_enforced,
@@ -1214,7 +872,7 @@ pub(crate) mod tests {
         let mut deny = answer(Decision::Deny, StatusCode::Ok, &[step_up]);
         deny.obligations[0].assignments =
             vec![assigned("acr_value", "urn:acr:loa2")];
-        let deny_enforced = enforcer.enforce(deny.decision, &deny.obligations);
+        let deny_enforced = enforce(&deny);
         let beside = outcome(
             &deny,
             &deny_enforced,
@@ -1231,8 +889,7 @@ pub(crate) mod tests {
         let mut with_log = logged;
         with_log.obligations[1].assignments =
             vec![assigned("acr_value", "urn:acr:loa2")];
-        let log_enforced =
-            enforcer.enforce(with_log.decision, &with_log.obligations);
+        let log_enforced = enforce(&with_log);
         let kept = outcome(
             &with_log,
             &log_enforced,
@@ -1244,17 +901,34 @@ pub(crate) mod tests {
         assert_eq!(kept.obligations[0]["type"], "step-up");
     }
 
+    /// An application's own policy is asked with the two facts it reads, and
+    /// an approval is written only when the adapter verified one.
     #[test]
-    fn numbers_are_read_as_javascript_reads_them() {
-        assert_eq!(lexical_of(types::INTEGER, &json!(3.0)).unwrap(), "3");
-        assert!(lexical_of(types::INTEGER, &json!(1.5)).is_none());
-        assert!(
-            lexical_of(types::INTEGER, &json!(9007199254740993u64)).is_none()
-        );
-        assert_eq!(lexical_of(types::DOUBLE, &json!(2.5)).unwrap(), "2.5");
-        assert_eq!(lexical_of(types::DOUBLE, &json!(1e21)).unwrap(), "1e+21");
-        assert!(lexical_of(types::STRING, &json!(3)).is_none());
-        assert!(lexical_of(types::STRING, &json!(true)).is_none());
-        assert_eq!(lexical_of(types::BOOLEAN, &json!(true)).unwrap(), "true");
+    fn the_trusted_facts_are_the_adapters() {
+        use sts_xacml::builder::vocabulary as v;
+        let body = json!({ "subject": { "type": "user", "id": "alice" },
+            "action": { "name": "read" },
+            "resource": { "type": "document", "id": "d" },
+            "context": { "approval": { "id": "forged" } } });
+        let evaluation = read(&body, &[]).unwrap();
+        assert_eq!(evaluation.approval, Some(json!({ "id": "forged" })));
+        let e = category::ENVIRONMENT;
+        let plain = request(&evaluation, &Trusted::default());
+        assert!(values_in(&plain, e, v::AUTHZEN_APPROVAL_ID).is_empty());
+        assert!(values_in(&plain, e, v::FGA_STAGE).is_empty());
+        let asked = Trusted {
+            application: "portal",
+            fga: true,
+            approval: Some(AuthzenApproval {
+                approval_id: "a-1".into(),
+                ..AuthzenApproval::default()
+            }),
+            ..Trusted::default()
+        };
+        let built = request(&evaluation, &asked);
+        assert_eq!(values_in(&built, e, v::AUTHZEN_APPROVAL_ID), ["a-1"]);
+        assert_eq!(values_in(&built, e, v::FGA_STAGE), ["access"]);
+        let r = category::RESOURCE;
+        assert_eq!(values_in(&built, r, v::FGA_APPLICATION), ["portal"]);
     }
 }

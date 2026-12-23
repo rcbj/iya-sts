@@ -59,15 +59,16 @@
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
+use sts_authzen::map::{self, Trusted};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_xacml::js::js_slice;
 use sts_xacml::model::{Decision, StatusCode};
 use sts_xacml::pdp::{AttributeResolver, EvaluationOptions};
 use sts_xacml::request::{Response, Status};
 
 use crate::audit::{self, Record};
 use crate::authzen_binding::{self, Classified};
-use crate::authzen_map::{self, Trusted};
 use crate::enforce::Enforcer;
 use crate::listener::Transport;
 use crate::options::{AuthzenCaller, Bias, Options};
@@ -448,7 +449,7 @@ pub fn application_of(
                 format!(
                     "context.application \"{}\" is not one this caller may \
                      ask about.",
-                    crate::authzen_catalogue::js_slice(asked, 120)
+                    js_slice(asked, 120)
                 ),
             ));
         }
@@ -783,7 +784,7 @@ impl Pep {
                 );
             }
             if catalogue.settings.obligations_profile {
-                let types = authzen_map::SUPPORTED_OBLIGATION_TYPES
+                let types = map::SUPPORTED_OBLIGATION_TYPES
                     .iter()
                     .map(|name| Value::String((*name).to_string()))
                     .collect();
@@ -1082,7 +1083,7 @@ impl Pep {
                 .and_then(|object| object.get(member))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            crate::authzen_catalogue::js_slice(said, authzen_map::MAX_TEXT)
+            js_slice(said, map::MAX_TEXT)
         };
         let message = authzen_binding::binding_message(why);
         tracing::info!(
@@ -1158,12 +1159,12 @@ impl Pep {
             }
             Classified::Ordinary => {}
         }
-        let evaluation = match authzen_map::read(body, &catalogue.rows) {
+        let evaluation = match map::read(body, &catalogue.rows) {
             Ok(evaluation) => evaluation,
             Err(refusal) => {
                 return ItemResult::failed(
                     refusal.status,
-                    refusal.code,
+                    refusal.code.as_str(),
                     refusal.message,
                 )
             }
@@ -1224,12 +1225,16 @@ impl Pep {
             }
             return one;
         }
-        let request = authzen_map::request(
+        let request = map::request(
             &evaluation,
             &Trusted {
                 realm: &catalogue.realm,
                 caller: &caller.name,
                 application: &application,
+                // An approved access request is the service's to verify
+                // (#1180): this edge keeps no approval store, so one that
+                // was presented is never given to the policy.
+                ..Trusted::default()
             },
         );
         let (policies, _) = self.sync.current();
@@ -1292,9 +1297,9 @@ impl Pep {
         } else {
             None
         };
-        let outcome = authzen_map::outcome(
+        let outcome = map::outcome(
             &answer,
-            &enforcement,
+            &enforcement.into(),
             policies.root_refused,
             declared,
         );
@@ -1311,7 +1316,7 @@ impl Pep {
             codes::STS_AUTHZEN_0041.as_str()
         } else if !outcome.undischargeable.is_empty() {
             codes::STS_AUTHZEN_0029.as_str()
-        } else if evaluation.approval_present {
+        } else if evaluation.approval.is_some() {
             codes::STS_AUTHZEN_0084.as_str()
         } else {
             ""
@@ -1370,7 +1375,7 @@ impl Pep {
                     outcome.obligation_problems.join("; ")
                 )
             },
-            if evaluation.approval_present {
+            if evaluation.approval.is_some() {
                 "; an approval was presented and not used"
             } else {
                 ""
@@ -1427,7 +1432,7 @@ impl Pep {
             tracing::info!("{}{}", tag(code), line);
         }
         let mut context = if catalogue.settings.return_reasons {
-            Some(authzen_map::reasons(&outcome))
+            Some(map::reasons(&outcome))
         } else {
             None
         };
@@ -1450,7 +1455,7 @@ impl Pep {
         // it says what the service says of an approval it cannot verify
         // (`AccessRequests.reevaluation()`), and that no request follows —
         // the edge serves no access-request endpoint.
-        if evaluation.approval_present {
+        if evaluation.approval.is_some() {
             let mut map = context
                 .as_ref()
                 .and_then(Value::as_object)
@@ -1779,12 +1784,12 @@ mod tests {
     /// error, as this file builds them, read as its answers.
     #[test]
     fn the_wire_is_the_model_s() {
-        use crate::authzen_map::{outcome, reasons};
         use crate::enforce::Enforcer;
         use crate::options::Bias;
+        use sts_authzen::map::{outcome, reasons};
         use sts_model_pep::pep_authzen::{components, read_answer, read_body};
         use sts_xacml::request::{Response, Status};
-        let cases = crate::authzen_map::tests::shared_cases();
+        let cases = crate::authzen_binding::tests::shared_cases();
         let mut accepted = 0;
         for case in cases["requests"].as_array().unwrap() {
             if case["code"] != "" {
@@ -1813,7 +1818,7 @@ mod tests {
         };
         let enforced = Enforcer::new(Bias::DenyBiased)
             .enforce(answer.decision, &answer.obligations);
-        let decided = outcome(&answer, &enforced, false, None);
+        let decided = outcome(&answer, &enforced.into(), false, None);
         for body in [
             answer_of(decided.decision, None),
             answer_of(decided.decision, Some(reasons(&decided))),

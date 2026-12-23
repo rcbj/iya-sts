@@ -563,6 +563,7 @@ async fn token_endpoint() {
                 consents: None,
                 offers: none_offered(),
                 uma: Default::default(),
+                fine: Arc::default(),
                 servers: None,
                 sightings: Default::default(),
             };

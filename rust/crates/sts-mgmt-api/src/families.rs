@@ -108,8 +108,11 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
         }
-        // Two acts on a person that are federation's.
-        "users/federation-link" | "users/federation-unlink" => {
+        // Two acts on a person that are federation's, and its picture, which
+        // is an operation of the console's own.
+        "users/federation-link"
+        | "users/federation-unlink"
+        | "console/federation/map" => {
             return "federation";
         }
         // A person's devices, on the users' routes.
@@ -124,6 +127,14 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        "ldap/peps" => return "xacml",
+        // The AuthZEN API's own tab, under the policies' path.
+        "xacml/authzen" => return "authzen",
+        "applications/fga-enable"
+        | "applications/fga-disable"
+        | "applications/fga-create-policy"
+        | "applications/fga-reset-policy" => return "application-fga",
+        _ if under.starts_with("xacml/authzen/") => return "authzen",
         "users/set-not-delegated"
         | "users/set-may-act"
         | "users/set-delegation-semantics" => return "delegation",
@@ -140,7 +151,6 @@ pub fn family_of(path: &str) -> &'static str {
         one if one.starts_with("tls/trust/") => {
             return "client-truststore";
         }
-        "ldap/peps" => return "xacml",
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -190,6 +200,7 @@ pub fn family_of(path: &str) -> &'static str {
         "devices" => "devices",
         "device-registration" => "device-registration",
         "device-compliance" => "device-compliance",
+        "scheduler" => "scheduler",
         _ => "",
     }
 }

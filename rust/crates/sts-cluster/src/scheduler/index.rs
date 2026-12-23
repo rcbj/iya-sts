@@ -141,6 +141,12 @@ impl RunIndex {
         }
     }
 
+    // Hot path (every job of a report): no span.
+    /// The latest finished run of one job in one realm.
+    pub fn latest_of(&self, job: &str, realm: &str) -> Option<Json> {
+        self.latest_run.get(&format!("{job}|{realm}")).cloned()
+    }
+
     /// Drops slot ids the clock has moved past (`pruneSlotMemory()`).
     pub fn prune_slots(&mut self, keep: &HashSet<String>) {
         self.finished_slots.retain(|id| keep.contains(id));

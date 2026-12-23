@@ -25,6 +25,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_enroll::core::trust::{extended_key_usages, san_uris};
 use sts_enroll::core::{normal_serial, Core};
+use sts_enroll::holder_certificates::Kind;
 use sts_enroll::wiring::Families;
 use sts_oauth::client_auth::{
     CertificateDoor, IssuedIdentity, PeerCertificate,
@@ -394,6 +395,54 @@ impl Trust {
         }
     }
 
+    /// `certificateCaller()`: a certificate an entry here holds, read as a
+    /// verified handshake with it would be, by what this service knows
+    /// itself: nothing is dialled.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn held_by_an_entry(
+        self: &Arc<Self>,
+        der: &[u8],
+    ) -> Option<PeerCertificate> {
+        let entry = Entry::from_der(der)?;
+        let presented = self.door.presented(&Handshake {
+            leaf: der.to_vec(),
+            chain: Vec::new(),
+            authorized: true,
+            resumed: false,
+        })?;
+        let status = self.door.revocation().local_verdict_for(&presented);
+        let revocation_refused = status.refused.then(|| {
+            let code = status.code.unwrap_or(codes::STS_PKI_0118);
+            (code, status.policy, status.why)
+        });
+        let issued = self.issued_identity(&presented);
+        let gated = issued.issued_here && !issued.accepted;
+        Some(PeerCertificate {
+            der: der.to_vec(),
+            self_issued: entry.facts().self_issued,
+            verified: !gated && revocation_refused.is_none(),
+            error: String::new(),
+            subject: names::subject_of(&entry),
+            issued: Some(issued),
+            revocation_refused,
+            door: Some(self.clone()),
+        })
+    }
+
+    /// `activeFor()`: the TLS client certificates this realm issued to a
+    /// holder and that are good now, as PEM.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn active_for(&self, kind: Kind, holder: &str) -> Vec<String> {
+        let Some(all) = self.enrolled.get() else {
+            return Vec::new();
+        };
+        let held = all.tls_client.list(kind, holder);
+        let good = held.iter().filter(|one| one["state"] == "valid");
+        good.filter_map(|one| one["certificatePem"].as_str())
+            .map(str::to_string)
+            .collect()
+    }
+
     /// The client certificate a request's connection was made with, `None`
     /// where it presented none.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -402,7 +451,7 @@ impl Trust {
         connection: Option<ConnectionFacts>,
     ) -> Option<PeerCertificate> {
         let tls = connection?.tls?;
-        let (leaf, chain) = tls.peer_chain.split_first()?;
+        let (leaf, chain) = tls.leaf_and_path()?;
         let presented = self.door.presented(&Handshake {
             leaf: leaf.clone(),
             chain: chain.to_vec(),

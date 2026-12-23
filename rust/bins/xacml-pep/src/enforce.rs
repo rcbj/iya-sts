@@ -35,6 +35,18 @@ pub struct Outcome {
     pub undischargeable: Vec<String>,
 }
 
+/// What the AuthZEN map reads of it.
+impl From<Outcome> for sts_authzen::map::Enforced {
+    fn from(one: Outcome) -> sts_authzen::map::Enforced {
+        sts_authzen::map::Enforced {
+            allowed: one.allowed,
+            why: one.why,
+            discharged: one.discharged,
+            undischargeable: one.undischargeable,
+        }
+    }
+}
+
 /// The enforcement rule, configured with a bias.
 #[derive(Debug, Clone, Copy)]
 pub struct Enforcer {

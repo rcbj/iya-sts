@@ -526,6 +526,19 @@ impl Issuance {
         self.gate.check(&realm::current_id(), kind, asked)
     }
 
+    /// `gate.checkExchange(asked)`: the realm's own policy, asked whether
+    /// one party may act for another.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn check_exchange(&self, asked: &Json) -> Json {
+        self.gate.check_exchange(&realm::current_id(), asked)
+    }
+
+    /// `gate.checkScopes(asked)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn check_scopes(&self, asked: &Json) -> Json {
+        self.gate.check_scopes(&realm::current_id(), asked)
+    }
+
     /// `authn.roleChoiceOwed(session, application)`, of this realm.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {

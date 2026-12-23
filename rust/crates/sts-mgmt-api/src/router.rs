@@ -1289,7 +1289,26 @@ fn run(
     if (200..300).contains(&answered.status) {
         answered.body = in_callers_language(row, headers, answered.body);
     }
+    // A console view asked for as a drawing alone (`sendPicture()`).
+    if row.kind == Kind::Console && answered.status == 200 {
+        if let Json::String(svg) = answered.body {
+            return picture(svg);
+        }
+    }
     send(method, row.path, Some(row), answered)
+}
+
+/// A drawing, as a document of its own.
+fn picture(svg: String) -> Response {
+    let mut response = Response::new(Body::from(svg));
+    let h = response.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::VARY, HeaderValue::from_static("Accept-Language"));
+    response
 }
 
 /// THE PROSE THE SERVER WROTE INTO THE VIEW, IN THE CALLER'S LANGUAGE

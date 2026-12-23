@@ -16,6 +16,8 @@ use std::sync::Mutex;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::ErrorCode;
+use sts_federation::drawing;
+use sts_federation::graph::{self, Realm, Wanted};
 use sts_federation::links::{self, Asserted};
 use sts_federation::map::{map_incoming, Unmapped};
 use sts_federation::providers::{self, Issuers};
@@ -608,4 +610,86 @@ fn providers_patterns_and_counts_are_the_same() {
     }
     usage::refused(&mut r, "", now);
     assert_eq!(entry(Some(r)), v["failed"]);
+}
+
+/// What an SVG says, and how its lines are drawn. Where each stands is this
+/// service's own.
+fn read_of(svg: &str) -> (Vec<String>, Vec<String>) {
+    let of = |shape: &str| {
+        let shape = regex::Regex::new(shape).unwrap();
+        let mut all: Vec<String> =
+            shape.captures_iter(svg).map(|c| c[1].to_string()).collect();
+        all.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+        all
+    };
+    let stroke = "(stroke=\"[^\"]*\" stroke-width=\"[^\"]*\"\
+                  (?: stroke-dasharray=\"[^\"]*\")?)";
+    (of("<(?:title|text)\\b[^>]*>([^<]*)"), of(stroke))
+}
+
+#[test]
+fn a_realms_picture_says_the_same() {
+    let Some(v) = vectors() else { return };
+    let v = &v["pictures"];
+    let mut held: Vec<Record> =
+        list(&v["register"]).iter().map(Record::from_json).collect();
+    held.sort_by(|a, b| sts_registers::js::locale_compare(a.id(), b.id()));
+    for (at, one) in list(&v["drawn"]).iter().enumerate() {
+        let world = World::new(s(&one["mode"]), true);
+        let asked = |name: &str| s(&one["asked"][name]).to_string();
+        let wanted = Wanted {
+            role: asked("role"),
+            protocol: asked("protocol"),
+            text: asked("q"),
+        };
+        let realm = Realm {
+            id: s(&one["realm"]["id"]).to_string(),
+            name: s(&one["realm"]["name"]).to_string(),
+            is_default: one["realm"]["isDefault"] == true,
+        };
+        let all = if at == 0 { &[] } else { held.as_slice() };
+        let mut got = graph::graph(
+            &world,
+            &realm,
+            all,
+            list(&v["applications"]),
+            &wanted,
+        );
+        for row in &mut got.relationships {
+            row["dn"] =
+                json!(format!("cn={},ou=federations,dc=v", s(&row["id"])));
+        }
+        let edges: Vec<Json> = got
+            .edges
+            .iter()
+            .map(|e| {
+                json!({ "id": e.id, "from": e.from, "to": e.to,
+                        "relation": e.relation,
+                        "relationship": got.relationships[e.row]["id"],
+                        "brokeredTo": e.brokered_to, "use": e.usage })
+            })
+            .collect();
+        for (name, ours) in [
+            ("relationships", json!(got.relationships)),
+            ("nodes", json!(got.nodes)),
+            ("edges", json!(edges)),
+            ("counts", got.counts.clone()),
+            ("realm", got.realm.clone()),
+            ("empty", json!(got.empty)),
+            ("filtered", json!(got.filtered)),
+        ] {
+            assert_eq!(ours, one[name], "{at}: {name}");
+        }
+        let drawn = drawing::draw(
+            &got,
+            &drawing::Options {
+                label: "L",
+                links: None,
+                verifies_credentials: s(&one["mode"]) == "product",
+            },
+        );
+        let (words, strokes) = read_of(&drawn.svg);
+        assert_eq!(words, strings(&one["words"]), "{at}");
+        assert_eq!(strokes, strings(&one["strokes"]), "{at}");
+    }
 }

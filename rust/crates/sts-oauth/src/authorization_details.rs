@@ -14,9 +14,9 @@
 //!
 //! WHAT IS REFUSED BECAUSE IT IS NOT HERE. A detail that carries `limits`:
 //! they are counted per grant by the resource server, and this runtime names
-//! no such grant yet. A detail of a type whose application enforces
-//! fine-grained authorization: its policy is not evaluated here, so it is
-//! undecided, and an undecided detail is not issued.
+//! no such grant yet. A type whose application enforces fine-grained
+//! authorization is that application's to decide
+//! ([`crate::fine_grained`]).
 //!
 //! CONSENT. A detail of a declared type is asked of the person EVERY time:
 //! an Allow answers one request, found again by the digest of its details,
@@ -50,6 +50,9 @@ pub struct RichAuthorization {
     pub offers: Arc<OffersSlot>,
     /// Whose metadata may name fewer types than the realm declares.
     pub servers: Option<Arc<AuthorizationServers>>,
+    /// Who decides a detail of an application that enforces fine-grained
+    /// authorization.
+    pub fine: Arc<crate::fine_grained::FineGrainedSlot>,
 }
 
 fn list(value: &Json) -> Vec<&str> {
@@ -519,30 +522,6 @@ impl RichAuthorization {
             .collect()
     }
 
-    /// `fineGrainedRefusal()`, for a runtime that evaluates no such policy:
-    /// a detail one governs is refused rather than issued undecided. Asked
-    /// before consent, so nobody agrees to what will not be issued.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn undecided(&self, details: &Json) -> Result<(), Refused> {
-        let governed = self
-            .defined(details)
-            .into_iter()
-            .find(|(_, definition)| definition["fgaEnforced"] == json!(true));
-        let Some((detail, _)) = governed else {
-            return Ok(());
-        };
-        Err((
-            codes::STS_FGA_0015,
-            format!(
-                "authorization_details of type \"{}\" could not be decided: \
-                 the fine-grained authorization policy of the application \
-                 that declares the type cannot be evaluated, so it is \
-                 refused rather than issued undecided.",
-                text(&detail["type"])
-            ),
-        ))
-    }
-
     /// `requiredAcrsOf()`: the authentication level each type needs.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn required_acrs_of(&self, details: &[Json]) -> Vec<String> {
@@ -647,8 +626,8 @@ impl RichAuthorization {
     }
 
     /// What the types of a token's details ask of it, at every mint
-    /// (`tokenSet()`): a binding, an authentication, and a decision this
-    /// runtime cannot take. `facts` is the sign-in the grant rests on.
+    /// (`tokenSet()`): a binding and an authentication. `facts` is the
+    /// sign-in the grant rests on.
     /// `Ok` is the longest it may live, in seconds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn token_rules(
@@ -657,7 +636,6 @@ impl RichAuthorization {
         bound: bool,
         facts: &Json,
     ) -> Result<Option<f64>, Refused> {
-        self.undecided(details)?;
         let mut life: Option<f64> = None;
         for (detail, definition) in self.defined(details) {
             let kind = text(&detail["type"]);
@@ -703,6 +681,7 @@ mod tests {
     #![allow(clippy::unwrap_used)] // tests
 
     use super::*;
+    use crate::fine_grained::{Asked, FineGrained, Verdict};
 
     struct Realm;
     impl Clients for Realm {
@@ -750,6 +729,7 @@ mod tests {
             )),
             clients: Arc::new(Realm),
             offers: Arc::default(),
+            fine: Arc::default(),
             servers: None,
         }
     }
@@ -810,9 +790,57 @@ mod tests {
         let sure = [json!({ "type": "sure" }), json!({ "type": "pay" })];
         assert_eq!(rich.required_acrs_of(&sure), ["never"]);
         let fine = json!([{ "type": "pay" }, { "type": "fine" }]);
-        let refused = rich.undecided(&fine).unwrap_err();
-        assert_eq!(refused.0, codes::STS_FGA_0015);
-        assert!(rich.undecided(&json!(one)).is_ok());
+        // Nobody to ask, so what asks for a decision is not granted.
+        let nobody = Asked::default();
+        let refused = rich.fine_grained(&fine, &nobody).unwrap_err();
+        assert_eq!(refused.code, codes::STS_FGA_0015);
+        assert_eq!(refused.at_the_back(), (500, "server_error"));
+        assert_eq!(refused.at_the_front(), "server_error");
+        assert!(rich.fine_grained(&json!(one), &nobody).is_ok());
+    }
+
+    struct Reads;
+    impl FineGrained for Reads {
+        fn decide(
+            &self,
+            detail: &Json,
+            _: &Map<String, Json>,
+            asked: &Asked<'_>,
+        ) -> Verdict {
+            match detail["to"].as_str() {
+                Some("nowhere") => Verdict::Undecided(codes::STS_FGA_0100),
+                Some("a") if asked.stage == "token" => Verdict::Permitted,
+                _ => Verdict::Denied(codes::STS_FGA_0014),
+            }
+        }
+    }
+
+    #[test]
+    fn an_applications_own_policy_decides_each_detail_of_its_types() {
+        let rich = rich();
+        assert!(rich.fine.set(Arc::new(Reads)).is_ok());
+        let ask = |to: &[&str], stage: &str| {
+            let details: Vec<Json> = to
+                .iter()
+                .map(|to| json!({ "type": "fine", "to": to }))
+                .collect();
+            let asked = Asked {
+                stage,
+                ..Asked::default()
+            };
+            rich.fine_grained(&json!(details), &asked)
+        };
+        assert!(ask(&["a", "a"], "token").is_ok());
+        // One refused is the whole grant refused, and it is named.
+        let no = ask(&["a", "b", "nowhere"], "token").unwrap_err();
+        assert_eq!((no.code, no.is_denied), (codes::STS_FGA_0014, true));
+        assert!(no.why.starts_with("authorization_details[1]"), "{}", no.why);
+        assert_eq!(no.at_the_back(), (400, "invalid_authorization_details"));
+        assert_eq!(no.at_the_front(), "access_denied");
+        assert!(ask(&["a"], "refresh").unwrap_err().is_denied);
+        let no = ask(&["nowhere"], "token").unwrap_err();
+        assert_eq!((no.code, no.is_denied), (codes::STS_FGA_0100, false));
+        assert_eq!(no.at_the_back().0, 500);
     }
 
     #[test]
@@ -869,7 +897,6 @@ mod tests {
         assert_eq!(rules("held", false), Err(codes::STS_OAUTH_0878));
         assert_eq!(rules("held", true), Ok(None));
         assert_eq!(rules("sure", true), Err(codes::STS_OAUTH_0937));
-        assert_eq!(rules("fine", true), Err(codes::STS_FGA_0015));
         let audience = rich.audience_for(&json!([{ "type": "pay" }]));
         assert_eq!(audience.audiences, ["https://till.example"]);
         assert_eq!(audience.resources, ["till"]);
