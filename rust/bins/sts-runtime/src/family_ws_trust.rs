@@ -26,9 +26,11 @@ use sts_crypto::signer::{
     SoftwareKey,
 };
 use sts_crypto::xml_composites::{XmlComposites, XmlSurface};
-use sts_crypto::xmlenc::DecryptionKey;
+use sts_crypto::xmlenc::{recipient_public_key, DecryptionKey, RecipientKey};
 use sts_crypto::CryptoError;
 use sts_directory::LiveIndex;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_oid4vc::ports::HeldKey;
 use sts_registers::applications::ApplicationRegistry;
 use sts_ws_trust::capabilities::{self, Capabilities};
@@ -56,6 +58,7 @@ use crate::family_oid4vc::{answer, now_ms};
 use crate::family_saml::{at, Saml, Served};
 use crate::threads::Threads;
 
+mod decryption_admin;
 mod ports;
 
 use ports::{Asking, Connection};
@@ -101,10 +104,10 @@ impl SigningKey for JwtKey {
         octets: &'a [u8],
     ) -> SignatureFuture<'a> {
         Box::pin(async move {
-            let key = self.0.as_ref().map_err(|e| CryptoError::new(e))?;
+            let key = self.0.as_ref().map_err(CryptoError::new)?;
             HeldKey::sign(key, octets)
                 .await
-                .map_err(|e| CryptoError::new(&e.to_string()))
+                .map_err(|e| CryptoError::new(e.to_string()))
         })
     }
 }
@@ -229,9 +232,10 @@ impl WsTrust {
             .signer("wstrust")
             .map(|(signer, _)| signer.cert_pem)
             .unwrap_or_default();
-        let rsa = openssl::x509::X509::from_pem(certificate.as_bytes())
-            .and_then(|one| one.public_key())
-            .is_ok_and(|key| key.rsa().is_ok());
+        let rsa = matches!(
+            recipient_public_key(&certificate),
+            Ok(RecipientKey::Key(key)) if key.rsa().is_ok()
+        );
         Flags::live(&Live {
             accept_kerberos: self.on("wstrust.acceptKerberos"),
             issue_kerberos: self.on("wstrust.issueKerberos"),
@@ -396,11 +400,13 @@ impl WsTrust {
             named => named,
         };
         let jwt = self.keys.realm_key(algorithm).await;
+        // The chain is one address, whichever realm signed.
+        let origin = visit.base.strip_suffix(&visit.prefix);
+        let origin = origin.unwrap_or(&visit.base);
         let (key_id, header) = match &jwt {
             Ok(key) => (
                 HeldKey::kid(key).to_string(),
-                self.keys
-                    .certificate_header(JWT_CERTIFICATE, key, &visit.base),
+                self.keys.certificate_header(JWT_CERTIFICATE, key, origin),
             ),
             Err(_) => (String::new(), Map::new()),
         };
@@ -647,6 +653,14 @@ impl Family for WsTrustFamily {
 
     fn opened(&self, services: &Opened) {
         self.0.keys.opened(services);
+    }
+
+    fn administers(&self, family: &str) -> bool {
+        family == "wstrust-decryption-key"
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.0.administer(asked)
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

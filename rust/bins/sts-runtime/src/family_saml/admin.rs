@@ -31,7 +31,7 @@ const SIGNING: &str = "samlSigningCertificate";
 
 /// `{ ok: false, errors }` and its code.
 #[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn no(code: ErrorCode, why: impl Into<String>) -> Marked {
+pub(crate) fn no(code: ErrorCode, why: impl Into<String>) -> Marked {
     Marked {
         answer: json!({ "ok": false, "errors": [why.into()] }),
         code: Some(code),

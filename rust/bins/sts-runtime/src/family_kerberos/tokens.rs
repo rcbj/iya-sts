@@ -314,11 +314,11 @@ fn tgs_request(
     .encode()
 }
 
+/// The ticket and the services it passed through, or the KDC's refusal.
+type Forwarding = Result<(Minted, Vec<String>), (i64, String)>;
+
 /// A hop's reply: the ticket it gave, and the service it is for.
-fn given(
-    reply: &[u8],
-    tgt: &Minted,
-) -> Krb5Result<Result<(Minted, Vec<String>), (i64, String)>> {
+fn given(reply: &[u8], tgt: &Minted) -> Krb5Result<Forwarding> {
     let rep = match read_kdc_response(reply)? {
         KdcResponse::Error { error, .. } => {
             let said = error.e_text.filter(|t| !t.is_empty());

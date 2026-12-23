@@ -25,6 +25,7 @@ use sts_directory::entries::Field;
 use sts_directory::{Entry, EntryExt};
 use sts_ldap::service_dn::is_under;
 use sts_oauth::delegation_policy;
+use sts_oauth::presented::AccessToken;
 use sts_oauth::used_assertions::{ClaimAsk, Handle, NotClaimed};
 use sts_oid4vc::credential_request::People as _;
 use sts_registers::applications::record::values_of;
@@ -122,12 +123,14 @@ impl Asking<'_> {
     }
 
     /// `effectiveCipher()`.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn cipher(&self, app: &str) -> String {
         some(text(&self.setting(app, "wstrust.encryptionAlgorithm")))
             .unwrap_or_else(|| "aes256-gcm".to_string())
     }
 
     /// `effectiveTransport()`: SHA-1 gives way where it is not allowed.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn transport(&self, app: &str) -> String {
         let held = text(&self.setting(app, "wstrust.keyTransportAlgorithm"));
         let named = some(held).unwrap_or_else(|| "rsa-oaep-mgf1p".to_string());
@@ -423,6 +426,32 @@ impl OwnKeys for Asking<'_> {
             ),
             why: e.to_string(),
         })
+    }
+
+    fn unshown_binding(&self, jwt: &str, claims: &Json) -> Option<String> {
+        let shown = self.visit.client.as_ref().map(|peer| &peer.der[..]);
+        unshown(jwt, claims, shown)
+    }
+}
+
+/// Why a token that verified is not its presenter's to use: `shown` is the
+/// certificate of the connection. A SOAP message carries no DPoP proof, so a
+/// token bound to a key is nobody's credential here.
+fn unshown(jwt: &str, claims: &Json, shown: Option<&[u8]>) -> Option<String> {
+    let read = AccessToken::verified(jwt, |_| Some(claims.clone()));
+    let Some(token) = read else {
+        return Some("what it is bound to could not be read".to_string());
+    };
+    match token.certificate(shown) {
+        Err(_) => Some(
+            "it is bound to a client certificate this connection was not \
+             made with"
+                .to_string(),
+        ),
+        Ok(on) => on.wants_dpop("").then(|| {
+            "it is bound to a key, and a SOAP message carries no proof of one"
+                .to_string()
+        }),
     }
 }
 
@@ -987,8 +1016,35 @@ impl ConnectionCertificate for Connection<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::service_principal;
+    use super::{service_principal, unshown};
     use serde_json::json;
+    use sts_oauth::mtls::certificate_thumbprint;
+
+    #[test]
+    fn a_bound_token_is_its_holders_alone() {
+        let mine = b"mine".as_slice();
+        let thumbprint = certificate_thumbprint(mine);
+        let asked = |cnf: serde_json::Value, shown: Option<&[u8]>| {
+            unshown("a.b.c", &json!({ "sub": "ann", "cnf": cnf }), shown)
+        };
+        let certificate = json!({ "x5t#S256": thumbprint });
+        for shown in [None, Some(b"".as_slice()), Some(b"another".as_slice())] {
+            let why = asked(certificate.clone(), shown).unwrap();
+            assert!(why.contains("client certificate"), "{why}");
+        }
+        assert_eq!(asked(certificate, Some(mine)), None);
+        // The certificate does not answer for the key.
+        let both = json!({ "x5t#S256": thumbprint, "jkt": "k" });
+        for (cnf, shown) in [
+            (json!({ "jkt": "k" }), None),
+            (json!({ "jkt": "k" }), Some(mine)),
+            (both, Some(mine)),
+        ] {
+            let why = asked(cnf, shown).unwrap();
+            assert!(why.contains("bound to a key"), "{why}");
+        }
+        assert_eq!(unshown("a.b.c", &json!({ "sub": "ann" }), None), None);
+    }
 
     #[test]
     fn a_service_principal_is_named_by_either() {

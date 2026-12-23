@@ -246,6 +246,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RefreshSaml2Metadata
         | Operation::ImportSaml2MetadataFromMdq
         | Operation::UploadSaml2Metadata
+        | Operation::UploadApplicationWsTrustDecryptionKey
+        | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetSamlIdpInitiatedApplications => Some(Handler::Family),
         not_yet_ported!() => None,
     }

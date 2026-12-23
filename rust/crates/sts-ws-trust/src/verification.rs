@@ -374,6 +374,10 @@ pub trait OwnKeys: Send + Sync {
     /// at `now`, `oauth2.clockSkewS` allowed.
     fn claims_of(&self, jwt: &str, now: DateTime<Utc>)
         -> Result<Json, NotOurs>;
+    /// Why whoever sent the message may not use a JWT of this realm's as
+    /// their own credential: it is bound to a key or a certificate (RFC 7800)
+    /// that this request does not show.
+    fn unshown_binding(&self, jwt: &str, claims: &Json) -> Option<String>;
 }
 
 /// The entry a certificate belongs to.
@@ -1003,6 +1007,17 @@ impl Service<'_> {
             TrustFault::FailedAuthentication,
         )?;
         if self.verifies {
+            let token = claim.token.claimed();
+            let unshown = self.own_keys.unshown_binding(token, &read.claims);
+            if let Some(why) = unshown {
+                return Err(failed(
+                    codes::STS_WSTRUST_0026,
+                    format!(
+                        "The JWT presented as the requester's credential \
+                         cannot be used as one here: {why}."
+                    ),
+                ));
+            }
             let audiences = texts(&read.claims["aud"]);
             let problem = self.audience_problem(&audiences, &read.subject);
             if let Some(refusal) = problem {

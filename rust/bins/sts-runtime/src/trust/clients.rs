@@ -78,6 +78,7 @@ fn slot_holder(slot: &str) -> Option<(&str, &str)> {
         .then_some((kind, id))
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn common_name(leaf: &Entry) -> String {
     names::parse_dn(&names::subject_of(leaf))
         .into_iter()
@@ -89,6 +90,7 @@ pub(super) fn common_name(leaf: &Entry) -> String {
 }
 
 /// The people and the applications a certificate names.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {
     let named = |uri: &str, prefix: &str| {
         uri.strip_prefix(prefix)

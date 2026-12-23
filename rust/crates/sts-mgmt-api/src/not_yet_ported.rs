@@ -552,8 +552,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOpenPgpSettings
         | Operation::UploadWsFedMetadata
         | Operation::IssueApplicationWsTrustDecryptionKey
-        | Operation::UploadApplicationWsTrustDecryptionKey
-        | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
         | Operation::SyncXacmlPep
         | Operation::IssueXacmlPepCredential

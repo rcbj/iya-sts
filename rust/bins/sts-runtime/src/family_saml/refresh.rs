@@ -1429,6 +1429,41 @@ fn unmark(fields: &mut Map<String, Json>, name: &str, value: &str) {
 #[allow(clippy::unwrap_used)] // tests
 mod job_tests;
 
+/// A document written on an application's page, or given as it is created.
+/// The act it is part of holds the register and has not been written back,
+/// so the document joins that act, in that register: an act of its own would read the store
+/// again and lose what the first had made.
+impl DocumentConsumer for Metadata {
+    fn consumed_in(
+        &self,
+        apps: &ApplicationRegistry,
+        identifier: &str,
+        text: &str,
+        actor: &str,
+        create: bool,
+    ) -> Json {
+        // Node's create consumes with no cap and no actor.
+        let (actor, sized) = match create {
+            true => ("", Ok(())),
+            false => (actor, self.sized(identifier, text, None)),
+        };
+        let given = Given {
+            identifier,
+            xml: text,
+            how: "upload",
+            actor,
+            family: None,
+            origin: Origin::Administrator,
+        };
+        let done =
+            sized.and_then(|()| self.said(&given, self.written(apps, &given)));
+        match done {
+            Ok(done) => Json::Object(done),
+            Err(no) => json!({ "ok": false, "errors": [no.sentence] }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1520,40 +1555,5 @@ mod tests {
                 "samlSigningCertificate": ["AAAA", "BBBB"],
             })
         );
-    }
-}
-
-/// A document written on an application's page, or given as it is created.
-/// The act it is part of holds the register and has not been written back,
-/// so the document joins that act, in that register: an act of its own would read the store
-/// again and lose what the first had made.
-impl DocumentConsumer for Metadata {
-    fn consumed_in(
-        &self,
-        apps: &ApplicationRegistry,
-        identifier: &str,
-        text: &str,
-        actor: &str,
-        create: bool,
-    ) -> Json {
-        // Node's create consumes with no cap and no actor.
-        let (actor, sized) = match create {
-            true => ("", Ok(())),
-            false => (actor, self.sized(identifier, text, None)),
-        };
-        let given = Given {
-            identifier,
-            xml: text,
-            how: "upload",
-            actor,
-            family: None,
-            origin: Origin::Administrator,
-        };
-        let done =
-            sized.and_then(|()| self.said(&given, self.written(apps, &given)));
-        match done {
-            Ok(done) => Json::Object(done),
-            Err(no) => json!({ "ok": false, "errors": [no.sentence] }),
-        }
     }
 }

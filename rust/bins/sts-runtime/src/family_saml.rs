@@ -45,7 +45,7 @@ use crate::family_kerberos::KerberosFamily;
 use crate::family_oid4vc::{answer, now_ms, ports::Directory};
 use crate::saml::SamlStack;
 
-mod admin;
+pub(crate) mod admin;
 mod describe;
 #[cfg(test)]
 mod document_tests;
@@ -107,7 +107,7 @@ fn truthy_of(value: Option<&Json>) -> bool {
 
 /// The first value of an attribute that holds one or several.
 // A hot path, a read of one member: no span.
-fn first(fields: &Fields, name: &str) -> String {
+pub(crate) fn first(fields: &Fields, name: &str) -> String {
     sts_saml::sp_metadata::first_of(fields.get(name))
 }
 
@@ -503,6 +503,7 @@ impl Saml {
 }
 
 // A route's work: on a blocking thread, with its cookies on the answer.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn at<T: Served>(
     me: &Arc<T>,
     arrival: bool,

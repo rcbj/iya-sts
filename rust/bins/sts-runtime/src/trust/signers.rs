@@ -192,7 +192,9 @@ impl Trust {
                 "{outside} and is not stored in userCertificate on any entry \
                  of the \"{here}\" realm (SHA-256 {digest}); an outside \
                  certificate names the one entry it is stored on, and \
-                 nothing else"
+                 nothing else — store it on the person's or the \
+                 application's entry first (a renewed certificate is stored \
+                 again)"
             )));
         };
         let others: Vec<String> = all.map(|one| one.dn).collect();
