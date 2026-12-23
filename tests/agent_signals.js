@@ -700,11 +700,12 @@ function compromiseSuspends(t) {
     delegate: 'urn:uuid:' + liveId,
     sponsor: dn,
     expiresAt: '2099-01-01T00:00:00Z',
+    operations: ['read'],
     scopes: ['payroll.read'],
     audiences: ['https://payroll.example'],
     resources: ['acct:1'],
     heldScopes: ['payroll.read'],
-    depth: 1, operations: ['read']
+    depth: 1
   });
   const relId = granted.relationship && granted.relationship.id;
   const other = agents.act('create', {

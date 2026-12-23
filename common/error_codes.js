@@ -25958,7 +25958,7 @@ const CODES = [
   { code: 'STS-AGENT-0113',
     summary: 'A workload grant was refused because the requested scope ' +
       'is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0120',
     summary: 'An authorization was denied because a capability was ' +
       'treated as a grant. A capability is a description (#3028).',

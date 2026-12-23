@@ -1157,10 +1157,11 @@ function grantBody(delegator, delegate, sponsor, extra) {
     delegate: delegate,
     sponsor: sponsor,
     expiresAt: FUTURE,
+    operations: ['read'],
     scopes: ['payroll.read'],
     audiences: ['https://payroll.example'],
     resources: ['acct:1'],
-    heldScopes: ['payroll.read'], operations: ['read']
+    heldScopes: ['payroll.read']
   }, extra || {});
   log.debug('Leaving grantBody().');
   return body;

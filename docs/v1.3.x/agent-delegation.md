@@ -24,6 +24,7 @@ live one does not by itself issue a token.
   "sponsor": "alice",
   "scopes": ["payroll.read"],
   "audiences": ["https://payroll.example.com"],
+  "operations": ["read"],
   "expiresAt": "2027-03-31T00:00:00Z",
   "approval": "none"
 }
@@ -41,6 +42,20 @@ live one does not by itself issue a token.
 | `depth` | How many hops it covers, itself included. The default is 1: the agent may act and may not pass anything on |
 | `delegates` | The agents it may be passed on to |
 | `parent` | The delegation this one is made under |
+
+**An empty list passes nothing on.** A delegation with no `scopes` gives no
+scope, and **one with no `operations` gives no token at all**: it is refused
+when the token is issued, when it is renewed and when it is used. The same
+holds for every delegation above it. An approval does not change this.
+
+A scope, an operation and an audience match exactly. A resource matches the
+address listed and every address beneath it: `https://api.example.com/v1`
+covers `https://api.example.com/v1/reports` and not
+`https://api.example.com/v10`.
+
+**The sponsor has to be somebody who is still there.** While the sponsor of the
+delegation, of one above it or of the agent is disabled or gone, nothing is
+issued on it, and the tokens it gave are not active.
 
 `suspend`, `resume` and `revoke` take the delegation's `id`, and
 `GET /admin-api/agent-delegations?relationship=<id>` reads one with its

@@ -496,10 +496,11 @@ async function presentation(t, ctx) {
     delegator: ctx.ownerDn,
     delegate: ctx.agentDn,
     sponsor: ctx.carolDn,
+    operations: ['read'],
     scopes: ['payroll.read'],
     heldScopes: ['payroll.read'],
     audiences: ['https://payroll.example/api'],
-    expiresAt: FUTURE, operations: ['read']
+    expiresAt: FUTURE
   });
   const relationship = made && made.relationship;
   t.check(made && made.ok === true && relationship && relationship.id,

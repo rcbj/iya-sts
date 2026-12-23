@@ -86,9 +86,10 @@ function act(action, agent, extra, actor) {
 function grant(from, to, sponsor) {
   log.debug('Entering grant().');
   const made = delegations.grant({ delegator: from, delegate: to,
-    sponsor: sponsor, scopes: ['steward.read'],
+    sponsor: sponsor,
+    operations: ['read'], scopes: ['steward.read'],
     heldScopes: ['steward.read'], audiences: ['https://steward.example'],
-    expiresAt: FUTURE, operations: ['read'] });
+    expiresAt: FUTURE });
   log.debug('Leaving grant().');
   return made.ok ? made.relationship.id : '';
 }

@@ -3144,7 +3144,7 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(existing);
     if (ended) {
       log.debug("Leaving GnapGrants.deriveToken(). " + ended.why);
-      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
         : 'STS-GNAP-0733', 'the existing access token is not ' +
           'active at this authorization server: ' + ended.why + ' (RFC 9767 ' +
           'section 4).', 'invalid_request');
@@ -4015,7 +4015,7 @@ class GnapGrants {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.rightsOnly().");
     const out = (tokens || []).map((token) => Object.assign({}, token, {
-      access: this.accessWithin(token && token.access, kept) }))
+      access: this.rightsWithin(token && token.access, kept) }))
       .filter((token) => token.access.length > 0);
     log.debug("Leaving GnapGrants.rightsOnly(). " + out.length);
     return out;
@@ -4026,14 +4026,31 @@ class GnapGrants {
    *
    * @param access - the token's rights
    * @param kept - the `scopes` and the `targets` that may be left
-   * @returns the rights that are left
+   * @returns the rights that are left, with the transaction the token was
+   *   approved for, or none
    */
   accessWithin(access, kept) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.accessWithin().");
-    const out = (Array.isArray(access) ? access : []).map((right) =>
-      this.rightWithin(right, kept)).filter(Boolean);
+    // What a person approved is no scope, and stays with the rights it was
+    // issued beside: a resource server has to see it to hold the token to it.
+    const type = this.deps.applications.AGENT_DETAILS_TYPE;
+    const rights = this.rightsWithin(access, kept);
     log.debug("Leaving GnapGrants.accessWithin().");
+    return rights.length ? rights.concat(access.filter((one) =>
+      !!one && one.type === type)) : [];
+  }
+
+  // The same without the transaction, which no request can bring: the
+  // release adds the one that was approved.
+  private rightsWithin(access, kept) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.rightsWithin().");
+    const type = this.deps.applications.AGENT_DETAILS_TYPE;
+    const out = (Array.isArray(access) ? access : []).filter((one) =>
+      !one || one.type !== type).map((right) =>
+      this.rightWithin(right, kept)).filter(Boolean);
+    log.debug("Leaving GnapGrants.rightsWithin(). " + out.length);
     return out;
   }
 
@@ -5392,7 +5409,7 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
         : 'STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
     }

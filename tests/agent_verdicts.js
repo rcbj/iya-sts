@@ -21,6 +21,8 @@
 //      nothing suspended the delegation
 //   6. a delegation with a link that lists no operations gives no token, and
 //      one issued before is refused at use
+//   7. a realm's policy that denies is the only change, and every door and
+//      every use refuses; put back, each is open again
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -30,20 +32,6 @@ const world = require('./tools/agent_authz_world');
 const log = require('bunyan').createLogger({ name: 'agent_verdicts',
   level: process.env.LOG_LEVEL || 'info' });
 
-function exchange(w, over) {
-  log.debug('Entering exchange().');
-  const oauth2 = require('../oauth-oidc/oauth2');
-  const server = new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps());
-  log.debug('Leaving exchange().');
-  return server.projectTokenExchange(Object.assign({
-    grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
-    clientId: w.agent.client, ownSubject: true,
-    subject: { sub: w.owner.name, username: w.owner.name,
-               jti: 'jti-' + Math.random() },
-    scope: 'openid', audiences: [world.RESOURCE],
-    resources: [world.RESOURCE] }, over || {}));
-}
-
 async function risk(t, k) {
   log.debug('Entering risk().');
   t.log.info('=== 1. a HIGH risk ===');
@@ -52,13 +40,13 @@ async function risk(t, k) {
   const claims = { relationshipId: w.relationship, sessionId: w.session,
                    sts_agent: w.agent.urn, scope: 'openid',
                    aud: world.RESOURCE };
-  const before = await exchange(w);
+  const before = await world.exchange(w);
   t.check(before.refused === false && renewal.ended(claims) === null,
     '1. an agent nobody has reported is issued its token',
     JSON.stringify(before));
   world.must(k.facts.record({ subject: w.agent.urn, score: 1000,
     realm: k.realms.currentId() }), 'risk');
-  const after = await exchange(w);
+  const after = await world.exchange(w);
   t.check(after.refused === true && after.code === 'STS-AGENT-0122',
     '1. one with a HIGH risk is not', JSON.stringify(after));
   t.check(!!renewal.ended(claims),
@@ -143,56 +131,9 @@ async function approvedOne(t, k) {
   log.debug('Leaving approvedOne().');
 }
 
-// The doors that issue on a delegation, each answering the code it refused
-// with, or '' for a token.
-function doorsOf(w) {
-  log.debug('Entering doorsOf().');
-  const renewal = require('../oauth-oidc/agent_renewal');
-  const gnap = require('../gnap/gnap_grants');
-  const wst = require('../ws-trust/wstrust');
-  const app = require('../common/applications').get(w.agent.client);
-  const claims = { agentId: w.agent.urn, relationshipId: w.relationship,
-                   sessionId: w.session };
-  const out = {
-    'token exchange': async function () {
-      const got = await exchange(w);
-      return got.refused ? got.code : '';
-    },
-    'GNAP': async function () {
-      const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
-        .projectDerived({ client: { identifier: w.agent.client,
-          instanceId: w.agent.client } }, app,
-        { sub: w.owner.name, username: w.owner.name,
-          jti: 'jti-' + Math.random() },
-        [{ access: [{ type: 'api', actions: ['openid'],
-                      locations: [world.RESOURCE] }] }], {}, '');
-      return got.ok ? '' : got.code;
-    },
-    'WS-Trust': async function () {
-      const got = new wst.WsTrust(wst.WsTrust.defaultDeps())
-        .projectDelegation({ subject: w.owner.name, delegation: {
-          element: 'OnBehalfOf', requester: w.agent.client } },
-        world.RESOURCE, 'urn:ietf:params:oauth:token-type:jwt');
-      return got.ok ? '' : got.errorCode;
-    },
-    'refresh': async function () {
-      const got = renewal.refusal(Object.assign({ renews: {
-        scopes: ['openid'], targets: [world.RESOURCE] } }, claims),
-      [w.agent.client]);
-      return got ? got.code : '';
-    },
-    'use': async function () {
-      return renewal.ended(Object.assign({ scope: 'openid',
-        aud: world.RESOURCE, sts_agent: w.agent.urn }, claims)) || '';
-    }
-  };
-  log.debug('Leaving doorsOf().');
-  return out;
-}
-
 async function refusedEverywhere(t, w, code, what) {
   log.debug('Entering refusedEverywhere(). ' + what);
-  const doors = doorsOf(w);
+  const doors = world.doorsOf(w);
   for (const name of Object.keys(doors)) {
     const got = await doors[name]();
     t.equal(got, code, what + ': ' + name);
@@ -219,7 +160,7 @@ async function sponsor(t, k) {
   }
   t.equal(k.delegations.read(w.relationship).relationship.status, 'active',
     '5. fixture: nothing suspended the delegation');
-  const doors = doorsOf(w);
+  const doors = world.doorsOf(w);
   for (const name of Object.keys(doors)) {
     const got = await doors[name]();
     t.check(!!got, '5. a sponsor who is disabled: ' + name + ' refuses',
@@ -277,7 +218,7 @@ async function noOperations(t, k) {
     if (!w.session) {
       w.session = world.session(k, w.agent.urn, w.relationship);
     }
-    const all = doorsOf(w);
+    const all = world.doorsOf(w);
     const names = one[2] === null ? Object.keys(all) : ['refresh', 'use'];
     for (const name of names) {
       t.equal(await all[name](), '', '6. fixture: ' + one[0] + ', all ' +
@@ -296,6 +237,18 @@ async function noOperations(t, k) {
   log.debug('Leaving noOperations().');
 }
 
+async function onlyPolicy(t, k) {
+  log.debug('Entering onlyPolicy().');
+  t.log.info('=== 7. only the realm\'s policy changes ===');
+  const w = world.ready(k);
+  await refusedEverywhere(t, w, '', '7. the policy as it comes');
+  world.editPolicy(k, { refuseRisk: 'LOW' });
+  await refusedEverywhere(t, w, 'STS-AGENT-0122', '7. a policy that denies');
+  world.editPolicy(k);
+  await refusedEverywhere(t, w, '', '7. and put back');
+  log.debug('Leaving onlyPolicy().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -306,6 +259,7 @@ async function run(t) {
     await approvedOne(t, k);
     await sponsor(t, k);
     await noOperations(t, k);
+    await onlyPolicy(t, k);
   });
   log.debug('Leaving run().');
 }

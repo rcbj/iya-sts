@@ -151,10 +151,11 @@ function grantTo(dn, agentId, scopes) {
     delegator: dn,
     delegate: urnOf(agentId),
     sponsor: dn,
+    operations: ['read'],
     scopes: scopes,
     heldScopes: scopes.slice(),
     audiences: [AUDIENCE],
-    expiresAt: FUTURE, operations: ['read']
+    expiresAt: FUTURE
   });
   log.debug('Leaving grantTo().');
   return made;
@@ -382,12 +383,13 @@ function secondAgent(t, grants, ready) {
     delegator: ready.dn,
     delegate: subjectUrn,
     sponsor: ready.dn,
+    operations: ['read'],
     scopes: KEPT_ASK,
     heldScopes: KEPT_ASK.slice(),
     audiences: [AUDIENCE],
     depth: 2,
     delegates: [primaryUrn],
-    expiresAt: FUTURE, operations: ['read']
+    expiresAt: FUTURE
   });
   const rootId = root && root.relationship ? root.relationship.id : '';
   const derive = function (grantId) {
@@ -414,6 +416,7 @@ function secondAgent(t, grants, ready) {
     delegator: subjectUrn,
     delegate: primaryUrn,
     sponsor: ready.dn,
+    operations: ['read'],
     scopes: ['stay.b'],
     heldScopes: KEPT_ASK.slice(),
     audiences: [AUDIENCE],

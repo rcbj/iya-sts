@@ -331,10 +331,10 @@ async function issueFor(ways, base, post) {
       realm: 'example' }, { displayName: 'host ' + i, owners: [person],
                             clientId: client }));
     must('its delegation', delegations.grant({ delegator: person,
-      delegate: 'urn:uuid:' + id, sponsor: person, scopes: ['ain.read'],
+      delegate: 'urn:uuid:' + id, sponsor: person,
+      operations: ['read'], scopes: ['ain.read'],
       heldScopes: ['ain.read'], audiences: [audience],
-      resources: [audience], expiresAt: '2099-01-01T00:00:00Z',
-      operations: ['read'] }));
+      resources: [audience], expiresAt: '2099-01-01T00:00:00Z' }));
     const now = Math.floor(Date.now() / 1000);
     const signed = part({ alg: 'RS256', typ: 'JWT', kid: 'ain' }) + '.' +
       part({ iss: issuer, sub: 'ain-alice', aud: base + '/oauth2/token',

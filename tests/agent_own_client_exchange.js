@@ -153,11 +153,12 @@ function grantTo(personDn, urn, sponsorDn) {
     delegator: personDn,
     delegate: urn,
     sponsor: sponsorDn,
+    operations: ['read'],
     scopes: [SCOPE],
     heldScopes: [SCOPE],
     audiences: [AUDIENCE],
     expiresAt: FUTURE,
-    approval: 'none', operations: ['read']
+    approval: 'none'
   });
   log.debug('Leaving grantTo().');
   return made;

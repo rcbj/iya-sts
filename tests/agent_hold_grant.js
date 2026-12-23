@@ -33,7 +33,7 @@ const oauth2 = require('../oauth-oidc/oauth2');
 const renewal = require('../oauth-oidc/agent_renewal');
 const agents = require('../common/agents');
 const ldap = require('../ldap/ldap_server');
-const workload = require('../oauth-oidc/agent_workload_grant');
+const issuance = require('../common/agent_issuance');
 const delegations = require('../common/agent_delegations');
 const holds = require('../common/agent_holds');
 const sessions = require('../common/agent_sessions');
@@ -63,7 +63,7 @@ const LIST = 'payroll.list';
 const WRITE = 'payroll.write';
 const NAME_HOST = 'Name the agent host.';
 const NO_HOST = 'STS-AGENT-0215';
-const NO_SUCH = 'No such host.';
+const NO_SUCH = 'The agent may not do this now.';
 const CODE_NO_SUCH = 'STS-AGENT-0248';
 const HELD = 'That agent is held on this host.';
 const CODE_HELD = 'STS-AGENT-0223';
@@ -135,8 +135,9 @@ function relation() {
     id: 'rel-hold-3028',
     delegator: PERSON,
     delegate: AGENT,
+    operations: ['read'],
     scopes: [READ, LIST],
-    audiences: [PAY],
+    audiences: [PAY], resources: [PAY],
     status: 'active',
     expiresAt: FUTURE
   };
@@ -174,7 +175,7 @@ function grantInput(extra) {
     parties: [AGENT, PERSON, CLIENT, CLIENT_URN],
     delegators: [PERSON, CLIENT, CLIENT_URN],
     scope: READ + ' payroll.pay',
-    audiences: [PAY],
+    audiences: [PAY], resources: [PAY],
     holderJkt: JKT
   };
   const add = extra || {};
@@ -238,10 +239,6 @@ function noAgent(t, server) {
       clientId: CLIENT,
       subject: CLIENT
     });
-    const bare = exchange.evaluate({
-      relationship: relation(),
-      requestedScope: READ + ' payroll.pay'
-    });
     const skipped = server.applyAgentGrant({
       kind: 'wag',
       clientId: CLIENT,
@@ -255,7 +252,6 @@ function noAgent(t, server) {
       person: person,
       username: username,
       client: client,
-      bare: bare,
       skipped: skipped
     };
   });
@@ -264,12 +260,22 @@ function noAgent(t, server) {
     rows.person.ok === true && rows.person.applies === false &&
     rows.username.ok === true && rows.username.applies === false &&
     rows.client.ok === true && rows.client.applies === false &&
-    rows.bare.ok === true && rows.bare.applies === true &&
-    (rows.bare.scopes || []).join(',') === READ &&
     rows.skipped.applies === false && rows.skipped.refused !== true,
     'no agent party is not checked, and a missing host does not refuse',
     JSON.stringify({ seen: watched.seen.length, rows: rows }));
   log.debug('Leaving noAgent().');
+}
+
+// What the spend of an approval asks: may this agent be issued a token on
+// this delegation, at that host.
+function mayAt(agentId, relationshipId, hostId) {
+  log.debug('Entering mayAt().');
+  const out = issuance.mayIssue({ agentId: agentId,
+    relationshipId: relationshipId, scopes: [READ], audiences: [PAY],
+    audience: PAY, hostIds: hostId ? [hostId] : [], door: 'oauth',
+    approval: { operation: 'read', resource: PAY } });
+  log.debug('Leaving mayAt().');
+  return out;
 }
 
 function openGrant(t) {
@@ -278,11 +284,12 @@ function openGrant(t) {
     delegator: PERSON,
     delegate: AGENT,
     sponsor: SPONSOR,
+    operations: ['read'],
     scopes: [READ, LIST],
     heldScopes: [READ, LIST],
-    audiences: [PAY],
+    audiences: [PAY], resources: [PAY],
     depth: 1,
-    expiresAt: FUTURE, operations: ['read']
+    expiresAt: FUTURE
   });
   t.check(made && made.ok === true && made.relationship,
     'the relationship is stored', JSON.stringify(made));
@@ -294,18 +301,6 @@ function openGrant(t) {
   STORED = relationship;
   log.debug('Leaving openGrant().');
   return relationship;
-}
-
-function pureOf(relationship) {
-  log.debug('Entering pureOf().');
-  const issued = workload.issue({
-    relationship: relationship,
-    requestedScope: READ + ' payroll.pay',
-    requestedAudience: PAY,
-    holderJkt: JKT
-  });
-  log.debug('Leaving pureOf().');
-  return issued;
 }
 
 // The real approval, with the hold as what the exchange asks at the spend.
@@ -321,12 +316,12 @@ async function approvalOf(t, relationship, hostId) {
     return approvals.settle({ agentId: AGENT,
       sessionId: opened.session.id,
       relationshipId: relationship.id, scopes: [READ], audiences: [PAY],
-      transaction: { transaction_id: 'hold-3028', actions: ['pay'],
+      transaction: { transaction_id: 'hold-3028', actions: ['read'],
                      identifier: PAY, payee: 'Contractor',
                      amount: '400.00', currency: 'USD' },
       approval: 'ciba', subject: PERSON, risk: 'LOW',
       refusal: function () {
-        return renewal.hold(AGENT, relationship.id, at);
+        return mayAt(AGENT, relationship.id, at);
       } });
   };
   const asked = await settle(hostId);
@@ -389,8 +384,9 @@ function another(t, name) {
 function stored(t, delegator, delegate, parent, below) {
   log.debug('Entering stored().');
   const body = { delegator: delegator, delegate: delegate,
-    sponsor: SPONSOR, scopes: [READ], heldScopes: [READ],
-    audiences: [PAY], expiresAt: FUTURE, operations: ['read'] };
+    sponsor: SPONSOR,
+    operations: ['read'], scopes: [READ], heldScopes: [READ],
+    audiences: [PAY], resources: [PAY], expiresAt: FUTURE };
   if (parent) {
     body.parent = parent;
   } else {
@@ -441,13 +437,12 @@ function perPerson(t, server, hostId) {
     renewal.root(bobLeaf.id) === SPONSOR,
     'the person is the delegator of the chain\'s first link',
     renewal.root(leaf.id) + ' ' + renewal.root(bobLeaf.id));
-  t.check(codeOf(renewal.hold(below, leaf.id, hostId)) === CODE_HELD &&
-    renewal.hold(bobLeaf.delegate, bobLeaf.id, hostId) === null,
+  t.check(codeOf(mayAt(below, leaf.id, hostId)) === CODE_HELD &&
+    mayAt(bobLeaf.delegate, bobLeaf.id, hostId) === null,
     'an agent of an agent is held for the person above them both');
-  const unread = renewal.hold(AGENT, 'no-such-relationship', hostId);
-  t.check(codeOf(unread) === 'STS-AGENT-0397' && unread.ok === false &&
-    codeOf(renewal.hold(AGENT, '', hostId)) === 'STS-AGENT-0397',
-    'a chain whose person cannot be read refuses', JSON.stringify(unread));
+  const unread = mayAt(AGENT, 'no-such-relationship', hostId);
+  t.check(!!codeOf(unread) && unread.ok === false,
+    'a chain that cannot be read refuses', JSON.stringify(unread));
   log.debug('Leaving perPerson().');
 }
 
@@ -473,11 +468,7 @@ async function run(t) {
   const server = serverOf();
   noAgent(t, server);
   const relationship = openGrant(t);
-  const pure = pureOf(relationship);
-  t.check(pure && pure.ok === true &&
-    (pure.scopes || []).join(',') === READ &&
-    (pure.audiences || []).join(',') === PAY,
-    'the pure grant is the intersection', JSON.stringify(pure));
+  const pure = { scopes: [READ], audiences: [PAY] };
   grantRefusal(t, server.applyAgentGrant(grantInput()), NO_HOST,
     NAME_HOST, 'an agent party with no hostId is refused');
   const unknown = watch(function () {

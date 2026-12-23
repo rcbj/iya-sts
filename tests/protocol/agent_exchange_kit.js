@@ -51,7 +51,7 @@ async function world(base) {
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: [SCOPE] }, fields) });
+        oauthAllowedScope: [SCOPE, 'openid'] }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -61,7 +61,7 @@ async function world(base) {
     const identifier = 'agw-' + name + '-' + stamp;
     await application(identifier, {
       oauthAudience: ['https://' + identifier + '.example.com'],
-      oauthGrantType: [EXCHANGE, 'client_credentials'],
+      oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
@@ -78,11 +78,11 @@ async function world(base) {
 
   // A new token of the person's: one an agent exchanged is refused to
   // another.
-  async function signIn() {
+  async function signIn(scope) {
     log.debug('Entering signIn().');
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: username, password: password,
-      scope: SCOPE, extra: { resource: audience } });
+      scope: scope || SCOPE, extra: { resource: audience } });
     const r = await token(web, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirect,
       code_verifier: granted.verifier });

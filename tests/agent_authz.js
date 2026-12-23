@@ -42,7 +42,7 @@ function link(id, from, to, over) {
   log.debug('Leaving link().');
   return Object.assign({ id: id, status: 'active', expiresAt: LATER,
     notBefore: '', depth: 1, approval: 'none', from: from, to: to,
-    delegates: [] }, LISTS, over || {});
+    operationsListed: true, delegates: [] }, LISTS, over || {});
 }
 
 // A person's delegation to one agent and that agent's to a second one, which
@@ -59,7 +59,7 @@ function facts(change) {
       link('root', 'person:alice', 'agent:a',
            { depth: 2, delegates: ['agent:b'] })],
     holders: [], parties: ['agent:b', 'agent:a'], standing: ['stands'],
-    lifecycles: ['active', 'restricted'], hostIds: ['h'], hostCount: 1,
+    sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'], hostCount: 1,
     holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
     compromised: false, clientAgents: ['agent:b'], sessionId: 's',
     session: { agent: 'agent:b', delegationId: 'child', audience: API,
@@ -131,6 +131,15 @@ const RULES = Object.freeze({
   'approval-unknown': [A.ISSUE, (f) => {
     f.chain[1].approval = 'a word nobody knows';
   }, '0073'],
+  'no-operations': [A.USE, (f) => {
+    f.chain[1].operationsListed = false;
+  }, '0420'],
+  'sponsor': [A.ISSUE, (f) => {
+    f.sponsors = ['enabled', 'disabled'];
+  }, '0419'],
+  'not-person': [A.ISSUE, (f) => {
+    f.grant = 'id-jag';
+  }, '0288'],
   'widened': [A.ISSUE, (f) => {
     f.chain[1].operations = ['read'];
   }, '0073'],
@@ -278,7 +287,7 @@ function needed(t, d) {
         f[name] = undefined;
       }), '0123', 'unknown', '4. no ' + name);
     });
-  ['parties', 'standing', 'lifecycles'].forEach(function (name) {
+  ['parties', 'standing', 'lifecycles', 'sponsors'].forEach(function (name) {
     refused(t, d.ask(A.ACT, function (f) {
       f[name] = [];
     }), '0123', 'unknown', '4. no ' + name);
