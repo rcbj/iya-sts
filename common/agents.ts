@@ -4983,14 +4983,35 @@ class Agents {
     log.debug("Leaving Agents.tellPeps().");
   }
 
+  // The issuer and subject of an outside reference that states no tenant, or
+  // null for one that does and for a text that is no such reference.
+  private static untenanted(ref: string): Pair | null {
+    const { log } = helpers;
+    log.debug("Entering Agents.untenanted().");
+    let row: unknown = null;
+    try {
+      row = JSON.parse(ref);
+    } catch (e) {
+      log.debug("Caught in Agents.untenanted(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const pair = Array.isArray(row) && row.length === 3 && row[1] === '' &&
+      typeof row[0] === 'string' && typeof row[2] === 'string'
+      ? { issuer: row[0], subject: row[2] } : null;
+    log.debug("Leaving Agents.untenanted(). " + !!pair);
+    return pair;
+  }
+
   /**
    * The agent a presented credential names: a certificate's fingerprint, a
    * SPIFFE ID, or an outside platform's issuer and subject as one text.
    *
    * A REVOKED ONE IS STILL AN AGENT'S. "No agent" is what lets the question
    * be decided as anybody's, so a credential that was taken away answers
-   * `ok: false`, as one that two agents hold does. It throws where the
-   * register cannot say (`holders()`).
+   * `ok: false`, as one that two agents hold does. An outside name that says
+   * no tenant may be of any of its issuer's (`outsiderHeld()`), so two that
+   * fit answer the same. It throws where the register cannot say
+   * (`holders()`).
    *
    * @param kind - `certificate`, `spiffe` or `workload`
    * @param ref - the reference
@@ -5001,14 +5022,19 @@ class Agents {
     log.debug("Entering Agents.agentForReference(). " + kind);
     const parsed = kind === 'spiffe' ? spiffeId.parse(ref) : null;
     const name = parsed && parsed.ok === true ? String(parsed.id) : ref;
-    const holders = this.holders(kind, name);
-    const live = holders.filter(function (held: Held): boolean {
+    const pair = kind === OUTSIDE ? Agents.untenanted(ref) : null;
+    const of = function (held: Held): Cred[] {
       const bundle = Agents.bundle(held.records);
-      return !!bundle && bundle.credentials.some(function (cred: Cred) {
-        return cred.kind === kind && cred.ref === name &&
-          cred.status !== 'revoked';
-      });
-    });
+      return !bundle ? [] : bundle.credentials.filter((cred: Cred) =>
+        cred.kind === kind && (pair ? cred.issuer === pair.issuer &&
+          cred.subject === pair.subject : cred.ref === name));
+    };
+    const holders = pair
+      ? this.holders(SUBJECT_SLOT, pair.subject).filter((held) =>
+        of(held).length > 0)
+      : this.holders(kind, name);
+    const live = holders.filter((held) => of(held).some((cred: Cred) =>
+      cred.status !== 'revoked'));
     const out = !holders.length ? { ok: true, agentId: '' }
       : live.length === 1 ? { ok: true,
                               agentId: 'urn:uuid:' + live[0].identifier }

@@ -227,6 +227,21 @@ function byCredential(t, k) {
     t.check(got && got.permit === false, '9. revoked: ' + row[1],
       JSON.stringify(got));
   });
+  // An issuer with several tenants: the name a PEP sends says none.
+  const b = world.agent(k, world.person(k, 'tenant-ann'), { host: false });
+  const at = function (who, tenant, subject) {
+    return world.must(k.agents.act('issueCredential', { id: who.id,
+      kind: 'workload', issuer: far, subject: subject, tenant: tenant },
+    'the-admin'), 'credential');
+  };
+  at(b, 'north', 'job-3');
+  const one = world.ask(k, pair('job-3'));
+  t.equal(one && one.facts.agentId, b.urn, '9. a tenant\'s, unsaid');
+  at(world.agent(k, world.person(k, 'tenant-bob'), { host: false }),
+    'south', 'job-3');
+  const two = world.ask(k, pair('job-3'));
+  t.check(two && two.permit === false, '9. of two tenants, refused',
+    JSON.stringify(two));
   log.debug('Leaving byCredential().');
 }
 
