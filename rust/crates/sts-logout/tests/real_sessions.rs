@@ -368,7 +368,6 @@ fn world_at(product: bool, later_ms: i64) -> World {
         }),
         frontchannel: unported.clone(),
         backchannel: unported.clone(),
-        wsfed: unported.clone(),
         saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
         wsfed: Arc::new(sts_logout::wiring::WsFedSlot::default()),
         federation_slo: Arc::new(sts_logout::wiring::FederationSlot::default()),
