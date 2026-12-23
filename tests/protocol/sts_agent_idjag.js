@@ -239,7 +239,7 @@ async function transactions(held) {
     assert.ok(exchanges.issued(r), r.status + ' ' + r.text.slice(0, 300));
     return exchanges.claimsOf(r.json.access_token);
   };
-  await txnPolicy('*');
+  await txnPolicy('any');
   const mine = JSON.stringify({ sts_origin: {
     iss: 'https://elsewhere.example', sub: 'somebody' } });
   const got = await swap(held.token, 'access_token',

@@ -236,8 +236,8 @@ made from an access token with `sts_origin` carries it, as does every
 replacement, and ends no later than that access token. No request parameter
 sets or changes it, and a self-signed subject token that has one is refused.
 The policy's `outsideIssuers` names the issuers whose work may have a
-Transaction Token. `*`, the default, is every issuer the realm accepted an
-assertion from, and an empty value is none.
+Transaction Token. `any`, the default, is every issuer the realm accepted an
+assertion from, and `none` is none. An empty value is the default.
 
 ### What a tool checks
 

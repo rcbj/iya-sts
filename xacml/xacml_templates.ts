@@ -4826,12 +4826,12 @@ const TEMPLATES: TemplateRow[] = [
         help: 'How often one transaction\'s token may be replaced by a ' +
               'later one. 0 allows none. This service never makes more ' +
               'than 32.' },
-      { name: 'outsideIssuers', label: 'Outside issuers', dflt: '*',
+      { name: 'outsideIssuers', label: 'Outside issuers', dflt: 'any',
         type: 'string',
         help: 'Comma separated issuers. Work that began at another issuer ' +
-              'is given a token only when that issuer is named. * is every ' +
-              'issuer whose assertions this realm accepted, and empty is ' +
-              'none.' }
+              'is given a token only when that issuer is named. "any", or ' +
+              'an empty field, is every issuer whose assertions this realm ' +
+              'accepted, and "none" is none.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildTransactionTokenIssuance().');
@@ -4908,11 +4908,12 @@ const TEMPLATES: TemplateRow[] = [
                B.requiredDesignator(env,
                  TRANSACTION_TOKEN_ATTRIBUTE.REPLACEMENT, TYPE.INTEGER)]),
              B.value(TYPE.INTEGER, most)]));
-      const outside = text('outsideIssuers', '*');
-      if (outside !== '*') {
+      // An empty answer is the default's (`build()`), so none has a word.
+      const outside = text('outsideIssuers', 'any');
+      if (outside.toLowerCase() !== 'any') {
         // Absent for work that began here, which is beyond no list.
         rule('origin', model.EFFECT.DENY, 'Work that began at another ' +
-             'issuer began at one of: ' + (outside || 'none') + '.', beyond(
+             'issuer began at one of: ' + outside + '.', beyond(
           bag(env, TRANSACTION_TOKEN_ATTRIBUTE.ORIGIN_ISSUER),
           words(B.listOf(outside))));
       }

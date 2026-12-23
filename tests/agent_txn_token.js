@@ -434,7 +434,7 @@ async function beginnings(t, k) {
     return [await issue(w, token), await replace(w,
       good.response.access_token), await issue(w, local)].map(said).join();
   };
-  edit(k, { outsideIssuers: '' });
+  edit(k, { outsideIssuers: 'none' });
   t.equal(await both(), 'STS-AGENT-0663,STS-AGENT-0663,issued',
     'A. policy: no outside issuer');
   edit(k, { outsideIssuers: 'https://another.example' });
