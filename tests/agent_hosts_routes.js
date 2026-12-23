@@ -144,7 +144,7 @@ function adminCaller() {
   return caller;
 }
 
-function call(fn, opts) {
+async function call(fn, opts) {
   log.debug('Entering call().');
   const options = opts || {};
   const captured = { status: 0, text: '', cache: '' };
@@ -192,7 +192,7 @@ function call(fn, opts) {
   }
   let thrown = null;
   try {
-    fn(req, res, function (err) {
+    await fn(req, res, function (err) {
       log.debug('Entering next().');
       thrown = err || new Error('next');
       log.debug('Leaving next().');
@@ -294,11 +294,11 @@ function routes(t) {
   log.debug('Leaving routes().');
 }
 
-function created(t, store) {
+async function created(t, store) {
   log.debug('Entering created().');
   const table = tableFor(store);
   const before = store.reports().hosts.length;
-  const openApi = call(handler(table, 'POST', CREATE), {
+  const openApi = await call(handler(table, 'POST', CREATE), {
     caller: person(ADMIN, { name: 'admin' }),
     body: {
       displayName: 'Gateway',
@@ -312,7 +312,7 @@ function created(t, store) {
   t.check(store.reports().hosts.length === before,
     '2b. the open API did not create a host',
     String(store.reports().hosts.length));
-  const denied = call(handler(table, 'POST', CREATE), {
+  const denied = await call(handler(table, 'POST', CREATE), {
     caller: person(ADMIN, {
       name: 'admin',
       scopes: ['admin:read']
@@ -326,7 +326,7 @@ function created(t, store) {
   });
   refused(t, denied, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
     '2c. a presented token without admin:write cannot create');
-  const header = call(handler(table, 'POST', CREATE), {
+  const header = await call(handler(table, 'POST', CREATE), {
     caller: person(ADMIN, { name: 'admin' }),
     authorization: 'Bearer not-a-token',
     body: {
@@ -340,7 +340,7 @@ function created(t, store) {
   t.check(store.reports().hosts.length === before,
     '2e. neither refusal left a host',
     String(store.reports().hosts.length));
-  const made = call(handler(table, 'POST', CREATE), {
+  const made = await call(handler(table, 'POST', CREATE), {
     caller: adminCaller(),
     body: {
       displayName: 'Gateway',
@@ -371,9 +371,9 @@ function created(t, store) {
   return { table: table, id: host && host.id };
 }
 
-function removed(t, store, table, id) {
+async function removed(t, store, table, id) {
   log.debug('Entering removed().');
-  const denied = call(handler(table, 'POST', DELETE), {
+  const denied = await call(handler(table, 'POST', DELETE), {
     caller: person(ALICE, {
       name: 'alice',
       scopes: ['admin:read']
@@ -388,22 +388,22 @@ function removed(t, store, table, id) {
   log.debug('Leaving removed().');
 }
 
-function configuration(t, store, table, id) {
+async function configuration(t, store, table, id) {
   log.debug('Entering configuration().');
   const before = JSON.stringify(store.get(id).host);
-  const operator = call(handler(table, 'POST', UPDATE), {
+  const operator = await call(handler(table, 'POST', UPDATE), {
     caller: person(BOB, { name: 'bob', scopes: ['admin:read'] }),
     body: { host: id, displayName: 'Taken', administrator: true }
   });
   refused(t, operator, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
     '4a. an operator without admin:write is refused here (the portal ' +
     'is where they manage a host)');
-  const nobody = call(handler(table, 'POST', UPDATE), {
+  const nobody = await call(handler(table, 'POST', UPDATE), {
     body: { host: id, displayName: 'Taken', administrator: true }
   });
   refused(t, nobody, HttpStatus.BAD_REQUEST, CONFIG_CODE, NO_CONFIGURE,
     '4b. a request that names nobody configures nothing');
-  const unknown = call(handler(table, 'POST', UPDATE), {
+  const unknown = await call(handler(table, 'POST', UPDATE), {
     caller: adminCaller(),
     body: { host: id, owners: [NOBODY] }
   });
@@ -413,7 +413,7 @@ function configuration(t, store, table, id) {
   t.check(JSON.stringify(store.get(id).host) === before,
     '4d. none of them changed the host',
     JSON.stringify(store.get(id).host));
-  const changed = call(handler(table, 'POST', UPDATE), {
+  const changed = await call(handler(table, 'POST', UPDATE), {
     caller: adminCaller(),
     body: { host: id, displayName: 'Gateway West', operators: [DANA] }
   });
@@ -431,9 +431,9 @@ function configuration(t, store, table, id) {
   log.debug('Leaving configuration().');
 }
 
-function deleted(t, store, table, id) {
+async function deleted(t, store, table, id) {
   log.debug('Entering deleted().');
-  const answered = call(handler(table, 'POST', DELETE), {
+  const answered = await call(handler(table, 'POST', DELETE), {
     caller: adminCaller(),
     body: { host: id }
   });
@@ -444,16 +444,16 @@ function deleted(t, store, table, id) {
   log.debug('Leaving deleted().');
 }
 
-function lastOwner(t, store, table) {
+async function lastOwner(t, store, table) {
   log.debug('Entering lastOwner().');
-  const made = call(handler(table, 'POST', CREATE), {
+  const made = await call(handler(table, 'POST', CREATE), {
     caller: adminCaller(),
     body: { displayName: 'Solo', owners: [ALICE] }
   });
   const id = made.body && made.body.host && made.body.host.id;
   t.check(made.body && made.body.ok === true && !!id,
     '5 precondition: one owner', JSON.stringify(made.body));
-  const cleared = call(handler(table, 'POST', UPDATE), {
+  const cleared = await call(handler(table, 'POST', UPDATE), {
     caller: adminCaller(),
     body: { host: id, owners: [] }
   });
@@ -467,9 +467,9 @@ function lastOwner(t, store, table) {
   log.debug('Leaving lastOwner().');
 }
 
-function sessions(t, store, table, id) {
+async function sessions(t, store, table, id) {
   log.debug('Entering sessions().');
-  const unauthenticated = call(handler(table, 'POST', OPEN), {
+  const unauthenticated = await call(handler(table, 'POST', OPEN), {
     body: { host: id, authenticated: false }
   });
   refused(t, unauthenticated, HttpStatus.BAD_REQUEST, AUTH_CODE,
@@ -477,7 +477,7 @@ function sessions(t, store, table, id) {
   t.check(liveOf(store, id) === 0 && uniqueOf(store, id) === 0,
     '6b. that refusal counted nothing',
     JSON.stringify(store.get(id).host));
-  const fromBody = call(handler(table, 'POST', OPEN), {
+  const fromBody = await call(handler(table, 'POST', OPEN), {
     body: {
       host: id,
       authenticated: true,
@@ -497,7 +497,7 @@ function sessions(t, store, table, id) {
       unique: uniqueOf(store, id),
       session: planted
     }));
-  const client = call(handler(table, 'POST', OPEN), {
+  const client = await call(handler(table, 'POST', OPEN), {
     body: { host: id, authenticated: true, clientId: CLIENT }
   });
   refused(t, client, HttpStatus.BAD_REQUEST, AUTH_CODE, NOT_AUTH,
@@ -506,7 +506,7 @@ function sessions(t, store, table, id) {
   t.check(liveOf(store, id) === 0 && uniqueOf(store, id) === 0,
     '6f. the client id was not counted',
     JSON.stringify(store.get(id).host));
-  const missing = call(handler(table, 'GET', LIST), {
+  const missing = await call(handler(table, 'GET', LIST), {
     method: 'GET',
     query: { host: 'no-such-host' }
   });
@@ -515,14 +515,14 @@ function sessions(t, store, table, id) {
   log.debug('Leaving sessions().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. the route table is not a second list ===');
   routes(t);
   const store = fresh();
   t.log.info('=== 2. create is an administrator ===');
-  const made = created(t, store);
-  const owned = call(handler(made.table, 'POST', CREATE), {
+  const made = await created(t, store);
+  const owned = await call(handler(made.table, 'POST', CREATE), {
     caller: adminCaller(),
     body: {
       displayName: 'Gateway',
@@ -535,14 +535,14 @@ function run(t) {
   t.check(owned.body && owned.body.ok === true && !!id,
     '3 precondition: a group-owned host', JSON.stringify(owned.body));
   t.log.info('=== 3. delete needs admin:write ===');
-  removed(t, store, made.table, id);
+  await removed(t, store, made.table, id);
   t.log.info('=== 4. configuration is an administrator\'s ===');
-  configuration(t, store, made.table, id);
+  await configuration(t, store, made.table, id);
   t.log.info('=== 5. the last owner stays ===');
-  lastOwner(t, store, made.table);
+  await lastOwner(t, store, made.table);
   t.log.info('=== 6. the body does not authenticate a host ===');
-  sessions(t, store, made.table, id);
-  const listed = call(handler(made.table, 'GET', LIST), {
+  await sessions(t, store, made.table, id);
+  const listed = await call(handler(made.table, 'GET', LIST), {
     method: 'GET'
   });
   let seen = false;
@@ -559,19 +559,19 @@ function run(t) {
     listed.body.ok === true && seen,
     '7. the list is the store\'s counters, with no-store',
     JSON.stringify(listed.body));
-  const barred = call(handler(made.table, 'POST', END), {
+  const barred = await call(handler(made.table, 'POST', END), {
     caller: person(ALICE, { name: 'alice', scopes: ['admin:read'] }),
     body: { host: id, sessionId: 'never-opened' }
   });
   refused(t, barred, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
     '8a. ending a session needs admin:write');
-  const ended = call(handler(made.table, 'POST', END), {
+  const ended = await call(handler(made.table, 'POST', END), {
     body: { host: id, sessionId: 'never-opened' }
   });
   refused(t, ended, HttpStatus.BAD_REQUEST, MISSING, 'No such session.',
     '8. ending a session the body names, and that was not opened, ' +
     'is the module\'s refusal');
-  deleted(t, store, made.table, id);
+  await deleted(t, store, made.table, id);
   log.debug('Leaving run().');
 }
 

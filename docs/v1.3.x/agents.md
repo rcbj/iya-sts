@@ -472,7 +472,9 @@ three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
 group that owns the host, changes its owners, operators and roles there. An
 operator sees the host and changes none of the three. A client id belongs to
-one host: a second host that names it is refused.
+one host: a second host that names it is refused, on any node, and so is one
+that names it at the same moment. The client can be named again once its host
+lets go of it or is deleted.
 
 `GET /admin-api/agent-hosts` lists the hosts with their session counters:
 `live` now, and `unique` over the host's life. `?host=<id>` is one host.

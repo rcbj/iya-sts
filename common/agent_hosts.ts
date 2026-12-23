@@ -64,8 +64,11 @@
 //
 // ONE HOST A CLIENT. A client id two hosts store would be neither's, and
 // every agent on both would stop, so the second one is refused when it is
-// named. Two nodes can still name it at the same moment, which is why the
-// lookup answers '' for two.
+// named, on whichever node: `createClaimed()` and `updateClaimed()`, which
+// the doors call, take the client id with a cluster claim before the host is
+// written. The claim outlasts the time every process needs to have the row,
+// whose index refuses from then on, and it is given back when the host lets
+// go of the client or is deleted.
 //
 // AN OPERATOR RUNS A HOST AND DOES NOT CHANGE WHAT IT MAY DO: its owners,
 // its operators and its roles are its owners' and an administrator's.
@@ -76,6 +79,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import AgentStore = require('./agent_store');
+import writeScope = require('../persistence/write_scope');
 
 const NAME_HOST = 'Name the host.';
 
@@ -113,6 +117,9 @@ const CLIENT_TAKEN = 'Another agent host already has that client.';
 
 const ONLY_CALLER = 'The owners cannot be only the caller.';
 
+const CLIENT_UNSURE = 'Whether another agent host has that client could ' +
+  'not be checked.';
+
 const LAST_OWNER = 'The last owner cannot be removed.';
 
 const NO_CONFIGURE = 'You cannot configure this host.';
@@ -145,6 +152,12 @@ const SHOWN_CAP = 200;
 
 /** Unused for this long, a session with no refresh token has ended. */
 const STALE_MS = 24 * 60 * 60 * 1000;
+
+/** The claim a host takes its client id with. */
+const CLIENT_SCOPE = 'agent-host-client';
+
+/** Long enough for every process to have applied the host's row. */
+const CLIENT_CLAIM_MS = 60 * 60 * 1000;
 
 /** How long after its end a session's agent ids are counted for good. */
 const SETTLED_MS = 60 * 60 * 1000;
@@ -189,6 +202,8 @@ interface HostDeps {
   revoked(jti: string): boolean;
   /** The statistics, which keep what a dropped row counted. */
   metrics(): any;
+  /** The cluster's one-time claims. */
+  claims(): any;
 }
 
 interface Caller {
@@ -198,6 +213,14 @@ interface Caller {
   administrator: boolean;
   groups: string[];
   realm: string;
+}
+
+/** What `cluster_claims.ts` releases a claim by. None of it is a secret. */
+interface ClaimHandle {
+  scope: string;
+  realm: string;
+  key: string;
+  reservation: string;
 }
 
 interface HostRow {
@@ -211,6 +234,8 @@ interface HostRow {
   realm: string;
   /** How many times each field was written, which is what merges. */
   revs: Record<string, number>;
+  /** The claim the client id was taken with, to give it back by. */
+  clientClaim?: ClaimHandle | null;
 }
 
 interface SessionRow {
@@ -356,6 +381,16 @@ function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
     target[name] = one.value;
     out.revs[name] = one.rev;
   });
+  // The claim goes with the client id it took. Where both have that id, the
+  // one that wrote it more often, and one order at a tie.
+  const holders = [mine, theirs].filter(function (one) {
+    return one.clientId === out.clientId && !!one.clientClaim;
+  }).sort(function (a, b) {
+    return b.revs.clientId - a.revs.clientId ||
+      ((a.clientClaim as ClaimHandle).reservation <
+       (b.clientClaim as ClaimHandle).reservation ? 1 : -1);
+  });
+  out.clientClaim = holders.length ? holders[0].clientClaim : null;
   helpers.log.debug("Leaving mergeHost().");
   return out;
 }
@@ -527,6 +562,9 @@ class AgentHosts {
       },
       metrics: function (): any {
         return require('./agent_metrics');
+      },
+      claims: function (): any {
+        return require('../cluster/cluster_claims');
       }
     };
   }
@@ -1316,6 +1354,154 @@ class AgentHosts {
   }
 
   /**
+   * Takes a client id for one host, runs the write that names it, and keeps
+   * the claim only if the host now holds it. Two nodes naming one client at
+   * the same moment are told apart here: the row of one has not reached the
+   * other yet, and the claim has.
+   *
+   * @param clientId - the client id to take, or '' when none is
+   * @param write - the write, which runs in one turn
+   * @returns the write's answer, or a refusal
+   */
+  private async withClient(clientId: string,
+      write: () => HostOk | Refused): Promise<HostOk | Refused> {
+    const { log, hosts, claims } = this.deps;
+    log.debug("Entering AgentHosts.withClient().");
+    if (!clientId) {
+      const plain = write();
+      log.debug("Leaving AgentHosts.withClient(). No client.");
+      return plain;
+    }
+    if (hosts.keys('client:' + clientId).length) {
+      log.debug("Leaving AgentHosts.withClient(). Held.");
+      return this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
+    }
+    const store = claims();
+    const claimed = await store.claim({ scope: CLIENT_SCOPE,
+      value: clientId, ttlMs: CLIENT_CLAIM_MS });
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentHosts.withClient(). Not claimed.");
+      return claimed.reason === 'used'
+        ? this.refuse('STS-AGENT-0580', CLIENT_TAKEN)
+        : this.refuse('STS-AGENT-0584', CLIENT_UNSURE);
+    }
+    writeScope.compensate(function () {
+      return store.release(claimed.handle);
+    });
+    // The write asks the index again: the claim was waited for.
+    const answer = write();
+    const written = answer.ok === true ? hosts.change(answer.host.id,
+      function (copy) {
+        copy.clientClaim = claimed.handle;
+      }) : null;
+    if (!written) {
+      await store.release(claimed.handle);
+    }
+    log.debug("Leaving AgentHosts.withClient(). " + answer.ok);
+    return answer;
+  }
+
+  /**
+   * The client id a body names, trimmed as the write trims it.
+   *
+   * @param body - the request's body
+   * @returns the client id, or ''
+   */
+  private clientIn(body: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.clientIn().");
+    const row = this.objectOf(body);
+    const named = row && this.has(row, 'clientId')
+      ? this.text(row.clientId) : '';
+    log.debug("Leaving AgentHosts.clientIn().");
+    // One too long is the write's to refuse.
+    return named.length > TEXT_MAX ? '' : named;
+  }
+
+  /**
+   * Gives back the claim of a client a host no longer has, once the host's
+   * own write has committed.
+   *
+   * @param handle - the claim, or nothing
+   */
+  private async letGo(handle?: ClaimHandle | null): Promise<void> {
+    const { log, claims } = this.deps;
+    log.debug("Entering AgentHosts.letGo().");
+    if (handle) {
+      await claims().releaseAtCommit([handle]);
+    }
+    log.debug("Leaving AgentHosts.letGo(). " + !!handle);
+  }
+
+  /**
+   * `create()` for a door: the client id is one host's in the whole
+   * cluster.
+   *
+   * @param callerIn - the server's subject
+   * @param bodyIn - as `create()` takes it
+   * @returns a promise of the host, or of a refusal
+   */
+  async createClaimed(callerIn: unknown, bodyIn: unknown):
+      Promise<HostOk | Refused> {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.createClaimed().");
+    const out = await this.withClient(this.clientIn(bodyIn), () => {
+      return this.create(callerIn, bodyIn);
+    });
+    log.debug("Leaving AgentHosts.createClaimed(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * `update()` for a door that may name a client.
+   *
+   * @param callerIn - the server's subject
+   * @param idIn - the host id
+   * @param bodyIn - as `update()` takes it
+   * @returns a promise of the host, or of a refusal
+   */
+  async updateClaimed(callerIn: unknown, idIn: unknown, bodyIn: unknown):
+      Promise<HostOk | Refused> {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.updateClaimed().");
+    const id = this.text(idIn);
+    const named = this.clientIn(bodyIn);
+    const held = hosts.get(id);
+    let before: HostRow | null = null;
+    const out = await this.withClient(
+      held && named !== held.clientId ? named : '', () => {
+        before = hosts.get(id);
+        return this.update(callerIn, idIn, bodyIn);
+      });
+    const old = before as HostRow | null;
+    if (out.ok === true && old && old.clientId !== out.host.clientId) {
+      await this.letGo(old.clientClaim);
+    }
+    log.debug("Leaving AgentHosts.updateClaimed(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * `delete()` for a door: the client id may be another host's at once.
+   *
+   * @param callerIn - the server's subject
+   * @param idIn - the host id
+   * @returns a promise of the id, or of a refusal
+   */
+  async deleteClaimed(callerIn: unknown, idIn: unknown):
+      Promise<DeleteOk | Refused> {
+    const { log, hosts } = this.deps;
+    log.debug("Entering AgentHosts.deleteClaimed().");
+    const held = hosts.get(this.text(idIn));
+    const out = this.delete(callerIn, idIn);
+    if (out.ok === true && held) {
+      await this.letGo(held.clientClaim);
+    }
+    log.debug("Leaving AgentHosts.deleteClaimed(). " + out.ok);
+    return out;
+  }
+
+  /**
    * One host. An unknown id is a refusal, not a live record.
    *
    * @param idIn - the host id
@@ -1561,6 +1747,9 @@ class AgentHosts {
         if (JSON.stringify(target[name]) !== JSON.stringify(next[name])) {
           target[name] = next[name];
           copy.revs[name] += 1;
+          if (name === 'clientId') {
+            copy.clientClaim = null;
+          }
         }
       });
     });

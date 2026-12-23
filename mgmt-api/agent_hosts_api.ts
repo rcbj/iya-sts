@@ -635,7 +635,7 @@ class AgentHostsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  create(req: Json, res: Json, next: Json): void {
+  async create(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.create().");
     try {
@@ -647,7 +647,7 @@ class AgentHostsApi {
       const body = this.plainBody(this.deps.parseBody(req));
       const named = this.withPrincipals(body);
       const result = named.ok !== true ? named
-        : this.deps.loadHosts().create(subject, named.body);
+        : await this.deps.loadHosts().createClaimed(subject, named.body);
       if (result && result.ok === true) {
         this.recorded(subject, 'created', result);
       }
@@ -671,7 +671,7 @@ class AgentHostsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  update(req: Json, res: Json, next: Json): void {
+  async update(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.update().");
     try {
@@ -683,8 +683,8 @@ class AgentHostsApi {
       const body = this.plainBody(this.deps.parseBody(req));
       const named = this.withPrincipals(body);
       const result = named.ok !== true ? named
-        : this.deps.loadHosts().update(subject, this.hostId(body),
-          named.body);
+        : await this.deps.loadHosts().updateClaimed(subject,
+          this.hostId(body), named.body);
       if (result && result.ok === true) {
         this.recorded(subject, 'updated', result);
       }
@@ -710,7 +710,7 @@ class AgentHostsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  delete(req: Json, res: Json, next: Json): void {
+  async delete(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.delete().");
     try {
@@ -720,8 +720,8 @@ class AgentHostsApi {
         return;
       }
       const body = this.plainBody(this.deps.parseBody(req));
-      const result = this.deps.loadHosts().delete(subject,
-        this.hostId(body));
+      const result = await this.deps.loadHosts().deleteClaimed(
+        subject, this.hostId(body));
       if (result && result.ok === true) {
         this.deps.loadHolds().forgetHost(result.id);
         this.recorded(subject, 'deleted', result);
@@ -842,22 +842,22 @@ class AgentHostsApi {
         tag: 'Directory', operationId: 'createAgentHost',
         mirrors: 'POST /admin/agent-hosts/create',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.create(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.create(req, res, next);
         } },
       { method: 'POST', path: UPDATE_PATH,
         tag: 'Directory', operationId: 'updateAgentHost',
         mirrors: 'POST /admin/agent-hosts/update',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.update(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.update(req, res, next);
         } },
       { method: 'POST', path: DELETE_PATH,
         tag: 'Directory', operationId: 'deleteAgentHost',
         mirrors: 'POST /admin/agent-hosts/delete',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.delete(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.delete(req, res, next);
         } },
       { method: 'POST', path: OPEN_PATH,
         tag: 'Directory', operationId: 'openAgentHostSession',

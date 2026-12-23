@@ -26750,6 +26750,10 @@ const CODES = [
     summary: 'An agent host names an owner or an operator the directory ' +
       'does not hold as a person or a group (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0584',
+    summary: 'An agent host was not given a client, because the claim store ' +
+      'could not say whether another host is taking it (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +
