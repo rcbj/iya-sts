@@ -1572,6 +1572,15 @@ it has to keep.
 two-proof change, versions, binding, deactivation, every code);
 `tests/protocol/sts_person_did.js` (local) drives it over HTTP.
 
+## AN AGENT'S CREDENTIAL IS JUDGED WHEN IT IS PRESENTED (#3028)
+
+An agent or a delegation credential says who may act for whom, and that can
+end while the credential is still valid. So `VcIssuer.presentCredential()`
+trusts nothing inside it: the delegation is read again, and the policies are
+asked whether the agent may use it now (`common/agent_issuance.ts`,
+`mayUse()`). An agent that is held, pending or suspended cannot present one.
+Any other credential is asked nothing.
+
 ## THE 2026-09-12 HARD-CODED-VALUE SWEEP
 
 The literals became `config.js` rows whose `dflt` is the old value, read per

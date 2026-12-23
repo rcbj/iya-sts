@@ -290,7 +290,7 @@ function decided(t) {
     no({ delegate: one }, {}, 'STS-AGENT-0107',
        '3e. a delegate that is no agent: ' + (one || 'none'));
   });
-  no({ principalKind: 'agent' }, {}, 'STS-AGENT-0288',
+  no({ principalKind: 'agent', delegator: OTHER }, {}, 'STS-AGENT-0288',
      '3f. a delegation that does not start at a person');
   [{ status: 'revoked' }, { status: 'suspended' }, { expiresAt: PAST },
    { expiresAt: undefined }].forEach(function (one) {

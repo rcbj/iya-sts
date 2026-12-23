@@ -164,15 +164,17 @@ async function approvedAgent(w, name, terms, raw) {
   const made = await w.agent(name, true);
   const given = Object.assign({ scopes: [exchangeKit.SCOPE],
     heldScopes: [exchangeKit.SCOPE], audiences: [w.audience],
-    approval: 'ciba' }, terms || {});
+    operations: ['pay', 'refund'], approval: 'ciba' }, terms || {});
+  const sponsor = given.sponsor || w.dn;
+  delete given.sponsor;
   if (raw) {
     // The answer itself, for one that is to be refused.
     log.debug('Leaving approvedAgent(). Raw.');
     return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
-      Object.assign({ delegator: w.dn, delegate: made.urn, sponsor: w.dn,
-        expiresAt: '2099-01-01T00:00:00Z', operations: ['read'] }, given));
+      Object.assign({ delegator: w.dn, delegate: made.urn, sponsor: sponsor,
+        expiresAt: '2099-01-01T00:00:00Z' }, given));
   }
-  made.delegation = (await kit.delegate(BASE, w.dn, made.urn, w.dn,
+  made.delegation = (await kit.delegate(BASE, w.dn, made.urn, sponsor,
     given)).id;
   log.debug('Leaving approvedAgent().');
   return made;
