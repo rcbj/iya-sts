@@ -24,6 +24,9 @@
 //      writes them an address (a trusted source, so it is verified);
 //   e. token-claims-change carrying a custom claim with its value when the
 //      access-token claim set gains it — the fan-out to every holder;
+//      then with the roles that are left when one is taken away, with an
+//      application's own role, and under the new name and the old when
+//      roles.claimName changes; joining a group is one event, not two;
 //
 // and GET /ssf says that a tightened authentication policy sends nothing
 // (#243's documented limitation).
@@ -78,6 +81,7 @@ const REDIRECT = RP + "/cb";
 const PASSWORD = "Caep-238-Passw0rd!-" + String(Date.now()).slice(-6);
 const ALICE = names.usernameFor("c238-alice");
 const GROUP = "c238-group-" + STAMP.toLowerCase();
+const SECOND_GROUP = "c238-second-" + STAMP.toLowerCase();
 const ROLE = "c238-role-" + STAMP.toLowerCase();
 const GROUP_ROLE = "c238-grole-" + STAMP.toLowerCase();
 // A desktop Chrome string, with this job's own name on the end so the
@@ -603,6 +607,82 @@ async function test() {
       assert.strictEqual(again.status, HttpStatus.OK, again.raw.slice(0, 300));
       const claims = decode(again.body.access_token);
       assert.strictEqual(claims.c94_dept, "D-94", JSON.stringify(claims));
+    });
+
+  log.info("=== e-iii. a role taken away, and one an application holds ===");
+  await drain(token, streamId);
+  received.length = 0;
+  await ok(realmApi + "/roles/remove-member", { role: ROLE, kind: "user",
+                                                member: ALICE },
+           "took the role from the person");
+  found = await waitFor(token, streamId, "the role gone", function (set) {
+    const claims = claimsAbout(set);
+    return !!claims && Array.isArray(claims.roles) &&
+           claims.roles.indexOf(ROLE) < 0;
+  });
+  check("token-claims-change carries the roles that are left",
+    function () {
+      assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 1200));
+      assert.ok(claimsAbout(found.hit).roles.indexOf(GROUP_ROLE) >= 0,
+                JSON.stringify(found.hit));
+    });
+  await ok(realmApi + "/roles/add-member", { role: ROLE, kind: "application",
+                                             member: RECEIVER },
+           "gave the role to the application");
+  found = await waitFor(token, streamId, "an application", function (set) {
+    const ev = eventOf(set, "token-claims-change");
+    return !!ev && !aboutUser(set, ALICE) && !!ev.claims &&
+           Array.isArray(ev.claims.roles) &&
+           ev.claims.roles.indexOf(ROLE) >= 0;
+  });
+  check("an application holding a token of its own is told of its role",
+    function () {
+      assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 1200));
+      assert.ok(!(found.hit.sub_id || {}).user &&
+                JSON.stringify(found.hit.sub_id).indexOf(RECEIVER) >= 0,
+                JSON.stringify(found.hit.sub_id));
+    });
+
+  log.info("=== e-iv. the roles claim is called something else ===");
+  await ok(realmApi + "/config/set", { key: "roles.claimName",
+                                       value: "c238_roles" },
+           "renamed the roles claim");
+  found = await waitFor(token, streamId, "the new name", function (set) {
+    const claims = claimsAbout(set);
+    return !!claims && Array.isArray(claims.c238_roles);
+  });
+  check("token-claims-change carries it under the new name, and null " +
+        "under the old", function () {
+    assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 1200));
+    const claims = claimsAbout(found.hit);
+    assert.ok(claims.c238_roles.indexOf(GROUP_ROLE) >= 0,
+              JSON.stringify(claims));
+    assert.strictEqual(claims.roles, null, JSON.stringify(claims));
+  });
+  // Every change above was one step of an administrator's: what a second
+  // event about the person would be, is one too many.
+  await ok(realmApi + "/groups/create", { group: SECOND_GROUP },
+           "created a second group");
+  await ok(realmApi + "/roles/add-member", { role: ROLE, kind: "group",
+                                             member: SECOND_GROUP },
+           "gave the first role to it");
+  await drain(token, streamId);
+  received.length = 0;
+  await ok(realmApi + "/groups/add-member", { group: SECOND_GROUP,
+                                              member: ALICE },
+           "added the person to a second group");
+  await waitFor(token, streamId, "never", function () {
+    return false;
+  });
+  check("joining a group that a role names is one event about the person",
+    function () {
+      const mine = received.filter(function (set) {
+        return !!claimsAbout(set);
+      });
+      assert.strictEqual(mine.length, 1,
+                         JSON.stringify(mine).slice(0, 1200));
+      assert.ok(claimsAbout(mine[0]).c238_roles.indexOf(ROLE) >= 0,
+                JSON.stringify(mine[0]));
     });
 
   log.info("=== f. GET /ssf states the tightened-policy limitation ===");

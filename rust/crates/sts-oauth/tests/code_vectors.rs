@@ -756,7 +756,7 @@ async fn the_code_flow() {
                 Arc::new(NoAssertionKeys),
                 clock.clone(),
             )),
-            register,
+            register: register.clone(),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
@@ -764,7 +764,12 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                encryption: sts_oauth::id_token_encryption::ClientEncryption {
+                    mode: mode.clone(),
+                    keys: Arc::new(NoAssertionKeys),
+                },
                 custom: None,
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -796,6 +801,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            servers: None,
             sightings: Default::default(),
         };
         // ---- Discovery ---------------------------------------------------
@@ -1082,6 +1088,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
         _: &str,
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
+    }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
     }
 }
 

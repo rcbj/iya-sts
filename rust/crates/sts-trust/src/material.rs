@@ -92,17 +92,25 @@ pub fn entry_of_pem(pem: &str) -> Option<Entry> {
     Entry::from_der(&pem_to_der(first.first()?).ok()?)
 }
 
-/// The DER of a PEM's certificate, unread.
+/// The DER of a PEM's certificate, unread. `None` for what is not PEM:
+/// never an empty certificate, which another empty one would equal.
 // Hot path: as `blocks_of()`.
-pub fn der_of_pem(pem: &str) -> Vec<u8> {
-    pem_to_der(pem).unwrap_or_default()
+pub fn der_of_pem(pem: &str) -> Option<Vec<u8>> {
+    match pem_to_der(pem) {
+        Ok(der) if !der.is_empty() => Some(der),
+        Ok(_) => None,
+        Err(e) => {
+            tracing::debug!("Caught in der_of_pem(): {e}");
+            None
+        }
+    }
 }
 
 /// `stripPem()` equality: the same certificate in two PEM texts.
 // Hot path: as `blocks_of()`.
 pub fn same_pem(a: &str, b: &str) -> bool {
     let (a, b) = (der_of_pem(a), der_of_pem(b));
-    !a.is_empty() && a == b
+    a.is_some() && a == b
 }
 
 /// Whether subject and issuer are one name; `false` where it cannot be
@@ -132,4 +140,19 @@ pub fn typed_fingerprint(text: &str) -> String {
         .filter(char::is_ascii_hexdigit)
         .collect::<String>()
         .to_uppercase()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn what_is_not_pem_is_no_certificate() {
+        assert_eq!(der_of_pem(""), None);
+        assert_eq!(der_of_pem("not a certificate *"), None);
+        assert!(!same_pem("", ""));
+        assert!(!same_pem("*", "*"));
+    }
 }

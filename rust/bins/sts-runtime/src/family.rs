@@ -36,6 +36,15 @@ pub trait FamilyListener: Send + Sync {
     fn listen(&self, host: &str) -> Result<(), String>;
 }
 
+/// A certificate a family holds, for the catalogue of them all.
+pub struct HeldCertificate {
+    pub pem: String,
+    /// Where it appears, as the page says it.
+    pub label: String,
+    /// The page's name for its source.
+    pub at: &'static str,
+}
+
 /// One protocol family. Everything but its name has a default, so a family
 /// says only what it has.
 pub trait Family: Send + Sync {
@@ -70,6 +79,11 @@ pub trait Family: Send + Sync {
         let _ = services;
     }
 
+    /// The certificates it signs or is verified with in the ambient realm.
+    fn certificates(&self) -> Vec<HeldCertificate> {
+        Vec::new()
+    }
+
     /// The process is stopping: nothing more is accepted on its sockets.
     /// Called before the last flush.
     fn stop(&self) {}
@@ -94,12 +108,18 @@ pub struct Opened {
     /// An operation of such a socket is a unit of work it opens itself.
     pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+    /// `devices.challenges`, which EST's nonces are rows of too.
+    pub challenges: sts_core::realm_store::RealmMap<serde_json::Value>,
 }
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// The claims a token is issued with.
+    pub issuing: Arc<crate::claim_sets::Issuing>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -143,6 +163,10 @@ pub struct FamilyDeps {
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
     /// And federation's, filled by its family.
     pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
+    /// What was issued that is no JWT (`admin_stats.artifacts`).
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
+    pub logout_wallet: Arc<sts_logout::wiring::Oid4vcSlot>,
+    pub logout_kerberos: Arc<sts_logout::wiring::Krb5Slot>,
     /// Where the sign-in asks whether a session may start.
     pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
@@ -372,7 +396,7 @@ pub struct Shared {
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
     /// Filled by OpenID4VC, for the portal's own wallet page.
-    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
+    pub(crate) wallet: OnceLock<Arc<crate::family_oid4vc::wallet::Wallet>>,
     /// The accounts a partner's Shared Signals said are not to be let in
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
@@ -397,6 +421,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
             settings: deps.settings.clone(),
@@ -448,7 +473,13 @@ impl Shared {
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
         }
+        shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);
+        let chosen =
+            Arc::new(crate::family_issuance::RoleSelection::over(&shared));
+        if !shared.deps.forgetters.chosen(chosen) {
+            tracing::warn!("the roles a session chose were given twice");
+        }
         shared
     }
 
@@ -522,17 +553,25 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
+    shared.deps.devices.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let [saml2, saml11, ws_trust] =
         crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
+    let delegation = crate::family_delegation::Delegation::family(
+        shared.clone(),
+        kerberos.clone(),
+    )?;
     Ok(Families(vec![
+        delegation,
         saml2,
         saml11,
         ws_trust,
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
+        crate::family_devices::Devices::family(shared.clone()),
+        crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
@@ -568,6 +607,11 @@ impl Families {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn opened(&self, services: &Opened) {
         self.0.iter().for_each(|f| f.opened(services));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn certificates(&self) -> Vec<HeldCertificate> {
+        self.0.iter().flat_map(|f| f.certificates()).collect()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

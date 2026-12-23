@@ -41,7 +41,6 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use openssl::hash::MessageDigest;
 use openssl::md::Md;
-use openssl::pkey::PKey;
 use openssl::pkey_ctx::{HkdfMode, PkeyCtx};
 use openssl::sign::Signer;
 use openssl::symm::{decrypt_aead, encrypt_aead, Cipher, Crypter, Mode};
@@ -59,7 +58,7 @@ fn hmac(
     key: &[u8],
     data: &[&[u8]],
 ) -> CryptoResult<Vec<u8>> {
-    let key = PKey::hmac(key)?;
+    let key = crate::mac::key(key)?;
     let mut signer = Signer::new(md, &key)?;
     for d in data {
         signer.update(d)?;

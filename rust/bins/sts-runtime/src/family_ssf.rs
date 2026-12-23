@@ -23,8 +23,10 @@
 //!   administrator sets, and every write of a person's entry do
 //!   (`changes.rs`).
 
+mod account;
 mod admin;
 mod changes;
+mod claims;
 mod dial;
 mod gate;
 mod here;
@@ -38,6 +40,8 @@ mod routes;
 mod send;
 mod stores;
 mod wire;
+
+pub(crate) use changes::names_in;
 
 #[cfg(test)]
 mod ssf_tests;

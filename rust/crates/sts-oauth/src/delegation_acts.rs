@@ -22,58 +22,126 @@
 //! another process's by `origin`, which is what Node's `merged()` breaks a
 //! tie on. Recording never fails the protocol: nothing here can throw,
 //! which is the guarantee Node's `STS-REG-0033` catch gives.
+//!
+//! WHAT AN ACT IS is an [`Act`] and not a word: a row whose mechanism the
+//! table does not know would be stored with no mode, no specification and
+//! no label, and a filter by mode would then miss it. The table is Node's
+//! (`tables/delegation.json`, written by
+//! `tests/tools/export-rust-tables.js`).
+//!
+//! WHEN A ROW IS WRITTEN. A refusal is written at once: the request it is
+//! about ends without keeping anything, and the refusal was made all the
+//! same. A credential issued is written once the operation that issued it
+//! is kept, so one that was undone, or tried again, is not listed for the
+//! times it was not.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{Merge, RealmVec, Reason, StoreHandles, StoreSpec};
+use sts_core::realm_store::{
+    Merge, RealmObj, RealmVec, Reason, StoreHandles, StoreSpec,
+};
 use sts_core::settings::Settings;
+use sts_core::unit;
 
 /// The handle the acts are written under.
 pub const HANDLE: &str = "delegation.acts";
 
-/// `TYPES` (the rows this port records): `(type, protocol, mode, label,
-/// spec, policed)`.
-const TYPES: &[(&str, &str, &str, &str, &str, bool)] = &[
-    (
-        "oauth-impersonation",
-        "OAuth 2.0",
-        "impersonation",
-        "Token exchange — impersonation",
-        "RFC 8693 §1.1",
-        true,
-    ),
-    (
-        "oauth-delegation",
-        "OAuth 2.0",
-        "delegation",
-        "Token exchange — delegation",
-        "RFC 8693 §4.1",
-        true,
-    ),
-    (
-        "oauth-assertion-grant",
-        "OAuth 2.0",
-        "delegation",
-        "JWT bearer assertion grant",
-        "RFC 7523 §2.1",
-        true,
-    ),
-    (
-        "oauth-saml-assertion-grant",
-        "OAuth 2.0",
-        "delegation",
-        "SAML 2.0 bearer assertion grant",
-        "RFC 7522 §2.1",
-        true,
-    ),
-];
+/// The register's vocabulary, as `common/delegation.js` holds it.
+static TABLE: LazyLock<Json> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../tables/delegation.json"))
+        .unwrap_or_else(|e| {
+            tracing::error!("delegation: the table is not read: {e}");
+            Json::Null
+        })
+});
+
+/// `TYPES`, `MODES`, `OUTCOMES` and `ROLES`, by those names.
+#[tracing::instrument(level = "debug")]
+pub fn table(name: &str) -> &'static Json {
+    &TABLE[name]
+}
+
+/// A mechanism of delegation or impersonation: a row of `TYPES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    Krb5S4u2self,
+    Krb5S4u2proxyClassic,
+    Krb5S4u2proxyRbcd,
+    Krb5Forwarded,
+    WstrustOnbehalfof,
+    WstrustActas,
+    OauthImpersonation,
+    OauthDelegation,
+    OauthAssertionGrant,
+    OauthSamlAssertionGrant,
+    GnapImpersonation,
+    GnapDerivation,
+}
+
+impl Act {
+    /// Every one, in the table's order.
+    pub const ALL: [Act; 12] = [
+        Act::Krb5S4u2self,
+        Act::Krb5S4u2proxyClassic,
+        Act::Krb5S4u2proxyRbcd,
+        Act::Krb5Forwarded,
+        Act::WstrustOnbehalfof,
+        Act::WstrustActas,
+        Act::OauthImpersonation,
+        Act::OauthDelegation,
+        Act::OauthAssertionGrant,
+        Act::OauthSamlAssertionGrant,
+        Act::GnapImpersonation,
+        Act::GnapDerivation,
+    ];
+
+    /// Its name in the store.
+    // A hot path: a constant; no span.
+    pub fn id(self) -> &'static str {
+        match self {
+            Act::Krb5S4u2self => "krb5-s4u2self",
+            Act::Krb5S4u2proxyClassic => "krb5-s4u2proxy-classic",
+            Act::Krb5S4u2proxyRbcd => "krb5-s4u2proxy-rbcd",
+            Act::Krb5Forwarded => "krb5-forwarded",
+            Act::WstrustOnbehalfof => "wstrust-onbehalfof",
+            Act::WstrustActas => "wstrust-actas",
+            Act::OauthImpersonation => "oauth-impersonation",
+            Act::OauthDelegation => "oauth-delegation",
+            Act::OauthAssertionGrant => "oauth-assertion-grant",
+            Act::OauthSamlAssertionGrant => "oauth-saml-assertion-grant",
+            Act::GnapImpersonation => "gnap-impersonation",
+            Act::GnapDerivation => "gnap-derivation",
+        }
+    }
+
+    /// Its row of the table.
+    // A hot path: a lookup among twelve; no span.
+    pub fn row(self) -> &'static Json {
+        table("types")
+            .as_array()
+            .and_then(|rows| rows.iter().find(|r| r["type"] == self.id()))
+            .unwrap_or(&Json::Null)
+    }
+}
+
+/// How many acts this process wrote and let go of, in one realm.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize,
+)]
+pub struct Tally {
+    pub recorded: u64,
+    pub dropped: u64,
+}
 
 /// The register.
 pub struct DelegationActs {
     pub settings: Arc<Settings>,
     pub acts: RealmVec<Json>,
+    /// What this process wrote and dropped, per realm.
+    pub tally: RealmObj<Tally>,
     /// The next `seq`.
     pub seq: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// `processOrigin()`: this process's stable origin in the store.
@@ -107,6 +175,21 @@ impl DelegationActs {
             ..StoreSpec::persisted(HANDLE)
         };
         RealmVec::new(lifecycle, handles, spec, 0)
+    }
+
+    /// The tallies: this process's own, and forgotten with it, as Node's
+    /// are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn declare_tally(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+    ) -> RealmObj<Tally> {
+        RealmObj::new(
+            lifecycle,
+            handles,
+            StoreSpec::memory(),
+            Arc::new(|_: &str| Tally::default()),
+        )
     }
 
     /// `party(detail)`.
@@ -150,7 +233,8 @@ impl DelegationActs {
     }
 
     /// `maxRecords()`.
-    fn max_records(&self) -> usize {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn max_records(&self) -> usize {
         let n = crate::grants::setting_number(
             &self.settings,
             "delegation.maxRecords",
@@ -162,21 +246,11 @@ impl DelegationActs {
         }
     }
 
-    /// `record(detail)`: the row, as it was stored.
+    /// `record(detail)`: the row of an act, as it is stored.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn record(&self, info: &Json) -> Json {
-        let kind = text(info.get("type"));
-        let known = TYPES.iter().find(|t| t.0 == kind);
-        if known.is_none() {
-            tracing::warn!(
-                "delegation: \"{}\" is not one of the types this store knows \
-                 ({}). The act is recorded as given, which is how one \
-                 mechanism comes to be listed under two spellings — fix the \
-                 caller or add a row to TYPES.",
-                kind,
-                TYPES.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")
-            );
-        }
+    pub fn record(&self, act: Act, info: &Json) -> Json {
+        let kind = act.id().to_string();
+        let known = act.row();
         let outcome = match text(info.get("outcome")).as_str() {
             "refused" => "refused",
             _ => "issued",
@@ -184,7 +258,7 @@ impl DelegationActs {
         let protocol = {
             let p = text(info.get("protocol"));
             if p.is_empty() {
-                known.map(|k| k.1.to_string()).unwrap_or_default()
+                text(known.get("protocol"))
             } else {
                 p
             }
@@ -195,13 +269,14 @@ impl DelegationActs {
         row.insert("at".into(), json!((self.now_ms)()));
         row.insert("protocol".into(), json!(protocol));
         row.insert("type".into(), json!(kind));
-        row.insert(
-            "typeLabel".into(),
-            json!(known.map_or(kind.as_str(), |k| k.3)),
-        );
-        row.insert("mode".into(), json!(known.map_or("", |k| k.2)));
-        row.insert("spec".into(), json!(known.map_or("", |k| k.4)));
-        row.insert("policed".into(), json!(known.is_some_and(|k| k.5)));
+        for (member, of) in [
+            ("typeLabel", "label"),
+            ("mode", "mode"),
+            ("spec", "spec"),
+            ("policed", "policed"),
+        ] {
+            row.insert(member.into(), known[of].clone());
+        }
         row.insert("outcome".into(), json!(outcome));
         row.insert("initial".into(), self.party(info.get("initial")));
         row.insert("intermediary".into(), self.party(info.get("intermediary")));
@@ -232,13 +307,7 @@ impl DelegationActs {
         .join(" | ");
         row.insert("chainKey".into(), json!(chain));
         let row = Json::Object(row);
-        let cap = self.max_records();
-        self.acts.with_mut(|rows| {
-            rows.push_back(row.clone());
-            while rows.len() > cap {
-                rows.pop_front();
-            }
-        });
+        self.write(outcome, row.clone());
         let intermediary = &row["intermediary"];
         let target = &row["target"];
         let named = |p: &Json, keys: &[&str]| {
@@ -289,5 +358,29 @@ impl DelegationActs {
             }
         );
         row
+    }
+
+    /// Appends a row, now or when the operation is kept, and lets go of the
+    /// oldest above the cap; the tally counts what that did.
+    fn write(&self, outcome: &str, row: Json) {
+        let (acts, tally) = (self.acts.clone(), self.tally.clone());
+        let cap = self.max_records();
+        let append = move || {
+            let dropped = acts.with_mut(|rows| {
+                rows.push_back(row);
+                let over = rows.len().saturating_sub(cap);
+                rows.drain(..over);
+                over as u64
+            });
+            tally.update(|t| {
+                t.recorded += 1;
+                t.dropped += dropped;
+            });
+        };
+        if outcome == "issued" {
+            unit::after_commit(append);
+        } else {
+            append();
+        }
     }
 }

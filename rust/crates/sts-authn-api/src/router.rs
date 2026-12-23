@@ -153,6 +153,7 @@ async fn serve(
             over_tls,
         ),
         address: mounted.http.client_address_of(&headers, peer.as_ref()),
+        certificate: request.extensions().get().cloned(),
         headers,
         body: body_text,
     };
@@ -204,6 +205,7 @@ const STEP_PAGES: &[(&str, &str)] = &[
     ("password", "/authn/password-factor"),
     ("setup", "/authn/mfa-setup"),
     ("post-login", "/authn/post-login"),
+    ("roles", "/authn/roles"),
 ];
 
 const SHELLS: &[&str] = &[

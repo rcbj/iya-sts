@@ -367,7 +367,7 @@ pub fn sign_raw_signature(
 
 /// HMAC-SHA-256 (ecdsa-sd-2023's blank node labels).
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> CryptoResult<Vec<u8>> {
-    let k = PKey::hmac(key)?;
+    let k = crate::mac::key(key)?;
     let mut s = Signer::new(MessageDigest::sha256(), &k)?;
     s.update(data)?;
     Ok(s.sign_to_vec()?)
@@ -439,7 +439,7 @@ pub fn tpm_kdfa(
     bits: u32,
 ) -> CryptoResult<Vec<u8>> {
     let bytes = bits.div_ceil(8) as usize;
-    let k = PKey::hmac(key)?;
+    let k = crate::mac::key(key)?;
     let mut out = Vec::new();
     let mut counter: u32 = 1;
     while out.len() < bytes {
@@ -520,7 +520,7 @@ fn make_credential_with_seed(
         &[],
         (hash.md().size() * 8) as u32,
     )?;
-    let k = PKey::hmac(&mac_key)?;
+    let k = crate::mac::key(&mac_key)?;
     let mut s = Signer::new(hash.md(), &k)?;
     s.update(&enc_identity)?;
     s.update(ak_name)?;

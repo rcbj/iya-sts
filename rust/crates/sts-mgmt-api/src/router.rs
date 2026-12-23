@@ -155,6 +155,28 @@ fn base_of(services: &Services, headers: &HeaderMap, over_tls: bool) -> String {
     format!("{}://{}", scheme, host)
 }
 
+/// Whether a picture's operation was asked for the picture alone.
+fn is_drawing(query: &Query, answered: &Answered) -> bool {
+    query.get("format").and_then(Json::as_str) == Some("svg")
+        && answered.status == 200
+        && answered.body["svg"].is_string()
+}
+
+/// `sendPicture()`: the drawing of a picture's answer as a document.
+fn drawing(body: &Json) -> Response {
+    let svg = body["svg"].as_str().unwrap_or("").to_string();
+    let mut response = Response::new(Body::from(svg));
+    let h = response.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::VARY, "Accept-Language"),
+    ] {
+        h.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
 /// `sendJson()` and the model's check: the response, marked.
 fn send(
     method: &Method,
@@ -865,6 +887,7 @@ fn unknown_action(
                 setup: None,
             };
             match services.families.answer(&asked) {
+                Some(a) if is_drawing(query, &a) => return drawing(&a.body),
                 Some(a) => a,
                 None => return express_404(method, &path),
             }
@@ -1136,6 +1159,7 @@ fn run(
                 setup: Some(&s),
             };
             match services.families.answer(&asked) {
+                Some(a) if is_drawing(query, &a) => return drawing(&a.body),
                 Some(a) => a,
                 None => {
                     tracing::info!(

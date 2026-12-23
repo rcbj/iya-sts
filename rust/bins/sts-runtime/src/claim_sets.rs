@@ -21,9 +21,10 @@
 //! it is and carried by the type of its syntax; one named as a claim of the
 //! catalogue is not offered (`STS-REG-0366`).
 //!
-//! NOT HERE: the CAEP token-claims-change event a changed set announces
-//! (`announceClaimsReshaped()`), and a role chosen at a sign-in, which no
-//! register here reads.
+//! A changed set is said to whoever tells the receivers
+//! (`announceClaimsReshaped()`, [`Signals`]).
+//!
+//! NOT HERE: a role chosen at a sign-in, which no register here reads.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -52,6 +53,7 @@ use sts_registers::persona::Persona;
 use sts_registers::port as rp;
 use sts_registers::roles::{Roles, Who};
 
+use crate::account_events::{Change, Reshaped, Signals};
 use crate::admin_api::{
     owners::OwnerDir, LiveDir, RegSettings, RegisterParts, Registers,
 };
@@ -216,6 +218,7 @@ pub struct Resolver {
     roles: Arc<Roles>,
     pub groups: GroupClaims,
     custom: PersonAttributes,
+    signals: Signals,
 }
 
 struct Tables;
@@ -389,7 +392,68 @@ impl Resolver {
             dir: dir.clone(),
             apps: apps.clone(),
             roles: roles.clone(),
+            signals: Signals::default(),
         }
+    }
+
+    /// Says a changed set there.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn telling(self, signals: &Signals) -> Resolver {
+        Resolver {
+            signals: signals.clone(),
+            ..self
+        }
+    }
+
+    // `announceClaimsReshaped()` of one set.
+    fn announce(&self, id: &str, names: Vec<String>, why: String) {
+        if !names.is_empty() {
+            self.signals.say(Change::Reshaped(Reshaped {
+                sets: vec![id.to_string()],
+                names,
+                why,
+            }));
+        }
+    }
+
+    // The claims attributes make, as the set names them: the whole of a
+    // nested one in a JWT, its path in SAML, the attribute in a PAC.
+    fn claims_of(&self, id: &str, attributes: &[String]) -> Vec<String> {
+        let rows = self.rows();
+        let mut out: Vec<String> = Vec::new();
+        for attribute in attributes {
+            let key = attribute.to_lowercase();
+            let Some(row) = rows.iter().find(|row| row.key() == key) else {
+                continue;
+            };
+            let name = match id {
+                "kerberos-pac" => row.ldap.clone(),
+                "saml2" | "saml11" => row.flat(),
+                _ => row.claim.first().cloned().unwrap_or_default(),
+            };
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    /// `groupsOf(username)` as a claim: its name and its values; `None`
+    /// where no token carries one.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn groups_held(&self, username: &str) -> Option<(String, Vec<String>)> {
+        let held = self.groups.groups_of(username, "").answer;
+        let name = js::or_empty(held.get("claim"));
+        let on = held["enabled"] != json!(false) && !name.is_empty();
+        on.then(|| (name, js::strings(held.get("values"))))
+    }
+
+    /// `roles.claimFor()` of a person: `None` where they hold no role.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn roles_held(&self, username: &str) -> Option<Vec<String>> {
+        let context = json!({ "username": username });
+        let claim = self.role_claims(&context);
+        claim.values().next().map(|held| js::strings(Some(held)))
     }
 
     /// `rowsInRealm()`: the catalogue, and the realm's own attributes.
@@ -765,8 +829,31 @@ impl Resolver {
                 Who::subject(true, &client, true)
             }
         };
+        let applications = self.applications_of(context);
+        // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072) are for the application
+        // the sign-in was for: the client a token is issued to, never the
+        // resource it is for; with no client, the application the caller
+        // resolved, or the one an assertion is for.
+        let session_id = [context.get("session_id"), context.get("sessionId")]
+            .into_iter()
+            .map(js::or_empty)
+            .find(|id| !id.is_empty())
+            .unwrap_or_default();
+        let client = js::or_empty(context.get("client_id"));
+        let resolved = js::or_empty(context.get("application"));
+        let chosen_for = if !client.is_empty() {
+            let found = self.apps.for_client_id(&client);
+            let id = found.map(|view| js::unless_null(view.get("identifier")));
+            vec![id.filter(|id| !id.is_empty()).unwrap_or(client)]
+        } else if !resolved.is_empty() {
+            vec![resolved]
+        } else {
+            applications.clone()
+        };
         let who = Who {
-            applications: self.applications_of(context),
+            session_id,
+            selection_applications: Some(chosen_for),
+            applications,
             ..who
         };
         match self.roles.claim_for(&who) {
@@ -1105,6 +1192,18 @@ impl Resolver {
             or_none(&now)
         );
         self.record(id, HOW, (&added, &removed), now.len(), None);
+        // One kept under its name with another value moved too.
+        let changed = checked.claims.iter().filter(|claim| {
+            before
+                .iter()
+                .any(|one| one["name"] == claim["name"] && one != *claim)
+        });
+        let changed = changed.map(|c| js::unless_null(c.get("name")));
+        let all: Vec<String> =
+            added.into_iter().chain(removed).chain(changed).collect();
+        let why =
+            format!("The {} claim set changed {}", set.label, all.join(", "));
+        self.announce(id, all, why);
         Outcome::ok(json!({ "ok": true, "errors": [],
                             "claims": checked.claims }))
     }
@@ -1166,6 +1265,13 @@ impl Resolver {
             or_none(&now)
         );
         self.record(id, how, (&added, &removed), now.len(), None);
+        let all = [added.as_slice(), removed.as_slice()].concat();
+        let why = format!(
+            "The {} set changed which directory attributes it carries ({})",
+            set.label,
+            all.join(", ")
+        );
+        self.announce(id, self.claims_of(id, &all), why);
         Outcome::ok(json!({ "ok": true, "set": id, "attributes": now,
                             "added": added, "removed": removed }))
     }

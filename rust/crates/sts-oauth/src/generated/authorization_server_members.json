@@ -1,0 +1,339 @@
+[
+ {
+  "name": "code_challenge_methods_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which PKCE challenge methods the authorization endpoint accepts",
+  "what": "THE ONE THE BCP NAMES OUTRIGHT. A client discovers PKCE support here and nowhere else — there is no other signal — so a server that supports PKCE and does not advertise it will simply never be asked for it. Publish [\"S256\"] to say S256 only, [\"plain\"] to make a conforming client downgrade, or remove the member entirely to see what a client does when it cannot tell."
+ },
+ {
+  "name": "dpop_signing_alg_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which algorithms a DPoP proof may be signed with",
+  "what": "RFC 9449 section 5.1. Its presence is how a wallet learns DPoP is on offer at all. Narrow it to one algorithm to see whether a client honours the list or signs with whatever it has."
+ },
+ {
+  "name": "token_endpoint_auth_methods_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which client authentication methods the token endpoint accepts",
+  "what": "Which of the six this server will verify. RFC 9700 section 2.5 RECOMMENDS the asymmetric ones, so a profile that advertises only private_key_jwt is how you find out whether a client can do it."
+ },
+ {
+  "name": "introspection_endpoint_auth_methods_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which client authentication methods the introspection endpoint accepts",
+  "what": "The token endpoint's list, asked of a resource server calling /oauth2/introspect wherever it must authenticate — an RFC 9701 JWT request in every mode, a JSON one in product mode. A client whose entry declares a method not listed here is refused before its credential is read."
+ },
+ {
+  "name": "revocation_endpoint_auth_methods_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which client authentication methods the revocation endpoint accepts",
+  "what": "The token endpoint's list and `none`, asked of a client calling /oauth2/revoke wherever it must authenticate — every request in product mode, one presenting a credential in development. A client whose entry declares a method not listed here is refused before its credential is read."
+ },
+ {
+  "name": "introspection_signing_alg_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which algorithms an RFC 9701 JWT introspection response is signed with",
+  "what": "RFC 9701 section 7. A resource server whose registered introspection_signed_response_alg — RS256 when it registered none — is not listed is refused rather than answered in an algorithm it did not choose. Publish [\"PS256\"] to see whether a resource server registers what the document says or assumes the default."
+ },
+ {
+  "name": "introspection_encryption_alg_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which key management algorithms an RFC 9701 JWT introspection response is encrypted with",
+  "what": "RFC 9701 section 7. Only asked of a resource server that registered introspection_encrypted_response_alg; one that did not gets a signed response whatever this lists."
+ },
+ {
+  "name": "introspection_encryption_enc_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which content encryption algorithms an RFC 9701 JWT introspection response uses",
+  "what": "RFC 9701 section 7, read against the registered introspection_encrypted_response_enc — A128CBC-HS256 when a resource server registered an alg and no enc."
+ },
+ {
+  "name": "request_parameter_supported",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "enforces": "whether the authorization endpoint accepts a request object by value",
+  "what": "RFC 9101 section 5.1 / OpenID Connect Discovery. FALSE refuses `request` with request_not_supported. Publish it false to see whether a client falls back to plain parameters or to request_uri."
+ },
+ {
+  "name": "request_uri_parameter_supported",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "enforces": "whether the authorization endpoint accepts a request object by reference",
+  "what": "RFC 9101 section 5.2. FALSE refuses `request_uri` with request_uri_not_supported."
+ },
+ {
+  "name": "require_signed_request_object",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "enforces": "whether every authorization request must be a signed request object",
+  "what": "RFC 9101 section 10.5. TRUE refuses a request with no request object, and one signed with `none`, with invalid_request — for this authorization server alone, where oauth2.requireSignedRequestObject does it for all of them."
+ },
+ {
+  "name": "request_object_signing_alg_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which algorithms a request object may be signed with",
+  "what": "A request object signed with an algorithm not listed is refused. Take `none` off to refuse an unsigned request object in development mode for this authorization server only."
+ },
+ {
+  "name": "request_object_encryption_alg_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which key management algorithms an encrypted request object may use",
+  "what": "RFC 9101 section 6.1. Only asked of a request object that is encrypted; a signed one is not refused for what this lists."
+ },
+ {
+  "name": "request_object_encryption_enc_values_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which content encryption an encrypted request object may use",
+  "what": "The content encryption half of the list above."
+ },
+ {
+  "name": "authorization_details_types_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which RFC 9396 authorization_details types the authorization, token and pushed authorization request endpoints accept",
+  "what": "RFC 9396 section 10. openid_credential and every type an application in this realm declares; a narrower list refuses a detail of any other type with invalid_authorization_details. Removing the member leaves every supported type accepted."
+ },
+ {
+  "name": "tls_client_certificate_bound_access_tokens",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "what": "RFC 8705 section 3.3. Whether this deployment will bind an access token to the client certificate the connection was made with."
+ },
+ {
+  "name": "authorization_response_iss_parameter_supported",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "what": "RFC 9207. A client may only REQUIRE the iss parameter — and so refuse a mix-up attacker's response that lacks it — if the metadata says the server sends it. Setting this false while the responses still carry iss is a way to test the client's side of that."
+ },
+ {
+  "name": "fapi",
+  "group": "Security capabilities",
+  "kind": "string",
+  "document": "server",
+  "enforces": "which FAPI profile this authorization server enforces",
+  "what": "The FAPI security profile of this authorization server alone: 1-baseline (FAPI 1.0 Part 1), 1-advanced (Part 2), or off to opt out of a profile its realm carries. Absent, it follows oauth2.fapi. Every profile turns RFC 9700 mode on for this server's requests. Published in no document — GET /{id}/oauth2/fapi reports it."
+ },
+ {
+  "name": "access_token_signing_alg",
+  "group": "Security capabilities",
+  "kind": "string",
+  "document": "server",
+  "enforces": "the JWS algorithm of the access tokens it issues, and of its refresh tokens by default",
+  "what": "The JWS algorithm this authorization server signs its access tokens with, and its refresh tokens while neither refresh_token_signing_alg nor oauth2.refreshTokenSigningAlg names one — RS256, PS256, ES256 and the rest of the classical table, ML-DSA, SLH-DSA or a composite ML-DSA algorithm, by this realm's key for it. Absent, it follows oauth2.accessTokenSigningAlg. Under FAPI 1.0 Advanced anything but PS256 or ES256 is replaced by PS256, and with keys.postQuantumSigning off a post-quantum one by the realm's default."
+ },
+ {
+  "name": "refresh_token_signing_alg",
+  "group": "Security capabilities",
+  "kind": "string",
+  "document": "server",
+  "enforces": "the JWS algorithm of the signed JWT inside the refresh tokens it issues",
+  "what": "The JWS algorithm of the signed JWT inside every refresh token this authorization server issues — RS256, PS256, ES256 and the rest of the classical table, ML-DSA, SLH-DSA or a composite ML-DSA algorithm, by this realm's key for it. The JWE around it is the realm's oauth2.refreshTokenEncryptionAlg and Enc. Absent, it follows oauth2.refreshTokenSigningAlg (by default the access token's algorithm). Under FAPI 1.0 Advanced anything but PS256 or ES256 is replaced by PS256, and with keys.postQuantumSigning off a post-quantum one by the realm's default."
+ },
+ {
+  "name": "refresh_token_encryption_alg",
+  "group": "Security capabilities",
+  "kind": "string",
+  "document": "server",
+  "enforces": "the JWE key management algorithm of the refresh tokens it issues",
+  "what": "The JWE key management algorithm the refresh tokens this authorization server issues are encrypted under, to this realm's own keys — any oauth2.refreshTokenEncryptionAlg offers, the ML-KEM and HPKE algorithms included. Absent, it follows oauth2.refreshTokenEncryptionAlg (A256KW by default, CNSA 1.0's AES-256). A refresh token is opaque to its client, so nothing a client sees changes, and a token already issued still opens."
+ },
+ {
+  "name": "refresh_token_encryption_enc",
+  "group": "Security capabilities",
+  "kind": "string",
+  "document": "server",
+  "enforces": "the JWE content encryption of the refresh tokens it issues",
+  "what": "The JWE content encryption of the refresh tokens this authorization server issues — any oauth2.refreshTokenEncryptionEnc offers; a CBC-HMAC one needs crypto.allowCbcJwe. Absent, it follows oauth2.refreshTokenEncryptionEnc (A256GCM by default, CNSA 1.0's AES-256)."
+ },
+ {
+  "name": "require_pushed_authorization_requests",
+  "group": "Security capabilities",
+  "kind": "boolean",
+  "enforces": "whether the authorization endpoint accepts only a request_uri issued at /oauth2/par",
+  "what": "RFC 9126 section 5. TRUE refuses, with invalid_request, every authorization request at this authorization server that was not pushed first — for this authorization server alone, where oauth2.requirePushedAuthorizationRequests does it for all of them. Publish it to see whether a client reads the requirement and pushes, or sends the browser with plain parameters and meets the refusal."
+ },
+ {
+  "name": "response_types_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which response_type values the authorization endpoint answers",
+  "what": "RFC 9700 section 2.1.2 rules out the ones that issue an access token from the authorization endpoint. RFC 9700 mode removes them; a profile can put them back in the document without putting them back in the endpoint."
+ },
+ {
+  "name": "response_modes_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which response_mode values the authorization endpoint answers",
+  "what": "How the authorization response gets back to the client: `query`, `fragment`, or `form_post` — which puts it in a request body so it is in no URL, no browser history entry and no Referer (RFC 9700 section 4.3). NOT here: `web_message`, the postMessage-based mode SPAs use for silent renewal. This service has no browser messaging of any kind, and a mode it advertised and did not perform would leave a client waiting for a message that never arrives — which is what asking for one it does not advertise is now refused for."
+ },
+ {
+  "name": "grant_types_supported",
+  "group": "Security capabilities",
+  "kind": "list",
+  "enforces": "which grants the token endpoint performs",
+  "what": "Section 2.4 rules out `password`. Advertising a grant this server refuses is a promise broken at the token endpoint, which is a client error path worth running."
+ },
+ {
+  "name": "issuer",
+  "group": "Identity",
+  "kind": "string",
+  "what": "A conforming client MUST reject a document whose issuer is not the identifier it fetched from. Overriding it here produces that refusal deliberately — the same thing oauth2.issuer does globally, per profile."
+ },
+ {
+  "name": "authorization_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "Point it elsewhere to produce a misconfigured document. RFC 9700 section 2.6 asks clients to use metadata to REDUCE endpoint misconfiguration; this is how to check that a client actually follows what it read rather than a path it hard-coded."
+ },
+ {
+  "name": "token_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "As above. A client that hard-codes /oauth2/token will not notice this changed."
+ },
+ {
+  "name": "userinfo_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "OpenID Connect Discovery. Present in the OIDC document only."
+ },
+ {
+  "name": "introspection_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "RFC 7662."
+ },
+ {
+  "name": "revocation_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "RFC 7009."
+ },
+ {
+  "name": "pushed_authorization_request_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "RFC 9126 section 5. Its presence is how a client learns it may push at all. Remove it to see whether a client falls back to a plain authorization request; the endpoint itself still answers, and a request_uri it issued is usable \"regardless of other authorization server metadata\"."
+ },
+ {
+  "name": "registration_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "RFC 7591."
+ },
+ {
+  "name": "end_session_endpoint",
+  "group": "Endpoints",
+  "kind": "string",
+  "what": "RP-Initiated Logout. OIDC document only."
+ },
+ {
+  "name": "jwks_uri",
+  "group": "Keys",
+  "kind": "string",
+  "what": "KEY ROTATION AND AGILITY is the third thing RFC 9700 section 2.6 wants metadata for: a client that fetches the JWKS every time survives a key change, and one that cached a PEM does not. This service regenerates its signing key on every start, so a client that caches is already going to fail here — pointing this at a second URL is how to test the same thing on purpose."
+ },
+ {
+  "name": "id_token_signing_alg_values_supported",
+  "group": "Keys",
+  "kind": "list",
+  "what": "What this server will sign an ID Token with. It signs RS256 whatever this says, so advertising ES256 is a way to find out whether a client checks `alg` against the list or against the token."
+ },
+ {
+  "name": "scopes_supported",
+  "group": "Documents and limits",
+  "kind": "list",
+  "what": "RFC 9700 section 2.3 is about least privilege; this is the list a client picks from."
+ },
+ {
+  "name": "service_documentation",
+  "group": "Documents and limits",
+  "kind": "string",
+  "what": ""
+ },
+ {
+  "name": "op_policy_uri",
+  "group": "Documents and limits",
+  "kind": "string",
+  "what": ""
+ },
+ {
+  "name": "op_tos_uri",
+  "group": "Documents and limits",
+  "kind": "string",
+  "what": ""
+ },
+ {
+  "name": "ui_locales_supported",
+  "group": "Documents and limits",
+  "kind": "list",
+  "what": ""
+ },
+ {
+  "name": "interaction_start_modes_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which interaction start modes the GNAP grant endpoint offers",
+  "what": "Section 9. Remove `redirect` to see whether a web client falls back to a user code."
+ },
+ {
+  "name": "interaction_finish_methods_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which interaction finish methods are honoured",
+  "what": "Section 9. A client whose finish method is not listed gets no `finish` nonce and has to poll."
+ },
+ {
+  "name": "key_proofs_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which key proofing methods the grant endpoint accepts",
+  "what": "Section 9 and RFC 9767 section 3.1. A request proved by an unlisted method is refused with invalid_client."
+ },
+ {
+  "name": "sub_id_formats_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which Subject Identifier formats are released",
+  "what": "Section 9, RFC 9493 spellings."
+ },
+ {
+  "name": "assertion_formats_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which subject assertion formats are released",
+  "what": "Section 9: id_token and saml2."
+ },
+ {
+  "name": "key_rotation_supported",
+  "group": "GNAP",
+  "kind": "boolean",
+  "document": "gnap",
+  "enforces": "whether an access token's key may be rotated",
+  "what": "Section 9 and 6.1.1. False answers key_rotation_not_supported."
+ },
+ {
+  "name": "token_formats_supported",
+  "group": "GNAP",
+  "kind": "list",
+  "document": "gnap",
+  "enforces": "which RFC 9767 token formats are issued",
+  "what": "RFC 9767 section 3.1. A format not listed is never issued by this authorization server."
+ }
+]

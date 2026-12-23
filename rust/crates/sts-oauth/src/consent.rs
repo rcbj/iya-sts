@@ -64,7 +64,7 @@ const SSO_SIGN_IN_SCOPE: &str = "urn:iya-sts:scope:sign-in";
 
 /// `applications.HOSTED_SURFACE_CLIENT_IDS`: this service's own
 /// applications, which `alwaysAsks()` never forces.
-const HOSTED: [&str; 4] = [
+pub(crate) const HOSTED: [&str; 4] = [
     "sts-admin-console",
     "sts-user-portal",
     "sts-report",

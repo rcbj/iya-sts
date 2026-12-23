@@ -67,6 +67,9 @@ pub struct Arrived {
     pub own_origins: Vec<String>,
     /// `clientAddress.of(req)`.
     pub address: String,
+    /// The client certificate of the connection, where the listener's side
+    /// left one on the request.
+    pub certificate: Option<sts_authn::ports::PresentedCertificate>,
 }
 
 /// What the door answers before the HTTP layer's flush: the status, the
@@ -558,6 +561,7 @@ impl AuthnApi {
             cookie: header_of(&arrived.headers, "cookie"),
             user_agent: header_of(&arrived.headers, "user-agent"),
             address: arrived.address.clone(),
+            certificate: arrived.certificate.clone(),
             url: if arrived.query.is_empty() {
                 arrived.path.clone()
             } else {
@@ -927,6 +931,7 @@ impl AuthnApi {
                     remember_browser: AuthnApi::flag_of(
                         body.get("remember_browser"),
                     ),
+                    choose_roles: AuthnApi::flag_of(body.get("choose_roles")),
                     device_fp: text(body.get("device_fp")),
                     passkey_credential: text(body.get("credential")),
                 };
@@ -1120,6 +1125,15 @@ impl AuthnApi {
                     }
                     "ignoreOffer" => {
                         self.signin.mfa_setup_act(call, id, "skip", "").await
+                    }
+                    "chooseRoles" => {
+                        let ticked = body.get("roles").and_then(Json::as_array);
+                        let ticked: Vec<String> = ticked
+                            .into_iter()
+                            .flatten()
+                            .map(|one| text(Some(one)))
+                            .collect();
+                        done(self.signin.roles_act(call, id, &ticked))
                     }
                     "registerPostLoginPasskey" => {
                         self.signin.post_login_act(call, id, "register")

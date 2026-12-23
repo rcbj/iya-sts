@@ -267,7 +267,9 @@ impl SignerTruststore {
             if row.kind == "accepted" || !serves(&row, purpose) {
                 continue;
             }
-            let der = der_of_pem(&row.pem);
+            let Some(der) = der_of_pem(&row.pem) else {
+                continue;
+            };
             if row.kind == "anchor" {
                 out.anchors.push(der);
             } else {
@@ -357,7 +359,7 @@ impl SignerTruststore {
                 held_intermediates: held
                     .iter()
                     .filter(|row| row.kind == "intermediate")
-                    .map(|row| der_of_pem(&row.pem))
+                    .filter_map(|row| der_of_pem(&row.pem))
                     .collect(),
                 now_ms: Some(self.clock.now_ms()),
             },

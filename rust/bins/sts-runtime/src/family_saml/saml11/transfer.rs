@@ -599,7 +599,7 @@ impl Saml11 {
             };
             return self.to_sign_in(flow, "contextAt", Some(&session), begin);
         }
-        let gate = self.saml.gate_for("saml11", rp, &session, false);
+        let gate = self.saml.gate_for("saml11", rp, &session, true);
         if !gate.allowed {
             return self.not_allowed(flow, &session, &gate);
         }

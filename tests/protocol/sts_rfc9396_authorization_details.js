@@ -478,7 +478,53 @@ async function refusals(b) {
     assert.deepStrictEqual(narrowed.authorization_details_types_supported,
                            ["account_information"]);
   });
+  await onlyPushed(b);
   log.debug("Leaving refusals().");
+}
+
+// `oauth2.authorizationDetailsRequirePar`: details arrive pushed or not at
+// all, a request without them is as it was, and off again nothing is asked.
+async function onlyPushed(b) {
+  log.debug("Entering onlyPushed().");
+  const asked = { response_type: "code", client_id: "r96",
+    redirect_uri: REDIRECT, scope: "openid", state: "s",
+    authorization_details: JSON.stringify([payment("4")]) };
+  const at = function (query) {
+    log.debug("Entering at().");
+    log.debug("Leaving at().");
+    return b.go(K.rb(ID) + "/oauth2/authorize?" + new URLSearchParams(query));
+  };
+  const said = /accepted only through pushed authorization requests/;
+  await K.set(ID, "oauth2.authorizationDetailsRequirePar", true);
+  const refused = await K.coded(ID, "STS-OAUTH-1015", function () {
+    return at(asked);
+  });
+  const plain = await at(Object.assign({}, asked,
+                                       { authorization_details: "" }));
+  const pushed = await K.send(K.rb(ID) + "/oauth2/par", { form: asked,
+    headers: { authorization: BASIC } });
+  const used = await at({ client_id: "r96",
+    request_uri: (pushed.json || {}).request_uri || "" });
+  await K.unset(ID, "oauth2.authorizationDetailsRequirePar");
+  const off = await at(asked);
+  K.check("e15. details that were not pushed are refused, on this server, " +
+          "where the realm accepts them only pushed (STS-OAUTH-1015)",
+          function () {
+    assert.strictEqual(refused.answer.status, HttpStatus.BAD_REQUEST,
+                       K.shown(refused.answer));
+    assert.ok(said.test(refused.answer.text), K.shown(refused.answer));
+    assert.ok(refused.rose >= 1, "STS-OAUTH-1015 was not recorded");
+  });
+  K.check("e16. while a request without details, the same details pushed, " +
+          "and any request once the setting is off are not", function () {
+    assert.strictEqual(pushed.status, HttpStatus.CREATED, K.shown(pushed));
+    [plain, used, off].forEach(function (one) {
+      assert.notStrictEqual(one.status, HttpStatus.BAD_REQUEST,
+                            K.shown(one));
+      assert.ok(!said.test(one.text), K.shown(one));
+    });
+  });
+  log.debug("Leaving onlyPushed().");
 }
 
 async function directGrants(b) {

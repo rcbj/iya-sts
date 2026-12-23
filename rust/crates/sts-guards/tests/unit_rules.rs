@@ -60,6 +60,8 @@ const DEPARTS: &[&str] = &[
     "crates/sts-oauth/src/grants.rs|independent",
     "crates/sts-oauth/src/minted.rs|later stands",
     "crates/sts-oauth/src/revocation.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
 ];
 
 /// `file|function|call`.
@@ -144,6 +146,10 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/main.rs|register_renew_job",
         "certificates of this process, in no store",
+    ),
+    (
+        "crates/sts-deliveries/src/sweep.rs|sweep_job",
+        "each attempt is claimed and recorded by itself",
     ),
     (
         "bins/sts-runtime/src/stack.rs|build",

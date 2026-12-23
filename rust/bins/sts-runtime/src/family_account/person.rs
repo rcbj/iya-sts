@@ -19,6 +19,7 @@ use tokio::runtime::Handle;
 use super::secrets::detail;
 use super::Account;
 use crate::admin_api::PersonWriter;
+use crate::family_delegation::delegates::Delegates;
 
 /// `pseudonym_rules`' `CAP`.
 const PSEUDONYMS: usize = 8;
@@ -230,11 +231,7 @@ impl Account {
 
     /// `credentials.delegationFactsFor(name)`.
     fn delegation_facts(&self, name: &str) -> Json {
-        let oauth = &self.shared.deps.oauth;
-        // The policy reads a copy of its own.
-        oauth.reload_directory();
-        let policy = oauth.tokens.delegation.as_ref();
-        policy.map_or(Json::Null, |held| held.directory.delegation_facts(name))
+        Delegates::of(&self.shared).facts(name)
     }
 
     fn delegate_view(&self, who: &str) -> Json {
@@ -254,63 +251,6 @@ impl Account {
         Out::ok(self.delegate_view(asked.who()))
     }
 
-    /// `credentials.setMayAct(username, dn)`; '' clears it.
-    fn set_may_act(
-        &self,
-        who: &str,
-        dn: &str,
-    ) -> Result<(), (ErrorCode, String)> {
-        if !dn.is_empty() {
-            let named = self.delegation_facts(dn);
-            let its_dn = named["dn"].as_str().unwrap_or("");
-            let application = dn_key(its_dn).contains(",ou=applications,");
-            let shaped = dn.split_once('=').is_some_and(|(name, _)| {
-                name.starts_with(|c: char| c.is_ascii_alphabetic())
-                    && name
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-')
-            });
-            let party = named["person"] == json!(true) || application;
-            if !shaped || named["found"] != json!(true) || !party {
-                return Err((
-                    codes::STS_AUTHN_0227,
-                    format!(
-                        "\"{dn}\" is not the DN of a person or an \
-                         application entry in this realm's directory. A \
-                         delegate is named by the DN its entry has."
-                    ),
-                ));
-            }
-            let own = self.delegation_facts(who);
-            let own = own["dn"].as_str().unwrap_or("").to_lowercase();
-            if !own.is_empty() && own == its_dn.to_lowercase() {
-                return Err((
-                    codes::STS_AUTHN_0227,
-                    "A person cannot name themselves as the party who may \
-                     act for them."
-                        .into(),
-                ));
-            }
-        }
-        let values = (!dn.is_empty()).then(|| vec![dn.to_string()]);
-        let people = &self.shared.deps.people;
-        match people.write_attribute(who, "stsMayAct", values) {
-            Ok(true) => Ok(()),
-            other => {
-                tracing::error!(
-                    "credentials: stsMayAct for {who} was not written: \
-                     {other:?}"
-                );
-                Err((
-                    codes::STS_AUTHN_0226,
-                    format!(
-                        "stsMayAct could not be written onto {who}'s entry."
-                    ),
-                ))
-            }
-        }
-    }
-
     /// `POST /account-api/delegate`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn change_delegate(&self, asked: &Asked<'_>) -> Out {
@@ -324,7 +264,7 @@ impl Account {
         } else {
             asked.said("delegate").trim().to_string()
         };
-        let set = self.set_may_act(who, &named);
+        let set = Delegates::of(&self.shared).set_may_act(who, &named);
         let act = if named.is_empty() {
             "cleared the party who may act for them".to_string()
         } else {
