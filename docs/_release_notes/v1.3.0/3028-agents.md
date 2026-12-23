@@ -145,7 +145,9 @@ A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.
 A Workload Authorization Grant or an Identity Assertion Authorization Grant
 from it is then redeemed at the token endpoint, on a live delegation and
-within the realm's policy. With none registered, neither is accepted.
+within the realm's policy. With none registered, neither is accepted. A
+registration may let an agent be made at its first use; a grant that would be
+refused makes none.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every

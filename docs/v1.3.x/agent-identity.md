@@ -103,7 +103,7 @@ These checks are made in development mode and in product mode alike.
 | Authorization through AuthZEN and XACML | In place in this service |
 | Risk facts and security events for agents | Partly in place |
 | Agent-host metrics | Planned |
-| Workload Authorization Grant and ID-JAG from an outside issuer | Planned |
+| Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
 | Transaction Tokens | Planned |
 
 ## What this service does not do
