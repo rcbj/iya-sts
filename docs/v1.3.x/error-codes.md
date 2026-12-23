@@ -5363,6 +5363,9 @@ Raised from: common/devices.ts, admin-ui/devices_admin.ts.
 | `STS-DEVICE-0052` | The Android attestation recheck's backfill could not write a device whose stsDeviceAndroidKey marker is missing or wrong; that device's keys are rechecked only once a later write of it derives the marker (#615). | — |
 | `STS-DEVICE-0053` | A device of a deleted person could not be removed from the register, so a person made again under the name owns it. Remove it on the Devices page. | — |
 | `STS-DEVICE-0054` | A person's credential for the administrative surface — a token to the admin console, or one carrying an admin:* scope — was refused by the issuance policy's device-required-admin rule: the realm requires its administrators to use a compliant registered device (devices.requireCompliantDeviceForAdmin, on in product, armed once an administrator signed in from one) and this did not come from their own (or an application's) compliant, uncompromised device (#2179). | the token endpoint's access_denied, whose description says the admin console requires a compliant registered device |
+| `STS-DEVICE-0055` | A device or a device key was not registered because another registration of the same key, on the same device or for the same owner was still being made, on this node or another, for longer than this one waited. Nothing was written. | action result with the reason (HTTP 409) |
+| `STS-DEVICE-0056` | A device or a device key was not registered because the lock that keeps two registrations of one key apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
+| `STS-DEVICE-0057` | The writes of a device registration did not commit. Its lock was given back, and the next registration reads what the store holds. | none — a log line; the request is answered by the write barrier |
 
 ## STS-HWTOKEN
 
@@ -5936,6 +5939,9 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
 | `STS-XACML-0354` | A remote PEP credential request was refused because its PKCS #10 request is longer than 32768 characters (#2403). | action result with the reason (HTTP 400) |
 | `STS-XACML-0355` | A remote PEP reverse-proxy configuration was refused because its JSON text is longer than 1 MiB, before it was parsed (#2403). | action result with the reason (HTTP 400) |
+| `STS-XACML-0356` | A change to a realm's XACML policies was refused because another change to them was still being made, on this node or another, for longer than the change waited. Nothing was written; send it again. | action result with the reason (HTTP 409) |
+| `STS-XACML-0357` | A change to a realm's XACML policies was refused because the lock that keeps two changes apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
+| `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
 
 ## STS-XPEP
 
@@ -7268,6 +7274,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0380` | A seeded application of this service was refused removal. Forgetting it through the console or POST /admin-api/applications/forget, deleting or renaming its directory entry, or deleting or replacing its appIdentifier, takes the surface it names offline. Redirect URIs, the secret, scopes and other attributes can still be changed, and withdrawing its dynamic registration leaves the entry. sts-debugger-api is not one of these and a start still removes a seeded copy (#1717). An identifier that is not in the directory is still STS-REG-0021. applications.seedInternal off does not make the names deletable (#1393). | LDAP result code 53, unwillingToPerform; /admin-api and the console HTTP 400 {ok:false, errors}. The code is recorded, not sent |
 | `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
 | `STS-REG-0382` | A create or an edit of an application put a private key on an attribute others read, usually pasted together with its certificate. Nothing was written. Replace the key if it was ever stored that way. | HTTP 400 |
+| `STS-REG-0383` | More than one application declares a WS-Federation wtrealm in wsfedRealm, so none of them is taken for it: its certificate, addresses and settings are not used. Remove the realm from all but one. | none — a log line |
 
 ## STS-DBG
 

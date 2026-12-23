@@ -327,6 +327,13 @@ class CommonProperties {
   static readonly TTL_MS = 5 * 60 * 1000;
   // common/holder_lock.js
   static readonly SAFETY_MS = 60 * 1000;
+  // common/holder_lock.js
+  static readonly LOCK_POLL_MS = 50;
+  // common/devices.ts: the lock of a device key being registered
+  static readonly DEVICE_LOCK_MS = 60 * 1000;
+  static readonly DEVICE_LOCK_SAFETY_MS = 10 * 1000;
+  static readonly DEVICE_LOCK_WAIT_MS = 5000;
+  static readonly DEVICE_LOCK_KEYS = 32;
   // common/hotp.ts
   static readonly MAX_WINDOW = 100;
   // common/hotp.ts
