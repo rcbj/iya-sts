@@ -59,8 +59,9 @@ portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **A person can let an approved action repeat**, where a Security Administrator
-allows it. The new [agent approval policy](policies.md#agent-approval-policy)
-is off by default. The person fixes the details, gives a number a ceiling, and
+allows it. The XACML policy
+[`agent-approval`](agent-approvals.md#the-policy) decides it, and a realm has
+none until one is made. The person fixes the details, gives a number a ceiling, and
 chooses for how long and how often, up to 90 days and 100 runs unless the
 policy says otherwise. It ends early on a new kind of error or on high risk,
 and anything outside its limits asks the person again.
@@ -76,7 +77,10 @@ A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
 person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
-its own realm.
+its own realm. Two acts on one agent in different processes at once lose
+nothing either of them stored, and the more severe one stands. SCIM refuses
+a token an agent acts with, as `/admin-api` does, on an entry of the agent
+register.
 
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
@@ -120,6 +124,8 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+A remote PEP's edge PDP never decides an agent: it sends the question to the
+service, and refuses when the service cannot answer.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every
@@ -145,3 +151,8 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**Four MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
+project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the
+configuration of each and what each one cannot do.

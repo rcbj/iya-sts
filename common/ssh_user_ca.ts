@@ -595,6 +595,18 @@ class SshUserCa {
       log.debug("Leaving SshUserCa.issue(). A blocked device.");
       return refusedDevice;
     }
+    // Or one that is another person's (#3168).
+    const device = { username: String(s.username),
+      vendor: named ? named.slice(0, named.indexOf('/'))
+        : String((hardwareEvidence || {}).vendor || ''),
+      serial: named ? named.slice(named.indexOf('/') + 1)
+        : String((hardwareEvidence || {}).serial || ''),
+      aaguid: String((hardwareEvidence || {}).aaguid || '') };
+    const others = await this.deps.hardwareTokens.sharedRefusalFor(device);
+    if (others) {
+      log.debug("Leaving SshUserCa.issue(). Another person's device.");
+      return others;
+    }
     const limits = this.lifetimes();
     const lifetimeS = Number(s.lifetimeS || limits.software);
     const maximum = hardwareEvidence ? limits.hardware : limits.software;
@@ -690,8 +702,11 @@ class SshUserCa {
       (hardwareEvidence.source === 'piv-attestation' ||
        !!hardwareEvidence.serial);
     if (tokenOwed) {
-      const recorded = this.recordHardwareCredential(
-        String(s.username), fingerprint, hardwareEvidence);
+      const recorded = await this.deps.hardwareTokens.underDevice(device,
+        () => {
+          return this.recordHardwareCredential(
+            String(s.username), fingerprint, hardwareEvidence);
+        });
       if (!recorded || !recorded.ok) {
         // EVERY CERTIFICATE THE ISSUANCE MADE GOES (the #1955 review): the
         // ML-DSA one beside the classical too, or a lost token would leave
@@ -706,7 +721,9 @@ class SshUserCa {
             s.realm, serial, String(s.subject || ''));
         }
         log.debug("Leaving SshUserCa.issue(). Hardware registration failed.");
-        return this.refuse('STS-PKI-0294',
+        // Registered to somebody else, or reported lost, since the checks
+        // above: said as what it is.
+        return blocks.isRefusal(recorded) ? recorded : this.refuse('STS-PKI-0294',
           'The hardware evidence could not be recorded for lost-token ' +
           'revocation.');
       }

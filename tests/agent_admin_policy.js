@@ -350,7 +350,7 @@ function rules(t) {
   }).filter(function (reason) {
     return reason !== 'administration' && !reasons[reason];
   });
-  t.check(given.length > RULES.length / 4 && missed.length === 0,
+  t.check(new Set(given).size > 20 && missed.length === 0,
     '1. every reason the policy gives was reached', missed.join(', '));
   log.debug('Leaving rules().');
 }

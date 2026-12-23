@@ -419,9 +419,11 @@ lifecycle, the depth of the delegation, the host and its holds, the execution
 session and the risk. A value in the request for one of those is not read. A
 record that is missing or cannot be read refuses.
 
-**Ask the realm itself, not a remote PEP's edge PDP**, about an agent. The edge
-PDP has the realm's policies and not its delegations, so it decides an agent
-by the policies alone.
+You may ask a remote PEP's edge PDP too. It has the realm's policies and not
+its delegations, so it never decides an agent itself: it
+[sends the question to the realm](remote-pep.md#questions-about-an-agent-forwarded)
+and passes the answer back. When the realm cannot be reached, the answer is a
+`403` and never a permit.
 
 ### Which delegation
 
@@ -649,6 +651,12 @@ Hosts, their sessions, holds and evidence links are shared by every
 process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
+
+When two people act on one agent at the same moment in different processes,
+the more severe act stands: a revocation or a suspension is never undone by
+a resume that raced it, and a credential recorded or activated meanwhile
+follows the agent. Every credential, attestation, operator and capability
+either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 

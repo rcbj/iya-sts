@@ -56,6 +56,12 @@
 //! `PEP_AUTHZEN_FORWARD_TIMEOUT_MS` — is an ERROR to the caller (a status,
 //! or a batch item's `context.error`), never `false` and never the root's
 //! answer.
+//!
+//! **NOR IS AN AI AGENT** (#3028). What one may do is its delegation, its
+//! session and its state, which only the service holds, and the realm's
+//! `agent-authorization` policy, which the pull withholds. While the
+//! catalogue says the realm has an agent, every subject that is not plainly
+//! a person is forwarded the same way, with the same answers.
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -542,6 +548,56 @@ fn service_message(answer: &Answer) -> String {
         })
 }
 
+/// Why an evaluation is the service's to decide, for the caller's message
+/// and the log line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Forwarded {
+    /// The application enforces fine-grained authorization (#564).
+    Application,
+    /// The subject is, or may be, an AI agent (#3028).
+    Agent,
+}
+
+impl Forwarded {
+    /// The reason, as the start of a sentence.
+    fn says(self, application: &str) -> String {
+        match self {
+            Forwarded::Application => format!(
+                "\"{}\" enforces fine-grained authorization, which only the \
+                 service decides",
+                application
+            ),
+            Forwarded::Agent => "The subject may be an AI agent, whose \
+                 actions only the service decides"
+                .to_string(),
+        }
+    }
+
+    /// The reason, as the log line carries it.
+    fn note(self) -> &'static str {
+        match self {
+            Forwarded::Application => "it enforces fine-grained authorization",
+            Forwarded::Agent => "the subject may be an AI agent",
+        }
+    }
+}
+
+/// Why one evaluation is the SERVICE'S to decide, or `None` when it is
+/// decided here. Which subjects may be an agent is the catalogue's to say
+/// (`AgentSubjects::may_be()`), so a type or an id the caller chose can only
+/// send MORE to the service.
+pub fn forwarding(
+    catalogue: &Catalogue,
+    application: &str,
+    subject_type: &str,
+    subject_id: &str,
+) -> Option<Forwarded> {
+    if catalogue.agent_subjects.may_be(subject_type, subject_id) {
+        return Some(Forwarded::Agent);
+    }
+    forwards(catalogue, application).then_some(Forwarded::Application)
+}
+
 /// What the service's answer to a forwarded evaluation is to the caller
 /// (#564, P7). A decision is passed on, `context` and all. EVERYTHING ELSE
 /// IS AN ERROR, never `false`, and since #2208 every PEP failure among
@@ -560,19 +616,20 @@ fn service_message(answer: &Answer) -> String {
 fn forwarded_result(
     answer: &Answer,
     application: &str,
+    why_here: Forwarded,
     timeout_ms: u64,
 ) -> ItemResult {
+    let reason = why_here.says(application);
     if let Some(why) = &answer.error {
         return if answer.timed_out {
             ItemResult::failed(
                 403,
                 "STS-XPEP-0055",
                 format!(
-                    "\"{}\" enforces fine-grained authorization, which only \
-                     the service decides, and the service did not answer \
-                     the forwarded evaluation within {} ms \
+                    "{}, and the service did not answer the forwarded \
+                     evaluation within {} ms \
                      (PEP_AUTHZEN_FORWARD_TIMEOUT_MS).",
-                    application, timeout_ms
+                    reason, timeout_ms
                 ),
             )
         } else {
@@ -580,10 +637,8 @@ fn forwarded_result(
                 403,
                 "STS-XPEP-0055",
                 format!(
-                    "\"{}\" enforces fine-grained authorization, which only \
-                     the service decides, and the service could not be \
-                     reached: {}",
-                    application, why
+                    "{}, and the service could not be reached: {}",
+                    reason, why
                 ),
             )
         };
@@ -624,14 +679,13 @@ fn forwarded_result(
             403,
             "STS-XPEP-0056",
             format!(
-                "\"{}\" enforces fine-grained authorization, which only the \
-                 service decides, and the service refused this edge PDP \
+                "{}, and the service refused this edge PDP \
                  when it forwarded the evaluation (HTTP {}): the remote \
                  PEP's own directory entry, the one its client certificate \
                  is stored on, must hold AUTHZEN_PEPS and have \"{}\" in \
                  its application scope (stsAuthzenApplication). The service \
                  said: {}",
-                application,
+                reason,
                 answer.status,
                 application,
                 service_message(answer)
@@ -646,10 +700,9 @@ fn forwarded_result(
             403,
             "STS-XPEP-0057",
             format!(
-                "\"{}\" enforces fine-grained authorization, which only the \
-                 service decides, and the service answered HTTP {} to the \
-                 forwarded evaluation: {}",
-                application,
+                "{}, and the service answered HTTP {} to the forwarded \
+                 evaluation: {}",
+                reason,
                 other,
                 service_message(answer)
             ),
@@ -665,6 +718,7 @@ async fn forward_to(
     client: &PdpClient,
     body: &Value,
     application: &str,
+    why_here: Forwarded,
     request_id: &str,
     timeout_ms: u64,
 ) -> ItemResult {
@@ -683,7 +737,7 @@ async fn forward_to(
             Some(std::time::Duration::from_millis(timeout_ms)),
         )
         .await;
-    forwarded_result(&answer, application, timeout_ms)
+    forwarded_result(&answer, application, why_here, timeout_ms)
 }
 
 impl Pep {
@@ -1183,12 +1237,20 @@ impl Pep {
         // from the root, and counted and logged here like any other — but
         // NOT queued for the service's audit log (#1827): the service
         // decided it and wrote its own row under the same request id.
-        if forwards(catalogue, &application) {
+        // AN AGENT'S TOO (#3028): no register that says what one may do is
+        // here, so the pulled policy never decides one.
+        if let Some(why_here) = forwarding(
+            catalogue,
+            &application,
+            &evaluation.subject_type,
+            &evaluation.subject_id,
+        ) {
             let timeout = self.options.now().authzen_forward_timeout_ms;
             let one = forward_to(
                 self.sync.client(),
                 body,
                 &application,
+                why_here,
                 batch_id,
                 timeout,
             )
@@ -1198,14 +1260,14 @@ impl Pep {
                 .count_authzen(one.error.is_none().then_some(one.decision));
             let line = format!(
                 "xacml-pep: authzen: {} forwarded to the service, for a {} to \
-                 {} a {}, caller \"{}\", application \"{}\" (it enforces \
-                 fine-grained authorization){}",
+                 {} a {}, caller \"{}\", application \"{}\" ({}){}",
                 endpoint,
                 evaluation.subject_type,
                 evaluation.action_name,
                 evaluation.resource_type,
                 caller.name,
                 application,
+                why_here.note(),
                 if batch_id.is_empty() {
                     String::new()
                 } else {
@@ -1854,6 +1916,7 @@ mod tests {
                                    "context": { "reason": "r" } }),
             ),
             "payments",
+            Forwarded::Application,
             5000,
         );
         assert_eq!(
@@ -1864,6 +1927,7 @@ mod tests {
         let no = forwarded_result(
             &answered(200, json!({ "decision": false })),
             "payments",
+            Forwarded::Application,
             5000,
         );
         assert_eq!(
@@ -1928,14 +1992,23 @@ mod tests {
         // EVERY PEP FAILURE IS A 403 (#2208): no 5xx is made here, and the
         // service's 400 and 413, about the request, are its own.
         for (answer, status, code) in cases {
-            let one = forwarded_result(&answer, "payments", 5000);
+            let one = forwarded_result(
+                &answer,
+                "payments",
+                Forwarded::Application,
+                5000,
+            );
             assert!(one.status < 500, "{:?}", answer.json);
             assert_eq!(one.status, status, "{:?}", answer.json);
             assert_eq!(one.code, code, "{:?}", answer.json);
             assert!(one.error.is_some() && !one.decision);
         }
-        let refused =
-            forwarded_result(&answered(403, json!({})), "payments", 5000);
+        let refused = forwarded_result(
+            &answered(403, json!({})),
+            "payments",
+            Forwarded::Application,
+            5000,
+        );
         let message = refused.error.unwrap().1;
         assert!(message.contains("AUTHZEN_PEPS"), "{}", message);
         assert!(message.contains("stsAuthzenApplication"), "{}", message);
@@ -1946,6 +2019,7 @@ mod tests {
                 "message": "The application's policy cannot be used." } }),
             ),
             "payments",
+            Forwarded::Application,
             5000,
         );
         let said = passed.error.unwrap().1;
@@ -2031,8 +2105,15 @@ mod tests {
                                   "properties": { "amount": 10 } } })
         };
 
-        let one =
-            forward_to(&client, &ask("read"), "payments", "az-1#0", 1000).await;
+        let one = forward_to(
+            &client,
+            &ask("read"),
+            "payments",
+            Forwarded::Application,
+            "az-1#0",
+            1000,
+        )
+        .await;
         assert_eq!(
             (one.status, one.decision, one.error.is_none()),
             (200, true, true)
@@ -2044,7 +2125,15 @@ mod tests {
             assert_eq!(body["resource"]["properties"]["amount"], 10);
             assert_eq!(id, "az-1#0");
         }
-        let no = forward_to(&client, &ask("write"), "payments", "", 1000).await;
+        let no = forward_to(
+            &client,
+            &ask("write"),
+            "payments",
+            Forwarded::Application,
+            "",
+            1000,
+        )
+        .await;
         assert_eq!(
             (no.status, no.decision, no.error.is_none()),
             (200, false, true)
@@ -2054,14 +2143,36 @@ mod tests {
             "",
             "no id is sent when the caller sent none"
         );
-        let broken =
-            forward_to(&client, &ask("other"), "payments", "", 1000).await;
+        let broken = forward_to(
+            &client,
+            &ask("other"),
+            "payments",
+            Forwarded::Application,
+            "",
+            1000,
+        )
+        .await;
         assert_eq!((broken.status, broken.code), (403, "STS-XPEP-0057"));
         assert!(!broken.decision);
-        let refused =
-            forward_to(&client, &ask("refused"), "payments", "", 1000).await;
+        let refused = forward_to(
+            &client,
+            &ask("refused"),
+            "payments",
+            Forwarded::Application,
+            "",
+            1000,
+        )
+        .await;
         assert_eq!((refused.status, refused.code), (403, "STS-XPEP-0056"));
-        let slow = forward_to(&client, &ask("slow"), "payments", "", 200).await;
+        let slow = forward_to(
+            &client,
+            &ask("slow"),
+            "payments",
+            Forwarded::Application,
+            "",
+            200,
+        )
+        .await;
         assert_eq!((slow.status, slow.code), (403, "STS-XPEP-0055"));
 
         // NOBODY LISTENING: a port bound and not listening, held to the
@@ -2072,8 +2183,15 @@ mod tests {
         let dead = held.local_addr().unwrap().port();
         options.pdp_url = format!("http://127.0.0.1:{}/realm/r1", dead);
         let nowhere = PdpClient::new(&options).unwrap();
-        let down =
-            forward_to(&nowhere, &ask("read"), "payments", "", 1000).await;
+        let down = forward_to(
+            &nowhere,
+            &ask("read"),
+            "payments",
+            Forwarded::Application,
+            "",
+            1000,
+        )
+        .await;
         assert_eq!((down.status, down.code), (403, "STS-XPEP-0055"));
         assert!(!down.decision);
     }
@@ -2191,8 +2309,12 @@ mod tests {
     }
 
     fn edge_pep() -> crate::service::Pep {
+        pep_asking("http://127.0.0.1:9")
+    }
+
+    fn pep_asking(pdp_url: &str) -> crate::service::Pep {
         let mut options = Options::from_env("0.0.0");
-        options.pdp_url = "http://127.0.0.1:9".into();
+        options.pdp_url = pdp_url.into();
         options.audit_enabled = true;
         let client = PdpClient::new(&options).unwrap();
         let sync = std::sync::Arc::new(crate::sync::Sync::new(
@@ -2208,6 +2330,94 @@ mod tests {
                 "", "", 0, 5000, None,
             )),
         )
+    }
+
+    /// A catalogue of a realm that has an agent (#3028).
+    fn with_agents() -> Catalogue {
+        Catalogue {
+            agent_subjects: std::sync::Arc::new(crate::sync::AgentSubjects {
+                held: true,
+                person_types: vec!["user".into(), "person".into()],
+            }),
+            ..Catalogue::default()
+        }
+    }
+
+    fn about(subject_type: &str, id: &str) -> Value {
+        json!({ "subject": { "type": subject_type, "id": id },
+                "action": { "name": "read" },
+                "resource": { "type": "document", "id": "d1" },
+                "context": { "sts_agent": { "session": "s-1" } } })
+    }
+
+    /// AN AGENT IS NEVER DECIDED HERE (#3028). With nobody to ask, every
+    /// form of one is a PEP failure, in a batch as alone, and never a
+    /// decision; a person beside it is decided here as before. In a realm
+    /// with no agent the same subjects are ordinary.
+    #[tokio::test]
+    async fn an_agent_is_refused_when_the_service_cannot_be_asked() {
+        let pep = edge_pep();
+        let urn = "urn:uuid:7c0f2d3e-1111-4222-8333-444455556666";
+        let bodies = [
+            about("agent", "7c0f2d3e-1111-4222-8333-444455556666"),
+            about("user", urn),
+            about("client", "payroll-bot"),
+            about("user", "cn=x,ou=agents,dc=example"),
+            about("user", "alice"),
+        ];
+        let out = decide(&pep, &with_agents(), &bodies).await;
+        for one in &out[..4] {
+            assert_eq!((one.status, one.code), (403, "STS-XPEP-0055"));
+            assert!(one.error.is_some() && !one.decision);
+            let (_, message) = one.error.as_ref().unwrap();
+            assert!(message.contains("AI agent"), "{}", message);
+        }
+        assert!(out[4].error.is_none(), "a person is decided here");
+        let none = decide(&pep, &Catalogue::default(), &bodies).await;
+        assert!(none.iter().all(|one| one.error.is_none()));
+    }
+
+    /// And when the service answers, its decision and its context are the
+    /// answer, asked with the caller's `context.sts_agent`.
+    #[tokio::test]
+    async fn an_agent_is_the_services_to_decide() {
+        use axum::extract::Json;
+        use axum::routing::post;
+
+        let router = axum::Router::new().route(
+            "/access/v1/evaluation",
+            post(|Json(body): Json<Value>| async move {
+                let named = body["context"]["sts_agent"]["session"] == "s-1";
+                Json(json!({ "decision":
+                        named && body["subject"]["id"] == "payroll-bot",
+                    "context": { "sts_agent": { "decision_id": "x" } } }))
+            }),
+        );
+        let socket =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            // A failure to serve shows as the evaluations below failing.
+            if let Err(error) = axum::serve(socket, router).await {
+                eprintln!("the mock service stopped: {}", error);
+            }
+        });
+        let pep = pep_asking(&format!("http://127.0.0.1:{}", port));
+        let out = decide(
+            &pep,
+            &with_agents(),
+            &[about("client", "payroll-bot"), about("agent", "other")],
+        )
+        .await;
+        assert_eq!(
+            out.iter().map(|one| one.decision).collect::<Vec<_>>(),
+            [true, false]
+        );
+        for one in &out {
+            assert!(one.error.is_none());
+            let context = one.context.as_ref().unwrap();
+            assert_eq!(context["sts_agent"]["decision_id"], "x");
+        }
     }
 
     /// One request's items classified as the service classifies them, then

@@ -362,6 +362,40 @@ function child() {
          stayed === 'example-keys/' + nameOf(per - 1) && saved.done,
          'S8h. A SAVE THE STORE ANSWERS AS FAILED does not move the cursor',
          [code(unsaved), stayed, JSON.stringify(saved)].join(' '));
+    // #3168: a device two people held before 1.3.0, on a store where the
+    // losses' pass finished on a build that knew no shared devices.
+    const marks = progress.partition('default');
+    const both = 'example-keys/' + nameOf(per + 5);
+    const two = JSON.parse(JSON.stringify(
+      register.partition('default').get(both)));
+    two.credentials.push({ kind: 'fido', ref: 'cred-second',
+                           holder: 'somebody', addedAt: lostAt });
+    register.restore('default', both, two);
+    const revOf = function () {
+      return Number(register.partition('default').get(both).rev) || 0;
+    };
+    const revBefore = revOf();
+    marks.delete('shared');
+    const owed = !tokens.oldLossesDone() && !!marks.get('progress').done;
+    let calls = 0;
+    const lister = new Cls(Object.assign(Cls.defaultDeps(), {
+      committed: async function () {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error('the store failed');
+        }
+      } }));
+    const lost1 = await runOf(lister);
+    const at1 = String((marks.get('shared') || {}).cursor || '');
+    const listed = await lister.blockOldLosses();
+    note(owed && code(lost1) === 'STS-HWTOKEN-0025' &&
+         at1 === 'example-keys/' + nameOf(per - 1) && listed.done &&
+         listed.read === 0 && listed.shared === 1 && calls === 2 &&
+         revOf() > revBefore && tokens.oldLossesDone(),
+         'S8i. A DEVICE SHARED BEFORE 1.3.0 IS LISTED WHERE THE LOSSES\' ' +
+         'PASS HAD FINISHED, and its cursor waits for the commit',
+         [owed, code(lost1), at1, JSON.stringify(listed), calls,
+          revBefore, revOf()].join(' '));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);

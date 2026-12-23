@@ -70,132 +70,6 @@ Scope: `admin:read`.
 |---|---|---|---|
 | `actions` | list |  |  |
 | `actions[]` | string |  |  |
-| `agentApproval` | object |  |  |
-| `agentApproval.defaults` | map |  |  |
-| `agentApproval.defaults.{key}` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.defaults.{key}[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.fields` | list |  |  |
-| `agentApproval.fields[].attribute` | string |  |  |
-| `agentApproval.fields[].default` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.fields[].default[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.fields[].disabled` | boolean |  |  |
-| `agentApproval.fields[].disabledWhy` | string |  |  |
-| `agentApproval.fields[].email` | boolean |  |  |
-| `agentApproval.fields[].empty` | string |  |  |
-| `agentApproval.fields[].following` | boolean |  | Whether the row follows now: the profile holds no value for it. |
-| `agentApproval.fields[].follows` | string |  | On a row that follows another while the policy stores no value for it (#2031): the field key it follows, or `setting:<key>`. |
-| `agentApproval.fields[].followsLabel` | string |  | What it follows, as a reader names it: the row's label, or the setting's key. |
-| `agentApproval.fields[].key` | string |  |  |
-| `agentApproval.fields[].label` | string |  |  |
-| `agentApproval.fields[].max` | number |  |  |
-| `agentApproval.fields[].mechanism` | string |  |  |
-| `agentApproval.fields[].min` | number |  |  |
-| `agentApproval.fields[].role` | string |  |  |
-| `agentApproval.fields[].source` | string, or null |  |  |
-| `agentApproval.fields[].type` | string |  |  |
-| `agentApproval.fields[].unit` | string |  |  |
-| `agentApproval.fields[].value` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.fields[].value[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.fields[].values` | list |  |  |
-| `agentApproval.fields[].values[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.fields[].what` | string |  |  |
-| `agentApproval.named` | list |  |  |
-| `agentApproval.named[].description` | string |  |  |
-| `agentApproval.named[].dn` | string |  |  |
-| `agentApproval.named[].fields` | list |  |  |
-| `agentApproval.named[].fields[].attribute` | string |  |  |
-| `agentApproval.named[].fields[].default` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.named[].fields[].default[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.named[].fields[].disabled` | boolean |  |  |
-| `agentApproval.named[].fields[].disabledWhy` | string |  |  |
-| `agentApproval.named[].fields[].email` | boolean |  |  |
-| `agentApproval.named[].fields[].empty` | string |  |  |
-| `agentApproval.named[].fields[].following` | boolean |  | Whether the row follows now: the profile holds no value for it. |
-| `agentApproval.named[].fields[].follows` | string |  | On a row that follows another while the policy stores no value for it (#2031): the field key it follows, or `setting:<key>`. |
-| `agentApproval.named[].fields[].followsLabel` | string |  | What it follows, as a reader names it: the row's label, or the setting's key. |
-| `agentApproval.named[].fields[].key` | string |  |  |
-| `agentApproval.named[].fields[].label` | string |  |  |
-| `agentApproval.named[].fields[].max` | number |  |  |
-| `agentApproval.named[].fields[].mechanism` | string |  |  |
-| `agentApproval.named[].fields[].min` | number |  |  |
-| `agentApproval.named[].fields[].role` | string |  |  |
-| `agentApproval.named[].fields[].source` | string, or null |  |  |
-| `agentApproval.named[].fields[].type` | string |  |  |
-| `agentApproval.named[].fields[].unit` | string |  |  |
-| `agentApproval.named[].fields[].value` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.named[].fields[].value[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.named[].fields[].values` | list |  |  |
-| `agentApproval.named[].fields[].values[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.named[].fields[].what` | string |  |  |
-| `agentApproval.named[].mechanisms` | list |  |  |
-| `agentApproval.named[].mechanisms[]` | string |  |  |
-| `agentApproval.named[].name` | string |  |  |
-| `agentApproval.named[].namedBy` | object |  |  |
-| `agentApproval.named[].namedBy.applications` | list |  |  |
-| `agentApproval.named[].namedBy.applications[]` | string |  |  |
-| `agentApproval.named[].namedBy.groups` | list |  |  |
-| `agentApproval.named[].namedBy.groups[]` | string |  |  |
-| `agentApproval.named[].namedBy.people` | list |  |  |
-| `agentApproval.named[].namedBy.people[]` | string |  |  |
-| `agentApproval.named[].namedBy.peopleComplete` | boolean |  |  |
-| `agentApproval.named[].precedence` | integer |  |  |
-| `agentApproval.named[].registrationAlgorithms` | list |  |  |
-| `agentApproval.named[].registrationAlgorithms[]` | string |  |  |
-| `agentApproval.named[].registrationMode` | string |  |  |
-| `agentApproval.named[].rules` | list |  |  |
-| `agentApproval.named[].rules[]` | string |  |  |
-| `agentApproval.named[].secondFactors` | list |  |  |
-| `agentApproval.named[].secondFactors[]` | string |  |  |
-| `agentApproval.named[].selectApplications` | list |  |  |
-| `agentApproval.named[].selectApplications[]` | string |  |  |
-| `agentApproval.named[].selectGroups` | list |  |  |
-| `agentApproval.named[].selectGroups[]` | string |  |  |
-| `agentApproval.profile` | object |  |  |
-| `agentApproval.profile.administratorChooses` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.administratorChooses[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.description` | string |  |  |
-| `agentApproval.profile.dn` | string |  |  |
-| `agentApproval.profile.endAtRisk` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.endAtRisk[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.endOnNewError` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.endOnNewError[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.enforced` | boolean |  |  |
-| `agentApproval.profile.from` | string |  |  |
-| `agentApproval.profile.inherited` | boolean |  |  |
-| `agentApproval.profile.maxDays` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.maxDays[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.maxRuns` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.maxRuns[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.name` | string |  |  |
-| `agentApproval.profile.personChooses` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.personChooses[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.problems` | list |  |  |
-| `agentApproval.profile.problems[]` | string |  |  |
-| `agentApproval.profile.sources` | map |  |  |
-| `agentApproval.profile.sources.{key}` | string |  |  |
-| `agentApproval.profile.standing` | list, or string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.standing[]` | string, or number, or boolean, or null |  |  |
-| `agentApproval.profile.stored` | boolean |  |  |
-| `agentApproval.references` | map |  |  |
-| `agentApproval.references.{key}` | string |  |  |
-| `agentApproval.rules` | list |  |  |
-| `agentApproval.rules[]` | string |  |  |
-| `agentApproval.schema` | object |  |  |
-| `agentApproval.schema.attributes` | list |  |  |
-| `agentApproval.schema.attributes[].kind` | one of `single`, `multi` |  |  |
-| `agentApproval.schema.attributes[].name` | string |  |  |
-| `agentApproval.schema.attributes[].what` | string |  |  |
-| `agentApproval.schema.container` | string |  |  |
-| `agentApproval.schema.definitionContainer` | string |  |  |
-| `agentApproval.schema.objectClasses` | list |  |  |
-| `agentApproval.schema.objectClasses[].name` | string |  |  |
-| `agentApproval.schema.objectClasses[].what` | string |  |  |
-| `agentApproval.schema.personAttributes` | list |  |  |
-| `agentApproval.schema.personAttributes[].kind` | one of `single`, `multi` |  |  |
-| `agentApproval.schema.personAttributes[].name` | string |  |  |
-| `agentApproval.schema.personAttributes[].what` | string |  |  |
-| `agentApproval.selectors` | list |  |  |
-| `agentApproval.selectors[]` | string |  |  |
 | `attributes` | object |  |  |
 | `attributes.actions` | object |  |  |
 | `attributes.actions.define` | string |  |  |
@@ -781,6 +655,8 @@ Scope: `admin:read`.
 | `passkey.profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `passkey.profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `passkey.profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `passkey.profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `passkey.profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `passkey.profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -1698,111 +1574,6 @@ Scope: `admin:write`.
 | `ok` | boolean | yes |  |
 | `removed` | boolean |  |  |
 
-## POST /admin-api/policies/reset-agentApproval-policy
-
-`resetAgentApprovalPolicy`
-
-**Remove an agent approval policy profile (#3028)**
-
-Deletes this realm's stored profile, after which the default realm's profile where it has one, and the built-in values (no standing approvals) where it has not are in force. An agent that names a deleted profile may have no standing approval until it names another. `removed: false` means nothing was stored here.
-
-**Mirrors** `POST /admin/policies` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body** (optional)
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `profile` | string |  | Which profile: `default` goes back to inheriting; a named one is removed. |
-
-**200**: Whether anything was removed, and the profile now in force.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enforced` | boolean |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `kind` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean | yes |  |
-| `profile` | object |  |  |
-| `profile.administratorChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.administratorChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.description` | string |  |  |
-| `profile.dn` | string |  |  |
-| `profile.endAtRisk` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endAtRisk[]` | string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError[]` | string, or number, or boolean, or null |  |  |
-| `profile.enforced` | boolean |  |  |
-| `profile.from` | string |  |  |
-| `profile.inherited` | boolean |  |  |
-| `profile.maxDays` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxDays[]` | string, or number, or boolean, or null |  |  |
-| `profile.maxRuns` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxRuns[]` | string, or number, or boolean, or null |  |  |
-| `profile.name` | string |  |  |
-| `profile.personChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.personChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.problems` | list |  |  |
-| `profile.problems[]` | string |  |  |
-| `profile.sources` | map |  |  |
-| `profile.sources.{key}` | string |  |  |
-| `profile.standing` | list, or string, or number, or boolean, or null |  |  |
-| `profile.standing[]` | string, or number, or boolean, or null |  |  |
-| `profile.stored` | boolean |  |  |
-| `removed` | boolean |  |  |
-| `rules` | list |  |  |
-| `rules[]` | string |  |  |
-
-**400**: The operation was refused; `errors` says why and nothing changed.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enforced` | boolean |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `kind` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean | yes |  |
-| `profile` | object |  |  |
-| `profile.administratorChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.administratorChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.description` | string |  |  |
-| `profile.dn` | string |  |  |
-| `profile.endAtRisk` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endAtRisk[]` | string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError[]` | string, or number, or boolean, or null |  |  |
-| `profile.enforced` | boolean |  |  |
-| `profile.from` | string |  |  |
-| `profile.inherited` | boolean |  |  |
-| `profile.maxDays` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxDays[]` | string, or number, or boolean, or null |  |  |
-| `profile.maxRuns` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxRuns[]` | string, or number, or boolean, or null |  |  |
-| `profile.name` | string |  |  |
-| `profile.personChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.personChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.problems` | list |  |  |
-| `profile.problems[]` | string |  |  |
-| `profile.sources` | map |  |  |
-| `profile.sources.{key}` | string |  |  |
-| `profile.standing` | list, or string, or number, or boolean, or null |  |  |
-| `profile.standing[]` | string, or number, or boolean, or null |  |  |
-| `profile.stored` | boolean |  |  |
-| `removed` | boolean |  |  |
-| `rules` | list |  |  |
-| `rules[]` | string |  |  |
-
 ## POST /admin-api/policies/reset-attributes-policy
 
 `resetAttributesPolicy`
@@ -2212,6 +1983,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -2295,6 +2068,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -2791,121 +2566,6 @@ Scope: `admin:write`.
 | `profile.rotationOverlapMinutes[]` | string, or number, or boolean, or null |  |  |
 | `profile.sources` | map |  |  |
 | `profile.sources.{key}` | string |  |  |
-| `profile.stored` | boolean |  |  |
-| `removed` | boolean |  |  |
-| `rules` | list |  |  |
-| `rules[]` | string |  |  |
-
-## POST /admin-api/policies/save-agentApproval-policy
-
-`saveAgentApprovalPolicy`
-
-**Set an agent approval policy profile (#3028)**
-
-Writes `cn=<profile>,ou=agentApprovalPolicies` in this realm's directory, REPLACING what is there; a realm with no `default` of its own follows the default realm's, and named profiles are the realm's own. **Off by default** (`standing`). An agent names a profile with `POST /admin-api/agents/setApprovalPolicy`; one that names none has `default`. The policy is read at every run, so a tighter one holds for the standing approvals already given.
-
-**Every field is required**, and one left out is refused by name rather than reset to a default.
-
-**Mirrors** `POST /admin/policies` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `administratorChooses` | boolean, or string | yes | OFF BY DEFAULT. On, an administrator may shorten a standing approval. Nobody can lengthen one. An administrator can revoke one either way. Default false. |
-| `description` | string |  | What the profile is for, for the next person. Optional. |
-| `endAtRisk` | one of `MEDIUM`, `HIGH` | yes | The risk level at which a standing approval ends. HIGH ends it at HIGH; MEDIUM ends it at MEDIUM or HIGH. An unknown level gives no run. Default `HIGH`. |
-| `endOnNewError` | boolean, or string | yes | ON BY DEFAULT. A standing approval ends when a request under its delegation is refused for a reason not seen before. An administrator can restore it, and the same reason does not end it again. Default true. |
-| `maxDays` | integer, or string | yes | Counted from the day the person approved. Lowering it also ends the standing approvals already older than that. Between 1 and 366. Default 90. |
-| `maxRuns` | integer, or string | yes | The transaction the person approved is the first run. Between 1 and 1000. Default 100. |
-| `personChooses` | boolean, or string | yes | OFF BY DEFAULT. On, the person chooses for how many days and runs, up to the limits below. Off, they get exactly those limits. Default false. |
-| `profile` | string |  | Which profile: `default`, or a named profile (lower-case letters, digits and hyphens), which is created by its first save. Left out, the save edits the default profile; given empty, or null, it is refused. |
-| `standing` | boolean, or string | yes | OFF BY DEFAULT. On, a person who approves a transaction may let the agent repeat it, within the limits below. Off, every transaction asks, and a standing approval already given is not used. Default false. |
-
-**200**: The profile now in force and the rules as sentences.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enforced` | boolean |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `kind` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean | yes |  |
-| `profile` | object |  |  |
-| `profile.administratorChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.administratorChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.description` | string |  |  |
-| `profile.dn` | string |  |  |
-| `profile.endAtRisk` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endAtRisk[]` | string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError[]` | string, or number, or boolean, or null |  |  |
-| `profile.enforced` | boolean |  |  |
-| `profile.from` | string |  |  |
-| `profile.inherited` | boolean |  |  |
-| `profile.maxDays` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxDays[]` | string, or number, or boolean, or null |  |  |
-| `profile.maxRuns` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxRuns[]` | string, or number, or boolean, or null |  |  |
-| `profile.name` | string |  |  |
-| `profile.personChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.personChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.problems` | list |  |  |
-| `profile.problems[]` | string |  |  |
-| `profile.sources` | map |  |  |
-| `profile.sources.{key}` | string |  |  |
-| `profile.standing` | list, or string, or number, or boolean, or null |  |  |
-| `profile.standing[]` | string, or number, or boolean, or null |  |  |
-| `profile.stored` | boolean |  |  |
-| `removed` | boolean |  |  |
-| `rules` | list |  |  |
-| `rules[]` | string |  |  |
-
-**400**: The operation was refused; `errors` says why and nothing changed.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enforced` | boolean |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `kind` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean | yes |  |
-| `profile` | object |  |  |
-| `profile.administratorChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.administratorChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.description` | string |  |  |
-| `profile.dn` | string |  |  |
-| `profile.endAtRisk` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endAtRisk[]` | string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError` | list, or string, or number, or boolean, or null |  |  |
-| `profile.endOnNewError[]` | string, or number, or boolean, or null |  |  |
-| `profile.enforced` | boolean |  |  |
-| `profile.from` | string |  |  |
-| `profile.inherited` | boolean |  |  |
-| `profile.maxDays` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxDays[]` | string, or number, or boolean, or null |  |  |
-| `profile.maxRuns` | list, or string, or number, or boolean, or null |  |  |
-| `profile.maxRuns[]` | string, or number, or boolean, or null |  |  |
-| `profile.name` | string |  |  |
-| `profile.personChooses` | list, or string, or number, or boolean, or null |  |  |
-| `profile.personChooses[]` | string, or number, or boolean, or null |  |  |
-| `profile.problems` | list |  |  |
-| `profile.problems[]` | string |  |  |
-| `profile.sources` | map |  |  |
-| `profile.sources.{key}` | string |  |  |
-| `profile.standing` | list, or string, or number, or boolean, or null |  |  |
-| `profile.standing[]` | string, or number, or boolean, or null |  |  |
 | `profile.stored` | boolean |  |  |
 | `removed` | boolean |  |  |
 | `rules` | list |  |  |
@@ -3426,6 +3086,7 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `adminEnrolment` | one of `off`, `on` |  | `off` BY DEFAULT. `on` lets an administrator holding the Admin Write console role enrol a passkey for a person this profile applies to, from the person's page on the console or /admin-api: the registration ceremony runs in the administrator's own browser, against an authenticator they hold (a security key to be handed over, say), under the person's user handle, and is verified exactly as the person's own registration is — attestation, algorithms and this policy's registration rules. Nothing made elsewhere can be imported. The key records which administrator enrolled it and when, and the person is told. Left out of a save, the built-in default is kept. Default `off`. |
 | `aggregateDevices` | boolean, or string | yes | ON BY DEFAULT: one "Use passkey" step whose request lists every one of the person's passkeys, and the browser offers whichever is present. Off, a person with more than one is shown a choice per passkey, by its name, and the request names only that one. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true. |
+| `allowSharedDevices` | boolean, or string |  | OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false. |
 | `allowUsernameless` | boolean, or string | yes | ON BY DEFAULT. On, the sign-in screen offers *Sign in with a passkey* and the username field's autofill, which ask the browser for any discoverable credential of this realm (WebAuthn Level 3 section 5.4, `allowCredentials` empty) and sign in the account its user handle names, with user verification required and checked. Off, neither is offered and a sign-in always names the person first. Replaces the setting webauthn.usernameless. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default true. |
 | `attestationAlgorithms` | string |  | `none` BY DEFAULT: an attestation is accepted whatever it is signed with. Otherwise a list from post-quantum, ml-dsa-44, ml-dsa-65, ml-dsa-87, slh-dsa and composite-ml-dsa: a passkey registers only with a TRUSTED attestation that carries a certificate, whose statement signature and the signature on every certificate of its chain, from the leaf to the trust anchor, are each one the list allows (`post-quantum` allows any ML-DSA, SLH-DSA or composite ML-DSA signature). Self and none attestation are refused, having no certificate. With enforceAttestationAtSignIn on, every sign-in holds the passkey to it by what its registration recorded, so a passkey registered before the rule stops working. This is the attestation's algorithm, not the passkey's own (postQuantumRequired). Left out of a save, the built-in default is kept. An ordered, comma-separated list of post-quantum, ml-dsa-44, ml-dsa-65, ml-dsa-87, slh-dsa, composite-ml-dsa, or `none`. Default `none`. |
 | `backupEligibility` | one of `allow`, `disallow` | yes | `allow` (the default) accepts any passkey. `disallow` accepts only DEVICE-BOUND ones: a passkey whose authenticator says it may be backed up or synced (the BE flag, WebAuthn Level 3 section 6.1) is refused when it is registered and when it signs somebody in, so a synced passkey enrolled before the realm said no stops working too. BE never changes for a credential. Default `allow`. |
@@ -3471,6 +3132,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |
@@ -3554,6 +3217,8 @@ Scope: `admin:write`.
 | `profile.adminEnrolment[]` | string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices` | list, or string, or number, or boolean, or null |  |  |
 | `profile.aggregateDevices[]` | string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices` | list, or string, or number, or boolean, or null |  |  |
+| `profile.allowSharedDevices[]` | string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless` | list, or string, or number, or boolean, or null |  |  |
 | `profile.allowUsernameless[]` | string, or number, or boolean, or null |  |  |
 | `profile.attestationAlgorithms` | list, or string, or number, or boolean, or null |  |  |

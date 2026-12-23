@@ -28966,9 +28966,11 @@ function clearOverride(key) {
  * Drops every override made here: in a realm, the realm's only.
  *
  * Refused whole when one clear would turn a live pinned signer off.
- * @returns `{ ok: true, errors: [], cleared, … }`, or a refusal
+ * @param keeps - optional: answers true for a setting the caller may not
+ *   change, which stays as it is
+ * @returns `{ ok: true, errors: [], cleared, kept, … }`, or a refusal
  */
-function clearAllOverrides() {
+function clearAllOverrides(keeps) {
   log.debug("Entering clearAllOverrides().");
   // In a realm this clears the REALM's settings and leaves the process-wide
   // overrides alone, which is the same rule the two functions above follow: a
@@ -28991,13 +28993,23 @@ function clearAllOverrides() {
   }
   // The stored values this process refused go with the rest (#3127).
   const scope = realm ? realm.id : null;
-  const keys = Array.from(new Set(Object.keys(where)
+  const held = Array.from(new Set(Object.keys(where)
     .concat(refusedStoredKeys(scope))));
+  // A CALLER WHO MAY NOT CHANGE A SETTING DOES NOT RESET IT HERE EITHER
+  // (#3175). Kept rather than refused: every named realm is made with rows
+  // only the service may change (`realms.js`'s SEEDED_FOR_REALM), so a
+  // refusal would take the whole action from a realm administrator.
+  const kept = typeof keeps === 'function' ? held.filter(keeps) : [];
+  const keys = held.filter(function (key) {
+    return kept.indexOf(key) < 0;
+  });
   keys.forEach(function (key) {
     rememberOverride(realm, key, where);
     delete where[key];
   });
-  noteRefusedStored(scope, []);
+  noteRefusedStored(scope, refusedStoredKeys(scope).filter(function (key) {
+    return kept.indexOf(key) >= 0;
+  }));
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -29008,7 +29020,7 @@ function clearAllOverrides() {
   overridesChanged(realm ? realm.id : null, keys);
   tellOverrideObservers(keys);
   log.debug("Leaving clearAllOverrides(). " + keys.length + " cleared.");
-  return { ok: true, errors: [], cleared: keys,
+  return { ok: true, errors: [], cleared: keys, kept: kept,
            realm: realm ? realm.id : null };
 }
 

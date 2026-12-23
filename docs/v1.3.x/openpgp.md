@@ -149,6 +149,10 @@ encryption key alone does not show that you have the YubiKey. Always send the
 one for the signing key. A key registered before 1.3.0 that has more than one
 signing key has to be registered again to be attested (`STS-OPENPGP-0054`).
 
+In product mode an attestation from a YubiKey that somebody else holds is
+refused as well
+([One person per device](hardware-tokens.md#one-person-per-device)).
+
 If only some of the key's subkeys are attested, the page names the others. A
 primary key you keep elsewhere, and which only certifies, does not count.
 

@@ -26045,8 +26045,8 @@ const CODES = [
     spec: '', retired: true },
   { code: 'STS-AGENT-0201',
     summary: 'A person asked for a standing approval of an agent\'s ' +
-      'payment, or an administrator restored one, and the agent\'s ' +
-      'policy allows none (#3028).',
+      'action, or an administrator restored one, and no policy ' +
+      'permits it (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0202',
     summary: 'Only a security administrator can set standing (#3028).',
@@ -26738,19 +26738,19 @@ const CODES = [
   { code: 'STS-AGENT-0509',
     summary: 'An agent approval policy profile was named in a way no ' +
       'profile can be (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0510',
     summary: 'An agent approval policy was not saved: a field was missing ' +
       'or out of its range (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0511',
     summary: 'An agent approval policy was not saved: this process has no ' +
       'embedded directory (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0512',
     summary: 'An agent approval policy was not saved: the directory is ' +
       'full (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0513',
     summary: 'An agent names an approval policy its realm does not hold, ' +
       'or was asked to. It may have no standing approval (#3028).',
@@ -26758,6 +26758,20 @@ const CODES = [
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
       'an agent\'s approval policy (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0515',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which they may not end. The denial stands ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0516',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which could not be found or ended. The denial ' +
+      'stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0517',
+    summary: 'An answer to an agent\'s transaction was refused because it ' +
+      'asked to end the execution session without denying (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0518',
     summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
@@ -26996,9 +27010,25 @@ const CODES = [
     spec: '' },
   { code: 'STS-HWTOKEN-0025',
     summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
-      'devices reported lost before 1.3.0, could not read the register or ' +
-      'commit a page of blocks. Its next run goes on from the last page ' +
-      'finished (#3147).',
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
@@ -29830,7 +29860,8 @@ const CODES = [
   { code: 'STS-XPEP-0055',
     summary: 'The remote PEP\'s edge PDP could not forward an AuthZEN ' +
       'evaluation about an application that enforces fine-grained ' +
-      'authorization to the service: the service could not be reached, ' +
+      'authorization, or about a subject that may be an AI agent ' +
+      '(#3028), to the service: the service could not be reached, ' +
       'or did not answer within PEP_AUTHZEN_FORWARD_TIMEOUT_MS (#564). ' +
       'The evaluation is an error, never false.',
     spec: 'HTTP 403 (a PEP failure, #2208), or a batch item\'s ' +
@@ -29838,7 +29869,8 @@ const CODES = [
   { code: 'STS-XPEP-0056',
     summary: 'The service refused the remote PEP itself when its edge PDP ' +
       'forwarded an AuthZEN evaluation about an application that ' +
-      'enforces fine-grained authorization (401 or 403): the PEP\'s ' +
+      'enforces fine-grained authorization, or about a subject that ' +
+      'may be an AI agent (#3028) (401 or 403): the PEP\'s ' +
       'directory entry must hold AUTHZEN_PEPS and have the application ' +
       'in its stsAuthzenApplication scope (#564).',
     spec: 'HTTP 403 (a PEP failure, #2208), or a batch item\'s ' +
@@ -29846,7 +29878,8 @@ const CODES = [
   { code: 'STS-XPEP-0057',
     summary: 'The service answered an error to an AuthZEN evaluation the ' +
       'remote PEP\'s edge PDP forwarded (an application that enforces ' +
-      'fine-grained authorization), never turned into false (#564): a ' +
+      'fine-grained authorization, or a subject that may be an AI ' +
+      'agent, #3028), never turned into false (#564): a ' +
       '400 or 413 is passed to the caller with the service\'s message, ' +
       'and any other status — a 5xx included — is a PEP failure, 403 with ' +
       'the service\'s status and message (#2208).',
@@ -29861,8 +29894,9 @@ const CODES = [
   { code: 'STS-XPEP-0059',
     summary: 'The AuthZEN catalogue the remote PEP pulled carried an ' +
       'fgaApplications member that is not an array of application ' +
-      'identifiers. The catalogue is refused whole and the one held is ' +
-      'kept: which evaluations must be forwarded cannot be told (#564).',
+      'identifiers, or an agentSubjects member that is not { held, ' +
+      'personTypes } (#3028). The catalogue is refused whole and the one ' +
+      'held is kept: which evaluations must be forwarded cannot be told (#564).',
     spec: 'none; the edge keeps what it holds' },
   { code: 'STS-XPEP-0060',
     summary: 'The remote PEP could not reach the PDP to pull its reverse ' +

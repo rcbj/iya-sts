@@ -1232,7 +1232,8 @@ var config = {
     statusListLifetimeS: 86400,                                        // Status list lifetime (s)
     keyAttestationRequired: false,                                     // Require a key attestation
     keyAttestationTrustedCertificates: "",                             // Trusted key attesters (PEM)
-    didHolderBinding: ""                                               // Bind to the person's DID
+    didHolderBinding: "",                                              // Bind to the person's DID
+    agentCredentials: false                                            // Agent credentials
   },
 
   // --- OID4VP ----------------------------------------------------------
@@ -1385,6 +1386,7 @@ var config = {
     authDiscovery: false,        // Authenticate discovery too
     inventOnCreate: true,        // Fill a provisioned person in (development mode)
     protectAdministrators: true, // Refuse SCIM writes of administrators
+    agents: false,               // Agent resource
     authRealm: "SCIM",           // Authentication realm
     scopeRead: "scim:read",      // OAuth scope to read
     scopeWrite: "scim:write",    // OAuth scope to write
@@ -1432,48 +1434,48 @@ var config = {
 
   // --- AuthZEN ---------------------------------------------------------
   authzen: {
-    enabled: true,                     // AuthZEN enabled
-    callerAuthentication: "mtls",      // How an AuthZEN caller authenticates
-    resolveSubjectTypes: "user",       // Subject types that name a directory person
-    batchEnabled: true,                // Batch evaluations enabled
-    maxEvaluations: 64,                // Evaluations one batch may carry
-    maxBodyBytes: 262144,              // Largest batch request (bytes)
-    signedMetadata: true,              // Sign the AuthZEN metadata
-    obligationsProfile: true,          // Hand obligations to a PEP that declares them
-    tokenExchange: false,              // Decide OAuth token exchanges for other servers
-    searchEnabled: true,               // Search APIs enabled
-    searchMaxCandidates: 1000,         // Candidates one search decides
-    searchPageSize: 50,                // Results per search page
-    returnReasons: false,              // Return the reasons for a decision
-    accessRequests: true,              // Access requests and approvals
-    accessRequestDenialLifetimeS: 600, // How long a requestable denial may be submitted (seconds)
-    accessRequestLifetimeS: 604800,    // How long an access request waits for an approver (seconds)
-    accessRequestMaxApprovalS: 86400,  // The longest an approval holds (seconds)
-    accessRequestEmergencyS: 3600,     // How long emergency access holds (seconds)
-    accessRequestRetryAfterS: 30,      // Retry-After on a pending access request (seconds)
-    accessRequestMaxPending: 10000,    // Pending access requests a realm holds
-    accessRequestMaxDenials: 100000,   // Requestable denials a realm records
-    accessRequestDisplay: false,       // Display hints on access requests
-    accessRequestForm: false,          // Hosted form for access requests
-    accessRequestCatalogs: false,      // Catalogs for access requests
+    enabled: true,                         // AuthZEN enabled
+    callerAuthentication: "mtls",          // How an AuthZEN caller authenticates
+    resolveSubjectTypes: "user",           // Subject types that name a directory person
+    batchEnabled: true,                    // Batch evaluations enabled
+    maxEvaluations: 64,                    // Evaluations one batch may carry
+    maxBodyBytes: 262144,                  // Largest batch request (bytes)
+    signedMetadata: true,                  // Sign the AuthZEN metadata
+    obligationsProfile: true,              // Hand obligations to a PEP that declares them
+    tokenExchange: false,                  // Decide OAuth token exchanges for other servers
+    searchEnabled: true,                   // Search APIs enabled
+    searchMaxCandidates: 1000,             // Candidates one search decides
+    searchPageSize: 50,                    // Results per search page
+    returnReasons: false,                  // Return the reasons for a decision
+    accessRequests: true,                  // Access requests and approvals
+    accessRequestDenialLifetimeS: 600,     // How long a requestable denial may be submitted (seconds)
+    accessRequestLifetimeS: 604800,        // How long an access request waits for an approver (seconds)
+    accessRequestMaxApprovalS: 86400,      // The longest an approval holds (seconds)
+    accessRequestEmergencyS: 3600,         // How long emergency access holds (seconds)
+    accessRequestRetryAfterS: 30,          // Retry-After on a pending access request (seconds)
+    accessRequestMaxPending: 10000,        // Pending access requests a realm holds
+    accessRequestMaxDenials: 100000,       // Requestable denials a realm records
+    accessRequestDisplay: false,           // Display hints on access requests
+    accessRequestForm: false,              // Hosted form for access requests
+    accessRequestCatalogs: false,          // Catalogs for access requests
     accessRequestCatalogItemFields: false, // Catalog item details on access requests
-    accessRequestCatalogScopes: false, // Dependent catalog on access requests
-    accessRequestActor: false,         // Acting parties on access requests
-    accessRequestActorRouting: false,  // Route access requests by actor
-    accessRequestActorAssertions: false, // Actor assertions on access requests
-    accessRequestBulk: false,          // Bulk access requests
-    accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
-    accessRequestMaxBulkItems: 16,     // Items in one bulk access request
+    accessRequestCatalogScopes: false,     // Dependent catalog on access requests
+    accessRequestActor: false,             // Acting parties on access requests
+    accessRequestActorRouting: false,      // Route access requests by actor
+    accessRequestActorAssertions: false,   // Actor assertions on access requests
+    accessRequestBulk: false,              // Bulk access requests
+    accessRequestBulkCallbacks: false,     // Callbacks on bulk access requests
+    accessRequestMaxBulkItems: 16,         // Items in one bulk access request
     accessRequestStandingCallbacks: false, // Standing access request subscriptions
-    accessRequestSignals: false,       // Access request events over Shared Signals
-    callbackAttempts: 5,               // Access request callback attempts
-    callbackBackoffS: 60,              // Access request callback backoff (seconds)
-    externalPdp: false,                // Ask an external PDP before a token exchange.
-    externalPdpUrl: "",                // External AuthZEN PDP address.
-    externalPdpTimeoutMs: 5000,        // External PDP timeout (milliseconds).
-    externalPdpClientCertFile: "",     // Client certificate for the external PDP.
-    externalPdpClientKeyFile: "",      // Client key for the external PDP.
-    externalPdpCaFile: ""              // CA file for the external PDP.
+    accessRequestSignals: false,           // Access request events over Shared Signals
+    callbackAttempts: 5,                   // Access request callback attempts
+    callbackBackoffS: 60,                  // Access request callback backoff (seconds)
+    externalPdp: false,                    // Ask an external PDP before a token exchange.
+    externalPdpUrl: "",                    // External AuthZEN PDP address.
+    externalPdpTimeoutMs: 5000,            // External PDP timeout (milliseconds).
+    externalPdpClientCertFile: "",         // Client certificate for the external PDP.
+    externalPdpClientKeyFile: "",          // Client key for the external PDP.
+    externalPdpCaFile: ""                  // CA file for the external PDP.
   },
 
   // --- UMA -------------------------------------------------------------
@@ -2084,6 +2086,14 @@ var config = {
     privacyUrl: ""                        // Privacy notice URL
   },
 
+  // --- Agents ----------------------------------------------------------
+  agents: {
+    requireAttestation: false,       // Require a current attestWorkload digest
+    approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
+    approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
+    approvedTokenLifetimeS: 300      // Approved transaction token lifetime (seconds)
+  },
+
   // --- Listener: Main port ---------------------------------------------
   listenerMain: {
     minVersion: "inherit",                    // Main port: minimum TLS version; restart to apply
@@ -2181,14 +2191,6 @@ var config = {
     headersTimeoutS: -1,      // Revocation (plain HTTP): request header timeout (s)
     maxRequestsPerSocket: -1, // Revocation (plain HTTP): requests per connection
     maxConnections: -1        // Revocation (plain HTTP): open connections at most
-  },
-
-  // --- Agents ----------------------------------------------------------
-  agents: {
-    requireAttestation: false,       // Require a current attestWorkload digest
-    approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
-    approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
-    approvedTokenLifetimeS: 300      // Approved transaction token lifetime (seconds)
   },
 };
 

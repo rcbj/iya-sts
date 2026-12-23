@@ -2117,7 +2117,8 @@ class Agents {
    * agent's owner and its operators are not one by that.
    *
    * @param held - the agent
-   * @param form - the body: `policy`, empty or `default` for the realm's
+   * @param form - the body: `policy`, an enabled entry of `ou=policies`, or
+   *   empty or `default` for the entry named `agent-approval`
    * @param actor - the token's subject
    * @returns the result
    */
@@ -2126,13 +2127,14 @@ class Agents {
     log.debug("Entering Agents.namePolicy().");
     let refused: Json = null;
     const asked = String(form.policy == null ? '' : form.policy)
-      .trim().toLowerCase();
+      .trim();
     const name = asked === 'default' ? '' : asked;
     if (UPDATABLE.indexOf(held.lifecycle) < 0) {
       refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
         'that way.');
-    } else if (name && !require('./agent_approval_policy').holds(name)) {
+    } else if (name && !require('../xacml/agent_tool_policy')
+        .load(name).policy) {
       refused = this.refuse('STS-AGENT-0513',
         'This realm holds no approval policy of that name.');
     } else if (!this.write(Object.assign({}, held,
@@ -3834,12 +3836,20 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Claim.");
         return refused;
       }
-      const fresh = self.one(held.identifier) || held;
-      const again = Agents.bundle(fresh.records);
-      if (!again) {
+      // Read again: the claim was an await, and another act may have
+      // revoked the credential, or ended the agent, meanwhile.
+      const fresh = self.one(held.identifier);
+      const again = fresh && Agents.bundle(fresh.records);
+      if (!fresh || !again) {
         const refused = self.refuse('STS-AGENT-0006',
           'The agent could not be stored.');
         log.debug("Leaving Agents.storeDigest(). Unreadable after.");
+        return refused;
+      }
+      const bound = Agents.findCredential(again, credentialId);
+      if (!bound || bound.status === 'revoked') {
+        const refused = self.refuse('STS-AGENT-0015', CRED_ACT);
+        log.debug("Leaving Agents.storeDigest(). Revoked meanwhile.");
         return refused;
       }
       if (self.seen(hashed)) {

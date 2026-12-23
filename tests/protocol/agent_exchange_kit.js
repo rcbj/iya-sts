@@ -30,15 +30,18 @@ const SCOPE = 'agw.read';
  * Makes the person and the two applications in one realm.
  *
  * @param base - the realm's base URL
+ * @param more - scopes every client here may be issued besides `SCOPE`
+ * @param resource - the audience to use instead of the tool's own address
  * @returns the world: its people, its secrets and the ways to a token
  */
-async function world(base) {
+async function world(base, more, resource) {
   log.debug('Entering world(). ' + base);
   const stamp = kit.stamp();
+  const scopes = [SCOPE, 'openid'].concat(more || []);
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
-  const audience = 'https://' + tool + '.example.com';
+  const audience = resource || 'https://' + tool + '.example.com';
   const redirect = 'https://' + web + '.example.com/callback';
   const username = 'agw-p-' + stamp;
   const password = 'Agent-' + kit.stamp() + '-9a!B';
@@ -51,7 +54,7 @@ async function world(base) {
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: [SCOPE, 'openid'] }, fields) });
+        oauthAllowedScope: scopes }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -76,8 +79,19 @@ async function world(base) {
         client_secret: secrets[identifier] }, form)));
   }
 
+  // What the API the tokens are for is told of one.
+  async function introspect(value) {
+    log.debug('Entering introspect().');
+    const r = await kit.call('POST', base + '/oauth2/introspect',
+      new URLSearchParams({ token: value, client_id: tool,
+        client_secret: secrets[tool] }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    log.debug('Leaving introspect().');
+    return r.json;
+  }
+
   // A new token of the person's: one an agent exchanged is refused to
-  // another.
+  // another. `scope` is all of what to ask for, `SCOPE` when unsaid.
   async function signIn(scope) {
     log.debug('Entering signIn().');
     const granted = await chain.authorizationCode(base, { clientId: web,
@@ -131,6 +145,7 @@ async function world(base) {
   return { base: base, username: username, password: password, dn: dn,
     audience: audience, stamp: stamp, client: client, token: token,
     signIn: signIn, exchange: exchange, agent: agent,
+    introspect: introspect,
     delegation: delegation };
 }
 

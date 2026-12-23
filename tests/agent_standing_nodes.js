@@ -27,9 +27,6 @@ const HANDLE = 'agents.standing';
 const ASSERTIONS = 11;
 const AGENT = 'urn:uuid:99999999-9999-4999-8999-999999999999';
 const FILES = 'https://files.example/exports';
-const POLICY = { standing: true, personChooses: true,
-  administratorChooses: true, maxDays: 90, maxRuns: 100, endOnNewError: true,
-  endAtRisk: 'HIGH' };
 let transactions = 0;
 
 function asking(name) {
@@ -90,14 +87,14 @@ async function body(t, node) {
   const shared = require('../common/agent_standing');
   const Standing = shared.constructor;
   const Approvals = require('../common/agent_approvals').constructor;
-  const policy = function () {
-    return POLICY;
-  };
-  const engine = new Standing({ policy: policy });
+  const kit = require('./tools/agent_standing_kit');
+  const w = { policy: kit.CHOOSING };
+  const engine = new Standing(kit.deps(w));
   const here = booked(engine);
   // The other node: a copy of its own, and the same claims and counters.
   const rows = Standing.localStore();
-  const far = new Standing({ policy: policy, store: rows });
+  const far = new Standing(Object.assign(kit.deps(w),
+                                         { store: rows }));
   const there = booked(far, Approvals.localStore());
   const give = async function (runs) {
     const first = asking();

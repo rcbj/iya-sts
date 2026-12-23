@@ -104,6 +104,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/registration': 'self-registration.html',
   '/admin/devices': 'devices.html',
   '/admin/agents': 'agents.html',
+  '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',
   '/admin/devices/monitor': 'devices.html',
@@ -311,7 +312,6 @@ const EXACT: Record<string, string> = {
   'tab-locale': 'languages.html#the-locale-policy',
   'tab-attributes':
     'configure-scim.html#the-attribute-policy-in-product-mode',
-  'tab-agentApproval': 'policies.html#agent-approval-policy',
   'tab-profiles': 'policies.html#all-profiles',
   'tab-transfer': 'policies.html#export-and-import',
   'cfg-families': 'applications.html#the-console-page-and-the-api',

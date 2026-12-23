@@ -5417,7 +5417,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
 | `STS-AGENT-0182` | Name the relationship (#3028). | — |
 | `STS-AGENT-0200` *(retired)* | The approval requires a WebAuthn authentication (#3028). | — |
-| `STS-AGENT-0201` | A person asked for a standing approval of an agent's payment, or an administrator restored one, and the agent's policy allows none (#3028). | — |
+| `STS-AGENT-0201` | A person asked for a standing approval of an agent's action, or an administrator restored one, and no policy permits it (#3028). | — |
 | `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
 | `STS-AGENT-0203` | Name the caller (#3028). | — |
 | `STS-AGENT-0204` | A schedule for a standing approval went beyond the days or the runs the agent's policy allows (#3028). | — |
@@ -5594,12 +5594,15 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0506` | A person or an administrator chose the schedule of a standing approval, which the agent's policy does not let them do (#3028). | — |
 | `STS-AGENT-0507` | A standing approval was refused because the delegation has as many as it may have (#3028). | — |
 | `STS-AGENT-0508` | A person asked for a standing approval with a limit that names no detail of the transaction, or a ceiling on one that is not a number (#3028). | — |
-| `STS-AGENT-0509` | An agent approval policy profile was named in a way no profile can be (#3028). | — |
-| `STS-AGENT-0510` | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
-| `STS-AGENT-0511` | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
-| `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
+| `STS-AGENT-0509` *(retired)* | An agent approval policy profile was named in a way no profile can be (#3028). | — |
+| `STS-AGENT-0510` *(retired)* | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
+| `STS-AGENT-0511` *(retired)* | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
+| `STS-AGENT-0512` *(retired)* | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its execution session, which they may not end. The denial stands (#3028). | — |
+| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
+| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
 | `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
@@ -5654,7 +5657,10 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
 | `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen meanwhile, or for which that could no longer be checked. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it. Its key is refused at a sign-in, and where the device could not be checked, revoking it lifts that, as its expiry does (#3147). | — |
 | `STS-HWTOKEN-0024` | A certificate was revoked, and the block on its key, made only because its device could not be checked, could not be read or lifted. The key stays refused until the certificate would have expired; revoke the certificate again to retry (#3147). | — |
-| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0, could not read the register or commit a page of blocks. Its next run goes on from the last page finished (#3147). | — |
+| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0 and lists the ones several people held, could not read the register or commit a page. Its next run goes on from the last page finished (#3147, #3168). | — |
+| `STS-HWTOKEN-0026` | A credential was refused on a hardware device that holds another person's credential in the realm: product mode, with allowSharedDevices off in the realm's default passkey policy. What the door had already written was taken back (#3168). | — |
+| `STS-HWTOKEN-0027` | A credential was refused on a hardware device because whether somebody else holds the device could not be settled: another registration on it was under way, or the store could not be asked (#3168). | — |
+| `STS-HWTOKEN-0028` | A named passkey policy was not saved: allowSharedDevices is the realm's, set in the default profile only (#3168). | — |
 
 ## STS-OATH
 
@@ -6279,11 +6285,11 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0052` | The realm the remote PEP pulled its AuthZEN callers from authenticates them by a token (authzen.callerAuthentication bearer or mtls+bearer), which the edge PDP cannot check, so it admits nobody (#1189). | HTTP 401, an error message |
 | `STS-XPEP-0053` | A caller on the remote PEP's pulled AuthZEN caller list asked an endpoint the service's access-control policy does not admit it to (#1189). | HTTP 403, an error message |
 | `STS-XPEP-0054` | A caller on the remote PEP's pulled AuthZEN caller list is not on PEP_AUTHZEN_CALLERS, which, when it is set, narrows the pulled list to the certificates it names (#1189). | HTTP 403, an error message |
-| `STS-XPEP-0055` | The remote PEP's edge PDP could not forward an AuthZEN evaluation about an application that enforces fine-grained authorization to the service: the service could not be reached, or did not answer within PEP_AUTHZEN_FORWARD_TIMEOUT_MS (#564). The evaluation is an error, never false. | HTTP 403 (a PEP failure, #2208), or a batch item's context.error |
-| `STS-XPEP-0056` | The service refused the remote PEP itself when its edge PDP forwarded an AuthZEN evaluation about an application that enforces fine-grained authorization (401 or 403): the PEP's directory entry must hold AUTHZEN_PEPS and have the application in its stsAuthzenApplication scope (#564). | HTTP 403 (a PEP failure, #2208), or a batch item's context.error |
-| `STS-XPEP-0057` | The service answered an error to an AuthZEN evaluation the remote PEP's edge PDP forwarded (an application that enforces fine-grained authorization), never turned into false (#564): a 400 or 413 is passed to the caller with the service's message, and any other status — a 5xx included — is a PEP failure, 403 with the service's status and message (#2208). | HTTP 400 or 413 as the service answered, otherwise HTTP 403; or a batch item's context.error |
+| `STS-XPEP-0055` | The remote PEP's edge PDP could not forward an AuthZEN evaluation about an application that enforces fine-grained authorization, or about a subject that may be an AI agent (#3028), to the service: the service could not be reached, or did not answer within PEP_AUTHZEN_FORWARD_TIMEOUT_MS (#564). The evaluation is an error, never false. | HTTP 403 (a PEP failure, #2208), or a batch item's context.error |
+| `STS-XPEP-0056` | The service refused the remote PEP itself when its edge PDP forwarded an AuthZEN evaluation about an application that enforces fine-grained authorization, or about a subject that may be an AI agent (#3028) (401 or 403): the PEP's directory entry must hold AUTHZEN_PEPS and have the application in its stsAuthzenApplication scope (#564). | HTTP 403 (a PEP failure, #2208), or a batch item's context.error |
+| `STS-XPEP-0057` | The service answered an error to an AuthZEN evaluation the remote PEP's edge PDP forwarded (an application that enforces fine-grained authorization, or a subject that may be an AI agent, #3028), never turned into false (#564): a 400 or 413 is passed to the caller with the service's message, and any other status — a 5xx included — is a PEP failure, 403 with the service's status and message (#2208). | HTTP 400 or 413 as the service answered, otherwise HTTP 403; or a batch item's context.error |
 | `STS-XPEP-0058` | The service answered 200 to an AuthZEN evaluation the remote PEP's edge PDP forwarded, with something that is not an AuthZEN decision (no boolean decision) (#564). | HTTP 403 (a PEP failure, #2208), or a batch item's context.error |
-| `STS-XPEP-0059` | The AuthZEN catalogue the remote PEP pulled carried an fgaApplications member that is not an array of application identifiers. The catalogue is refused whole and the one held is kept: which evaluations must be forwarded cannot be told (#564). | none; the edge keeps what it holds |
+| `STS-XPEP-0059` | The AuthZEN catalogue the remote PEP pulled carried an fgaApplications member that is not an array of application identifiers, or an agentSubjects member that is not { held, personTypes } (#3028). The catalogue is refused whole and the one held is kept: which evaluations must be forwarded cannot be told (#564). | none; the edge keeps what it holds |
 | `STS-XPEP-0060` | The remote PEP could not reach the PDP to pull its reverse proxy configuration (GET /xacml/pep/proxy, #1760). The configuration last pulled is kept and the proxy goes on routing with it; with none held it answers 404 to everything. | none; the proxy keeps what it holds |
 | `STS-XPEP-0061` | The PDP answered the remote PEP's reverse proxy configuration pull with a status other than 200 or 304, or with something that is not JSON (a PDP older than #1760 answers 404). The configuration last pulled is kept. | none; the proxy keeps what it holds |
 | `STS-XPEP-0062` | The reverse proxy configuration the remote PEP pulled did not validate under the configuration document's own rules (an upstream that is not an absolute http(s) URL without userinfo, query or fragment, a route path with a dot segment, //, % or a backslash, an unknown method or mechanism, a duplicate route id, more than 64 routes, a missing audience or publicBaseUrl, a signing certificate that is not PEM, and the like). It is refused WHOLE and the one held is kept: a route table loaded in part would forward what nobody configured (#1760). | none; the proxy keeps what it holds |

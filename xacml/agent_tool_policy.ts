@@ -72,6 +72,22 @@ interface Facts {
   grant?: string;
   principalKind?: string;
   approvalKind?: string;
+  // The schedule or the run of a standing approval that is asked about.
+  repeat?: Repeat | null;
+}
+
+/** What is asked of a standing approval. See `AGENT_ATTRIBUTE.REPEAT_*`. */
+interface Repeat {
+  days: number;
+  runs: number;
+  chosenBy: string;
+  newError: boolean;
+}
+
+/** One advice of the policy: its id, and its values by attribute. */
+interface Advice {
+  id: string;
+  values: Record<string, string>;
 }
 
 /** Which document decided. The digest names it whatever its number is. */
@@ -95,6 +111,8 @@ interface Verdict {
   code: string;
   why: string;
   policy: PolicyRef;
+  // What came with the decision. Nothing is permitted by it.
+  advice: Advice[];
 }
 
 interface PolicyDeps {
@@ -279,10 +297,39 @@ class AgentToolPolicy {
       .environment(AGENT.DOOR, one(facts.door || ''))
       .environment(AGENT.GRANT, one(facts.grant || ''))
       .environment(AGENT.PRINCIPAL_KIND, one(facts.principalKind || ''))
-      .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
-      .build();
+      .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''));
+    if (facts.repeat) {
+      const { days, runs, chosenBy, newError } = facts.repeat;
+      request.environment(AGENT.REPEAT_DAYS, [days], model.TYPE.INTEGER)
+        .environment(AGENT.REPEAT_RUNS, [runs], model.TYPE.INTEGER)
+        .environment(AGENT.REPEAT_CHOSEN_BY, one(chosenBy))
+        .environment(AGENT.REPEAT_NEW_ERROR, [newError],
+                     model.TYPE.BOOLEAN);
+    }
     log.debug("Leaving AgentToolPolicy.buildRequest().");
-    return request;
+    return request.build();
+  }
+
+  /**
+   * The advice of an answer, each value as text.
+   *
+   * @param answer - the engine's result
+   * @returns the advice, in the engine's order
+   */
+  private advised(answer: Json): Advice[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.advised().");
+    const out = [].concat((answer && answer.advice) || []).map(
+      function (one: Json): Advice {
+        const values: Record<string, string> = {};
+        [].concat(one.assignments || []).forEach(function (said: Json) {
+          values[String(said.attributeId)] = String(
+            said.lexical !== undefined ? said.lexical : said.value);
+        });
+        return { id: String(one.id), values: values };
+      });
+    log.debug("Leaving AgentToolPolicy.advised(). " + out.length);
+    return out;
   }
 
   /**
@@ -341,7 +388,7 @@ class AgentToolPolicy {
     if (!loaded.policy) {
       log.debug("Leaving AgentToolPolicy.judgeWith(). No policy.");
       return { permit: false, code: loaded.code, why: loaded.why,
-               policy: loaded.ref };
+               policy: loaded.ref, advice: [] };
     }
     let answer: Json = null;
     try {
@@ -359,7 +406,7 @@ class AgentToolPolicy {
     log.debug("Leaving AgentToolPolicy.judgeWith(). " +
               (read.code || 'Permitted.'));
     return { permit: !read.code, code: read.code, why: read.why,
-             policy: loaded.ref };
+             policy: loaded.ref, advice: this.advised(answer) };
   }
 }
 
