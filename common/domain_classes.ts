@@ -39,6 +39,26 @@ class Agent {
 }
 
 /**
+ * Whether a person may let an agent repeat what they approved.
+ */
+class AgentApprovalPolicy {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.AgentApprovalPolicy {
+    log.debug("Entering AgentApprovalPolicy.fromEntry().");
+    const made = DomainMap.fromEntry('AgentApprovalPolicy', held, options);
+    log.debug("Leaving AgentApprovalPolicy.fromEntry().");
+    return made;
+  }
+}
+
+/**
  * A human-to-agent relationship. It is not an OAuth delegated permission and it
  * confers no authority.
  */
@@ -969,6 +989,7 @@ class XacmlPolicyRepository {
 
 export = {
   Agent: Agent,
+  AgentApprovalPolicy: AgentApprovalPolicy,
   AgentDelegation: AgentDelegation,
   Application: Application,
   AttributePolicy: AttributePolicy,
