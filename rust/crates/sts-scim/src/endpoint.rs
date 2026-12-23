@@ -148,6 +148,9 @@ pub struct Answer {
     pub code: Option<ErrorCode>,
     /// Who was let through, for the counters.
     pub caller: Option<Caller>,
+    /// Whether the turnstile let it past: with no caller, a request for
+    /// what is published to anybody.
+    pub admitted: bool,
 }
 
 /// Where a request is answered, in a service of several cells
@@ -202,6 +205,7 @@ fn answered(status: u16, body: String) -> Answer {
         body,
         code: None,
         caller: None,
+        admitted: false,
     }
 }
 
@@ -311,6 +315,7 @@ impl Endpoint {
             out.headers.extend(caller.headers().iter().cloned());
         }
         out.caller = caller;
+        out.admitted = true;
         out
     }
 

@@ -94,7 +94,6 @@ const SPAWNS: &[&str] = &[
     "crates/sts-core/src/unit.rs|background",
     "crates/sts-core/src/unit.rs|drop",
     "crates/sts-core/src/unit.rs|finish",
-    "crates/sts-core/src/unit.rs|savepoint",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-pdp/src/revisions.rs|start",

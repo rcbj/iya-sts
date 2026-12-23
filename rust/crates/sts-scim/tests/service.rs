@@ -300,3 +300,27 @@ fn nothing_is_answered_without_a_credential() {
         }
     }
 }
+
+/// A new `userName` is held as a created one is, and only a new one; a
+/// rename to a name another node is making is refused and writes nothing.
+#[test]
+fn a_rename_holds_the_name() {
+    let (service, state) = world(&json!({}));
+    let put = |name: &str| {
+        let body = json!({ "userName": name, "name": { "familyName": "F" },
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"] });
+        let body = body.to_string();
+        let more = (None, true);
+        ask(&service, "admin", "PUT", "/Users/id-1", vec![], &body, more).status
+    };
+    let state = || state.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(put("alice"), 200);
+    assert!(state().renames.is_empty(), "the name they have already");
+    assert_eq!(put("zoe"), 200);
+    assert_eq!(state().renames, ["zoe true"]);
+    state().renames_taken = true;
+    let before = state().entries.clone();
+    assert_eq!(put("yan"), 409);
+    assert_eq!(state().entries, before);
+    assert_eq!(state().renames, ["zoe true"]);
+}

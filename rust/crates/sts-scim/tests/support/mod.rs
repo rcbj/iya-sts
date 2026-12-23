@@ -41,6 +41,11 @@ pub struct State {
     pub settled: Vec<String>,
     pub audits: Vec<Json>,
     pub windowed: bool,
+    /// The names held for a rename and how each ended. Node holds none, so
+    /// they are apart from what is compared with it.
+    pub renames: Vec<String>,
+    /// Another node is making every name a rename asks for.
+    pub renames_taken: bool,
 }
 
 pub struct World {
@@ -164,12 +169,18 @@ impl State {
     }
 }
 
-struct Name(Arc<Mutex<State>>, String);
+struct Name(Arc<Mutex<State>>, String, bool);
 
 impl Held for Name {
     fn settle(self: Box<Self>, succeeded: bool) {
         let said = format!("{} {succeeded}", self.1);
-        lock(&self.0).settled.push(said);
+        let mut state = lock(&self.0);
+        let list = if self.2 {
+            &mut state.renames
+        } else {
+            &mut state.settled
+        };
+        list.push(said);
     }
 }
 
@@ -360,6 +371,13 @@ impl Directory for World {
         let name = match what {
             Create::Person(name) | Create::Group(name) => name,
             Create::HobaKey(kid) => kid,
+            Create::Rename(name) if lock(&self.state).renames_taken => {
+                return Err(NotHeld::Taken(format!("used {name}")));
+            }
+            Create::Rename(name) => {
+                let held = Name(self.state.clone(), name.to_string(), true);
+                return Ok(Box::new(held));
+            }
         };
         match name {
             n if n.starts_with("long") => {
@@ -371,7 +389,7 @@ impl Directory for World {
             n if n.starts_with("busy") => {
                 Err(NotHeld::Taken(format!("used {n}")))
             }
-            n => Ok(Box::new(Name(self.state.clone(), n.to_string()))),
+            n => Ok(Box::new(Name(self.state.clone(), n.to_string(), false))),
         }
     }
 }

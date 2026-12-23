@@ -365,7 +365,17 @@ operation as it is and every store writes at once, as before.
 * **The registers' directory** (`LiveDir`) is a copy that shows a request's
   writes before they are committed. Requests that write it wait for each
   other's end. A reader outside `/admin-api` (the scopes a role gates) can see
-  them early.
+  them early. **The protocol families have one copy between them** (`Door`,
+  `sts-runtime/src/family.rs`) and take turns with `/admin-api`: the first
+  act of an operation takes the turn and keeps it to the end
+  (`unit::hold_once()`), and a read in another request can see it early too.
+  A decision made from a copy is not kept while the copy differs from what is
+  committed (`LiveCopy::differs()`).
+* **What a copy's writer decided from other entries** is held in one of two
+  ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
+  writes with what was written since; a family's act is refused where anybody
+  wrote to the realm since it looked, and is worked out again. With units off
+  that is one step under the lock of the realm's rows.
 * **A secret setting is sealed on both ways to the store**: a flush and the
   unit committer each call `Persistence::seal_settings()` on their batch. What
   is prepared for one of them (sealing, or a part added later) is owed to the
@@ -383,8 +393,9 @@ operation as it is and every store writes at once, as before.
   `CryptoPool::carry()` in `Threads::start()`): it writes into the unit, and
   the unit ends after it, also when the client has gone. A request the pool
   refused is a 503, so it leaves nothing, whatever it had written. The
-  blocking threads carry no unit: only keys are made there, and nothing is
-  written.
+  blocking threads carry none by themselves, because only keys are made
+  there. A family's request does its work on one, and takes its unit along
+  (`Shared::waiting()`).
 * **The policy repository's revisions** (`sts-pdp`, `revisions.rs`; not in
   the runtime yet) are numbered by one task that every waiting request
   shares, so it does not see what a unit has not committed. An act that
@@ -401,6 +412,9 @@ operation as it is and every store writes at once, as before.
   STS-STORE-0212). The mail channel asks it; a message handed over inside a
   unit stays queued. GNAP's push and the SCIM client ask it through the port
   the runtime will fill.
+  The outbound door (`bins/sts-runtime/src/outbound/`) is told by each
+  caller what its request does there, `Effect::Asks` or `Effect::Changes`,
+  and refuses the second.
 * **Step 5 is done for what the runtime runs.** No request of the runtime
   calls a partner yet, so `unit::outside()` has no caller outside the tests:
   each family that is wired in puts its call there. Nor is an import wired in;

@@ -102,13 +102,46 @@ impl Log {
 
 type Entries = Arc<Cells<StoredEntry>>;
 
-/// What [`MemoryDirectory::write_over`] came to.
+/// An entry a caller made of one it had read as `was`; `None` for one that
+/// was not there, and for one it removed.
+#[derive(Clone, Debug)]
+pub struct WriteOver {
+    pub key: String,
+    pub was: Row<StoredEntry>,
+    pub mine: Option<StoredEntry>,
+}
+
+/// What a [`WriteOver`] came to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WrittenOver {
-    /// What is held now.
-    pub held: Option<StoredEntry>,
+    /// What is held now, shared with the directory.
+    pub held: Row<StoredEntry>,
     /// Whether anything was written.
     pub wrote: bool,
+}
+
+impl WriteOver {
+    // The write over what is held now: merged with what somebody else wrote
+    // since it was read.
+    fn over(self, held: Row<StoredEntry>) -> WrittenOver {
+        let written = |held| WrittenOver { held, wrote: true };
+        let Some(mine) = self.mine else {
+            return written(None);
+        };
+        if held == self.was {
+            return written(Some(Arc::new(mine)));
+        }
+        let merged =
+            merge_entry(self.was.as_deref(), Some(&mine), held.as_deref());
+        match merged.outcome {
+            Outcome::Mine | Outcome::Merged => {
+                written(merged.entry.map(Arc::new))
+            }
+            Outcome::Theirs | Outcome::Deleted => {
+                WrittenOver { held, wrote: false }
+            }
+        }
+    }
 }
 
 /// The entries of every realm, in memory.
@@ -271,28 +304,77 @@ impl MemoryDirectory {
         &self,
         realm: &str,
         key: &str,
-        was: Option<&StoredEntry>,
+        was: Row<StoredEntry>,
         mine: Option<StoredEntry>,
     ) -> WrittenOver {
-        let mut now = None;
-        let mut wrote = true;
-        self.update_entry(realm, key, &mut |held| {
-            if held == was || mine.is_none() {
-                now = mine.clone();
-                return Some(mine.clone());
+        let key = key.to_string();
+        let one = WriteOver { key, was, mine };
+        self.write_all_over(realm, None, vec![one])
+            .and_then(|mut all| all.pop())
+            .unwrap_or(WrittenOver {
+                held: None,
+                wrote: false,
+            })
+    }
+
+    /// Several such writes in one realm as ONE STEP: nobody's write lands
+    /// between two of them. With `as_of`, the change count the caller looked
+    /// at the directory at, they are made only while nobody has written to
+    /// the realm since, so what it decided from any entry still holds;
+    /// `None`, with nothing written, where somebody has.
+    ///
+    /// Inside a unit they are the unit's, whose commit is the step.
+    #[tracing::instrument(level = "debug", skip(self, writes))]
+    pub fn write_all_over(
+        &self,
+        realm: &str,
+        as_of: Option<u64>,
+        writes: Vec<WriteOver>,
+    ) -> Option<Vec<WrittenOver>> {
+        let rows = self.rows(realm);
+        let moved = || {
+            as_of.is_some_and(|seen| {
+                self.changed_since(seen)
+                    .is_none_or(|all| all.iter().any(|(id, _)| id == realm))
+            })
+        };
+        if let Some(mine) = self.staged(realm, &rows) {
+            if moved() {
+                return None;
             }
-            let merged = merge_entry(was, mine.as_ref(), held);
-            now = match merged.outcome {
-                Outcome::Mine | Outcome::Merged => merged.entry,
-                Outcome::Theirs | Outcome::Deleted => {
-                    now = held.cloned();
-                    wrote = false;
-                    return None;
-                }
+            let one = |w: WriteOver| {
+                let (key, was) = (w.key.clone(), w.was.clone());
+                let mut w = Some(w);
+                let mut over = WrittenOver {
+                    held: was,
+                    wrote: false,
+                };
+                mine.decide(&key, |_| {
+                    over = w.take()?.over(mine.peek(&key));
+                    over.wrote.then(|| over.held.clone())
+                });
+                over
             };
-            Some(now.clone())
-        });
-        WrittenOver { held: now, wrote }
+            return Some(writes.into_iter().map(one).collect());
+        }
+        rows.together(|rows| {
+            if moved() {
+                return None;
+            }
+            let one = |w: WriteOver| {
+                let key = w.key.clone();
+                let over = w.over(rows.get(&key).cloned());
+                if over.wrote {
+                    match &over.held {
+                        Some(e) => rows.insert(key.clone(), e.clone()),
+                        None => rows.shift_remove(&key),
+                    };
+                    self.log.wrote(realm, &key);
+                }
+                over
+            };
+            Some(writes.into_iter().map(one).collect())
+        })
     }
 }
 
@@ -388,12 +470,12 @@ mod tests {
         let seen = dir.changes();
         let mine = entry("1", &[("mail", "old"), ("cn", "mine")]);
         let now = dir
-            .write_over("default", "uid=a", Some(&was), Some(mine))
+            .write_over("default", "uid=a", Some(Arc::new(was)), Some(mine))
             .held
             .unwrap();
         assert_eq!(value(&now, "mail").as_deref(), Some("new"));
         assert_eq!(value(&now, "cn").as_deref(), Some("mine"));
-        assert_eq!(dir.entry_at("default", "uid=a"), Some(now));
+        assert_eq!(dir.row("default", "uid=a"), Some(now));
         assert_eq!(dir.changes(), seen + 1);
     }
 
@@ -405,10 +487,39 @@ mod tests {
             dir.write_over("default", "uid=a", None, Some(e.clone()))
                 .held
         };
-        assert_eq!(made(&first), Some(first.clone()));
+        assert_eq!(made(&first).as_deref(), Some(&first));
         let second = entry("2", &[("cn", "second")]);
-        assert_eq!(made(&second), Some(first.clone()));
+        assert_eq!(made(&second).as_deref(), Some(&first));
         assert_eq!(dir.entry_at("default", "uid=a"), Some(first));
+    }
+
+    #[test]
+    fn writes_as_of_a_look_are_all_made_or_none() {
+        let dir = MemoryDirectory::default();
+        let one = |key: &str, cn: &str| WriteOver {
+            key: key.to_string(),
+            was: dir.row("a", key),
+            mine: Some(entry(key, &[("cn", cn)])),
+        };
+        let seen = dir.changes();
+        // Another realm's write is not this one's.
+        dir.put("b", entry("9", &[]));
+        let made = dir.write_all_over(
+            "a",
+            Some(seen),
+            vec![one("x", "1"), one("y", "1")],
+        );
+        assert!(made.unwrap().iter().all(|w| w.wrote));
+        // The look is older than what was just written.
+        let late = vec![one("x", "2"), one("z", "2")];
+        assert!(dir.write_all_over("a", Some(seen), late).is_none());
+        assert_eq!(
+            value(&dir.row("a", "x").unwrap(), "cn").as_deref(),
+            Some("1")
+        );
+        assert!(dir.row("a", "z").is_none());
+        let now = Some(dir.changes());
+        assert!(dir.write_all_over("a", now, vec![one("z", "2")]).is_some());
     }
 
     #[test]

@@ -334,6 +334,21 @@ impl Unit {
     }
 }
 
+/// The guards of an operation, dropped once it has ended.
+#[derive(Default)]
+struct Kept {
+    guards: Mutex<Vec<Box<dyn Send>>>,
+    /// The ones [`hold_once`] took, by what each is of.
+    once: Mutex<IndexMap<usize, Box<dyn Send>>>,
+}
+
+impl Kept {
+    fn let_go(&self) {
+        drop(take(&self.guards));
+        drop(take(&self.once));
+    }
+}
+
 /// What the task carries: which unit is the current one, which a
 /// [`step`] replaces.
 struct Scope {
@@ -342,7 +357,7 @@ struct Scope {
     now: Mutex<Arc<Unit>>,
     savepoint: bool,
     /// What [`hold`] was handed, dropped once the operation has ended.
-    held: Arc<Mutex<Vec<Box<dyn Send>>>>,
+    held: Arc<Kept>,
     steps: AtomicU64,
 }
 
@@ -355,6 +370,19 @@ fn scope() -> Option<Arc<Scope>> {
 }
 
 impl Scope {
+    /// A savepoint over the current unit.
+    fn savepoint(&self) -> (Arc<Scope>, Abandoned) {
+        let inner = Arc::new(Scope {
+            units: self.units.clone(),
+            name: self.name.clone(),
+            now: Mutex::new(Unit::new(Some(self.unit()))),
+            savepoint: true,
+            held: self.held.clone(),
+            steps: AtomicU64::new(0),
+        });
+        (inner.clone(), Abandoned(Some(inner)))
+    }
+
     fn unit(&self) -> Arc<Unit> {
         lock(&self.now).clone()
     }
@@ -494,12 +522,12 @@ impl Units {
                 drop(whole);
             })
             .await;
-            drop(take(&scope.held));
+            scope.held.let_go();
             return Ended::RolledBack(out);
         }
         abandoned.0 = None;
         let ended = self.end(&scope, unit).await;
-        drop(take(&scope.held));
+        scope.held.let_go();
         match ended {
             Ok(()) => Ended::Committed(out),
             Err(refusal) => Ended::Refused(out, refusal),
@@ -740,22 +768,41 @@ pub async fn savepoint<T, E>(
     let Some(outer) = scope() else {
         return work.await;
     };
-    let below = outer.unit();
-    let inner = Arc::new(Scope {
-        units: outer.units.clone(),
-        name: outer.name.clone(),
-        now: Mutex::new(Unit::new(Some(below.clone()))),
-        savepoint: true,
-        held: outer.held.clone(),
-        steps: AtomicU64::new(0),
-    });
-    let mut abandoned = Abandoned(Some(inner.clone()));
+    let (inner, abandoned) = outer.savepoint();
     let out = SCOPE.scope(Some(inner.clone()), work).await;
+    end_savepoint(&outer.unit(), &inner, abandoned, out.is_ok()).await;
+    out
+}
+
+/// [`savepoint`] for work on a thread that may wait, which `runtime` is
+/// asked to end it from.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn savepoint_blocking<T, E>(
+    runtime: &tokio::runtime::Handle,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let Some(outer) = scope() else {
+        return work();
+    };
+    let (inner, abandoned) = outer.savepoint();
+    let out = SCOPE.sync_scope(Some(inner.clone()), work);
+    let below = outer.unit();
+    runtime.block_on(end_savepoint(&below, &inner, abandoned, out.is_ok()));
+    out
+}
+
+/// Merges a savepoint into the unit below it, or drops it.
+async fn end_savepoint(
+    below: &Unit,
+    inner: &Scope,
+    mut abandoned: Abandoned,
+    keep: bool,
+) {
     let unit = inner.unit();
-    if out.is_err() {
+    if !keep {
         abandoned.0 = None;
         finish(async move { unit.roll_back().await }).await;
-        return out;
+        return;
     }
     // What it started belongs to the operation from here, and is waited for
     // at the operation's end with the rest; its writes until then go to a
@@ -771,13 +818,11 @@ pub async fn savepoint<T, E>(
     if done.is_err() {
         // A part of it panicked: the whole operation is refused at its end.
         let (_gone, failed) = oneshot::channel::<()>();
-        let stop = tokio::spawn(async {}).abort_handle();
         lock(&below.members).push(Member {
-            stop: Some(stop),
+            stop: None,
             done: failed,
         });
     }
-    out
 }
 
 /// Commits what the operation has written so far and goes on in a new unit
@@ -852,8 +897,29 @@ where
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn hold(guard: impl Send + 'static) {
     if let Some(scope) = scope() {
-        lock(&scope.held).push(Box::new(guard));
+        lock(&scope.held.guards).push(Box::new(guard));
     }
+}
+
+/// A guard the operation takes ONCE and keeps to its end ([`hold`]), however
+/// often it comes by: a lock its second act would otherwise wait for itself
+/// to let go of. `of` says what it is of, by an address. Outside a unit the
+/// guard is the caller's. `guard` may wait, so this is for a thread that
+/// may.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn hold_once<G: Send + 'static>(
+    of: usize,
+    guard: impl FnOnce() -> G,
+) -> Option<G> {
+    let Some(scope) = scope() else {
+        return Some(guard());
+    };
+    // Kept locked while it waits: another part of the operation would wait
+    // for this one's.
+    lock(&scope.held.once)
+        .entry(of)
+        .or_insert_with(|| Box::new(guard()));
+    None
 }
 
 /// Runs `effect` once the unit is stored and published, in the realm it was
