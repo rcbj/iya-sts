@@ -334,6 +334,22 @@ async function once(t, grants) {
   return grant;
 }
 
+// What a resource server is told of the token, by what the delegation still
+// passes on.
+function told(t, grants) {
+  log.debug('Entering told().');
+  const id = next();
+  const access = [right(), transaction(id)];
+  t.equal(JSON.stringify(grants.accessWithin(access, ['read'])),
+    JSON.stringify(access),
+    'B. a resource server is told what was approved');
+  t.equal(JSON.stringify(grants.accessWithin(access, ['write'])), '[]',
+    'B. and nothing once no right is left beside it');
+  t.equal(JSON.stringify(grants.accessWithin([transaction(id)], ['export'])),
+    '[]', 'B. an action is not a scope');
+  log.debug('Leaving told().');
+}
+
 async function another(t, grants, grant) {
   log.debug('Entering another().');
   const denied = next();
@@ -457,6 +473,7 @@ async function run(t) {
     const grants = engine();
     requests(t);
     const grant = await once(t, grants);
+    told(t, grants);
     await another(t, grants, grant);
     const standingId = await repeats(t, grants, grant);
     await strays(t, grants);

@@ -4087,14 +4087,22 @@ class GnapGrants {
    *
    * @param access - the token's rights
    * @param scopes - the scopes that may be left
-   * @returns the rights that are left
+   * @returns the rights that are left, with the transaction the token was
+   *   approved for, or none
    */
   accessWithin(access, scopes) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.accessWithin().");
     const kept = this.scopesOnly([{ access: access }], scopes)[0];
+    // What a person approved is no scope, and stays with the rights it was
+    // issued beside: a resource server has to see it to hold the token to it.
+    const type = this.deps.applications.AGENT_DETAILS_TYPE;
+    const isAction = function (right) {
+      return !!right && right.type === type;
+    };
+    const rights = (kept ? kept.access : []).filter((one) => !isAction(one));
     log.debug("Leaving GnapGrants.accessWithin().");
-    return kept ? kept.access : [];
+    return rights.length ? rights.concat(access.filter(isAction)) : [];
   }
 
   private rightWithin(right, allowed) {
