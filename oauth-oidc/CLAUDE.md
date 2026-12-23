@@ -6999,16 +6999,30 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**A person's own grant to an agent's client is an exchange in effect.** The
+code, device and CIBA grants, and `cibaPushTokens()`, ask
+`agentPersonGrant()` before they spend what they redeem; consent is not a
+delegation. `AgentRenewal.personRefusal()` stops the person earlier (rcbj,
+2026-12-23): at the authorization endpoint above consent, on the device page
+and its approval, and at `bc-authorize`. `refuseUndelegated()` in `issue()` is the backstop: a grant that
+names no relationship mints an agent's client nothing but its own
+client-credentials token, so a new grant is refused until it asks.
+
 **A renewal is decided again** (`agent_renewal.ts`). `agent_binding`, inside
 the refresh token's JWE, names the relationship and what the first token said
 of the agent; GNAP's rotation and release ask the same class. Where an
 approval was spent there is no refresh token, because the approval was for one
-transaction. An execution session this process does not hold is not a
-refusal there: those sessions are one process's memory.
+transaction. An execution session that has ended refuses, and the same class
+answers introspection and every door a derived token comes back to (`ended()`).
+
+**Every door asks for the hold in `AgentRenewal.hold()`**, which names the
+person at the root of the stored chain. A hold is on one person's agents at
+one host, so a check without the person would stop everybody's; the person is
+never taken from the request, and a chain that does not say who it is refuses.
 
 **An agent acting for an agent is issued on the stored row between them**
-(`onwardDelegation()`). The presented token's `relationshipId` says which row
-it was issued on; the next row must be live and have that one as its parent.
-Only a token this realm signed is asked (`ownSubject`): development reads
-others unverified. The `act` chain is not read for it, because the chain is
-not authority.
+(`agent_exchange.ts`, `onward()`, at every door). The presented token's
+`relationshipId` says which row it was issued on; the next row must be live
+and have that one as its parent. Only a token this realm signed is asked
+(`ownSubject`): development reads others unverified. The `act` chain is not
+read for it, because the chain is not authority.

@@ -1070,6 +1070,9 @@ class AccessTokenRefused extends Error {
   }
 }
 
+const AGENT_UNDELEGATED = 'This client is an agent\'s own. It is issued ' +
+  'a token for a person by a grant that reads their delegation to it.';
+
 // A refusal by one of the two REFRESH TOKEN sender-constraint settings (#34,
 // 2026-09-15), carried the same way and for the same reason. It is thrown from
 // `issue()` rather than checked once at the top of the token endpoint because
@@ -8986,51 +8989,6 @@ class OAuth2Server {
   }
 
   /**
-   * The restriction hold for an agent the pure grant would issue.
-   *
-   * `hostId` is a host this process already accepted. Absent, the
-   * check is asked with no host and refuses. A string the host store
-   * does not return is that store's refusal. The raw string is not
-   * passed through as a host that matches itself.
-   *
-   * @param agentId - the agent party
-   * @param hostId - the accepted host id, or not one
-   * @returns the refusal, or null when the agent may proceed
-   */
-  private agentGrantHold(agentId: string, hostId: unknown): Json {
-    const { log } = this.deps;
-    log.debug("Entering OAuth2Server.agentGrantHold().");
-    const holds = require('../common/agent_holds');
-    const named = typeof hostId === 'string' ? hostId.trim() : '';
-    let checked: Json = null;
-    if (!named) {
-      checked = holds.check({ agentId: agentId });
-    } else {
-      const hosts = require('../common/agent_hosts');
-      const got = hosts.get(named);
-      const host = got && got.host;
-      const id = host && got.ok === true ? String(host.id || '') : '';
-      if (got && got.ok === true && id) {
-        checked = holds.check({
-          agentId: agentId,
-          hostId: id,
-          hosts: [{ id: id }]
-        });
-      } else if (got && got.ok !== true) {
-        checked = got;
-      } else {
-        checked = holds.check({ agentId: agentId });
-      }
-    }
-    let refused: Json = null;
-    if (!checked || checked.ok !== true) {
-      refused = checked;
-    }
-    log.debug("Leaving OAuth2Server.agentGrantHold().");
-    return refused;
-  }
-
-  /**
    * A situation field the projection already returned, or ''.
    *
    * Only a non-empty string is carried. An object, a blank and a
@@ -9074,7 +9032,9 @@ class OAuth2Server {
    * cannot say is a refusal, not `applies` false. A relationship that
    * requires an approval is refused unless `approvalSettled` says the
    * caller's own projection already spent one, because these grants carry
-   * no approval to spend. A would-be
+   * no approval to spend. A person's own grant (`agentPersonGrant()`) is
+   * the kind `person`: its request may name no resource, and a delegation
+   * with one audience then means that one. A would-be
    * issuance is then the restriction hold. `hostId` is a host this
    * process already accepted. It is not a member of `input`. When
    * the argument is omitted, the host is the one `hostForClient`
@@ -9082,12 +9042,15 @@ class OAuth2Server {
    * no host, which refuses, and nothing is issued. A string the
    * host store does not return is that refusal.
    *
-   * @param input - `kind` (`wag` or `id-jag`), `clientId`, `parties`,
-   *   `delegators`, `scope`, `audiences`, `holderJkt`,
-   *   `holderRequired`, `nbf`, `iat`. A `hostId` member is ignored
+   * @param input - `kind` (`wag`, `id-jag` or `person`), `clientId`, `parties`,
+   *   `delegators`, `subject`, `scope`, `audiences`, `resources` (those of
+   *   the audiences the request named as an RFC 8707 resource), `holderJkt`,
+   *   `holderRequired`, `nbf`, `iat`, and the `agentSession` the request
+   *   named. A `hostId` member is ignored
    * @param hostId - the accepted host id, or omitted so the client's
    *   one bound host is used
-   * @returns `{ applies: false }`, a refusal, or the intersection
+   * @returns `{ applies: false }`, a refusal, or the intersection with
+   *   the `claims` the token carries
    */
   private applyAgentGrant(input: Json, hostId?: unknown): Json {
     const { log } = this.deps;
@@ -9113,7 +9076,21 @@ class OAuth2Server {
         Array.isArray(body.delegators) ? body.delegators : [],
         clientId);
       const relationship = this.agentGrantRelationship(clientId,
-        agentId, delegators, body.kind === 'id-jag');
+        agentId, delegators, body.kind !== 'wag');
+      let audiences = body.audiences;
+      if (body.kind === 'person' && relationship && !audiences.length &&
+          (relationship.audiences || []).length === 1) {
+        audiences = relationship.audiences;
+      }
+      // An RFC 8707 resource is held to the delegation's resources AND, as
+      // the token's audience, to its audiences, as in an exchange.
+      if (body.resources && body.resources.length && relationship) {
+        const allowed = relationship.resources || [];
+        audiences = audiences.filter(function (one: string): boolean {
+          return body.resources.indexOf(one) < 0 ||
+            allowed.indexOf(one) >= 0;
+        });
+      }
       if (body.approvalSettled !== true && relationship &&
           require('../common/agent_approvals').requiresApproval(
             relationship)) {
@@ -9151,7 +9128,7 @@ class OAuth2Server {
       const granted = workload.issue({
         relationship: relationship,
         requestedScope: body.scope,
-        requestedAudience: body.audiences,
+        requestedAudience: audiences,
         holderJkt: holderJkt,
         holderRequired: holderRequired,
         nbf: body.nbf,
@@ -9169,16 +9146,10 @@ class OAuth2Server {
       // None, or two, is the call with no host, so the missing-host
       // refusal still happens. A string the host store does not know
       // is the store's refusal, not a host that matches itself.
-      let held: Json = null;
-      if (hostId === undefined) {
-        const hosts = require('../common/agent_hosts');
-        const found = hosts.hostForClient(clientId);
-        // The real host id when one client has one host. '' is
-        // none or two, and the hold is asked with no host.
-        held = this.agentGrantHold(agentId, found);
-      } else {
-        held = this.agentGrantHold(agentId, hostId);
-      }
+      let held: Json = require('./agent_renewal').hold(agentId,
+        String(relationship.id), hostId === undefined
+          ? require('../common/agent_hosts').hostForClient(clientId)
+          : hostId);
       if (!held) {
         held = require('../common/agents').issuanceRefusal(agentId,
           relationship);
@@ -9188,9 +9159,30 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.applyAgentGrant(). Held.");
         return refused;
       }
+      const session = require('../common/agent_sessions').resolve({
+        agentId: agentId,
+        delegationId: relationship.id,
+        audience: granted.audiences[0],
+        named: body.agentSession
+      });
+      if (session.ok !== true) {
+        const refused = this.agentGrantRefused(session);
+        log.debug("Leaving OAuth2Server.applyAgentGrant(). The session.");
+        return refused;
+      }
+      const subjectIsAgent = this.exchangeAgentId(
+        [String(body.subject || '')], clientId) !== '';
       const out = {
         applies: true,
         refused: false,
+        claims: {
+          situation: subjectIsAgent ? 'agent-for-sponsor'
+            : 'agent-for-person',
+          subject: subjectIsAgent ? agentId : String(body.subject || ''),
+          actor: subjectIsAgent ? '' : agentId,
+          relationshipId: String(relationship.id),
+          sessionId: session.session.id
+        },
         scopes: granted.scopes,
         audiences: granted.audiences,
         stsAgent: stsFromMap || String(granted.stsAgent || '')
@@ -9209,31 +9201,102 @@ class OAuth2Server {
   }
 
   /**
-   * The delegation from the agent a subject token was issued to, to the
-   * agent now presenting it (#3028): alice let A act, and A let B. The
-   * token's `act` chain is not read. Its `relationshipId` says which stored
-   * relationship it was issued on, and everything else is the register's:
-   * the next row has to be live and made under that one. Only a token this
-   * realm signed is asked, because the claim is this realm's own statement.
+   * A grant a PERSON made to an agent's own client (#3028): the
+   * authorization code, the device grant and CIBA. The person signed in and
+   * may have consented, and neither is a delegation, so the grant is
+   * decided as an exchange of that person's token would be: a live
+   * delegation from the person to the agent, the overlap, and the claims
+   * that name both. An ordinary client, and an agent host's, which is no
+   * agent's credential, are not touched.
    *
-   * @param subject - the claims of a subject token this realm issued
-   * @param actorAgent - the presenting agent's id
-   * @returns the live relationship, or null
+   * Asked before the code or the request is spent, so a refusal spends
+   * neither unless the code is already spent at its presentation.
+   *
+   * @param input - `base`, `clientId`, `username`, `scope`, `resources`,
+   *   `jkt`, `agentSession` and `details`, RFC 9396's
+   * @returns `{ refused: false, options }`, to be merged over what the grant
+   *   issues with, or `{ refused: true, code, sentence }`
    */
-  private onwardDelegation(subject: Json, actorAgent: string): Json {
+  private agentPersonGrant(input: Json): Json {
     const { log } = this.deps;
-    log.debug("Entering OAuth2Server.onwardDelegation().");
-    const delegations = require('../common/agent_delegations');
-    const named = this.agentClaimText(subject.relationshipId);
-    const from = named ? delegations.read(named) : null;
-    const hop = from && from.ok === true
-      ? delegations.live(from.relationship.delegate, actorAgent) : null;
-    const out = hop && hop.ok === true &&
-      hop.relationship.parent === from.relationship.id
-      ? hop.relationship : null;
-    log.debug("Leaving OAuth2Server.onwardDelegation(). " +
-              (out ? 'Found.' : 'None.'));
+    log.debug("Entering OAuth2Server.agentPersonGrant().");
+    const owner = this.exchangeClientAgent(input.clientId);
+    if (owner.ok === true && !owner.agentId) {
+      log.debug("Leaving OAuth2Server.agentPersonGrant(). No agent.");
+      return { refused: false, options: {} };
+    }
+    const undelegated = require('./agent_renewal').personRefusal(
+      input.clientId, input.username);
+    if (undelegated) {
+      log.debug("Leaving OAuth2Server.agentPersonGrant(). No delegation.");
+      return { refused: true, ...undelegated };
+    }
+    // A delegation has no authorization details, so none are inside one.
+    const granted = input.details && input.details.length
+      ? { refused: true, code: 'STS-AGENT-0106',
+          sentence: 'The delegation does not cover authorization_details.' }
+      : this.applyAgentGrant({
+        kind: 'person',
+        clientId: input.clientId,
+        parties: [],
+        delegators: [input.username],
+        subject: input.username,
+        scope: input.scope,
+        audiences: input.resources,
+        resources: input.resources,
+        holderJkt: input.jkt,
+        holderRequired: !!input.jkt,
+        agentSession: input.agentSession
+      });
+    if (granted.refused === true) {
+      log.debug("Leaving OAuth2Server.agentPersonGrant(). Refused.");
+      return granted;
+    }
+    const act = OAuth2Server.actChainEntry(
+      OAuth2Server.clientActorSubject(input.clientId,
+        this.deps.bcp.enabled()), this.issuerOf(input.base));
+    const out = {
+      refused: false,
+      options: {
+        ...granted.claims,
+        act: act,
+        scope: granted.scopes.join(' '),
+        idTokenFollowsIssuedScope: true,
+        audience: this.audienceClaim(granted.audiences),
+        resources: granted.audiences,
+        grantResources: granted.audiences,
+        agentBinding: { agentId: owner.agentId, ...granted.claims,
+                        operations: [] as string[], act: act }
+      }
+    };
+    log.debug("Leaving OAuth2Server.agentPersonGrant(). Granted.");
     return out;
+  }
+
+  /**
+   * Whether a token about to be minted would hand an agent's own client a
+   * person's authority with no delegation named (#3028). Every grant mints
+   * through `issue()`, which asks, so a grant that has not decided the
+   * delegation issues an agent nothing. The agent's own token, about
+   * itself, is not a person's.
+   *
+   * @param clientId - the client the token is for
+   * @param opts - what it is about to be minted with
+   * @throws AccessTokenRefused when it would
+   */
+  private refuseUndelegated(clientId: string, opts: Json): void {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.refuseUndelegated().");
+    if (opts.grant !== 'client_credentials' && !opts.relationshipId) {
+      const owner = this.exchangeClientAgent(clientId);
+      if (owner.ok !== true || owner.agentId) {
+        log.debug("Leaving OAuth2Server.refuseUndelegated(). An agent.");
+        throw new AccessTokenRefused(log, errorCodes.mark(
+          { error: 'invalid_grant', description: AGENT_UNDELEGATED },
+          'STS-AGENT-0398'));
+      }
+    }
+    log.debug("Leaving OAuth2Server.refuseUndelegated().");
   }
 
   /**
@@ -9268,24 +9331,21 @@ class OAuth2Server {
    * the projection's sentence and the code it already marked.
    * An acceptance carries the projected lists, and situation,
    * subject, actor and relationshipId when each is already a
-   * non-empty string. The execution session id is added the
-   * same way, from that agent's newest live row, and not from
-   * the subject token. A host id is not written onto the call.
+   * non-empty string. The execution session is the projection's:
+   * the one the request named in `agent_session`, or the one it
+   * settled. A host id is not written onto the call.
    * A standing approval id on the subject is counted first.
    * When the relationship requires an approval, that check is
    * next and reads payment fields from the subject token only.
    * A promise is returned only when standing.run() or redeem()
-   * was called. After that, stored risk facts are read when the
-   * agent, the relationship id and the session id are already
-   * non-blank.
-   * That session id stays the subject token's sid. A facts
-   * refusal has the same shape and does not copy the four or
-   * the execution session.
+   * was called. After that, the stored risk facts are read. A facts
+   * refusal has the same shape and copies none of the claims.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
-   *   `ownSubject`, whether this realm signed the subject token, and
-   *   `semantics`, delegation or impersonation
+   *   `ownSubject`, whether this realm signed the subject token,
+   *   `semantics`, delegation or impersonation, and the optional
+   *   `agentSession` the request named
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
    *   lists, or a promise of that only when standing.run() or
    *   redeem() was called
@@ -9358,7 +9418,8 @@ class OAuth2Server {
         if (hop && hop.ok === true && hop.relationship) {
           relationship = hop.relationship;
         } else if (actorAgent && !subjectAgent && input.ownSubject) {
-          relationship = this.onwardDelegation(subject, actorAgent);
+          relationship = require('./agent_exchange').onward(subject,
+            actorAgent);
         }
       } catch (e) {
         // live() could not be asked. The policy's row, when it kept
@@ -9386,11 +9447,13 @@ class OAuth2Server {
       clientId: clientId,
       subject: subjectShown,
       actor: actorShown,
-      sessionId: this.subjectSession(subject),
+      sessionId: String(input.agentSession || ''),
+      signOnSession: this.subjectSession(subject),
       audience: audiences[0] || '',
       scope: scopeWords.join(' '),
       resource: input.resource,
       exchangeId: String(subject.jti || ''),
+      expiresAt: Number(subject.exp) || undefined,
       requested: {
         scopes: scopeWords,
         audiences: audiences,
@@ -9406,6 +9469,11 @@ class OAuth2Server {
     }
     if (relationship) {
       call.relationship = relationship;
+      // This agent's own token, presented again: it runs in the session it
+      // was issued in, and in no other.
+      if (subject.relationshipId === relationship.id) {
+        call.priorSessionId = this.agentClaimText(subject.sessionId);
+      }
     }
     let evaluated: Json = null;
     try {
@@ -9442,6 +9510,13 @@ class OAuth2Server {
       throw e;
     }
     if (!evaluated || evaluated.applies !== true) {
+      if (call.sessionId) {
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). A session " +
+                  "with no agent.");
+        return { skip: false, refused: true, code: 'STS-AGENT-0396',
+                 sentence: 'An execution session is an agent\'s, and no ' +
+                           'agent is a party to this exchange.' };
+      }
       log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
                 "No projection.");
       return { skip: true };
@@ -9518,6 +9593,8 @@ class OAuth2Server {
         return Promise.resolve(pending).then(function (result) {
           if (result && result.ok === true) {
             call.approvalSpent = true;
+            require('../common/agent_correlation').append(
+              evaluated.sessionId, 'approval', standingId);
             const accepted = self.finishTokenExchangeProjection(
               evaluated, agentId, call);
             log.debug("Leaving " +
@@ -9757,6 +9834,8 @@ class OAuth2Server {
             sentence: String(sentence)
           };
         }
+        require('../common/agent_correlation').append(
+          evaluated.sessionId, 'approval', approvalId);
         const accepted = self.finishTokenExchangeProjection(
           evaluated, agentId, call);
         log.debug("Leaving " +
@@ -9806,19 +9885,16 @@ class OAuth2Server {
     const { log, errorCodes } = this.deps;
     log.debug("Entering " +
       "OAuth2Server.finishTokenExchangeProjection().");
-    // A missing relationship id or session id is not filled in, and
-    // a projection that already passed is not refused for that. The
-    // stored facts are read only when the agent, that id and the
-    // session id are already non-blank. A level of HIGH with ok true
+    // The stored facts are read for every agent issuance. The session is
+    // the person's sign-on session where the subject token rests on one,
+    // and otherwise the execution session. A level of HIGH with ok true
     // is not a refusal, and no score is written.
     const heldRelationship = call.relationship;
     const relationshipText = heldRelationship &&
       typeof heldRelationship.id === 'string' ?
       heldRelationship.id : '';
-    const sessionReady = typeof call.sessionId === 'string' &&
-      call.sessionId.trim() !== '';
-    if (evaluated.ok === true && agentId.trim() !== '' &&
-        relationshipText.trim() !== '' && sessionReady) {
+    const executionSession = this.agentClaimText(evaluated.sessionId);
+    if (evaluated.ok === true && agentId.trim() !== '') {
       let assessed: Json = null;
       let failed = false;
       try {
@@ -9827,7 +9903,7 @@ class OAuth2Server {
         assessed = facts.evaluate({
           subject: agentId,
           relationshipId: relationshipText,
-          sessionId: call.sessionId,
+          sessionId: call.signOnSession || executionSession,
           realm: realms.currentId()
         });
       } catch (e) {
@@ -9860,6 +9936,8 @@ class OAuth2Server {
           sentence: sentence
         };
       }
+      require('../common/agent_correlation').append(executionSession, 'risk',
+        assessed.level);
     }
     const issuedScopes = (Array.isArray(evaluated.scopes) ?
       evaluated.scopes : []).map(function (one: Json): string {
@@ -9893,7 +9971,8 @@ class OAuth2Server {
     if (issuedSubject) {
       out.subject = issuedSubject;
     }
-    const issuedActor = this.agentClaimText(evaluated.actor);
+    const issuedActor = this.agentClaimText(evaluated.actor) ||
+      this.agentClaimText(evaluated.actor && evaluated.actor.sub);
     if (issuedActor) {
       out.actor = issuedActor;
     }
@@ -9911,39 +9990,9 @@ class OAuth2Server {
         !require('../common/agent_approvals').requiresApproval(
           call.relationship);
     }
-    // The execution session (#3028). The subject token's sid stays
-    // the facts argument above. This id is the newest live row for
-    // the agent already named, walked from the end of that agent's
-    // index. Audience and delegation are not filters. Two live rows
-    // do not refuse: the newest wins. No row leaves the claim off.
-    // A throw omits it and does not refuse the exchange. The request
-    // is not read for an id.
-    let found = '';
-    try {
-      const agentSessions = require('../common/agent_sessions');
-      const listed = agentSessions.forAgent(agentId);
-      const rows = listed && Array.isArray(listed.sessions) ?
-        listed.sessions : [];
-      let i = rows.length - 1;
-      while (i >= 0 && !found) {
-        const row = rows[i];
-        const same = !!(row && row.live === true &&
-          row.agentId === agentId);
-        if (same && typeof row.id === 'string' && row.id) {
-          found = row.id;
-        }
-        i -= 1;
-      }
-    } catch (e) {
-      // The session index could not be read. The exchange already
-      // passed, so the claim is omitted and the token is still issued.
-      log.debug("Caught in OAuth2Server.finishTokenExchangeProjection(): " +
-                ((e && e.message) || e));
-      found = '';
-    }
-    const sessionClaim = this.agentClaimText(found);
-    if (sessionClaim) {
-      out.sessionId = sessionClaim;
+    // The execution session the projection settled (`agent_sessions.ts`).
+    if (executionSession) {
+      out.sessionId = executionSession;
     }
     log.debug("Leaving OAuth2Server.finishTokenExchangeProjection().");
     return out;
@@ -13637,6 +13686,19 @@ class OAuth2Server {
             'request must name one (RFC 6749 section 3.1.1).',
         namedType ? { key: 'STS-OAUTH-0162-unsupported' } : undefined);
     }
+    // AN AGENT'S OWN CLIENT REDEEMS A CODE (#3028), where the person's
+    // delegation is read. A token or an ID Token in this response would be
+    // the person's, with nothing to say an agent holds it.
+    if (types.indexOf('token') >= 0 || types.indexOf('id_token') >= 0) {
+      const holder = self.exchangeClientAgent(String(q.client_id || ''));
+      if (holder.ok !== true || holder.agentId) {
+        log.debug("Leaving OAuth2Server.vetAuthorizationRequest(). An " +
+                  "agent, on the front channel.");
+        return redirectable('STS-AGENT-0399', 'unauthorized_client',
+          'This client is an agent\'s own, so it may use ' +
+          'response_type=code only.');
+      }
+    }
     // WHAT THIS AUTHORIZATION SERVER SAYS IT DOES. `response_types_supported`
     // in the document a client read is the list this endpoint answers — the
     // document is not a description of the server, it IS the server, so a value
@@ -14796,6 +14858,20 @@ class OAuth2Server {
       // honoured whatever the person then answers about scopes.
       // -------------------------------------------------------------------
       authn.notePresented(session, 'OAuth 2.0 / OIDC', req, q.client_id);
+      // AN AGENT'S OWN CLIENT, AND A PERSON WHO DELEGATED NOTHING TO IT
+      // (#3028): refused here, where the person is first known, so that no
+      // consent is asked for and no code is issued. The token endpoint asks
+      // again. (The fine-grained block below argues `access_denied`.)
+      const undelegated = require('./agent_renewal').personRefusal(
+        String(q.client_id || ''),
+        String((session.user || {}).username || ''));
+      if (undelegated) {
+        errorCodes.mark(res, undelegated.code);
+        log.debug("Leaving OAuth2Server.authorizeRequest(). No delegation " +
+                  "to the agent.");
+        // error-code: none — marked above with the refusal's own code
+        return fail('access_denied', undelegated.sentence);
+      }
       // -------------------------------------------------------------------
       // FINE-GRAINED AUTHORIZATION (#564, P3), BEFORE THE CONSENT BLOCK.
       //
@@ -18938,6 +19014,8 @@ class OAuth2Server {
         opts.registered_device = self.recognizedDeviceFor(
           Object.assign({ request: req, jkt: dpopJkt }, opts));
       }
+      // #3028: nothing for an agent's own client without its delegation.
+      self.refuseUndelegated(String(client.client_id || ''), opts);
       self.checkIssuance(opts);
       // #34: and the two settings that refuse to hand out a refresh token that
       // is not sender-constrained. Here for the same reason, and reading
@@ -19283,6 +19361,21 @@ class OAuth2Server {
         return self.oauthError(res, 400, grantGone.error,
                                grantGone.description);
       }
+      // AN AGENT'S OWN CLIENT (#3028): the person's delegation, not the
+      // code, says what it may have.
+      const agentCode = self.agentPersonGrant({ base: base,
+        clientId: String(record.client_id || ''),
+        username: String((record.user && record.user.username) || ''),
+        scope: record.scope, resources: forResources, jkt: dpopJkt,
+        agentSession: body.agent_session,
+        details: requestedDetails || record.authorization_details });
+      if (agentCode.refused) {
+        errorCodes.mark(res, agentCode.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). No delegation.");
+        // error-code: none — marked above with the refusal's own code
+        return self.oauthError(res, 400, 'invalid_grant',
+                               agentCode.sentence);
+      }
       // SPENT HERE, below every refusal and above the mint — see the block
       // above `refuseConcurrentRedemption()` (#46). The in-memory lookup at the
       // top of this branch stays as the fast refusal; this is the one that
@@ -19371,7 +19464,8 @@ class OAuth2Server {
         grant_id: record.grant_management ? record.grant_management.id
                                           : undefined,
         grant_gen: record.grant_management ? record.grant_management.gen
-                                           : undefined
+                                           : undefined,
+        ...agentCode.options
       });
       // THE GRANT IS WRITTEN NOW, its tokens claimed (#142) — never before.
       self.deps.grantManagement.apply(record.grant_management || null);
@@ -19967,7 +20061,9 @@ class OAuth2Server {
       const agentProblem = agentBinding
         ? require('./agent_renewal').refusal(agentBinding,
                                              [String(client.client_id || '')])
-        : null;
+        : (self.exchangeClientAgent(String(client.client_id || ''))
+          .agentId ? { code: 'STS-AGENT-0398',
+                       sentence: AGENT_UNDELEGATED } : null);
       if (agentProblem) {
         errorCodes.mark(res, agentProblem.code);
         log.debug("Leaving OAuth2Server.tokenGrant(). The agent's " +
@@ -20514,8 +20610,11 @@ class OAuth2Server {
         clientId: String(client.client_id || ''),
         parties: assertionParties,
         delegators: assertionParties,
+        subject: checked.subject,
+        agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
+        resources: requestedResources,
         holderJkt: dpopJkt,
         holderRequired: !!dpopJkt,
         nbf: checked.claims ? checked.claims.nbf : undefined,
@@ -20621,6 +20720,7 @@ class OAuth2Server {
         user: subject,
         sub: subjectIsAgent ? stsAgent : undefined,
         sts_agent: stsAgent || undefined,
+        ...agentGrant.claims,
         client_id: client.client_id,
         act: agentGrant.applies === true && tokenAct &&
           typeof tokenAct === 'object' ? tokenAct : undefined,
@@ -20781,8 +20881,11 @@ class OAuth2Server {
         clientId: String(client.client_id || ''),
         parties: samlParties,
         delegators: samlParties,
+        subject: checked.subject,
+        agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
+        resources: requestedResources,
         holderJkt: dpopJkt,
         holderRequired: !!dpopJkt
       });
@@ -20852,6 +20955,7 @@ class OAuth2Server {
         user: subject,
         client_id: client.client_id,
         sts_agent: agentApplies ? agentGrant.stsAgent : undefined,
+        ...agentGrant.claims,
         // No refresh token beside an agent's, as for the JWT profile.
         withRefresh: !agentApplies,
         scope: (agentApplies ? agentGrant.scopes : checked.scope).join(' '),
@@ -21011,13 +21115,23 @@ class OAuth2Server {
         return cibaRefuse(cibaGrantGone.code, cibaGrantGone.error,
                           cibaGrantGone.description);
       }
+      const cibaPlan = record.grantManagement || null;
+      const agentCiba = self.agentPersonGrant({ base: base,
+        clientId: String(client.client_id || ''),
+        username: record.username,
+        scope: cibaPlan ? cibaPlan.scope : record.scope,
+        resources: [], jkt: dpopJkt, agentSession: body.agent_session });
+      if (agentCiba.refused) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: no delegation.");
+        return cibaRefuse(agentCiba.code, 'invalid_grant',
+                          agentCiba.sentence);
+      }
       if (!person || !(await ciba.redeem(record))) {
         log.debug("Leaving OAuth2Server.tokenGrant(). CIBA: redeemed " +
                   "elsewhere, or nobody.");
         return cibaRefuse('STS-OAUTH-0660', 'invalid_grant', 'The tokens ' +
                           'for this request have already been issued.');
       }
-      const cibaPlan = record.grantManagement || null;
       const cibaIssued = await issue({
         jkt: dpopJkt, user: person, client_id: client.client_id,
         scope: cibaPlan ? cibaPlan.scope : record.scope,
@@ -21028,7 +21142,8 @@ class OAuth2Server {
         session_id: record.approval.sessionId || undefined,
         grant: 'ciba',
         grant_id: cibaPlan ? cibaPlan.id : undefined,
-        grant_gen: cibaPlan ? cibaPlan.gen : undefined
+        grant_gen: cibaPlan ? cibaPlan.gen : undefined,
+        ...agentCiba.options
       });
       self.deps.grantManagement.apply(cibaPlan);
       log.debug("Leaving OAuth2Server.tokenGrant(). CIBA tokens issued.");
@@ -21114,6 +21229,17 @@ class OAuth2Server {
       const deviceResources = narrowedResources.length
         ? narrowedResources : grantedResources;
       const person = self.provisionedPerson(record.username);
+      const agentDevice = self.agentPersonGrant({ base: base,
+        clientId: String(client.client_id || ''),
+        username: record.username, scope: record.scope,
+        resources: deviceResources, jkt: dpopJkt,
+        agentSession: body.agent_session });
+      if (agentDevice.refused) {
+        log.debug("Leaving OAuth2Server.tokenGrant(). Device: no " +
+                  "delegation.");
+        return deviceRefuse(agentDevice.code, 'invalid_grant',
+                            agentDevice.sentence);
+      }
       if (!person || !(await deviceAuthorization.redeem(record))) {
         log.debug("Leaving OAuth2Server.tokenGrant(). Device code redeemed " +
                   "elsewhere, or nobody.");
@@ -21128,7 +21254,8 @@ class OAuth2Server {
         session_id: record.approval.sessionId || undefined,
         audience: self.audienceClaim(deviceResources),
         resources: deviceResources,
-        grant: 'device_code'
+        grant: 'device_code',
+        ...agentDevice.options
       });
       log.debug("Leaving OAuth2Server.tokenGrant(). Device tokens issued.");
       return respond(deviceIssued);
@@ -21403,6 +21530,14 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, 'invalid_request',
                                'The subject_token has been revoked.');
+      }
+      if (subjectVerified && !subjectAssertion && !subjectKerberos &&
+          self.agentTokenEnded(subject)) {
+        errorCodes.mark(res, 'STS-AGENT-0395');
+        log.debug("Leaving OAuth2Server.tokenGrant(). An agent's token.");
+        return self.oauthError(res, 400, 'invalid_request',
+                               'The delegation or the session the ' +
+                               'subject_token was issued on has ended.');
       }
       let act;
       // The actor_token's claims, verified in product and read in development
@@ -22182,7 +22317,8 @@ class OAuth2Server {
             : String(subject.scope || ''),
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource
+          resource: body.resource,
+          agentSession: body.agent_session
         });
         if (projected.refused === true) {
           if (projected.code) {
@@ -22361,7 +22497,8 @@ class OAuth2Server {
           scope: issuedScope,
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource
+          resource: body.resource,
+          agentSession: body.agent_session
         });
         const askedTokenType =
           String(body.requested_token_type || '').trim();
@@ -22373,8 +22510,7 @@ class OAuth2Server {
         // ID-JAG whose projection did not skip is the pure check.
         // This handler passes no host id. The grant looks up the one
         // host bound to the authenticated client. A host on the body
-        // is not authority. A workload grant has no situation or
-        // execution session.
+        // is not authority. It runs in the projection's session.
         // THE PROJECTION'S REFUSAL IS FINAL WHATEVER TOKEN TYPE WAS ASKED
         // FOR. It alone reads the session, a substituted subject, the act
         // chain, the approval and the risk facts; the pure check reads none
@@ -22414,6 +22550,8 @@ class OAuth2Server {
             clientId: String(client.client_id || ''),
             parties: exchangeParties,
             delegators: exchangeParties,
+            subject: subject.sub || subject.username,
+            agentSession: projected.sessionId,
             // The projection above accepted, so it spent any approval.
             approvalSettled: true,
             scope: issuedScope,
@@ -22439,6 +22577,11 @@ class OAuth2Server {
           issuedAudiences = agentGrant.audiences;
           agentResources = agentGrant.audiences;
           agentSts = String(agentGrant.stsAgent || '');
+          agentSituation = agentGrant.claims.situation;
+          agentSubjectClaim = agentGrant.claims.subject;
+          agentActorClaim = agentGrant.claims.actor;
+          agentRelationship = agentGrant.claims.relationshipId;
+          agentSession = agentGrant.claims.sessionId;
           // Neither grant is renewed: the agent asks again.
           agentRenewable = false;
         }
@@ -22551,9 +22694,8 @@ class OAuth2Server {
           operations: agentOperations && agentOperations.length
             ? agentOperations.slice() : undefined,
           // The projection's situation, and only when it supplied a
-          // non-empty string. A skip, a refusal and a workload or
-          // identity-assertion grant leave these off. The execution
-          // session is copied the same way, and it is not sid.
+          // non-empty string. A skip and a refusal leave these off. The
+          // execution session is copied the same way, and it is not sid.
           situation: agentSituation || undefined,
           subject: agentSubjectClaim || undefined,
           actor: agentActorClaim || undefined,
@@ -23733,6 +23875,26 @@ class OAuth2Server {
              amr: Array.isArray(answer.amr) ? answer.amr : [] };
   }
 
+  /**
+   * Whether a verified token is an agent's whose delegation, agent or
+   * execution session has ended (#3028). Any other token is not.
+   *
+   * @param claims - the token's claims
+   * @returns true when it is no longer good
+   */
+  private agentTokenEnded(claims: Json): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.agentTokenEnded().");
+    const code = require('./agent_renewal').ended(claims);
+    if (code) {
+      log.info(errorCodes.tag(code) + 'oauth2: an agent\'s token is no ' +
+               'longer good; its delegation, its agent or its execution ' +
+               'session has ended.');
+    }
+    log.debug("Leaving OAuth2Server.agentTokenEnded(). " + !!code);
+    return !!code;
+  }
+
   private introspectionOf(token: Json,
                           shape?: (claims: Json) => Json): Json {
     const { log, stats, refreshTokenCrypto } = this.deps;
@@ -23757,6 +23919,10 @@ class OAuth2Server {
       if (found.kind === 'active') {
         if (stats.isRevoked(found.claims && found.claims.jti)) {
           log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
+          return inactive;
+        }
+        if (self.agentTokenEnded(found.claims)) {
+          log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
           return inactive;
         }
         log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, active.");
@@ -23803,6 +23969,11 @@ class OAuth2Server {
     }
     if (stats.isRevoked(claims.jti)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
+      return inactive;
+    }
+    if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
+      ? claims.agent_binding : claims)) {
+      log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
       return inactive;
     }
     log.debug("Leaving OAuth2Server.introspectionOf(). Active.");
@@ -24902,7 +25073,7 @@ class OAuth2Server {
    * @throws an Error when the person is gone or the issuance policy refuses
    */
   async cibaPushTokens(record: Json): Promise<Json> {
-    const { log } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.cibaPushTokens().");
     const user = this.provisionedPerson(record.username);
     if (!user) {
@@ -24923,6 +25094,13 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.cibaPushTokens(). An agent client.");
       throw new Error(agentClient.description);
     }
+    const agentPush = this.agentPersonGrant({ base: record.base,
+      clientId: record.clientId, username: record.username,
+      scope: plan ? plan.scope : record.scope, resources: [], jkt: '' });
+    if (agentPush.refused) {
+      log.debug("Leaving OAuth2Server.cibaPushTokens(). No delegation.");
+      throw errorCodes.mark(new Error(agentPush.sentence), agentPush.code);
+    }
     const opts: Json = {
       user: user, client_id: record.clientId,
       scope: plan ? plan.scope : record.scope,
@@ -24933,7 +25111,8 @@ class OAuth2Server {
       // Still on the row: it leaves once this push is queued (#614).
       ciba_auth_req_id: record.authReqId,
       grant_id: plan ? plan.id : undefined,
-      grant_gen: plan ? plan.gen : undefined
+      grant_gen: plan ? plan.gen : undefined,
+      ...agentPush.options
     };
     this.checkIssuance(opts);
     const body = await this.tokenSet(record.base, opts);

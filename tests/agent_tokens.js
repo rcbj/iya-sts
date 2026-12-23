@@ -10,9 +10,10 @@
 //
 // The real projection, not a stub and not a scan of its source.
 // `payroll.pay` against `payroll.read` is refused, and the refusal is
-// not the requested set. The 257th exchange succeeds. A later accept
-// of the same exchange with a different agent, session or audience is
-// refused. The act chain is not authority. A human token is refused
+// not the requested set. The 257th exchange succeeds, and so does the one
+// past an agent's cap, at the cost of that agent's own soonest to expire
+// and of no other agent's. A later accept of the same exchange with a
+// different agent, session or audience is refused, in another process too. The act chain is not authority. A human token is refused
 // at the tool. OnBehalfOf needs impersonation. A workload grant of
 // `write` on `read` is refused, and a wider request is not what is
 // issued.
@@ -34,7 +35,6 @@ const EMPTY = 'The intersection of the request and the relationship ' +
 const NAME_AGENT = 'Name the agent.';
 const NOT_DELEGATE = 'That agent is not the delegate.';
 const WRONG_AGENT = 'That agent is not the agent of this exchange.';
-const NAME_SESSION = 'Name the session.';
 const WRONG_SESSION =
   'That session is not the session of this exchange.';
 const NAME_AUDIENCE = 'Name the audience.';
@@ -81,17 +81,27 @@ function expect(t, result, code, sentence, what) {
   log.debug('Leaving expect().');
 }
 
-function fresh(now) {
+// The session the request names, else the token's own, else `session-1`:
+// `agent_sessions.js` holds the real `resolve()`.
+function resolve(input) {
+  log.debug('Entering resolve().');
+  log.debug('Leaving resolve().');
+  return { ok: true,
+           session: { id: input.named || input.prior || 'session-1' } };
+}
+
+function fresh(now, rows) {
   log.debug('Entering fresh().');
-  let store = new projection.constructor();
+  const deps = {
+    exchanges: rows || projection.constructor.localStore(),
+    sessions: function () {
+      return { resolve: resolve };
+    }
+  };
   if (now) {
-    const base = projection.constructor.defaultDeps();
-    store = new projection.constructor({
-      log: base.log,
-      errorCodes: base.errorCodes,
-      now: now
-    });
+    deps.now = now;
   }
+  const store = new projection.constructor(deps);
   log.debug('Leaving fresh().');
   return store;
 }
@@ -147,6 +157,9 @@ function accept(store, over) {
   if (Object.prototype.hasOwnProperty.call(extra, 'exchangeId')) {
     body.exchangeId = extra.exchangeId;
   }
+  ['expiresAt', 'priorSessionId', 'gate'].forEach(function (name) {
+    body[name] = extra[name];
+  });
   if (Object.prototype.hasOwnProperty.call(extra, 'agentId')) {
     body.agentId = extra.agentId;
   }
@@ -302,7 +315,9 @@ function delegate(t) {
 
 function exchanges(t) {
   log.debug('Entering exchanges().');
-  const store = fresh();
+  const rows = projection.constructor.localStore();
+  const store = fresh(null, rows);
+  const there = fresh(null, rows);
   let failedAt = -1;
   let last = null;
   let i = 0;
@@ -315,7 +330,7 @@ function exchanges(t) {
     }
     i += 1;
   }
-  const swappedAgent = accept(store, {
+  const swappedAgent = accept(there, {
     exchangeId: 'bulk-0',
     agentId: 'agent-2'
   });
@@ -340,10 +355,21 @@ function exchanges(t) {
   t.check(kept.ok === true && lists(kept).indexOf('payroll.read') === 0,
     '3e. the first of the 257 is still that exchange',
     JSON.stringify(kept));
+  const unnamed = accept(there, { exchangeId: 'bulk-3', sessionId: ' ' });
+  t.check(unnamed.ok === true && unnamed.sessionId === 'session-1',
+    '3f. with no session named, the exchange stays in its own',
+    JSON.stringify(unnamed));
   expect(t, accept(store, {
-    exchangeId: 'bulk-3',
-    sessionId: ' '
-  }), BAD_SESSION, NAME_SESSION, '3f. a blank session is refused');
+    exchangeId: 'fresh-token',
+    sessionId: 'session-2',
+    priorSessionId: 'session-1'
+  }), BAD_SESSION, WRONG_SESSION,
+    '3h. a token issued in one session is refused in another');
+  const stopped = { ok: false, errors: ['Stopped.'] };
+  t.check(accept(store, { exchangeId: 'gated', gate: function () {
+    return stopped;
+  } }) === stopped && !rows.get('gated'),
+    '3i. an agent the gate stops binds nothing');
   expect(t, accept(store, {
     exchangeId: 'bulk-4',
     audience: ''
@@ -351,79 +377,72 @@ function exchanges(t) {
   log.debug('Leaving exchanges().');
 }
 
+const FULL_AT = Date.parse('2030-01-01T00:00:00Z');
+
+// `count` bindings of an agent's, the first the soonest to expire.
+function filled(rows, count, agent, from) {
+  log.debug('Entering filled().');
+  for (let i = 0; i < count; i += 1) {
+    rows.put(agent + '-' + i, { id: agent + '-' + i, agentId: agent,
+      sessionId: 'session-1', audience: AUDIENCE, boundAt: FULL_AT,
+      expiresAt: from + i });
+  }
+  log.debug('Leaving filled().');
+}
+
 function full(t) {
   log.debug('Entering full().');
   const cap = projection.constructor.CAP;
-  const store = fresh();
-  let filled = true;
-  let i = 0;
-  while (i < cap) {
-    const made = accept(store, { exchangeId: 'cap-' + i });
-    if (!made || made.ok !== true) {
-      filled = false;
-      break;
-    }
-    i += 1;
-  }
+  const rows = projection.constructor.localStore();
+  const store = fresh(function () {
+    return FULL_AT;
+  }, rows);
+  filled(rows, cap, 'agent-1', FULL_AT + 1000);
+  filled(rows, 10, 'agent-2', FULL_AT + 1);
   const extra = accept(store, { exchangeId: 'cap-extra' });
-  const oldest = accept(store, {
-    exchangeId: 'cap-0',
-    agentId: 'agent-2'
-  });
-  const next = accept(store, {
-    exchangeId: 'cap-1',
-    agentId: 'agent-2'
-  });
-  t.check(filled && extra.ok === true && clean(extra),
-    '4a. a full store of finished exchanges does not refuse the next',
-    JSON.stringify({ filled: filled, i: i, extra: extra && extra.ok }));
-  expect(t, oldest, BAD_AGENT, NOT_DELEGATE,
-    '4b. the oldest finished exchange was dropped');
-  expect(t, next, BAD_AGENT, WRONG_AGENT,
-    '4c. the exchange after the oldest is still bound');
+  t.check(extra.ok === true && !!rows.get('cap-extra'),
+    '4a. an agent at its cap is issued the next', JSON.stringify(extra));
+  t.check(!rows.get('agent-1-0') && !!rows.get('agent-1-' + (cap - 1)) &&
+    rows.keys('agent:agent-1').length <= cap,
+    '4b. at the cost of its own soonest to expire',
+    String(rows.keys('agent:agent-1').length));
+  t.check(rows.keys('agent:agent-2').length === 10,
+    '4c. and of no other agent\'s');
   log.debug('Leaving full().');
 }
 
-function expiredFirst(t) {
-  log.debug('Entering expiredFirst().');
-  let clock = Date.parse('2030-01-01T00:00:00Z');
+function retention(t) {
+  log.debug('Entering retention().');
+  let clock = FULL_AT;
+  const rows = projection.constructor.localStore();
   const store = fresh(function () {
     return clock;
-  });
-  const cap = projection.constructor.CAP;
-  const keep = accept(store, { exchangeId: 'keep-0' });
-  const short = accept(store, {
-    exchangeId: 'drop-me',
-    relationship: { expiresAt: '2030-01-02T00:00:00Z' }
-  });
-  let filled = keep.ok === true && short.ok === true;
-  let i = 2;
-  while (i < cap) {
-    const made = accept(store, { exchangeId: 'long-' + i });
-    if (!made || made.ok !== true) {
-      filled = false;
-      break;
-    }
-    i += 1;
-  }
-  clock = Date.parse('2030-02-01T00:00:00Z');
-  const extra = accept(store, { exchangeId: 'after-expiry' });
-  const dropped = accept(store, {
-    exchangeId: 'drop-me',
-    agentId: 'agent-2'
-  });
-  const held = accept(store, {
-    exchangeId: 'keep-0',
-    agentId: 'agent-2'
-  });
-  t.check(filled && extra.ok === true,
-    '5a. the next exchange succeeds when a stored row has expired',
-    JSON.stringify({ filled: filled, i: i, extra: extra && extra.ok }));
-  expect(t, dropped, BAD_AGENT, NOT_DELEGATE,
-    '5b. the expired exchange was dropped, not the oldest finished');
-  expect(t, held, BAD_AGENT, WRONG_AGENT,
-    '5c. the older unexpired exchange is still bound');
-  log.debug('Leaving expiredFirst().');
+  }, rows);
+  const token = Math.floor(FULL_AT / 1000) + 600;
+  accept(store, { exchangeId: 'short', expiresAt: token });
+  accept(store, { exchangeId: 'unsaid' });
+  clock = (token + 1) * 1000;
+  t.check(store.sweep() === 0 && !!rows.get('short'),
+    '5a. a binding outlives its token by the clock allowance');
+  clock = (token + 11 * 60) * 1000;
+  t.check(store.sweep() === 1 && !rows.get('short') &&
+    !!rows.get('unsaid'),
+    '5b. and is deleted after it; one with no expiry said is kept');
+  clock = FULL_AT + 91 * 24 * 60 * 60 * 1000;
+  t.check(store.sweep() === 1 && rows.size() === 0,
+    '5c. for ninety days at the most', String(rows.size()));
+  const merge = projection.constructor.EXCHANGE_ROWS.mergeRow;
+  const mine = { id: 'x', agentId: 'agent-1', sessionId: 's1',
+    audience: AUDIENCE, boundAt: 1, expiresAt: 5 };
+  const theirs = Object.assign({}, mine, { agentId: 'agent-2', boundAt: 2,
+    expiresAt: 9 });
+  const both = JSON.stringify(merge(mine, theirs));
+  t.check(both === JSON.stringify(merge(theirs, mine)) &&
+    both === JSON.stringify(merge(JSON.parse(both), theirs)) &&
+    JSON.parse(both).agentId === 'agent-1' &&
+    JSON.parse(both).expiresAt === 9,
+    '5d. two processes\' bindings of one token become the first', both);
+  log.debug('Leaving retention().');
 }
 
 function actChain(t) {
@@ -555,10 +574,10 @@ function run(t) {
   delegate(t);
   t.log.info('=== 3. the 257th exchange, and substitution ===');
   exchanges(t);
-  t.log.info('=== 4. a full store of finished exchanges ===');
+  t.log.info('=== 4. an agent at its cap ===');
   full(t);
-  t.log.info('=== 5. an expired exchange is dropped first ===');
-  expiredFirst(t);
+  t.log.info('=== 5. retention ===');
+  retention(t);
   t.log.info('=== 6. the act chain is not authority ===');
   actChain(t);
   t.log.info('=== 7. a human token at the tool ===');

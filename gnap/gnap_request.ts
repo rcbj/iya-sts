@@ -870,7 +870,8 @@ class GnapRequest {
     }
     const out = { tokens: [], multiple: false, subject: null, client: null,
                   user: null,
-                  interact: null, existingAccessToken: null };
+                  interact: null, existingAccessToken: null,
+                  agentSession: '' };
     if (body.access_token === undefined && body.subject === undefined) {
       log.debug("Leaving GnapRequest.parseGrantRequest(). Neither " +
                 "access_token nor subject.");
@@ -928,6 +929,19 @@ class GnapRequest {
                             'be a non-empty string (RFC 9767 section 4).');
       }
       out.existingAccessToken = body.existing_access_token;
+    }
+    if (body.agent_session !== undefined) {
+      // The execution session an agent's derivation runs in (#3028), this
+      // service's own member. Only a derivation has one.
+      if (typeof body.agent_session !== 'string' ||
+          !body.agent_session.trim() || !out.existingAccessToken) {
+        log.debug("Leaving GnapRequest.parseGrantRequest(). agent_session " +
+                  "refused.");
+        return this.refusal('STS-AGENT-0396', '"agent_session" must be a ' +
+                            'non-empty string, sent with ' +
+                            '"existing_access_token".');
+      }
+      out.agentSession = body.agent_session.trim();
     }
     log.debug("Leaving GnapRequest.parseGrantRequest(). " + out.tokens.length +
               " token request(s), subject=" + !!out.subject + ", interact=" +

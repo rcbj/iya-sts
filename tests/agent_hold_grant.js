@@ -17,7 +17,11 @@
 // pure grant's intersection. The same host after a hold refuses, and
 // nothing is issued. A hostId planted on a body is ignored. When the
 // host argument is omitted, the client's one bound host is used. An
-// agent approval with no server host is not spent. An AuthZEN agent
+// agent approval with no server host is not spent. A hold on Alice stops
+// what acts for her at that host: an agent of Bob's there, one agent
+// between them, and an agent of hers elsewhere are still issued. The person
+// is the root of the stored chain, whatever the request says, and a chain
+// that cannot be read refuses. An AuthZEN agent
 // subject with no host is a denial. An empty intersection stays
 // STS-AGENT-0106.
 // ===========================================================================
@@ -26,6 +30,7 @@ delete process.env.CONFIG_FILE;
 
 const exchange = require('../oauth-oidc/agent_exchange');
 const oauth2 = require('../oauth-oidc/oauth2');
+const renewal = require('../oauth-oidc/agent_renewal');
 const agents = require('../common/agents');
 const ldap = require('../ldap/ldap_server');
 const workload = require('../oauth-oidc/agent_workload_grant');
@@ -149,6 +154,9 @@ function relation() {
   return body;
 }
 
+// The stored relationship, once openGrant() has made it.
+let STORED = null;
+
 function door(extra) {
   log.debug('Entering door().');
   const body = {
@@ -156,11 +164,9 @@ function door(extra) {
     clientId: CLIENT,
     agentId: AGENT,
     subject: PERSON,
-    sessionId: 's-hold-3028',
     audience: PAY,
     scope: READ + ' ' + 'payroll.pay',
-    relationship: relation(),
-    exchangeId: 'ax-hold-3028'
+    relationship: STORED || relation()
   };
   const add = extra || {};
   Object.keys(add).forEach(function (key) {
@@ -285,6 +291,7 @@ function openGrant(t) {
     scopes: [READ, LIST],
     heldScopes: [READ, LIST],
     audiences: [PAY],
+    depth: 1,
     expiresAt: FUTURE
   });
   t.check(made && made.ok === true && made.relationship,
@@ -294,6 +301,7 @@ function openGrant(t) {
   t.check(hop && hop.ok === true && relationship &&
     relationship.status === 'active',
     'the relationship is live', JSON.stringify(hop));
+  STORED = relationship;
   log.debug('Leaving openGrant().');
   return relationship;
 }
@@ -404,10 +412,88 @@ function authzenOf(t) {
   log.debug('Leaving authzenOf().');
 }
 
+function another(t, name) {
+  log.debug('Entering another().');
+  const made = agents.act('create', { owner: 'hold3028-alice',
+    sponsor: 'hold3028-alice', purpose: name }, 'the-admin');
+  const id = made && made.agent ? made.agent.id : '';
+  const on = agents.act('activate', { id: id }, 'the-admin');
+  t.check(on && on.ok === true, 'fixture: ' + name, JSON.stringify(on));
+  log.debug('Leaving another().');
+  return 'cn=' + id + ',ou=agents,' + BASE;
+}
+
+function stored(t, delegator, delegate, parent, below) {
+  log.debug('Entering stored().');
+  const body = { delegator: delegator, delegate: delegate,
+    sponsor: SPONSOR, scopes: [READ], heldScopes: [READ],
+    audiences: [PAY], expiresAt: FUTURE };
+  if (parent) {
+    body.parent = parent;
+  } else {
+    body.depth = below ? 2 : 1;
+    body.delegates = below ? [below] : [];
+  }
+  const made = delegations.grant(body);
+  t.check(made && made.ok === true, 'fixture: ' + delegator + ' to ' +
+    delegate, JSON.stringify(made));
+  log.debug('Leaving stored().');
+  return made && made.relationship;
+}
+
+function perPerson(t, server, hostId) {
+  log.debug('Entering perPerson().');
+  const away = hosts.create(admin(), { displayName: 'Another gateway',
+    owners: [PERSON], clientId: 'hold3028-away' }).host.id;
+  const forBob = stored(t, SPONSOR, AGENT);
+  const bob = function (extra) {
+    return door(Object.assign({ subject: SPONSOR, relationship: forBob },
+      extra || {}));
+  };
+  const his = exchange.evaluate(bob(), hostId);
+  t.check(his && his.ok === true && his.applies === true,
+    'Alice held, the same agent at that host is issued for Bob',
+    JSON.stringify(his));
+  const grant = server.applyAgentGrant(grantInput({
+    parties: [AGENT, SPONSOR, CLIENT, CLIENT_URN],
+    delegators: [SPONSOR, CLIENT, CLIENT_URN] }), hostId);
+  t.check(grant && grant.applies === true && grant.refused === false,
+    'and so is an assertion grant', JSON.stringify(grant));
+  const claimed = exchange.evaluate(door({ userId: SPONSOR,
+    delegator: SPONSOR }), hostId);
+  expectHold(t, claimed, CODE_HELD, HELD,
+    'a request that says it is for Bob does not lift the hold on Alice');
+  const elsewhere = exchange.evaluate(door(), away);
+  t.check(elsewhere && elsewhere.ok === true,
+    'Alice held at one host, her agent at another is issued',
+    JSON.stringify(elsewhere));
+  const below = another(t, 'hold3028 an agent below');
+  const bobs = another(t, 'hold3028 below for Bob');
+  const middle = another(t, 'hold3028 between');
+  const leaf = stored(t, middle, below,
+    stored(t, PERSON, middle, '', below).id);
+  const bobLeaf = stored(t, middle, bobs,
+    stored(t, SPONSOR, middle, '', bobs).id);
+  t.check(renewal.root(leaf.id) === PERSON &&
+    renewal.root(bobLeaf.id) === SPONSOR,
+    'the person is the delegator of the chain\'s first link',
+    renewal.root(leaf.id) + ' ' + renewal.root(bobLeaf.id));
+  t.check(codeOf(renewal.hold(below, leaf.id, hostId)) === CODE_HELD &&
+    renewal.hold(bobLeaf.delegate, bobLeaf.id, hostId) === null,
+    'an agent of an agent is held for the person above them both');
+  const unread = renewal.hold(AGENT, 'no-such-relationship', hostId);
+  t.check(codeOf(unread) === 'STS-AGENT-0397' && unread.ok === false &&
+    codeOf(renewal.hold(AGENT, '', hostId)) === 'STS-AGENT-0397',
+    'a chain whose person cannot be read refuses', JSON.stringify(unread));
+  log.debug('Leaving perPerson().');
+}
+
 function register(t) {
   log.debug('Entering register().');
   ldap.createUser('hold3028-alice', { invent: false, attributes: {
     cn: 'Agent Owner', sn: 'Owner' } });
+  ldap.createUser('hold3028-bob', { invent: false, attributes: {
+    cn: 'Agent Sponsor', sn: 'Sponsor' } });
   const made = agents.act('create', { owner: 'hold3028-alice',
     sponsor: 'hold3028-alice', purpose: 'hold3028-alice agent' }, 'the-admin');
   const id = made && made.agent ? made.agent.id : '';
@@ -505,6 +591,7 @@ async function run(t) {
     CODE_HELD, HELD, 'a held agent is not issued a grant');
   expectHold(t, exchange.evaluate(door(), hostId), CODE_HELD, HELD,
     'a held agent is not issued an exchange');
+  perPerson(t, server, hostId);
   await redeemOf(t, hostId);
   authzenOf(t);
   log.debug('Leaving run().');

@@ -20,10 +20,20 @@
 // It reads the stores and nothing the request says. It never widens: the
 // caller renews at most what the credential already carries.
 //
-// **AN EXECUTION SESSION THIS PROCESS DOES NOT HOLD IS NOT A REFUSAL.** The
-// session store is one process's memory (`common/agent_sessions.ts`), so a
-// session opened by another worker cannot be told from one that never was.
-// One held here and ended refuses.
+// `ended()` ASKS THE SAME OF A TOKEN SOMEBODY PRESENTS: introspection, the
+// WS-Trust Validate operation and an exchange of the token itself. A token
+// outlives what it was issued on by up to its own lifetime, so every use
+// reads the delegation, the agent and the execution session again. It
+// leaves out what is about renewing: the client, an approval that was
+// spent, and a restriction hold, which stops new tokens.
+//
+// `personRefusal()` IS THE FIRST QUESTION OF A PERSON'S OWN GRANT to an
+// agent's client (rcbj, 2026-12-23): is there a live delegation from them to
+// it. It is asked as soon as the person is known, before consent is drawn,
+// and again where the token is issued.
+//
+// A session nobody holds is one that ended and was swept, or was never
+// opened here. Both refuse.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -32,6 +42,11 @@ import errorCodes = require('../common/error_codes');
 type Json = any;
 
 const { log } = helpers;
+
+const NO_ROOT = 'The delegation does not say whom the agent acts for.';
+
+const UNDELEGATED = 'This client is an agent\'s own. It may act for a ' +
+  'person only on a delegation from that person.';
 
 const OUTSIDE = 'The delegation this token was issued on no longer covers ' +
   'its renewal.';
@@ -73,6 +88,74 @@ class AgentRenewal {
   }
 
   /**
+   * Why an agent's token is no longer good, or null while it is. A token
+   * that names neither a relationship nor an execution session is not an
+   * agent's, and null is its answer. A store that cannot be read refuses.
+   *
+   * @param claims - the verified token's claims: `relationshipId`,
+   *   `sessionId`, and `sts_agent` where it carries one
+   * @returns the code to record, or null
+   */
+  static ended(claims: Json): string | null {
+    log.debug("Entering AgentRenewal.ended().");
+    const body = claims || {};
+    const relationshipId = String(body.relationshipId || '');
+    const sessionId = String(body.sessionId || '');
+    if (!relationshipId && !sessionId) {
+      log.debug("Leaving AgentRenewal.ended(). Not an agent's.");
+      return null;
+    }
+    let refused: Json = null;
+    try {
+      const standing = AgentRenewal.standing({
+        relationshipId: relationshipId,
+        sessionId: sessionId,
+        agentId: body.sts_agent
+      });
+      refused = standing.refused;
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.ended(): " +
+        ((e && (e as Error).message) || e));
+      refused = AgentRenewal.outside();
+    }
+    log.debug("Leaving AgentRenewal.ended(). " + !!refused);
+    return refused ? 'STS-AGENT-0395' : null;
+  }
+
+  /**
+   * Why a person may not sign in to, or approve, this client, or null. An
+   * ordinary client is never refused. An agent's needs a live delegation
+   * from this person to that agent, and a register that cannot be read
+   * refuses.
+   *
+   * @param clientId - the client the request names
+   * @param username - the person
+   * @returns `{ code, sentence }`, or null
+   */
+  static personRefusal(clientId: string, username: string):
+      { code: string, sentence: string } | null {
+    log.debug("Entering AgentRenewal.personRefusal().");
+    let allowed = false;
+    try {
+      const owner = require('../common/agents').agentForOauthClient(clientId);
+      allowed = !!owner && owner.ok === true && !owner.agentId;
+      if (!allowed && owner && owner.agentId && username) {
+        const person = require('../common/delegation_policy')
+          .canonicalParty(username, false);
+        const hop = person ? require('../common/agent_delegations')
+          .live(String(person), String(owner.agentId)) : null;
+        allowed = !!hop && hop.ok === true;
+      }
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.personRefusal(): " +
+        ((e && (e as Error).message) || e));
+      allowed = false;
+    }
+    log.debug("Leaving AgentRenewal.personRefusal(). " + allowed);
+    return allowed ? null : { code: 'STS-AGENT-0398', sentence: UNDELEGATED };
+  }
+
+  /**
    * A renewal the delegation does not cover, as the stores mark a refusal.
    *
    * @returns the refusal
@@ -86,6 +169,55 @@ class AgentRenewal {
   }
 
   /**
+   * Whether what a credential rests on is still there: the relationship by
+   * its id, the agent it names, everybody above that agent, and the
+   * execution session.
+   *
+   * @param bound - `relationshipId`, `sessionId` and `agentId`
+   * @returns the refusal or null, with the relationship and the agent
+   */
+  private static standing(bound: Json):
+      { refused: Json, relationship: Json, identity: string,
+        agentId: string } {
+    log.debug("Entering AgentRenewal.standing().");
+    const delegations = require('../common/agent_delegations');
+    const out = { refused: null as Json, relationship: null as Json,
+                  identity: '', agentId: '' };
+    const live = bound.relationshipId
+      ? delegations.liveById(String(bound.relationshipId)) : null;
+    if (!live || live.ok !== true) {
+      out.refused = live || AgentRenewal.outside();
+      log.debug("Leaving AgentRenewal.standing(). Not live.");
+      return out;
+    }
+    // The agent is the relationship's delegate. Named as well, it must be
+    // that one.
+    const party = delegations.AgentDelegations.party;
+    const row = live.relationship;
+    out.relationship = row;
+    out.agentId = String(bound.agentId || row.delegate || '');
+    const named = party(out.agentId);
+    const delegate = party(row.delegate);
+    if (!named || !delegate || named.identity !== delegate.identity) {
+      out.refused = AgentRenewal.outside();
+      log.debug("Leaving AgentRenewal.standing(). Another agent.");
+      return out;
+    }
+    out.identity = named.identity;
+    out.refused = require('../common/agents').issuanceRefusal(out.agentId,
+      row);
+    if (!out.refused && bound.sessionId) {
+      const held = require('../common/agent_sessions').get(bound.sessionId);
+      if (held.ok !== true || held.session.live !== true ||
+          held.session.delegationId !== row.id) {
+        out.refused = AgentRenewal.outside();
+      }
+    }
+    log.debug("Leaving AgentRenewal.standing(). " + !out.refused);
+    return out;
+  }
+
+  /**
    * The checks, in order; the first refusal is the answer.
    *
    * @param bound - as `refusal()`'s
@@ -94,59 +226,23 @@ class AgentRenewal {
    */
   private static decide(bound: Json, clientIds: string[]): Json {
     log.debug("Entering AgentRenewal.decide().");
-    const agents = require('../common/agents');
-    const delegations = require('../common/agent_delegations');
-    const relationshipId = String(bound.relationshipId || '');
-    if (!relationshipId) {
-      log.debug("Leaving AgentRenewal.decide(). Not named.");
-      return AgentRenewal.outside();
-    }
-    const stored = delegations.read(relationshipId);
-    if (!stored || stored.ok !== true) {
+    const standing = AgentRenewal.standing(bound);
+    if (!standing.relationship || !standing.identity) {
       log.debug("Leaving AgentRenewal.decide(). No relationship.");
-      return stored || AgentRenewal.outside();
-    }
-    const row = stored.relationship;
-    const live = delegations.live(row.delegator, row.delegate);
-    if (!live || live.ok !== true) {
-      log.debug("Leaving AgentRenewal.decide(). Not live.");
-      return live || AgentRenewal.outside();
-    }
-    // The agent is the relationship's delegate. Named as well, it must be
-    // that one.
-    const party = delegations.AgentDelegations.party;
-    const agentId = String(bound.agentId || row.delegate || '');
-    const named = party(agentId);
-    const delegate = party(row.delegate);
-    if (live.relationship.id !== row.id || !named || !delegate ||
-        named.identity !== delegate.identity) {
-      log.debug("Leaving AgentRenewal.decide(). Another relationship.");
-      return AgentRenewal.outside();
+      return standing.refused;
     }
     // An approval is spent by one transaction, and a renewal has none.
-    if (require('../common/agent_approvals').requiresApproval(row)) {
+    if (require('../common/agent_approvals').requiresApproval(
+        standing.relationship)) {
       log.debug("Leaving AgentRenewal.decide(). An approval.");
       return AgentRenewal.outside();
     }
-    const client = AgentRenewal.clientRefusal(named.identity, clientIds);
-    if (client) {
-      log.debug("Leaving AgentRenewal.decide(). The client.");
-      return client;
-    }
-    const held = AgentRenewal.holdRefusal(agentId, clientIds) ||
-      agents.issuanceRefusal(agentId, live.relationship);
-    if (held) {
-      log.debug("Leaving AgentRenewal.decide(). Held or not active.");
-      return held;
-    }
-    const session = bound.sessionId
-      ? require('../common/agent_sessions').get(bound.sessionId) : null;
-    if (session && session.ok === true && session.session.live !== true) {
-      log.debug("Leaving AgentRenewal.decide(). The session ended.");
-      return AgentRenewal.outside();
-    }
-    log.debug("Leaving AgentRenewal.decide().");
-    return null;
+    const out = AgentRenewal.clientRefusal(standing.identity, clientIds) ||
+      AgentRenewal.holdRefusal(standing.agentId, clientIds,
+        String(standing.relationship.id)) ||
+      standing.refused;
+    log.debug("Leaving AgentRenewal.decide(). " + !out);
+    return out;
   }
 
   /**
@@ -180,27 +276,93 @@ class AgentRenewal {
   }
 
   /**
-   * The restriction hold, on the one host bound to the client. No host, or
-   * two, is the check with none, which refuses.
+   * The restriction hold, on the one host bound to the client.
    *
    * @param agentId - the agent
    * @param clientIds - the client's names
+   * @param relationshipId - the relationship the credential rests on
    * @returns the refusal, or null
    */
-  private static holdRefusal(agentId: string, clientIds: string[]): Json {
+  private static holdRefusal(agentId: string, clientIds: string[],
+      relationshipId: string): Json {
     log.debug("Entering AgentRenewal.holdRefusal().");
     const hosts = require('../common/agent_hosts');
-    const holds = require('../common/agent_holds');
     let hostId = '';
     clientIds.forEach(function (name) {
       hostId = hostId || String(hosts.hostForClient(name) || '');
     });
-    const checked = holds.check(hostId
-      ? { agentId: agentId, hostId: hostId, hosts: [{ id: hostId }] }
-      : { agentId: agentId });
+    const out = AgentRenewal.hold(agentId, relationshipId, hostId);
     log.debug("Leaving AgentRenewal.holdRefusal().");
-    return checked && checked.ok === true ? null
+    return out;
+  }
+
+  /**
+   * Who a relationship's chain begins with: the delegator of its first
+   * link, whom every agent below acts for. It is read from the register,
+   * link by link, and the whole chain has to be live.
+   *
+   * @param relationshipId - the relationship an agent acts on
+   * @returns the delegator as the register names it, or '' when a link
+   *   cannot be read or is not live
+   */
+  static root(relationshipId: string): string {
+    log.debug("Entering AgentRenewal.root().");
+    const delegations = require('../common/agent_delegations');
+    const live = relationshipId ? delegations.liveById(relationshipId)
+      : null;
+    let row = live && live.ok === true ? live.relationship : null;
+    // The register refuses a cycle; `seen` is what bounds a damaged one.
+    const seen: string[] = [];
+    while (row && row.parent) {
+      seen.push(String(row.id));
+      const above = seen.indexOf(String(row.parent)) < 0
+        ? delegations.read(row.parent) : null;
+      row = above && above.ok === true ? above.relationship : null;
+    }
+    const out = String((row && row.delegator) || '');
+    log.debug("Leaving AgentRenewal.root(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The restriction hold on an agent, asked by every door that issues to
+   * one. A HOLD IS ON ONE PERSON'S AGENTS AT ONE HOST (rcbj, 2026-12-21),
+   * so the check names the person at the root of the delegation chain. The
+   * person comes from the register and never from the request. A chain that
+   * does not say who that is refuses: the hold could be theirs.
+   *
+   * No host is the check with none, which refuses, and a host the store
+   * does not return is that store's refusal.
+   *
+   * @param agentId - the agent
+   * @param relationshipId - the relationship it acts on
+   * @param hostId - the host bound to its client, or not one
+   * @returns the refusal, or null
+   */
+  static hold(agentId: string, relationshipId: string,
+      hostId: unknown): Json {
+    log.debug("Entering AgentRenewal.hold().");
+    const holds = require('../common/agent_holds');
+    const named = typeof hostId === 'string' ? hostId.trim() : '';
+    const got = named ? require('../common/agent_hosts').get(named) : null;
+    const id = got && got.ok === true && got.host
+      ? String(got.host.id || '') : '';
+    let checked: Json = null;
+    if (id) {
+      const person = AgentRenewal.root(relationshipId);
+      checked = person
+        ? holds.check({ agentId: agentId, userId: person, hostId: id,
+                        hosts: [{ id: id }] })
+        : errorCodes.mark({ ok: false, errors: [NO_ROOT] },
+                          'STS-AGENT-0397');
+    } else {
+      checked = got && got.ok !== true ? got
+        : holds.check({ agentId: agentId });
+    }
+    const out = checked && checked.ok === true ? null
       : (checked || AgentRenewal.outside());
+    log.debug("Leaving AgentRenewal.hold(). " + !out);
+    return out;
   }
 }
 

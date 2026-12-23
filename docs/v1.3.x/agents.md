@@ -77,6 +77,11 @@ included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
 WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
 
+**A person cannot sign in to an agent's own client without delegating to that
+agent.** The authorization code flow, the device grant and CIBA are refused
+before consent is asked for. See
+[When a person signs in to the agent](agent-tokens.md#when-a-person-signs-in-to-the-agent).
+
 An agent may exchange a token another agent was issued for a person. The
 delegation it needs is the one from that agent to it, made under the
 delegation the presented token names, and the issued token names it. The

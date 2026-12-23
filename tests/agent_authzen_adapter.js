@@ -27,7 +27,7 @@ const decision = require('../authzen/agent_decision');
 const authz = require('../xacml/agent_authorization');
 const errorCodes = require('../common/error_codes');
 const delegations = require('../common/agent_delegations');
-const agentSessions = require('../common/agent_sessions');
+const registers = require('./tools/agent_session_registers');
 const agentFacts = require('../risk/agent_facts');
 
 const log = require('bunyan').createLogger({ name: 'agent_authzen_adapter',
@@ -507,7 +507,7 @@ function prepare(t, options) {
     revokedOk = revoked.ok === true;
     t.check(revokedOk, realm + ' revoke', JSON.stringify(revoked));
   }
-  const sessions = options.sessions || new agentSessions.constructor();
+  const sessions = options.sessions || registers.isolated();
   const opened = sessions.open({
     agentId: options.agentId || subject,
     delegationId: options.delegationId || grantedId || 'missing',

@@ -26402,6 +26402,51 @@ const CODES = [
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0390',
+    summary: 'An agent session was refused because the delegation it names ' +
+      'is not live (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0391',
+    summary: 'An agent session was refused because the delegation it names ' +
+      'was made to another agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0392',
+    summary: 'An agent session was refused because its delegation does not ' +
+      'name the audience (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0393',
+    summary: 'An agent session was refused because its agent is not active ' +
+      'or restricted, or an agent above it is not (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0394',
+    summary: 'An issuance was refused because the execution session it ' +
+      'named belongs to another agent, delegation or audience ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0395',
+    summary: 'A token issued to an agent was answered as inactive, because ' +
+      'its delegation, its agent or its execution session has ended ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0396',
+    summary: 'A request named an execution session that is not a string, or ' +
+      'named one where no agent is a party to what it asks for (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0397',
+    summary: 'An agent was issued nothing because the person at the root of ' +
+      'its delegation chain could not be read, so no restriction hold could ' +
+      'be asked for that person (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0398',
+    summary: 'A person signed in to, or was asked to approve, an agent\'s ' +
+      'own OAuth client, or it asked for that person\'s token, with no ' +
+      'live delegation from that person to the agent, or with a register ' +
+      'that could not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0399',
+    summary: 'An agent\'s own OAuth client asked the authorization endpoint ' +
+      'for a token or an ID Token in the response itself (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -53583,7 +53583,35 @@ op `revokeAgentDelegation`(
   `agentId`: string;
   `delegationId`: string;
   `audience`: string;
-  `live`: boolean
+  @js(#{`description`:"Whether the session may be used now. It is worked out when it is read, from the session, its delegation and its agent."})
+  `live`: boolean;
+  @js(#{`description`:"When it opened, ISO 8601."})
+  `openedAt`: string;
+  @js(#{`description`:"When it ends on its own, ISO 8601."})
+  `expiresAt`: string;
+  @js(#{`description`:"When it ended, ISO 8601. Empty until then."})
+  `endedAt`: string;
+  @js(#{`description`:"Why it is not live. Empty while it is."})
+  `endReason`: string
+}
+
+@hoisted model AgentSessionEvent {
+  `at`: string;
+  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload` or `end`."})
+  `kind`: string;
+  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended."})
+  `ref`: string
+}
+
+// What the session id correlates. The audit log's rows carry the same id,
+// and `GET /admin-api/audit?session=` finds them.
+@hoisted model AgentSessionCorrelation {
+  @js(#{`description`:"Whom the delegation's chain begins with."})
+  `person`: string;
+  `sponsor`: string;
+  @js(#{`description`:"The delegation ids, from this session's to the root."})
+  `chain`: string[];
+  `events`: AgentSessionEvent[]
 }
 
 // One schema for the list and for one session: each answer omits the
@@ -53591,6 +53619,8 @@ op `revokeAgentDelegation`(
 @hoisted model AgentSessionOk {
   `ok`: boolean;
   `session`?: AgentSessionView;
+  @js(#{`description`:"With one session only: whom it was for and what happened in it."})
+  `correlation`?: AgentSessionCorrelation;
   `sessions`?: AgentSessionView[]
 }
 
@@ -53613,7 +53643,7 @@ op `revokeAgentDelegation`(
   #{
     `operationId`:"getAgentSessions",
     `summary`:"Execution sessions this realm retains (#3028)",
-    `description`:"The realm's retained sessions, ended ones included. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
+    `description`:"The realm's sessions, ended ones included for 30 days. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.\n\n**Mirrors** `GET /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -53651,7 +53681,7 @@ op `getAgentSessions`(
   #{
     `operationId`:"openAgentSession",
     `summary`:"Open an execution session (#3028)",
-    `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
+    `description`:"Opens one live session for `agentId`, `delegationId` and `audience`. The delegation has to be live, has to name that agent and that audience, and the agent has to be active or restricted. It does not end another session, and it does not change the delegation. `live` is not a member of the body.\n\n**Mirrors** `POST /admin/agent-sessions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The session is live.",`content`:#{`application/json`:#{`schema`:null}}},

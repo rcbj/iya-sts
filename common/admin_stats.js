@@ -1152,6 +1152,8 @@ function recordJwt(payload, signed, context) {
   // the member, so it stays on the register record only.
   if (typeof payload.sessionId === 'string' && payload.sessionId) {
     record.agentSessionId = payload.sessionId;
+    require('./agent_correlation').append(payload.sessionId, 'issuance',
+                                          record.jti);
   }
   // WHERE A REFRESH CAME FROM (#1072): the grant the refreshed chain
   // descends from, its refresh token's `grant_type`, stated by the issuer.

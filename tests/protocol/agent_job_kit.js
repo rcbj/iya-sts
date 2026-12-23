@@ -133,6 +133,34 @@ async function delegate(base, from, to, sponsor, terms) {
   return made.relationship;
 }
 
+// A restriction hold on one person's agents at one host, as its id.
+async function hold(base, person, hostId) {
+  log.debug('Entering hold().');
+  const placed = await admin(base, '/agent-holds/place',
+    { userId: person, hostId: hostId });
+  log.debug('Leaving hold().');
+  return placed.hold.id;
+}
+
+// An execution session of an agent's, opened by an administrator.
+async function openSession(base, agentUrn, delegationId, audience) {
+  log.debug('Entering openSession().');
+  const made = await admin(base, '/agent-sessions/open', {
+    agentId: agentUrn, delegationId: delegationId, audience: audience });
+  log.debug('Leaving openSession().');
+  return made.session;
+}
+
+// One session as the administrator reads it, with what it correlates.
+async function session(base, id) {
+  log.debug('Entering session().');
+  const r = await call('GET', base + '/admin-api/agent-sessions?session=' +
+    encodeURIComponent(id));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving session().');
+  return r.json;
+}
+
 // How many audit rows carry `code`, and a wait until there is a new one. A
 // code is recorded and never sent.
 async function coded(base, code) {
@@ -184,6 +212,9 @@ module.exports = {
   agent: agent,
   host: host,
   delegate: delegate,
+  hold: hold,
+  openSession: openSession,
+  session: session,
   coded: coded,
   refusedAs: refusedAs,
   stamp: stamp

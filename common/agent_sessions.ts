@@ -9,46 +9,45 @@
 // AGENT EXECUTION SESSIONS (#3028, section 8).
 //
 // A delegation says what an agent may do. An execution session is one
-// time that agent is doing it. Terminating the session does not end
-// the delegation, and it does not end another session that names the
-// same delegation. This module stores that record. It does not issue a
-// token, and it does not ask the delegation register whether the id is
-// live: the caller passes `delegationId` and the id is what is stored.
-// A missing live delegation is that other check. It is not raised here.
+// time that agent is doing it, at one audience. Ending the session does
+// not end the delegation, and it does not end another session that names
+// the same delegation.
 //
-// THE STORE IS THE INSTANCE, AND EACH REALM HAS ITS OWN ROWS. `byRealm`
-// is the field. A bucket is created on the first successful open in
-// that realm and nowhere else, so a list or a refusal does not grow
-// the map. An empty realm id is its own bucket. It is not rewritten to
-// `default`, because that would let two realms share a session. A
-// second instance does not see the first's sessions, and nothing at
-// module scope is a map.
+// A SESSION NEEDS A LIVE DELEGATION THAT NAMES ITS AGENT, and an agent
+// that is active or restricted. `open()` reads both, and the audience has
+// to be one the delegation names.
 //
-// THE RECORD IS THIS PROCESS'S. It is not a directory entry and it is
-// not written through the persistence store by this slice, so a request
-// worker does not see another process's sessions.
+// THE READ IS THE CHECK. Every answer about a session is worked out when
+// it is asked: the row is not ended, its time has not passed, its
+// delegation is live and has not been suspended since the session opened,
+// and its agent may still be issued to. So a revoked delegation or a
+// suspended agent ends its sessions in every process at the next read,
+// with nothing to call and nothing to miss. A delegation or an agent that
+// is resumed brings no session back: `mark` is the last suspension of each
+// link of the chain when the session opened, and a different one now means
+// the chain was suspended in between.
 //
-// THE AGENT INDEX lives on that realm's bucket. Nothing at module
-// scope is a map. `forAgent` returns that agent's rows in the order
-// `list()` would, and a second instance does not see the first. A
-// client id, a bare username and `urn:sts:client:` are not looked up.
-// An application is not an agent, and a client id is not resolved to
-// `ou=agents`. Ended rows stay indexed until retention deletes them.
-// `authority` is false: the index grants nothing.
+// WHAT IS SEEN DEAD IS WRITTEN AS ENDED, when the reason is certain. A
+// delegation that cannot be found is not certain: another node's session
+// can arrive here before its delegation does. That answer is "not live",
+// and the row is left alone.
 //
-// THE LIVE CAP IS 10000 ROWS IN THAT REALM'S `rows`, LIVE AND ENDED
-// TOGETHER. An ended row stays readable, and it does not block a new
-// session: when `rows` is full, opening another deletes the oldest
-// ended row. When every row is still live, the oldest live row is
-// marked ended and only then removed, and that record is kept on
-// `expired`. `expired` holds 1000 rows; the oldest is dropped. A full
-// store never refuses the next open. Ending every live session leaves
-// room for another. Another realm's rows do not count toward this cap.
+// THE ROWS ARE EVERY PROCESS'S (`agent_store.ts`). An ended row is kept
+// for `RETAIN_MS` and never counts as live. A delegation holds
+// `LIVE_CAP` live sessions, and one more ends that delegation's oldest: a
+// realm-wide cap would let one agent end another's.
+//
+// `resolve()` IS THE ONE WAY A TOKEN GETS ITS SESSION, in RFC 8693, GNAP
+// and WS-Trust alike: the session the request names, else the one its
+// subject token was first used in, else the newest live one, else a new
+// one.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
+import AgentStore = require('./agent_store');
+import RevokingWrites = require('./revoking_writes');
 
 const NAME_AGENT = 'Name the agent.';
 
@@ -62,7 +61,34 @@ const NO_SESSION = 'No such session.';
 
 const NOT_LIVE = 'That session is not live.';
 
+const NO_DELEGATION = 'A session needs a live delegation.';
+
+const OTHER_AGENT = 'That delegation does not name that agent.';
+
+const OTHER_AUDIENCE = 'That delegation does not name that audience.';
+
+const AGENT_STOPPED = 'That agent is not active.';
+
+const OTHER_SESSION = 'That session is not for this agent, delegation ' +
+  'and audience.';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long an ended session is kept. */
+const RETAIN_MS = 30 * DAY_MS;
+
+/** The longest a session lasts, whatever its delegation says. */
+const LIFETIME_MS = 90 * DAY_MS;
+
+/** The most links of a chain that are read. The register's own bound. */
+const CHAIN_MAX = 64;
+
+/** Lifecycles that end a session for good. A pending agent has none. */
+const STOPPED = ['suspended', 'expired', 'revoked', 'terminated'];
+
+type Json = any;
 
 interface SessionLog {
   debug(message: string): void;
@@ -74,30 +100,41 @@ interface SessionCodes {
   tag(code: string): string;
 }
 
-interface SessionDeps {
-  log: SessionLog;
-  errorCodes: SessionCodes;
-  realmId(): string;
-}
-
+/** One session as stored. `endedAt` is 0 while nobody has ended it. */
 interface SessionRow {
   id: string;
   agentId: string;
   delegationId: string;
   audience: string;
+  openedAt: number;
+  expiresAt: number;
+  mark: string;
+  endedAt: number;
+  endReason: string;
+}
+
+/** One session as answered. The instants are ISO 8601, or empty. */
+interface SessionView {
+  id: string;
+  agentId: string;
+  delegationId: string;
+  audience: string;
   live: boolean;
+  openedAt: string;
+  expiresAt: string;
+  endedAt: string;
+  endReason: string;
 }
 
-interface AgentIds {
-  expired: string[];
-  rows: string[];
-}
-
-interface Hold {
-  rows: Map<string, SessionRow>;
-  expired: SessionRow[];
-  expiredById: Map<string, SessionRow>;
-  byAgent: Map<string, AgentIds>;
+interface SessionDeps {
+  log: SessionLog;
+  errorCodes: SessionCodes;
+  store: AgentStore<SessionRow>;
+  now(): number;
+  delegations(): Json;
+  agents(): Json;
+  correlation(): Json;
+  audit(): Json;
 }
 
 interface OpenBody {
@@ -108,18 +145,18 @@ interface OpenBody {
 
 interface SessionOk {
   ok: true;
-  session: SessionRow;
+  session: SessionView;
 }
 
 interface ListOk {
   ok: true;
-  sessions: SessionRow[];
+  sessions: SessionView[];
 }
 
 interface ForAgentOk {
   ok: true;
   authority: false;
-  sessions: SessionRow[];
+  sessions: SessionView[];
 }
 
 interface Refused {
@@ -127,44 +164,91 @@ interface Refused {
   errors: string[];
 }
 
+/** Why a session is not live, and whether that can be written down. */
+interface Dead {
+  reason: string;
+  certain: boolean;
+}
+
+/** What is known of a delegation's chain now. */
+interface Chain {
+  known: boolean;
+  dead: string;
+  mark: string;
+  ids: string[];
+  root: string;
+}
+
+const SESSION_ROWS = {
+  persist: 'agents.sessions',
+  // The key is a random UUID, so a deleted row is never written again.
+  tombstone: true,
+  indexBy: function (row: SessionRow): string[] {
+    const keys = ['agent:' + row.agentId];
+    if (row.endedAt) {
+      keys.push('ended');
+    } else {
+      keys.push('open:' + row.delegationId,
+        'open:' + row.agentId + '\n' + row.delegationId + '\n' +
+        row.audience);
+    }
+    return keys;
+  },
+  // Ending is one way. Two endings become the earlier one.
+  mergeRow: function (mine: SessionRow, theirs: SessionRow): SessionRow {
+    helpers.log.debug("Entering mergeSession().");
+    const mineFirst = mine.endedAt !== theirs.endedAt
+      ? (!theirs.endedAt || (!!mine.endedAt && mine.endedAt < theirs.endedAt))
+      : mine.endReason >= theirs.endReason;
+    helpers.log.debug("Leaving mergeSession().");
+    return mineFirst ? mine : theirs;
+  },
+  expiresAt: function (row: SessionRow): number {
+    return (row.endedAt || row.expiresAt) + RETAIN_MS;
+  }
+};
+
+const sharedSessions = AgentStore.shared<SessionRow>(SESSION_ROWS);
+
 /**
- * The execution sessions of one process (#3028).
+ * The execution sessions of a realm's agents (#3028).
  *
- * Each realm's rows are a field of this instance. Opening a session
- * does not issue a token and does not read the delegation register.
- * `forAgent` reads that realm's index and grants nothing.
+ * Every instance reads the rows all processes share, unless a test
+ * gives it a store of its own.
  */
 class AgentSessions {
-  /** How many rows one realm's `rows` holds, live and ended together. */
-  static readonly LIVE_CAP = 10000;
+  /** How many live sessions one delegation has at a time. */
+  static readonly LIVE_CAP = 100;
 
-  /** How many forcibly ended live rows one realm's `expired` keeps. */
-  static readonly EXPIRED_CAP = 1000;
+  /** How many ended sessions a realm keeps, inside `RETAIN_MS`. */
+  static readonly ENDED_CAP = 10000;
 
-  private readonly byRealm = new Map<string, Hold>();
+  /** How long an ended session is kept. */
+  static readonly RETAIN_MS = RETAIN_MS;
+
+  /** The longest a session lasts. */
+  static readonly LIFETIME_MS = LIFETIME_MS;
+
+  /** The store's options, for a test that merges two rows. */
+  static readonly SESSION_ROWS = SESSION_ROWS;
 
   private readonly deps: SessionDeps;
 
   /**
-   * Builds a store. Each instance has its own rows.
-   *
-   * @param deps - the logger, the error-code table and the realm id;
-   *   omitted uses this module's own
+   * @param deps - replaces any of this module's own: the logger, the
+   *   error codes, the store, the clock and the two registers
    */
-  constructor(deps?: SessionDeps) {
-    const resolved = deps || AgentSessions.defaultDeps();
-    this.deps = resolved;
-    resolved.log.debug("Entering AgentSessions.constructor().");
-    resolved.log.debug("Leaving AgentSessions.constructor().");
+  constructor(deps?: Partial<SessionDeps>) {
+    this.deps = Object.assign(AgentSessions.defaultDeps(), deps || {});
+    this.deps.log.debug("Entering AgentSessions.constructor().");
+    this.deps.log.debug("Leaving AgentSessions.constructor().");
   }
 
   /**
-   * The logger, the error-code table and the ambient realm.
+   * The shared rows, the clock and the two registers a session rests on.
    *
-   * The realm module is required when a session is touched, not while
-   * this module is loading: the singleton is built at load, and a
-   * require of realms from here at load would run that module before
-   * this one had finished.
+   * The registers are required when a session is touched: each of them
+   * reaches this module, and a require at load would close that cycle.
    *
    * @returns the default dependencies
    */
@@ -174,65 +258,34 @@ class AgentSessions {
     return {
       log: helpers.log,
       errorCodes: errorCodes,
-      realmId: function (): string {
-        helpers.log.debug("Entering AgentSessions.realmId().");
-        const realms = require('./realms');
-        const id = String(realms.currentId());
-        helpers.log.debug("Leaving AgentSessions.realmId().");
-        return id;
+      store: sharedSessions,
+      now: function (): number {
+        return Date.now();
+      },
+      delegations: function (): Json {
+        return require('./agent_delegations');
+      },
+      agents: function (): Json {
+        return require('./agents');
+      },
+      correlation: function (): Json {
+        return require('./agent_correlation');
+      },
+      audit: function (): Json {
+        return require('./audit');
       }
     };
   }
 
   /**
-   * The ambient realm's id, including an empty one. An empty id is not
-   * replaced with `default`.
+   * Sessions no other instance sees, for a test.
    *
-   * @returns the realm id
+   * @returns the store
    */
-  private realmKey(): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.realmKey().");
-    const id = String(this.deps.realmId());
-    log.debug("Leaving AgentSessions.realmKey().");
-    return id;
-  }
-
-  /**
-   * The realm's bucket, or null when this realm has never opened a
-   * session. A miss does not create one.
-   *
-   * @returns the bucket, or null
-   */
-  private held(): Hold | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.held().");
-    const hold = this.byRealm.get(this.realmKey()) || null;
-    log.debug("Leaving AgentSessions.held().");
-    return hold;
-  }
-
-  /**
-   * The realm's bucket, creating it on the first successful open.
-   *
-   * @returns the bucket
-   */
-  private ensure(): Hold {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.ensure().");
-    const key = this.realmKey();
-    let hold = this.byRealm.get(key);
-    if (!hold) {
-      hold = {
-        rows: new Map<string, SessionRow>(),
-        expired: [],
-        expiredById: new Map<string, SessionRow>(),
-        byAgent: new Map<string, AgentIds>()
-      };
-      this.byRealm.set(key, hold);
-    }
-    log.debug("Leaving AgentSessions.ensure().");
-    return hold;
+  static localStore(): AgentStore<SessionRow> {
+    helpers.log.debug("Entering AgentSessions.localStore().");
+    helpers.log.debug("Leaving AgentSessions.localStore().");
+    return AgentStore.local<SessionRow>(SESSION_ROWS);
   }
 
   /**
@@ -268,133 +321,6 @@ class AgentSessions {
     log.warn(codes.tag(code) + 'agent sessions: ' + sentence);
     log.debug("Leaving AgentSessions.refuse().");
     return out;
-  }
-
-  /**
-   * A copy, so a caller cannot end a session by writing the object
-   * this store returned.
-   *
-   * @param row - the stored row
-   * @returns the same fields
-   */
-  private copy(row: SessionRow): SessionRow {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.copy().");
-    const out = {
-      id: row.id,
-      agentId: row.agentId,
-      delegationId: row.delegationId,
-      audience: row.audience,
-      live: row.live
-    };
-    log.debug("Leaving AgentSessions.copy().");
-    return out;
-  }
-
-  /**
-   * The id of the oldest row whose liveness is `wantLive`, or empty.
-   * Map order is insertion order, which is age.
-   *
-   * @param hold - the realm's bucket
-   * @param wantLive - true for the oldest live row
-   * @returns the id, or ''
-   */
-  private oldest(hold: Hold, wantLive: boolean): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.oldest().");
-    let found = '';
-    for (const row of hold.rows.values()) {
-      if (row.live === wantLive) {
-        found = row.id;
-        break;
-      }
-    }
-    log.debug("Leaving AgentSessions.oldest().");
-    return found;
-  }
-
-  /**
-   * Keeps a live row that had to be ended to free a slot. The list
-   * drops its oldest row past the cap.
-   *
-   * @param hold - the realm's bucket
-   * @param row - the row, already marked ended
-   */
-  private retainExpired(hold: Hold, row: SessionRow): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.retainExpired().");
-    hold.expired.push(row);
-    hold.expiredById.set(row.id, row);
-    this.index(hold, row, true);
-    while (hold.expired.length > AgentSessions.EXPIRED_CAP) {
-      const dropped = hold.expired.shift();
-      if (dropped) {
-        hold.expiredById.delete(dropped.id);
-        this.unindex(hold, dropped, true);
-      }
-    }
-    log.debug("Leaving AgentSessions.retainExpired().");
-  }
-
-  /**
-   * Frees one slot when this realm's `rows` is at the live cap.
-   *
-   * An ended row is deleted. It is not kept on `expired`: that list is
-   * only for a row that was still live. When none are ended, the
-   * oldest live row is marked ended and only then removed.
-   *
-   * @param hold - the realm's bucket
-   */
-  private makeRoom(hold: Hold): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.makeRoom().");
-    if (hold.rows.size < AgentSessions.LIVE_CAP) {
-      log.debug("Leaving AgentSessions.makeRoom(). Below the cap.");
-      return;
-    }
-    const ended = this.oldest(hold, false);
-    if (ended) {
-      const dropped = hold.rows.get(ended);
-      hold.rows.delete(ended);
-      if (dropped) {
-        this.unindex(hold, dropped, false);
-      }
-      log.debug("Leaving AgentSessions.makeRoom(). Evicted ended.");
-      return;
-    }
-    const live = this.oldest(hold, true);
-    if (!live) {
-      log.debug("Leaving AgentSessions.makeRoom(). Empty.");
-      return;
-    }
-    const row = hold.rows.get(live);
-    if (!row) {
-      log.debug("Leaving AgentSessions.makeRoom(). Missing.");
-      return;
-    }
-    row.live = false;
-    hold.rows.delete(live);
-    this.unindex(hold, row, false);
-    this.retainExpired(hold, row);
-    log.debug("Leaving AgentSessions.makeRoom(). Retained.");
-  }
-
-  /**
-   * The row for an id, in this realm's `rows` or on its expired list.
-   *
-   * @param hold - the realm's bucket, or null when it has none
-   * @param id - the session id
-   * @returns the row, or null
-   */
-  private find(hold: Hold | null, id: string): SessionRow | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.find().");
-    let row: SessionRow | null = null;
-    if (hold) {
-      row = hold.rows.get(id) || hold.expiredById.get(id) || null;
-    }
-    log.debug("Leaving AgentSessions.find().");
-    return row;
   }
 
   /**
@@ -507,202 +433,417 @@ class AgentSessions {
   }
 
   /**
-   * The realm bucket's id lists for one agent, creating them on the
-   * first row filed under that key.
+   * What the delegation register says of one delegation now.
    *
-   * @param hold - the realm's bucket
-   * @param key - the agent key
-   * @returns the two id lists
+   * `mark` is the instant of the last suspension of each link, from the
+   * delegation to the root of its chain. `known` is false when a link
+   * cannot be found, which is no reason to end a session for good.
+   *
+   * @param delegationId - the delegation
+   * @returns the chain
    */
-  private agentIds(hold: Hold, key: string): AgentIds {
+  private chainOf(delegationId: string): Chain {
     const { log } = this.deps;
-    log.debug("Entering AgentSessions.agentIds().");
-    let ids = hold.byAgent.get(key);
-    if (!ids) {
-      ids = { expired: [], rows: [] };
-      hold.byAgent.set(key, ids);
+    log.debug("Entering AgentSessions.chainOf().");
+    const delegations = this.deps.delegations();
+    const marks: string[] = [];
+    const ids: string[] = [];
+    let root = '';
+    let known = true;
+    let dead = '';
+    let id = delegationId;
+    for (let hops = 0; id && known; hops += 1) {
+      const held = hops < CHAIN_MAX ? delegations.read(id) : null;
+      const row = held && held.ok === true ? held.relationship : null;
+      known = !!row;
+      if (row) {
+        const suspended = (row.history || []).filter(function (one: Json) {
+          return one.act === 'suspend';
+        }).pop();
+        marks.push(suspended ? String(suspended.at) : '');
+        ids.push(id);
+        root = String(row.delegator);
+        if (!dead && row.status !== 'active') {
+          dead = 'delegation-' + row.status;
+        } else if (!dead &&
+            Date.parse(row.expiresAt) <= this.deps.now()) {
+          dead = 'delegation-expired';
+        }
+      }
+      id = row && row.parent ? String(row.parent) : '';
     }
-    log.debug("Leaving AgentSessions.agentIds().");
-    return ids;
+    log.debug("Leaving AgentSessions.chainOf(). " + (dead || known));
+    return { known: known, dead: dead, mark: marks.join(' '), ids: ids,
+             root: root };
   }
 
   /**
-   * Files the row's id under its agent. The same id is not filed
-   * twice, so an ended row stays where it was.
+   * Why a stored session is not live now, or null when it is.
    *
-   * @param hold - the realm's bucket
+   * @param row - a row nobody has ended
+   * @returns the reason, or null
+   */
+  private deadNow(row: SessionRow): Dead | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.deadNow().");
+    let out: Dead | null = null;
+    if (!(row.expiresAt > this.deps.now())) {
+      out = { reason: 'expired', certain: true };
+    }
+    try {
+      const chain = out ? null : this.chainOf(row.delegationId);
+      if (chain && chain.dead) {
+        out = { reason: chain.dead, certain: true };
+      } else if (chain && !chain.known) {
+        out = { reason: 'delegation-unknown', certain: false };
+      } else if (chain && chain.mark !== row.mark) {
+        out = { reason: 'delegation-suspended', certain: true };
+      }
+      if (!out) {
+        const held = this.deps.delegations().liveById(row.delegationId);
+        const agents = this.deps.agents();
+        const urn = 'urn:uuid:' + row.agentId;
+        const lifecycle = String(agents.lifecycleOf(urn));
+        if (STOPPED.indexOf(lifecycle) >= 0) {
+          out = { reason: 'agent-' + lifecycle, certain: true };
+        } else if (!held || held.ok !== true) {
+          out = { reason: 'delegation-not-live', certain: false };
+        } else if (agents.issuanceRefusal(urn, held.relationship)) {
+          out = { reason: 'agent-not-active', certain: false };
+        }
+      }
+    } catch (e) {
+      // A register that cannot be read answers nothing about this
+      // session, and a session nothing vouches for is not live.
+      log.debug("Caught in AgentSessions.deadNow(): " +
+        ((e && (e as Error).message) || e));
+      out = { reason: 'unreadable', certain: false };
+    }
+    log.debug("Leaving AgentSessions.deadNow(). " +
+      (out ? out.reason : 'Live.'));
+    return out;
+  }
+
+  /**
+   * One audit row for a session nobody asked an API about: one an issuance
+   * opened, or one that died with what it rested on.
+   *
+   * @param action - the audit action
+   * @param row - the session
+   * @param summary - what happened
+   */
+  private audited(action: string, row: SessionRow, summary: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.audited(). " + action);
+    try {
+      this.deps.audit().audit({
+        action: action, actor: 'urn:uuid:' + row.agentId, outcome: 'success',
+        protocol: 'Agents', channel: 'internal', target: row.id,
+        summary: summary,
+        detail: { sessionId: row.id, agentId: row.agentId,
+                  delegationId: row.delegationId, audience: row.audience }
+      });
+    } catch (e) {
+      // The session is already stored. Losing the row changes nothing.
+      log.debug("Caught in AgentSessions.audited(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentSessions.audited().");
+  }
+
+  /**
+   * Records who and what a new session is, under its own id.
+   *
+   * @param row - the session
+   * @param chain - its delegation's chain
+   */
+  private correlate(row: SessionRow, chain: Chain): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessions.correlate().");
+    try {
+      const urn = 'urn:uuid:' + row.agentId;
+      const agent = this.deps.agents().list({ agent: row.agentId }).agent;
+      this.deps.correlation().record({
+        correlationId: row.id,
+        agent: urn,
+        person: chain.root,
+        sponsor: String((agent && agent.sponsor) || ''),
+        chain: chain.ids
+      });
+    } catch (e) {
+      log.debug("Caught in AgentSessions.correlate(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentSessions.correlate().");
+  }
+
+  /**
+   * Writes a session's ending. The row stays, for `RETAIN_MS`.
+   *
+   * @param id - the session id
+   * @param reason - why it ended
+   * @returns the row as it now is
+   */
+  private end(id: string, reason: string): SessionRow {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.end(). " + reason);
+    const at = this.deps.now();
+    const row = store.change(id, function (one: SessionRow): void {
+      one.endedAt = one.endedAt || at;
+      one.endReason = one.endReason || reason;
+    }) as SessionRow;
+    this.deps.correlation().append(id, 'end', row.endReason);
+    if (reason !== 'terminated') {
+      this.audited('agent.session.terminated', row,
+        'An execution session ended: ' + reason + '.');
+    }
+    RevokingWrites.note('an agent session ended');
+    log.debug("Leaving AgentSessions.end().");
+    return row;
+  }
+
+  /**
+   * One stored row as it is answered: live only if everything it rests
+   * on still is. A certain death is written down on the way.
+   *
    * @param row - the stored row
-   * @param onExpired - true when the row is on `expired`
+   * @returns the session
    */
-  private index(hold: Hold, row: SessionRow, onExpired: boolean): void {
+  private view(row: SessionRow): SessionView {
     const { log } = this.deps;
-    log.debug("Entering AgentSessions.index().");
-    const key = this.agentKey(row.agentId);
-    if (!key || !row.id) {
-      log.debug("Leaving AgentSessions.index(). None.");
-      return;
-    }
-    const ids = this.agentIds(hold, key);
-    const list = onExpired ? ids.expired : ids.rows;
-    if (list.indexOf(row.id) < 0) {
-      list.push(row.id);
-    }
-    log.debug("Leaving AgentSessions.index().");
+    log.debug("Entering AgentSessions.view().");
+    const dead = row.endedAt ? null : this.deadNow(row);
+    const now = dead && dead.certain ? this.end(row.id, dead.reason) : row;
+    const iso = function (at: number): string {
+      return at ? new Date(at).toISOString() : '';
+    };
+    const out: SessionView = {
+      id: now.id,
+      agentId: now.agentId,
+      delegationId: now.delegationId,
+      audience: now.audience,
+      live: !now.endedAt && !dead,
+      openedAt: iso(now.openedAt),
+      expiresAt: iso(now.expiresAt),
+      endedAt: iso(now.endedAt),
+      endReason: now.endReason || (dead ? dead.reason : '')
+    };
+    log.debug("Leaving AgentSessions.view(). " + out.live);
+    return out;
   }
 
   /**
-   * Drops the row's id from the list it was filed on. The other list
-   * is left, and an agent with no ids is removed.
+   * The rows of some keys, oldest first. Filing order differs between
+   * processes, so the order is the rows' own.
    *
-   * @param hold - the realm's bucket
-   * @param row - the row being removed
-   * @param onExpired - true when the row was on `expired`
+   * @param keys - session ids
+   * @returns the rows
    */
-  private unindex(hold: Hold, row: SessionRow, onExpired: boolean): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentSessions.unindex().");
-    const key = this.agentKey(row.agentId);
-    if (!key) {
-      log.debug("Leaving AgentSessions.unindex(). None.");
-      return;
-    }
-    const ids = hold.byAgent.get(key);
-    if (!ids) {
-      log.debug("Leaving AgentSessions.unindex(). Missing.");
-      return;
-    }
-    const list = onExpired ? ids.expired : ids.rows;
-    const at = list.indexOf(row.id);
-    if (at >= 0) {
-      list.splice(at, 1);
-    }
-    if (ids.expired.length === 0 && ids.rows.length === 0) {
-      hold.byAgent.delete(key);
-    }
-    log.debug("Leaving AgentSessions.unindex().");
+  private ordered(keys: string[]): SessionRow[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.ordered().");
+    const rows: SessionRow[] = [];
+    keys.forEach(function (key: string): void {
+      const row = store.get(key);
+      if (row) {
+        rows.push(row);
+      }
+    });
+    rows.sort(function (a: SessionRow, b: SessionRow): number {
+      return a.openedAt - b.openedAt || (a.id < b.id ? -1 : 1);
+    });
+    log.debug("Leaving AgentSessions.ordered(). " + rows.length);
+    return rows;
   }
 
   /**
-   * Opens one live session in the ambient realm. A missing agent,
-   * delegation or audience stores nothing and creates no bucket.
+   * Deletes ended sessions past their retention, and the oldest of a
+   * realm that holds too many of them. A tenth is taken at once, so a
+   * full realm does not sort them at every ending.
+   *
+   * @returns how many were deleted
+   */
+  private prune(): number {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.prune().");
+    const before = this.deps.now() - RETAIN_MS;
+    const ended = store.keys('ended');
+    let drop: string[] = [];
+    if (ended.length > AgentSessions.ENDED_CAP) {
+      drop = ended.map(function (key: string): SessionRow {
+        return store.get(key) as SessionRow;
+      }).sort(function (a: SessionRow, b: SessionRow): number {
+        return a.endedAt - b.endedAt;
+      }).slice(0, ended.length -
+        Math.floor(AgentSessions.ENDED_CAP * 0.9)).map(
+        function (row: SessionRow): string {
+          return row.id;
+        });
+    } else {
+      drop = ended.filter(function (key: string): boolean {
+        return (store.get(key) as SessionRow).endedAt <= before;
+      });
+    }
+    drop.forEach(function (key: string): void {
+      store.remove(key);
+    });
+    log.debug("Leaving AgentSessions.prune(). " + drop.length);
+    return drop.length;
+  }
+
+  /**
+   * The housekeeping of one realm, for the scheduler: writes down every
+   * session that has died unread, and deletes what is past its
+   * retention. No answer depends on it.
+   *
+   * @returns how many were ended and how many deleted
+   */
+  sweep(): { ended: number, removed: number } {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.sweep().");
+    const self = this;
+    let ended = 0;
+    store.all().forEach(function (row: SessionRow): void {
+      if (!row.endedAt && self.view(row).endedAt) {
+        ended += 1;
+      }
+    });
+    const out = { ended: ended, removed: this.prune() };
+    log.debug("Leaving AgentSessions.sweep().");
+    return out;
+  }
+
+  /**
+   * Opens one session in the ambient realm.
    *
    * @param input - `agentId`, `delegationId` and `audience`
    * @returns the session, or a refusal
    */
   open(input: unknown): SessionOk | Refused {
-    const { log } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentSessions.open().");
-    let body: OpenBody = {};
-    if (input && typeof input === 'object') {
-      body = input as OpenBody;
-    }
-    const agentId = this.text(body.agentId);
-    if (!agentId) {
-      const refused = this.refuse('STS-AGENT-0090', NAME_AGENT);
-      log.debug("Leaving AgentSessions.open(). No agent.");
-      return refused;
-    }
+    const body: OpenBody = input && typeof input === 'object' ?
+      input as OpenBody : {};
+    const agentId = this.agentKey(body.agentId);
     const delegationId = this.text(body.delegationId);
-    if (!delegationId) {
-      const refused = this.refuse('STS-AGENT-0090', NAME_DELEGATION);
-      log.debug("Leaving AgentSessions.open(). No delegation.");
-      return refused;
-    }
     const audience = this.text(body.audience);
-    if (!audience) {
-      const refused = this.refuse('STS-AGENT-0090', NAME_AUDIENCE);
-      log.debug("Leaving AgentSessions.open(). No audience.");
+    const missing = !agentId ? NAME_AGENT : !delegationId ? NAME_DELEGATION :
+      !audience ? NAME_AUDIENCE : '';
+    if (missing) {
+      const refused = this.refuse('STS-AGENT-0090', missing);
+      log.debug("Leaving AgentSessions.open(). Not named.");
       return refused;
     }
-    const hold = this.ensure();
-    this.makeRoom(hold);
+    const held = this.deps.delegations().liveById(delegationId);
+    const relationship = held && held.ok === true ? held.relationship : null;
+    if (!relationship) {
+      const refused = this.refuse('STS-AGENT-0390', NO_DELEGATION);
+      log.debug("Leaving AgentSessions.open(). No live delegation.");
+      return refused;
+    }
+    if (this.agentKey(relationship.delegate) !== agentId) {
+      const refused = this.refuse('STS-AGENT-0391', OTHER_AGENT);
+      log.debug("Leaving AgentSessions.open(). Another agent's.");
+      return refused;
+    }
+    if ((relationship.audiences || []).indexOf(audience) < 0) {
+      const refused = this.refuse('STS-AGENT-0392', OTHER_AUDIENCE);
+      log.debug("Leaving AgentSessions.open(). Another audience.");
+      return refused;
+    }
+    if (this.deps.agents().issuanceRefusal('urn:uuid:' + agentId,
+        relationship)) {
+      const refused = this.refuse('STS-AGENT-0393', AGENT_STOPPED);
+      log.debug("Leaving AgentSessions.open(). The agent is not active.");
+      return refused;
+    }
+    this.prune();
+    const live = this.ordered(store.keys('open:' + delegationId));
+    for (let i = 0; i <= live.length - AgentSessions.LIVE_CAP; i += 1) {
+      this.end(live[i].id, 'replaced');
+    }
+    const at = this.deps.now();
+    const chain = this.chainOf(delegationId);
+    const last = live.length ? live[live.length - 1].openedAt : 0;
     const row: SessionRow = {
       id: String(stsCrypto.randomUuid()),
       agentId: agentId,
       delegationId: delegationId,
       audience: audience,
-      live: true
+      // Later than every open one, so "the newest" is never a tie.
+      openedAt: Math.max(at, last + 1),
+      expiresAt: Math.min(Date.parse(relationship.expiresAt),
+        at + LIFETIME_MS),
+      mark: chain.mark,
+      endedAt: 0,
+      endReason: ''
     };
-    hold.rows.set(row.id, row);
-    this.index(hold, row, false);
-    const out = { ok: true as const, session: this.copy(row) };
+    store.put(row.id, row);
+    this.correlate(row, chain);
+    const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.open().");
     return out;
   }
 
   /**
-   * Ends that session and no other, in the ambient realm only. An
-   * ended session stays in `rows` until a later open needs the slot.
-   * A session another realm holds is not this one.
+   * Ends that session and no other, in the ambient realm only.
    *
    * @param id - the session id
    * @returns the ended session, or a refusal
    */
   terminate(id: unknown): SessionOk | Refused {
-    const { log } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentSessions.terminate().");
-    const key = this.text(id);
-    if (!key) {
-      const refused = this.refuse('STS-AGENT-0090', NAME_SESSION);
-      log.debug("Leaving AgentSessions.terminate(). No id.");
-      return refused;
+    const held = this.get(id);
+    if (held.ok !== true) {
+      log.debug("Leaving AgentSessions.terminate(). None.");
+      return held;
     }
-    const hold = this.held();
-    const row = this.find(hold, key);
-    if (!row) {
-      const refused = this.refuse('STS-AGENT-0091', NO_SESSION);
-      log.debug("Leaving AgentSessions.terminate(). Missing.");
-      return refused;
-    }
-    if (!row.live) {
+    const row = store.get(held.session.id) as SessionRow;
+    if (row.endedAt) {
       const refused = this.refuse('STS-AGENT-0092', NOT_LIVE);
       log.debug("Leaving AgentSessions.terminate(). Not live.");
       return refused;
     }
-    row.live = false;
-    if (hold) {
-      this.index(hold, row, false);
-    }
-    const out = { ok: true as const, session: this.copy(row) };
+    const out = {
+      ok: true as const,
+      session: this.view(this.end(row.id, 'terminated'))
+    };
+    this.prune();
     log.debug("Leaving AgentSessions.terminate().");
     return out;
   }
 
   /**
-   * Every retained session in the ambient realm, oldest first. Ended
-   * rows are included. A row dropped from `expired` is not. Another
-   * realm's sessions are not.
+   * Every session the ambient realm holds, oldest first, ended ones
+   * included until their retention passes.
    *
    * @returns `{ ok: true, sessions }`
    */
   list(): ListOk {
-    const { log } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentSessions.list().");
-    const sessions: SessionRow[] = [];
-    const hold = this.held();
-    if (hold) {
-      const self = this;
-      hold.expired.forEach(function (row: SessionRow): void {
-        sessions.push(self.copy(row));
+    const self = this;
+    const keys = store.all().map(function (row: SessionRow): string {
+      return row.id;
+    });
+    const sessions = this.ordered(keys).map(
+      function (row: SessionRow): SessionView {
+        return self.view(row);
       });
-      hold.rows.forEach(function (row: SessionRow): void {
-        sessions.push(self.copy(row));
-      });
-    }
-    const out = { ok: true as const, sessions: sessions };
     log.debug("Leaving AgentSessions.list(). " + sessions.length);
-    return out;
+    return { ok: true, sessions: sessions };
   }
 
   /**
-   * One retained session in the ambient realm. An unknown id, including
-   * one that belongs to another realm, is a refusal, not a live row.
+   * One session of the ambient realm. An unknown id, including one that
+   * belongs to another realm, is a refusal.
    *
    * @param id - the session id
    * @returns the session, or a refusal
    */
   get(id: unknown): SessionOk | Refused {
-    const { log } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentSessions.get().");
     const key = this.text(id);
     if (!key) {
@@ -710,58 +851,100 @@ class AgentSessions {
       log.debug("Leaving AgentSessions.get(). No id.");
       return refused;
     }
-    const row = this.find(this.held(), key);
+    const row = store.get(key);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0091', NO_SESSION);
       log.debug("Leaving AgentSessions.get(). Missing.");
       return refused;
     }
-    const out = { ok: true as const, session: this.copy(row) };
+    const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.get().");
     return out;
   }
 
   /**
-   * This agent's retained sessions, in the order `list()` would
-   * return them. Ended rows stay until retention deletes them.
+   * This agent's sessions, oldest first, ended ones included.
    *
    * Not a refusal when the text is not an agent: a client id, a bare
    * username and `urn:sts:client:` are not looked up, and an
-   * application is not an agent. A client id is not resolved to
-   * `ou=agents`. `authority` is false. This method grants nothing.
+   * application is not an agent. `authority` is false: this grants
+   * nothing.
    *
    * @param agentId - the agent, as a urn, a DN under `ou=agents`, or
    *   the bare uuid
    * @returns `{ ok: true, authority: false, sessions }`
    */
   forAgent(agentId: unknown): ForAgentOk {
-    const { log } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentSessions.forAgent().");
-    const sessions: SessionRow[] = [];
-    if (this.agentQuery(agentId)) {
-      const key = this.agentKey(agentId);
-      const hold = this.held();
-      const ids = key && hold ? hold.byAgent.get(key) : undefined;
-      if (hold && ids) {
-        const order = ids.expired.concat(ids.rows);
-        for (let i = 0; i < order.length; i += 1) {
-          const row = this.find(hold, order[i]);
-          if (row && row.id && this.agentKey(row.agentId) === key) {
-            sessions.push(this.copy(row));
-          }
+    const self = this;
+    const keys = this.agentQuery(agentId) ?
+      store.keys('agent:' + this.agentKey(agentId)) : [];
+    const sessions = this.ordered(keys).map(
+      function (row: SessionRow): SessionView {
+        return self.view(row);
+      });
+    log.debug("Leaving AgentSessions.forAgent(). " + sessions.length);
+    return { ok: true, authority: false, sessions: sessions };
+  }
+
+  /**
+   * The session an issuance runs in. OAuth token exchange, GNAP and
+   * WS-Trust all ask here, so one request gets one answer from each.
+   *
+   * A session the request names, or the one its subject token was first
+   * used in, has to be live and has to be this agent's, on this
+   * delegation, at this audience. It is not replaced by another: an
+   * ended session ends what was started in it.
+   *
+   * @param input - `agentId`, `delegationId`, `audience`, and the
+   *   optional `named` and `prior` session ids
+   * @returns the session, or a refusal
+   */
+  resolve(input: Json): SessionOk | Refused {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.resolve().");
+    const body = input || {};
+    const agentId = this.agentKey(body.agentId);
+    const delegationId = this.text(body.delegationId);
+    const audience = this.text(body.audience);
+    const id = this.text(body.named) || this.text(body.prior);
+    if (id) {
+      const held = this.get(id);
+      let out = held;
+      if (held.ok === true) {
+        const one = held.session;
+        if (one.agentId !== agentId || one.delegationId !== delegationId ||
+            one.audience !== audience) {
+          out = this.refuse('STS-AGENT-0394', OTHER_SESSION);
+        } else if (!one.live) {
+          out = this.refuse('STS-AGENT-0092', NOT_LIVE);
         }
       }
+      log.debug("Leaving AgentSessions.resolve(). Named: " + out.ok);
+      return out;
     }
-    const out = {
-      ok: true as const,
-      authority: false as const,
-      sessions: sessions
-    };
-    log.debug("Leaving AgentSessions.forAgent(). " + sessions.length);
-    return out;
+    const rows = this.ordered(store.keys('open:' + agentId + '\n' +
+      delegationId + '\n' + audience));
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const one = this.view(rows[i]);
+      if (one.live) {
+        log.debug("Leaving AgentSessions.resolve(). The newest.");
+        return { ok: true, session: one };
+      }
+    }
+    const opened = this.open({ agentId: agentId, delegationId: delegationId,
+                               audience: audience });
+    if (opened.ok === true) {
+      this.audited('agent.session.opened',
+        store.get(opened.session.id) as SessionRow,
+        'An issuance opened an execution session.');
+    }
+    log.debug("Leaving AgentSessions.resolve(). Opened: " + opened.ok);
+    return opened;
   }
 }
 
-const agentSessions = new AgentSessions(AgentSessions.defaultDeps());
+const agentSessions = new AgentSessions();
 
 export = agentSessions;

@@ -18,6 +18,11 @@
 //    so it is refused though the application's own semantics allow it. A
 //    revoked delegation, and one that requires an approval, are refused.
 // 4. A suspended credential is issued nothing, for itself either.
+// 5. With two live sessions ActAs is still answered. `wst:AgentSession`
+//    names one, and the delegated token is then held to it. Terminating it
+//    makes the issued token invalid to Validate, and it acts for nobody.
+// 6. A hold on the person's agents at the host stops ActAs for that person,
+//    and not for another person.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
@@ -27,6 +32,7 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./wstrust_chain_kit.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -51,7 +57,7 @@ const READ = 'chain.read';
 const job = kit.counter(log);
 
 // One RST by the agent's client, answered or not.
-async function ask(cast, element, inner) {
+async function ask(cast, element, inner, session) {
   log.debug('Entering ask(). ' + element);
   const tier = cast.webapp;
   const target = element ? chain.tierNamed(cast, tier.next) : tier;
@@ -59,7 +65,10 @@ async function ask(cast, element, inner) {
     headers: { 'Content-Type': 'application/soap+xml',
                Accept: 'application/soap+xml' },
     body: chain.rstWith(chain.usernameToken(tier.identifier, tier.secret),
-      cast.tokenType, target.appliesTo, element, inner || '') });
+      cast.tokenType, target.appliesTo, element, inner || '')
+      .replace('</wst:RequestSecurityToken>', (session
+        ? '<wst:AgentSession>' + session + '</wst:AgentSession>' : '') +
+        '</wst:RequestSecurityToken>') });
   const text = await response.text();
   const token = (/<wsse:BinarySecurityToken[^>]*>([^<]+)</.exec(text) ||
     [])[1] || '';
@@ -80,6 +89,75 @@ function claimsOf(r, what) {
   log.debug('Leaving claimsOf().');
   return JSON.parse(Buffer.from(r.token.split('.')[1], 'base64url')
     .toString());
+}
+
+// What Validate says of a token.
+async function valid(cast, token) {
+  log.debug('Entering valid().');
+  const tier = cast.webapp;
+  const body = chain.rstWith(chain.usernameToken(tier.identifier,
+    tier.secret), cast.tokenType, tier.appliesTo, '', '')
+    .replace('/Issue</wst:RequestType>', '/Validate</wst:RequestType>')
+    .replace('</wst:RequestSecurityToken>', '<wst:ValidateTarget>' +
+      '<wsse:BinarySecurityToken ValueType="' + cast.tokenType + '">' +
+      token + '</wsse:BinarySecurityToken></wst:ValidateTarget>' +
+      '</wst:RequestSecurityToken>');
+  const response = await fetch(BASE + '/sts', { method: 'POST',
+    headers: { 'Content-Type': 'application/soap+xml',
+               Accept: 'application/soap+xml' }, body: body });
+  const text = await response.text();
+  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
+  assert.strictEqual(text.indexOf('STS-'), -1, text);
+  log.debug('Leaving valid().');
+  return /status\/valid</.test(text);
+}
+
+async function sessions(cast, agent, relationship, audience) {
+  log.debug('Entering sessions().');
+  const one = await kit.openSession(BASE, agent.urn, relationship.id,
+    audience);
+  const two = await kit.openSession(BASE, agent.urn, relationship.id,
+    audience);
+  const inner = (await chain.signIn(BASE, cast)).inner;
+  const named = await ask(cast, 'ActAs', inner, one.id);
+  const claims = claimsOf(named, 'ActAs in a session');
+  const other = await ask(cast, 'ActAs', inner, two.id);
+  const unknown = await ask(cast, 'ActAs', inner, 'no-such-session');
+  job.check('5. ActAs names its session, and only that one', function () {
+    assert.strictEqual(claims.sessionId, one.id);
+    assert.ok(fault(other), other.text.slice(0, 500));
+    assert.ok(fault(unknown), unknown.text.slice(0, 500));
+  });
+  const before = await valid(cast, named.token);
+  await kit.admin(BASE, '/agent-sessions/terminate', { id: one.id });
+  const after = await valid(cast, named.token);
+  const late = await ask(cast, 'ActAs', inner);
+  job.check('5. a terminated session ends the token and what follows it',
+    function () {
+      assert.strictEqual(before, true);
+      assert.strictEqual(after, false);
+      assert.ok(fault(late), late.text.slice(0, 500));
+    });
+  log.debug('Leaving sessions().');
+}
+
+async function held(cast, agent, person, hostId, terms) {
+  log.debug('Entering held().');
+  const second = Object.assign({}, cast, { user: 'other-' + TAG });
+  await registry.ensurePerson(BASE, second.user, cast.password);
+  const his = (await chain.signIn(BASE, second)).inner;
+  const other = await kit.personDn(BASE, second.user);
+  await kit.delegate(BASE, other, agent.urn, other, terms);
+  const hers = (await chain.signIn(BASE, cast)).inner;
+  const hold = await kit.hold(BASE, person, hostId);
+  const stopped = await ask(cast, 'ActAs', hers);
+  const served = await ask(cast, 'ActAs', his);
+  job.check('6. a hold stops ActAs for that person only', function () {
+    assert.ok(fault(stopped), stopped.text.slice(0, 500));
+    claimsOf(served, 'ActAs for another person');
+  });
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: hold });
+  log.debug('Leaving held().');
 }
 
 async function test() {
@@ -106,13 +184,10 @@ async function test() {
       });
   }
 
-  await kit.host(BASE, person, tier.identifier);
+  const host = await kit.host(BASE, person, tier.identifier);
   const terms = { scopes: [READ], heldScopes: [READ],
     audiences: [audience] };
   const plain = await kit.delegate(BASE, person, agent.urn, person, terms);
-  // The exchange runs in an execution session of this agent's.
-  await kit.admin(BASE, '/agent-sessions/open', { agentId: agent.urn,
-    delegationId: plain.id, audience: audience });
   const acted = claimsOf(await ask(cast, 'ActAs', inner), 'ActAs');
   log.info('ActAs: ' + JSON.stringify(acted));
   job.check('2. ActAs is answered, and names the relationship',
@@ -120,7 +195,10 @@ async function test() {
       assert.strictEqual(acted.relationshipId, plain.id);
       assert.strictEqual(acted.scope, READ);
       assert.strictEqual(acted.situation, 'agent-for-person');
+      assert.ok(acted.sessionId, JSON.stringify(acted));
     });
+  await sessions(cast, agent, plain, audience);
+  await held(cast, agent, person, host.id, terms);
   const refused = await ask(cast, 'OnBehalfOf', inner);
   job.check('3. OnBehalfOf is refused where impersonation was not ' +
     'delegated', function () {
@@ -154,7 +232,7 @@ async function test() {
     assert.ok(fault(last), last.text.slice(0, 500));
   });
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 7, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 10, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
