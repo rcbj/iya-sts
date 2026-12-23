@@ -162,15 +162,19 @@ async fn a_session_that_exists_is_asked_about_again() {
     tokio::task::spawn_blocking(move || {
         let asked = |who: &str| {
             json!({
-                "application": APP, "kind": "issue-authorization-code",
+                "application": APP,
                 "subject": { "kind": "user", "name": who,
                              "authenticated": true },
                 "claims": null, "session": { "user": { "username": who } },
             })
         };
         let realm = realm::current_id();
-        assert!(!work.policies.issuance(&realm, &asked("bob")).allowed);
-        assert!(work.policies.issuance(&realm, &asked("ann")).allowed);
+        let may = |who: &str| {
+            let kind = Kind::AuthorizationCode;
+            work.policies.issuance(&realm, kind, &asked(who)).allowed
+        };
+        assert!(!may("bob"));
+        assert!(may("ann"));
     })
     .await
     .unwrap();

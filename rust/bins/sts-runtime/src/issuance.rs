@@ -15,8 +15,9 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_oauth::issuance::{
-    kind, Caps, IssuanceGate, Question, Refused, Restrictions,
+    Caps, IssuanceGate, Question, Refused, Restrictions,
 };
+use sts_pdp::issuance::Kind;
 
 use crate::family_kerberos::policy::Policies;
 
@@ -27,10 +28,15 @@ pub struct TokenIssuance {
 
 impl IssuanceGate for TokenIssuance {
     fn check(&self, question: &Question<'_>) -> Result<Caps, Refused> {
+        let Some(kind) = Kind::named(question.kind) else {
+            return Err(Refused::policy(format!(
+                "\"{}\" is nothing the issuance gate knows.",
+                question.kind
+            )));
+        };
         let subject = question.subject;
         let mut asked = json!({
             "application": question.application,
-            "kind": question.kind,
             "subject": {
                 "kind": if subject.application { "application" }
                         else { "user" },
@@ -43,7 +49,7 @@ impl IssuanceGate for TokenIssuance {
             "claims": null,
             // A code goes back through the person's browser; a token is the
             // client's.
-            "browser": question.kind == kind::AUTHORIZATION_CODE,
+            "browser": kind == Kind::AuthorizationCode,
         });
         if !question.act.is_null() {
             asked["actor"] = question.act.clone();
@@ -59,7 +65,7 @@ impl IssuanceGate for TokenIssuance {
         {
             asked["session"] = held;
         }
-        let answer = self.policies.issuance(&realm::current_id(), &asked);
+        let answer = self.policies.issuance(&realm::current_id(), kind, &asked);
         if answer.allowed {
             return Ok(answer.detail.get("conditionalAccess").and_then(
                 |found| Restrictions::of_json(&found["restrictions"]),
@@ -109,7 +115,6 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
     fn certificate_allowed(&self, application: &str, family: &str) -> bool {
         let asked = json!({
             "application": application,
-            "kind": kind::CERTIFICATE,
             "protocolFamilies": [family],
             "rolesWaived": true,
             "deviceDeferred": true,
@@ -119,6 +124,8 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
             },
             "claims": null,
         });
-        self.policies.issuance(&realm::current_id(), &asked).allowed
+        self.policies
+            .issuance(&realm::current_id(), Kind::Certificate, &asked)
+            .allowed
     }
 }

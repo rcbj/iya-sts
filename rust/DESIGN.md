@@ -1226,3 +1226,15 @@ On the cutover release's list (D21) as well.
 * **An application's certificate that is no certificate is refused**, 400 in
   both modes, wherever one is given: at its creation, and at an add, a set or
   an upload. In Node a creation keeps the text as it is.
+
+### 11.6 Deliberate differences in WS-Federation and SCIM Bulk
+
+On the cutover release's list (D21) as well.
+
+* **A WS-Federation sign-in request with a parameter given twice is refused**,
+  400. In Node the values are joined into one string, which then names no
+  relying party and no context anybody sent.
+* **A SCIM Bulk operation that keeps losing to other writers is answered 409 by
+  itself**, and the operations beside it stand. Each operation is a step of its
+  own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
+  operation no status for "try later".

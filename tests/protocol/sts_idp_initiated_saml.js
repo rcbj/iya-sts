@@ -44,7 +44,8 @@
 //      password, for a service provider that allows only `webauthn`, is
 //      sent to sign in again; back from that one trip (`reprompted=1`)
 //      still on a password, it is answered RequestDenied rather than sent
-//      round again.
+//      round again. A SAML 1.1 relying party with the same policy sends
+//      that session to sign in again as well, on either way in.
 //
 // NOT HERE, AND WHY: section D of the in-process file, the step-up on risk.
 // A session's risk comes from the sign-in's assessment over datasets the
@@ -562,6 +563,9 @@ async function setUp() {
                                   { saml11IdpInitiatedSso: "TRUE" }),
     rpClosed: await createApplication(nameFor("rp-sp-off"), "saml11",
                                       { saml11SpInitiatedSso: "FALSE" }),
+    rpMech: await createApplication(nameFor("rp-mech"), "saml11",
+                                    { saml11IdpInitiatedSso: "TRUE",
+                                      appAuthnPolicy: "passkey-only" }),
     cookies: jar()
   };
   log.debug("Leaving setUp().");
@@ -820,6 +824,17 @@ async function sectionE(w) {
     assert.ok(/status:RequestDenied"/.test(backXml), backXml.slice(0, 400));
     assert.ok(!/InResponseTo=/.test(backXml), "an InResponseTo was sent");
   });
+  for (const [name, asks] of [["its TARGET link", {}],
+                              ["its own start", { shire: acsOf(w.rpMech) }]]) {
+    const old = await hop(w.cookies, sso11(w.rpMech, asks));
+    await check("E3. SAML 1.1, " + name + ": the same session at a relying " +
+                "party that allows only webauthn is sent to sign in again",
+                async function () {
+      assert.strictEqual(old.status, HttpStatus.SEE_OTHER, brief(old));
+      assert.ok(/\/authn\//.test(old.location), brief(old));
+      assert.ok(!/name="SAMLResponse"/.test(old.body), brief(old));
+    });
+  }
   log.debug("Leaving sectionE().");
 }
 
@@ -844,7 +859,7 @@ async function test() {
   }
   // A FLOOR ON THE COUNT: a section that stops being called takes its
   // assertions with it and the run would still say "passed".
-  assert.ok(checks >= 22, "only " + checks + " checks ran; a section " +
+  assert.ok(checks >= 24, "only " + checks + " checks ran; a section " +
                           "stopped being called");
   log.info(checks + " checks passed.");
   log.info("Test completed successfully.");

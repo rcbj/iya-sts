@@ -89,6 +89,9 @@ impl sts_oauth::custom_claims::CustomClaims for Staff {
             .unwrap()
             .clone()
     }
+    fn saml_attributes(&self, _: &str, _: &Json) -> Vec<Json> {
+        Vec::new()
+    }
     fn release(&self, _: &mut Map<String, Json>, _: &Json, _: &str) {}
     fn resource_layer(
         &self,

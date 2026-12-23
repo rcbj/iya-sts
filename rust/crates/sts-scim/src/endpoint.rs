@@ -17,7 +17,7 @@ use sts_core::log::tag;
 
 use crate::auth::{AuthDeps, Caller, Denied, Need, Presented, Turnstile};
 use crate::bounds;
-use crate::bulk::{self, Bulk};
+use crate::bulk::{Bulk, Came, Progress, Step};
 use crate::discovery::{self, Limits};
 use crate::error::{ScimError, Thrown};
 use crate::list::{self, Params};
@@ -236,9 +236,82 @@ fn for_the_wire(body: Value) -> Value {
     }
 }
 
+/// A BulkRequest that was let in, and how far it has come.
+#[derive(Debug, Clone)]
+pub struct Bulking {
+    progress: Progress,
+    caller: Caller,
+}
+
+impl Bulking {
+    // A hot path: one operation of a Bulk, inside its span.
+    /// The operation to take next, if there is one.
+    pub fn begin(&mut self) -> Option<Step> {
+        self.progress.begin()
+    }
+
+    // A hot path: one operation of a Bulk, inside its span.
+    /// Keeps what came of an operation.
+    pub fn keep(&mut self, came: Came) {
+        self.progress.keep(came);
+    }
+
+    // A hot path: one per BulkRequest, inside the operation's own span.
+    /// The answer, every operation taken.
+    pub fn answer(self) -> Answer {
+        let done = Outcome::ok(self.progress.response());
+        finished(Ok(done), &Call::Bulk, Some(self.caller))
+    }
+}
+
+/// A request as far as it was taken: answered, or a BulkRequest whose
+/// operations are still to be done, each of them by itself.
+pub enum Begun {
+    Answered(Box<Answer>),
+    Bulk(Box<Bulking>),
+}
+
+enum Ran {
+    Done(Outcome),
+    Bulk(Progress),
+}
+
+fn finished(
+    done: Result<Outcome, Thrown>,
+    call: &Call,
+    caller: Option<Caller>,
+) -> Answer {
+    let mut out = match done {
+        Ok(done) => {
+            let body = done.body.map(for_the_wire);
+            let text = body.map_or(String::new(), |b| format!("{b:#}"));
+            let mut out = answered(done.status, text);
+            let location = done.location.map(|at| ("Location".to_string(), at));
+            out.headers.extend(location);
+            out
+        }
+        Err(e) => {
+            if let Thrown::Type(why) = &e {
+                tracing::error!(
+                    "{}scim: {call:?} failed: {why}",
+                    tag(codes::STS_SCIM_0020)
+                );
+            }
+            refusal(e.into_error())
+        }
+    };
+    if let Some(caller) = &caller {
+        out.headers.extend(caller.headers().iter().cloned());
+    }
+    out.caller = caller;
+    out.admitted = true;
+    out
+}
+
 impl Endpoint {
-    /// Answers a request. CPU work (D22): it verifies a credential, and
-    /// waits for the directory.
+    /// Answers a request, a BulkRequest's operations one after another on
+    /// the caller's thread. [`Self::begin`] is for one who gives each of
+    /// them a unit of its own.
     #[tracing::instrument(level = "debug", skip_all, fields(call = ?call))]
     pub fn answer(
         &self,
@@ -248,8 +321,44 @@ impl Endpoint {
         call: &Call,
         request: &Request,
     ) -> Answer {
+        match self.begin(settings, sent, if_match, call, request) {
+            Begun::Answered(answer) => *answer,
+            Begun::Bulk(mut run) => {
+                while let Some(step) = run.begin() {
+                    let came = self.operation(&run, request, step);
+                    run.keep(came);
+                }
+                run.answer()
+            }
+        }
+    }
+
+    // A hot path: one operation of a Bulk, inside its span.
+    /// Does one operation of a BulkRequest. It reads what it needs itself
+    /// and changes nothing of `run`, so it may be done again.
+    pub fn operation(
+        &self,
+        run: &Bulking,
+        request: &Request,
+        step: Step,
+    ) -> Came {
+        let work = Work::new(&self.service, request, &run.caller);
+        run.progress.act(&work, step)
+    }
+
+    /// Answers a request, or lets a BulkRequest in. CPU work (D22): it verifies a credential, and
+    /// waits for the directory.
+    #[tracing::instrument(level = "debug", skip_all, fields(call = ?call))]
+    pub fn begin(
+        &self,
+        settings: &AuthSettings,
+        sent: &Presented<'_>,
+        if_match: Option<&str>,
+        call: &Call,
+        request: &Request,
+    ) -> Begun {
         if !settings.enabled {
-            return refusal(
+            return Begun::Answered(Box::new(refusal(
                 ScimError::new(
                     501,
                     None,
@@ -259,12 +368,12 @@ impl Endpoint {
                      SCIM_ENABLED=true.",
                 )
                 .coded(codes::STS_SCIM_0001),
-            );
+            )));
         }
         match self.cells.place(call, request) {
             Ok(None) => {}
-            Ok(Some(answer)) => return answer,
-            Err(e) => return refusal(e),
+            Ok(Some(answer)) => return Begun::Answered(Box::new(answer)),
+            Err(e) => return Begun::Answered(Box::new(refusal(e))),
         }
         let turnstile = Turnstile {
             deps: &self.auth,
@@ -279,7 +388,7 @@ impl Endpoint {
             Err(Denied { error, headers }) => {
                 let mut out = refusal(error);
                 out.headers.extend(headers);
-                return out;
+                return Begun::Answered(Box::new(out));
             }
         };
         let changes = matches!(
@@ -291,32 +400,17 @@ impl Endpoint {
             .map_or(Ok(()), |e| Err(Thrown::from(e)));
         let done = bounded
             .and_then(|()| self.run(settings, caller.as_ref(), call, request));
-        let mut out = match done {
-            Ok(done) => {
-                let body = done.body.map(for_the_wire);
-                let text = body.map_or(String::new(), |b| format!("{b:#}"));
-                let mut out = answered(done.status, text);
-                let location =
-                    done.location.map(|at| ("Location".to_string(), at));
-                out.headers.extend(location);
-                out
+        let done = match (done, &caller) {
+            (Ok(Ran::Bulk(progress)), Some(caller)) => {
+                let caller = caller.clone();
+                return Begun::Bulk(Box::new(Bulking { progress, caller }));
             }
-            Err(e) => {
-                if let Thrown::Type(why) = &e {
-                    tracing::error!(
-                        "{}scim: {call:?} failed: {why}",
-                        tag(codes::STS_SCIM_0020)
-                    );
-                }
-                refusal(e.into_error())
-            }
+            // `run()` lets nobody unnamed that far.
+            (Ok(Ran::Bulk(_)), None) => Err(unnamed()),
+            (Ok(Ran::Done(done)), _) => Ok(done),
+            (Err(e), _) => Err(e),
         };
-        if let Some(caller) = &caller {
-            out.headers.extend(caller.headers().iter().cloned());
-        }
-        out.caller = caller;
-        out.admitted = true;
-        out
+        Begun::Answered(Box::new(finished(done, call, caller)))
     }
 
     fn run(
@@ -325,20 +419,16 @@ impl Endpoint {
         caller: Option<&Caller>,
         call: &Call,
         request: &Request,
-    ) -> Result<Outcome, Thrown> {
+    ) -> Result<Ran, Thrown> {
         if let Some(done) = self.published(settings, call, request)? {
-            return Ok(done);
+            return Ok(Ran::Done(done));
         }
         // Nothing below answers anybody who is not somebody.
         let Some(caller) = caller else {
-            return Err(coded(
-                codes::STS_SCIM_0058,
-                401,
-                "This operation requires a credential.",
-            ));
+            return Err(unnamed());
         };
         let mut work = Work::new(&self.service, request, caller);
-        match call {
+        let done = match call {
             Call::List(kind) => work.list(*kind, &work.params()?),
             Call::Search(kind) => {
                 let body = self.search_body(&work)?;
@@ -371,10 +461,11 @@ impl Endpoint {
                 }
                 let most = work.settings.bulk_max_operations;
                 let bulk = Bulk::read(body.as_ref(), most)?;
-                Ok(Outcome::ok(bulk::apply(&work, &bulk)))
+                return Ok(Ran::Bulk(Progress::of(bulk)));
             }
             _ => Err(nothing_at(request.method, "")),
-        }
+        };
+        done.map(Ran::Done)
     }
 
     fn search_body(&self, work: &Work<'_>) -> Result<Value, Thrown> {
@@ -437,6 +528,14 @@ impl Endpoint {
         };
         Ok(Some(Outcome::ok(body)))
     }
+}
+
+fn unnamed() -> Thrown {
+    coded(
+        codes::STS_SCIM_0058,
+        401,
+        "This operation requires a credential.",
+    )
 }
 
 fn nothing_at(method: Method, path: &str) -> Thrown {

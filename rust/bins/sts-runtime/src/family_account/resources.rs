@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value as Json};
 use sts_mgmt_api::account::{Asked, Out};
 use sts_oauth::consent::{Agreed, ConsentRegister, APPLIED_ATTRIBUTE};
-use sts_pdp::issuance::kind;
+use sts_pdp::issuance::Kind;
 use sts_registers::applications::checks::uris::permission_operator_code_problem;
 use sts_registers::applications::tables::Tables;
 use sts_registers::js::locale_compare;
@@ -36,12 +36,12 @@ const OIDC_SCOPES: [&str; 6] = [
 
 /// `SIGN_IN_FAMILIES`: the family, what the gate is asked about, and how
 /// the page says it.
-const SIGN_IN_FAMILIES: [(&str, &str, &str); 5] = [
-    ("oidc", kind::ID_TOKEN, "an ID Token"),
-    ("oauth2", kind::ACCESS_TOKEN, "an access token"),
-    ("saml2", kind::SAML_ASSERTION, "a SAML 2.0 assertion"),
-    ("saml11", kind::SAML_ASSERTION, "a SAML 1.1 assertion"),
-    ("wsfed", kind::WSFED_TOKEN, "a WS-Federation token"),
+const SIGN_IN_FAMILIES: [(&str, Kind, &str); 5] = [
+    ("oidc", Kind::IdToken, "an ID Token"),
+    ("oauth2", Kind::AccessToken, "an access token"),
+    ("saml2", Kind::SamlAssertion, "a SAML 2.0 assertion"),
+    ("saml11", Kind::SamlAssertion, "a SAML 1.1 assertion"),
+    ("wsfed", Kind::WsFedToken, "a WS-Federation token"),
 ];
 
 fn text(value: &Json) -> String {
@@ -178,25 +178,28 @@ impl Account {
             return Reach::NoSignIn;
         }
         let identifier = text(&app["identifier"]);
-        let mut answered: Vec<(&str, bool)> = Vec::new();
-        for (_, kind, _) in &families {
-            if answered.iter().any(|(k, _)| k == kind) {
+        let mut answered: Vec<(Kind, bool)> = Vec::new();
+        for &&(_, kind, _) in &families {
+            if answered.iter().any(|(k, _)| *k == kind) {
                 continue;
             }
-            let answer = self.shared.issuance.check(&json!({
-                "application": identifier, "kind": kind, "preview": true,
-                "subject": { "kind": "user", "name": asked.who(),
-                             "authenticated": true },
-            }));
+            let answer = self.shared.issuance.check(
+                kind,
+                &json!({
+                    "application": identifier, "preview": true,
+                    "subject": { "kind": "user", "name": asked.who(),
+                                 "authenticated": true },
+                }),
+            );
             answered.push((kind, answer.allowed));
         }
         let (permitted, withheld): (Vec<_>, Vec<_>) = families
             .into_iter()
-            .partition(|(_, kind, _)| answered.contains(&(kind, true)));
+            .partition(|(_, kind, _)| answered.contains(&(*kind, true)));
         if permitted.is_empty() {
             return Reach::Refused;
         }
-        let label = |row: &(&'static str, &str, &str)| {
+        let label = |row: &(&'static str, Kind, &str)| {
             Tables::get().protocol(row.0).map_or(row.0, |p| p.label)
         };
         let mut ways: Vec<&str> = Vec::new();

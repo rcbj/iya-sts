@@ -18,7 +18,7 @@ use sts_credentials::js;
 use sts_credentials::phishing::PhishingResistance;
 use sts_oauth::signin::Begin;
 use sts_pdp::answer::Answer;
-use sts_pdp::issuance::kind;
+use sts_pdp::issuance::Kind;
 use sts_saml::binding::{self as wire, encode_uri_component};
 use sts_saml::request::{read_authn_request, AuthnRequest};
 use sts_ws_federation::return_address::is_http_url;
@@ -832,7 +832,7 @@ impl Saml {
             // or came back short.
             return self.came_back_short(&flow, codes::STS_SAML_0055, true);
         };
-        let gate = self.gate(sp, &session, true);
+        let gate = self.gate(sp, &session, GivenTo::Browser);
         if !gate.allowed {
             let again = !returned && !request.is_passive;
             if let Some(allowed) =
@@ -1186,9 +1186,9 @@ impl Saml {
         &self,
         sp: &str,
         session: &Json,
-        browser: bool,
+        given: GivenTo,
     ) -> Answer {
-        self.gate_for("saml2", sp, session, browser)
+        self.gate_for("saml2", sp, session, given)
     }
 
     /// The same, for either version of SAML.
@@ -1198,21 +1198,23 @@ impl Saml {
         family: &str,
         sp: &str,
         session: &Json,
-        browser: bool,
+        given: GivenTo,
     ) -> Answer {
-        self.shared.issuance.check(&json!({
-            "application": sp,
-            "kind": kind::SAML_ASSERTION,
-            "protocolFamilies": [family],
-            "subject": {
-                "kind": "user",
-                "name": username(session),
-                "authenticated": session["authenticated"] != json!(false),
-            },
-            "claims": null,
-            "session": session,
-            "browser": browser,
-        }))
+        self.shared.issuance.check(
+            Kind::SamlAssertion,
+            &json!({
+                "application": sp,
+                "protocolFamilies": [family],
+                "subject": {
+                    "kind": "user",
+                    "name": username(session),
+                    "authenticated": session["authenticated"] != json!(false),
+                },
+                "claims": null,
+                "session": session,
+                "browser": given == GivenTo::Browser,
+            }),
+        )
     }
 
     /// `unsolicitedSignOn()`: `/saml2/unsolicited?providerId=…`.
@@ -1445,7 +1447,7 @@ impl Saml {
                      (identity-provider-initiated)",
             "fields": { "samlEntityId": sp },
         }));
-        let gate = self.gate(sp, &session, true);
+        let gate = self.gate(sp, &session, GivenTo::Browser);
         let reprompted = params.get(REPROMPTED) == "1";
         if !gate.allowed {
             let back = {
@@ -1577,6 +1579,14 @@ fn replayed(
             ),
         }),
     }
+}
+
+/// Who is handed the assertion. How the person signed in is asked about for
+/// a browser only: there is nobody to send to sign in again behind a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GivenTo {
+    Browser,
+    Service,
 }
 
 // A member the gate's answer carries, where it says anything.

@@ -30,7 +30,7 @@ use sts_credentials::phishing::PhishingResistance;
 use sts_directory::{AccountLock, EntryExt};
 use sts_pdp::answer::Answer;
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
-use sts_pdp::issuance::{HeldToken, IssuanceFacts, IssuanceGate, SignIn};
+use sts_pdp::issuance::{HeldToken, IssuanceFacts, IssuanceGate, Kind, SignIn};
 use sts_pdp::ports::{Asked, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
 use sts_pdp::say::Sentence;
@@ -494,13 +494,14 @@ impl Issuance {
         ))
     }
 
-    /// `gate.check(asked)`, `asked` as Node's callers write it.
+    /// `gate.check(asked)`, `asked` as Node's callers write it but for its
+    /// `kind`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn check(&self, asked: &Json) -> Answer {
+    pub fn check(&self, kind: Kind, asked: &Json) -> Answer {
         if let Some(refused) = self.refused_on_risk(asked) {
             return refused;
         }
-        self.gate.check(&realm::current_id(), asked)
+        self.gate.check(&realm::current_id(), kind, asked)
     }
 
     /// `authn.roleChoiceOwed(session, application)`, of this realm.
@@ -508,6 +509,22 @@ impl Issuance {
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
         role_choice_owed(&self.eligibility, session, application)
     }
+}
+
+// A question that names nothing the gate knows, refused.
+fn unknown_kind(asked: &Json) -> Answer {
+    tracing::error!(
+        "{}issuance: \"{}\" is nothing the issuance gate knows, so it is \
+         refused for \"{}\".",
+        tag(codes::STS_XACML_0183),
+        text(&asked["kind"]),
+        text(&asked["application"]),
+    );
+    Answer::refused(
+        "Indeterminate",
+        Sentence::say("refusals.policy.noIssuanceDecision"),
+        Some(codes::STS_XACML_0183),
+    )
 }
 
 /// `authn.roleChoiceOwed(session, application)`: whether the person has
@@ -725,7 +742,10 @@ impl sts_authn::ports::Gate for SignInGateSlot {
             ));
         };
         let gate = &shared.issuance.gate;
-        answered(&gate.check(&realm::current_id(), ask))
+        answered(&match Kind::named(text(&ask["kind"])) {
+            Some(kind) => gate.check(&realm::current_id(), kind, ask),
+            None => unknown_kind(ask),
+        })
     }
 
     // With nobody to ask, no sign-in goes on as if nothing were required.

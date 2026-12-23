@@ -51,7 +51,7 @@ use sts_gnap::subject::{Person, Release, SamlRead, SubjectPorts};
 use sts_oauth::client_auth::CertificateDoor as _;
 use sts_oauth::delegation_acts::Act;
 use sts_oauth::delegation_policy;
-use sts_pdp::issuance::kind;
+use sts_pdp::issuance::Kind;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
 use sts_trust::ports::Outbound as _;
@@ -1191,13 +1191,13 @@ impl Service for World {
         };
         let answer = policies.gate().check(
             &realm::current_id(),
+            match what {
+                Issued::AccessToken => Kind::AccessToken,
+                Issued::IdToken => Kind::IdToken,
+                Issued::SamlAssertion => Kind::SamlAssertion,
+            },
             &json!({
                 "application": application,
-                "kind": match what {
-                    Issued::AccessToken => kind::ACCESS_TOKEN,
-                    Issued::IdToken => kind::ID_TOKEN,
-                    Issued::SamlAssertion => kind::SAML_ASSERTION,
-                },
                 "protocolFamilies": ["gnap"],
                 "subject": { "kind": subject, "name": name,
                              "authenticated": true },
