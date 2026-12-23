@@ -55,6 +55,16 @@ impl SerialTurn {
     }
 }
 
+/// A request that ended in the middle, its client gone, wrote into the copy
+/// what nobody will take back: it goes before the next one's turn.
+impl Drop for SerialTurn {
+    fn drop(&mut self) {
+        if matches!(*self.has(), Has::It(_)) {
+            self.dir.drop_unwritten();
+        }
+    }
+}
+
 impl Turn for SerialTurn {
     fn settle(&self) {
         self.dir.write_back();

@@ -183,7 +183,7 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refresh(&self) {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
-        self.dir.reload();
+        self.dir.refresh();
     }
 
     /// Reads the ambient realm's directory; `None` where the realm has

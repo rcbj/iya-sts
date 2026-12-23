@@ -8,6 +8,7 @@
 #![allow(clippy::unwrap_used)] // tests
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,6 +78,12 @@ fn write(dir: &LiveDir, key: &str, who: &str) {
     mine.attributes.insert("description".into(), count);
     let pairs: Vec<_> = mine.attributes.into_iter().collect();
     tree.put_entry(r, &mine.dn, &pairs, None, None).unwrap();
+}
+
+/// What is waited for, by name: a test that hangs says where.
+async fn soon<T>(what: &str, work: impl Future<Output = T>) -> T {
+    let done = tokio::time::timeout(SOON, work).await;
+    done.unwrap_or_else(|_| panic!("{what}: not after {SOON:?}"))
 }
 
 /// A server that takes a connection and says nothing, until it is let.
@@ -170,7 +177,7 @@ async fn a_request_that_waits_outside_keeps_nobody_waiting() {
         let router = routes(&stack, to);
         let (r, path) = (router.clone(), format!("/ask/{key}/slow/after"));
         let slow = tokio::spawn(async move { send(&r, path).await });
-        asked.notified().await;
+        soon("the peer is asked", asked.notified()).await;
         let many = (0..30).map(|i| {
             let (r, key) = (router.clone(), key.clone());
             tokio::spawn(async move {
@@ -184,9 +191,12 @@ async fn a_request_that_waits_outside_keeps_nobody_waiting() {
         }
         assert_eq!(held(&stack, &key, "description"), "30");
         speak.notify_one();
-        assert_eq!(slow.await.unwrap(), (200, "slow".into()));
+        assert_eq!(
+            soon("the request that waited", slow).await.unwrap(),
+            (200, "slow".into())
+        );
         assert_eq!(held(&stack, &key, "description"), "31", "one was lost");
-        stack.stop().await;
+        soon("the stop", stack.stop()).await;
     }
 }
 
@@ -204,7 +214,7 @@ async fn what_is_not_committed_during_a_wait_is_put_over_nobodys_write() {
         let router = routes(&stack, to);
         let (r, path) = (router.clone(), format!("/ask/{key}/slow/before"));
         let slow = tokio::spawn(async move { send(&r, path).await });
-        asked.notified().await;
+        soon("the peer is asked", asked.notified()).await;
         let wrote = if overtaken { &key } else { &second };
         let write = send(&router, format!("/write/{wrote}/fast/200"));
         let write = tokio::time::timeout(SOON, write).await.unwrap();
@@ -212,7 +222,7 @@ async fn what_is_not_committed_during_a_wait_is_put_over_nobodys_write() {
         assert_eq!(held(&stack, wrote, "sn"), "fast");
         assert_eq!(held(&stack, wrote, "description"), "1", "it was read");
         speak.notify_one();
-        let (status, _) = slow.await.unwrap();
+        let (status, _) = soon("the request that waited", slow).await.unwrap();
         if overtaken {
             assert_eq!(status, 503);
             assert_eq!(held(&stack, &key, "sn"), "fast");
@@ -225,7 +235,7 @@ async fn what_is_not_committed_during_a_wait_is_put_over_nobodys_write() {
         let next = send(&router, format!("/write/{key}/next/200"));
         assert_eq!(tokio::time::timeout(SOON, next).await.unwrap().0, 200);
         assert_eq!(held(&stack, &key, "description"), "2");
-        stack.stop().await;
+        soon("the stop", stack.stop()).await;
     }
 }
 
@@ -239,15 +249,18 @@ async fn without_units_what_was_written_before_a_wait_is_everybodys() {
     let router = routes(&stack, to);
     let (r, path) = (router.clone(), format!("/ask/{key}/slow/before"));
     let slow = tokio::spawn(async move { send(&r, path).await });
-    asked.notified().await;
+    soon("the peer is asked", asked.notified()).await;
     assert_eq!(held(&stack, &key, "sn"), "slow");
     let write = send(&router, format!("/write/{key}/fast/200"));
     let write = tokio::time::timeout(SOON, write).await.unwrap();
     assert_eq!(write.0, 200);
     speak.notify_one();
-    assert_eq!(slow.await.unwrap(), (200, "fast".into()));
+    assert_eq!(
+        soon("the request that waited", slow).await.unwrap(),
+        (200, "fast".into())
+    );
     assert_eq!(held(&stack, &key, "description"), "2");
-    stack.stop().await;
+    soon("the stop", stack.stop()).await;
 }
 
 /// A request given up by its client while it waits leaves the turn to the
@@ -262,18 +275,105 @@ async fn a_request_dropped_while_it_waits_leaves_no_turn_taken() {
         let router = routes(&stack, to);
         let (r, path) = (router.clone(), format!("/ask/{key}/slow/before"));
         let slow = tokio::spawn(async move { send(&r, path).await });
-        asked.notified().await;
+        soon("the peer is asked", asked.notified()).await;
         slow.abort();
-        assert!(slow.await.unwrap_err().is_cancelled());
+        assert!(soon("the request that waited", slow)
+            .await
+            .unwrap_err()
+            .is_cancelled());
         for i in 0..3 {
+            // Of the family's jobs and requests, which have no turn.
+            stack.admin.dir.refresh();
             let next = send(&router, format!("/write/{key}/w{i}/200"));
             let next = tokio::time::timeout(SOON, next).await.unwrap();
             assert_eq!(next.0, 200);
         }
         let all = if atomic { "3" } else { "4" };
         assert_eq!(held(&stack, &key, "description"), all);
-        stack.stop().await;
+        soon("the stop", stack.stop()).await;
     }
+}
+
+/// WHO HAS NO TURN REFILLS THE COPY AS WELL, a sweep or another door's
+/// request: it takes nothing away that is written there and not taken back
+/// yet, not even where others changed the same entry, or a realm was made,
+/// meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refill_beside_a_request_takes_nothing_of_it_away() {
+    let stack = stack(false).await;
+    let (key, entry) = role(&stack, "one");
+    stack.directory.put(REALM, entry);
+    let dir = &stack.admin.dir;
+    for realm_made in [false, true] {
+        // As a request has it: the scheduler's first jobs write here too.
+        let _turn = stack.admin.serial.lock().await;
+        let before: u32 = held(&stack, &key, "description").parse().unwrap();
+        dir.reload();
+        write(dir, &key, "mine");
+        let mut theirs = stack.directory.entry_at(REALM, &key).unwrap();
+        let said = format!("theirs {realm_made}");
+        theirs.attributes.insert("l".into(), vec![said.clone()]);
+        stack.directory.put(REALM, theirs);
+        if realm_made {
+            let none = serde_json::Map::new();
+            let made = stack.lifecycle.create("acme", "", "", "", &none, false);
+            made.unwrap();
+        }
+        dir.refresh();
+        assert_eq!(read(dir, &key).as_deref(), Some("mine"));
+        dir.write_back();
+        let now = held(&stack, &key, "description");
+        assert_eq!(now, (before + 1).to_string(), "it was taken away");
+        assert_eq!(held(&stack, &key, "l"), said, "somebody's was undone");
+        // And one that nobody takes back is not in the way of theirs.
+        write(dir, &key, "given up");
+        let mut theirs = stack.directory.entry_at(REALM, &key).unwrap();
+        theirs.attributes.insert("sn".into(), vec!["theirs".into()]);
+        stack.directory.put(REALM, theirs);
+        dir.refresh();
+        dir.drop_unwritten();
+        assert_eq!(read(dir, &key).as_deref(), Some("theirs"));
+    }
+    soon("the stop", stack.stop()).await;
+}
+
+/// The two at once, as often as they can: neither waits for the other for
+/// ever, and no write is lost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refills_and_writes_at_once_end_and_lose_nothing() {
+    const WRITES: usize = 3000;
+    let stack = stack(false).await;
+    let (key, entry) = role(&stack, "one");
+    stack.directory.put(REALM, entry);
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let beside = (0..3).map(|_| {
+        let (stack, done) = (stack.clone(), done.clone());
+        std::thread::spawn(move || {
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                stack.admin.dir.refresh();
+            }
+        })
+    });
+    let beside: Vec<_> = beside.collect();
+    let (tell, told) = tokio::sync::oneshot::channel();
+    let (one, at) = (stack.clone(), key.clone());
+    // Threads of the test's own: one that hangs does not keep it.
+    std::thread::spawn(move || {
+        for _ in 0..WRITES {
+            let _turn = one.admin.serial.blocking_lock();
+            one.admin.dir.reload();
+            write(&one.admin.dir, &at, "mine");
+            one.admin.dir.write_back();
+        }
+        tell.send(()).unwrap();
+    });
+    let ended = tokio::time::timeout(4 * SOON, told).await;
+    ended.expect("they wait for each other").unwrap();
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    beside.into_iter().for_each(|t| t.join().unwrap());
+    let held = held(&stack, &key, "description");
+    assert_eq!(held, WRITES.to_string());
+    soon("the stop", stack.stop()).await;
 }
 
 /// A client that sends its body slowly has no turn yet.
@@ -299,7 +399,7 @@ async fn a_body_that_does_not_come_keeps_nobody_waiting() {
     let write = tokio::time::timeout(SOON, write).await;
     assert_eq!(write.expect("it waited for a body").0, 200);
     slow.abort();
-    stack.stop().await;
+    soon("the stop", stack.stop()).await;
 }
 
 /// WHAT ONE OPERATION WROTE AND HAS NOT COMMITTED is read by no other one
@@ -386,7 +486,7 @@ async fn nobody_reads_what_another_has_not_committed() {
         let (nobodys, theirs) = others(true);
         assert_eq!((&nobodys.1, &theirs.1), (&vec_of(now), &vec_of(now)));
         assert_eq!(read(&dir, &made).is_some(), kept);
-        stack.stop().await;
+        soon("the stop", stack.stop()).await;
     }
 }
 
@@ -451,7 +551,7 @@ async fn nobody_reads_an_uncommitted_kerberos_write() {
         let now = if kept { "me" } else { "nobody" };
         assert_eq!(others(), is(now));
         assert_eq!(held(&stack, &key, "sn"), now);
-        stack.stop().await;
+        soon("the stop", stack.stop()).await;
     }
 }
 
@@ -554,5 +654,5 @@ async fn readers_see_whole_operations_while_others_write() {
         assert!(one.join().unwrap() > 0);
     }
     assert_eq!(held(&stack, &two, "description"), kept.to_string());
-    stack.stop().await;
+    soon("the stop", stack.stop()).await;
 }

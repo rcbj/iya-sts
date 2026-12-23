@@ -291,6 +291,27 @@ impl LiveDir {
         self.copy.reload();
     }
 
+    /// The same for whoever has no turn at writing it
+    /// ([`LiveCopy::refresh`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.copy.refresh();
+    }
+
+    /// Takes out what somebody wrote and will not take back any more. For
+    /// whoever has the turn.
+    // A hot path (the end of every turn), so it carries no span.
+    pub(crate) fn drop_unwritten(&self) {
+        let left = {
+            let _tree =
+                self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+            self.copy.touched.any(&|_, _| true)
+        };
+        if left {
+            self.reload();
+        }
+    }
+
     /// Puts every entry the request wrote back into the live directory and
     /// marks it for the store's next flush; an entry the request removed is
     /// removed there.
@@ -3033,7 +3054,7 @@ impl AdminStack {
                         .is_some_and(|r| !t.realms()[r].entries.is_empty())
                 });
                 if !filled {
-                    filler.reload();
+                    filler.refresh();
                 }
             }),
         });
@@ -3048,7 +3069,7 @@ impl AdminStack {
                         .is_some_and(|r| !t.realms()[r].entries.is_empty())
                 });
                 if !filled {
-                    claimer.dir.reload();
+                    claimer.dir.refresh();
                 }
                 claimer.note_console_sign_in(who, amr, how);
             }));
@@ -3244,11 +3265,15 @@ impl AdminStack {
                     // In a unit it is the unit's, to its end: the next
                     // request works on what this one committed.
                     let run = next.run(request);
-                    let response = match unit::hold_turn(of, || turn) {
+                    // Outside one it is this function's, until what the
+                    // request wrote is taken back.
+                    let mine = unit::hold_turn(of, || turn);
+                    let response = match &mine {
                         None => run.await,
-                        Some(turn) => unit::in_turn(turn, run).await,
+                        Some(turn) => unit::in_turn(turn.clone(), run).await,
                     };
                     dir.write_back();
+                    drop(mine);
                     response
                 }
             },

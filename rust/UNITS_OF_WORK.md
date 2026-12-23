@@ -229,7 +229,10 @@ refusal that is committed, and each has its answer:
 What the unit itself writes does not count: an administrator may lock their
 own account. A unit that wrote nothing is not asked again. With units off
 there is no end to ask at, as in Node, and a lock committed on another node is
-seen once its change arrives.
+seen once its change arrives. With units on, a unit that is asked this reads
+the change log before its commit (`Persistence::sync_now()`, one pull, shared
+by the units that wait together), so a lock another node had committed by then
+stops it too; where the log cannot be read, the unit is not kept.
 
 ### 5.4 What is not in the write set
 
@@ -444,6 +447,13 @@ operation as it is and every store writes at once, as before.
   waits for whoever is fetching it: it is a wait outside too, or the fetcher
   could not have its turn back. `unit_rules.rs` holds the door to the rule
   (every way through it), and a family that talks over a connection of its own.
+* **Who has no turn refills the copy as well**: a sweep, or a door that only
+  reads. Such a refill (`LiveCopy::refresh()`) takes nothing away that is
+  written in the copy and not yet taken back. Outside a unit nothing says whose
+  that is, so it is the turn that tells: `reload()`, which clears what somebody
+  left, is for whoever has it. The turn is kept until the request's writes are
+  taken back, and a request that ended in the middle has its own cleared with
+  its turn. **Locks: the tree's first, then the count the copy was made at.**
 * **What a copy's writer decided from other entries** is held in one of two
   ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
   writes with what was written since; a family's act is refused where anybody

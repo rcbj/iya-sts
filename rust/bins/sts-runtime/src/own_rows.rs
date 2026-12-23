@@ -165,12 +165,23 @@ impl OwnRows {
     }
 
     // A hot path (every refill), so it carries no span.
+    /// What the caller, or whoever else has no operation, wrote into the
+    /// tree and has not taken back to the live directory.
+    pub fn unwritten(&self) -> HashSet<At> {
+        self.touched.all().into_iter().collect()
+    }
+
+    // A hot path (every refill), so it carries no span.
     /// The caller's rows that are to be put back as they are committed: what
-    /// it wrote into the tree and not into the live directory, what a part
-    /// of it wrote that was rolled back, and all it has where it was put
-    /// aside.
-    pub fn to_refill(&self) -> Vec<At> {
-        let mut out = self.touched.take();
+    /// it wrote into the tree and not into the live directory, unless that
+    /// is to be `kept`, what a part of it wrote that was rolled back, and
+    /// all it has where it was put aside.
+    pub fn to_refill(&self, kept: bool) -> Vec<At> {
+        let mut out = if kept {
+            Vec::new()
+        } else {
+            self.touched.take()
+        };
         let mut layered = lock(&self.layered);
         let laid = &mut layered.laid;
         if let Some(me) = &laid.whose {

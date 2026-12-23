@@ -17,6 +17,7 @@
 //! request wrote into the copy before that, it alone sees
 //! ([`crate::own_rows`]).
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sts_core::realm::{self, RealmRegistry};
@@ -42,6 +43,15 @@ impl Touched {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(more);
+    }
+
+    // A hot path (asked by every refresh), so it carries no span.
+    /// The writes so far.
+    pub fn all(&self) -> Vec<(String, String)> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     // A hot path (asked by every refill), so it carries no span.
@@ -86,7 +96,12 @@ pub struct LiveCopy {
     pub live: Arc<MemoryDirectory>,
     pub tree: Arc<SharedDirectory>,
     pub touched: Arc<Touched>,
+    /// Taken after the tree's lock, by everybody who takes both.
     made_at: Mutex<Option<MadeAt>>,
+    /// Changed by others while somebody had a write there that was not
+    /// taken back yet ([`LiveCopy::refresh`]): brought up to date by the
+    /// next refill that finds it so no more.
+    passed_over: Mutex<HashSet<At>>,
     own: Arc<OwnRows>,
 }
 
@@ -133,6 +148,7 @@ impl LiveCopy {
             tree,
             touched,
             made_at: Mutex::new(None),
+            passed_over: Mutex::default(),
             own,
         }
     }
@@ -193,44 +209,85 @@ impl LiveCopy {
     }
 
     /// Brings the copy up to date with the live directory, before a request
-    /// reads it.
+    /// that HAS THE TURN at writing it reads it: what is written in it and
+    /// not taken back was left by somebody who gave up, and goes.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
         // All of a unit of work or nothing of it.
-        self.live.view(|| self.refill());
+        self.live.view(|| self.refill(false));
     }
 
-    fn refill(&self) {
+    /// The same for whoever has no turn. Somebody else may be in the middle
+    /// of a request, with writes in the copy that it has not taken back:
+    /// those stay. Outside a unit of work nothing else tells whose they are,
+    /// and a sweep's refill took an administrator's change away between the
+    /// change and its writing back, with 200 for an answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.live.view(|| self.refill(true));
+    }
+
+    fn refill(&self, beside: bool) {
         let realms = self.realms();
+        // The tree first: who writes back has it when it comes for the count
+        // ([`LiveCopy::wrote`]).
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let mut at =
             self.made_at.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut passed = self
+            .passed_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let kept = if beside {
+            self.own.unwritten()
+        } else {
+            HashSet::new()
+        };
         let now = self.live.changes();
         let changed = at
             .as_ref()
             .filter(|(_, r)| *r == realms)
             .and_then(|(seen, _)| self.live.changed_since(*seen));
-        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-        let own = self.own.to_refill();
+        let mut own = self.own.to_refill(beside);
+        own.extend(std::mem::take(&mut *passed));
         match changed {
             // What others wrote since — a password set, a sign-in's entry —
             // entry by entry, and what the caller wrote and never took back
             // to the live directory put back as the live directory has it.
             Some(changed) => {
-                for one in changed.iter().chain(&own) {
+                let all = || changed.iter().chain(&own);
+                for one in all().filter(|at| !kept.contains(at)) {
                     let held = self.live.committed_row(&one.0, &one.1);
                     place(&mut tree, one, held.as_deref().cloned());
                     self.own.set_base(one, held);
                 }
-                self.own.refilled(changed.iter().chain(&own));
+                self.own.refilled(all().filter(|at| !kept.contains(at)));
+                passed.extend(all().filter(|at| kept.contains(at)).cloned());
             }
             // The first copy, a realm made, removed or replaced whole, or a
             // log that no longer reaches back.
-            None => *tree = self.fresh(&realms),
+            None => {
+                let rows = kept.iter().map(|at| {
+                    let r = tree.realms().iter().position(|t| t.id == at.0);
+                    let entry = r.and_then(|r| tree.get(r, &at.1).cloned());
+                    (at.clone(), entry, self.own.base(at))
+                });
+                let rows: Vec<_> = rows.collect();
+                *tree = self.fresh(&realms);
+                // Not in a realm that is no more.
+                let held = |at: &At| realms.iter().any(|(id, _)| *id == at.0);
+                for (at, entry, base) in rows {
+                    if held(&at) {
+                        place(&mut tree, &at, entry);
+                        self.own.set_base(&at, base);
+                        passed.insert(at);
+                    }
+                }
+            }
         }
         if self.own.written_back() {
             self.lay_over(&mut tree, &realms);
         }
-        drop(tree);
         *at = Some((now, realms));
     }
 
