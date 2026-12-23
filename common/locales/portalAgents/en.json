@@ -162,5 +162,16 @@
   "sponsorship.ownerStateValue": "{value, select, active {Enabled} disabled {Disabled} gone {Gone} unknown {Could not be read} other {{value}}}",
   "sponsorship.lifecycle": "{value, select, pending {Pending} active {Active} suspended {Suspended} restricted {Restricted} quarantined {In quarantine} expired {Expired} revoked {Revoked} terminated {Terminated} other {{value}}}",
   "delegation.backupGroup": "Backup approver group",
-  "delegation.backupGroupHint": "If you are not available, or have not answered in half of the time, every member of this group with an email address is asked. Leave empty and nobody else is asked."
+  "delegation.backupGroupHint": "If you are not available, or have not answered in half of the time, every member of this group with an email address is asked. Leave empty and nobody else is asked.",
+  "evidence.heading": "Workload evidence",
+  "evidence.lead": "Say in your own words what runs behind this agent's credential, and how you know. The record keeps a digest of your text and not the text itself.",
+  "evidence.linkExpires": "This link expires",
+  "evidence.credential": "SPIFFE credential",
+  "evidence.text": "Your evidence",
+  "evidence.textHint": "At most 4096 characters. Keep a copy if you need the words again.",
+  "evidence.days": "Days the evidence counts",
+  "evidence.submit": "Submit evidence",
+  "evidence.recorded": "Your evidence is recorded.",
+  "evidence.done": "Your evidence is recorded, and the link is used up.",
+  "evidence.again": "Ask whoever sent the link for a new one if you still need it."
 }

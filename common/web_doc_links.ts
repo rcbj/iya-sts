@@ -460,6 +460,8 @@ const PORTAL: Record<string, string> = {
   '/portal/agent-sponsorships/record': 'agent-governance.html',
   '/portal/agent-delegations/delegation':
     'user-facing-pages.html#agent-delegations',
+  '/portal/agent-evidence':
+    'user-facing-pages.html#the-workload-evidence-page',
   '/portal/device': 'configure-oidc-flows.html',
   '/portal/claim-sources': 'oauth-oidc.html',
   '/portal/connected-accounts': 'federation-consumer-providers.html',

@@ -444,6 +444,9 @@ async function operations(t, p) {
   const old = delegations.read(id);
   t.check(old.ok === true && old.relationship.operations.length === 0,
     'fixture: it is stored with none', JSON.stringify(old));
+  t.equal(codeOf(await delegations.complete(id, Array.from({ length: 65 },
+    (_one, i) => 'op' + i))), 'STS-AGENT-0421',
+  '7. nor with more operations than a delegation may list');
   t.equal(codeOf(await delegations.complete(id, [])), 'STS-AGENT-0708',
     '7. completing it with none is refused');
   const stale = JSON.parse(JSON.stringify(old.relationship));

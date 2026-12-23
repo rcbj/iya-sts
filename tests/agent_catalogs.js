@@ -150,6 +150,11 @@ const VIEWS = {
       }), paging: PAGING };
   }).concat([{ kind: 'accountability', record: null, check: null,
                rules: {}, rows: [] }]),
+  '/portal/agent-evidence': [
+    { kind: 'evidence', agent: '1', agentName: '2', token: '3',
+      credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
+    { kind: 'evidence', submitted: true },
+    { kind: 'evidence', refused: '7' }],
   '/admin/agents': [
     { found: true, agent: AGENT, liveDelegations: [{ id: '1',
       delegator: '2', status: 'active', operations: ['3'],

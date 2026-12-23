@@ -8023,17 +8023,6 @@ const ENDPOINTS: EndpointEntry[] = [
           'agent\'s owner, an operator or an administrator, at the ' +
           'address the directory holds. Mirrors POST ' +
           '/admin/agent-evidence/offer.' },
-  { path: '/admin-api/agent-evidence/reveal', group: 'Management API',
-    name: 'Reveal a workload-evidence token', specs: ['openapi'],
-    effect: 'mints a token for an offered link',
-    what: 'NON-SPEC (#3028). Returns a token for the link, once. ' +
-          'Mirrors POST /admin/agent-evidence/reveal.' },
-  { path: '/admin-api/agent-evidence/submit', group: 'Management API',
-    name: 'Submit workload evidence', specs: ['openapi'],
-    effect: 'spends a workload-evidence link',
-    what: 'NON-SPEC (#3028). Only the person the link was sent to, ' +
-          'as their token names them, can submit. Mirrors POST ' +
-          '/admin/agent-evidence/submit.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +

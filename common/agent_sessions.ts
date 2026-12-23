@@ -47,6 +47,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
 import AgentStore = require('./agent_store');
+import writeScope = require('../persistence/write_scope');
 import RevokingWrites = require('./revoking_writes');
 
 const NAME_AGENT = 'Name the agent.';
@@ -963,8 +964,13 @@ class AgentSessions {
         return { ok: true, session: one };
       }
     }
-    const opened = this.open({ agentId: agentId, delegationId: delegationId,
-                               audience: audience });
+    // The next request takes this session before this one has ended, so it is
+    // no part of this one's unit of work: rolled back with it, the session
+    // the other's token names would be gone. One with no token in it gives
+    // nobody anything.
+    const opened = writeScope.independent(() => this.open({
+      agentId: agentId, delegationId: delegationId, audience: audience })) as
+        SessionOk | Refused;
     if (opened.ok === true) {
       this.audited('agent.session.opened',
         store.get(opened.session.id) as SessionRow,

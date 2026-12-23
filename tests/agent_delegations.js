@@ -98,6 +98,9 @@ const EXPIRED_CODE = 'STS-AGENT-0077';
 const NO_EXPIRY_CODE = 'STS-AGENT-0078';
 const HELD_CODE = 'STS-AGENT-0079';
 const EMPTY_CODE = 'STS-AGENT-0080';
+const LONG_CODE = 'STS-AGENT-0421';
+const LONG = 'A list of a delegation has at most 64 values, of at most ' +
+  '1024 characters each.';
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -1113,6 +1116,44 @@ function policyHook(t) {
   log.debug('Leaving policyHook().');
 }
 
+// How long a list may be, for a person's delegation and a passed-on one.
+function longLists(t) {
+  log.debug('Entering longLists().');
+  t.log.info('=== 12. how long a list may be ===');
+  const made = engine();
+  const eng = made.eng;
+  const words = (n) => Array.from({ length: n }, (_, i) => 'v' + i);
+  const agent = (_, i) => 'urn:uuid:00000000-0000-4000-8000-' +
+    String(i).padStart(12, '0');
+  const lists = { scopes: words, audiences: words, resources: words,
+    operations: words, heldScopes: words,
+    delegates: (n) => Array.from({ length: n }, agent) };
+  const top = grant(eng, { depth: 2, delegates: [AGENT_B] });
+  Object.keys(lists).forEach(function (name) {
+    expect(t, grant(eng, { delegate: AGENT_C, [name]: lists[name](65) }),
+      LONG_CODE, LONG, '12. 65 ' + name);
+    expect(t, eng.grant({ parent: top.relationship.id, delegator: AGENT_A,
+      delegate: AGENT_B, sponsor: SPONSOR, [name]: lists[name](65) }),
+    LONG_CODE, LONG, '12. 65 ' + name + ' passed on');
+  });
+  expect(t, grant(eng, { delegate: AGENT_C, resources: ['x'.repeat(1025)] }),
+    LONG_CODE, LONG, '12. one value that is too long');
+  const most = grant(eng, { delegate: AGENT_C, scopes: words(64),
+    heldScopes: words(64), audiences: words(64),
+    resources: words(63).concat('x'.repeat(1024)), operations: words(64) });
+  t.check(most.ok === true, '12. the most there may be',
+          JSON.stringify(most).slice(0, 300));
+  const id = most.relationship.id;
+  made.store.read(id).scopes = words(65);
+  expect(t, eng.liveById(id), LONG_CODE, LONG,
+    '12. a stored row with more is not live');
+  t.check(eng.read(id).relationship.scopes.length === 65,
+    '12. it can be read');
+  t.check(eng.revoke(id).ok === true &&
+    eng.read(id).relationship.status === 'revoked', '12. and ended');
+  log.debug('Leaving longLists().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   t.equal(delegations.instanceOrigin(), 'default',
@@ -1131,6 +1172,7 @@ function run(t) {
   intersection(t);
   held(t);
   policyHook(t);
+  longLists(t);
   cap(t);
   log.debug('Leaving run().');
 }

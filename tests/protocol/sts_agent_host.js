@@ -591,25 +591,16 @@ async function operatorRules(cast, id) {
 
 async function evidenceRules(cast) {
   log.debug('Entering evidenceRules().');
-  const digest = crypto.createHash('sha256').update(STAMP).digest('hex');
   const stranger = await call('POST', EVIDENCE + '/offer', {
-    agentId: cast.agent, digest: digest, addresseeDn: BOB,
-    addresseeRole: 'owner' });
+    agentId: cast.agent, addresseeDn: BOB, addresseeRole: 'owner' });
   check('a person the body calls the owner is not mailed a link',
     function () {
       refused(stranger, HttpStatus.BAD_REQUEST);
     });
   const unknown = await call('POST', EVIDENCE + '/offer', {
-    agentId: crypto.randomUUID(), digest: digest, addresseeDn: ALICE });
+    agentId: crypto.randomUUID(), addresseeDn: ALICE });
   check('an agent the register does not hold has no link', function () {
     refused(unknown, HttpStatus.BAD_REQUEST, 'No such agent.');
-  });
-  const guessed = await call('POST', EVIDENCE + '/submit', {
-    token: crypto.randomBytes(32).toString('base64url'), text: 'mine',
-    actorDn: cast.alice });
-  check('a guessed token submits nothing', function () {
-    refused(guessed, HttpStatus.BAD_REQUEST,
-      'No such workload-evidence link.');
   });
   log.debug('Leaving evidenceRules().');
 }
@@ -641,7 +632,7 @@ async function main() {
     allRefused(gone, NO_HOST);
     assert.strictEqual(left.body.total, 0, left.text.slice(0, 300));
   });
-  assert.strictEqual(checks, 28, checks + ' checks ran');
+  assert.strictEqual(checks, 27, checks + ' checks ran');
   log.info('sts_agent_host: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

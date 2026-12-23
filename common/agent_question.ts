@@ -275,6 +275,12 @@ class AgentQuestion {
     const delegations = this.deps.delegations();
     const party = delegations.AgentDelegations.party;
     const leaf = rows[0];
+    // A row from before there was a limit can be read and ended. Its lists
+    // are not put to a policy.
+    if (rows.some((row) => delegations.AgentDelegations.oversized(row))) {
+      throw new Unanswered('oversized', 'a delegation of the chain has a ' +
+        'list that is too long');
+    }
     const first = party(rows[rows.length - 1].delegator);
     const links = rows.map(function (row): Link {
       return { id: String(row.id), status: String(row.status || ''),

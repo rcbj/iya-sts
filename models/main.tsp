@@ -65,6 +65,7 @@ import "./api/report.tsp";
 import "./api/authn.tsp";
 import "./api/account.tsp";
 import "./api/agent_portal.tsp";
+import "./api/agent_evidence.tsp";
 import "./api/management.tsp";
 import "./api/console.tsp";
 import "./api/gnap.tsp";

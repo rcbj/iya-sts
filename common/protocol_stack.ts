@@ -668,6 +668,9 @@ class ProtocolStack {
     this.build('portal/portal_agent_accountability',
                require('../portal/portal_agent_accountability'),
                'PortalAgentAccountability');
+    this.build('portal/portal_agent_evidence',
+               require('../portal/portal_agent_evidence'),
+               'PortalAgentEvidence');
     // #1180: /portal/access-requests, where an approver decides an AuthZEN
     // access request. It reaches the AuthZEN family (23c-ii) only when
     // asked, so building it here loads none of it.

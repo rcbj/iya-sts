@@ -50,6 +50,7 @@ import AgentHostPages = require('./web_agent_hosts');
 import AgentDelegationPages = require('./web_agent_delegations');
 import AgentSponsorshipPages = require('./web_agent_sponsorships');
 import AgentAccountabilityPages = require('./web_agent_accountability');
+import AgentEvidencePage = require('./web_agent_evidence');
 import AccessRequestPages = require('./web_access_requests');
 import AccessRequestFormPages = require('./web_access_request');
 import DevicePages = require('./web_device');
@@ -94,6 +95,7 @@ const PAGES: PortalPage[] = [].concat(
   AgentDelegationPages.PAGES,
   AgentSponsorshipPages.PAGES,
   AgentAccountabilityPages.PAGES,
+  AgentEvidencePage.PAGES,
   AccessRequestPages.PAGES,
   AccessRequestFormPages.PAGES,
   DevicePages.PAGES,
