@@ -51,6 +51,7 @@
 import errorCodes = require('./error_codes');
 import helpers = require('./helpers');
 import stsCrypto = require('./crypto');
+import writeScope = require('../persistence/write_scope');
 import AgentStore = require('./agent_store');
 import counters = require('../cluster/cluster_counters');
 
@@ -658,7 +659,8 @@ class AgentStanding {
       log.debug("Leaving AgentStanding.take(). No run left.");
       return { ok: false, reason: 'over' };
     }
-    store.change(id, function (copy) {
+    // The counter has given the run whatever becomes of this request.
+    store.touch(id, function (copy) {
       copy.taken = Math.max(copy.taken, next.value);
     });
     log.debug("Leaving AgentStanding.take(). Run " + next.value + ".");
@@ -675,12 +677,17 @@ class AgentStanding {
   ran(id: string, asked: Json): void {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.ran().");
-    store.change(id, function (copy) {
-      copy.used = AgentStore.union(copy.used,
-        [AgentStanding.usedKey(asked)]).sort();
-      if (asked.hostId && copy.hosts.length < AgentStanding.LIST_CAP) {
-        copy.hosts = AgentStore.union(copy.hosts, [asked.hostId]).sort();
-      }
+    // Once the token stands. Until then the transaction's claim and its
+    // spent row keep it from another run, and a request that is rolled back
+    // gives the claim back.
+    writeScope.afterCommit(function (): void {
+      store.touch(id, function (copy) {
+        copy.used = AgentStore.union(copy.used,
+          [AgentStanding.usedKey(asked)]).sort();
+        if (asked.hostId && copy.hosts.length < AgentStanding.LIST_CAP) {
+          copy.hosts = AgentStore.union(copy.hosts, [asked.hostId]).sort();
+        }
+      });
     });
     log.debug("Leaving AgentStanding.ran().");
   }
@@ -691,7 +698,8 @@ class AgentStanding {
       actor: string, code?: string): Promise<boolean> {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.stop(). " + state + " " + reason);
-    const row = store.change(id, function (copy) {
+    // It stays ended if the request that ended it is rolled back.
+    const row = store.touch(id, function (copy) {
       copy.state = state;
       copy.reason = reason;
       copy.revision += 1;
@@ -854,7 +862,7 @@ class AgentStanding {
       // A policy that is off, or cannot be read, gives no run anyway.
       if (policy && policy.endOnNewError &&
           row.knownErrors.indexOf(errorClass) < 0) {
-        store.change(id, function (copy) {
+        store.touch(id, function (copy) {
           copy.knownErrors = AgentStore.union(copy.knownErrors,
             [errorClass]).sort().slice(0, AgentStanding.LIST_CAP);
         });

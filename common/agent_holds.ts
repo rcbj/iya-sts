@@ -76,7 +76,6 @@
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
-import nodeCrypto = require('crypto');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import stsCrypto = require('./crypto');
@@ -449,7 +448,7 @@ class AgentHolds {
         return Date.now();
       },
       id: function () {
-        return nodeCrypto.randomUUID();
+        return stsCrypto.randomUuid();
       },
       signals: agentSignals,
       claims: clusterClaims as unknown as HoldClaims,

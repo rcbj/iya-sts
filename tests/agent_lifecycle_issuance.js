@@ -102,7 +102,8 @@ function clientFor(agent, clientId, ownerDn) {
 function grantBody(from, to, sponsor, extra) {
   log.debug('Entering grantBody().');
   const body = Object.assign({ delegator: from, delegate: to,
-    sponsor: sponsor, scopes: [SCOPE], heldScopes: [SCOPE],
+    sponsor: sponsor,
+    operations: ['read'], scopes: [SCOPE], heldScopes: [SCOPE],
     audiences: [AUDIENCE], expiresAt: FUTURE }, extra || {});
   log.debug('Leaving grantBody().');
   return body;
@@ -343,7 +344,7 @@ function everyDoor(t, ctx) {
       return ctx.gnap.agentRefusal({ client: { instanceId: client } }, app);
     },
     'a WS-Trust request': function () {
-      const out = ctx.wst.agentRefusal([client]);
+      const out = ctx.wst.agentItself([client], AUDIENCE, '', null);
       return out && { code: out.errorCode };
     },
     'a renewal': function () {

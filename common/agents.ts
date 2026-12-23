@@ -71,7 +71,7 @@
 // entry's createTimestamp is DirectoryEntry's field.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import spiffeId = require('../spiffe/spiffe_id');
 import errorCodes = require('./error_codes');
@@ -309,9 +309,6 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 
 const AGENT_NOT_ACTIVE = 'That agent is not active.';
 
-// More hops than any delegation's depth allows, so a loop ends.
-const CHAIN_MAX = 64;
-
 const CANNOT_DELEGATE =
   'A restricted agent cannot delegate further.';
 
@@ -343,6 +340,9 @@ const NOT_RESUMED = 'The agent is still suspended: its delegations could ' +
   'not all be stored suspended first.';
 
 const STALE_USE = 'The agent has no current attestation.';
+
+const NO_WORKLOAD_TO_ATTEST = 'The agent has no SPIFFE credential to ' +
+  'attest.';
 
 const REGISTER_UNREADABLE = 'The agent register could not be read.';
 
@@ -664,7 +664,9 @@ class Agents {
       stsAgentSponsor: [held.sponsor],
       stsAgentLifecycle: [held.lifecycle],
       stsAgentLifecycleChange: [held.lifecycleChange],
-      stsAgentCreatedBy: [held.createdBy]
+      stsAgentCreatedBy: [held.createdBy],
+      // Whatever this register writes has been counted (`write()`).
+      stsAgentCounted: ['TRUE']
     };
     if (held.displayName) {
       attributes.stsAgentDisplayName = [held.displayName];
@@ -1364,12 +1366,15 @@ class Agents {
    * What one entry records, for the directory's index: a slot for each
    * credential reference and attestation digest, or `slots` null and the
    * raw text where the records cannot be parsed. It reads the entry given
-   * and nothing else, because the index keeps the answer.
+   * and nothing else, because the index keeps the answer. `until` is when
+   * the agent stops being present: 0 for one that has ended, and Infinity
+   * for one that does not expire.
    *
    * @param row - `{ dn, attributes }` from the directory
-   * @returns `{ slots }` or `{ slots: null, raw }`
+   * @returns `{ slots, until }` or `{ slots: null, raw, until }`
    */
-  recordedSlots(row: Json): { slots: string[] | null, raw?: string } {
+  recordedSlots(row: Json):
+      { slots: string[] | null, raw?: string, until?: number } {
     const { log } = this.deps;
     log.debug("Entering Agents.recordedSlots().");
     const held = this.heldOf(row || {});
@@ -1377,10 +1382,13 @@ class Agents {
       log.debug("Leaving Agents.recordedSlots(). Not an agent.");
       return { slots: [] };
     }
+    const until = ['expired', 'revoked', 'terminated']
+      .indexOf(held.lifecycle) >= 0 ? 0
+      : (Date.parse(held.expiresAt) || Infinity);
     const bundle = Agents.bundle(held.records);
     if (!bundle) {
       log.debug("Leaving Agents.recordedSlots(). Unreadable.");
-      return { slots: null, raw: held.records };
+      return { slots: null, raw: held.records, until: until };
     }
     const slots = bundle.credentials.map(function (cred: Cred): string {
       return Agents.slotOf(cred.kind, cred.ref);
@@ -1390,7 +1398,79 @@ class Agents {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
-    return { slots: slots };
+    return { slots: slots, until: until };
+  }
+
+  /**
+   * How many agents of this realm have not ended: neither revoked, nor
+   * terminated, nor past their expiry. The directory's index says it.
+   *
+   * @returns the count
+   */
+  presentCount(): number {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.presentCount().");
+    const n = Number(credentials.agentStore('presentAgentCount',
+      [(row: Json) => this.recordedSlots(row), Date.now()])) || 0;
+    log.debug("Leaving Agents.presentCount(). " + n);
+    return n;
+  }
+
+  /**
+   * The agent a name is, for the statistics: an id, a `urn:uuid:` or a
+   * distinguished name under `ou=agents` that the register holds. A person,
+   * a client id and any other workload are none.
+   *
+   * @param name - what a party was called
+   * @returns the id and whether the entry says it was counted, or null
+   */
+  counted(name: unknown): { id: string, counted: boolean } | null {
+    const { log, credentials, map } = this.deps;
+    log.debug("Entering Agents.counted().");
+    const text = String(name || '').trim();
+    const dn = /^cn=([^,]+),\s*ou=agents(,|$)/i.exec(text);
+    const id = (dn ? dn[1] : text.replace(/^urn:uuid:/i, '')).toLowerCase();
+    const row = /^[0-9a-z-]{1,128}$/.test(id)
+      ? credentials.agentStore('readAgentEntry', [id]) : null;
+    if (!row || !row.attributes) {
+      log.debug("Leaving Agents.counted(). No agent.");
+      return null;
+    }
+    log.debug("Leaving Agents.counted(). An agent.");
+    return { id: id,
+             counted: !!map.fieldOf('Agent', 'counted', row.attributes) };
+  }
+
+  /**
+   * Writes on an entry that it has been counted, for one an LDAP client
+   * added.
+   *
+   * @param id - the agent's id
+   */
+  markCounted(id: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.markCounted().");
+    const held = this.one(id);
+    if (held) {
+      this.write(held);
+    }
+    log.debug("Leaving Agents.markCounted(). " + !!held);
+  }
+
+  /**
+   * The one agent an OAuth client is a credential of, whatever the
+   * credential's state, for counting what that client was answered.
+   *
+   * @param clientId - the client a request named
+   * @returns the agent's id, or ''
+   */
+  holderOfClient(clientId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.holderOfClient().");
+    const holders = this.clientHolders(String(clientId || '').trim())
+      .holders;
+    log.debug("Leaving Agents.holderOfClient(). " + holders.length);
+    return holders.length === 1 ? holders[0].identifier : '';
   }
 
   /**
@@ -1630,8 +1710,13 @@ class Agents {
   write(held: Held): boolean {
     const { log, credentials } = this.deps;
     log.debug("Entering Agents.write(). " + held.identifier);
+    const before = this.counted(held.identifier);
     const ok = !!credentials.agentStore('writeAgentEntry',
       [held.identifier, Agents.attributesOf(held)]);
+    if (ok && before && !before.counted) {
+      // An entry an LDAP client added, changed here for the first time.
+      require('./agent_metrics').met(held.identifier);
+    }
     log.debug("Leaving Agents.write(). " + ok);
     return ok;
   }
@@ -2141,7 +2226,7 @@ class Agents {
       log.debug("Leaving Agents.create(). Owner inactive.");
       return refused;
     }
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const held: Held = {
       identifier: id,
       dn: '',
@@ -2189,17 +2274,36 @@ class Agents {
   }
 
   /**
-   * A registration, a destruction or a departure from the live set.
-   * The directory write has already succeeded. This cut does not
-   * count it.
+   * A registration, a destruction or a departure from the live set, told
+   * to the statistics (`agent_metrics.ts`). The directory write has
+   * already succeeded. An agent may be ended again, and is counted at the
+   * first: its own history says which this is.
    *
-   * @param _id - the agent
+   * @param id - the agent
    * @param _form - the body
-   * @param _what - `registered`, `destroyed` or `left`
+   * @param what - `registered`, `destroyed` or `left`
    */
-  noted(_id: string, _form: Json, _what: string): void {
+  noted(id: string, _form: Json, what: string): void {
     const { log } = this.deps;
-    log.debug("Entering Agents.noted().");
+    log.debug("Entering Agents.noted(). " + what);
+    const metrics = require('./agent_metrics');
+    if (what === 'registered') {
+      metrics.registered(id);
+      log.debug("Leaving Agents.noted(). Registered.");
+      return;
+    }
+    const held = this.one(id);
+    const ends = Agents.historyOf(held ? held.lifecycleChange : '')
+      .map(function (one: Json): string {
+        return String(one.to || '');
+      });
+    const destroyed = ends.filter(function (to: string): boolean {
+      return to === 'revoked' || to === 'terminated';
+    }).length;
+    const ended = destroyed + ends.filter(function (to: string): boolean {
+      return to === 'expired';
+    }).length;
+    metrics.gone(id, what === 'destroyed' && destroyed === 1, ended === 1);
     log.debug("Leaving Agents.noted().");
   }
 
@@ -3233,7 +3337,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     bundle.credentials.push({
       id: id,
       kind: kind,
@@ -3313,7 +3417,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     Agents.shift(current, 'revoked', 'rotate', actor,
       properties.AGENT_HISTORY_MAX);
     bundle.credentials.push({
@@ -3424,79 +3528,211 @@ class Agents {
    * @returns the result
    */
   attest(held: Held, form: Json, actor: string): Json {
-    const { log, properties } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering Agents.attest(). actor=" + actor);
+    const read = this.readAttestation(held, form);
+    if (read.ok !== true) {
+      log.debug("Leaving Agents.attest(). Refused.");
+      return read;
+    }
+    const done = this.storeDigest(held, read.credential, read.digest,
+      read.expiresAt, actor);
+    log.debug("Leaving Agents.attest().");
+    return done;
+  }
+
+  /**
+   * What an attestation names, hashed, with nothing stored.
+   *
+   * @param held - the agent
+   * @param form - `credential`, `attestation` and `expiresAt`
+   * @returns the credential, the digest and the expiry, or the refusal
+   */
+  private readAttestation(held: Held, form: Json): Json {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.readAttestation().");
     const bundle = Agents.bundle(held.records);
     if (!bundle) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
-      log.debug("Leaving Agents.attest(). Unreadable.");
+      log.debug("Leaving Agents.readAttestation(). Unreadable.");
       return refused;
     }
     const current = Agents.findCredential(bundle,
       String((form && form.credential) || '').trim());
     if (!current) {
       const refused = this.refuse('STS-AGENT-0013', 'No such credential.');
-      log.debug("Leaving Agents.attest(). None.");
+      log.debug("Leaving Agents.readAttestation(). None.");
       return refused;
     }
     if (current.kind !== 'spiffe') {
       const refused = this.refuse('STS-AGENT-0009',
         'That credential is not a SPIFFE binding.');
-      log.debug("Leaving Agents.attest(). Kind.");
+      log.debug("Leaving Agents.readAttestation(). Kind.");
       return refused;
     }
     if (current.status === 'revoked') {
       const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
-      log.debug("Leaving Agents.attest(). Revoked.");
+      log.debug("Leaving Agents.readAttestation(). Revoked.");
       return refused;
     }
     const text = this.readText(form && form.attestation,
       properties.AGENT_ATTESTATION_TEXT_MAX);
-    if (!text.ok) {
+    if (!text.ok || !text.value) {
       const refused = this.refuse('STS-AGENT-0009',
         'The attestation was rejected.');
-      log.debug("Leaving Agents.attest(). Text.");
+      log.debug("Leaving Agents.readAttestation(). Text.");
       return refused;
     }
-    if (!text.value) {
-      const refused = this.refuse('STS-AGENT-0009',
-        'The attestation was rejected.');
-      log.debug("Leaving Agents.attest(). Empty.");
-      return refused;
-    }
-    const material = text.value;
     const expiry = Agents.readExpiry(form && form.expiresAt);
-    if (!expiry.ok) {
+    if (!expiry.ok || !expiry.value ||
+        Agents.past(expiry.value, Date.now())) {
       const refused = this.refuse('STS-AGENT-0014',
         'The attestation expiry must be an ISO-8601 instant in UTC, ' +
         'in the future.');
-      log.debug("Leaving Agents.attest(). Expiry.");
+      log.debug("Leaving Agents.readAttestation(). Expiry.");
       return refused;
     }
-    if (!expiry.value || Agents.past(expiry.value, Date.now())) {
-      const refused = this.refuse('STS-AGENT-0014',
-        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
-        'in the future.');
-      log.debug("Leaving Agents.attest(). Not in the future.");
-      return refused;
-    }
-    const expiresAt = expiry.value;
-    const digest = nodeCrypto.createHash('sha256')
-      .update(material, 'utf8').digest('hex');
-    const done = this.storeDigest(held, current.id, digest, expiresAt,
-      actor);
-    log.debug("Leaving Agents.attest().");
-    return done;
+    const digest = stsCrypto.sha256Hex(text.value);
+    log.debug("Leaving Agents.readAttestation().");
+    return { ok: true, credential: current.id, digest: digest,
+             expiresAt: expiry.value };
   }
 
   /**
-   * Records a digest that was already hashed. The text is not an
-   * argument, so a link can record the same digest the administrative
-   * act records, and a replay is still refused. The digest confers
-   * no authority. A missing or garbage expiry is refused. The digest
-   * is spent through the claim store before it is written, so a
-   * second worker that already claimed it is refused.
+   * What a workload-evidence link may be offered or used for: an agent whose
+   * credentials can still change, and its SPIFFE credentials that are not
+   * revoked. An agent with none has nothing to attest.
+   *
+   * @param id - the agent's id
+   * @returns `{ ok, agent, name, credentials }`, or the refusal
+   */
+  evidenceSubject(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.evidenceSubject().");
+    const asked = String(id || '').trim();
+    const held = asked && asked.length <= 128 ? this.one(asked) : null;
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
+      log.debug("Leaving Agents.evidenceSubject(). Missing.");
+      return refused;
+    }
+    const bundle = Agents.bundle(held.records);
+    if (!bundle || !this.openForCredential(held)) {
+      const refused = this.refuse(bundle ? 'STS-AGENT-0008' :
+        'STS-AGENT-0006', bundle ? 'The agent is in a terminal state, so ' +
+        'it cannot be changed that way.' : 'The agent could not be stored.');
+      log.debug("Leaving Agents.evidenceSubject(). Closed.");
+      return refused;
+    }
+    const credentials = bundle.credentials.filter(
+      function (cred: Cred): boolean {
+        return cred.kind === 'spiffe' && cred.status !== 'revoked';
+      }).map(function (cred: Cred): Json {
+      return { id: cred.id, ref: cred.ref };
+    });
+    if (!credentials.length) {
+      const refused = this.refuse('STS-AGENT-0531', NO_WORKLOAD_TO_ATTEST);
+      log.debug("Leaving Agents.evidenceSubject(). No SPIFFE ID.");
+      return refused;
+    }
+    log.debug("Leaving Agents.evidenceSubject(). " + credentials.length);
+    return { ok: true, agent: held.identifier,
+             name: held.displayName || held.purpose || '',
+             credentials: credentials };
+  }
+
+  /**
+   * Whether `attestWorkload` would refuse this now, storing nothing and
+   * claiming nothing: a link that works once asks before it is spent. The
+   * act decides again.
+   *
+   * @param form - `id`, `credential`, `attestation` and `expiresAt`
+   * @returns the refusal, or null
+   */
+  evidenceRefusal(form: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.evidenceRefusal().");
+    const subject = this.evidenceSubject(form && form.id);
+    const held = subject.ok === true ? this.one(subject.agent) : null;
+    const read = held ? this.readAttestation(held, form) : subject;
+    const out = !held || read.ok !== true ? read :
+      this.digestRefusal(held, read.credential, read.digest,
+        read.expiresAt);
+    log.debug("Leaving Agents.evidenceRefusal(). " + !!out);
+    return out;
+  }
+
+  /**
+   * Why a digest cannot be recorded now, or null. Nothing is stored.
+   *
+   * @param held - the agent
+   * @param credentialId - the SPIFFE credential
+   * @param digest - the SHA-256 hex digest
+   * @param expiresAt - when it stops counting
+   * @returns the refusal, or null
+   */
+  private digestRefusal(held: Held, credentialId: string, digest: string,
+      expiresAt: string): Json | null {
+    const { log, properties } = this.deps;
+    log.debug("Entering Agents.digestRefusal().");
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      const refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+      log.debug("Leaving Agents.digestRefusal(). Unreadable.");
+      return refused;
+    }
+    const expiry = String(expiresAt || '').trim();
+    const at = Date.parse(expiry);
+    if (!expiry || !ISO.test(expiry) || !isFinite(at) ||
+        Agents.past(expiry, Date.now())) {
+      const refused = this.refuse('STS-AGENT-0014',
+        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
+        'in the future.');
+      log.debug("Leaving Agents.digestRefusal(). Expiry.");
+      return refused;
+    }
+    const hashed = String(digest || '').trim();
+    if (!DIGEST.test(hashed)) {
+      const refused = this.refuse('STS-AGENT-0009',
+        'The attestation was rejected.');
+      log.debug("Leaving Agents.digestRefusal(). Digest.");
+      return refused;
+    }
+    const current = Agents.findCredential(bundle, credentialId);
+    if (!current || current.kind !== 'spiffe') {
+      const refused = this.refuse('STS-AGENT-0009',
+        'That credential is not a SPIFFE binding.');
+      log.debug("Leaving Agents.digestRefusal(). Credential.");
+      return refused;
+    }
+    if (current.status === 'revoked') {
+      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
+      log.debug("Leaving Agents.digestRefusal(). Revoked.");
+      return refused;
+    }
+    if (this.seen(hashed)) {
+      const refused = this.refuse('STS-AGENT-0012',
+        'That attestation was already presented.');
+      log.debug("Leaving Agents.digestRefusal(). Replay.");
+      return refused;
+    }
+    if (bundle.attestations.length >=
+        properties.AGENT_ATTESTATION_MAX) {
+      const refused = this.refuse('STS-AGENT-0011',
+        'The agent already holds as many of those records as it can.');
+      log.debug("Leaving Agents.digestRefusal(). Full.");
+      return refused;
+    }
+    log.debug("Leaving Agents.digestRefusal(). None.");
+    return null;
+  }
+
+  /**
+   * Records a digest that was already hashed. The digest confers no
+   * authority. It is spent through the claim store before it is written,
+   * so a second worker that already claimed it is refused.
    *
    * @param held - the agent
    * @param credentialId - the SPIFFE credential
@@ -3509,55 +3745,15 @@ class Agents {
       expiresAt: string, actor: string): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.storeDigest().");
-    const bundle = Agents.bundle(held.records);
-    if (!bundle) {
-      const refused = this.refuse('STS-AGENT-0006',
-        'The agent could not be stored.');
-      log.debug("Leaving Agents.storeDigest(). Unreadable.");
-      return refused;
+    const stopped = this.digestRefusal(held, credentialId, digest,
+      expiresAt);
+    if (stopped) {
+      log.debug("Leaving Agents.storeDigest(). Refused.");
+      return stopped;
     }
-    const expiry = String(expiresAt || '').trim();
+    const expiry = String(expiresAt).trim();
     const at = Date.parse(expiry);
-    if (!expiry || !ISO.test(expiry) || !isFinite(at) ||
-        Agents.past(expiry, Date.now())) {
-      const refused = this.refuse('STS-AGENT-0014',
-        'The attestation expiry must be an ISO-8601 instant in UTC, ' +
-        'in the future.');
-      log.debug("Leaving Agents.storeDigest(). Expiry.");
-      return refused;
-    }
-    const hashed = String(digest || '').trim();
-    if (!DIGEST.test(hashed)) {
-      const refused = this.refuse('STS-AGENT-0009',
-        'The attestation was rejected.');
-      log.debug("Leaving Agents.storeDigest(). Digest.");
-      return refused;
-    }
-    const current = Agents.findCredential(bundle, credentialId);
-    if (!current || current.kind !== 'spiffe') {
-      const refused = this.refuse('STS-AGENT-0009',
-        'That credential is not a SPIFFE binding.');
-      log.debug("Leaving Agents.storeDigest(). Credential.");
-      return refused;
-    }
-    if (current.status === 'revoked') {
-      const refused = this.refuse('STS-AGENT-0015', CRED_ACT);
-      log.debug("Leaving Agents.storeDigest(). Revoked.");
-      return refused;
-    }
-    if (this.seen(hashed)) {
-      const refused = this.refuse('STS-AGENT-0012',
-        'That attestation was already presented.');
-      log.debug("Leaving Agents.storeDigest(). Replay.");
-      return refused;
-    }
-    if (bundle.attestations.length >=
-        properties.AGENT_ATTESTATION_MAX) {
-      const refused = this.refuse('STS-AGENT-0011',
-        'The agent already holds as many of those records as it can.');
-      log.debug("Leaving Agents.storeDigest(). Full.");
-      return refused;
-    }
+    const hashed = String(digest).trim();
     let claims: Json = null;
     let realm = '';
     try {
@@ -3615,10 +3811,10 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Full after.");
         return refused;
       }
-      const id = nodeCrypto.randomUUID();
+      const id = stsCrypto.randomUuid();
       again.attestations.push({
         id: id,
-        credentialId: current.id,
+        credentialId: credentialId,
         digest: hashed,
         presentedAt: new Date().toISOString(),
         expiresAt: expiry
@@ -3632,7 +3828,7 @@ class Agents {
         return refused;
       }
       self.recorded('agent.attestation', held.identifier, actor,
-        'attestation recorded', { attestation: id, credential: current.id,
+        'attestation recorded', { attestation: id, credential: credentialId,
           digest: hashed, expiresAt: expiry });
       log.debug("Leaving Agents.storeDigest(). " + id);
       return done;
@@ -3646,33 +3842,6 @@ class Agents {
       log.debug("Leaving Agents.storeDigest(). Threw.");
       return refused;
     });
-  }
-
-  /**
-   * The door a workload-evidence link uses. It names the agent and
-   * the digest. It does not carry the text.
-   *
-   * @param spec - `agent`, `credential`, `digest` and `expiresAt`
-   * @returns the result
-   */
-  recordDigest(spec: Json): Json {
-    const { log } = this.deps;
-    log.debug("Entering Agents.recordDigest().");
-    const form = spec && typeof spec === 'object' ? spec : {};
-    const id = String(form.agent || form.id || '').trim();
-    const held = id ? this.one(id) : null;
-    if (!held) {
-      const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
-      log.debug("Leaving Agents.recordDigest(). Missing.");
-      return refused;
-    }
-    const done = this.storeDigest(held,
-      String(form.credential || '').trim(),
-      String(form.digest || '').trim(),
-      String(form.expiresAt || '').trim(),
-      String(form.actor || require('./audit').currentActor() || ''));
-    log.debug("Leaving Agents.recordDigest().");
-    return done;
   }
 
   /**
@@ -4370,68 +4539,53 @@ class Agents {
   issuanceRefusal(agentId: unknown, relationship: Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering Agents.issuanceRefusal().");
-    const delegations = require('./agent_delegations');
-    const self = this;
-    const live = function (party: unknown): boolean {
-      const now = self.lifecycleOf(party);
-      return now === 'active' || now === 'restricted';
-    };
-    let ok = live(agentId);
-    let row = relationship;
-    let hops = 0;
-    while (ok && row) {
-      hops += 1;
-      ok = hops <= CHAIN_MAX && (!self.lifecycleOf(row.delegator) ||
-        live(row.delegator));
-      if (ok && row.parent) {
-        const above = delegations.read(String(row.parent));
-        row = above && above.ok === true ? above.relationship : null;
-        ok = !!row;
-      } else {
-        row = null;
-      }
-    }
-    const out = ok ? this.attestationRefusal(agentId) :
-      this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
+    const verdicts = require('../xacml/agent_verdicts');
+    const verdict = verdicts.ask({ action: verdicts.ACTION.RUN,
+      about: require('./agent_question').gather({
+        agentId: String(agentId || ''),
+        relationshipId: String((relationship && relationship.id) || ''),
+        only: 'agent' }) });
+    const code = verdict.refused ? verdict.refused.code : '';
+    const out = verdict.ok ? null : this.refuse(code,
+      code === 'STS-AGENT-0372' ? STALE_USE : AGENT_NOT_ACTIVE);
     log.debug("Leaving Agents.issuanceRefusal(). " + !out);
     return out;
   }
 
   /**
-   * Whether the agent's workload evidence is too old for a use, or missing
-   * where this realm's security administrator requires it.
+   * An agent's credentials and what its workload evidence is worth now.
    *
-   * With a digest stored, one of them must still be fresh, whatever the
-   * option says; with none stored the option decides. A digest of a revoked
-   * credential does not count as fresh. An option or a record that cannot
-   * be read refuses. The relationship is not changed by any of this.
-   *
-   * @param agentId - the agent using it, as a urn or a DN
-   * @returns the refusal, or null
+   * @param held - the agent's record
+   * @returns the credentials; `none` where no digest is stored, `fresh` where
+   *   one of a credential nobody revoked is current, and `stale` otherwise;
+   *   and whether the realm requires one. Null when either cannot be read
    */
-  attestationRefusal(agentId: unknown): Json | null {
+  evidenceOf(held: Held): { credentials: Cred[], state: string,
+      required: boolean } | null {
     const { log } = this.deps;
-    log.debug("Entering Agents.attestationRefusal().");
-    let ok = false;
+    log.debug("Entering Agents.evidenceOf().");
+    const bundle = Agents.bundle(held.records);
+    let required: boolean | Json = null;
     try {
-      const named = require('./agent_delegations').AgentDelegations
-        .party(agentId);
-      const held = named && named.kind === 'agent' ?
-        this.one(String(named.identity).slice('agent:'.length)) : null;
-      const bundle = held ? Agents.bundle(held.records) : null;
-      const now = Date.now();
-      ok = !!bundle && (bundle.attestations.length > 0 ?
-        bundle.credentials.some(function (cred: Cred): boolean {
-          return cred.status !== 'revoked' &&
-            Agents.currentDigest(bundle, cred.id, now);
-        }) : this.attestationRequired() === false);
+      required = this.attestationRequired();
     } catch (e) {
-      log.debug("Caught in Agents.attestationRefusal(): " +
+      // Null below: what cannot be read is not the option being off.
+      log.debug("Caught in Agents.evidenceOf(): " +
         ((e && (e as Error).message) || e));
-      ok = false;
     }
-    const out = ok ? null : this.refuse('STS-AGENT-0372', STALE_USE);
-    log.debug("Leaving Agents.attestationRefusal(). " + ok);
+    if (!bundle || typeof required !== 'boolean') {
+      log.debug("Leaving Agents.evidenceOf(). Unreadable.");
+      return null;
+    }
+    const now = Date.now();
+    const fresh = bundle.credentials.some(function (cred: Cred): boolean {
+      return cred.status !== 'revoked' &&
+        Agents.currentDigest(bundle, cred.id, now);
+    });
+    const out = { credentials: bundle.credentials, required: required,
+      state: !bundle.attestations.length ? 'none'
+        : (fresh ? 'fresh' : 'stale') };
+    log.debug("Leaving Agents.evidenceOf(). " + out.state);
     return out;
   }
 
@@ -4617,7 +4771,8 @@ class Agents {
     known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
       if (!bundle) {
-        return;
+        // It may hold this client, and nobody can say.
+        throw new Error('the credentials of an agent could not be read');
       }
       let counts = false;
       bundle.credentials.forEach(function (cred: Cred): void {
@@ -4982,15 +5137,20 @@ export = {
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
   principal: slot.forward('principal'),
-  recordDigest: slot.forward('recordDigest'),
+  evidenceSubject: slot.forward('evidenceSubject'),
+  evidenceRefusal: slot.forward('evidenceRefusal'),
   delegate: slot.forward('delegate'),
   lifecycleOf: slot.forward('lifecycleOf'),
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
-  attestationRefusal: slot.forward('attestationRefusal'),
+  evidenceOf: slot.forward('evidenceOf'),
   ownership: slot.forward('ownership'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
+  counted: slot.forward('counted'),
+  markCounted: slot.forward('markCounted'),
+  presentCount: slot.forward('presentCount'),
+  holderOfClient: slot.forward('holderOfClient'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),

@@ -52,7 +52,8 @@ const applications = require('../common/applications');
 const adminActions = require('../admin-core/admin_actions');
 const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
-const authorization = require('../xacml/agent_authorization');
+const verdicts = require('../xacml/agent_verdicts');
+const question = require('../common/agent_question');
 const xacmlStore = require('../xacml/xacml_store');
 const RevokingWrites = require('../common/revoking_writes');
 const merge = require('../persistence/directory_merge');
@@ -129,6 +130,7 @@ function grant(from, to, sponsor, extra) {
   log.debug('Entering grant().');
   const made = delegations.grant(Object.assign({
     delegator: from, delegate: to, sponsor: sponsor,
+    operations: ['read'],
     scopes: ['openid'], expiresAt: FUTURE
   }, extra || {}));
   log.debug('Leaving grant().');
@@ -310,7 +312,8 @@ function family(who, extra) {
   const parent = grant(who.dn, a, who.dn, Object.assign({
     depth: 2, delegates: [b] }, extra || {}));
   const child = grant(a, b, who.dn, { parent: idOf(parent),
-    scopes: (extra || {}).scopes || ['openid'] });
+    scopes: (extra || {}).scopes || ['openid'],
+    operations: (extra || {}).operations || ['read'] });
   log.debug('Leaving family().');
   return { a: a, b: b, parent: idOf(parent), child: idOf(child),
            made: [parent, child] };
@@ -490,8 +493,10 @@ function permissions(t) {
 
 function judged(kin) {
   log.debug('Entering judged().');
-  const answer = authorization.covers(
-    delegations.liveById(kin.parent).relationship, PAY, 'ledger');
+  const got = verdicts.ask({ action: verdicts.ACTION.STAND,
+    about: question.gather({ relationshipId: kin.parent, only: 'chain' }),
+    questions: [{ operation: PAY, resource: 'ledger' }] });
+  const answer = got.ok ? null : got.refused;
   log.debug('Leaving judged().');
   return answer;
 }
@@ -537,7 +542,7 @@ function roleLost(t) {
     { scopes: [PAY], heldScopes: [PAY] }).ok,
     '8. a caller that says it is held does not bring it back');
   refused(t, grant(kin.a, kin.b, who.dn, { parent: kin.parent,
-    scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
+    operations: ['run'], scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
   t.equal(delegations.read(kin.parent).relationship.scopes.join(),
     [PAY, VIEW].join(), '8. the stored row is as it was granted');
   t.log.info('=== 10. what the other doors use ===');
@@ -714,7 +719,7 @@ function renewed(t, id, delegate, code) {
   log.debug('Entering renewed().');
   const ask = function (targetsNow) {
     const out = AgentRenewal.refusal({ relationshipId: id, agentId: delegate,
-      renews: { scopes: ['openid'], targets: targetsNow } }, ['none']);
+      renews: { scopes: [], targets: targetsNow } }, ['none']);
     return out ? out.code : null;
   };
   // Neither agent is registered, so a renewal that gets past the lists is

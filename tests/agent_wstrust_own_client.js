@@ -176,6 +176,7 @@ function grantTo(person, delegate, scopes, held, audience) {
     delegator: person,
     delegate: delegate,
     sponsor: person,
+    operations: ['read'],
     scopes: scopes,
     heldScopes: held,
     audiences: [audience],
@@ -433,12 +434,23 @@ function namedDn(t, engine, world) {
   const host = makeHost('wst-dn-host-3028', world.person.dn, DN_CLIENT);
   const ownSession = openSession(dn, own.id, AUD_DN);
   const otherSession = openSession(decoyUrn, other.id, AUD_DN);
+  // While the client is another agent's credential, who asks is not certain.
+  const mixed = project(engine, world.person.dn, dn, AUD_DN,
+    'rst-wst-own-5a').projected;
+  t.check(mixed && mixed.ok === false && mixed.applies === true &&
+    mixed.errorCode === 'STS-AGENT-0352' && !mixed.confirmation,
+    '5. a client that is another agent\'s credential is refused',
+    detail(mixed));
+  const held = decoy.id && issued ? agents.list({ agent: decoy.id })
+    .agent.credentials.filter((one) => one.ref === DN_CLIENT)[0] : null;
+  const freed = agents.act('revokeCredential', { id: decoy.id,
+    credential: held && held.id }, 'the-admin');
   const got = project(engine, world.person.dn, dn, AUD_DN,
     'rst-wst-own-5');
   const answer = got.projected;
   const confirmation = answer && answer.confirmation;
   t.check(dn && dn !== DN_CLIENT && app && app.ok === true &&
-    issued && issued.ok === true && holdsClient(decoy.id, DN_CLIENT) &&
+    issued && issued.ok === true && freed && freed.ok === true &&
     own.id && other.id && host.id && ownSession.id &&
     otherSession.id && !got.failed && answer &&
     answer.ok === true && answer.applies === true &&

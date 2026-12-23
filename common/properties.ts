@@ -315,6 +315,10 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_delegations.ts: values in one list of a delegation, and the
+  // length of one, as the portal's model has them
+  static readonly AGENT_DELEGATION_LIST_MAX = 64;
+  static readonly AGENT_DELEGATION_VALUE_MAX = 1024;
   // common/devices.ts
   static readonly ANDROID_BATCH = 200;
   // common/devices.ts and others
@@ -337,6 +341,9 @@ class CommonProperties {
   static readonly MIN_MAKER_LENGTH = 6;
   // How long a loss report has before the entries job finishes it.
   static readonly LOSS_SETTLE_MS = 120000;
+  // common/openpgp_attestation.ts: a device has three attested slots.
+  static readonly MAX_OPENPGP_STATEMENTS = 3;
+  static readonly MAX_OPENPGP_ATTESTATION_CERTS = 8;
   // common/hardware_tokens.ts: how long one run of the job that blocks the
   // devices reported lost before 1.3.0 reads on (#3147)
   static readonly OLD_LOSS_BUDGET_MS = 45000;

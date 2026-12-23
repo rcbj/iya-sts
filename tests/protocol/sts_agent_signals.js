@@ -306,7 +306,8 @@ async function everyType(world, concerned, stranger) {
     // Another person's: one delegation is live in one direction.
     delegator: await kit.personDn(world.base, other), delegate: agent.urn,
     sponsor: world.dn,
-    expiresAt: "2099-01-01T00:00:00Z", scopes: [exchange.SCOPE],
+    expiresAt: "2099-01-01T00:00:00Z", operations: ["read"],
+    scopes: [exchange.SCOPE],
     heldScopes: [exchange.SCOPE], audiences: [world.audience],
     resources: [world.audience] }, ["agent-delegation-changed granted"]);
   const row = { id: granted.relationship.id };

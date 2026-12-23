@@ -16,8 +16,7 @@
 //
 // 1. The projection's session is copied onto the confirmation and onto
 //    claims.sessionId. sub and name stay the person. sid is absent.
-//    The four situation strings are copied when they are non-empty. The
-//    risk facts are read once for an agent that is issued to.
+//    The four situation strings are copied when they are non-empty.
 // 2. A skip and a refusal have no confirmation. A draft with no
 //    confirmation has no sessionId. A blank, an object and a missing
 //    sessionId set none either, and spaces are not trimmed.
@@ -28,10 +27,11 @@
 
 delete process.env.CONFIG_FILE;
 
+// The delegation's person is read in the directory.
+require('../ldap/ldap_server');
 const wstrust = require('../ws-trust/wstrust');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
-const facts = require('../risk/agent_facts');
 
 const log = require('bunyan').createLogger({
   name: 'agent_wstrust_session_claim',
@@ -64,8 +64,7 @@ const state = {
   answer: null,
   hostCalls: [],
   evalArgs: 0,
-  seenSession: '',
-  factCalls: 0
+  seenSession: ''
 };
 
 function detail(value) {
@@ -187,12 +186,11 @@ function samePerson(plain, carried) {
   return same;
 }
 
-function askedOnce(facts) {
+function askedOnce() {
   log.debug('Entering askedOnce().');
   const yes = state.hostCalls.length === 1 &&
     state.hostCalls[0] === CLIENT &&
-    state.evalArgs === 1 &&
-    state.factCalls === facts;
+    state.evalArgs === 1;
   log.debug('Leaving askedOnce().');
   return yes;
 }
@@ -290,7 +288,6 @@ function project(engine, subject, auth) {
   state.hostCalls.length = 0;
   state.evalArgs = 0;
   state.seenSession = '';
-  state.factCalls = 0;
   let failed = '';
   let projected = null;
   try {
@@ -337,7 +334,7 @@ function liveClaim(t, engine, liveId) {
     payload.scope === SCOPE &&
     samePerson(plain.payload, payload) &&
     noSessionId(plain.payload) &&
-    askedOnce(1),
+    askedOnce(),
     '1. the live session is on the confirmation and on ' +
       'claims.sessionId, the person is unchanged, and sid is absent',
     detail({
@@ -350,7 +347,6 @@ function liveClaim(t, engine, liveId) {
       sid: payload && payload.sid,
       hosts: state.hostCalls.slice(),
       evalArgs: state.evalArgs,
-      facts: state.factCalls,
       code: answered && answered.errorCode
     }));
   log.debug('Leaving liveClaim().');
@@ -380,7 +376,7 @@ function skipped(t, engine, liveId) {
     !leaks(skipAnswer, SITUATION) &&
     noSessionId(plain.payload) &&
     state.seenSession === '' &&
-    askedOnce(0),
+    askedOnce(),
     '2. a skip has no confirmation, and a draft without one has ' +
       'no sessionId',
     detail({
@@ -409,7 +405,7 @@ function skipped(t, engine, liveId) {
     fourAbsent(refusedAnswer) && noSessionId(refusedAnswer) &&
     !leaks(refusedAnswer, liveId) && !leaksForeign(refusedAnswer) &&
     state.seenSession === '' &&
-    askedOnce(0),
+    askedOnce(),
     '2. a refusal has no confirmation and no sessionId',
     detail({
       failed: refused.failed,
@@ -474,7 +470,7 @@ function noSession(t, engine) {
     fourMatch(payload) && noSessionId(payload) &&
     samePerson(plain.payload, payload) &&
     payload.scope === SCOPE &&
-    askedOnce(1),
+    askedOnce(),
     '3. no session settled omits sessionId, and a planted id is not ' +
       'invented',
     detail({
@@ -516,7 +512,7 @@ function planted(t, engine, liveId) {
     payload.sessionId !== payload.sub &&
     samePerson(plain.payload, payload) &&
     noSessionId(plain.payload) &&
-    askedOnce(1),
+    askedOnce(),
     '4. the projection is asked about the session the RST names, and ' +
       'its answer is the claim',
     detail({
@@ -543,10 +539,6 @@ function install() {
     state.hostCalls.push(clientId);
     return '';
   };
-  facts.evaluate = function () {
-    state.factCalls += 1;
-    return { ok: true };
-  };
   log.debug('Leaving install().');
 }
 
@@ -554,16 +546,13 @@ function run(t) {
   log.debug('Entering run().');
   const previousEvaluate = exchange.evaluate;
   const previousHost = hosts.hostForClient;
-  const previousFacts = facts.evaluate;
-  state.factCalls = 0;
   const engine = engineOf();
   try {
     install();
     t.check(typeof engine.jwtDraft === 'function' &&
       typeof engine.projectDelegation === 'function' &&
       typeof previousEvaluate === 'function' &&
-      typeof previousHost === 'function' &&
-      typeof previousFacts === 'function',
+      typeof previousHost === 'function',
       'fixture: jwtDraft and projectDelegation are on the instance',
       typeof engine.jwtDraft);
     liveClaim(t, engine, SETTLED);
@@ -573,12 +562,10 @@ function run(t) {
   } finally {
     exchange.evaluate = previousEvaluate;
     hosts.hostForClient = previousHost;
-    facts.evaluate = previousFacts;
   }
   t.check(exchange.evaluate === previousEvaluate &&
-    hosts.hostForClient === previousHost &&
-    facts.evaluate === previousFacts,
-    'evaluate, hostForClient and the facts read are restored',
+    hosts.hostForClient === previousHost,
+    'evaluate and hostForClient are restored',
     'restored');
   log.debug('Leaving run().');
 }
