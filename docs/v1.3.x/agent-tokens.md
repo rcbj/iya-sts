@@ -74,7 +74,7 @@ refresh.
 ## When a person signs in to the agent
 
 A person can sign in to an agent's own client: with the authorization code
-flow, the device grant or [CIBA](ciba.md). **Signing in and consenting are not
+flow, the device grant or CIBA. **Signing in and consenting are not
 a delegation.** The token endpoint asks for the person's delegation to that
 agent and issues what an exchange of the person's token would have: the
 overlap, with the same claims. Without a delegation the request is refused,
