@@ -1198,3 +1198,15 @@ meets one asserts Rust's answer and names this section.
   V8's `Date.parse()` accepts.
 * **The wording of a parser's own error** differs. The refusal, its status and
   its code do not.
+
+### 11.4 A deliberate difference in a pre-authorized code
+
+On the cutover release's list (D21) as well.
+
+* **A pre-authorized code whose redemption could not be claimed is kept.** In
+  product mode a code is redeemed by winning its claim in the shared store.
+  Where the store cannot be asked, both runtimes refuse with `STS-VC-0051`.
+  Node has removed the code by then, so the holder's next attempt is refused
+  with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
+  only for whoever won it, so the holder may try again once the store answers.
+  It is still redeemed once: the claim decides that, not the removal.
