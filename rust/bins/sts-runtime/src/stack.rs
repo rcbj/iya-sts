@@ -104,6 +104,8 @@ pub struct Stack {
     pub authn_routes: axum::Router,
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The protocol-independent sign-out.
+    pub logout: Arc<sts_logout::Logout>,
     /// What may be issued, to whom, for which application.
     pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
@@ -1336,6 +1338,7 @@ impl Stack {
             signin,
             authn_routes,
             oauth,
+            logout: logout.logout.clone(),
             policies,
             enroll,
             claims: enroll_claims,

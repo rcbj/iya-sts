@@ -155,13 +155,7 @@ async fn a_person_is_posted_to_the_relying_party_and_signed_out_of_it() {
         assert_eq!(row["wsfedRealms"][RP], REPLY);
 
         // What `/logout` sends is what a sign-out here does.
-        let told = stack
-            .oauth
-            .logout
-            .logout
-            .deps
-            .wsfed
-            .cleanup_targets_for(&row);
+        let told = stack.logout.deps.wsfed.cleanup_targets_for(&row);
         let url = format!("{REPLY}?wa=wsignoutcleanup1.0");
         assert_eq!(told[0]["url"], url, "{told:?}");
         let got = asked(&stack, "/wsfed?wa=wsignout1.0", &cookie).await;

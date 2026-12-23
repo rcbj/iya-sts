@@ -21,12 +21,11 @@
 //! carries — so `tl` is `fil`, `iw` is `he`, and `zh-TW` reaches the
 //! `zh-Hant` catalog. A tag either refuses is skipped, as Node skips it.
 //!
-//! **WHAT IS NOT HERE**: the MessageFormat a static surface's runtime
-//! formats with (`web_messages.ts`), which the browser runs. The server's
-//! translator formats `{name}` arguments only — every message the server
-//! draws (the footer's) uses nothing else; one with a plural or a select
-//! is drawn as written, which is what Node does with a message it cannot
-//! format.
+//! **A MESSAGE** is ICU MessageFormat's common subset, as
+//! `web_messages.ts` reads it: `{name}`, `{n, plural, =0 {…} one {…} other
+//! {…}}` with `#` for the number, and `{kind, select, …}`. The cardinal
+//! rules and the figures are those of the catalogs' languages (`cardinal()`,
+//! `figures()`), compared with `Intl`'s.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -560,37 +559,171 @@ impl Translator<'_> {
             );
             return key.to_string();
         };
-        fill(&message, params)
+        self.format(&message, params, &|_, v| v.to_string())
+    }
+
+    /// The message in this page's language, each value it names put in as
+    /// `put(its place in params, value)` makes it; the key where no catalog
+    /// has it.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn put(
+        &self,
+        key: &str,
+        params: &[(&str, &str)],
+        put: Put<'_>,
+    ) -> String {
+        match self.find(key) {
+            Some(message) => self.format(&message, params, put),
+            None => self.text(key, params),
+        }
+    }
+
+    fn format(
+        &self,
+        message: &str,
+        params: &[(&str, &str)],
+        put: Put<'_>,
+    ) -> String {
+        fill(message, params, &self.negotiated.locale, put)
     }
 }
 
-/// `{name}` arguments filled; anything else as written.
-fn fill(message: &str, params: &[(&str, &str)]) -> String {
+/// How a value goes into a message: its place in the list, and itself.
+pub type Put<'a> = &'a dyn Fn(usize, &str) -> String;
+
+/// `WebMessages.render()`: the arguments given are filled, one nobody gave
+/// is left as written.
+fn fill(
+    message: &str,
+    params: &[(&str, &str)],
+    locale: &str,
+    put: Put<'_>,
+) -> String {
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        match after.find('}') {
-            Some(close)
-                if after[..close]
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
-            {
-                let name = &after[..close];
-                match params.iter().find(|(n, _)| *n == name) {
-                    Some((_, v)) => out.push_str(v),
-                    None => out.push_str(&rest[open..open + close + 2]),
-                }
-                rest = &after[close + 1..];
+        rest = &rest[open..];
+        let Some(close) = closing(rest) else {
+            break;
+        };
+        let mut parts = rest[1..close].splitn(3, ',').map(str::trim);
+        let name = parts.next().unwrap_or("");
+        let held = params.iter().position(|(n, _)| *n == name);
+        match (held, parts.next(), parts.next()) {
+            (Some(at), None, _) => out.push_str(&put(at, params[at].1)),
+            (Some(at), Some("select"), Some(options)) => {
+                let one = option(options, params[at].1)
+                    .or_else(|| option(options, "other"));
+                let one = one.unwrap_or("");
+                out.push_str(&fill(one, params, locale, put));
             }
-            _ => {
-                out.push('{');
-                rest = after;
+            (Some(at), Some("plural"), Some(options)) => {
+                let count = params[at].1;
+                let one = option(options, &format!("={count}"))
+                    .or_else(|| option(options, cardinal(locale, count)))
+                    .or_else(|| option(options, "other"));
+                let one =
+                    one.unwrap_or("").replace('#', &figures(locale, count));
+                out.push_str(&fill(&one, params, locale, put));
             }
+            _ => out.push_str(&rest[..=close]),
         }
+        rest = &rest[close + 1..];
     }
     out.push_str(rest);
+    out
+}
+
+// Hot paths, the four below (each argument of a message): no span.
+
+/// Where the brace that opens `text` is closed.
+fn closing(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The body of `name {…}` among a plural's or a select's options.
+fn option<'a>(options: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = options;
+    while let Some(open) = rest.find('{') {
+        let close = open + closing(&rest[open..])?;
+        if rest[..open].trim() == name {
+            return Some(&rest[open + 1..close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    None
+}
+
+fn language(locale: &str) -> &str {
+    locale.split('-').next().unwrap_or(locale)
+}
+
+/// `new Intl.PluralRules(locale).select(n)`, for a whole number in a
+/// language there is a catalog of. Anything else is `other`.
+fn cardinal(locale: &str, count: &str) -> &'static str {
+    let Ok(n) = count.parse::<u64>() else {
+        return "other";
+    };
+    let million = n != 0 && n % 1_000_000 == 0;
+    match (language(locale), n) {
+        ("en" | "de" | "sv" | "es", 1) | ("fr" | "hi", 0 | 1) => "one",
+        ("es" | "fr", _) if million => "many",
+        ("fil", _) if n <= 3 || !matches!(n % 10, 4 | 6 | 9) => "one",
+        ("ar", 0) => "zero",
+        ("ar", 1) => "one",
+        ("ar", 2) => "two",
+        ("ar", _) => match n % 100 {
+            3..=10 => "few",
+            11..=99 => "many",
+            _ => "other",
+        },
+        _ => "other",
+    }
+}
+
+/// `new Intl.NumberFormat(locale).format(n)`, of a whole number.
+fn figures(locale: &str, count: &str) -> String {
+    if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+        return count.to_string();
+    }
+    let arabic = matches!(locale, "ar-EG" | "ar-SA");
+    let between = match (language(locale), locale) {
+        (_, "es-MX" | "es-PA") => ",",
+        _ if arabic => "\u{66c}",
+        (_, "de-CH") => "'",
+        (_, "de-AT") | ("sv", _) => "\u{a0}",
+        ("fr", "fr-CA") => "\u{a0}",
+        ("fr", _) => "\u{202f}",
+        // Spain groups from five figures on.
+        ("es", _) if count.len() == 4 => "",
+        ("de" | "es", _) => ".",
+        _ => ",",
+    };
+    // Hindi groups by two after the first three.
+    let group = if language(locale) == "hi" { 2 } else { 3 };
+    let mut out = String::with_capacity(count.len() + 4);
+    for (at, c) in count.chars().enumerate() {
+        let left = count.len() - at;
+        if at > 0 && (left == 3 || (left > 3 && (left - 3) % group == 0)) {
+            out.push_str(between);
+        }
+        let figure = c.to_digit(10).filter(|_| arabic);
+        out.push(figure.and_then(|d| char::from_u32(0x660 + d)).unwrap_or(c));
+    }
     out
 }
 
@@ -627,9 +760,70 @@ mod tests {
         );
     }
 
+    fn said(message: &str, params: &[(&str, &str)], locale: &str) -> String {
+        fill(message, params, locale, &|_, v| v.to_string())
+    }
+
     #[test]
     fn arguments_are_filled_and_the_rest_kept() {
-        assert_eq!(fill("© {years} Iya", &[("years", "2026")]), "© 2026 Iya");
-        assert_eq!(fill("{a} {b}", &[("a", "1")]), "1 {b}");
+        assert_eq!(
+            said("© {years} Iya", &[("years", "2026")], "en"),
+            "© 2026 Iya"
+        );
+        assert_eq!(said("{a} {b}", &[("a", "1")], "en"), "1 {b}");
+        assert_eq!(said("{a} {b", &[("a", "1")], "en"), "1 {b");
+    }
+
+    #[test]
+    fn a_plural_and_a_select_are_chosen_by_value() {
+        let sent = "Sent to {n, plural, =0 {nobody} one {# party of {who}} \
+                    other {# parties of {who}}}.";
+        let of = |n: &str| said(sent, &[("n", n), ("who", "{n}#")], "en");
+        assert_eq!(of("0"), "Sent to nobody.");
+        assert_eq!(of("1"), "Sent to 1 party of {n}#.");
+        assert_eq!(of("1200"), "Sent to 1,200 parties of {n}#.");
+        assert_eq!(of("x"), "Sent to x parties of {n}#.");
+        assert_eq!(said(sent, &[], "en"), sent);
+        let kind = "{kind, select, passkey {a {kind}} other {none}}";
+        assert_eq!(said(kind, &[("kind", "passkey")], "en"), "a passkey");
+        assert_eq!(said(kind, &[("kind", "?")], "en"), "none");
+    }
+
+    /// `Intl.PluralRules` and `Intl.NumberFormat` of Node 24.
+    #[test]
+    fn numbers_are_said_as_intl_says_them() {
+        for (locale, rules) in [
+            ("en", "other one other other other other other"),
+            ("fr", "one one other other other other many"),
+            ("es-MX", "other one other other other other many"),
+            ("zh-Hans", "other other other other other other other"),
+            ("fil-PH", "one one one other other one one"),
+            ("sv", "other one other other other other other"),
+            ("de-CH", "other one other other other other other"),
+            ("ar-EG", "zero one two few few many other"),
+            ("hi", "one one other other other other other"),
+        ] {
+            let of = ["0", "1", "2", "4", "9", "11", "1000000"]
+                .map(|n| cardinal(locale, n));
+            assert_eq!(of.join(" "), rules, "{locale}");
+        }
+        for (locale, small, large) in [
+            ("en", "1,234", "1,234,567"),
+            ("fr", "1\u{202f}234", "1\u{202f}234\u{202f}567"),
+            ("fr-CA", "1\u{a0}234", "1\u{a0}234\u{a0}567"),
+            ("es", "1234", "1.234.567"),
+            ("es-MX", "1,234", "1,234,567"),
+            ("zh-HK", "1,234", "1,234,567"),
+            ("sv", "1\u{a0}234", "1\u{a0}234\u{a0}567"),
+            ("de", "1.234", "1.234.567"),
+            ("de-AT", "1\u{a0}234", "1\u{a0}234\u{a0}567"),
+            ("de-CH", "1'234", "1'234'567"),
+            ("ar", "1,234", "1,234,567"),
+            ("ar-SA", "١٬٢٣٤", "١٬٢٣٤٬٥٦٧"),
+            ("hi", "1,234", "12,34,567"),
+        ] {
+            assert_eq!(figures(locale, "1234"), small, "{locale}");
+            assert_eq!(figures(locale, "1234567"), large, "{locale}");
+        }
     }
 }
