@@ -1105,6 +1105,7 @@ impl Stack {
                     Some(surfaces.shells().surfaces.rules.clone()),
                 ),
                 pending: signin.signin.stores.pending.clone(),
+                homes: signin.signin.homes.clone(),
                 profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),

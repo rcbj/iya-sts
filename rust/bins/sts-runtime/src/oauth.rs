@@ -97,6 +97,8 @@ pub struct OAuthParts {
     /// The page footer's facts, for the error page (#1326).
     pub footer: sts_http::footer::Facts,
     pub pending: RealmMap<Json>,
+    /// The partners people sign in through, filled by their family.
+    pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
     /// The realm's stored policies, which say what a sign-in allows.
     pub profiles: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     pub people: Arc<dyn sts_authn::ports::People>,
@@ -1207,6 +1209,7 @@ impl OAuthStack {
                 pending: parts.pending.clone(),
                 settings: settings.clone(),
                 mechanisms: Arc::new(NamedPolicies(parts.profiles.clone())),
+                homes: parts.homes.clone(),
                 random_id: Arc::new(random_id),
                 now_ms: Arc::new(sts_core::time::now_ms_f64),
             }),
