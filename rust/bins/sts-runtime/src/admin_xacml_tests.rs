@@ -367,9 +367,10 @@ async fn every_refusal_has_its_code_and_changes_nothing() {
         assert_eq!(said["ok"], false);
         assert!(!said.to_string().contains("STS-"), "{said}");
     }
-    // The remote enforcement points' acts are not here, and say so.
+    // A remote enforcement point nobody registered.
     let one = json!({ "name": "pep-1" });
-    assert_eq!(act(&stack, "forget-pep", one).await.0, 404);
+    let (status, _, said) = act(&stack, "forget-pep", one).await;
+    assert_eq!((status, &said["ok"]), (400, &json!(false)), "{said}");
     assert_eq!(get(&stack, "/policies").await["policies"], before);
     stack.stop().await;
 }
