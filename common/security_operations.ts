@@ -161,6 +161,11 @@ class SecurityOperations {
    * The act that says what one agent nobody assessed counts as.
    */
   static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
+
+  /**
+   * The one that takes a compromise mark off an agent.
+   */
+  static readonly AGENT_CLEAR_ACT = 'clearCompromise';
   static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
   static readonly UNASSESSED_SETTING = UNASSESSED_SETTING;
   /**
@@ -429,6 +434,13 @@ class SecurityOperations {
           : (action === SecurityOperations.AGENT_RISK_ACT
             ? { kind: 'risk', detail: 'it says what an agent nobody ' +
                 'assessed counts as' } : null);
+        break;
+      // A compromise mark refuses the agent whatever a policy says, so
+      // taking it off is not Admin Write's (#3028). Putting one on is.
+      case '/admin/agent-risk':
+        answer = action === SecurityOperations.AGENT_CLEAR_ACT
+          ? { kind: 'risk', detail: 'it lets a compromised agent be used ' +
+              'again' } : null;
         break;
       case '/admin/xacml':
         answer = hooks.changesStanding(Object.assign({}, body,

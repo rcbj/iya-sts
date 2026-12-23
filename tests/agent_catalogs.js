@@ -100,6 +100,10 @@ const STANDING = { id: '1', state: 'active', reason: 'risk', agentId: '2',
   operation: '3', resource: '4', chosenBy: '5', runs: 1, maxRuns: 2,
   at: '6', endsAt: '7', limits: [{ name: '8', value: '9',
                                    limit: 'exact' }] };
+const RISK = { agentId: '1', level: '2', unassessed: false, compromised: true,
+  assessmentId: '3', assessments: [{ id: '3', at: '4', score: 5, level: '2',
+    source: '6', signals: ['7'], reason: '8', by: '9', sessionId: '',
+    counts: true }] };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
     rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
@@ -153,7 +157,14 @@ const VIEWS = {
     { standing: ['active', 'revoked', 'ended'].map(function (state) {
       return Object.assign({}, STANDING, { state: state });
     }), paging: PAGING },
-    { standing: [] }]
+    { standing: [] }],
+  '/admin/agent-risk': [
+    { risk: RISK },
+    { risk: Object.assign({}, RISK, { compromised: false, unassessed: true,
+      assessments: [] }) },
+    { compromised: [{ agentId: '1', at: '2', source: '3', by: '4',
+                      reason: '5' }] },
+    { compromised: [] }]
 };
 
 // Every message about agents: { tag, name, en, text }.

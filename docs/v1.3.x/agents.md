@@ -613,12 +613,13 @@ of 10 is HIGH, by the same two settings as a person's
 | Who scores | When |
 |---|---|
 | This service (`service`) | A credential of the agent is refused, or an execution session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
+| A federation partner (`federation:…`) | [Its event](#what-a-partner-reports) says that the level changed there |
 | An administrator (`administrator`) | `POST /admin-api/agent-risk/assess`, `{"agent": "…", "score": 10, "reason": "…"}` |
 
 Refused credentials alone make an agent MEDIUM and never HIGH with the shipped
 factors. Anybody who knows a client id can cause them.
 
-The newest score of each source counts, and the highest of these is the level.
+The newest score of each source counts, of a partner the highest, and the highest of these is the level.
 A score by an administrator replaces everything before it, and later ones count
 again. A score does not lapse. An agent keeps about 128.
 
@@ -667,9 +668,27 @@ off**, and neither does a low score. `POST
 /admin-api/agent-risk/clearCompromise` does, and changes nothing else: an agent
 that is suspended stays suspended.
 
-An administrator scores an agent, marks one and takes the mark off, as the
-realm's `access-control` policy decides. An owner or an operator cannot, and
-an agent never can.
+An administrator scores an agent and marks one. **Only a Security Administrator
+takes a mark off.** The realm's `access-control` policy decides both, and each
+is audited. An owner or an operator cannot, and an agent never can.
+**Directory → Agent risk** (`/admin/agent-risk`) lists the agents that are
+marked, and shows one agent's level with the acts.
+
+In product mode the scores and the marks are kept in the database and survive a
+restart. A development realm keeps neither, as it keeps none of the tokens it
+issued: an agent that was suspended with its mark is still suspended.
+
+### What a partner reports
+
+A federation partner whose signals this realm receives may send CAEP
+`risk-level-change` with the agent as its subject. A verified one counts as one
+more score, from `federation:` and the relationship, at the realm's own line
+for that level. **It can raise the agent's level and never lowers it**: a
+partner's later `LOW` changes nothing, and neither does a level below
+`agents.unassessedRisk` for an agent that nobody here has assessed. A score by
+an administrator replaces it. The `signal-response` policy decides whether it is
+taken, by its rule *Events that raise the risk of an AI agent*, and a realm
+that saved its own copy of that policy before 1.3.0 has no such rule.
 
 ## Agent metrics
 

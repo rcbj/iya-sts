@@ -106,6 +106,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/agents': 'agents.html',
   '/admin/agent-platforms': 'agents.html#agent-platforms',
   '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
+  '/admin/agent-risk': 'agents.html#agent-risk',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',
   '/admin/devices/monitor': 'devices.html',

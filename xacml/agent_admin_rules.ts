@@ -51,7 +51,8 @@ const ADVICE = NS + 'refusal';
 
 // The acts on an agent that are a Security Administrator's: the name of its
 // approval policy, and what it counts as while nobody has assessed its risk.
-const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk'];
+const SECURITY_ACTS = ['setApprovalPolicy', 'setUnassessedRisk',
+  'clearCompromise'];
 
 /** The attributes of a question about agent administration. */
 const ATTRIBUTE = {
@@ -350,8 +351,9 @@ class AgentAdminRules {
               'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
-        'policy, says what an agent nobody assessed counts as, or changes ' +
-        'which platforms are believed about agents.',
+        'policy, says what an agent nobody assessed counts as, takes a ' +
+        'compromise mark off, or changes which platforms are believed about ' +
+        'agents.',
         and(secured, not(admitted))],
       ['administrator-only', 'Only an administrator creates or deletes an ' +
         'agent host.',

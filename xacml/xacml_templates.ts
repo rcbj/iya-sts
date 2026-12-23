@@ -1249,7 +1249,10 @@ const SIGNAL_RESPONSE = {
   REVOKE_GRANTS: 'signal-revoke-grants',
   // AN AI AGENT WHOSE RUNTIME IS REPORTED COMPROMISED (#3028): suspend it,
   // as an administrator would. The event names an agent and no person.
-  SUSPEND_AGENT: 'signal-suspend-agent'
+  SUSPEND_AGENT: 'signal-suspend-agent',
+  // A partner's level of risk for an AI agent (#3028), as evidence: it can
+  // raise the agent's level here and never lower it.
+  SCORE_AGENT: 'signal-score-agent'
 };
 
 // ---------------------------------------------------------------------------
@@ -4339,7 +4342,14 @@ const TEMPLATES: TemplateRow[] = [
         dflt: 'agent-runtime-compromised', type: 'string',
         help: 'From any federation relationship: the agent the subject ' +
               'names is suspended. agent-runtime-compromised is the only ' +
-              'one received. Empty builds no such rule.' }
+              'one received. Empty builds no such rule.' },
+      { name: 'agentRiskEvents',
+        label: 'Events that raise the risk of an AI agent',
+        dflt: 'risk-level-change', type: 'string',
+        help: 'From any federation relationship: the level counts as one ' +
+              'more assessment of the agent the subject names. It can raise ' +
+              'the agent\'s level and never lowers it. Empty builds no such ' +
+              'rule.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildSignalResponse().');
@@ -4371,6 +4381,7 @@ const TEMPLATES: TemplateRow[] = [
                              'device-compliance-change');
       const agents = listed('agentCompromiseEvents',
                             'agent-runtime-compromised');
+      const agentRisk = listed('agentRiskEvents', 'risk-level-change');
       const env = model.CATEGORY.ENVIRONMENT;
       const bagOf = function (values: string[]): any {
         log.debug("Entering bagOf().");
@@ -4481,6 +4492,9 @@ const TEMPLATES: TemplateRow[] = [
           [actionIs(SIGNAL_RESPONSE.SET_DEVICE_COMPLIANCE), fromPartner]);
       add('suspend-agent', 'From a federation partner, suspend the AI agent',
           agents, [actionIs(SIGNAL_RESPONSE.SUSPEND_AGENT), fromPartner]);
+      add('score-agent', 'From a federation partner, raise the risk of the ' +
+          'AI agent', agentRisk,
+          [actionIs(SIGNAL_RESPONSE.SCORE_AGENT), fromPartner]);
       log.debug('Leaving buildSignalResponse(). ' + rules.length +
                 ' rule(s).');
       return {

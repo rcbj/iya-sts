@@ -26760,8 +26760,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
-      'an agent\'s approval policy, or to say what an agent nobody ' +
-      'assessed counts as (#3028).',
+      'an agent\'s approval policy, to say what an agent nobody assessed ' +
+      'counts as, or to take a compromise mark off one (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0515',
     summary: 'A person denied an agent\'s transaction and asked to end its ' +
@@ -26818,6 +26818,11 @@ const CODES = [
   { code: 'STS-AGENT-0533',
     summary: 'The risk assessment of an agent could not be stored (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0534',
+    summary: 'A federation partner\'s verified event about the risk of an ' +
+      'agent could not be taken: it names no known level or no agent of this ' +
+      'realm, or it could not be stored (#3028).',
+    spec: 'none (recorded with the received event)' },
   { code: 'STS-AGENT-0535',
     summary: 'A compromise mark was to be taken off an agent that has none ' +
       '(#3028).',

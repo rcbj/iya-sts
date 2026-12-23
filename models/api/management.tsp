@@ -54521,6 +54521,24 @@ op `scheduleAgentStanding`(
   `risk`: AgentRiskView
 }
 
+@hoisted model AgentRiskMark {
+  `agentId`: string;
+  `at`: string;
+  @js(#{`description`:"`administrator`, or `federation:` and the relationship that reported it."})
+  `source`: string;
+  @js(#{`description`:"Who marked it, where a person did."})
+  `by`: string;
+  `reason`: string
+}
+
+@hoisted model AgentRiskAnswer {
+  `ok`: boolean;
+  @js(#{`description`:"How the named agent stands."})
+  `risk`?: AgentRiskView;
+  @js(#{`description`:"With no agent named: the agents marked as compromised, the newest 200."})
+  `compromised`?: AgentRiskMark[]
+}
+
 @hoisted model AgentRiskAssessBody {
   @js(#{`description`:"The agent, by the id this service assigned.",`maxLength`:128})
   `agent`: string;
@@ -54541,8 +54559,8 @@ op `scheduleAgentStanding`(
   "get",
   #{
     `operationId`:"getAgentRisk",
-    `summary`:"How the risk of one agent stands (#3028)",
-    `description`:"Its level, whether it is marked as compromised, and the assessments, newest first.\n\n**Mirrors** `GET /admin/agent-risk` on the admin console.",
+    `summary`:"The risk of an agent (#3028)",
+    `description`:"Its level, whether it is marked as compromised, and the assessments, newest first. With no agent named, the agents that are marked as compromised.\n\n**Mirrors** `GET /admin/agent-risk` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"How it stands.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54550,14 +54568,14 @@ op `scheduleAgentStanding`(
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `parameters`:#[
-      #{`name`:"agent",`in`:"query",`required`:true,`schema`:null,`description`:"The agent, by the id this service assigned."}
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"The agent, by the id this service assigned."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"GET /admin/agent-risk"
   })
 op `getAgentRisk`(
   @js(#{`maxLength`:128}) `parameters/0/schema`: string,
-  `responses/200/content/application~1json/schema`: AgentRiskOk,
+  `responses/200/content/application~1json/schema`: AgentRiskAnswer,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -54594,7 +54612,7 @@ op `assessAgentRisk`(
   #{
     `operationId`:"markAgentCompromised",
     `summary`:"Mark an agent as compromised (#3028)",
-    `description`:"The agent is issued nothing and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.\n\n**Mirrors** `POST /admin/agent-risk/compromise` on the admin console.",
+    `description`:"The agent is suspended, issued nothing, and none of its tokens is accepted until the mark is taken off. Resuming the agent does not take it off, and neither does a low score.\n\n**Mirrors** `POST /admin/agent-risk/compromise` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"It is marked.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54622,7 +54640,7 @@ op `markAgentCompromised`(
   #{
     `operationId`:"clearAgentCompromise",
     `summary`:"Take a compromise mark off an agent (#3028)",
-    `description`:"The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.\n\n**Mirrors** `POST /admin/agent-risk/clearCompromise` on the admin console.",
+    `description`:"A Security Administrator's act. The policies decide about the agent again. Its lifecycle does not change: an agent that is suspended stays suspended.\n\n**Mirrors** `POST /admin/agent-risk/clearCompromise` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The mark is off.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54633,7 +54651,7 @@ op `markAgentCompromised`(
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
-    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `security`:#[#{`oauth2`:#["admin:security"]},#{`bearerAuth`:#[]}],
     `x-mirrors`:"POST /admin/agent-risk/clearCompromise"
   })
 op `clearAgentCompromise`(

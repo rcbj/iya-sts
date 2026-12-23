@@ -7962,7 +7962,8 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/agent-risk', group: 'Management API',
     name: 'Agent risk', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The risk level of one agent, whether it is ' +
-          'marked as compromised, and the assessments behind them. ' +
+          'marked as compromised, and the assessments behind them. With ' +
+          'no agent named, the agents that are marked. ' +
           'Mirrors GET /admin/agent-risk.' },
   { path: '/admin-api/agent-risk/assess', group: 'Management API',
     name: 'Assess the risk of an agent', specs: ['openapi'],
@@ -7973,13 +7974,14 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/agent-risk/compromise', group: 'Management API',
     name: 'Mark an agent as compromised', specs: ['openapi'],
     effect: 'refuses the agent everywhere until the mark is taken off',
-    what: 'NON-SPEC (#3028). Resuming the agent does not take it off. ' +
+    what: 'NON-SPEC (#3028). It suspends the agent, and resuming the ' +
+          'agent does not take the mark off. ' +
           'Mirrors POST /admin/agent-risk/compromise.' },
   { path: '/admin-api/agent-risk/clearCompromise', group: 'Management API',
     name: 'Take off a compromise mark', specs: ['openapi'],
     effect: 'lets the policies permit the agent again',
-    what: 'NON-SPEC (#3028). Mirrors POST ' +
-          '/admin/agent-risk/clearCompromise.' },
+    what: 'NON-SPEC (#3028). A Security Administrator\'s act. Mirrors ' +
+          'POST /admin/agent-risk/clearCompromise.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',
     name: 'Agent hosts', specs: ['openapi'],
     what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +

@@ -21,10 +21,12 @@
 class RiskProperties {
   // risk/agent_facts.ts: the assessments one agent keeps, the longest text of
   // one, how long a row may still be another request's to commit, and how long
-  // one that no longer counts is kept.
+  // one that no longer counts is kept; and how many compromised agents one
+  // list names.
   static readonly AGENT_ASSESSMENTS_KEPT = 128;
   static readonly AGENT_TEXT_MAX = 256;
   static readonly AGENT_SETTLED_MS = 60 * 1000;
+  static readonly AGENT_MARKS_LISTED = 200;
   static readonly AGENT_RETAIN_MS = 30 * 24 * 3600 * 1000;
   // risk/risk_datasets.ts
   static readonly BATCH_ROWS = 5000;

@@ -31,6 +31,8 @@ the service is another's.
   `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
   LDAP, `stsAgentUnassessedRisk` and `stsAgentApprovalPolicy` need the role in
   every mode.
+* **Take the mark off a [compromised agent](agents.md#a-compromised-agent)**.
+  Admin Write puts one on.
 
 * **Create, change, enable, disable, rename or delete an XACML policy that
   decides [standing approvals](agent-approvals.md#the-policy)**: the entry

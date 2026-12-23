@@ -1556,6 +1556,13 @@ const SECTIONS = [
                'shorten it where the policy <code>agent-approval</code> ' +
                'allows that, or put back one that ended on an error or on ' +
                'risk.' },
+      // AGENT RISK (#3028, section 15). Drawn by
+      // `admin-ui/web_agent_risk.ts`.
+      { path: '/admin/agent-risk', label: 'Agent risk',
+        blurb: 'The agents marked as compromised, and the risk level of ' +
+               'one agent with the assessments behind it. An administrator ' +
+               'scores an agent or marks it, which suspends it. Only a ' +
+               'Security Administrator takes a mark off.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a

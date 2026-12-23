@@ -63,6 +63,8 @@ interface AssessmentRow {
   sessionId: string;
   // Stands in place of every earlier row, whoever wrote it.
   settles: boolean;
+  // Another service's word: it raises a level and never lowers one.
+  reported?: boolean;
   // Milliseconds, and later than every row its writer had seen.
   sequence: number;
   at: number;
@@ -116,6 +118,7 @@ const RETAIN_MS = RiskProperties.AGENT_RETAIN_MS;
 
 const LEVELS = Object.freeze(['LOW', 'MEDIUM', 'HIGH']);
 const REFUSE = 'REFUSE';
+const STRICTER = Object.freeze(LEVELS.concat(REFUSE));
 
 /** Who an administrator's assessment is by. */
 const ADMINISTRATOR = 'administrator';
@@ -281,21 +284,25 @@ class AgentFacts {
 
   /**
    * The rows that count: the newest of each source, back to the last one
-   * that settles the earlier ones.
+   * that settles the earlier ones. Of what another service REPORTED it is the
+   * highest: a partner can say that an agent is worse than it was, and cannot
+   * take that back.
    *
    * @param rows - from `rowsOf()`
    * @returns them, the highest score first
    */
   private static current(rows: AssessmentRow[]): AssessmentRow[] {
     const last = rows.find((row) => row.settles);
-    const seen = new Set<string>();
-    return rows.filter(function (row): boolean {
-      if ((last && row.sequence < last.sequence) || seen.has(row.source)) {
-        return false;
+    const counts = new Map<string, AssessmentRow>();
+    rows.forEach(function (row): void {
+      const held = counts.get(row.source);
+      if (!(last && row.sequence < last.sequence) &&
+          (!held || (row.reported && row.score > held.score))) {
+        counts.set(row.source, row);
       }
-      seen.add(row.source);
-      return true;
-    }).sort((a, b) => b.score - a.score || b.sequence - a.sequence);
+    });
+    return Array.from(counts.values())
+      .sort((a, b) => b.score - a.score || b.sequence - a.sequence);
   }
 
   /**
@@ -330,12 +337,18 @@ class AgentFacts {
       throw new Error('no agent was named');
     }
     const current = AgentFacts.current(this.rowsOf(key));
-    const top = current[0] || null;
+    let top = current[0] || null;
     let level = top ? this.levelOf(top.score) : '';
-    if (!top) {
+    // A partner's word does not make an agent an assessed one: it counts only
+    // where it is worse than what nobody's word is.
+    if (current.every((row) => row.reported)) {
       const held = own === undefined ? this.deps.agents().one(key) : null;
-      level = this.unassessed(own === undefined
+      const least = this.unassessed(own === undefined
         ? String((held && held.unassessedRisk) || '') : own);
+      if (STRICTER.indexOf(least) >= STRICTER.indexOf(level)) {
+        top = null;
+        level = least;
+      }
     }
     const mark = this.deps.marks.get(key);
     log.debug("Leaving AgentFacts.standing(). " + level);
@@ -354,7 +367,8 @@ class AgentFacts {
    * What follows from it is asked at once (`agent_risk_response.ts`).
    *
    * @param body - `subject` and `score`; and `source`, `signals`, `reason`,
-   *   `by`, `sessionId`. `settles` puts it in place of every earlier one
+   *   `by`, `sessionId`. `settles` puts it in place of every earlier one.
+   *   `reported` is `reported()`'s
    * @returns `{ ok: true, level, score, sequence, assessmentId }`, the level
    *   being the assessment's own, or a refusal
    */
@@ -385,7 +399,7 @@ class AgentFacts {
           .filter(Boolean).slice(0, 32),
         reason: AgentFacts.text(given.reason), by: AgentFacts.text(given.by),
         sessionId: AgentFacts.text(given.sessionId),
-        settles: given.settles === true,
+        settles: given.settles === true, reported: given.reported === true,
         sequence: Math.max(at, rows.length ? rows[0].sequence + 1 : 0),
         at: at };
       this.makeRoom(rows, at);
@@ -428,6 +442,64 @@ class AgentFacts {
         });
     }
     log.debug("Leaving AgentFacts.makeRoom().");
+  }
+
+  /**
+   * What another service says of an agent's risk, once the caller has
+   * established who said it and that the realm's policy takes it. ITS LEVEL
+   * IS EVIDENCE, scored at the realm's own line for that level. It can raise
+   * the agent's level and never lower it (`current()`, `standing()`), so what
+   * would change nothing is not recorded.
+   *
+   * @param body - `subject`, `level`, `source` and `reason`
+   * @returns as `record()`, with `changed`, or a refusal
+   */
+  reported(body: Json): Json {
+    const { log, setting } = this.deps;
+    log.debug("Entering AgentFacts.reported().");
+    const given = body || {};
+    const level = LEVELS.indexOf(String(given.level || '').toUpperCase());
+    if (level < 0) {
+      log.debug("Leaving AgentFacts.reported(). No level.");
+      return this.refuse('STS-AGENT-0534', 'That is not a level of risk.');
+    }
+    const score = [0, Number(setting('risk.mediumScorePercent')) / 100,
+                   Number(setting('risk.highScorePercent')) / 100][level];
+    let held: AssessmentRow | undefined;
+    try {
+      const source = AgentFacts.text(given.source) || 'unnamed';
+      held = AgentFacts.current(this.rowsOf(AgentFacts.keyOf(given.subject)))
+        .find((row) => row.source === source);
+    } catch (e) {
+      log.debug("Caught in AgentFacts.reported(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentFacts.reported(). Not read.");
+      return this.refuse('STS-AGENT-0533', NOT_STORED,
+        String((e && (e as Error).message) || e));
+    }
+    const out = level === 0 || (held && held.score >= score)
+      ? { ok: true, changed: false }
+      : Object.assign({ changed: true }, this.record({
+        subject: given.subject, source: given.source, reason: given.reason,
+        signals: ['reported'], score: score, reported: true }));
+    log.debug("Leaving AgentFacts.reported(). " + out.changed);
+    return out;
+  }
+
+  /**
+   * The agents marked as compromised, newest first, for an administrator.
+   *
+   * @returns the first 200, each with who marked it, when and why
+   */
+  marked(): Json[] {
+    const { log, marks } = this.deps;
+    log.debug("Entering AgentFacts.marked().");
+    const out = marks.all().filter((row) => row.marked !== false)
+      .sort((a, b) => b.at - a.at).slice(0, RiskProperties.AGENT_MARKS_LISTED)
+      .map((row) => ({ agentId: row.id, at: new Date(row.at).toISOString(),
+        source: row.source, by: row.by, reason: row.reason }));
+    log.debug("Leaving AgentFacts.marked(). " + out.length);
+    return out;
   }
 
   /**

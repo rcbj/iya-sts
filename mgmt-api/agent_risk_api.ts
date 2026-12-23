@@ -49,9 +49,10 @@ const BASE = '/admin-api/agent-risk';
 const NO_AGENT = 'No such agent.';
 
 const AGENT_QUERY = [
-  { name: 'agent', in: 'query', required: true,
+  { name: 'agent', in: 'query', required: false,
     schema: { type: 'string', maxLength: 128 },
-    description: 'The agent, by the id this service assigned.' }
+    description: 'The agent, by the id this service assigned. Without ' +
+      'it, the agents marked as compromised.' }
 ];
 
 // What each refusal of the store is answered with; the rest are a 400.
@@ -152,7 +153,7 @@ class AgentRiskApi {
   }
 
   /**
-   * GET: how one agent stands.
+   * GET: how one agent stands, or, with none named, the compromised ones.
    *
    * @param req - the request
    * @param res - the response
@@ -160,9 +161,13 @@ class AgentRiskApi {
   read(req: Json, res: Json): void {
     const { log } = this.deps;
     log.debug("Entering AgentRiskApi.read().");
-    const id = this.agentOf(req.query && req.query.agent);
+    const asked = req.query && req.query.agent;
+    const id = this.agentOf(asked);
     if (id) {
       this.sendJson(res, HttpStatus.OK, this.view(id));
+    } else if (!asked) {
+      this.sendJson(res, HttpStatus.OK, { ok: true,
+        compromised: this.deps.loadRisk().marked() });
     } else {
       this.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0539', NO_AGENT);
     }

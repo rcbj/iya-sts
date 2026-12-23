@@ -1477,7 +1477,9 @@ hit the same trap through `request_pool.js` in P0.
 2. **What counts is the newest of each SOURCE, and the highest of these.** With
    the newest alone, a quiet request would hide what a partner reported. An
    administrator's row `settles` what came before it, or nobody could lower a
-   partner's.
+   partner's. **Of a partner's rows (`reported`) the highest counts**, and they
+   do not make an agent an assessed one: a partner raises a level and never
+   lowers it, also when two of its events arrive at once.
 3. **Unreadable throws.** `agents.unassessedRisk` and the agent's own answer
    only for an agent with no rows. `REFUSE` is not a level a score can have:
    the boundary refuses it, so no realm's policy can permit it.
@@ -1490,7 +1492,9 @@ hit the same trap through `request_pool.js` in P0.
    or no action answers it, which is why the template's other rules exclude it.
 
 `compromise()` only marks. Suspending the agent as well is
-`Agents.compromised()`'s.
+`Agents.compromised()`'s, which the API and the received signal both call.
+`clearCompromise` is a Security Administrator's (`SECURITY_ACTS`). Both rows are
+minted state, so a restart keeps them in product mode only.
 
 ## Tests
 

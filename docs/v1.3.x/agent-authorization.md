@@ -55,11 +55,11 @@ refused. When the risk records cannot be read, the request is always refused.
 
 A low risk never turns a refusal into a permission.
 
-## Security events *(planned)*
+## Security events
 
 When an agent is suspended, a delegation is revoked or a session is ended, the
 realm tells the parties that asked to know, over
-[Shared Signals](shared-signals.md).
+[Shared Signals](agents.md#telling-others-shared-signals).
 
 An event saves time. It is not what stops the agent. Each use reads the
 records again, so a revoked delegation is refused even when the event was

@@ -56,6 +56,11 @@
   "approvalPolicy": "Standing approval policy",
   "approvalPolicyHelp": "The name of an enabled entry on the <a href=\"/admin/xacml/policies\">Policies page of XACML</a>. Empty is <code>agent-approval</code>.",
   "setApprovalPolicy": "Use this policy",
+  "unassessedRisk": "Risk while nobody has assessed it",
+  "unassessedDefault": "as the realm says",
+  "setUnassessedRisk": "Use this level",
+  "risk": "Risk",
+  "showRisk": "Show its level and its assessments",
   "yes": "yes",
   "no": "no"
 }
