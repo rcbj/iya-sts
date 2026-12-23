@@ -4,22 +4,17 @@
 //! THE `unix` WORKLOAD ATTESTOR (`spiffe/spiffe_workload_attestor_unix.ts`):
 //! SPIRE's selectors of a process's user, groups and program. It reads files
 //! and hashes a program, so it runs on a crypto thread
-//! ([`super::Spiffe::attest`]). The docker, k8s and systemd attestors are
-//! not in this runtime: a realm that names one has it in
-//! `unknownConfigured`, and nothing it would have established is a selector.
+//! ([`super::Spiffe::attest`]).
 
 use async_trait::async_trait;
-use serde_json::Value as Json;
-use sts_spiffe::registry::Selector;
-use sts_spiffe::workload::{PeerFacts, WorkloadAttestation, WorkloadAttestor};
+use sts_spiffe::workload::{PeerFacts, WorkloadAttestor};
 
 use super::peer::Observed;
-use super::Spiffe;
 
-struct Unix<'a> {
-    of: &'a Observed,
-    path: bool,
-    size_limit: i64,
+pub(super) struct Unix<'a> {
+    pub of: &'a Observed,
+    pub path: bool,
+    pub size_limit: i64,
 }
 
 /// `nameOf(file, id)`: the first field of the line whose third is `id`.
@@ -111,60 +106,6 @@ impl WorkloadAttestor for Unix<'_> {
             }
         }
         Ok(out)
-    }
-}
-
-impl Spiffe {
-    /// `state()` of the attestors this build has.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn workload_attestors(&self) -> Result<Json, String> {
-        let nobody = Observed::default();
-        let mut table = WorkloadAttestation::default();
-        table.register(Box::new(Unix {
-            of: &nobody,
-            path: false,
-            size_limit: 0,
-        }))?;
-        Ok(table.state(&*self.service))
-    }
-
-    /// `workloadAttestation().attest(facts)`: what every attestor the realm
-    /// names establishes about a process, on a crypto thread.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) async fn attest(
-        &self,
-        of: Observed,
-    ) -> Result<(Observed, Result<Vec<Selector>, String>), String> {
-        let (settings, service) = (self.settings.clone(), self.service.clone());
-        let work = move || {
-            let facts = PeerFacts {
-                pid: i64::from(of.pid),
-                uid: of.uid.unwrap_or(u32::MAX),
-                gid: of.gid.unwrap_or(u32::MAX),
-            };
-            let found = {
-                let mut table = WorkloadAttestation::default();
-                let unix = Unix {
-                    of: &of,
-                    path: settings
-                        .value_of("spiffe.unixDiscoverWorkloadPath")
-                        .as_bool(),
-                    size_limit: settings
-                        .value_of("spiffe.unixWorkloadSizeLimit")
-                        .as_int(),
-                };
-                table.register(Box::new(unix)).and_then(|()| {
-                    tokio::runtime::Handle::current()
-                        .block_on(table.attest(&*service, &facts))
-                })
-            };
-            (of, found)
-        };
-        self.threads
-            .crypto
-            .run(work)
-            .await
-            .map_err(|e| e.to_string())
     }
 }
 

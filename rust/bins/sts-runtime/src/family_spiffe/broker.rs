@@ -3,8 +3,8 @@
 
 //! THE BROKER API (`spiffe/spiffe_broker.ts`): what a workload is entitled
 //! to, given to a broker this realm names that REFERS to it. The workload is
-//! attested here, by its pid; a Kubernetes object is refused, because the
-//! k8s workload attestor is not in this runtime.
+//! attested here: a process by its pid, and a pod by what this node's
+//! kubelet says of it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -15,6 +15,8 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_spiffe::id::SpiffeId;
 use sts_spiffe::proto::broker as wire;
 use sts_spiffe::proto::workload;
+use sts_spiffe::registry::Selector;
+use sts_spiffe::workload_k8s::{PodReference, Resolved};
 use tonic::{Code, Request, Response, Status};
 
 use super::caller::{Caller, Surface};
@@ -55,7 +57,7 @@ fn refuse(
     status: Code,
     message: impl Into<String>,
     reason: &str,
-    pid: Option<i32>,
+    named: Option<(&str, String)>,
 ) -> Fault {
     let mut fault = Fault::new(status, code, message);
     if reason.is_empty() {
@@ -64,8 +66,8 @@ fn refuse(
     let info = ErrorInfo {
         reason: reason.to_string(),
         domain: "spiffe.io".into(),
-        metadata: pid
-            .map(|pid| ("pid".to_string(), pid.to_string()))
+        metadata: named
+            .map(|(what, id)| (what.to_string(), id))
             .into_iter()
             .collect(),
     };
@@ -122,8 +124,14 @@ fn is_uuid(text: &str) -> bool {
         })
 }
 
-/// `decodeReference()`: the pid referred to, or `None` for a pod.
-fn decode(any: &prost_types::Any) -> Result<Option<i32>, Fault> {
+/// What a reference names.
+enum Named {
+    Process(i32),
+    Pod(PodReference),
+}
+
+/// `decodeReference()`.
+fn decode(any: &prost_types::Any) -> Result<Named, Fault> {
     if any.type_url == PID {
         let named = wire::WorkloadPidReference::decode(&*any.value);
         let named = named.map_err(|e| {
@@ -135,7 +143,7 @@ fn decode(any: &prost_types::Any) -> Result<Option<i32>, Fault> {
                  integer",
             ));
         }
-        return Ok(Some(named.pid));
+        return Ok(Named::Process(named.pid));
     }
     if any.type_url != K8S {
         return Err(invalid(format!(
@@ -184,13 +192,33 @@ fn decode(any: &prost_types::Any) -> Result<Option<i32>, Fault> {
             "the uid MUST be a valid UUID string as assigned by Kubernetes",
         ));
     }
-    Ok(None)
+    Ok(Named::Pod(PodReference {
+        uid: object.uid,
+        namespace: key.namespace,
+        name: key.name,
+    }))
 }
 
-/// A process a broker referred to, attested.
+/// Who was referred to, as it was found.
+enum Workload {
+    Process(Observed),
+    /// By its UID: a pod of the same name may be another one.
+    Pod(String),
+}
+
+impl std::fmt::Display for Workload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Workload::Process(process) => write!(f, "pid {}", process.pid),
+            Workload::Pod(uid) => write!(f, "pod {uid}"),
+        }
+    }
+}
+
+/// A workload a broker referred to, attested.
 struct Referenced {
-    process: Observed,
-    /// Whom an SVID is issued for: the broker, on this process's behalf.
+    workload: Workload,
+    /// Whom an SVID is issued for: the broker, on this workload's behalf.
     caller: Arc<Caller>,
 }
 
@@ -200,25 +228,40 @@ impl Referenced {
             codes::STS_SPIFFE_0138,
             Code::PermissionDenied,
             format!(
-                "no identity issued: the referenced pid {} is not entitled \
-                 to an SVID",
-                self.process.pid
+                "no identity issued: the referenced {} is not entitled to an \
+                 SVID",
+                self.workload
             ),
             "WORKLOAD_NOT_ENTITLED",
             None,
         )
     }
 
-    /// `resend()`: a stream ends when the process it is for does.
-    fn stopped(&self) -> Option<Fault> {
-        let why = self.process.changed()?;
+    /// `resend()`: a stream ends when the workload it is for does. A
+    /// kubelet that cannot be read is not proof that a pod has gone, and is
+    /// asked again at the next rotation.
+    async fn stopped(&self, me: &Spiffe) -> Option<Fault> {
+        let why = match &self.workload {
+            Workload::Process(process) => process.changed()?.to_string(),
+            Workload::Pod(uid) => {
+                let of = PodReference {
+                    uid: uid.clone(),
+                    ..PodReference::default()
+                };
+                match me.attest_pod(&of).await {
+                    Ok(Resolved::Pod { .. }) => return None,
+                    Ok(Resolved::NotHere(why)) => why,
+                    Err(why) => {
+                        tracing::debug!("spiffe: is pod {uid} here? {why}");
+                        return None;
+                    }
+                }
+            }
+        };
         Some(refuse(
             codes::STS_SPIFFE_0137,
             Code::NotFound,
-            format!(
-                "the referenced pid {} has stopped: {why}",
-                self.process.pid
-            ),
+            format!("the referenced {} has stopped: {why}", self.workload),
             "WORKLOAD_NOT_FOUND",
             None,
         ))
@@ -254,39 +297,69 @@ async fn referenced(
             None,
         ));
     }
-    let Some(pid) = decode(&any)? else {
-        return Err(not_attested(
-            "a pod reference is attested by the k8s workload attestor, which \
-             spiffe.workloadAttestors does not name",
-        ));
+    let (workload, selectors) = match decode(&any)? {
+        Named::Process(pid) => process(&call.spiffe, pid).await?,
+        Named::Pod(of) => pod(&call.spiffe, of).await?,
     };
-    let not_found = |why: String| {
-        refuse(
-            codes::STS_SPIFFE_0137,
-            Code::NotFound,
-            format!("the referenced process {pid} {why}"),
-            "WORKLOAD_NOT_FOUND",
-            Some(pid),
-        )
-    };
-    let seen = match Observed::referenced(pid, &call.spiffe.proc_root()) {
-        Ok(Some(seen)) => seen,
-        Ok(None) => return Err(not_found("does not exist".into())),
-        Err(why) => return Err(not_attested(&why)),
-    };
-    let attested = call.spiffe.attest(seen).await;
-    let (process, selectors) = attested.map_err(|e| not_attested(&e))?;
-    let selectors = selectors.map_err(|e| not_attested(&e))?;
-    if let Some(changed) = process.changed() {
-        return Err(not_found(format!("is gone: {changed}")));
-    }
     let caller = Arc::new(Caller {
         brokered: true,
         broker_id: broker.broker_id.clone(),
         selectors,
         ..Caller::default()
     });
-    Ok(Arc::new(Referenced { process, caller }))
+    Ok(Arc::new(Referenced { workload, caller }))
+}
+
+fn not_found(why: String, named: Option<(&str, String)>) -> Fault {
+    refuse(
+        codes::STS_SPIFFE_0137,
+        Code::NotFound,
+        why,
+        "WORKLOAD_NOT_FOUND",
+        named,
+    )
+}
+
+/// `resolve()` for a process.
+async fn process(
+    me: &Arc<Spiffe>,
+    pid: i32,
+) -> Result<(Workload, Vec<Selector>), Fault> {
+    let gone = |why: String| {
+        let why = format!("the referenced process {pid} {why}");
+        not_found(why, Some(("pid", pid.to_string())))
+    };
+    let seen = match Observed::referenced(pid, &me.proc_root()) {
+        Ok(Some(seen)) => seen,
+        Ok(None) => return Err(gone("does not exist".into())),
+        Err(why) => return Err(not_attested(&why)),
+    };
+    let attested = me.attest(seen).await;
+    let (process, selectors) = attested.map_err(|e| not_attested(&e))?;
+    let selectors = selectors.map_err(|e| not_attested(&e))?;
+    if let Some(changed) = process.changed() {
+        return Err(gone(format!("is gone: {changed}")));
+    }
+    Ok((Workload::Process(process), selectors))
+}
+
+/// `resolve()` for a pod.
+async fn pod(
+    me: &Arc<Spiffe>,
+    of: PodReference,
+) -> Result<(Workload, Vec<Selector>), Fault> {
+    match me.attest_pod(&of).await {
+        Ok(Resolved::Pod { uid, values }) => {
+            let of_k8s = |value| Selector::new("k8s", value);
+            let selectors = values.into_iter().map(of_k8s).collect();
+            Ok((Workload::Pod(uid), selectors))
+        }
+        Ok(Resolved::NotHere(why)) => {
+            let named = (!of.uid.is_empty()).then_some(("uid", of.uid));
+            Err(not_found(why, named))
+        }
+        Err(why) => Err(not_attested(&why)),
+    }
 }
 
 /// `uniqueHints(svids)`: the first of each hint.
@@ -344,7 +417,7 @@ async fn x509_svids(
         build: Box::new(move || {
             let (me, of, life) = (me.clone(), of.clone(), life.clone());
             Box::pin(async move {
-                if let Some(stopped) = of.stopped() {
+                if let Some(stopped) = of.stopped(&me).await {
                     return Ok(Next::End(stopped));
                 }
                 let next = me.issue_x509(&of.caller).await?;
@@ -380,7 +453,7 @@ where
         build: Box::new(move || {
             let (me, of, build) = (me.clone(), of.clone(), build.clone());
             Box::pin(async move {
-                if let Some(stopped) = of.stopped() {
+                if let Some(stopped) = of.stopped(&me).await {
                     return Ok(Next::End(stopped));
                 }
                 Ok(Next::Message(answer(build(me).await?)))

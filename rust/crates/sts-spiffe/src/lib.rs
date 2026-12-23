@@ -41,3 +41,4 @@ pub mod registry;
 pub mod surface;
 pub mod tpm;
 pub mod workload;
+pub mod workload_k8s;

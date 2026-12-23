@@ -226,6 +226,16 @@ pub struct Ask<'a> {
     pub signed_artifact: bool,
 }
 
+/// How the server is held to its certificate, where that is not the
+/// family's own way.
+#[derive(Default)]
+struct Server {
+    /// These anchors, in place of the family's.
+    only: Option<Anchors>,
+    /// Its chain and not its name.
+    any_name: bool,
+}
+
 /// Connections open and being opened, by destination.
 #[derive(Default)]
 struct Sockets {
@@ -445,7 +455,7 @@ impl OutboundDoor {
     /// An HTTP request, and its answer whatever the status.
     #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
     pub async fn send(&self, ask: Ask<'_>) -> Result<Answer, Unanswered> {
-        self.ask(ask, None).await
+        self.ask(ask, Server::default()).await
     }
 
     /// [`OutboundDoor::send`], the server verified against these CA
@@ -458,11 +468,35 @@ impl OutboundDoor {
         ask: Ask<'_>,
         pems: Vec<String>,
     ) -> Result<Answer, Unanswered> {
-        let only = Anchors {
+        let server = Server {
+            only: Some(Anchors {
+                system: false,
+                pems,
+            }),
+            any_name: false,
+        };
+        self.ask(ask, server).await
+    }
+
+    /// The same, the server's chain verified and its NAME not
+    /// (`requestConfigured()`'s `chainOnly`): for a server the administrator
+    /// reaches at an address its certificate does not name. By the family's
+    /// anchors where no certificate is given.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_to_any_name(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+    ) -> Result<Answer, Unanswered> {
+        let only = (!pems.is_empty()).then_some(Anchors {
             system: false,
             pems,
+        });
+        let server = Server {
+            only,
+            any_name: true,
         };
-        self.ask(ask, Some(only)).await
+        self.ask(ask, server).await
     }
 
     /// The policy of every family's requests.
@@ -476,15 +510,15 @@ impl OutboundDoor {
     fn ask<'a>(
         &'a self,
         ask: Ask<'a>,
-        only: Option<Anchors>,
+        server: Server,
     ) -> BoxFuture<'a, Result<Answer, Unanswered>> {
-        Box::pin(self.ask_in(ask, only))
+        Box::pin(self.ask_in(ask, server))
     }
 
     async fn ask_in(
         &self,
         ask: Ask<'_>,
-        only: Option<Anchors>,
+        server: Server,
     ) -> Result<Answer, Unanswered> {
         if !self
             .parts
@@ -542,20 +576,24 @@ impl OutboundDoor {
             let policy = &self.parts.policy;
             let verify = if policy.skips_verification(ask.family) {
                 Verify::Nobody
-            } else if let Some(only) = only {
-                Verify::Against(only)
             } else {
-                Verify::Against(
-                    policy.anchors(ask.family.use_case, &ask.ca).map_err(
-                        |refused| {
+                let anchors = match server.only {
+                    Some(only) => only,
+                    None => policy
+                        .anchors(ask.family.use_case, &ask.ca)
+                        .map_err(|refused| {
                             Unanswered::coded(
                                 How::Build,
                                 refused.code,
                                 refused.why,
                             )
-                        },
-                    )?,
-                )
+                        })?,
+                };
+                if server.any_name {
+                    Verify::ChainAgainst(anchors)
+                } else {
+                    Verify::Against(anchors)
+                }
             };
             Some(Tls {
                 verify,

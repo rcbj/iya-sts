@@ -26,6 +26,7 @@
 //! thread waits with them ([`Spiffe::poll_on_crypto`]). Making an authority
 //! is done by ONE caller at a time ([`Spiffe::ready`]).
 
+mod attest;
 mod attest_unix;
 mod broker;
 mod caller;

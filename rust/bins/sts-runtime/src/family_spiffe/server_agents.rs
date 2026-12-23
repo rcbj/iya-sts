@@ -122,14 +122,19 @@ impl Spiffe {
         Ok(self.attestors.get_or_init(|| made))
     }
 
-    fn make_attestors(&self) -> Result<NodeAttestation<'static>, String> {
-        let service = self.service.clone();
-        let evidence = Arc::new(Evidence {
+    /// What proves a node or a workload, as this runtime has it.
+    pub(super) fn evidence(&self) -> Result<Arc<Evidence>, String> {
+        Ok(Arc::new(Evidence {
             trust: self.shared.deps.trust.clone(),
             settings: self.settings.clone(),
             files: ConfinedFiles::new(self.settings.clone(), self.mode.clone()),
             authority: self.authority()?.clone(),
-        });
+        }))
+    }
+
+    fn make_attestors(&self) -> Result<NodeAttestation<'static>, String> {
+        let service = self.service.clone();
+        let evidence = self.evidence()?;
         let all: Vec<Box<dyn NodeAttestor>> = vec![
             Box::new(JoinToken {
                 tokens: Arc::new(self.stores.clone()),

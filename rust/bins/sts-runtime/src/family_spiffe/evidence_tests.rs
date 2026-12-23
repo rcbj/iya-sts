@@ -16,6 +16,8 @@ use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
 use sts_pki::x509::issue::IssuedCertificate;
+use sts_spiffe::proto::broker as brokers;
+use sts_spiffe::proto::broker::api_client::ApiClient;
 use sts_spiffe::proto::spire::api::server as spire;
 use sts_spiffe::proto::spire::api::types;
 use sts_tls::policy::{policy_for, ListenerKind};
@@ -25,7 +27,8 @@ use tokio::task::JoinSet;
 use tonic::{Code, Status};
 
 use super::grpc_tests::{
-    both, client, refused, request_for, tls, Identity, Service,
+    both, client, free_port, from_broker, refused, request_for, tls, Identity,
+    Service,
 };
 use crate::listener::{build_context, TlsListener};
 
@@ -537,6 +540,112 @@ async fn a_pod_its_cluster_vouches_for_attests(units: bool) {
     service.stop().await;
 }
 
+/// A pod a broker refers to, by this node's kubelet: held to its CA, and to
+/// its name only where the realm knows the node by one.
+async fn a_pod_a_broker_names_is_what_the_kubelet_says(units: bool) {
+    const UID: &str = "0a0b0c0d-1e1f-4a2b-8c3d-4e5f60718293";
+    let authority = root("kubelet");
+    let names = Some(named("dns", "node-1"));
+    let server =
+        issued("CN=node-1", "tls-server", ec(), Some(&authority), names);
+    let here = Arc::new(Mutex::new(true));
+    let held = here.clone();
+    let router = axum::Router::new().fallback(move |ask: Asked| {
+        assert_eq!(ask.uri().path(), "/pods");
+        let pod = json!({
+            "metadata": { "uid": UID, "name": "web-0", "namespace": "shop" },
+        });
+        let items = if *held.lock().unwrap() {
+            json!([pod])
+        } else {
+            json!([])
+        };
+        async move { json!({ "items": items }).to_string() }
+    });
+    let (port, _tasks) = serving_as(&server, router).await;
+    let broker_port = free_port();
+    let own = json!({
+        "brokerPort": broker_port,
+        "brokers": "spiffe://one.example/broker=k8s",
+        "k8sKubeletSecurePort": port,
+        "k8sUseAnonymousAuthentication": true,
+    });
+    let service = Service::new(units, "kubelet", own).await;
+    let place = service.place.at("k8s");
+    let place = place.parent().unwrap();
+    std::fs::create_dir_all(place).unwrap();
+    let file = |name: &str, of: &Made| {
+        let at = place.join(name);
+        std::fs::write(&at, &of.certificate.pem).unwrap();
+        json!(at.to_str().unwrap())
+    };
+    let trusts = |ca: Json| set(&service, "spiffe.k8sKubeletCaFile", ca);
+    service.register("/broker", types::Entry::default()).await;
+    let who = Identity::of(&service.svid("/broker").await);
+    let entry = types::Entry {
+        selectors: vec![types::Selector {
+            r#type: "k8s".into(),
+            value: "pod-name:web-0".into(),
+        }],
+        ..types::Entry::default()
+    };
+    service.register("/by-pod", entry).await;
+    let ask = async || {
+        let of = brokers::KubernetesObjectReference {
+            r#type: Some(brokers::KubernetesObjectType {
+                plural: "pods".into(),
+                group: "core".into(),
+            }),
+            uid: UID.into(),
+            ..Default::default()
+        };
+        let any = prost_types::Any {
+            type_url: "type.googleapis.com/\
+                       spiffe.broker.KubernetesObjectReference"
+                .into(),
+            value: prost::Message::encode_to_vec(&of),
+        };
+        let asked = brokers::FetchJwtsvidRequest {
+            reference: Some(brokers::WorkloadReference {
+                reference: Some(any),
+            }),
+            audience: vec!["shop".into()],
+            spiffe_id: String::new(),
+        };
+        let channel = tls(broker_port, Some(&who)).await;
+        client!(ApiClient, channel)
+            .fetch_jwtsvid(from_broker(asked))
+            .await
+    };
+    trusts(file("ca.pem", &authority));
+    let status = refused(ask().await);
+    assert!(status.message().contains("does not name"), "{status}");
+    set(&service, "spiffe.workloadAttestors", json!("unix,k8s"));
+    let got = ask().await.unwrap().into_inner();
+    let ids: Vec<_> = got.svids.iter().map(|s| &*s.spiffe_id).collect();
+    assert_eq!(ids, ["spiffe://one.example/by-pod"]);
+
+    // Under a name, the certificate has to be of that name.
+    set(&service, "spiffe.k8sNodeName", json!("localhost"));
+    let status = refused(ask().await);
+    assert_eq!(status.code(), Code::Unavailable, "{status}");
+    set(&service, "spiffe.k8sNodeName", json!(""));
+    // Another CA's; which development may be told not to mind.
+    trusts(file("other.pem", &root("kubelet")));
+    let status = refused(ask().await);
+    assert_eq!(status.code(), Code::Unavailable, "{status}");
+    assert!(status.message().contains("unable to get pod list"));
+    set(&service, "spiffe.k8sSkipKubeletVerification", json!(true));
+    ask().await.unwrap();
+    set(&service, "spiffe.k8sSkipKubeletVerification", json!(false));
+
+    trusts(file("ca.pem", &authority));
+    *here.lock().unwrap() = false;
+    let status = refused(ask().await);
+    assert_eq!(status.code(), Code::NotFound, "{status}");
+    service.stop().await;
+}
+
 async fn a_token_google_signed_attests_an_instance_once(units: bool) {
     let google = issued("CN=google", "digital-signature", rsa(), None, None);
     let certs = json!({ "k1": google.certificate.pem }).to_string();
@@ -685,6 +794,7 @@ both! {
     a_tpm_attests_the_device_key_it_holds,
     a_nonce_served_from_the_host_it_names_attests,
     a_pod_its_cluster_vouches_for_attests,
+    a_pod_a_broker_names_is_what_the_kubelet_says,
     a_token_google_signed_attests_an_instance_once,
     a_foreign_authority_is_believed_in_its_own_domain,
 }

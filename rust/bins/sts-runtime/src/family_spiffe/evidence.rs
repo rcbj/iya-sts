@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hyper::Method;
 use serde_json::Value as Json;
+use sts_core::errors::codes;
 use sts_core::realm_store::partition_id;
 use sts_core::settings::Settings;
 use sts_pki::listener::split_pem_certificates;
@@ -29,7 +30,7 @@ use sts_trust::checks::Ask;
 use sts_trust::files::ConfinedFiles;
 use sts_trust::material::Cert;
 use sts_trust::outbound::hosts::{Exemption, Resolver};
-use sts_trust::outbound::policy::FEDERATION;
+use sts_trust::outbound::policy::{Family, FEDERATION};
 use sts_trust::ports::{NamedFiles, SpiffeBundle, SpiffeBundles};
 use url::Url;
 
@@ -42,6 +43,18 @@ const SVID: &str = "spiffe-svid";
 /// `fetchHttpChallenge()`'s own bounds.
 const CHALLENGE_WAIT: Duration = Duration::from_secs(10);
 const CHALLENGE_CAP: usize = 64;
+
+/// A request to a node's kubelet: the federation family's, with a switch of
+/// its own for verification (SPIRE's `skip_kubelet_verification`).
+static KUBELET: Family = Family {
+    what: "the k8s workload attestor's kubelet request",
+    allow_http: "federation.outboundAllowHttp",
+    skip_verification: "spiffe.k8sSkipKubeletVerification",
+    use_case: "outbound-federation",
+    loopback_http: false,
+    http_refused: codes::STS_FED_0112,
+    skip_ignored: codes::STS_SPIFFE_0116,
+};
 
 fn certs(ders: &[Vec<u8>]) -> Vec<Cert> {
     ders.iter().cloned().map(Cert::Der).collect()
@@ -332,8 +345,11 @@ impl Outbound for Evidence {
             .settings
             .value_of("federation.maxResponseBytes")
             .as_int();
+        let door = &self.trust.outbound;
+        let kubelet =
+            ask.kubelet && !door.policy().skips_verification(&FEDERATION);
         let asked = outbound::Ask {
-            family: &FEDERATION,
+            family: if kubelet { &KUBELET } else { &FEDERATION },
             url,
             method,
             headers,
@@ -342,15 +358,23 @@ impl Outbound for Evidence {
             timeout: Duration::from_millis(wait.max(1).unsigned_abs()),
             cap: usize::try_from(cap).unwrap_or(0),
             ca: Vec::new(),
-            identity: None,
+            identity: ask.identity.map(|(certificate_pem, key_pem)| {
+                outbound::Identity {
+                    certificate_pem,
+                    key_pem,
+                }
+            }),
             exemption: Exemption::default(),
-            signed_artifact: ask.signed_artifact,
+            // Of the two that may be plain http, one is signed and the
+            // other does not leave this host.
+            signed_artifact: ask.signed_artifact || ask.loopback_http,
         };
-        let door = &self.trust.outbound;
-        let answered = if ask.ca.is_empty() {
+        let own = split_pem_certificates(&ask.ca);
+        let answered = if ask.chain_only {
+            door.send_to_any_name(asked, own).await
+        } else if ask.ca.is_empty() {
             door.send(asked).await
         } else {
-            let own = split_pem_certificates(&ask.ca);
             door.send_trusting_only(asked, own).await
         };
         let answer = Self::success(answered)?;

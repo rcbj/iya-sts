@@ -139,7 +139,7 @@ impl K8sPsat {
             headers,
             body: body.map(|b| b.to_string()),
             ca: reach.ca.clone(),
-            signed_artifact: false,
+            ..OutboundAsk::default()
         };
         let url = format!("{}{path}", reach.base);
         let answer = self
