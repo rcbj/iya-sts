@@ -599,6 +599,7 @@ async function doors(w, agent) {
   const txn = (await ask(w, agent.client, agent.token)).json.access_token;
   await setting('uma.enabled', true);
   await setting('vcApi.enabled', true);
+  await setting('oauth2.deviceAuthorization', true);
   await setting('authzen.callerAuthentication', 'bearer');
   const bearer = [
     ['UserInfo', 'GET', '/oauth2/userinfo'],
