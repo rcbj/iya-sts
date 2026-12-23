@@ -115,10 +115,15 @@ pub(crate) async fn pause(d: Duration) {
 }
 
 /// The pause before a transaction the engine undid is run again, short and
-/// random so that the two that met do not meet again.
+/// different each time so that the two that met do not meet again. The
+/// clock's own nanoseconds are different enough, and cannot fail: this is
+/// also asked from the loop that flushes the store.
 #[tracing::instrument(level = "debug")]
 pub(crate) async fn conflict_pause(attempt: u32) {
-    let jitter = sts_crypto::random::random_int(0, 40).unwrap_or(20);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let jitter = u64::from(nanos / 1000 % 40);
     pause(Duration::from_millis(10 + jitter * u64::from(attempt + 1))).await;
 }
 

@@ -66,15 +66,13 @@ pub struct ScriptSet {
 }
 
 impl ScriptSet {
-    /// A set with a fresh nonce. With no randomness to be had the nonce is
-    /// empty and names nothing: the hashes alone admit the scripts.
+    /// A set with a fresh nonce; with no randomness to be had the page is
+    /// not drawn.
     #[tracing::instrument(level = "debug")]
     pub fn new() -> ScriptSet {
-        let nonce = sts_crypto::random::random_token(Some(NONCE_BITS))
-            .unwrap_or_else(|e| {
-                tracing::error!("script integrity: no nonce: {}", e);
-                String::new()
-            });
+        let nonce = sts_crypto::random::or_stop(
+            sts_crypto::random::random_token(Some(NONCE_BITS)),
+        );
         ScriptSet {
             nonce,
             hashes: Vec::new(),

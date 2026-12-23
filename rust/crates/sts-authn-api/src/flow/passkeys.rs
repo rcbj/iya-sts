@@ -1267,7 +1267,7 @@ impl SignIn {
         }
         static KEY: OnceLock<Vec<u8>> = OnceLock::new();
         let key = KEY.get_or_init(|| {
-            sts_crypto::random::random_bytes(32).unwrap_or_default()
+            sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32))
         });
         sts_crypto::raw_sig::hmac_sha256(key, text.as_bytes())
             .unwrap_or_else(|_| vec![0; 32])

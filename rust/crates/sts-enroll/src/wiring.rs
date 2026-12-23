@@ -87,10 +87,10 @@ impl cred_ports::Environment for EnrollEnv {
         realm::current_id()
     }
     fn random_bytes(&self, n: usize) -> Vec<u8> {
-        sts_crypto::random::random_bytes(n).unwrap_or_default()
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(n))
     }
     fn random_int(&self, min: u64, max: u64) -> u64 {
-        sts_crypto::random::random_int(min, max).unwrap_or(min)
+        sts_crypto::random::or_stop(sts_crypto::random::random_int(min, max))
     }
     fn hash_secret(&self, plaintext: &str) -> String {
         sts_crypto::secrets::hash_secret(
