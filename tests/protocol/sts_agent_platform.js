@@ -281,15 +281,17 @@ async function registered() {
     { DPoP: holder.proof(target) });
   };
   const got = await send(spent);
-  const claims = exchanges.issued(got) ? JSON.parse(Buffer.from(
-    got.json.access_token.split('.')[1], 'base64url').toString()) : null;
+  const claims = exchanges.issued(got)
+    ? exchanges.claimsOf(got.json.access_token) : null;
   job.check('6. with a delegation it is issued the agent\'s token, bound ' +
     'to its key, with no refresh token', function () {
     assert.ok(claims && got.json.token_type === 'DPoP' &&
       got.json.refresh_token === undefined &&
       claims.sub === worker.urn && claims.cnf && claims.cnf.jkt &&
       claims.situation === 'agent-for-sponsor' && claims.sessionId &&
-      claims.relationshipId && claims.exp - claims.iat <= 121,
+      claims.relationshipId && claims.exp - claims.iat <= 121 &&
+      claims.sts_origin.iss === platform.issuer &&
+      claims.sts_origin.sub === 'worker-7',
     got.text.slice(0, 300) + ' ' + JSON.stringify(claims));
   });
   await kit.refusedAs(BASE, 'STS-AGENT-0618', function () {

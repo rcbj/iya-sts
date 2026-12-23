@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_idjag.js
+//
+// ===========================================================================
+// A PERSON WHO SIGNED IN ELSEWHERE, AND THE AGENT WORKING FOR THEM (#3028,
+// section 20), OVER HTTP.
+//
+// Another organisation's identity provider signs an Identity Assertion
+// Authorization Grant with its own key. Each thing wrong with one is its own
+// refusal, and every other fact stays right.
+//
+// 1. The person is the one whose account is linked to that subject at that
+//    issuer. A name in the assertion is nobody.
+// 2. The client is the assertion's own, it authenticated, and it is an
+//    agent's. An `act` names that agent or the assertion is refused.
+// 3. The person delegated to the agent: a scope they did not, or no
+//    delegation at all, is refused, and none is made.
+// 4. What is issued is the person's, by the agent, bound to its key, for no
+//    longer than the assertion, and has no refresh token.
+// 5. The agent exchanges it: who it began with at the other issuer is still
+//    on it, it lives no longer, and it still has no refresh token.
+//
+// `local: true`. The realm is removed.
+// ===========================================================================
+
+const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const exchanges = require('./agent_exchange_kit.js');
+const platforms = require('./agent_platform_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+
+let appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_idjag',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
+if (appconfigProblem) {
+  log.debug('CONFIG_FILE could not be read, so the configuration is ' +
+    'empty: ' + appconfigProblem.message);
+}
+
+const ROOT = chain.serviceBase();
+const STAMP = kit.stamp();
+const job = kit.counter(log);
+
+function refused(error) {
+  log.debug('Entering refused(). ' + error);
+  log.debug('Leaving refused().');
+  return function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.error === error &&
+      !r.json.access_token;
+  };
+}
+
+const REALM = ('agj' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const BASE = ROOT + '/realm/' + REALM;
+const TARGET = BASE + '/oauth2/token';
+const LOGIN = 'login-' + STAMP;
+const SUBJECT = 'person-' + STAMP;
+const state = {};
+
+async function setUp() {
+  log.debug('Entering setUp().');
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'identity assertions (#3028)',
+    overrides: { 'mail.transport': 'off' } });
+  const world = await exchanges.world(BASE);
+  const about = await kit.call('GET', BASE +
+    '/.well-known/oauth-authorization-server');
+  state.world = world;
+  state.issuer = about.json.issuer;
+  state.outside = platforms.issuer('https://login-' + STAMP +
+    '.example.com');
+  state.holder = platforms.issuer('holder');
+  state.agent = await world.agent('desk');
+  state.other = await world.agent('other');
+  await kit.admin(BASE, '/federation/create', { id: LOGIN,
+    role: 'service-provider', protocol: 'oidc',
+    peer: state.outside.issuer });
+  await kit.admin(BASE, '/agent-platforms/register', {
+    name: 'Partner sign-in', profile: 'id-jag',
+    issuer: state.outside.issuer,
+    jwks: JSON.stringify(state.outside.jwks), federation: LOGIN,
+    scopes: [exchanges.SCOPE], audiences: [world.audience] });
+  log.debug('Leaving setUp().');
+}
+
+function grant(claims, header) {
+  log.debug('Entering grant().');
+  log.debug('Leaving grant().');
+  return state.outside.sign(Object.assign({ aud: state.issuer,
+    sub: SUBJECT, client_id: state.agent.client }, claims),
+  Object.assign({ typ: platforms.ID_JAG }, header));
+}
+
+// One grant from the agent's client, its key proven; `form` goes over it.
+function redeem(claims, form, client) {
+  log.debug('Entering redeem().');
+  log.debug('Leaving redeem().');
+  return state.world.token(client || state.agent.client, Object.assign({
+    grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+    resource: state.world.audience, assertion: grant(claims) }, form),
+  { DPoP: state.holder.proof(TARGET) });
+}
+
+async function refusals() {
+  log.debug('Entering refusals().');
+  await kit.refusedAs(BASE, 'STS-AGENT-0622', function () {
+    return redeem({ sub: state.world.username });
+  }, refused('access_denied'));
+  job.check('1. a subject that is a local person\'s name is nobody',
+    function () {});
+  await kit.refusedAs(BASE, 'STS-AGENT-0622', function () {
+    return redeem({});
+  }, refused('access_denied'));
+  job.check('1. a subject nobody is linked to is nobody', function () {});
+  await kit.admin(BASE, '/users/federation-link', {
+    user: state.world.username, relationship: LOGIN, subject: SUBJECT });
+  const cases = [
+    ['STS-AGENT-0621', 'from another agent\'s client', {}, {},
+      state.other.client],
+    ['STS-AGENT-0621', 'whose client did not authenticate', {},
+      { client_secret: '' }],
+    ['STS-AGENT-0623', 'naming another actor',
+      { act: { sub: state.other.client } }],
+    ['STS-AGENT-0623', 'naming the agent by its local identifier',
+      { act: { sub: state.agent.urn } }],
+    ['STS-AGENT-0617', 'bound to another key',
+      { cnf: { jkt: 'B'.repeat(43) } }]
+  ];
+  for (const one of cases) {
+    await kit.refusedAs(BASE, one[0], function () {
+      return redeem(one[2], one[3], one[4]);
+    }, refused('invalid_grant'));
+    job.check('2. a grant ' + one[1] + ' is refused', function () {});
+  }
+  await kit.refusedAs(BASE, 'STS-AGENT-0106', function () {
+    return redeem({}, { scope: 'openid' });
+  }, refused('invalid_scope'));
+  job.check('3. a scope the person did not delegate is refused',
+    function () {});
+  const alone = await state.world.agent('alone', true);
+  await kit.refusedAs(BASE, 'STS-AGENT-0398', function () {
+    return redeem({ client_id: alone.client }, {}, alone.client);
+  }, refused('access_denied'));
+  const rows = await kit.call('GET', BASE +
+    '/admin-api/agent-delegations?delegate=' + encodeURIComponent(alone.urn));
+  job.check('3. and an agent nobody delegated to gets nothing, and no ' +
+    'delegation', function () {
+    assert.strictEqual(rows.status, HttpStatus.OK);
+    assert.ok((rows.json.relationships || rows.json.rows || []).every(
+      function (one) {
+        return String(one.delegate).indexOf(alone.id) < 0;
+      }), rows.text.slice(0, 400));
+  });
+  log.debug('Leaving refusals().');
+}
+
+async function issued() {
+  log.debug('Entering issued().');
+  const got = await redeem({});
+  const claims = exchanges.issued(got)
+    ? exchanges.claimsOf(got.json.access_token) : null;
+  job.check('4. a good one is issued the person\'s token, by the agent, ' +
+    'for no longer than the assertion', function () {
+    assert.ok(claims && claims.username === state.world.username &&
+      claims.sub !== SUBJECT && claims.act.sub === state.agent.urn &&
+      claims.situation === 'agent-for-person' &&
+      claims.relationshipId === state.agent.delegation &&
+      claims.cnf.jkt && claims.exp - claims.iat <= 121 &&
+      got.json.refresh_token === undefined,
+    got.text.slice(0, 300) + ' ' + JSON.stringify(claims));
+  });
+  const origin = { iss: state.outside.issuer, sub: SUBJECT };
+  job.check('4. and says who that is at the other issuer', function () {
+    assert.deepStrictEqual(claims.sts_origin, origin);
+  });
+  const later = await state.world.token(state.agent.client, {
+    grant_type: exchanges.EXCHANGE, subject_token: got.json.access_token,
+    subject_token_type: exchanges.TYPE + 'access_token',
+    requested_token_type: exchanges.TYPE + 'refresh_token',
+    resource: state.world.audience, scope: exchanges.SCOPE },
+  { DPoP: state.holder.proof(TARGET) });
+  const after = exchanges.issued(later)
+    ? exchanges.claimsOf(later.json.access_token) : null;
+  job.check('5. an exchange of it keeps that, and does not outlive it',
+    function () {
+      assert.ok(after && after.jti !== claims.jti &&
+        after.exp <= claims.exp + 1 &&
+        later.json.refresh_token === undefined,
+      later.text.slice(0, 300) + ' ' + JSON.stringify(after));
+      assert.deepStrictEqual(after.sts_origin, origin);
+    });
+  log.debug('Leaving issued().');
+}
+
+async function main() {
+  log.debug('Entering main().');
+  await setUp();
+  await refusals();
+  await issued();
+  assert.ok(job.checks >= 12, 'only ' + job.checks + ' checks ran');
+  await kit.admin(ROOT, '/realms/remove', { id: REALM });
+  log.info(job.checks + ' checks passed. Test completed successfully.');
+  log.debug('Leaving main().');
+}
+
+main().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

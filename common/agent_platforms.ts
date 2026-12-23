@@ -39,7 +39,6 @@
 // A realm holds at most `MAX` registrations, so reading them all is bounded.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
@@ -442,7 +441,7 @@ class AgentPlatforms {
   private shaped(body: Json, held: Platform | null, actor: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.shaped().");
-    const was: Json = held || { id: nodeCrypto.randomUUID(), name: '',
+    const was: Json = held || { id: require('./crypto').randomUuid(), name: '',
       profile: '', issuer: '', tenantClaim: '', tenantValue: '', jwks: '',
       jwksUri: '', sponsor: '', scopes: [], audiences: [], host: '',
       firstUse: false, agentLimit: 0, delegationDays: DAYS_DEFAULT,

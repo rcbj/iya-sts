@@ -96,6 +96,8 @@ function childMain() {
       await w.refusedFor('2. a grant another client presents',
         'STS-AGENT-0621', jag(), { clientId: other.client,
           clientAuthenticated: true });
+      await w.refusedFor('2. a grant whose client did not authenticate',
+        'STS-AGENT-0621', jag(), { clientId: desk.client });
       await w.refusedFor('2. a grant no client presents', 'STS-AGENT-0621',
         jag(), {});
       await w.refusedFor('2. a grant naming no client', 'STS-AGENT-0621',
@@ -104,7 +106,8 @@ function childMain() {
         'STS-AGENT-0621', jag({ client_id: [desk.client] }), mine);
       const plain = 'agk-plain-' + w.stamp;
       await w.refusedFor('2. a grant whose client is no agent\'s',
-        'STS-AGENT-0627', jag({ client_id: plain }), { clientId: plain });
+        'STS-AGENT-0627', jag({ client_id: plain }), { clientId: plain,
+          clientAuthenticated: true });
 
       // --- 3. The actor.
       const actors = { 'another client': { sub: other.client },

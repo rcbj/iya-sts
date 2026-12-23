@@ -110,6 +110,7 @@ A delegation that requires an approval can be used by a token exchange only.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
+| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
 the agent.
@@ -152,7 +153,8 @@ decides last. A grant with no delegation behind it is refused.
 
 There is no refresh token, and the token does not outlive the grant. A
 long-running agent presents a new grant each time, so retiring it at the
-platform takes effect within one grant's lifetime. A refusal says who has to
+platform takes effect within one grant's lifetime. A token exchanged from it
+keeps `sts_origin` and does not outlive it either. A refusal says who has to
 act: the realm's administrator or the platform.
 
 ## A person from an outside identity provider

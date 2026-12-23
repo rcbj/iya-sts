@@ -29,6 +29,21 @@ const log = bunyan.createLogger({ name: 'agent_grant_kit',
 const ROOT = path.join(__dirname, '..');
 const ISSUER = 'https://sts.agk.test';
 
+// The environment of a child that writes its findings to `out`.
+function environment(out) {
+  log.debug('Entering environment().');
+  const clean = {};
+  Object.keys(process.env).forEach(function (key) {
+    if (!/^(STS_|OID4VC|OID4VP|OAUTH2_|LDAP_|KRB5_|CONFIG_FILE$)/
+      .test(key)) {
+      clean[key] = process.env[key];
+    }
+  });
+  log.debug('Leaving environment().');
+  return Object.assign(clean, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+    AGK_ROOT: ROOT, AGK_OUT: out });
+}
+
 function child(main, prefix, least) {
   log.debug('Entering child(). ' + prefix);
   log.debug('Leaving child().');
@@ -36,18 +51,9 @@ function child(main, prefix, least) {
     log.debug('Entering run().');
     const out = path.join(os.tmpdir(), prefix + '-' + process.pid + '-' +
       Date.now() + '.json');
-    const clean = {};
-    Object.keys(process.env).forEach(function (key) {
-      if (!/^(STS_|OID4VC|OID4VP|OAUTH2_|LDAP_|KRB5_|CONFIG_FILE$)/
-        .test(key)) {
-        clean[key] = process.env[key];
-      }
-    });
     const result = childProcess.spawnSync(process.execPath,
       ['-e', '(' + main.toString() + ')()'], {
-        env: Object.assign(clean, { LOG_LEVEL: 'fatal',
-          STS_LOG_LEVEL: 'fatal', AGK_ROOT: ROOT, AGK_OUT: out }),
-        encoding: 'utf8', timeout: 180000, cwd: ROOT
+        env: environment(out), encoding: 'utf8', timeout: 180000, cwd: ROOT
       });
     let findings = null;
     try {
@@ -193,4 +199,5 @@ function world(note) {
            federation: federation };
 }
 
-module.exports = { child: child, inChild: inChild };
+module.exports = { child: child, inChild: inChild, environment: environment,
+                   ROOT: ROOT };

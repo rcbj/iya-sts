@@ -26828,7 +26828,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0621',
     summary: 'An identity assertion authorization grant was refused ' +
-      'because it was issued to another client (#3028).',
+      'because it was issued to another client, or its own did not ' +
+      'authenticate (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0622',
     summary: 'An identity assertion authorization grant was refused ' +

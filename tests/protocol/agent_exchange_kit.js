@@ -17,6 +17,7 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const platforms = require('./agent_platform_kit.js');
 const registry = require('./sts_applications.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_exchange_kit',
@@ -61,19 +62,19 @@ async function world(base) {
     const identifier = 'agw-' + name + '-' + stamp;
     await application(identifier, {
       oauthAudience: ['https://' + identifier + '.example.com'],
-      oauthGrantType: [EXCHANGE, 'client_credentials'],
+      oauthGrantType: [EXCHANGE, 'client_credentials', platforms.GRANT],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
     return identifier;
   }
 
-  function token(identifier, form) {
+  function token(identifier, form, headers) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
     return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
       Object.assign({ client_id: identifier,
-        client_secret: secrets[identifier] }, form)));
+        client_secret: secrets[identifier] }, form)), headers);
   }
 
   // A new token of the person's: one an agent exchanged is refused to
@@ -130,7 +131,10 @@ async function world(base) {
   log.debug('Leaving world().');
   return { base: base, username: username, password: password, dn: dn,
     audience: audience, stamp: stamp, client: client, token: token,
-    signIn: signIn, exchange: exchange, agent: agent,
+    signIn: signIn, exchange: exchange,
+    secretOf: function (identifier) {
+      return secrets[identifier];
+    }, agent: agent,
     delegation: delegation };
 }
 
@@ -140,4 +144,14 @@ function issued(r) {
   return r.status === HttpStatus.OK && !!r.json.access_token;
 }
 
-module.exports = { world: world, issued: issued, TYPE: TYPE, SCOPE: SCOPE };
+// What a JWT says, unverified: a test reads its own token.
+function claimsOf(token) {
+  log.debug('Entering claimsOf().');
+  log.debug('Leaving claimsOf().');
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')
+    .toString());
+}
+
+module.exports = { world: world, issued: issued, claimsOf: claimsOf,
+                   EXCHANGE: EXCHANGE,
+                   TYPE: TYPE, SCOPE: SCOPE };

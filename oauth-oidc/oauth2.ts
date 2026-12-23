@@ -4671,6 +4671,10 @@ class OAuth2Server {
     if (typeof opts.sts_agent === 'string' && opts.sts_agent) {
       payload.sts_agent = opts.sts_agent;
     }
+    // Who the work began with at another issuer (`originOf()`).
+    if (opts.origin) {
+      payload.sts_origin = opts.origin;
+    }
     // The projection's situation (#3028). Each claim is copied only
     // when the exchange supplied a non-empty string. A token no agent
     // was a party to, and a client-credentials token, do not gain
@@ -20313,6 +20317,7 @@ class OAuth2Server {
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),
           clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
           scope: String(body.scope || ''), resources: requestedResources,
           details: requestedDetails, agentSession: body.agent_session,
           jkt: dpopJkt, x5t: mtls.presentedThumbprint(req) || '',
@@ -21185,8 +21190,11 @@ class OAuth2Server {
           subject = {};
         }
         // Read without being verified, so it says who a PERSON is and never
-        // that somebody is an agent of this realm (#3028).
-        const barred = AgentAssertion.barred({ clientId: '',
+        // that somebody is an agent of this realm (#3028). To an agent's own
+        // client it says nothing: whoever it names delegated to that agent,
+        // and nobody has shown it is theirs.
+        const barred = AgentAssertion.barred({
+          clientId: String(client.client_id || ''),
           issuer: subject.iss, subject: subject.sub, act: subject.act }) ||
           AgentAssertion.barred({ clientId: '', issuer: '',
                                   subject: subject.username });
@@ -21194,7 +21202,7 @@ class OAuth2Server {
           errorCodes.mark(res, barred.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). An unverified " +
                     "subject_token names an agent.");
-          // error-code: none — marked above: 0601.
+          // error-code: none — marked above: 0601 or 0602.
           return self.oauthError(res, 400, 'invalid_request',
                                  barred.sentence);
         }
@@ -22279,8 +22287,16 @@ class OAuth2Server {
                    'delegation cannot be decided again without an approval ' +
                    'or a new assertion.');
         }
+        // WORK THAT BEGAN AT ANOTHER ISSUER keeps its originator, and lives
+        // no longer than that issuer's word for it.
+        const origin = AgentPlatformGrant.originOf(ownSubject &&
+          !subjectAssertion && !subjectKerberos ? subject : null);
+        if (origin) {
+          lifetimeCapS = Math.min(origin.secondsLeft,
+            lifetimeCapS === null ? origin.secondsLeft : lifetimeCapS);
+        }
         const refreshIssued = wantsRefresh && lifetimeCapS === null &&
-          agentRenewable;
+          agentRenewable && !origin;
         // THE STORED AGENT CHAIN (#3028). This issue(), and the JWT
         // bearer branch above once the projection has accepted an
         // agent. issuedAct walks only when the register says the
@@ -22326,6 +22342,7 @@ class OAuth2Server {
           scope: issuedScope,
           idTokenFollowsIssuedScope: true,
           audience: self.audienceClaim(issuedAudiences), act: tokenAct,
+          origin: origin ? origin.claim : undefined,
           // RFC 9396 on an exchange: the details asked for, as for a direct
           // grant. The audience rule is tokenSet()'s backstop, as the header
           // above says.
@@ -23485,6 +23502,8 @@ class OAuth2Server {
       // absence, so a non-agent answer gains no member.
       sts_agent: typeof claims.sts_agent === 'string' && claims.sts_agent
         ? claims.sts_agent : undefined,
+      // Who the work began with at another issuer. Absent on every other.
+      sts_origin: claims.sts_origin,
       // The access token's situation (#3028). Only when the token
       // already carries a non-empty string, so a token no agent was
       // a party to gains no member. JSON drops the absence. The

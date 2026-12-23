@@ -99,10 +99,35 @@ class AgentPlatformGrant {
   }
 
   /**
+   * Who an agent's work began with at another issuer, off a token this realm
+   * signed. That token is about somebody of this realm, so `sts_origin` is
+   * what says where the work came from: the issuer and its own `sub`, always
+   * the pair, copied by every later exchange.
+   *
+   * It is not authority and no policy is given it. It limits: what is made
+   * from such a token lives no longer than the token, with no refresh token,
+   * so the other issuer's withdrawal takes effect here too.
+   *
+   * @param subject - the claims of a subject_token this realm signed, or null
+   * @returns the claim and how long the token still lives, or null for work
+   *   that began here
+   */
+  static originOf(subject: Json): { claim: { iss: string, sub: string },
+      secondsLeft: number } | null {
+    log.debug("Entering AgentPlatformGrant.originOf().");
+    const held = subject && subject.sts_origin;
+    log.debug("Leaving AgentPlatformGrant.originOf(). " + !!held);
+    return held ? { claim: { iss: String(held.iss), sub: String(held.sub) },
+      secondsLeft: Math.max(1, Number(subject.exp) -
+        Math.floor(Date.now() / 1000)) } : null;
+  }
+
+  /**
    * Redeems one assertion: valid, then permitted, then what may happen once.
    *
    * @param input - `assertion`, whose header declares its kind; `issuer`,
-   *   this realm's issuer identifier; `clientId`; `scope` and `resources` as
+   *   this realm's issuer identifier; `clientId`, and
+   *   whether it is `clientAuthenticated`; `scope` and `resources` as
    *   asked; `jkt` and `x5t`, the thumbprints of the DPoP key and the client
    *   certificate the request proved, or ''; `agentSession`, a session it
    *   names; and `request`
@@ -467,17 +492,18 @@ class AgentPlatformGrant {
    * @param platform - the registration
    * @param claims - the verified claims
    * @returns the agent and the person it acts for
-   * @throws PlatformRefusal when it was issued to another client, names
+   * @throws PlatformRefusal when its client did not present it, names
    *   another actor, the client is no agent's, or nobody is linked
    */
   private static identity(input: Json, platform: Json, claims: Json): Json {
     log.debug("Entering AgentPlatformGrant.identity().");
     const clientId = String(input.clientId || '');
-    if (!clientId || claims.client_id !== clientId) {
+    if (input.clientAuthenticated !== true || !clientId ||
+        claims.client_id !== clientId) {
       log.debug("Leaving AgentPlatformGrant.identity(). The client.");
       throw new PlatformRefusal('STS-AGENT-0621', 'invalid_grant',
         'The assertion was issued to another client than the one that ' +
-        'presents it.');
+        'presents it, or that client did not authenticate.');
     }
     const agentId = AgentPlatformGrant.agentOf(clientId);
     if (!agentId) {
@@ -719,6 +745,7 @@ class AgentPlatformGrant {
       situation: person ? 'agent-for-person' : 'agent-for-sponsor',
       subject: person ? who.username : who.agentId,
       actor: person ? who.agentId : '', act: act || undefined,
+      origin: { iss: platform.issuer, sub: String(claims.sub) },
       sts_agent: who.agentId, relationshipId: relationshipId,
       sessionId: String(session.session.id)
     };

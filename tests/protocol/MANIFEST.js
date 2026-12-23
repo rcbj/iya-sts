@@ -316,6 +316,9 @@ const JOBS = [
   // names a local agent. `local: true`: the registration is ours. The realm
   // is removed.
   { file: 'sts_agent_platform.js',       browser: false, local: true },
+  { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // The same between two realms, one of which trusts the other's keys.
+  { file: 'sts_agent_federation.js',     browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
