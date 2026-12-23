@@ -16,16 +16,16 @@
 //!
 //! WHAT REPLACED WHAT. Node's profile selection is AMBIENT — kept per
 //! request (`byRequest`, an `AsyncLocalStorage` outside one) by `select()`
-//! and read by every question after it. Here it is a thread-local
-//! ([`clear_selection`], [`WebauthnPolicy::select`]): every door that
-//! selects asks its questions in the same synchronous run, and the door
-//! clears it as each request arrives, so one request's selection cannot be
-//! read by the next. `withRows()`'s override is held the same way for the
+//! and read by every question after it. Here it is the
+//! request's own ([`with_own_selection`], [`WebauthnPolicy::select`]), and a
+//! thread's outside one, where whoever selects asks its questions in the
+//! same synchronous run. `withRows()`'s override is a thread's, for the
 //! one synchronous call it wraps. Settings, mode predicates, the realm, the
 //! stored profiles (`sts-policy`'s passkey kind) and the directory's
 //! attribute values are [`PolicySource`]'s.
 
 use std::cell::RefCell;
+use std::future::Future;
 use std::sync::{Arc, LazyLock};
 
 use serde_json::{json, Map, Value as Json};
@@ -240,17 +240,36 @@ pub trait PolicySource: Send + Sync {
 }
 
 thread_local! {
-    /// The selected profile's name (Node's `byRequest`/`loose`).
-    static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The profile selected outside a request (Node's `loose`).
+    static LOOSE: RefCell<Option<String>> = const { RefCell::new(None) };
     /// `withRows()`'s override (`rowsOverride`).
     static ROWS: RefCell<Option<Rows>> = const { RefCell::new(None) };
 }
 
-/// Forgets the selection: called as a request arrives, so the next
-/// request selects its own.
+tokio::task_local! {
+    /// The profile the request in hand selected (Node's `byRequest`).
+    static OF_REQUEST: RefCell<Option<String>>;
+}
+
+/// Runs a request with a selection of its own, empty as it arrives. It is the
+/// request's and not the thread's: a thread takes up another request
+/// wherever one waits, and that one's selection is not this one's.
+#[tracing::instrument(level = "trace", skip_all)]
+pub async fn with_own_selection<F: Future>(work: F) -> F::Output {
+    OF_REQUEST.scope(RefCell::new(None), work).await
+}
+
+fn on_selection<T>(act: impl Fn(&RefCell<Option<String>>) -> T) -> T {
+    OF_REQUEST
+        .try_with(&act)
+        .unwrap_or_else(|_| LOOSE.with(&act))
+}
+
+/// Forgets the selection: called where an operation answered in one
+/// synchronous run begins and ends, so the next one selects its own.
 #[tracing::instrument(level = "trace")]
 pub fn clear_selection() {
-    SELECTED.with(|s| *s.borrow_mut() = None);
+    on_selection(|s| *s.borrow_mut() = None);
 }
 
 /// The WebAuthn policy and the passkey profile's ceremony questions.
@@ -305,15 +324,14 @@ impl WebauthnPolicy {
     /// `selectedName()`.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn selected_name(&self) -> String {
-        SELECTED
-            .with(|s| s.borrow().clone())
+        on_selection(|s| s.borrow().clone())
             .unwrap_or_else(|| DEFAULT_PROFILE.to_string())
     }
 
     /// `hasSelection()`.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn has_selection(&self) -> bool {
-        SELECTED.with(|s| s.borrow().is_some())
+        on_selection(|s| s.borrow().is_some())
     }
 
     /// `select(username, application)`: the profile chosen, and kept for
@@ -326,7 +344,7 @@ impl WebauthnPolicy {
         } else {
             name
         };
-        SELECTED.with(|s| *s.borrow_mut() = Some(name.clone()));
+        on_selection(|s| *s.borrow_mut() = Some(name.clone()));
         name
     }
 
