@@ -291,3 +291,58 @@ async fn apple_says_once_that_an_account_is_gone() {
 async fn apple_says_once_that_an_account_is_gone_in_units() {
     told_by_apple(true).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_came_only_through_a_partner_and_stays_away_is_disabled() {
+    let run = Run::start(false, json!({})).await;
+    let mut browser = Browser::default();
+    let done = run.signs_in(&mut browser, json!({})).await;
+    assert_eq!(done.status, 303, "{}", done.text);
+    let job = "federation.provision-idle";
+    let seen = |at: &str, more: &[(&str, &str)]| {
+        let mut ann = run.linked("default")[0].clone();
+        ann.attributes
+            .insert("federationlastseen".into(), vec![at.into()]);
+        for (name, value) in more {
+            ann.attributes
+                .insert(name.to_string(), vec![value.to_string()]);
+        }
+        let key = ann.dn.to_lowercase();
+        run.stack.directory.apply_entry("default", &key, Some(ann));
+    };
+    seen("20200101000000Z", &[]);
+    // Nobody is, where the relationship does not say so.
+    assert_eq!(run.works(job).await["disabled"], 0);
+    run.relationship("default", json!({ "fedProvisionIdleMinutes": "60" }));
+    let now = sts_core::time::now_ms_f64() / 1000.0;
+    let now = sts_directory::ports::generalized_time_of(now as i64);
+    seen(&now, &[]);
+    assert_eq!(run.works(job).await["disabled"], 0);
+    seen("20200101000000Z", &[("userpassword", "{X}x")]);
+    assert_eq!(run.works(job).await["disabled"], 0);
+    seen("20200101000000Z", &[("userpassword", "")]);
+    assert_eq!(run.works(job).await["disabled"], 1);
+    let ann = &run.linked("default")[0];
+    assert!(ann.attributes.contains_key("pwdaccountlockedtime"));
+    let live = run.stack.signin.sessions.store().in_realm("default");
+    assert!(live.pick(|_, row| !row["user"].is_null()).is_empty());
+    assert_eq!(run.works(job).await["disabled"], 0);
+    run.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_partner_brings_no_more_people_than_it_may() {
+    let run = Run::start(false, json!({})).await;
+    run.relationship("default", json!({ "fedProvisionCap": "1" }));
+    let comes = async |sub: &str| {
+        let mail = format!("{sub}@partner.example");
+        let who = json!({ "sub": sub, "email": mail });
+        run.signs_in(&mut Browser::default(), who).await.status
+    };
+    assert_eq!(comes("s-1").await, 303);
+    assert_eq!(comes("s-2").await, 403);
+    assert_eq!(run.linked("default").len(), 1);
+    // Who is here already still signs in.
+    assert_eq!(comes("s-1").await, 303);
+    run.stop().await;
+}

@@ -99,6 +99,17 @@ pub(super) fn entry_of<'a>(all: &'a [Entry], id: &str) -> Option<&'a Entry> {
         .find(|entry| !id.is_empty() && entry.first("cn") == Some(id))
 }
 
+/// Every person of a realm. `Directory::in_container()` lists nobody, by
+/// its own rule; this reads the whole tree, for a cap and for the sweep.
+#[tracing::instrument(level = "debug", skip(tree))]
+pub(super) fn people(
+    tree: &Directory,
+    r: usize,
+) -> impl Iterator<Item = &Entry> {
+    let all = tree.realms()[r].entries.values();
+    all.filter(move |one| tree.is_person_dn(r, &one.dn))
+}
+
 /// The people of the ambient realm.
 pub(super) struct Persons<'a>(pub &'a Shared);
 
@@ -153,12 +164,10 @@ impl People for Persons<'_> {
             let mut ids = links.filter_map(|one| links::parse(one));
             ids.any(|link| link.relationship == id)
         };
-        let count = self.0.door.read(|tree, r| {
-            tree.in_container(r, "users")
-                .into_iter()
-                .filter(through)
-                .count()
-        });
+        let count = self
+            .0
+            .door
+            .read(|tree, r| people(tree, r).filter(through).count());
         // A realm that cannot be read has no room for one more.
         count.unwrap_or(usize::MAX)
     }
