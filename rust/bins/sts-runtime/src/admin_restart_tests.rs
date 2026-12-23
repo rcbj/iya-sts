@@ -200,6 +200,8 @@ impl Kept {
 fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     let mut out = product(&scratch.0);
     out["mode"] = json!(kind.0);
+    // What a start writes is compared, and the lists come some time after it.
+    out["pki"]["publishCrlToDirectory"] = json!(false);
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }

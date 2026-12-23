@@ -70,6 +70,7 @@ mod browser_sso;
 mod certificates;
 mod claim_sets;
 mod client_registration;
+mod crl_directory;
 #[cfg(test)]
 mod decision_count_tests;
 mod devices;
@@ -610,6 +611,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .provenance()
     );
+    tasks.spawn(stack.crls.clone().follow());
     // A custom listener is HTTPS whatever the main port is (#472).
     for one in custom {
         let kind = ListenerKind::Custom {

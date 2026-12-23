@@ -22,7 +22,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 
 use super::catalog::{scope_from_segment, scope_segment};
-use super::hierarchy::{ms_of, Authority};
+use super::hierarchy::{ms_of, Authority, Refusal};
 use super::ocsp::OcspAnswer;
 use crate::der;
 use crate::x509::keys::pem_to_der;
@@ -59,11 +59,22 @@ fn http_date(t: &DateTime<Utc>) -> String {
     t.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
-/// `crlFor()`.
-#[tracing::instrument(level = "debug", skip(authority))]
-pub fn crl_for(authority: &Authority, segment: &str, ca_file: &str) -> Answer {
+/// The scope and the authority a CRL's address names.
+#[tracing::instrument(level = "debug")]
+pub fn crl_named<'a>(segment: &str, ca_file: &'a str) -> (String, &'a str) {
     let ca = ca_file.strip_suffix(".crl").unwrap_or(ca_file);
-    let scope = scope_from_segment(segment);
+    (scope_from_segment(segment), ca)
+}
+
+/// `crlFor()`, with the number the list is to carry.
+#[tracing::instrument(level = "debug", skip(authority))]
+pub fn crl_for(
+    authority: &Authority,
+    segment: &str,
+    ca_file: &str,
+    number: Result<i64, Refusal>,
+) -> Answer {
+    let (scope, ca) = crl_named(segment, ca_file);
     if authority.tier_for(&scope, ca).is_none() {
         return refuse(
             404,
@@ -76,7 +87,10 @@ pub fn crl_for(authority: &Authority, segment: &str, ca_file: &str) -> Answer {
             ),
         );
     }
-    match authority.build_crl(&scope, ca) {
+    let made = number.and_then(|number| {
+        authority.build_crl_numbered(&scope, ca, Utc::now(), number)
+    });
+    match made {
         Ok(made) => Answer {
             status: 200,
             headers: vec![
