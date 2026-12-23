@@ -494,13 +494,14 @@ impl Numbers for Shared {
     }
 }
 
+#[async_trait::async_trait]
 impl Stamps for Shelf {
     fn recorded(&self, _: &str) -> Asked<Option<Recorded>> {
         self.may()?;
         Ok(Some(self.record.lock().unwrap().clone()))
     }
 
-    fn stamp(
+    async fn stamp(
         &self,
         _: &str,
         name: &str,
@@ -519,7 +520,7 @@ impl Stamps for Shelf {
         Ok(true)
     }
 
-    fn record(&self, _: &str, to: &Recorded) -> Asked<bool> {
+    async fn record(&self, _: &str, to: &Recorded) -> Asked<bool> {
         *self.record.lock().unwrap() = to.clone();
         Ok(true)
     }

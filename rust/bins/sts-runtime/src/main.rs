@@ -100,6 +100,7 @@ mod person_rules;
 #[cfg(test)]
 mod person_rules_tests;
 mod pki;
+mod policy_watch;
 mod saml;
 mod sightings;
 #[cfg(test)]

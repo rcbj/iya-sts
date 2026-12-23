@@ -6803,6 +6803,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./wsfed-vectors.js').build(ROOT);
                    } },
+                 // XACML's administration: the editor, the templates, ALFA
+                 // and the acts (#444, the policy families):
+                 // tests/tools/xacml-admin-vectors.js.
+                 { file: 'xacml-admin-node.json',
+                   build: function () {
+                     return require('./xacml-admin-vectors.js').build(ROOT);
+                   } },
                  // Bilateral federation's register and rules (#444, the
                  // `federation` slice): tests/tools/federation-vectors.js.
                  { file: 'federation-node.json',

@@ -421,16 +421,17 @@ impl PolicyDirectory for Still {
     }
 }
 
+#[async_trait::async_trait]
 impl Stamps for Still {
     fn recorded(&self, _: &str) -> Asked<Option<Recorded>> {
         Ok(self.recorded.clone())
     }
 
-    fn stamp(&self, _: &str, _: &str, _: u64, _: &str) -> Asked<bool> {
+    async fn stamp(&self, _: &str, _: &str, _: u64, _: &str) -> Asked<bool> {
         Ok(false)
     }
 
-    fn record(&self, _: &str, _: &Recorded) -> Asked<bool> {
+    async fn record(&self, _: &str, _: &Recorded) -> Asked<bool> {
         Ok(false)
     }
 }

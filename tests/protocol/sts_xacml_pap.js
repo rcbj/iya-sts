@@ -37,14 +37,19 @@
 //      remove at a path through an inherited member are refused, and the API
 //      still answers afterwards (no STS-API-0140, no STS-API-0139);
 //   S. A POLICY SET: add-rule refused on a set, add-policy accepted, the
-//      child in the document.
+//      child in the document;
+//   V. EVERY OTHER EDIT THE EDITOR HAS, once each on what the ones before
+//      it left: the expressions (function, value, designator, selector,
+//      variable, function reference), variables, obligations and advice with
+//      their assignments, references; each says what it did, the document
+//      holds it and still type-checks;
+//   R. THE REVISION AND THE ROOT: a change is numbered and the number only
+//      rises; edits sent together are all kept; roots set together leave one.
 //
 // (d), with the reason: the writer's byte-identical round trip and the
 // match menu's function list are functions of the model; their outcome
 // here is that every stored document parses back (`problems` empty).
-// Variables, selectors, optional syntax and combiner parameters are edits
-// of the same door; this job carries the grammar's refusals, not each
-// production.
+// Optional syntax and combiner parameters are not asked here.
 //
 // OWNED HERE (local: true): the PAP and the API are ours.
 // ===========================================================================
@@ -59,6 +64,10 @@ const F1 = "urn:oasis:names:tc:xacml:1.0:function:";
 const POLICY_ALG = "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:";
 const DENY_OVERRIDES =
   "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides";
+
+// How long a change may take to be numbered: 100 looks, 100 ms apart.
+const NUMBERED_TRIES = 100;
+const NUMBERED_PAUSE_MS = 100;
 
 let realm = null;
 
@@ -427,6 +436,180 @@ async function policySets() {
   log.debug("Leaving policySets().");
 }
 
+async function everyEdit() {
+  log.debug("Entering everyEdit().");
+  log.info("=== V. every other edit ===");
+  const STRING = "http://www.w3.org/2001/XMLSchema#string";
+  const BOOLEAN = "http://www.w3.org/2001/XMLSchema#boolean";
+  const F3 = "urn:oasis:names:tc:xacml:3.0:function:";
+  const SUBJECT =
+    "urn:oasis:names:tc:xacml:1.0:subject-category:access-subject";
+  const RESOURCE = "urn:oasis:names:tc:xacml:3.0:attribute-category:resource";
+  const COND = ".rules.0.condition";
+  const FIRST = COND + ".args.0";
+  const SECOND = COND + ".args.1";
+  const subject = { category: SUBJECT, attributeId: "urn:s",
+                    dataType: STRING };
+  const replaced = "Expression replaced.";
+  const steps = [
+    ["add-rule", "", { effect: "Permit" }, "Rule added."],
+    ["add-target-anyof", ".rules.0",
+     { matchId: F1 + "string-equal", value: "v", category: SUBJECT,
+       attributeId: "urn:s" }, "Target clause added."],
+    ["add-match", ".rules.0.target.anyOf.0.allOf.0",
+     { matchId: F1 + "string-equal", value: "w", category: RESOURCE,
+       attributeId: "urn:r" }, "Match added."],
+    ["edit-match", ".rules.0.target.anyOf.0.allOf.0.matches.0",
+     { matchId: F1 + "string-equal", value: "x", category: SUBJECT,
+       attributeId: "urn:t" }, "Match updated."],
+    ["add-condition", ".rules.0", {}, "Condition added."],
+    ["edit-apply", COND, { functionId: F1 + "string-is-in" },
+     "Function changed."],
+    ["set-expression-value", FIRST, { type: STRING, lexical: "a" }, replaced],
+    ["edit-value", FIRST, { type: STRING, lexical: "b" }, "Value updated."],
+    ["set-expression-apply", FIRST,
+     { functionId: F3 + "string-concatenate" }, replaced],
+    ["add-argument", FIRST, {}, "Argument added."],
+    ["add-variable", "", { variableId: "v1" }, "Variable $v1 added."],
+    ["edit-variable", ".variables.v1", { variableId: "v2" },
+     "Renamed to $v2, and 0 reference(s) with it."],
+    ["set-expression-designator", SECOND, subject, replaced],
+    ["edit-designator", SECOND, subject, "Attribute updated."],
+    ["set-expression-selector", SECOND,
+     { category: RESOURCE, path_xpath: "//a" }, replaced],
+    ["edit-selector", SECOND, { category: RESOURCE, path_xpath: "//b" },
+     "Selector updated."],
+    ["set-expression-apply", COND, { functionId: F3 + "any-of" }, replaced],
+    ["set-expression-function", FIRST, { functionId: F1 + "string-equal" },
+     replaced],
+    ["edit-function", FIRST, { functionId: F1 + "string-equal" },
+     "Function reference changed."],
+    ["set-expression-value", ".variables.v2",
+     { type: BOOLEAN, lexical: "true" }, replaced],
+    ["set-expression-variable", COND, { variableId: "v2" }, replaced],
+    ["add-rule-obligation", ".rules.0", { on: "Permit" },
+     "Obligation added."],
+    ["add-rule-advice", ".rules.0", { on: "Deny" }, "Advice added."],
+    ["add-policy-obligation", "", { on: "Permit" }, "Obligation added."],
+    ["add-policy-advice", "", { on: "Deny" }, "Advice added."],
+    ["edit-obligation", ".obligations.0", { id: "urn:ob", on: "Deny" },
+     "Updated."],
+    ["add-assignment", ".obligations.0", {}, "Assignment added."],
+    ["edit-assignment", ".obligations.0.assignments.0",
+     { attributeId: "urn:as" }, "Assignment updated."]];
+  await K.ok(api("/xacml/create-from-template"),
+             { template: "blank", name: "pap-every" }, "a policy to edit");
+  const wrong = [];
+  for (const step of steps) {
+    const r = await act(step[0], Object.assign({ policy: "pap-every",
+                                                 path: step[1] }, step[2]));
+    if (r.status !== HttpStatus.OK || r.json.what !== step[3]) {
+      wrong.push(step[0] + " at " + step[1] + ": " + K.shown(r));
+    }
+  }
+  check("V1. each edit is accepted and says what it did (" + steps.length +
+        ")", function () {
+    assert.deepStrictEqual(wrong, []);
+  });
+  const view = await editor("pap-every");
+  check("V2. the document holds what they wrote and still type-checks",
+        function () {
+    for (const held of ['VariableId="v2"', "VariableReference",
+                        'ObligationId="urn:ob"', "AdviceExpression",
+                        'AttributeId="urn:as"', 'AttributeId="urn:t"']) {
+      assert.ok(view.document.indexOf(held) >= 0, held + " is not in " +
+                view.document.slice(0, 3000));
+    }
+    assert.ok(view.document.indexOf('VariableId="v1"') < 0);
+    assert.deepStrictEqual(view.problems || [], []);
+  });
+  const set = { policy: "pap-set", path: "" };
+  const target = { ref: "urn:ref", version: "1.0" };
+  const said = [];
+  for (const one of [["add-policyset", {}],
+                     ["add-policy-reference", target],
+                     ["add-policyset-reference", target],
+                     ["edit-reference", { path: ".children.2",
+                                          ref: "urn:other" }]]) {
+    const r = await act(one[0], Object.assign({}, set, one[1]));
+    said.push(r.status + " " + ((r.json && r.json.what) || whyOf(r)));
+  }
+  const nested = (await editor("pap-set")).document;
+  check("V3. a set takes a set and a reference of each kind, and a " +
+        "reference is edited", function () {
+    assert.deepStrictEqual(said, ["200 Policy set added.",
+      "200 Reference added.", "200 Reference added.",
+      "200 Reference updated."]);
+    assert.ok(/<PolicyIdReference[^>]*>urn:other</.test(nested),
+              nested.slice(0, 2000));
+    assert.ok(/<PolicySetIdReference[^>]*>urn:ref</.test(nested),
+              nested.slice(0, 2000));
+  });
+  log.debug("Leaving everyEdit().");
+}
+
+// The repository once everything in it is numbered above `known`. A change
+// is numbered behind its answer.
+async function numbered(known) {
+  log.debug("Entering numbered(). " + known);
+  let listed = null;
+  for (let i = 0; i < NUMBERED_TRIES; i++) {
+    listed = (await K.send(api("/xacml/policies"))).json;
+    const numbers = listed.policies.map(function (one) {
+      return one.revision || 0;
+    });
+    if (listed.revision > known && Math.min(...numbers) > 0 &&
+        Math.max(...numbers) === listed.revision) {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, NUMBERED_PAUSE_MS);
+    });
+  }
+  log.debug("Leaving numbered().");
+  return listed;
+}
+
+async function together() {
+  log.debug("Entering together().");
+  log.info("=== R. the revision and the root ===");
+  const first = await numbered(0);
+  await K.ok(api("/xacml/create-from-template"),
+             { template: "blank", name: "pap-many" }, "a policy");
+  const second = await numbered(first.revision);
+  check("R1. a new policy is numbered, above every number before it",
+        function () {
+    const row = second.policies.find(function (one) {
+      return one.name === "pap-many";
+    });
+    assert.ok(row && row.revision > first.revision,
+              JSON.stringify([first.revision, second.revision, row]));
+  });
+  const answers = await Promise.all(Array.from({ length: 12 }, function () {
+    return act("add-rule", { policy: "pap-many", path: "",
+                             effect: "Deny" });
+  }));
+  const kept = rulesOf(await editor("pap-many"));
+  check("R2. twelve edits of one policy sent together are all kept",
+        function () {
+    assert.deepStrictEqual(answers.filter(refused).map(K.shown), []);
+    assert.strictEqual(kept, answers.length);
+  });
+  const names = ["pap-many", "pap-every", "pap-edits"];
+  const roots = await Promise.all(names.concat(names).map(function (name) {
+    return act("set-root", { name: name });
+  }));
+  const listed = (await K.send(api("/xacml/policies"))).json;
+  check("R3. roots set together leave exactly one", function () {
+    assert.deepStrictEqual(roots.filter(refused).map(K.shown), []);
+    assert.ok(names.indexOf(listed.root) >= 0, "root " + listed.root);
+    assert.strictEqual(listed.policies.filter(function (one) {
+      return one.isRoot;
+    }).length, 1);
+  });
+  log.debug("Leaving together().");
+}
+
 async function test() {
   log.debug("Entering test().");
   realm = await K.realm("pap", "development");
@@ -435,7 +618,9 @@ async function test() {
   await papActions();
   await ownPaths();
   await policySets();
+  await everyEdit();
+  await together();
   log.debug("Leaving test().");
 }
 
-K.main(test, 27);
+K.main(test, 33);

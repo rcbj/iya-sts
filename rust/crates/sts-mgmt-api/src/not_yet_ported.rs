@@ -181,53 +181,7 @@ macro_rules! not_yet_ported {
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
         | Operation::ImportApplicationLdif
-        | Operation::GetXacml
-        | Operation::GetXacmlPolicies
-        | Operation::GetXacmlEditor
-        | Operation::GetXacmlDecision
-        | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
-        | Operation::CreateXacmlPolicy
-        | Operation::ImportXacmlAlfa
-        | Operation::EnableXacmlPolicy
-        | Operation::DisableXacmlPolicy
-        | Operation::SetXacmlRootPolicy
-        | Operation::DeleteXacmlPolicy
-        | Operation::EditXacmlPolicy
-        | Operation::AddXacmlRule
-        | Operation::EditXacmlMatch
-        | Operation::RemoveXacmlNode
-        | Operation::AddXacmlTargetClause
-        | Operation::AddXacmlAlternative
-        | Operation::AddXacmlMatch
-        | Operation::EditXacmlRule
-        | Operation::AddXacmlCondition
-        | Operation::SetXacmlApply
-        | Operation::SetXacmlValue
-        | Operation::SetXacmlDesignator
-        | Operation::SetXacmlVariable
-        | Operation::AddXacmlArgument
-        | Operation::EditXacmlApply
-        | Operation::EditXacmlValue
-        | Operation::EditXacmlDesignator
-        | Operation::AddXacmlRuleObligation
-        | Operation::AddXacmlPolicyObligation
-        | Operation::AddXacmlRuleAdvice
-        | Operation::AddXacmlPolicyAdvice
-        | Operation::EditXacmlObligation
-        | Operation::AddXacmlAssignment
-        | Operation::AddXacmlPolicyToSet
-        | Operation::AddXacmlPolicySetToSet
-        | Operation::AddXacmlPolicyReference
-        | Operation::AddXacmlPolicySetReference
-        | Operation::EditXacmlReference
-        | Operation::AddXacmlVariable
-        | Operation::RenameXacmlVariable
-        | Operation::SetXacmlExpressionSelector
-        | Operation::EditXacmlSelector
-        | Operation::SetXacmlExpressionFunction
-        | Operation::EditXacmlFunctionReference
-        | Operation::EditXacmlAssignment
         | Operation::DisableXacmlPep
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep

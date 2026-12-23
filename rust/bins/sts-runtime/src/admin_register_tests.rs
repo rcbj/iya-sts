@@ -489,8 +489,10 @@ async fn the_first_repair_drops_and_records_a_self_written_membership() {
     let dir = std::env::temp_dir()
         .join(format!("sts-back-links-{}", std::process::id()));
     let settings = Settings::new(
+        // The scheduler's own run would record the same values beside these.
         json!({ "persistence": { "mode": "ldif", "dataDir": dir,
-                                 "atomicUnits": true } }),
+                                 "atomicUnits": true },
+                "scheduler": { "enabled": false } }),
         std::collections::HashMap::new(),
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
