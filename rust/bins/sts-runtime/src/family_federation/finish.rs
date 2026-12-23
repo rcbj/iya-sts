@@ -25,6 +25,7 @@ use sts_federation::subject::{self, Decision, How};
 use sts_federation::surface;
 use sts_oauth::signin::{Begin, SignInHandOff as _};
 
+use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::start::served;
 use super::stores::NotTaken;
@@ -92,14 +93,34 @@ impl Turn<'_> {
         // decided and written: a cap is counted, and a link looked for,
         // before somebody is made.
         let turn = self.fed.shared.door.turn();
-        let decision = self.decided(record, &result, &mapped)?;
+        let mut decision = self.decided(record, &result, &mapped)?;
+        // And at every other node, where somebody is to be made or linked.
+        let mut alone = None;
+        if decision.create || decision.how == How::Matched {
+            alone = Some(self.alone(record)?);
+            decision = self.decided(record, &result, &mapped)?;
+        }
         if decision.how == How::Confirm {
             drop(turn);
             return self.begin_linking(record, result, &decision);
         }
         let session = self.session(record, &result, &mapped, &decision)?;
+        drop(alone);
         drop(turn);
         self.signed_in(record, &result, &mapped, &decision, &session)
+    }
+
+    // Nobody else, at any node, is let in for the first time through this
+    // relationship while it is held.
+    fn alone(&self, record: &Record) -> Step<Alone> {
+        self.fed.alone(self.rt, record.id()).map_err(|why| {
+            let mut no = failed(format!(
+                "who comes in through {} cannot be decided: {why}",
+                record.id()
+            ));
+            no.status = 503;
+            no
+        })
     }
 
     // `subjectDecision()`, and `refuseSubject()` where it is a refusal.
@@ -327,6 +348,7 @@ impl Turn<'_> {
         })?;
         self.still_accepted(&record, &signer)?;
         let turn = self.fed.shared.door.turn();
+        let alone = self.alone(&record)?;
         let mut decision = self.decided(&record, &result, &mapped)?;
         let same = decision.username.to_lowercase() == who.to_lowercase();
         if !same || !matches!(decision.how, How::Confirm | How::Linked) {
@@ -345,6 +367,7 @@ impl Turn<'_> {
             decision.link = held.link.clone();
         }
         let session = self.session(&record, &result, &mapped, &decision)?;
+        drop(alone);
         drop(turn);
         self.signed_in(&record, &result, &mapped, &decision, &session)
     }

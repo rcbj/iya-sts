@@ -29,6 +29,7 @@ mod console_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
+mod people_tests;
 mod saml_tests;
 mod told_tests;
 mod two_tests;

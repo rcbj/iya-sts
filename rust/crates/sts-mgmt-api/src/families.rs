@@ -94,6 +94,10 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-signing-certificate" => {
             return "signing-certificates";
         }
+        // Two acts on a person that are federation's.
+        "users/federation-link" | "users/federation-unlink" => {
+            return "federation";
+        }
         _ => {}
     }
     match under.split('/').next().unwrap_or("") {

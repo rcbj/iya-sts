@@ -29,6 +29,7 @@ mod jobs;
 mod keys;
 mod notifications;
 mod pages;
+pub(crate) mod people;
 mod ports;
 mod refresh;
 mod saml_answer;
@@ -96,6 +97,8 @@ pub struct Federation {
     /// Said when a relationship was registered at its partner.
     registered: tokio::sync::Notify,
     me: Weak<Federation>,
+    /// The runtime, for what follows a write made on any thread.
+    rt: OnceLock<Handle>,
 }
 
 /// One request's work.
@@ -271,14 +274,18 @@ impl Federation {
         };
         pages::register_script(deps);
         let stores = Stores::declare(deps);
-        Arc::new_cyclic(|me| Federation {
+        let live = shared.deps.live.clone();
+        let me = Arc::new_cyclic(|me| Federation {
             me: me.clone(),
             registered: tokio::sync::Notify::new(),
             stores,
             begin,
             pki: OnceLock::new(),
             shared,
-        })
+            rt: OnceLock::new(),
+        });
+        live.observed_by(me.clone());
+        me
     }
 
     fn enabled(&self) -> bool {
@@ -429,6 +436,10 @@ impl Family for Federation {
     fn opened(&self, services: &Opened) {
         if self.pki.set(services.pki.clone()).is_err() {
             tracing::error!("federation: the authority was opened twice.");
+        }
+        let kept = Handle::try_current().map(|rt| self.rt.set(rt).is_ok());
+        if !kept.unwrap_or(false) {
+            tracing::error!("federation: the runtime was not kept.");
         }
     }
 

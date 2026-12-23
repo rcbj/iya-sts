@@ -7,7 +7,12 @@
 use super::*;
 
 impl Run {
-    async fn asked(&self, method: &str, to: &str, body: Json) -> (u16, Json) {
+    pub(super) async fn asked(
+        &self,
+        method: &str,
+        to: &str,
+        body: Json,
+    ) -> (u16, Json) {
         let body = match method {
             "GET" => String::new(),
             _ => body.to_string(),

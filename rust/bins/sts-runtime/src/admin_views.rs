@@ -2081,12 +2081,23 @@ impl Views {
                                 "registryKeeps": MAX_USERS }));
         };
         let subject = self.dir.with(|t| t.subject_for_name(&realm_id, &wanted));
+        let entry = self.dir.with(|t| {
+            let r = t.realms().iter().position(|x| x.id == realm_id)?;
+            t.locate(r, &wanted).cloned()
+        });
+        let (links, paging) = crate::family_federation::people::links_of(
+            &self.dir,
+            entry.as_ref(),
+            asked.query,
+        );
         Some(json!({
             "known": true,
             "user": row,
             "subject": subject,
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
+            "federationLinks": links,
+            "federationLinksPaging": paging,
         }))
     }
 }
