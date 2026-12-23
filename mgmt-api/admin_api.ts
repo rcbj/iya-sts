@@ -7253,7 +7253,8 @@ class AdminApi {
           log.debug("Entering the management API configuration action " +
                     "endpoint.");
           const body = parseBody(req);
-          const result = adminActions.configAction(self.withAction(req, body));
+          const result = adminActions.configAction(
+            self.withAction(req, body), self.settingsKeptFrom(req));
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0038');
           }
@@ -12640,6 +12641,32 @@ class AdminApi {
               action + ".");
     return { kind: row.kind, id: id, action: action,
              attributes: attributes, project: row.project || null };
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHAT A `reset-all` KEEPS (#3175). Its body names no setting, so
+  // `realmTokenRefusal()` has none to refuse: the caller's own realm decides
+  // here, as the act runs. An approved act's replay carries its requester's
+  // realm (`replayHeld()`), so it is held to the same.
+  // ---------------------------------------------------------------------------
+  /**
+   * Returns the test for a setting this request's caller may not change.
+   *
+   * @param req - the request, past the gate
+   * @returns the test for a realm's own caller, or undefined for the service's
+   */
+  settingsKeptFrom(req): ((key: string) => boolean) | undefined {
+    const { log, adminScope, realms } = this.deps;
+    log.debug("Entering AdminApi.settingsKeptFrom().");
+    const realm = String((req.adminApiCaller || {}).realm || '');
+    if (!realm || realm === realms.DEFAULT_ID) {
+      log.debug("Leaving AdminApi.settingsKeptFrom(). The service's caller.");
+      return undefined;
+    }
+    log.debug("Leaving AdminApi.settingsKeptFrom(). A realm's caller.");
+    return function (key: string): boolean {
+      return adminScope.settingIsServiceOnly(key);
+    };
   }
 
   // ---------------------------------------------------------------------------

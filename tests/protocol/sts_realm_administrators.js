@@ -701,8 +701,35 @@ async function aRealmTokenStaysInItsRealm() {
     assert.strictEqual(allowed.status, HttpStatus.OK,
       "it answered " + allowed.status + " " + allowed.text.slice(0, 200));
   });
-  await apiAs(token, "POST", R + "/admin-api/config/reset",
-              { key: "groups.claim" });
+  // #3175: a reset of everything names no setting. It clears the realm's own
+  // and keeps the ones only a service administrator may change: one the
+  // service set, and one the realm was made with.
+  const pinned = await api("POST", R + "/admin-api/config/set",
+                           { key: "risk.importStallMinutes", value: "45" });
+  const everything = await apiAs(token, "POST",
+                                 R + "/admin-api/config/reset-all", {});
+  const cleared = (everything.body && everything.body.cleared) || [];
+  const settingsNow = await api("GET", R + "/admin-api/config");
+  const realmRows = [].concat.apply([],
+    ((settingsNow.body && settingsNow.body.groups) || []).map(function (one) {
+      return one.settings || [];
+    })).filter(function (row) {
+    return row.source === "realm";
+  }).map(function (row) {
+    return row.key;
+  });
+  check("a realm token's reset of everything clears the realm's settings " +
+        "and keeps the service's", function () {
+    assert.strictEqual(pinned.status, HttpStatus.OK, pinned.text);
+    assert.strictEqual(everything.status, HttpStatus.OK, everything.text);
+    assert.ok(cleared.indexOf("groups.claim") >= 0, everything.text);
+    assert.ok(cleared.indexOf("risk.importStallMinutes") < 0, everything.text);
+    assert.ok(realmRows.indexOf("risk.importStallMinutes") >= 0 &&
+              realmRows.indexOf("spiffe.workloadPort") >= 0 &&
+              realmRows.indexOf("groups.claim") < 0, realmRows.join(", "));
+  });
+  await api("POST", R + "/admin-api/config/reset",
+            { key: "risk.importStallMinutes" });
   const serviceHere = await api("GET", R + "/admin-api/persistence");
   check("the SERVICE token still reaches a service operation under the " +
         "realm's prefix", function () {

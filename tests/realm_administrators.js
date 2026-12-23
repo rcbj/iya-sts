@@ -334,6 +334,112 @@ function childMain() {
          'service pages are hidden from a realm authority\'s navigation only');
 
     // ---------------------------------------------------------------------
+    // 5a. A RESET OF EVERY SETTING (#3175), through the route's own handler:
+    // a realm's administrator keeps what only the service may change, and
+    // the service's administrator does not.
+    // ---------------------------------------------------------------------
+    const config = require(ROOT + '/common/config');
+    const adminApi = require(ROOT + '/mgmt-api/admin_api');
+    const api = new adminApi.AdminApi(adminApi.AdminApi.defaultDeps());
+    const CONFIG_ROUTE = '/admin-api/config/:action';
+    const configEntry = adminApi.ROUTES.filter(function (entry) {
+      return entry.route === CONFIG_ROUTE;
+    })[0];
+    const seedReset = function () {
+      inRealm(R, function () {
+        [config.setOverride('global.mode', 'development'),
+         config.setOverride('saml.organizationName', 'Set here')].forEach(
+          function (set) {
+            if (!set.ok) { throw new Error(set.errors.join(' ')); }
+          });
+      });
+    };
+    // The service's row, the realm's own, and one the realm was made with.
+    const sources = function () {
+      return inRealm(R, function () {
+        return [config.sourceOf('global.mode'),
+                config.sourceOf('saml.organizationName') === 'realm',
+                config.sourceOf('spiffe.workloadPort') === 'realm'];
+      });
+    };
+    const resetAll = function (callerRealm) {
+      const answer = { status: 200, text: '' };
+      const res = {
+        locals: {}, headersSent: false,
+        status: function (code) { answer.status = code; return res; },
+        type: function () { return res; },
+        set: function () { return res; },
+        setHeader: function () { return res; },
+        send: function (text) { answer.text = String(text); return res; },
+        json: function (body) {
+          answer.text = JSON.stringify(body);
+          return res;
+        },
+        end: function (text) { answer.text = String(text || ''); return res; }
+      };
+      inRealm(R, function () {
+        configEntry.handler({ method: 'POST', params: { action: 'reset-all' },
+          query: {}, headers: { 'content-type': 'application/json' },
+          body: '{}', path: '/config/reset-all',
+          adminApiCaller: { kind: 'person', name: 'x', realm: callerRealm } },
+                            res, function () {});
+      });
+      return answer;
+    };
+    seedReset();
+    const before = sources();
+    const byRealm = resetAll(R);
+    note(JSON.stringify(before) === JSON.stringify(['realm', true, true]) &&
+         byRealm.status === 200 &&
+         JSON.stringify(sources()) === JSON.stringify(['realm', false, true]) &&
+         /Kept, .*global\.mode/.test(byRealm.text),
+         'a realm administrator\'s reset of everything clears the realm\'s ' +
+         'own settings, keeps the service\'s and names them',
+         JSON.stringify([before, sources(), byRealm]));
+    // An approved reset-all runs as its requester, so it keeps the same.
+    seedReset();
+    const replayed = await inRealm(R, function () {
+      return api.replayHeld({ operationId: 'resetAllSettings',
+        route: CONFIG_ROUTE, action: 'reset-all', body: {},
+        authority: 'ADMIN_WRITE',
+        requester: { kind: 'person', name: 'realmboss', realm: R } },
+                                 { name: 'realmtwo', authTime: 0 });
+    });
+    note(replayed.status === 200 &&
+         JSON.stringify(sources()) === JSON.stringify(['realm', false, true]),
+         'and so does one another administrator approved',
+         JSON.stringify([replayed, sources()]));
+    // The question the Security Administrator's check asks, by the real hook.
+    // The setting is the whole service's, so only a reset there clears it.
+    const securityChange = function (realm) {
+      return inRealm(realm, function () {
+        return api.securityChangeOf({ method: 'POST',
+          path: '/config/reset-all', body: '{}', query: {},
+          headers: { 'content-type': 'application/json' } });
+      });
+    };
+    const unset = securityChange(realms.DEFAULT_ID);
+    const groupSet = inRealm(realms.DEFAULT_ID, function () {
+      return config.setOverride('admin.securityGroup', 'other-group');
+    });
+    const changed = securityChange(realms.DEFAULT_ID);
+    const elsewhere = securityChange(R);
+    inRealm(realms.DEFAULT_ID, function () {
+      config.clearOverride('admin.securityGroup');
+    });
+    note(groupSet.ok && unset === null && changed &&
+         changed.kind === 'role' && elsewhere === null,
+         'a reset of everything is a Security Administrator\'s only where ' +
+         'it clears a changed admin.securityGroup',
+         JSON.stringify([groupSet, unset, changed, elsewhere]));
+    seedReset();
+    const byService = resetAll(realms.DEFAULT_ID);
+    note(byService.status === 200 && sources()[0] !== 'realm' &&
+         sources()[1] === false && !/Kept,/.test(byService.text),
+         'a service administrator\'s clears the service\'s settings too',
+         JSON.stringify([sources(), byService]));
+
+    // ---------------------------------------------------------------------
     // 6. THE REALM CHOOSER.
     // ---------------------------------------------------------------------
     const ask = function (method, url, ambient, cookie) {
