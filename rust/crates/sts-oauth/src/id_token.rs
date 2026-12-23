@@ -216,9 +216,9 @@ impl CoreIdTokens {
         p.insert("azp".into(), json!(client_id));
         p.insert(
             "jti".into(),
-            json!(sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(16).unwrap_or_default()
-            )),
+            json!(sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(16)
+            ))),
         );
         if let Some(amr) = issuing.get("amr").filter(|a| a.is_array()) {
             p.insert("amr".into(), amr.clone());

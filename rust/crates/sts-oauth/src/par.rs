@@ -182,10 +182,9 @@ impl PushedRequests {
         let request_uri = format!(
             "{}{}",
             REQUEST_URI_PREFIX,
-            sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(REFERENCE_BYTES)
-                    .unwrap_or_default()
-            )
+            sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(REFERENCE_BYTES)
+            ))
         );
         let mut params = entry.params.clone();
         params.remove("request");

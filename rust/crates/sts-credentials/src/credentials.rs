@@ -58,9 +58,13 @@ use crate::yubiotp::YubiOtp;
 use crate::Verdict;
 
 mod one_time;
+mod own_factors;
 pub use one_time::{
     HOTP_ATTRIBUTE, HOTP_COUNTER_SCOPE, TOTP_STEP_SCOPE, YUBI_ATTRIBUTE,
     YUBI_COUNTER_SCOPE,
+};
+pub use own_factors::{
+    key_kind, key_upgrades, lane_signal_user, without_username,
 };
 
 /// The attribute names Node's sentences use.

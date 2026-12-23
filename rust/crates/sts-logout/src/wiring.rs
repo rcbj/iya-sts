@@ -723,7 +723,8 @@ fn result_secret() -> Vec<u8> {
             return text.into_bytes();
         }
     }
-    let bytes = sts_crypto::random::random_bytes(32).unwrap_or_default();
+    let bytes =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32));
     sts_crypto::b64::encode(&bytes).into_bytes()
 }
 
@@ -762,7 +763,8 @@ fn begin_with(
     settings: Arc<Settings>,
 ) -> Arc<dyn Fn(&Value) -> String + Send + Sync> {
     Arc::new(move |opts: &Value| {
-        let bytes = sts_crypto::random::random_bytes(18).unwrap_or_default();
+        let bytes =
+            sts_crypto::random::or_stop(sts_crypto::random::random_bytes(18));
         let id = sts_crypto::b64::encode(&bytes);
         let ttl = settings.value_of("authn.pendingTtlS").as_int().max(1) as f64
             * 1000.0;
