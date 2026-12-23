@@ -325,8 +325,11 @@ class AgentBoundary {
         'says whose they are.', when(HOSTED, same(
         A.one(AGENT.PRINCIPAL, TYPE.STRING, 'string'),
         B.value(TYPE.STRING, '')))],
-      ['no-host', 'The agent runs on a host this service knows.', when(HOSTED,
-        count(FACT.HOSTS, 'integer-less-than', '1'))],
+      // An agent that acts for itself may have no host. One it does have is
+      // read, so a hold there refuses it all the same.
+      ['no-host', 'An agent that acts for somebody runs on a host this ' +
+        'service knows.', when(HOSTED, chain(
+        count(FACT.HOSTS, 'integer-less-than', '1')))],
       ['held', 'No restriction hold is in force.', when(
         HOSTED.concat([ACTION.USE]),
         count(FACT.HOLDS, 'integer-greater-than', '0'))],

@@ -81,8 +81,8 @@ const BAD_PURPOSE = 'The purpose was rejected.';
 const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
   'as 2026-12-19T00:00:00Z.';
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
-  'expire, revoke, terminate, issueCredential, rotateCredential, ' +
-  'activateCredential, suspendCredential, revokeCredential, ' +
+  'expire, revoke, terminate, setApprovalPolicy, issueCredential, ' +
+  'rotateCredential, activateCredential, suspendCredential, revokeCredential, ' +
   'attestWorkload, resolveCredential';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
