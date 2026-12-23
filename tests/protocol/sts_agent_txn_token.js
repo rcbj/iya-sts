@@ -598,6 +598,7 @@ async function doors(w, agent) {
       { kid: 'job', use: 'sig', alg: 'ES256' })] }) });
   const txn = (await ask(w, agent.client, agent.token)).json.access_token;
   await setting('uma.enabled', true);
+  await setting('vcApi.enabled', true);
   await setting('authzen.callerAuthentication', 'bearer');
   const bearer = [
     ['UserInfo', 'GET', '/oauth2/userinfo'],
@@ -625,16 +626,22 @@ async function doors(w, agent) {
      { subject: { type: 'user', id: 'x' }, action: { name: 'read' },
        resource: { type: 'x', id: 'x' } }]
   ];
+  const answers = [];
   for (const door of bearer) {
-    const r = await kit.call(door[1], BASE + door[2], door[3],
-                             { Authorization: 'Bearer ' + txn });
-    job.check('7. it is no access token at ' + door[0], function () {
+    answers.push(await kit.call(door[1], BASE + door[2], door[3],
+                                { Authorization: 'Bearer ' + txn }));
+  }
+  const all = answers.map(function (r, i) {
+    return bearer[i][0] + ' ' + r.status;
+  }).join(', ');
+  answers.forEach(function (r, i) {
+    job.check('7. it is no access token at ' + bearer[i][0], function () {
       assert.ok(r.status === HttpStatus.UNAUTHORIZED ||
         r.status === HttpStatus.FORBIDDEN,
-      r.status + ' ' + r.text.slice(0, 300));
+      all + ' ' + r.text.slice(0, 300));
       assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
     });
-  }
+  });
   await setting('authzen.callerAuthentication', 'mtls');
 
   const introspect = async function (token) {

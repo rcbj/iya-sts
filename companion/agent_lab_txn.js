@@ -41,6 +41,9 @@ const util = require("./companion_util.js");
 
 const log = util.logger("agent-lab-txn");
 
+// Not common/http_status: the companion's image holds none of the service.
+const HttpStatus = { UNAUTHORIZED: 401, FORBIDDEN: 403 };
+
 // The algorithms a realm signs with that node verifies by itself, by the key
 // type each one belongs to.
 const ALGORITHMS = {
@@ -106,7 +109,8 @@ class TransactionTool {
       out = { ok: true, txn: txn.txn, sub: txn.sub };
     } catch (e) {
       log.debug("Caught in TransactionTool.decide(): " + e.message);
-      out = { ok: false, status: e.status || 401, reason: e.message };
+      out = { ok: false, status: e.status || HttpStatus.UNAUTHORIZED,
+              reason: e.message };
     }
     log.debug("Leaving TransactionTool.decide(). " + out.ok);
     return out;
@@ -124,11 +128,12 @@ class TransactionTool {
     const sent = /^Bearer ([^\s,]+)$/i.exec(String(
       headers.authorization || ""));
     if (!sent) {
-      this.refuse(401, "no access token");
+      this.refuse(HttpStatus.UNAUTHORIZED, "no access token");
     }
     const claims = await this.verify(sent[1], "at+jwt", "access token");
     if ([].concat(claims.aud || []).indexOf(this.options.audience) < 0) {
-      this.refuse(401, "the access token is for another tool");
+      this.refuse(HttpStatus.UNAUTHORIZED,
+                  "the access token is for another tool");
     }
     log.debug("Leaving TransactionTool.accessToken().");
     return claims;
@@ -139,21 +144,24 @@ class TransactionTool {
     const sent = String(headers["txn-token"] || "");
     // Node joins a header sent twice with a comma, and no JWT has one.
     if (!/^[A-Za-z0-9_.-]+$/.test(sent)) {
-      this.refuse(401, sent ? "not one Transaction Token"
+      this.refuse(HttpStatus.UNAUTHORIZED, sent ? "not one Transaction Token"
         : "no Transaction Token");
     }
     const claims = await this.verify(sent, "txntoken+jwt",
                                      "Transaction Token");
     if (claims.aud !== this.options.trustDomain) {
-      this.refuse(401, "the Transaction Token is for another trust domain");
+      this.refuse(HttpStatus.UNAUTHORIZED,
+                  "the Transaction Token is for another trust domain");
     }
     REQUIRED.forEach((name) => {
       if (typeof claims[name] !== "string" || !claims[name]) {
-        this.refuse(401, "the Transaction Token has no " + name);
+        this.refuse(HttpStatus.UNAUTHORIZED,
+                    "the Transaction Token has no " + name);
       }
     });
     if (claims.scope.split(" ").indexOf(this.options.scope) < 0) {
-      this.refuse(403, "the Transaction Token has not this tool's scope");
+      this.refuse(HttpStatus.FORBIDDEN,
+                  "the Transaction Token has not this tool's scope");
     }
     log.debug("Leaving TransactionTool.transactionToken().");
     return claims;
@@ -165,7 +173,8 @@ class TransactionTool {
     const delegation = (txn.tctx || {}).delegation || "";
     if (access.sub !== txn.sub ||
         (access.relationshipId || "") !== delegation) {
-      this.refuse(403, "the two tokens are not about one delegation");
+      this.refuse(HttpStatus.FORBIDDEN,
+                  "the two tokens are not about one delegation");
     }
     log.debug("Leaving TransactionTool.together().");
   }
@@ -176,7 +185,7 @@ class TransactionTool {
     const agreed = tctx.transaction;
     if (!agreed) {
       if (this.options.needsApproval) {
-        this.refuse(403, "nobody approved this action");
+        this.refuse(HttpStatus.FORBIDDEN, "nobody approved this action");
       }
       log.debug("Leaving TransactionTool.approved(). None is needed.");
       return;
@@ -186,7 +195,8 @@ class TransactionTool {
     new Set(Object.keys(asked).concat(Object.keys(held)))
       .forEach((name) => {
         if (asked[name] !== held[name]) {
-          this.refuse(403, "the " + name + " is not the approved one");
+          this.refuse(HttpStatus.FORBIDDEN,
+                      "the " + name + " is not the approved one");
         }
       });
     log.debug("Leaving TransactionTool.approved().");
@@ -221,10 +231,10 @@ class TransactionTool {
       claims = JSON.parse(Buffer.from(parts[1], "base64url").toString());
     } catch (e) {
       log.debug("Caught in TransactionTool.verify(): " + e.message);
-      this.refuse(401, "the " + what + " cannot be read");
+      this.refuse(HttpStatus.UNAUTHORIZED, "the " + what + " cannot be read");
     }
     if (String(header.typ).toLowerCase() !== typ) {
-      this.refuse(401, "that is no " + what);
+      this.refuse(HttpStatus.UNAUTHORIZED, "that is no " + what);
     }
     const jwks = await this.options.keys();
     const jwk = (jwks.keys || []).find(function (one) {
@@ -232,15 +242,17 @@ class TransactionTool {
     });
     if (parts.length !== 3 || !jwk ||
         !this.signed(parts, header.alg, jwk)) {
-      this.refuse(401, "the signature of the " + what + " is not good");
+      this.refuse(HttpStatus.UNAUTHORIZED,
+                  "the signature of the " + what + " is not good");
     }
     const now = Math.floor(Date.now() / 1000);
     if (claims.iss !== this.options.issuer) {
-      this.refuse(401, "the " + what + " is another issuer's");
+      this.refuse(HttpStatus.UNAUTHORIZED,
+                  "the " + what + " is another issuer's");
     }
     if (!Number.isFinite(claims.exp) || claims.exp <= now ||
         !Number.isFinite(claims.iat)) {
-      this.refuse(401, "the " + what + " has expired");
+      this.refuse(HttpStatus.UNAUTHORIZED, "the " + what + " has expired");
     }
     log.debug("Leaving TransactionTool.verify().");
     return claims;
