@@ -479,17 +479,6 @@ async function reading() {
       return one.context.sts_agent.decision_id;
     })).size, 3, batch.text);
   });
-  const approval = await readyAgent('c', ALICE, world.alice,
-                                    { approval: 'ciba' });
-  await kit.refusedAs(BASE, 'STS-AGENT-0443', function () {
-    return evaluate(approval, { named: { transaction: {
-      type: 'agent_transaction', payment_id: 'p-1', payee: 'Acme Ltd',
-      amount: '125.00', currency: 'EUR' }, scopes: ['openid'],
-    audiences: [API] } });
-  }, function (r) {
-    return r.json.decision === false;
-  });
-  job.check('10. a transaction nobody approved is refused', function () {});
   await kit.admin(BASE, '/agent-holds/place', { userId: world.bob,
                                                 hostId: b.host });
   answered(await evaluate(b), false, '11. a hold on the person refuses');
@@ -511,6 +500,22 @@ async function otherRealm() {
   log.debug('Leaving otherRealm().');
 }
 
+async function unapproved() {
+  log.debug('Entering unapproved().');
+  const approval = await readyAgent('c', ALICE, world.alice,
+                                    { approval: 'ciba' });
+  await kit.refusedAs(BASE, 'STS-AGENT-0443', function () {
+    return evaluate(approval, { named: { transaction: {
+      type: 'agent_transaction', payment_id: 'p-1', payee: 'Acme Ltd',
+      amount: '125.00', currency: 'EUR' }, scopes: ['openid'],
+    audiences: [API] } });
+  }, function (r) {
+    return r.json.decision === false;
+  });
+  job.check('10. a transaction nobody approved is refused', function () {});
+  log.debug('Leaving unapproved().');
+}
+
 async function main() {
   log.debug('Entering main().');
   let failed = null;
@@ -523,6 +528,7 @@ async function main() {
     await twoPeople();
     await reading();
     await otherRealm();
+    await unapproved();
   } catch (e) {
     log.debug('Caught in main(): ' + ((e && e.message) || e));
     failed = e;
