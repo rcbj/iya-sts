@@ -51,8 +51,10 @@ use crate::acme::Acme;
 use crate::assertion_keys::AssertionKeys;
 use crate::core::{Core, CoreDeps};
 use crate::est::{Est, EstStore};
+use crate::holder_certificates::{
+    HolderCertificates, Purpose, MESSAGE_SIGNING, TLS_CLIENT,
+};
 use crate::holder_lock::{HolderLock, Stored};
-use crate::message_signing::MessageSigning;
 use crate::ports::{
     Application, Applications, Entries, EntryRead, PasswordVerdict, Passwords,
     Quiet, Roles, Roster,
@@ -601,7 +603,10 @@ pub struct Families {
     /// The key pairs people sign assertions about themselves with.
     pub assertion_keys: AssertionKeys,
     /// The certificates WS-Trust requesters sign their messages with.
-    pub message_signing: MessageSigning,
+    pub message_signing: HolderCertificates,
+    /// The certificates a person or an application is somebody with at a
+    /// handshake.
+    pub tls_client: HolderCertificates,
 }
 
 /// The holder lock's store: this node's writes, and the others'.
@@ -708,16 +713,20 @@ impl EnrollStack {
             signals: core.d.signals.clone(),
             lock: lock(),
         };
-        let message_signing = MessageSigning {
+        let held = |purpose: &'static Purpose| HolderCertificates {
+            purpose,
             entries: core.d.entries.clone(),
             authority: core.d.authority.clone(),
             settings: core.d.settings.clone(),
             signals: core.d.signals.clone(),
             lock: lock(),
         };
+        let message_signing = held(&MESSAGE_SIGNING);
+        let tls_client = held(&TLS_CLIENT);
         Arc::new(Families {
             assertion_keys,
             message_signing,
+            tls_client,
             acme: Acme::new(core.clone(), self.acme.clone()),
             est: Est::new(core.clone(), self.est.clone()),
             scep: Scep::new(core.clone(), self.scep.clone()),
@@ -752,6 +761,10 @@ impl Families {
         };
         match reply {
             Some(r) => r.into_response(),
+            // ACME and EST refuse a method in their own words.
+            None if crate::scep::Scep::routed(&req.path).is_some() => {
+                sts_http::method_refusal::refused(&["GET", "POST"])
+            }
             None => {
                 let path = original.unwrap_or_else(|| uri.path().to_string());
                 sts_http::not_found(method, path.parse().unwrap_or(uri), None)

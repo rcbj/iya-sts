@@ -46,6 +46,10 @@ mod key_pairs;
 mod application_credentials;
 #[path = "admin_signing_certificates.rs"]
 mod signing_certificates;
+#[path = "admin_stored_certificates.rs"]
+mod stored_certificates;
+#[path = "admin_truststores.rs"]
+mod truststores;
 
 #[path = "admin_pki_tree.rs"]
 mod pki_tree;
@@ -54,7 +58,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
 use sts_enroll::core::{Entry, Refusal};
-use sts_enroll::message_signing::Kind;
+use sts_enroll::holder_certificates::Kind;
 use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
@@ -71,6 +75,11 @@ pub struct AdminFamilies {
     authority: OnceLock<Arc<Authority>>,
     enroll: OnceLock<Arc<sts_enroll::wiring::Families>>,
     registry: OnceLock<Arc<sts_core::realm::RealmRegistry>>,
+    door: OnceLock<Arc<sts_trust::door::Door>>,
+    truststores: OnceLock<Arc<sts_trust::truststores::Truststores>>,
+    /// Who stores a certificate, and where an act on one is recorded.
+    directory:
+        OnceLock<(Arc<sts_directory::LiveIndex>, Arc<sts_audit::AuditLog>)>,
     /// The families that are one file each (`family.rs`).
     protocols: OnceLock<crate::family::Families>,
 }
@@ -154,6 +163,46 @@ impl AdminFamilies {
         }
     }
 
+    /// The live directory's index, and the audit log.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_directory(
+        &self,
+        index: Arc<sts_directory::LiveIndex>,
+        audit: Arc<sts_audit::AuditLog>,
+    ) {
+        if self.directory.set((index, audit)).is_err() {
+            tracing::debug!("admin-api: the index was handed over already.");
+        }
+    }
+
+    fn stored_certificates(
+        &self,
+    ) -> Option<stored_certificates::StoredCertificates<'_>> {
+        let (index, audit) = self.directory.get()?;
+        let enroll = self.enroll.get()?;
+        Some(stored_certificates::StoredCertificates {
+            apps: self.apps.get()?,
+            enroll,
+            index,
+            audit,
+            settings: &enroll.settings,
+        })
+    }
+
+    /// The trust door, which verifies an uploaded certificate.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_door(
+        &self,
+        door: Arc<sts_trust::door::Door>,
+        truststores: Arc<sts_trust::truststores::Truststores>,
+    ) {
+        if self.door.set(door).is_err()
+            || self.truststores.set(truststores).is_err()
+        {
+            tracing::debug!("admin-api: the door was handed over already.");
+        }
+    }
+
     /// The protocol families, handed over when they are declared.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_protocols(&self, families: crate::family::Families) {
@@ -193,7 +242,9 @@ impl AdminFamilies {
             label
         };
         match asked.operation_id {
-            act @ ("issuePkiKeyPair" | "revokePkiKeyPair") => {
+            act @ ("issuePkiKeyPair"
+            | "revokePkiKeyPair"
+            | "uploadPkiCertificate") => {
                 let (Some(apps), Some(enroll)) =
                     (self.apps.get(), self.enroll.get())
                 else {
@@ -203,11 +254,12 @@ impl AdminFamilies {
                     authority: a,
                     apps,
                     people: &enroll.assertion_keys,
+                    door: self.door.get().map(|door| &**door),
                 };
-                Some(if act == "issuePkiKeyPair" {
-                    pairs.issue(body)
-                } else {
-                    pairs.revoke(body)
+                Some(match act {
+                    "issuePkiKeyPair" => pairs.issue(body),
+                    "uploadPkiCertificate" => pairs.upload(body),
+                    _ => pairs.revoke(body),
                 })
             }
             "buildPkiChain" => {
@@ -964,13 +1016,20 @@ impl AdminFamilies {
         row: &Json,
         max_secrets: i64,
     ) -> Option<Json> {
-        Some(application_credentials::state(
+        let mut out = application_credentials::state(
             self.apps.get()?,
-            self.enroll.get().map(|enroll| &enroll.message_signing),
+            self.enroll.get().map(|all| &**all),
             self.authority.get().is_some_and(|ca| ca.has_root()),
             max_secrets,
             row,
-        ))
+        );
+        if let Some(stored) = self.stored_certificates() {
+            let who = text(row, "identifier");
+            if let Some(held) = stored.of_application(&who) {
+                out["stored"] = held;
+            }
+        }
+        Some(out)
     }
 }
 
@@ -979,7 +1038,11 @@ impl FamilyPorts for AdminFamilies {
         if asked.family == "signing-certificates" {
             let certificates = signing_certificates::SigningCertificates {
                 apps: self.apps.get()?,
-                signing: &self.enroll.get()?.message_signing,
+                held: if asked.action.ends_with("-tls-client-certificate") {
+                    &self.enroll.get()?.tls_client
+                } else {
+                    &self.enroll.get()?.message_signing
+                },
             };
             let kind = if asked.path.contains("/applications/") {
                 Kind::Application
@@ -987,6 +1050,33 @@ impl FamilyPorts for AdminFamilies {
                 Kind::Person
             };
             return Some(certificates.act(asked.action, kind, asked.body));
+        }
+        if asked.family == "truststores" {
+            let named = truststores::NamedTruststores {
+                stores: self.truststores.get()?,
+                audit: &self.directory.get()?.1,
+                actor: actor_of(asked),
+            };
+            return Some(if asked.action.is_empty() {
+                named.view()
+            } else {
+                named.act(asked.action, asked.body)
+            });
+        }
+        if asked.family == "stored-certificates" {
+            let certificates = self.stored_certificates()?;
+            if asked.action.is_empty() {
+                let who = match &text(&json!(asked.query), "user") {
+                    none if none.is_empty() => {
+                        text(&json!(asked.query), "username")
+                    }
+                    user => user.clone(),
+                };
+                return Some(certificates.of_person(&who));
+            }
+            let application = asked.path.contains("/applications/");
+            let act = certificates.act(asked.action, application, asked.body);
+            return Some(act);
         }
         if !matches!(asked.family, "pki" | "acme" | "est" | "scep") {
             return self.protocols.get()?.admin(asked);

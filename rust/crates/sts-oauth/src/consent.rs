@@ -522,7 +522,10 @@ impl ConsentRegister {
         let Some(held) = self.answers.get(&key) else {
             return false;
         };
-        self.answers.delete(&key);
+        // Of two passes that read it, the one that took it away has it.
+        if !self.answers.delete(&key) {
+            return false;
+        }
         crate::js::to_number(&held["expires"]) >= (self.now_ms)()
     }
 }
@@ -657,10 +660,7 @@ impl ConsentScreen {
         self.pending
             .in_realm(&sts_core::realm::current_id())
             .retain(|_, v| crate::js::to_number(&v["expires"]) >= now);
-        let names: Vec<String> = record["scopes"]
-            .as_array()
-            .map(|l| l.iter().map(|o| s(o.get("scope"))).collect())
-            .unwrap_or_default();
+        let names = Self::names_of(&record, "authorization_details of type ");
         tracing::info!(
             "consent: \"{}\" is being asked whether \"{}\" may have {} on \
              their behalf. Nothing is issued until they answer; {} is where \
@@ -675,6 +675,21 @@ impl ConsentScreen {
             CONSENT_PATH,
             crate::js::encode_uri_component(&id)
         ))
+    }
+
+    /// What is asked: the scopes, then each detail's type after `before`.
+    fn names_of(record: &Json, before: &str) -> Vec<String> {
+        let each = |list: &str, member: &str, before: &str| -> Vec<String> {
+            record[list]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|one| format!("{before}{}", s(one.get(member))))
+                .collect()
+        };
+        let mut out = each("scopes", "scope", "");
+        out.extend(each("authorizationDetails", "type", before));
+        out
     }
 
     /// `pendingFor(id)`: the record, an expired one dropped.
@@ -874,6 +889,22 @@ impl ConsentScreen {
                 })
             })
             .collect();
+        let rich: Vec<Json> = arr("authorizationDetails")
+            .iter()
+            .map(|one| {
+                let resource = match s(one.get("resourceName")) {
+                    name if name.is_empty() => s(one.get("resource")),
+                    name => name,
+                };
+                json!({
+                    "type": s(one.get("type")),
+                    "description": s(one.get("description")),
+                    "resource": resource,
+                    "audience": s(one.get("audience")),
+                    "members": one["members"],
+                })
+            })
+            .collect();
         json!({
             "consent": true,
             "username": s(record.get("username")),
@@ -885,8 +916,9 @@ impl ConsentScreen {
                 .unwrap_or(json!([])),
             "lifetimeHours": (ttl / 3600.0).round() as i64,
             "scopes": scopes,
-            "authorizationDetails": [],
+            "authorizationDetails": rich,
             "already": already,
+            // A detail that carries limits is refused before it is asked.
             "limits": [],
             "attribute": USER_ATTRIBUTE,
             "protocol": s(record.get("protocol")),
@@ -909,6 +941,7 @@ impl ConsentScreen {
             .as_array()
             .map(|l| l.iter().map(|o| s(o.get("scope"))).collect())
             .unwrap_or_default();
+        let names = Self::names_of(&record, "authorization_details:");
         let return_to = s(record.get("returnTo"));
         if action != "allow" {
             let row = json!({
@@ -919,7 +952,7 @@ impl ConsentScreen {
                 "channel": "http",
                 "outcome": "refused",
                 "errorCode": codes::STS_OAUTH_0152.as_str(),
-                "detail": format!("refused {}", scopes.join(", ")),
+                "detail": format!("refused {}", names.join(", ")),
             });
             if !sts_http::call_log::audit(&row) {
                 tracing::info!(
@@ -934,7 +967,7 @@ impl ConsentScreen {
                  access_denied.",
                 username,
                 client_id,
-                scopes.join(", ")
+                names.join(", ")
             );
             let sep = if return_to.contains('?') { '&' } else { '?' };
             let target = format!(
@@ -944,7 +977,7 @@ impl ConsentScreen {
                 crate::js::encode_uri_component("access_denied"),
                 crate::js::encode_uri_component(&format!(
                     "The user did not consent to {}.",
-                    scopes.join(" ")
+                    names.join(" ")
                 ))
             );
             return ActOutcome::Back {
@@ -953,9 +986,13 @@ impl ConsentScreen {
                 code: Some(codes::STS_OAUTH_0152),
             };
         }
-        let digest = s(record.get("scopeAnswerDigest"));
-        if !digest.is_empty() {
-            self.register.note_consented(&username, &client_id, &digest);
+        // One Allow for one request: the authorization endpoint's next pass
+        // spends it.
+        for digest in ["detailsDigest", "scopeAnswerDigest"] {
+            let digest = s(record.get(digest));
+            if !digest.is_empty() {
+                self.register.note_consented(&username, &client_id, &digest);
+            }
         }
         let (stored, reason) =
             self.register.record(&username, &client_id, &scopes);
@@ -965,7 +1002,7 @@ impl ConsentScreen {
         };
         let detail = format!(
             "consented {}{}",
-            scopes.join(", "),
+            names.join(", "),
             if stored {
                 String::new()
             } else {

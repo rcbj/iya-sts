@@ -135,6 +135,17 @@ pub struct IssuedToPerson {
     pub written: Vec<&'static str>,
 }
 
+/// What a person holds for one profile.
+#[derive(Debug, Clone)]
+pub struct HeldKeys {
+    /// Every record with its state, newest first; no private half.
+    pub keys: Vec<Json>,
+    /// `effectiveIssuers`: the declared ones, or the person's own name.
+    pub issuers: Vec<String>,
+    /// Whether another would be refused.
+    pub at_cap: bool,
+}
+
 /// A key pair revoked.
 #[derive(Debug, Clone)]
 pub struct RevokedKey {
@@ -223,6 +234,27 @@ impl AssertionKeys {
     pub fn max_per_person(&self) -> usize {
         let most = self.settings.value_of("pki.personSigningKeyMax").as_int();
         usize::try_from(most).unwrap_or(0)
+    }
+
+    /// `recordFor()`, one profile of it; `None` for nobody's name.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn held_by(
+        &self,
+        username: &str,
+        profile: Profile,
+    ) -> Option<HeldKeys> {
+        let entry = self.entries.read("person", username)?;
+        let keys = self.keys_of(username, &entry, profile);
+        let mut issuers = entry.values(profile.issuer);
+        if issuers.is_empty() {
+            issuers.push(username.to_string());
+        }
+        let at_cap = Self::counting(&keys) >= self.max_per_person();
+        Some(HeldKeys {
+            keys,
+            issuers,
+            at_cap,
+        })
     }
 
     /// `entryExists()`.
@@ -440,6 +472,71 @@ impl AssertionKeys {
             .await?
     }
 
+    /// `uploadForPerson()`'s count and write: a certificate over a key the
+    /// person keeps, ADDED as an issued key pair is. `verified` has been
+    /// through the trust door, before the lock is taken, because that may
+    /// ask another authority whether it was revoked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn upload(
+        &self,
+        username: &str,
+        purpose: &str,
+        label: &str,
+        verified: &SigningKey,
+        source: &str,
+    ) -> Result<Vec<&'static str>, KeysRefused> {
+        let Some(profile) = Profile::named(purpose) else {
+            return Err(Self::unknown_profile(purpose));
+        };
+        let holder = Holder {
+            kind: "signing-key",
+            purpose: profile.id,
+            holder_kind: "person",
+            name: username,
+            noun: "signing key pair",
+        };
+        let asked = Asked {
+            label: label.to_string(),
+            ..Asked::default()
+        };
+        self.lock
+            .with(holder, |held| async move {
+                self.capped(username, profile)?;
+                held.still_held()?;
+                self.add(username, profile, &asked, verified, source)
+            })
+            .await?
+    }
+
+    /// Whether the person may hold one more, and their entry.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn capped(
+        &self,
+        username: &str,
+        profile: Profile,
+    ) -> Result<EntryRead, KeysRefused> {
+        let Some(entry) = self.entries.read("person", username) else {
+            return Err(KeysRefused::new(
+                codes::STS_PKI_0109,
+                format!("There is nobody called \"{username}\" in this realm."),
+            ));
+        };
+        let rows = self.keys_of(username, &entry, profile);
+        if Self::counting(&rows) < self.max_per_person() {
+            return Ok(entry);
+        }
+        Err(KeysRefused::new(
+            codes::STS_PKI_0223,
+            format!(
+                "\"{username}\" already holds {} unexpired {} key pairs, \
+                 revoked ones included, which is pki.personSigningKeyMax. A \
+                 revoked key pair stops counting when it expires.",
+                self.max_per_person(),
+                profile.rfc
+            ),
+        ))
+    }
+
     /// The count, the certificate and the write, under the holder's lock.
     fn issue_held(
         &self,
@@ -449,26 +546,7 @@ impl AssertionKeys {
         by: By<'_>,
         held: &Held,
     ) -> Result<IssuedToPerson, KeysRefused> {
-        let Some(entry) = self.entries.read("person", username) else {
-            return Err(KeysRefused::new(
-                codes::STS_PKI_0109,
-                format!("There is nobody called \"{username}\" in this realm."),
-            ));
-        };
-        let rows = self.keys_of(username, &entry, profile);
-        if Self::counting(&rows) >= self.max_per_person() {
-            return Err(KeysRefused::new(
-                codes::STS_PKI_0223,
-                format!(
-                    "\"{username}\" already holds {} unexpired {} key \
-                     pairs, revoked ones included, which is \
-                     pki.personSigningKeyMax. A revoked key pair stops \
-                     counting when it expires.",
-                    self.max_per_person(),
-                    profile.rfc
-                ),
-            ));
-        }
+        let entry = self.capped(username, profile)?;
         let service_account = entry
             .first("stsServiceAccount")
             .eq_ignore_ascii_case("TRUE");
@@ -494,7 +572,7 @@ impl AssertionKeys {
         let written = held
             .still_held()
             .map_err(KeysRefused::from)
-            .and_then(|()| self.add(username, profile, asked, &key));
+            .and_then(|()| self.add(username, profile, asked, &key, "issued"));
         let written = written.inspect_err(|refused| {
             self.revoke_orphan(username, &key, &refused.errors.join(" "));
         })?;
@@ -527,6 +605,7 @@ impl AssertionKeys {
         profile: Profile,
         asked: &Asked,
         key: &SigningKey,
+        source: &str,
     ) -> Result<Vec<&'static str>, KeysRefused> {
         let lost = |what: &str| {
             tracing::error!(
@@ -564,7 +643,7 @@ impl AssertionKeys {
             "label": asked.label,
             "kid": key.kid,
             "thumbprint": key.certificate_thumbprint,
-            "source": "issued",
+            "source": source,
             "serialHex": key.serial_hex.to_lowercase(),
             "caId": key.use_case,
             "subject": key.subject,
@@ -599,7 +678,7 @@ impl AssertionKeys {
         }
         tracing::info!(
             "person_assertions: \"{username}\" now holds another {} signing \
-             key pair (issued), {}={id}, valid until {}. It signs assertions \
+             key pair ({source}), {}={id}, valid until {}. It signs assertions \
              ABOUT THAT PERSON and about nobody else.",
             profile.rfc,
             profile.handle_label,

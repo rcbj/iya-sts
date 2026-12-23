@@ -1921,6 +1921,25 @@ impl Door {
         )
     }
 
+    /// `registerCertificate()`: whether an uploaded certificate may stand
+    /// for its holder's key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn register_upload(
+        &self,
+        upload: &crate::realm_chain::uploads::Upload,
+    ) -> Result<
+        crate::realm_chain::uploads::Uploaded,
+        crate::realm_chain::uploads::Refused,
+    > {
+        let found = self.chains.register(upload).await?;
+        // One rule at the upload and at the use, in paranoid mode (#1360).
+        let leaf = Cert::Text(found.certificate_pem.clone());
+        match self.registration_problem("jose-signer", &leaf, &Ask::default()) {
+            Some(problem) => Err((problem.code, problem.why)),
+            None => Ok(found),
+        }
+    }
+
     /// `registrationProblem()`: why a certificate may not be registered.
     #[tracing::instrument(level = "debug", skip(self, cert, ask))]
     pub fn registration_problem(

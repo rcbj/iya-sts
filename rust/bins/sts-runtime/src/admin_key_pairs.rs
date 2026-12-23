@@ -10,18 +10,22 @@
 //! revocation list. A person holds several, whose private half is in the
 //! answer that made it and nowhere else, and `revoke` revokes one
 //! ([`sts_enroll::assertion_keys`]).
+//!
+//! `upload-certificate` puts a certificate over a key its holder keeps in
+//! the place of either ([`sts_trust::realm_chain::uploads`]).
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_enroll::assertion_keys::{
-    generalized, Asked, AssertionKeys, By, KeysRefused, Profile,
+    generalized, label_problem, Asked, AssertionKeys, By, KeysRefused, Profile,
 };
 use sts_mgmt_api::setup::Answered;
 use sts_pki::authority::signing_key::{SigningKey, SigningKeySpec};
 use sts_pki::authority::Authority;
 use sts_registers::applications::ApplicationRegistry;
+use sts_trust::realm_chain::uploads::{Upload, Uploaded};
 
 use super::{finish, ok, refused, text};
 
@@ -50,7 +54,7 @@ fn attributes_of(purpose: &str) -> &'static [&'static str] {
 }
 
 /// `PURPOSE_WRITES[purpose].valuesOf()`, in the order of its attributes.
-fn values_of(purpose: &str, key: &SigningKey) -> Vec<String> {
+fn values_of(purpose: &str, key: &SigningKey, source: &str) -> Vec<String> {
     let mut out = vec![
         key.certificate_pem.clone(),
         key.chain_pem.concat(),
@@ -63,7 +67,7 @@ fn values_of(purpose: &str, key: &SigningKey) -> Vec<String> {
         out.push(key.kid.clone());
     }
     out.push(generalized(&key.not_after));
-    out.push("issued".into());
+    out.push(source.into());
     out
 }
 
@@ -94,6 +98,53 @@ fn or(asked: String, fallback: &str) -> String {
     }
 }
 
+/// What verified an uploaded certificate, for the sentence.
+fn vouched_by(found: &Uploaded, to_them: &str) -> String {
+    if found.source == "uploaded-realm-ca" {
+        return format!(
+            "this realm's own certificate authority issued it{to_them}"
+        );
+    }
+    format!(
+        "an external certificate authority issued it, and its chain of {} \
+         certificate(s) up to a self-signed root verified",
+        found.chain_subjects.len()
+    )
+}
+
+/// The members both answers to an upload have.
+fn upload_answer(
+    profile: Profile,
+    key: &SigningKey,
+    found: &Uploaded,
+    attributes: &[&str],
+    why: String,
+) -> Json {
+    json!({
+        "ok": true,
+        "purpose": profile.id,
+        "source": found.source,
+        "attributes": attributes,
+        "kid": key.kid,
+        "thumbprint": key.certificate_thumbprint,
+        "subject": key.subject,
+        "issuer": found.issuer,
+        "chain": found.chain_subjects,
+        "notAfter": key.not_after,
+        "revocation": found.revocation,
+        "why": why,
+    })
+}
+
+/// `PURPOSE_WRITES[purpose].handleLabel` and the key pair's own.
+fn handle_of(profile: Profile, key: &SigningKey) -> &str {
+    if profile.id == "saml" {
+        &key.certificate_thumbprint
+    } else {
+        &key.kid
+    }
+}
+
 fn handed_on(refusal: KeysRefused) -> Answered {
     refused(refusal.code, refusal.errors)
 }
@@ -103,6 +154,7 @@ pub(super) struct KeyPairs<'a> {
     pub authority: &'a Authority,
     pub apps: &'a ApplicationRegistry,
     pub people: &'a AssertionKeys,
+    pub door: Option<&'a sts_trust::door::Door>,
 }
 
 impl KeyPairs<'_> {
@@ -142,6 +194,233 @@ impl KeyPairs<'_> {
                 )],
             ),
         }
+    }
+
+    /// `upload-certificate`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn upload(&self, body: &Json) -> Answered {
+        let identifier = text(body, "identifier");
+        match or(text(body, "target"), "application").as_str() {
+            "person" => self.upload_for_person(&identifier, body),
+            "application" => self.upload_for_application(&identifier, body),
+            other => refused(
+                codes::STS_PKI_0012,
+                vec![format!(
+                    "\"{other}\" is not a kind of subject a certificate is \
+                     registered for. There are application and person."
+                )],
+            ),
+        }
+    }
+
+    /// The certificate verified, and the record of it.
+    fn verified(
+        &self,
+        upload: Upload,
+    ) -> Result<(SigningKey, Uploaded), Answered> {
+        let Some(door) = self.door else {
+            return Err(refused(
+                codes::STS_PKI_0149,
+                vec!["This service has no trust door to verify a certificate \
+                      at."
+                .into()],
+            ));
+        };
+        let found = finish(door.register_upload(&upload))
+            .map_err(|(code, why)| refused(code, vec![why]))?;
+        let key = self
+            .authority
+            .uploaded_key(
+                upload.purpose,
+                upload.holder,
+                &found.certificate_pem,
+                found.chain_pem.clone(),
+            )
+            .map_err(|e| refused(e.code, e.errors))?;
+        Ok((key, found))
+    }
+
+    fn upload_for_application(
+        &self,
+        identifier: &str,
+        body: &Json,
+    ) -> Answered {
+        if identifier.is_empty() {
+            return refused(
+                codes::STS_PKI_0113,
+                vec!["Name the application the certificate is for.".into()],
+            );
+        }
+        if self.apps.get(identifier).is_none() {
+            return refused(
+                codes::STS_PKI_0114,
+                vec![format!(
+                    "There is no application \"{identifier}\" in this realm. \
+                     Create it on /admin/applications first."
+                )],
+            );
+        }
+        let purpose = text(body, "purpose");
+        let Some(profile) = Profile::named(&purpose) else {
+            return refused(
+                codes::STS_PKI_0011,
+                vec![format!(
+                    "\"{purpose}\" is not a profile this service registers a \
+                     signing certificate for. It registers jwt and saml."
+                )],
+            );
+        };
+        let verified = self.verified(Upload {
+            certificate: text(body, "certificate"),
+            chain: text(body, "chain"),
+            identifier: identifier.to_string(),
+            holder: "application",
+            purpose: profile.id,
+            service_account: false,
+        });
+        let (key, found) = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return refusal,
+        };
+        let attributes = attributes_of(profile.id);
+        let values = values_of(profile.id, &key, found.source);
+        let mut writes: Vec<(&&str, &String)> =
+            attributes.iter().zip(&values).collect();
+        // The private key goes FIRST: a write that failed after it leaves
+        // the old certificate with no key, which refuses, where the other
+        // order could leave a new certificate beside an old key.
+        writes.sort_by_key(|(name, _)| !name.ends_with("PrivateKey"));
+        for (name, value) in writes {
+            let done = self.apps.update_application(
+                identifier,
+                &json!({ "attribute": name, "mode": "set", "value": value }),
+            );
+            if !done.refused() {
+                continue;
+            }
+            let errors: Vec<&str> = done.answer["errors"]
+                .as_array()
+                .map(|all| all.iter().filter_map(Json::as_str).collect())
+                .unwrap_or_default();
+            let errors = errors.join(" ");
+            tracing::error!(
+                "{}pki_admin: a certificate uploaded for \"{identifier}\" \
+                 could not be written: {name}: {errors}",
+                tag(codes::STS_PKI_0154)
+            );
+            return refused(
+                codes::STS_PKI_0154,
+                vec![format!(
+                    "The certificate verified and `{name}` could not be \
+                     written to the application entry: {errors} The entry may \
+                     hold part of the upload; upload again."
+                )],
+            );
+        }
+        let declared_on = if profile.id == "saml" {
+            "oauthSamlAssertionIssuer"
+        } else {
+            "oauthAssertionIssuer"
+        };
+        let why = format!(
+            "The certificate \"{}\", issued by \"{}\", replaced the {} key \
+             pair on \"{identifier}\" ({}). {}={}, valid until {}. The \
+             application holds the private key; this service holds none, and \
+             any key pair issued here before is gone from the entry. For it \
+             to be accepted as an AUTHORIZATION grant the issuer it will use \
+             must be declared on {declared_on}.",
+            key.subject,
+            found.issuer,
+            key.purpose_label,
+            vouched_by(&found, ""),
+            profile.handle_label,
+            handle_of(profile, &key),
+            key.not_after
+        );
+        ok(upload_answer(profile, &key, &found, attributes, why))
+    }
+
+    /// `uploadForPerson()`.
+    fn upload_for_person(&self, identifier: &str, body: &Json) -> Answered {
+        if identifier.is_empty() {
+            return refused(
+                codes::STS_PKI_0106,
+                vec!["Name the person the certificate is for.".into()],
+            );
+        }
+        let purpose = text(body, "purpose");
+        let Some(profile) = Profile::named(&purpose) else {
+            return refused(
+                codes::STS_PKI_0011,
+                vec![format!(
+                    "\"{purpose}\" is not a profile a person may hold a key \
+                     pair for. There are jwt and saml."
+                )],
+            );
+        };
+        if !self.people.entry_exists(identifier) {
+            return refused(
+                codes::STS_PKI_0109,
+                vec![format!(
+                    "There is nobody called \"{identifier}\" in the \"{}\" \
+                     realm. Create them on /admin/users first.",
+                    realm::current_id()
+                )],
+            );
+        }
+        let label = text(body, "label");
+        if let Some(why) = label_problem(&label) {
+            return refused(codes::STS_PKI_0225, vec![why.into()]);
+        }
+        let entry = match self.people.capped(identifier, profile) {
+            Ok(entry) => entry,
+            Err(e) => return handed_on(e),
+        };
+        let verified = self.verified(Upload {
+            certificate: text(body, "certificate"),
+            chain: text(body, "chain"),
+            identifier: identifier.to_string(),
+            holder: "person",
+            purpose: profile.id,
+            service_account: entry
+                .first("stsServiceAccount")
+                .eq_ignore_ascii_case("TRUE"),
+        });
+        let (key, found) = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return refusal,
+        };
+        let written = finish(self.people.upload(
+            identifier,
+            profile.id,
+            &label,
+            &key,
+            found.source,
+        ));
+        let written = match written {
+            Ok(written) => written,
+            Err(e) => return handed_on(e),
+        };
+        let handle = handle_of(profile, &key);
+        let why = format!(
+            "The certificate \"{}\", issued by \"{}\", was ADDED to the {} \
+             key pairs of \"{identifier}\" — a PERSON — ({}). {}={handle}, \
+             valid until {}. The person holds the private key and this \
+             service holds none; any key pair they already held still works. \
+             An assertion signed with it may name ONLY them.",
+            key.subject,
+            found.issuer,
+            key.purpose_label,
+            vouched_by(&found, " to them"),
+            profile.handle_label,
+            key.not_after
+        );
+        let mut answer = upload_answer(profile, &key, &found, &written, why);
+        answer["target"] = json!("person");
+        answer["person"] = json!(identifier);
+        answer["label"] = json!(label);
+        answer["handle"] = json!(handle);
+        ok(answer)
     }
 
     fn issue_to_application(&self, identifier: &str, body: &Json) -> Answered {
@@ -193,7 +472,7 @@ impl KeyPairs<'_> {
             Err(e) => return refused(e.code, e.errors),
         };
         let attributes = attributes_of(profile.id);
-        let values = values_of(profile.id, &key);
+        let values = values_of(profile.id, &key, "issued");
         for (name, value) in attributes.iter().zip(&values) {
             let done = self.apps.update_application(
                 identifier,

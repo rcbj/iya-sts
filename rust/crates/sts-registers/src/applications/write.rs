@@ -74,6 +74,29 @@ pub struct PendingCredentialWrite {
     pub how: How,
 }
 
+/// What a sighting has to write ([`ApplicationRegistry::sighting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sighting {
+    Nothing,
+    /// The counts and the last use of an application already known.
+    Counted,
+    /// An application, or something of it, seen for the first time.
+    New,
+}
+
+/// `detail.kind`, one or a list.
+fn stated_kinds(detail: &Value) -> Vec<String> {
+    match detail.get("kind") {
+        Some(Value::Array(l)) => l
+            .iter()
+            .filter(|v| crate::js::truthy(v))
+            .map(crate::js::string)
+            .collect(),
+        Some(v) if crate::js::truthy(v) => vec![crate::js::string(v)],
+        _ => Vec::new(),
+    }
+}
+
 /// `save(record, how)`'s `how`.
 #[derive(Debug, Clone, Default)]
 pub struct How {
@@ -854,48 +877,38 @@ impl ApplicationRegistry {
                 "unconfirmed": unconfirmed })
     }
 
-    /// `seen(detail)`: an identifier a protocol ACCEPTED, recorded — the
-    /// entry created on first sight in development, never in product.
-    /// Answers the record, or None.
+    /// What a sighting would write, asked without writing it.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn seen(&self, detail: &Value) -> Option<Record> {
+    pub fn sighting(&self, detail: &Value) -> Sighting {
         let identifier =
-            crate::js::trim(&crate::js::unless_null(detail.get("identifier")))
-                .to_string();
-        let stated: Vec<String> = match detail.get("kind") {
-            Some(Value::Array(l)) => l
-                .iter()
-                .filter(|v| crate::js::truthy(v))
-                .map(crate::js::string)
-                .collect(),
-            Some(v) if crate::js::truthy(v) => vec![crate::js::string(v)],
-            _ => Vec::new(),
-        };
-        let kind_phrase = if stated.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", stated.join(", "))
-        };
-        if identifier.is_empty() {
-            return None;
+            crate::js::unless_null(detail.get("identifier")).to_string();
+        let mut loaded = self.load(crate::js::trim(&identifier));
+        if !loaded.known {
+            return if self.env.mode("autoCreates") {
+                Sighting::New
+            } else {
+                Sighting::Nothing
+            };
         }
-        let loaded = self.load(&identifier);
-        let mut record = loaded.record;
-        let known = loaded.known;
-        if !known && !self.env.mode("autoCreates") {
-            tracing::info!(
-                "applications: product mode, so \"{}\"{} was NOT created on \
-                 sight.",
-                identifier,
-                kind_phrase
-            );
-            return None;
+        match self.add_sighting(&mut loaded.record, detail) {
+            (_, true) => Sighting::New,
+            (true, false) => Sighting::Counted,
+            (false, false) => Sighting::Nothing,
         }
+    }
+
+    /// Puts a sighting on a record: whether anything changed, and whether
+    /// that was more than its counts and its last use.
+    fn add_sighting(
+        &self,
+        record: &mut Record,
+        detail: &Value,
+    ) -> (bool, bool) {
         let now = self.env.now_ms();
-        let mut changed = !known;
-        let mut structural = !known;
+        let mut changed = false;
+        let mut structural = false;
         let t = Tables::get();
-        for kind in &stated {
+        for kind in &stated_kinds(detail) {
             if !t.kind_ids.contains(&kind.as_str()) {
                 tracing::warn!(
                     "applications: \"{}\" is not one of the kinds this \
@@ -925,7 +938,7 @@ impl ApplicationRegistry {
             }
         }
         if let Some(n) = detail.get("note").filter(|v| crate::js::truthy(v)) {
-            if note_description(&mut record, &crate::js::string(n)) {
+            if note_description(record, &crate::js::string(n)) {
                 changed = true;
                 structural = true;
             }
@@ -948,12 +961,12 @@ impl ApplicationRegistry {
                 } else {
                     Vec::new()
                 };
-                if self.set_field(&mut record, name, value).unwrap_or(false) {
+                if self.set_field(record, name, value).unwrap_or(false) {
                     changed = true;
                     structural = true;
                 }
                 if is_address
-                    && self.mark_observed_addresses(&mut record, name, &before)
+                    && self.mark_observed_addresses(record, name, &before)
                 {
                     changed = true;
                     structural = true;
@@ -976,7 +989,7 @@ impl ApplicationRegistry {
                 != Some(&Value::String(sid.clone()))
             {
                 record.session_count += 1;
-                self.put(&mut record, "appLastSession", Value::String(sid));
+                self.put(record, "appLastSession", Value::String(sid));
                 changed = true;
             }
         }
@@ -986,9 +999,43 @@ impl ApplicationRegistry {
                 != Some(&Value::String(user.clone()))
         {
             record.user_count += 1;
-            self.put(&mut record, "appLastUser", Value::String(user.clone()));
+            self.put(record, "appLastUser", Value::String(user.clone()));
             changed = true;
         }
+        (changed, structural)
+    }
+
+    /// `seen(detail)`: an identifier a protocol ACCEPTED, recorded — the
+    /// entry created on first sight in development, never in product.
+    /// Answers the record, or None.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn seen(&self, detail: &Value) -> Option<Record> {
+        let identifier =
+            crate::js::trim(&crate::js::unless_null(detail.get("identifier")))
+                .to_string();
+        let stated = stated_kinds(detail);
+        let kind_phrase = if stated.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", stated.join(", "))
+        };
+        if identifier.is_empty() {
+            return None;
+        }
+        let loaded = self.load(&identifier);
+        let mut record = loaded.record;
+        let known = loaded.known;
+        if !known && !self.env.mode("autoCreates") {
+            tracing::info!(
+                "applications: product mode, so \"{}\"{} was NOT created on \
+                 sight.",
+                identifier,
+                kind_phrase
+            );
+            return None;
+        }
+        let (changed, structural) = self.add_sighting(&mut record, detail);
+        let (changed, structural) = (changed || !known, structural || !known);
         if !changed {
             return Some(record);
         }
@@ -996,6 +1043,7 @@ impl ApplicationRegistry {
             observation: known && !structural,
             ..How::default()
         };
+        let user = crate::js::or_empty(detail.get("user"));
         let protocol = match detail.get("protocol") {
             Some(v) if crate::js::truthy(v) => crate::js::string(v),
             _ => "unstated".to_string(),

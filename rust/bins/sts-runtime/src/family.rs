@@ -10,7 +10,7 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
@@ -362,7 +362,9 @@ pub struct Shared {
     pub names: Names,
     /// What this realm says of itself as an OpenID4VP Verifier, which its
     /// Entity Configuration carries: made by one family, asked by another.
-    pub verifier: std::sync::OnceLock<VerifierMetadata>,
+    pub verifier: OnceLock<VerifierMetadata>,
+    /// Filled by OpenID4VC, for the portal's own wallet page.
+    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -396,15 +398,22 @@ impl Shared {
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
-        Arc::new(Shared {
+        let shared = Arc::new(Shared {
             deps,
             door,
             registers,
             access,
             issuance,
             names: Names::default(),
-            verifier: std::sync::OnceLock::new(),
-        })
+            verifier: OnceLock::new(),
+            wallet: OnceLock::new(),
+        });
+        let seen =
+            Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
+        if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
+            tracing::debug!("the token endpoint writes its clients already");
+        }
+        shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for

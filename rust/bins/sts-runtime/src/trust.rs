@@ -786,9 +786,15 @@ impl SpiffeBundles for HeldBundles {
 /// What no part of this runtime answers yet.
 struct NotYet;
 
-impl HeldKeys for NotYet {
-    fn holds_signing_key(&self, _pem: &str) -> bool {
-        false
+/// The signing keys of every realm of this process.
+struct RealmKeySets(Weak<Persistence>);
+
+impl HeldKeys for RealmKeySets {
+    fn holds_signing_key(&self, pem: &str) -> bool {
+        self.0
+            .upgrade()
+            .and_then(|store| store.key_sets())
+            .is_some_and(|sets| sets.holds_signing_key(pem))
     }
 }
 
@@ -834,7 +840,7 @@ pub struct Trust {
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
     bundles: Arc<HeldBundles>,
-    enrolled: OnceLock<Arc<sts_enroll::core::Core>>,
+    enrolled: OnceLock<Arc<sts_enroll::wiring::Families>>,
     registry: Arc<RealmRegistry>,
     mode: Arc<Mode>,
     /// Told of every row of the certificate authority that is written.
@@ -889,7 +895,7 @@ impl Trust {
             Self::outbound(from, &rules, &truststores, &roots, &files);
         let checks = Arc::new(Checks {
             rules: rules.clone(),
-            keys: not_yet.clone(),
+            keys: Arc::new(RealmKeySets(Arc::downgrade(&from.persistence))),
             store: Arc::new(Self::rows(from)),
             audit: Arc::new(TrustAudit(from.audit.clone())),
             clock: clock.clone(),

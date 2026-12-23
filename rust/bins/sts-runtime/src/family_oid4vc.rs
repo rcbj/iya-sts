@@ -27,6 +27,7 @@ mod verifier_config;
 mod verifier_ports;
 #[cfg(test)]
 mod verifier_tests;
+pub(crate) mod wallet;
 #[cfg(test)]
 mod wire_tests;
 #[cfg(test)]
@@ -197,14 +198,25 @@ impl Vc {
         if d.oauth.tokens.offers.set(offers).is_err() {
             tracing::debug!("the token endpoint has its offers already");
         }
+        let algorithms = Algorithms::new(
+            d.settings.clone(),
+            Arc::new(RealmJose(d.settings.clone())),
+        );
+        let wallet = wallet::Wallet {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            stores: stores.clone(),
+            once: Once(d.claims.clone()),
+            algorithms: algorithms.clone(),
+        };
+        if shared.wallet.set(wallet).is_err() {
+            tracing::debug!("the portal has its wallet already");
+        }
         let vc = Arc::new(Vc {
             stores,
             keys,
             once: Once(d.claims.clone()),
-            algorithms: Algorithms::new(
-                d.settings.clone(),
-                Arc::new(RealmJose(d.settings.clone())),
-            ),
+            algorithms,
             people: ports::Directory::new(d),
             lists: publish::ServedLists::default(),
             fetched,
