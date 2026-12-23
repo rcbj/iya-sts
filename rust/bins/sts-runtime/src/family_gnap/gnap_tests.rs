@@ -21,6 +21,7 @@ use sts_crypto::b64;
 use sts_crypto::jws::{generate_key, sign_input};
 use sts_crypto::jws_alg::Hash;
 use sts_crypto::keys::JwsKey;
+use sts_guards::databases::Database;
 use sts_store::unit_commit::{Commits, UnitCommits};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -1412,8 +1413,7 @@ async fn a_deleted_person_approved_nothing() {
 /// says so and passes): a database of this test's own, built from
 /// `postgres/schema.sql`.
 async fn once_between_two_nodes(atomic: bool) {
-    let Ok(url) = std::env::var("STS_TEST_GNAP_DATABASE_URL") else {
-        eprintln!("STS_TEST_GNAP_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Gnap.address() else {
         return;
     };
     let kek = std::env::temp_dir().join(format!("sts-gnap-kek-{}", drawn()));

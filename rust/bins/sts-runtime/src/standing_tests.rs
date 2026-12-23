@@ -571,6 +571,11 @@ impl Other {
     }
 }
 
+/// Who administers the default realm of a store the tests share is one
+/// group's members, so the tests that write them go one at a time.
+pub(crate) static ADMINISTRATORS: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
+
 /// ANOTHER NODE COMMITS THE LOCK, before the caller asks at the door and
 /// after, over one database: nothing of the caller's is kept. The change log
 /// brings nothing here by itself, so it is the end that reads it.
@@ -582,6 +587,7 @@ async fn another_node_locks_the_caller(database: Database) {
     let Some(store) = store(database, kek.to_str().unwrap()) else {
         return;
     };
+    let _alone = ADMINISTRATORS.lock().await;
     let w = world_of(started(store.clone()).await);
     let mut other = Other::start(&store).await;
     let key = format!("uid=ann,ou=users,{}", w.base).to_lowercase();

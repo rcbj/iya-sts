@@ -26,6 +26,13 @@ pub enum Database {
     /// only for the key-encryption key it was sealed under, and theirs is
     /// another.
     Services,
+    /// PostgreSQL once more, for GNAP's two nodes, whose key is a third.
+    Gnap,
+    /// PostgreSQL, empty and with nobody connected: a template each test of
+    /// a restart copies for itself.
+    Seed,
+    /// MariaDB, where each test of a restart makes a database of its own.
+    SeedMariadb,
 }
 
 impl Database {
@@ -34,6 +41,9 @@ impl Database {
             Database::Postgres => "STS_TEST_DATABASE_URL",
             Database::Mariadb => "STS_TEST_MARIADB_URL",
             Database::Services => "STS_TEST_SSF_DATABASE_URL",
+            Database::Gnap => "STS_TEST_GNAP_DATABASE_URL",
+            Database::Seed => "STS_TEST_SEED_DATABASE_URL",
+            Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
         }
     }
 
@@ -51,6 +61,22 @@ impl Database {
             eprintln!("{name} is not set: not checked");
         }
         given
+    }
+
+    /// The file with the certificate its server is trusted by, which the
+    /// run gives beside the address of either [`Database::Seed`].
+    ///
+    /// # Panics
+    ///
+    /// Where the run gives none.
+    pub fn certificate(self) -> String {
+        let name = match self {
+            Database::SeedMariadb => "STS_TEST_SEED_MARIADB_CA",
+            _ => "STS_TEST_SEED_DATABASE_CA",
+        };
+        let given = std::env::var(name).ok();
+        assert!(given.is_some(), "{name} is not set beside its address");
+        given.unwrap_or_default()
     }
 
     /// The address for an account with the application role's rights, where
