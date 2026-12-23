@@ -364,13 +364,14 @@ async fn guarded(
         return unavailable(codes::STS_WORKER_0053);
     }
     let before = guard.gate.mark();
-    // The request is one unit of work: kept for every answer but a 5xx, so
+    // The request is one unit of work: kept for every answer but a 5xx that
+    // is no protocol's refusal, so
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
     let ended = guard
         .units
-        .run(&name, next.run(request), |r| !r.status().is_server_error())
+        .run(&name, next.run(request), |r| !sts_http::undoes(r))
         .await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
@@ -961,6 +962,12 @@ impl Stack {
                 crypto: threads.crypto.clone(),
             },
         );
+        let who = Arc::new(crate::who::Who {
+            sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
+        });
+        http.set_actor_resolver(who.clone());
+        http.set_steps(who);
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
@@ -1061,8 +1068,11 @@ impl Stack {
         // THE MANAGEMENT API (`19`, #444 phase 5's `apis` slice): phase 4's
         // router over the runtime's registers, its one store declared
         // before the store opens.
+        let documents =
+            Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                documents: documents.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1148,6 +1158,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            application_documents: documents,
             saml: saml.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),

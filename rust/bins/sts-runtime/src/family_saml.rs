@@ -38,13 +38,17 @@ use sts_registers::applications::ApplicationRegistry;
 use sts_saml::metadata::{Endpoints, METADATA_PATH};
 use sts_saml::signing_failure::SigningFailure;
 
+use crate::application_documents::DocumentConsumer;
 use crate::browser_sso::{BrowserSso, Refused, Visit};
 use crate::family::{Family, FamilyDeps, Shared};
-use crate::family_oid4vc::{answer, ports::Directory};
+use crate::family_kerberos::KerberosFamily;
+use crate::family_oid4vc::{answer, now_ms, ports::Directory};
 use crate::saml::SamlStack;
 
 mod admin;
 mod describe;
+#[cfg(test)]
+mod document_tests;
 mod issue;
 mod logout;
 mod parties;
@@ -141,7 +145,7 @@ pub(crate) struct Saml {
     people: Directory,
 }
 
-type Handler<T> = fn(&Arc<T>, &Visit, &str) -> Response;
+pub(crate) type Handler<T> = fn(&Arc<T>, &Visit, &str) -> Response;
 
 /// What serves a route: a version of SAML, over the parts both stand on.
 pub(crate) trait Served: Send + Sync + 'static {
@@ -156,11 +160,16 @@ impl Served for Saml {
 
 impl Saml {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn families(shared: Arc<Shared>) -> [Arc<dyn Family>; 2] {
+    pub(crate) fn families(
+        shared: Arc<Shared>,
+        kerberos: Arc<KerberosFamily>,
+    ) -> [Arc<dyn Family>; 4] {
         let saml = Saml::over(shared);
         [
             Arc::new(SamlFamily(saml.clone())),
-            saml11::Saml11::family(saml),
+            saml11::Saml11::family(saml.clone()),
+            crate::family_launch::Launch::family(saml.clone()),
+            crate::family_ws_trust::WsTrust::family(saml, kerberos),
         ]
     }
 
@@ -175,7 +184,14 @@ impl Saml {
         });
         let port: Arc<dyn Saml2Port> = me.clone();
         me.shared.deps.logout_saml2.set(&port);
+        let documents: Arc<dyn DocumentConsumer> = me.metadata.clone();
+        me.shared.deps.application_documents.set(&documents);
         me
+    }
+
+    // A hot path, a read of one field: no span.
+    pub(crate) fn browser(&self) -> &BrowserSso {
+        &self.browser
     }
 
     // A hot path, a read of one field: no span.
@@ -216,13 +232,17 @@ impl Saml {
         sts_saml::metadata::endpoints_for(base, &slug)
     }
 
-    /// Waits for what is asynchronous, on this blocking thread.
+    /// Waits for what is asynchronous, on this blocking thread. `/logout`
+    /// asks for a session's logout links on a thread of the runtime's own,
+    /// whose other work goes elsewhere meanwhile.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn wait<T>(
         &self,
         work: impl std::future::Future<Output = T>,
     ) -> T {
-        tokio::runtime::Handle::current().block_on(work)
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(work)
+        })
     }
 
     /// A signature is made on a crypto thread.
@@ -254,6 +274,21 @@ impl Saml {
             &realm,
             ttl_ms.max(0) as f64,
         ))
+    }
+
+    /// Whether this request is the one that answers a held row with a
+    /// sign-in. The row is let go of too, but every request that read it
+    /// first still holds a copy, here or at another node: a browser that
+    /// comes back twice at once is given one assertion.
+    #[tracing::instrument(level = "debug", skip(self, row))]
+    pub(crate) fn answers_held(
+        &self,
+        scope: &str,
+        row: &Json,
+    ) -> Result<(), ClaimRefused> {
+        let expires = row["expires"].as_i64().unwrap_or_default();
+        let left = (expires - now_ms()).max(0) + CLAIM_SKEW_MS;
+        self.claim(scope, &text(&row["id"]), left).map(|_| ())
     }
 
     /// What the realm holds a partner's XML signature to.
@@ -325,6 +360,7 @@ impl Saml {
                     "signIn"
                 },
                 page_key: said.page_key,
+                params: &[],
                 background,
                 diagnostics: vec![
                     ("entityId", sp),
@@ -427,13 +463,18 @@ impl Saml {
                 "fields": { "samlEntityId": scoped.entity_id },
             }));
         }
-        self.document(visit, &scoped.entity_id)
+        self.document("saml2", visit, &scoped.entity_id)
     }
 
     /// `metadataForAsync(base, sp)`, answered: the one signed document both
     /// versions of SAML publish, scoped to a partner or not.
     #[tracing::instrument(level = "debug", skip(self, visit))]
-    pub(crate) fn document(&self, visit: &Visit, sp: &str) -> Response {
+    pub(crate) fn document(
+        &self,
+        surface: &'static str,
+        visit: &Visit,
+        sp: &str,
+    ) -> Response {
         let (mut declared, mut slug) = (String::new(), String::new());
         if !sp.is_empty() {
             declared = first(&self.fields_of(sp), "samlSpAuthnRequestsSigned");
@@ -444,7 +485,9 @@ impl Saml {
         let made = self.sign(
             codes::STS_SAML_0014,
             "SAML identity provider metadata",
-            move || stack.metadata_for(&base, &issuer, &slug, &declared),
+            move || {
+                stack.metadata_for(surface, &base, &issuer, &slug, &declared)
+            },
         );
         match made {
             Ok(document) => answer(
@@ -460,7 +503,7 @@ impl Saml {
 }
 
 // A route's work: on a blocking thread, with its cookies on the answer.
-fn at<T: Served>(
+pub(crate) fn at<T: Served>(
     me: &Arc<T>,
     arrival: bool,
     work: Handler<T>,

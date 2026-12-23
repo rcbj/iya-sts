@@ -13,6 +13,7 @@ use sts_authn::ports::Response as SessionResponse;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_credentials::js;
+use sts_crypto::xmldsig::serialize_in_scope;
 use sts_crypto::xmlenc::{self, DecryptOptions, DecryptionKey};
 use sts_http::error_page;
 use sts_logout::ports::Saml2Port;
@@ -439,11 +440,10 @@ impl Saml {
             });
         };
         let bad = |why: String| (codes::STS_SAML_0020, why);
-        let key = self
-            .stack
-            .signer()
-            .map(|(key, _)| key.private_key_pem)
-            .ok_or_else(|| bad("this realm has no XML key".to_string()))?;
+        let keys = self.stack.decryption_keys();
+        if keys.is_empty() {
+            return Err(bad("this realm has no XML key".to_string()));
+        }
         let mode = &self.deps().mode;
         let options = DecryptOptions {
             broken_algorithms: mode.uses_broken_algorithms(),
@@ -451,14 +451,26 @@ impl Saml {
             composites: self.xml_composites(),
             ..DecryptOptions::default()
         };
-        let xml = doc.serialize_node(sealed);
+        // With the namespaces it stands in, which the message declared above
+        // it and the element read by itself would lack.
+        let xml = serialize_in_scope(doc, sealed);
         let opened = self
             .wait(self.deps().threads.crypto.run(move || {
-                xmlenc::decrypt_element(
-                    &xml,
-                    &DecryptionKey::from_pem(&key),
-                    &options,
-                )
+                // `decryptOwnElement()`: the first key's answer is the one
+                // told where none of them opens it.
+                let mut first = None;
+                for key in &keys {
+                    let opened = xmlenc::decrypt_element(
+                        &xml,
+                        &DecryptionKey::from_pem(key),
+                        &options,
+                    );
+                    if opened.ok {
+                        return opened;
+                    }
+                    first.get_or_insert(opened);
+                }
+                first.unwrap_or_default()
             }))
             .map_err(|e| bad(e.to_string()))?;
         if !opened.ok {
@@ -830,7 +842,10 @@ impl Saml {
 }
 
 impl Saml2Port for Saml {
+    // Asked by another endpoint, which did not bring this copy of the
+    // register up to date: each does so first.
     fn logout_addresses_for(&self, session: &Json) -> Vec<Json> {
+        self.shared.door.refresh();
         providers(Some(session))
             .keys()
             .map(|sp| {
@@ -842,6 +857,7 @@ impl Saml2Port for Saml {
     }
 
     fn logout_targets_for(&self, session: &Json) -> Vec<Json> {
+        self.shared.door.refresh();
         self.targets(Some(session))
     }
 }

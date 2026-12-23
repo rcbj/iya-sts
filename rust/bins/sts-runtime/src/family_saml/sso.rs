@@ -208,23 +208,7 @@ impl Saml {
                     number_of(row.get("expires")) >= now_ms() as f64
                 });
                 if row.is_none() {
-                    return self.error(
-                        visit,
-                        &Said {
-                            status: 400,
-                            code: Some(codes::STS_SAML_0001),
-                            title: "This sign-in request has expired",
-                            detail: format!(
-                                "A request is held for {} minute(s) \
-                                 (saml2.requestTtlMin) while the browser is \
-                                 at the sign-in screen. Start the \
-                                 AuthnRequest again from the service \
-                                 provider.",
-                                self.number("saml2.requestTtlMin")
-                            ),
-                            ..Said::default()
-                        },
-                    );
+                    return self.held_no_longer(visit);
                 }
                 row
             }
@@ -304,13 +288,34 @@ impl Saml {
         // A POST from another site carries no SameSite cookie: the browser
         // comes back by GET, where the session can be read.
         if !returned_row && arrived_by != binding("redirect") {
-            let to = self.hold(visit, row, false);
+            let to =
+                format!("{}{}", visit.prefix, self.hold(visit, row, false));
             return no_store(sts_http::redirect_with(
                 axum::http::StatusCode::SEE_OTHER,
                 &to,
             ));
         }
         self.answered(visit, &params, sp, request, row, returned_row)
+    }
+
+    // What comes back to a request that is held no longer, or was answered.
+    fn held_no_longer(&self, visit: &Visit) -> Response {
+        self.error(
+            visit,
+            &Said {
+                status: 400,
+                code: Some(codes::STS_SAML_0001),
+                title: "This sign-in request has expired",
+                detail: format!(
+                    "A request is held for {} minute(s) \
+                     (saml2.requestTtlMin) while the browser is at the \
+                     sign-in screen. Start the AuthnRequest again from the \
+                     service provider.",
+                    self.number("saml2.requestTtlMin")
+                ),
+                ..Said::default()
+            },
+        )
     }
 
     // The claim of an AuthnRequest that names itself and its issuer. Only a
@@ -358,12 +363,9 @@ impl Saml {
         pending
             .in_realm(&sts_core::realm::current_id())
             .retain(|_, one| number_of(one.get("expires")) >= now as f64);
-        format!(
-            "{}{}?rid={}",
-            visit.prefix,
-            visit.path,
-            encode_uri_component(&id)
-        )
+        // Without the realm's segment, as every address the sign-in service
+        // comes back to: the ticket it adds is for the path it is read at.
+        format!("{}?rid={}", visit.path, encode_uri_component(&id))
     }
 
     // A request seen for the first time: who sent it, whether it is signed
@@ -898,7 +900,25 @@ impl Saml {
             }
         }
         if flow.returned_row {
+            let first = self.answers_held("saml2.held", &flow.row);
             self.stack.pending.delete(&text(&flow.row["id"]));
+            match first {
+                Ok(()) => {}
+                Err(ClaimRefused::Held) => return self.held_no_longer(visit),
+                Err(store) => {
+                    let said = Status {
+                        code: status("Responder"),
+                        sub: "",
+                        message: String::new(),
+                    };
+                    return match replayed(Err(store), &request.id, sp) {
+                        Some(p) => {
+                            self.told(&flow, p.code, said, &p.title, p.why)
+                        }
+                        None => self.held_no_longer(visit),
+                    };
+                }
+            }
         }
         sessions.note_presented(
             &text(&session["id"]),
@@ -1376,7 +1396,7 @@ impl Saml {
     ) -> Response {
         let sp = to.sp.as_str();
         let here = |query: String| {
-            let path = format!("{}{}", visit.prefix, visit.path);
+            let path = visit.path.clone();
             if query.is_empty() {
                 path
             } else {

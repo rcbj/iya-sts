@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::scheduler::ClaimRefused;
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::phishing::PhishingResistance;
 use sts_oauth::signin::Begin;
@@ -184,22 +185,7 @@ impl Saml11 {
                     number_of(row.get("expires")) >= now_ms() as f64
                 });
                 if row.is_none() {
-                    return self.error(
-                        visit,
-                        &Said {
-                            status: 400,
-                            code: Some(codes::STS_SAML_0025),
-                            title: "This sign-in has expired",
-                            detail: format!(
-                                "A flow is held for {} minute(s) \
-                                 (saml11.requestTtlMin) while the browser is \
-                                 at the sign-in screen. Start again from the \
-                                 relying party.",
-                                self.saml.number("saml11.requestTtlMin")
-                            ),
-                            ..Said::default()
-                        },
-                    );
+                    return self.held_no_longer(visit);
                 }
                 row
             }
@@ -425,6 +411,25 @@ impl Saml11 {
         )
     }
 
+    // What comes back to a flow that is held no longer, or was answered.
+    fn held_no_longer(&self, visit: &Visit) -> Response {
+        self.error(
+            visit,
+            &Said {
+                status: 400,
+                code: Some(codes::STS_SAML_0025),
+                title: "This sign-in has expired",
+                detail: format!(
+                    "A flow is held for {} minute(s) (saml11.requestTtlMin) \
+                     while the browser is at the sign-in screen. Start again \
+                     from the relying party.",
+                    self.saml.number("saml11.requestTtlMin")
+                ),
+                ..Said::default()
+            },
+        )
+    }
+
     fn forget(&self, flow: &Flow<'_>) {
         if let Some(row) = &flow.row {
             self.saml.stack.flows11.delete(&text(&row["id"]));
@@ -451,12 +456,8 @@ impl Saml11 {
         flows
             .in_realm(&sts_core::realm::current_id())
             .retain(|_, one| number_of(one.get("expires")) >= now as f64);
-        format!(
-            "{}{}?fid={}",
-            flow.visit.prefix,
-            flow.visit.path,
-            encode_uri_component(&id)
-        )
+        // Without the realm's segment: see `Saml::hold`.
+        format!("{}?fid={}", flow.visit.path, encode_uri_component(&id))
     }
 
     // To a screen, or to the page that says there is none just now.
@@ -637,7 +638,19 @@ impl Saml11 {
                 );
             }
         }
-        self.forget(flow);
+        if let Some(row) = &flow.row {
+            let first = self.saml.answers_held("saml11.held", row);
+            self.forget(flow);
+            if let Err(why) = first {
+                if let ClaimRefused::Store(why) = why {
+                    tracing::warn!(
+                        "saml11: whether a held sign-in was answered could \
+                         not be asked, so it is not answered: {why}"
+                    );
+                }
+                return self.held_no_longer(visit);
+            }
+        }
         self.saml.deps().sessions.note_presented(
             &text(&session["id"]),
             PROTOCOL,

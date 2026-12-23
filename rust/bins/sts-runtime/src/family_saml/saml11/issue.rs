@@ -162,7 +162,7 @@ impl Saml11 {
         );
         let code = codes::STS_SAML_0024;
         let key = match self.saml.on(&rp, "saml11.signAssertion") {
-            true => Some(self.saml.key(code, WHAT)?),
+            true => Some(self.saml.key("saml11", code, WHAT)?),
             false => None,
         };
         let id = at.id.clone();
@@ -254,7 +254,7 @@ impl Saml11 {
         const WHAT: &str = "SAML 1.1 Response";
         let code = codes::STS_SAML_0033;
         let key = match self.saml.on(reply.rp, "saml11.signResponse") {
-            true => Some(self.saml.key(code, WHAT)?),
+            true => Some(self.saml.key("saml11", code, WHAT)?),
             false => None,
         };
         let said = Response11 {

@@ -126,6 +126,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// Where a metadata document written on an application's page goes.
+    pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
     /// `ssf_receivers.announcements`, which the management API declares.
     pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
@@ -452,14 +454,19 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
-    let [saml2, saml11] = crate::family_saml::Saml::families(shared.clone());
+    let kerberos =
+        crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
+    let [saml2, saml11, launch, ws_trust] =
+        crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
     Ok(Families(vec![
         saml2,
         saml11,
+        launch,
+        ws_trust,
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
-        crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
+        kerberos,
         crate::family_oid4vc::Vc::family(shared),
     ]))
 }

@@ -57,6 +57,7 @@
 mod admin_api;
 mod admin_families;
 mod admin_node;
+mod application_documents;
 mod assertion_keys;
 #[cfg(test)]
 mod assertion_keys_tests;
@@ -66,6 +67,7 @@ mod family;
 mod family_gate;
 mod family_issuance;
 mod family_kerberos;
+mod family_launch;
 mod family_oid4vc;
 mod family_policy;
 mod family_saml;
@@ -74,6 +76,7 @@ mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
+mod family_ws_trust;
 mod identity_funnel;
 mod key_certification;
 mod launch_links;
@@ -97,6 +100,7 @@ mod threads;
 mod trust;
 #[cfg(test)]
 mod unit_tests;
+mod who;
 
 use std::collections::HashMap;
 use std::sync::Arc;

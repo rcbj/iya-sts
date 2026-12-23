@@ -9,11 +9,13 @@
 //! and `saml2_sso.pendingRequests` — so what a 1.x install held is what this
 //! runtime holds (D11).
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::key_certification::Certifier;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value as Json;
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
@@ -75,6 +77,8 @@ pub struct SamlStack {
     /// `saml11_sso.assertionsById`.
     pub assertions11: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
+    /// What a surface could not sign with, by realm: said once.
+    said: Mutex<HashSet<(String, String)>>,
     certifier: Arc<Certifier>,
 }
 
@@ -209,6 +213,7 @@ impl SamlStack {
                 spec(saml11_profile::ASSERTIONS_HANDLE),
             ),
             back_channel: OnceLock::new(),
+            said: Mutex::default(),
             certifier,
         })
     }
@@ -222,29 +227,93 @@ impl SamlStack {
         }
     }
 
-    /// The realm's XML signer (`STS.xmlSigner`) for rsa-sha256 and the
+    /// `xmlSignatureChoice()`: the SignatureMethod `surface` signs with, its
+    /// own setting before the realm's. The key sets here hold the realm's
+    /// RSA key only: an algorithm that needs another key falls back to
+    /// rsa-sha256, as Node's does in a realm without that key, and it is
+    /// said once.
+    fn sig_alg(&self, surface: &str, policy: &XmlPolicy) -> String {
+        let named = |key: &str| {
+            let held = self.mode.value_in_force(key);
+            held.as_str().to_string()
+        };
+        let own = named(&format!("{surface}.signatureAlgorithm"));
+        let composite = own.contains("-es384");
+        if composite {
+            self.say_once(codes::STS_CORE_0190, surface, &own);
+        }
+        let asked = match own.is_empty() || composite {
+            true => named("saml.signatureAlgorithm"),
+            false => own,
+        };
+        let row = |name: &str| {
+            xmldsig::signature_methods()
+                .iter()
+                .find(|m| m.uri.rsplit('#').next() == Some(name))
+        };
+        // One the realm's list leaves out gives way to the first it has.
+        let listed = row(&asked).and_then(|row| {
+            policy.sign_cause(&row.id)?;
+            let first = policy.signature_algorithms.first()?;
+            xmldsig::signature_methods().iter().find(|m| m.id == *first)
+        });
+        match listed.or_else(|| row(&asked)) {
+            Some(m) if m.family == xmldsig::Family::Rsa => m.uri.clone(),
+            _ => {
+                if !asked.is_empty() {
+                    self.say_once(codes::STS_CORE_0028, surface, &asked);
+                }
+                xmldsig::uri::RSA_SHA256.to_string()
+            }
+        }
+    }
+
+    fn say_once(&self, code: ErrorCode, surface: &str, alg: &str) {
+        let realm = sts_core::realm::current_id();
+        let said = (realm.clone(), format!("{surface} {alg}"));
+        let mut held = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.insert(said) {
+            tracing::warn!(
+                "{}saml: {surface} is set to sign with {alg} in the \"{realm}\" \
+                 realm, which holds no certified key for it; XML is signed \
+                 with an RSA algorithm instead.",
+                sts_core::log::tag(code)
+            );
+        }
+    }
+
+    /// The realm's XML signer (`STS.xmlSigner`) for `surface`, with the
     /// configured canonicalization: the key set's `xmlKey`, with the
     /// certificate its hierarchy issued over it where there is one.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn signer(&self) -> Option<(XmlSigner, Vec<Published>)> {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn signer(&self, surface: &str) -> Option<(XmlSigner, Vec<Published>)> {
         let realm = sts_core::realm::current_id();
         let set = self.persistence.key_sets()?.open(&realm)?;
         let xml = set.blob.get("xmlKey")?;
         let private_key_pem = xml.get("privateKeyPem")?.as_str()?.to_string();
         let self_b64 = xml.get("certB64")?.as_str()?.to_string();
         let kid = sts_store::key_sets::kid_of(&self_b64);
-        let (cert_b64, chain) = self
-            .certifier
-            .row(&realm)
-            .and_then(|row| published_in(&row, "xml", "RS256", &kid))
-            .unwrap_or((self_b64, Vec::new()));
+        let row = self.certifier.row(&realm);
         let root = self.back_channel.get().and_then(|f| f().2);
-        let chain_pem: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
-        let chain_pem = through_root(&chain_pem, root.as_deref());
-        let cert_pem = pem_of(&cert_b64);
+        // The certificate the realm's hierarchy issued over a key, or the
+        // one the key was made with.
+        let certified = |kid: &str, own: String| {
+            let (certificate, chain) = row
+                .as_ref()
+                .and_then(|row| published_in(row, "xml", "RS256", kid))
+                .unwrap_or((own, Vec::new()));
+            let chain: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
+            Published {
+                cert_pem: pem_of(&certificate),
+                chain_pem: through_root(&chain, root.as_deref()),
+            }
+        };
+        let Published {
+            cert_pem,
+            chain_pem,
+        } = certified(&kid, self_b64);
         // `documentSettings.signatureOptions()`: exclusive only, with or
-        // without comments; the RSA family's rsa-sha256 (the other
-        // algorithms' group keys are not ported).
+        // without comments.
         let c14n_alg = match self
             .settings
             .value_of("saml.canonicalizationAlgorithm")
@@ -253,21 +322,40 @@ impl SamlStack {
             "exclusive-with-comments" => xmldsig::uri::C14N_EXCLUSIVE_WC,
             _ => xmldsig::uri::C14N_EXCLUSIVE,
         };
-        let published = vec![Published {
+        let policy = xml_policy(&self.settings, &self.mode);
+        // The key that signs first; then the one that will, published before
+        // it does, and each retired one whose signatures are still read.
+        let mut published = vec![Published {
             cert_pem: cert_pem.clone(),
             chain_pem: chain_pem.clone(),
         }];
+        let now = crate::family_oid4vc::now_ms() as f64;
+        published.extend(set.standby_xml_certificates(now).into_iter().map(
+            |(kid, pem)| certified(&kid, sts_saml::assertion::strip_pem(&pem)),
+        ));
         Some((
             XmlSigner {
                 private_key_pem,
                 cert_pem,
                 chain_pem,
-                sig_alg: xmldsig::uri::RSA_SHA256.to_string(),
+                sig_alg: self.sig_alg(surface, &policy),
                 c14n_alg: c14n_alg.to_string(),
-                policy: xml_policy(&self.settings, &self.mode),
+                policy,
             },
             published,
         ))
+    }
+
+    /// `ownRsaDecryptionKeys('xml')` of the ambient realm.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decryption_keys(&self) -> Vec<String> {
+        let realm = sts_core::realm::current_id();
+        let now = crate::family_oid4vc::now_ms() as f64;
+        self.persistence
+            .key_sets()
+            .and_then(|sets| sets.open(&realm))
+            .map(|set| set.xml_decryption_keys(now))
+            .unwrap_or_default()
     }
 
     /// `listenerKeys.keyDescriptors()`: one signing KeyDescriptor per
@@ -306,6 +394,7 @@ impl SamlStack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn metadata_for(
         &self,
+        surface: &str,
         base: &str,
         issuer: &str,
         slug: &str,
@@ -328,9 +417,9 @@ impl SamlStack {
                 .to_string(),
             accepts_unsigned: self.mode.accepts_unsigned_saml_requests(),
         };
-        let Some((signer, published)) = self.signer() else {
+        let Some((signer, published)) = self.signer(surface) else {
             return Err(SigningFailure::refuse(
-                sts_core::errors::codes::STS_SAML_0014,
+                codes::STS_SAML_0014,
                 "SAML identity provider metadata",
                 "this realm has no XML signing key",
             ));
@@ -340,8 +429,10 @@ impl SamlStack {
             idp_entity_id: issuer.to_string(),
             base: base.to_string(),
             endpoints: metadata::endpoints_for(base, slug),
-            signing: published.clone(),
-            encryption: published,
+            // To the current key alone: what is encrypted to it now opens
+            // until long after it is retired.
+            encryption: published.iter().take(1).cloned().collect(),
+            signing: published,
             back_channel_keys: self.back_channel_keys(),
             saml11: metadata::saml11_parts(base, slug),
             wsfed_role: String::new(),
@@ -427,4 +518,57 @@ pub(crate) fn script(text: &'static str) -> Response {
         response.headers_mut().insert("content-security-policy", v);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use serde_json::json;
+
+    fn signs(settings: serde_json::Value, surface: &str) -> String {
+        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let stack = crate::stack::Stack::build(settings).unwrap();
+        let saml = &stack.saml;
+        let policy = xml_policy(&saml.settings, &saml.mode);
+        let uri = saml.sig_alg(surface, &policy);
+        uri.rsplit('#').next().unwrap_or("").to_string()
+    }
+
+    #[tokio::test]
+    async fn xml_is_signed_with_the_algorithm_that_was_set() {
+        let one = |alg: &str| json!({ "saml": { "signatureAlgorithm": alg } });
+        for (set, made) in [
+            ("rsa-sha256", "rsa-sha256"),
+            ("rsa-sha384", "rsa-sha384"),
+            ("rsa-sha512", "rsa-sha512"),
+            ("rsa-sha1", "rsa-sha1"),
+            // No key of this realm's signs these.
+            ("ecdsa-sha256", "rsa-sha256"),
+            ("ml-dsa-65", "rsa-sha256"),
+        ] {
+            assert_eq!(signs(one(set), "saml2"), made, "{set}");
+        }
+        assert_eq!(signs(json!({}), "saml2"), "rsa-sha256");
+        // Broken algorithms are development's.
+        let product = json!({
+            "mode": "product",
+            "saml": { "signatureAlgorithm": "rsa-sha1" },
+        });
+        assert_eq!(signs(product, "saml2"), "rsa-sha256");
+        // A surface's own comes first, and is that surface's only.
+        let own = json!({
+            "saml": { "signatureAlgorithm": "rsa-sha512" },
+            "saml11": { "signatureAlgorithm": "rsa-sha384" },
+        });
+        assert_eq!(signs(own.clone(), "saml11"), "rsa-sha384");
+        assert_eq!(signs(own, "saml2"), "rsa-sha512");
+        // What the realm's list leaves out gives way to the first it has.
+        let listed = json!({ "saml": {
+            "signatureAlgorithm": "rsa-sha256",
+            "signatureAlgorithms": "RS512,RS384",
+        } });
+        assert_eq!(signs(listed, "saml2"), "rsa-sha512");
+    }
 }

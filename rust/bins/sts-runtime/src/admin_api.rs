@@ -68,6 +68,7 @@ mod operation_tests;
 #[path = "admin_register_tests.rs"]
 mod register_tests;
 
+use crate::application_documents::{ApplicationDocuments, DocumentSlot};
 use axum::http::HeaderMap;
 use serde_json::{json, Value as Json};
 use sts_core::mode::Mode;
@@ -145,6 +146,7 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    pub documents: Arc<DocumentSlot>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -2136,6 +2138,7 @@ impl KeySource for Keys {
 
 /// The setup operations' reads.
 struct Setup {
+    documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
     /// A new realm's subtree, applications and native roles
     /// (`admin_realm_seed.rs`).
@@ -2227,6 +2230,11 @@ impl SetupPorts for Setup {
     }
     fn applications(&self) -> Option<Arc<ApplicationRegistry>> {
         Some(self.apps.clone())
+    }
+    fn application_ports(
+        &self,
+    ) -> Arc<dyn sts_registers::applications::actions::ActionPorts> {
+        self.documents.clone()
     }
     fn people(&self) -> Option<Arc<sts_registers::people::People>> {
         Some(self.people.clone())
@@ -2988,6 +2996,10 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                documents: Arc::new(ApplicationDocuments {
+                    slot: parts.documents.clone(),
+                    apps: apps.clone(),
+                }),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),

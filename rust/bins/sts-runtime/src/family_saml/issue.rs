@@ -459,20 +459,24 @@ impl Saml {
         signs
     }
 
-    /// The realm's XML key, or the refusal of what it was to sign.
+    /// The realm's XML key for a surface, or the refusal of what it was to sign.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn key(
         &self,
+        surface: &str,
         code: ErrorCode,
         what: &str,
     ) -> Result<XmlSigner, SigningFailure> {
-        self.stack.signer().map(|(key, _)| key).ok_or_else(|| {
-            SigningFailure::refuse(
-                code,
-                what,
-                "this realm has no XML signing key",
-            )
-        })
+        self.stack
+            .signer(surface)
+            .map(|(key, _)| key)
+            .ok_or_else(|| {
+                SigningFailure::refuse(
+                    code,
+                    what,
+                    "this realm has no XML signing key",
+                )
+            })
     }
 
     /// `buildSamlAssertion()`. What a realm's claim sets add
@@ -496,7 +500,7 @@ impl Saml {
         );
         const WHAT: &str = "SAML 2.0 assertion";
         let key = match self.signs_assertion(sp) {
-            true => Some(self.key(codes::STS_SAML_0023, WHAT)?),
+            true => Some(self.key("saml2", codes::STS_SAML_0023, WHAT)?),
             false => None,
         };
         let (subject, sp) = (subject.to_string(), sp.to_string());
@@ -580,7 +584,7 @@ impl Saml {
         what: &str,
     ) -> Result<Option<XmlSigner>, SigningFailure> {
         match self.on(sp, "saml2.signResponse") {
-            true => self.key(codes::STS_SAML_0013, what).map(Some),
+            true => self.key("saml2", codes::STS_SAML_0013, what).map(Some),
             false => Ok(None),
         }
     }

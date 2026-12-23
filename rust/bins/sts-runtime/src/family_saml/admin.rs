@@ -71,6 +71,79 @@ pub(super) fn query(asked: &Asked<'_>, name: &str) -> String {
     value.map(text).unwrap_or_default().trim().to_string()
 }
 
+/// The endpoints of the console's SAML page (`protocol_endpoints.ts`'
+/// `/admin/saml2`): what each is called, its route and its methods.
+const ENDPOINTS: [(&str, &str, &[&str]); 18] = [
+    ("What the profile is", "/saml2", GET),
+    ("Identity provider metadata", "/saml2/metadata", GET),
+    (
+        "Identity provider metadata for ONE service provider",
+        "/saml2/metadata/:sp",
+        GET,
+    ),
+    ("Single Sign-On service", "/saml2/sso", BOTH),
+    (
+        "Single Sign-On service for ONE service provider",
+        "/saml2/sso/:sp",
+        BOTH,
+    ),
+    ("Artifact Resolution Service", "/saml2/ars", BOTH),
+    (
+        "Artifact Resolution Service for ONE service provider",
+        "/saml2/ars/:sp",
+        POST,
+    ),
+    ("Single Logout service", "/saml2/slo", BOTH),
+    (
+        "Single Logout service for ONE service provider",
+        "/saml2/slo/:sp",
+        BOTH,
+    ),
+    ("What the profile is", "/saml11", GET),
+    ("Identity provider metadata", "/saml11/metadata", GET),
+    (
+        "Identity provider metadata for ONE relying party",
+        "/saml11/metadata/:rp",
+        GET,
+    ),
+    ("Inter-site transfer service", "/saml11/sso", BOTH),
+    (
+        "Inter-site transfer service for ONE relying party",
+        "/saml11/sso/:rp",
+        BOTH,
+    ),
+    ("SAML responder (SOAP)", "/saml11/responder", BOTH),
+    (
+        "SAML responder for ONE relying party",
+        "/saml11/responder/:rp",
+        POST,
+    ),
+    ("Security Token Service", "/sts", BOTH),
+    ("Passive requestor endpoint", "/wsfed", BOTH),
+];
+const GET: &[&str] = &["GET"];
+const POST: &[&str] = &["POST"];
+const BOTH: &[&str] = &["GET", "POST"];
+
+/// `protocolEndpoints`, added to an answer that mirrors the SAML page as
+/// `sendJson()` adds it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn with_endpoints(mut body: Json, asked: &Asked<'_>) -> Json {
+    let rows: Vec<Json> = ENDPOINTS
+        .iter()
+        .map(|(name, route, methods)| {
+            json!({
+                "name": name, "methods": methods, "route": route,
+                "url": format!("{}{route}", asked.base),
+            })
+        })
+        .collect();
+    if body.is_object() {
+        body["protocolEndpoints"] = Json::Array(rows);
+    }
+    body
+}
+
 /// One page of `rows`, and its paging.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn paged(
@@ -85,7 +158,13 @@ pub(crate) fn paged(
         ..Options::default()
     };
     let paging = Paging::of(asked.query, rows.len(), options);
-    (paging.slice(rows).to_vec(), paging.to_json())
+    let mut said = paging.to_json();
+    // The register's own pages say where the page starts; the page of
+    // sign-in links does not.
+    if !name.starts_with("idpInitiated") {
+        said["offset"] = json!(paging.offset);
+    }
+    (paging.slice(rows).to_vec(), said)
 }
 
 /// The act's answer as `/admin-api` gives it.
@@ -778,7 +857,7 @@ impl Saml {
                 "getSamlIdpInitiatedApplications" => self.started_here(asked),
                 _ => return None,
             };
-            Some(shown(body))
+            Some(shown(with_endpoints(body, asked)))
         })
     }
 }

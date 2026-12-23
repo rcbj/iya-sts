@@ -11,7 +11,7 @@
 
 mod fetched;
 mod issuer;
-mod keys;
+pub(crate) mod keys;
 pub(crate) mod ports;
 mod publish;
 mod stores;
@@ -25,7 +25,7 @@ mod wire_tests;
 #[cfg(test)]
 pub(crate) use stores::example_row;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::extract::Request as HttpRequest;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -178,15 +178,7 @@ impl Vc {
         );
         let fetched = fetched::Fetched::default();
         fetched.register(&d.caches);
-        let keys = Arc::new(Keys {
-            settings: d.settings.clone(),
-            mode: d.mode.clone(),
-            registry: d.registry.clone(),
-            persistence: d.persistence.clone(),
-            threads: d.threads.clone(),
-            authority: OnceLock::new(),
-            certifying: Arc::default(),
-        });
+        let keys = Keys::over(d);
         Arc::new(Vc {
             stores: Arc::new(stores),
             keys,
@@ -336,9 +328,7 @@ impl Family for Vc {
     }
 
     fn opened(&self, services: &Opened) {
-        if self.keys.authority.set(services.pki.clone()).is_err() {
-            tracing::error!("oid4vc: the authority was opened twice.");
-        }
+        self.keys.opened(services);
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

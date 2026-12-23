@@ -29,7 +29,7 @@ use sts_saml::saml11_profile::{self as wire, AUTOPOST_PATH};
 use sts_saml::signing_failure::SigningFailure;
 use sts_saml::sp_metadata::values_of;
 
-use super::admin::{acted, no, paged, query, said, shown};
+use super::admin::{acted, no, paged, query, said, shown, with_endpoints};
 use super::parties::slug_of;
 use super::{at, truthy_of, Saml, Scoped, Served};
 use crate::browser_sso::{Refused, Visit};
@@ -209,6 +209,7 @@ impl Saml11 {
                 namespace: "samlErrors",
                 title: if said.status == 503 { "busy" } else { "signIn" },
                 page_key: said.page_key,
+                params: &[],
                 background,
                 diagnostics: vec![
                     ("providerId", or(said.rp, "providerId")),
@@ -295,7 +296,7 @@ impl Saml11 {
                 "fields": { "samlEntityId": scoped.entity_id },
             }));
         }
-        self.saml.document(visit, &scoped.entity_id)
+        self.saml.document("saml11", visit, &scoped.entity_id)
     }
 
     fn facts(&self, base: &str, rp: &str) -> Json {
@@ -431,10 +432,11 @@ impl Saml11 {
             if asked.operation_id != "getSaml11RelyingParties" {
                 return None;
             }
-            Some(shown(match query(asked, "rp").as_str() {
+            let body = match query(asked, "rp").as_str() {
                 "" => self.list(asked),
                 rp => self.drawn(asked, rp),
-            }))
+            };
+            Some(shown(with_endpoints(body, asked)))
         })
     }
 }

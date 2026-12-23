@@ -24,12 +24,14 @@ use sts_registers::applications::tables::Tables;
 use sts_registers::applications::write::{
     How, OBSERVED_ADDRESS_ATTRIBUTE, OBSERVED_CERTIFICATE_ATTRIBUTE,
 };
+use sts_registers::applications::ApplicationRegistry;
 use sts_saml::sp_metadata::{
     self, first_of, iso, values_of, Family, Freshness, Origin, Plan, Refused,
     Rules,
 };
 use sts_trust::outbound::policy::FEDERATION;
 
+use crate::application_documents::DocumentConsumer;
 use crate::family::Shared;
 use crate::family_oid4vc::now_ms;
 use crate::outbound::{Ask, Effect, How as Came};
@@ -170,6 +172,16 @@ impl Kept {
 
 fn key_of(identifier: &str) -> String {
     format!("{}\0{identifier}", realm::current_id())
+}
+
+/// A document, whose it is and how it came.
+struct Given<'a> {
+    identifier: &'a str,
+    xml: &'a str,
+    how: &'a str,
+    actor: &'a str,
+    family: Option<Family>,
+    origin: Origin,
 }
 
 impl Metadata {
@@ -467,50 +479,18 @@ impl Metadata {
         family: Option<Family>,
         origin: Origin,
     ) -> Result<Map<String, Json>, Refused> {
+        let given = Given {
+            identifier,
+            xml,
+            how,
+            actor,
+            family,
+            origin,
+        };
         let apps = &self.shared.registers.apps;
         let done = self.act(
             origin,
-            |_| {
-                let mut loaded = apps.load(identifier);
-                if !loaded.known {
-                    return Err(Self::unknown(identifier));
-                }
-                let planned = self
-                    .ruled(|rules| {
-                        sp_metadata::plan(
-                            identifier,
-                            &loaded.record.fields,
-                            xml,
-                            how,
-                            family,
-                            origin,
-                            rules,
-                        )
-                    })
-                    .map_err(|why| {
-                        Refused::new(
-                            codes::STS_SAML_0065,
-                            format!("the trust anchors were not read: {why}"),
-                            "The trust anchors this document is held to \
-                             could not be read, so it was not believed.",
-                        )
-                    })??;
-                let declared = Family::of(&loaded.record.fields);
-                apply(&mut loaded.record.fields, &planned);
-                if loaded.record.last_at == 0 {
-                    loaded.record.last_at = now_ms();
-                }
-                if !apps.save(&mut loaded.record, &How::actor(actor)) {
-                    return Err(Refused::new(
-                        codes::STS_SAML_0054,
-                        "the application entry would not take the consumed \
-                         metadata",
-                        "The application entry would not take the consumed \
-                         metadata.",
-                    ));
-                }
-                Ok((planned, declared))
-            },
+            |_| self.written(apps, &given),
             || {
                 Refused::new(
                     codes::STS_SAML_0054,
@@ -520,6 +500,71 @@ impl Metadata {
                 )
             },
         );
+        self.said(&given, done)
+    }
+
+    // The document read and written over the entry as `apps`' act has it.
+    fn written(
+        &self,
+        apps: &ApplicationRegistry,
+        given: &Given<'_>,
+    ) -> Result<(Plan, Family), Refused> {
+        let identifier = given.identifier;
+        let mut loaded = apps.load(identifier);
+        if !loaded.known {
+            return Err(Self::unknown(identifier));
+        }
+        let planned = self
+            .ruled(|rules| {
+                sp_metadata::plan(
+                    identifier,
+                    &loaded.record.fields,
+                    given.xml,
+                    given.how,
+                    given.family,
+                    given.origin,
+                    rules,
+                )
+            })
+            .map_err(|why| {
+                Refused::new(
+                    codes::STS_SAML_0065,
+                    format!("the trust anchors were not read: {why}"),
+                    "The trust anchors this document is held to \
+                             could not be read, so it was not believed.",
+                )
+            })??;
+        let declared = Family::of(&loaded.record.fields);
+        apply(&mut loaded.record.fields, &planned);
+        if loaded.record.last_at == 0 {
+            loaded.record.last_at = now_ms();
+        }
+        if !apps.save(&mut loaded.record, &How::actor(given.actor)) {
+            return Err(Refused::new(
+                codes::STS_SAML_0054,
+                "the application entry would not take the consumed \
+                         metadata",
+                "The application entry would not take the consumed \
+                         metadata.",
+            ));
+        }
+        Ok((planned, declared))
+    }
+
+    // What a document that was consumed, or was not, is said to have done.
+    fn said(
+        &self,
+        given: &Given<'_>,
+        done: Result<(Plan, Family), Refused>,
+    ) -> Result<Map<String, Json>, Refused> {
+        let Given {
+            identifier,
+            how,
+            actor,
+            family,
+            origin,
+            ..
+        } = *given;
         let (planned, declared) =
             done.map_err(|no| self.refused(identifier, family, origin, no))?;
         self.shared.deps.audit.audit(&json!({
@@ -550,6 +595,18 @@ impl Metadata {
         actor: &str,
         family: Option<Family>,
     ) -> Result<Map<String, Json>, Refused> {
+        self.sized(identifier, xml, family)?;
+        let origin = Origin::Administrator;
+        self.consume(identifier, xml, "upload", actor, family, origin)
+    }
+
+    // A document an administrator gives is held to the realm's cap.
+    fn sized(
+        &self,
+        identifier: &str,
+        xml: &str,
+        family: Option<Family>,
+    ) -> Result<(), Refused> {
         let cap = self.whole("saml2.spMetadataMaxBytes");
         let origin = Origin::Administrator;
         if i64::try_from(xml.len()).unwrap_or(i64::MAX) > cap {
@@ -564,7 +621,7 @@ impl Metadata {
             );
             return Err(self.refused(identifier, family, origin, no));
         }
-        self.consume(identifier, xml, "upload", actor, family, origin)
+        Ok(())
     }
 
     /// `refresh(identifier)`: from the entry's own URL, else the Metadata
@@ -1463,5 +1520,40 @@ mod tests {
                 "samlSigningCertificate": ["AAAA", "BBBB"],
             })
         );
+    }
+}
+
+/// A document written on an application's page, or given as it is created.
+/// The act it is part of holds the register and has not been written back,
+/// so the document joins that act, in that register: an act of its own would read the store
+/// again and lose what the first had made.
+impl DocumentConsumer for Metadata {
+    fn consumed_in(
+        &self,
+        apps: &ApplicationRegistry,
+        identifier: &str,
+        text: &str,
+        actor: &str,
+        create: bool,
+    ) -> Json {
+        // Node's create consumes with no cap and no actor.
+        let (actor, sized) = match create {
+            true => ("", Ok(())),
+            false => (actor, self.sized(identifier, text, None)),
+        };
+        let given = Given {
+            identifier,
+            xml: text,
+            how: "upload",
+            actor,
+            family: None,
+            origin: Origin::Administrator,
+        };
+        let done =
+            sized.and_then(|()| self.said(&given, self.written(apps, &given)));
+        match done {
+            Ok(done) => Json::Object(done),
+            Err(no) => json!({ "ok": false, "errors": [no.sentence] }),
+        }
     }
 }

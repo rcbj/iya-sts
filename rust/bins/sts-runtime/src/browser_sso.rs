@@ -159,14 +159,19 @@ pub struct Refused<'a> {
     pub code: Option<ErrorCode>,
     /// The catalog's namespace.
     pub namespace: &'a str,
-    /// The key of the heading, after `<namespace>.title.`.
+    /// The key of the heading, after `<namespace>.title.`; '' for a
+    /// namespace with one, which is at `<namespace>.title` itself. So with
+    /// an empty key of `background`.
     pub title: &'a str,
     /// Keys tried after `<namespace>.refusal.`, before the code's own.
     pub page_key: &'a str,
+    /// What the sentence may name.
+    pub params: &'a [(&'a str, &'a str)],
     /// Translated HTML drawn collapsed, by key; one the catalog does not
     /// hold is left out.
     pub background: Vec<String>,
-    /// The labels' keys under `errorPages.`, and the values.
+    /// The labels' keys, under `errorPages.` unless the key names its own
+    /// namespace, and the values.
     pub diagnostics: Vec<(&'a str, String)>,
 }
 
@@ -541,8 +546,13 @@ impl BrowserSso {
                 "" => String::new(),
                 key => format!("{ns}.refusal.{key}"),
             };
-            let label = |key: &str| {
-                error_page::text(t, &format!("errorPages.{key}"), &[])
+            let label = |key: &str| match key.contains('.') {
+                true => error_page::text(t, key, &[]),
+                false => error_page::text(t, &format!("errorPages.{key}"), &[]),
+            };
+            let under = |part: &str, key: &str| match key {
+                "" => format!("{ns}.{part}"),
+                key => format!("{ns}.{part}.{key}"),
             };
             let spec = ErrorPageSpec {
                 chooser: error_page::chooser(
@@ -555,15 +565,11 @@ impl BrowserSso {
                     ),
                 ),
                 status: r.status,
-                title: error_page::text(
-                    t,
-                    &format!("{ns}.title.{}", r.title),
-                    &[],
-                ),
+                title: error_page::text(t, &under("title", r.title), &[]),
                 message: error_page::sentence(
                     t,
                     &[named(r.page_key), named(code), named("general")],
-                    &[],
+                    r.params,
                 ),
                 background: r
                     .background
@@ -571,10 +577,13 @@ impl BrowserSso {
                     .map(|key| {
                         let said = error_page::sentence(
                             t,
-                            &[format!("{ns}.background.{key}")],
+                            &[under("background", key)],
                             &[],
                         );
-                        format!("<p>{said}</p>")
+                        match key.is_empty() {
+                            true => said,
+                            false => format!("<p>{said}</p>"),
+                        }
                     })
                     .collect(),
                 diagnostics: r

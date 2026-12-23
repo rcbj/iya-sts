@@ -68,6 +68,22 @@ pub struct HeaderUse {
     without_root: bool,
 }
 
+impl HeaderUse {
+    /// Another family's signature.
+    // A constant: no span.
+    pub const fn new(
+        setting: &'static str,
+        otherwise: &'static str,
+        without_root: bool,
+    ) -> HeaderUse {
+        HeaderUse {
+            setting,
+            otherwise,
+            without_root,
+        }
+    }
+}
+
 pub const CREDENTIAL: HeaderUse = HeaderUse {
     setting: "oid4vci.credentialCertificateHeader",
     otherwise: "x5c",
@@ -408,6 +424,29 @@ fn make_member(family: &KeyFamily, rsa_bits: u32) -> VcResult<Json> {
 }
 
 impl Keys {
+    /// The realm's keys for one family; [`Keys::opened`] gives them the
+    /// certificate authority.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn over(d: &crate::family::FamilyDeps) -> Arc<Keys> {
+        Arc::new(Keys {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            registry: d.registry.clone(),
+            persistence: d.persistence.clone(),
+            threads: d.threads.clone(),
+            authority: OnceLock::new(),
+            certifying: Arc::default(),
+        })
+    }
+
+    /// The certificate authority, once it is open.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn opened(&self, services: &crate::family::Opened) {
+        if self.authority.set(services.pki.clone()).is_err() {
+            tracing::error!("a family's authority was opened twice.");
+        }
+    }
+
     fn say(&self, key: &str) -> String {
         self.settings.value_of(key).as_str().to_string()
     }

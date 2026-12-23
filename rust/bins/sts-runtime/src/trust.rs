@@ -60,6 +60,10 @@ use sts_trust::truststores::{Sources, Truststores};
 use sts_trust::Fault;
 
 mod clients;
+mod signers;
+
+pub(crate) use clients::Identity;
+pub(crate) use signers::{alone, hex_of, NamedBy, SignedBy, StoredOn, Unknown};
 
 use crate::outbound::{
     LibraryBuilds, OutboundDoor, Parts as OutboundParts, RootStore,
@@ -826,6 +830,7 @@ pub struct Trust {
     pub rules: Arc<Rules>,
     pub pins: Arc<Pins>,
     pub truststores: Arc<Truststores>,
+    directory: Arc<TrustDirectory>,
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
     bundles: Arc<HeldBundles>,
@@ -872,7 +877,7 @@ impl Trust {
         let truststores = Arc::new(Truststores::new(Sources {
             rules: rules.clone(),
             clock: clock.clone(),
-            directory: Some(directory),
+            directory: Some(directory.clone()),
             own: own.clone(),
             signers,
             client: client.clone(),
@@ -957,6 +962,7 @@ impl Trust {
             outbound,
             rules,
             truststores,
+            directory: directory.clone(),
             authority: own,
             client,
             bundles,

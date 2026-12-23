@@ -5758,6 +5758,7 @@ dependencies = [
  "sts-tls",
  "sts-trust",
  "sts-ws-federation",
+ "sts-ws-trust",
  "sts-xacml",
  "sts-xml",
  "tokio",
