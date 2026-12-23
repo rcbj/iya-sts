@@ -672,7 +672,7 @@ impl UserInfo {
             &claims.as_object().cloned().unwrap_or_default(),
             &user,
             "",
-            &self.selection_session(&claims),
+            &self.selection_session(claims),
         );
         let mut body = Map::new();
         if let Some(custom) = &self.tokens.custom {

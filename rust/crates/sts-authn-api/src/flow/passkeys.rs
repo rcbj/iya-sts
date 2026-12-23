@@ -2000,7 +2000,6 @@ impl SignIn {
                 .filter(|n| n.is_finite()),
             public_key_jwk: known["publicKeyJwk"].clone(),
             allow_insecure: self.webauthn.insecure_algorithms_allowed(),
-            ..AssertionInput::default()
         }) {
             Ok(v) => v,
             Err(e) => return threw(codes::STS_AUTHN_0027, e),
