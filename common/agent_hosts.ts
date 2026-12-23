@@ -1375,6 +1375,23 @@ class AgentHosts {
   }
 
   /**
+   * Every host bound to a client id. There is one, unless two processes each
+   * made one at the same moment. `hostForClient()` says '' for those, as it
+   * does for none, and a hold at either still counts.
+   *
+   * @param clientId - the client's id
+   * @returns the ids, read off the index
+   */
+  hostsOfClient(clientId: unknown): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.hostsOfClient().");
+    const key = this.text(clientId);
+    const out = key ? this.deps.hosts.keys('client:' + key).slice() : [];
+    log.debug("Leaving AgentHosts.hostsOfClient(). " + out.length);
+    return out;
+  }
+
+  /**
    * The one host an administrator bound to this client id.
    *
    * The index answers. It is not a walk of the hosts. Zero hosts,
