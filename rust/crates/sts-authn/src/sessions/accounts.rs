@@ -34,6 +34,7 @@
 use serde_json::{json, Value};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::sentence::Sentence;
 
 use super::{obj, Sessions};
 use crate::account_sets::{encode_uri_component, AccountSets};
@@ -113,11 +114,17 @@ fn slice(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-fn refused(status: u16, code: &'static str, why: String) -> PickerAnswer {
+fn refused(
+    status: u16,
+    code: &'static str,
+    why: impl Into<Sentence>,
+) -> PickerAnswer {
+    let mut body = json!({"ok": false, "next": "refused"});
+    Sentence::put(&[why.into()], &mut body);
     PickerAnswer {
         status,
         code: Some(code),
-        body: json!({"ok": false, "next": "refused", "errors": [why]}),
+        body,
         retry_after: false,
     }
 }
@@ -1483,8 +1490,7 @@ impl Sessions {
                 409,
                 codes::STS_AUTHN_0348.as_str(),
                 "The accounts in this browser changed in another tab. \
-                 Choose again."
-                    .into(),
+                 Choose again.",
             ));
         }
         let row = self.fresh_account_set(request);
@@ -1510,10 +1516,9 @@ impl Sessions {
                 return keep(refused(
                     409,
                     codes::STS_AUTHN_0340.as_str(),
-                    format!(
-                        "This browser is already signed in to {} accounts, \
-                         the most it may hold. Sign out of one of them first.",
-                        live
+                    Sentence::say(
+                        "refusals.authn.accountsFull",
+                        &[("count", (live as i64).into())],
                     ),
                 ));
             }
@@ -1525,8 +1530,7 @@ impl Sessions {
                     409,
                     codes::STS_AUTHN_0347.as_str(),
                     "That account is still signed in. Sign it out first; \
-                     only a signed-out account can be forgotten."
-                        .into(),
+                     only a signed-out account can be forgotten.",
                 ));
             }
             let entry = row
@@ -1582,8 +1586,7 @@ impl Sessions {
                 409,
                 codes::STS_AUTHN_0345.as_str(),
                 "That account is no longer signed in here. Choose it again \
-                 to sign in, or choose another."
-                    .into(),
+                 to sign in, or choose another.",
             ));
         }
         let held = self.account_session_read(&live_sid);
@@ -1598,8 +1601,7 @@ impl Sessions {
                 409,
                 codes::STS_AUTHN_0345.as_str(),
                 "That account's session has just ended. Choose it again to \
-                 sign in, or choose another."
-                    .into(),
+                 sign in, or choose another.",
             ));
         };
         let user = js::object_of(session.get("user"));
@@ -1671,7 +1673,7 @@ impl Sessions {
         refused(
             409,
             codes::STS_AUTHN_0345.as_str(),
-            "That account is not one this browser remembers.".into(),
+            "That account is not one this browser remembers.",
         )
     }
 

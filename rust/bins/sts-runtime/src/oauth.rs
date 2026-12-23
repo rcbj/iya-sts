@@ -2336,9 +2336,14 @@ impl sts_authn_api::ports::ConsentPages for ConsentDoor {
         &self,
         call: &sts_authn_api::flow::Call,
         id: &str,
-    ) -> Result<(Json, String, String), (sts_core::errors::ErrorCode, String)>
-    {
-        let record = self.0.asked_of(&call.request, id, false)?;
+    ) -> Result<
+        (Json, String, String),
+        (sts_core::errors::ErrorCode, sts_core::sentence::Sentence),
+    > {
+        let record = self
+            .0
+            .asked_of(&call.request, id, false)
+            .map_err(|(code, why)| (code, why.into()))?;
         let text = |name: &str| sts_oauth::js::string_of(record.get(name));
         Ok((
             self.0.view(&call.base, &record),
@@ -2357,6 +2362,7 @@ impl sts_authn_api::ports::ConsentPages for ConsentDoor {
         use sts_oauth::consent::ActOutcome;
         match self.0.act(&call.request, id, action) {
             ActOutcome::Refused { code, why } => {
+                let why = why.into();
                 ConsentAnswer::Refused { code, why }
             }
             ActOutcome::Back {

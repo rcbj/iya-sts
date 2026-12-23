@@ -335,7 +335,18 @@ fn every_account_door_answers_as_node_does() {
         replay.step(step);
         let (answer, response) = run(step, &sessions);
         let mut problems = replay.finish();
-        if normal(&answer) != normal(&step["answer"]) {
+        // The sweep's measure of the run itself — how it shared its thread,
+        // and how long Node's store read held it — is not what it did.
+        let outcome = |v: &Value| {
+            let mut v = normal(v);
+            if let Some(done) = v["done"].as_object_mut() {
+                for of_the_run in ["slices", "reads", "heldMs"] {
+                    done.shift_remove(of_the_run);
+                }
+            }
+            v
+        };
+        if outcome(&answer) != outcome(&step["answer"]) {
             problems.push(format!(
                 "answer:\n    Rust {}\n    Node {}",
                 answer, step["answer"]
