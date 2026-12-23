@@ -31,8 +31,8 @@ agent's, is refused. An agent that presents a token issued in one session
 stays in that session.
 
 A session ends when it is terminated, when its delegation expires or is
-revoked, and when its agent, or anybody above it on the chain, is suspended or
-disabled. **It is over for every process and node at once, and resuming the
+revoked, and when its agent, or an agent above it on the chain, is suspended,
+revoked or terminated. **It is over for every process and node at once, and resuming the
 agent does not bring it back.** Its tokens then introspect as inactive, and
 are neither renewed nor exchanged. A resource server that checks a JWT by
 itself, without introspection, accepts it until it expires.

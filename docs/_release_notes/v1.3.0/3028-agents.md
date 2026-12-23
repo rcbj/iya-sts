@@ -56,3 +56,9 @@ service's own records at the grant and at every use. A role taken from a
 person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
 its own realm.
+
+An agent's token is issued in an execution session, which a request can name
+and an administrator can end. Ending it, revoking its delegation or suspending
+its agent ends its tokens at introspection, renewal and exchange in every
+process at once. A hold on one person's agents at a host no longer stops
+another person's agents there.
