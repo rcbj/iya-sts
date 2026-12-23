@@ -38,6 +38,7 @@ pub mod acme;
 pub mod assertion_keys;
 pub mod core;
 pub mod est;
+pub mod holder_certificates;
 pub mod holder_lock;
 pub mod http;
 pub mod model;

@@ -46,6 +46,7 @@
 mod access_types;
 pub mod actions;
 pub mod checks;
+mod declared_types;
 pub mod env;
 mod launch;
 mod own_claims;
@@ -68,6 +69,7 @@ use sts_directory::shared::SharedDirectory;
 
 pub use record::{Fields, Record};
 pub use tables::Tables;
+pub use write::Sighting;
 
 /// Everything the register reads that is not the directory: the settings,
 /// the mode, the key store, the clock and the random source.

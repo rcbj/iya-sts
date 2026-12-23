@@ -25,6 +25,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_enroll::core::trust::{extended_key_usages, san_uris};
 use sts_enroll::core::{normal_serial, Core};
+use sts_enroll::wiring::Families;
 use sts_oauth::client_auth::{
     CertificateDoor, IssuedIdentity, PeerCertificate,
 };
@@ -41,7 +42,8 @@ use sts_trust::revocation::{Options, Presented};
 
 use super::Trust;
 
-const TLS_CLIENT: &str = "tls-client";
+pub(super) const TLS_CLIENT: &str = "tls-client";
+pub(super) const MESSAGE_SIGNING: &str = "message-signing";
 /// `IDENTITY_USE_CASES`: whose leaves are client identities.
 const IDENTITY_USE_CASES: [&str; 4] = [TLS_CLIENT, "acme", "est", "scep"];
 /// `CLIENT_ISSUER_USE_CASES`: whose leaves a client may hold.
@@ -53,14 +55,15 @@ const APPLICATION: &str = "urn:sts:application:";
 /// `identityOf()`'s answer about a certificate one of this service's own
 /// authorities signed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Identity {
-    scope: String,
-    authority: String,
-    serial: String,
-    kind: &'static str,
-    name: String,
+pub(crate) struct Identity {
+    pub scope: String,
+    pub authority: String,
+    pub serial: String,
+    pub kind: &'static str,
+    /// The name in the certificate, which its record is kept under.
+    pub name: String,
     /// Why it is nobody's; empty for an identity.
-    why: String,
+    pub why: String,
 }
 
 /// The holder a register slot names, `person:alice:0123456789ab`
@@ -76,7 +79,8 @@ fn slot_holder(slot: &str) -> Option<(&str, &str)> {
         .then_some((kind, id))
 }
 
-fn common_name(leaf: &Entry) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn common_name(leaf: &Entry) -> String {
     names::parse_dn(&names::subject_of(leaf))
         .into_iter()
         .flatten()
@@ -87,7 +91,8 @@ fn common_name(leaf: &Entry) -> String {
 }
 
 /// The people and the applications a certificate names.
-fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {
     let named = |uri: &str, prefix: &str| {
         uri.strip_prefix(prefix)
             .filter(|name| !name.is_empty())
@@ -195,8 +200,8 @@ impl Trust {
     /// The enrollment records, once the enrollment core is made. Until then
     /// no enrolled certificate is held by anybody.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn enrolled_by(&self, core: Arc<Core>) {
-        if self.enrolled.set(core).is_err() {
+    pub fn enrolled_by(&self, all: Arc<Families>) {
+        if self.enrolled.set(all).is_err() {
             tracing::debug!("trust: the enrollment core was already given");
         }
     }
@@ -204,12 +209,23 @@ impl Trust {
     /// The enrollment core, once it is made.
     // A hot path (an accessor), so it carries no span.
     pub(crate) fn enrollment(&self) -> Option<&Arc<Core>> {
+        self.enrolled.get().map(|all| &all.core)
+    }
+
+    /// The three servers, and the keys and certificates people and
+    /// applications hold, once they are made.
+    // A hot path (an accessor), so it carries no span.
+    pub(crate) fn families(&self) -> Option<&Arc<Families>> {
         self.enrolled.get()
     }
 
     /// Whose certificate one is that this service's own authority signed;
     /// `None` for another authority's.
-    fn identity_of(&self, presented: &Presented) -> Option<Identity> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn identity_of(
+        &self,
+        presented: &Presented,
+    ) -> Option<Identity> {
         let links = self.door.revocation().issuers_of(presented);
         if !links.iter().any(|link| link.source == "register") {
             return None;
@@ -277,27 +293,29 @@ impl Trust {
     }
 
     /// `stillHeld()`: whether the holder's record still lists it.
-    fn still_held(&self, who: &Identity) -> bool {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn still_held(&self, who: &Identity) -> bool {
         let serial = normal_serial(&who.serial);
-        if who.authority == TLS_CLIENT {
+        // `SLOTTED_USE_CASES`.
+        if [TLS_CLIENT, MESSAGE_SIGNING].contains(&who.authority.as_str()) {
             return self.authority.0.get().is_some_and(|own| {
-                own.certificates_for(&who.scope, TLS_CLIENT)
-                    .iter()
-                    .any(|row| {
+                own.certificates_for(&who.scope, &who.authority).iter().any(
+                    |row| {
                         let text = |name: &str| {
                             row.get(name).and_then(Json::as_str).unwrap_or("")
                         };
                         slot_holder(text("slot"))
                             == Some((who.kind, who.name.as_str()))
                             && normal_serial(text("serialHex")) == serial
-                    })
+                    },
+                )
             });
         }
         // The caller has seen that the certificate's realm is this one.
         self.enrolled
             .get()
-            .and_then(|core| {
-                core.find_enrolled(&who.serial, Some(&who.authority))
+            .and_then(|all| {
+                all.core.find_enrolled(&who.serial, Some(&who.authority))
             })
             .is_some_and(|found| {
                 found.entry.kind == who.kind && found.entry.id == who.name

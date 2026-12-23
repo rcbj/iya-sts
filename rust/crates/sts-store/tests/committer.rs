@@ -500,7 +500,10 @@ async fn as_many_flushes_as_connections(engine: Engine) {
         for one in flushes.collect::<Vec<_>>() {
             let limit = Duration::from_secs(20);
             let fate = tokio::time::timeout(limit, one).await;
-            let fate = fate.expect("a flush waits for a connection").unwrap();
+            let Ok(fate) = fate else {
+                panic!("{engine:?}: a flush waits for a connection");
+            };
+            let fate = fate.unwrap();
             assert!(matches!(fate, Fate::Stored(_)), "{engine:?}: {fate:?}");
         }
     }

@@ -111,13 +111,6 @@ async fn each_refusal_is_a_page_that_says_why() {
     let both = [&two[..], &[("wsfedidpinitiatedsso", "TRUE")]].concat();
     application(&stack, "both", &both);
     application(&stack, "nowhere", &[CLIENT[0], CLIENT[3]]);
-    let sp = "https://sp.example/acs";
-    let saml = [
-        ("appallowedprotocol", "saml2"),
-        ("saml2idpinitiatedsso", "TRUE"),
-        ("samlassertionconsumerservice", sp),
-    ];
-    application(&stack, "sp", &saml);
     for (path, status, said) in [
         ("/launch/none", 404, "There is no application"),
         ("/launch/rp?protocol=ldap", 400, "a launch starts saml2"),
@@ -143,16 +136,51 @@ async fn each_refusal_is_a_page_that_says_why() {
             400,
             "named another",
         ),
-        (
-            "/launch/sp",
-            403,
-            "SAML 2.0 sign-in is not started here yet",
-        ),
     ] {
         let got = asked(&stack, path, &[]).await;
         assert_eq!(got.status, status, "{path}: {}", got.body);
         assert!(got.body.contains(said), "{path}: {}", got.body);
         assert_eq!(got.to, "");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saml_goes_on_to_its_own_endpoint() {
+    let stack = started(false, false).await;
+    for (id, switch) in [
+        ("saml2", "saml2idpinitiatedsso"),
+        ("saml11", "saml11idpinitiatedsso"),
+    ] {
+        let party = format!("https://{id}.example/a b");
+        let fields = [
+            ("appallowedprotocol", id),
+            (switch, "TRUE"),
+            ("samlentityid", party.as_str()),
+            ("samlassertionconsumerservice", "https://sp.example/acs"),
+        ];
+        application(&stack, &party, &fields);
+    }
+    for (path, to) in [
+        (
+            "/launch/https%3A%2F%2Fsaml2.example%2Fa%20b\
+             ?target=x%26y&reauthenticate=1",
+            "/saml2/unsolicited/https%3A%2F%2Fsaml2.example%2Fa%20b\
+             ?target=x%26y&forceAuthn=true",
+        ),
+        (
+            "/launch/https%3A%2F%2Fsaml11.example%2Fa%20b",
+            "/saml11/sso/https%3A%2F%2Fsaml11.example%2Fa%20b\
+             ?providerId=https%3A%2F%2Fsaml11.example%2Fa%20b",
+        ),
+    ] {
+        let got = asked(&stack, path, &[]).await;
+        assert_eq!(got.status, 303, "{}", got.body);
+        assert!(got.to.ends_with(to), "{}", got.to);
+        // It is a route of this runtime's.
+        let at = got.to.find("/saml").unwrap();
+        let there = asked(&stack, &got.to[at..], &[]).await;
+        assert_eq!(there.status, 303, "{}", there.body);
+        assert!(there.to.contains("/authn/login?authn="), "{}", there.to);
     }
 }
 

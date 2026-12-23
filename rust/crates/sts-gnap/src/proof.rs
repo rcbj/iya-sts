@@ -30,11 +30,11 @@ use sts_oauth::mtls::certificate_thumbprint;
 use sts_pki::foreign::node_base64;
 use sts_pki::path::Entry;
 
-use crate::httpsig::{self, Expectation, Request, VerifiedSignature};
 use crate::js;
 use crate::keys::{CertificateRules, Format, Method, PresentedKey};
 use crate::refusal::Refusal;
-use crate::sf::{self, Bare};
+use sts_crypto::httpsig::{self, Expectation, Request, VerifiedSignature};
+use sts_crypto::structured_fields::{self as sf, Bare};
 
 /// The age a proof may have when the setting says nothing usable.
 const DEFAULT_MAX_AGE_S: i64 = 300;

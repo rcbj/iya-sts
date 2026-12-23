@@ -31,6 +31,7 @@
 //! | [`proofs`] | the proofs of possession and `c_nonce`s of `vc_issuer.ts` |
 //! | [`credential_request`] | the Credential Request's rules, `vc_issuer.ts` |
 //! | [`jwt_vc`] | `jwt_vc_json`, from `vc_issuer.ts` |
+//! | [`ldp_vc`] | `ldp_vc`, from `vc_issuer.ts` and `vc_verifier.ts` |
 //! | [`dcql`] | `vc_verifier_config.ts`, and the queries of `vc_verifier.ts` |
 //! | [`vp_request`] | the Authorization Requests of `vc_verifier.ts` |
 //! | [`vp_jwt`] | a presented `jwt_vc_json`, from `vc_verifier.ts` |
@@ -64,12 +65,14 @@ pub mod dcql;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
+pub mod history;
 pub mod issued;
 pub mod issuer_metadata;
 pub mod jose_cose;
 pub mod js;
 pub mod jws;
 pub mod jwt_vc;
+pub mod ldp_vc;
 pub mod mdoc;
 pub mod mdoc_issue;
 pub mod multikey;

@@ -328,6 +328,94 @@ function passkeyQuestions() {
   return out;
 }
 
+// One GNAP access right at a time off a base one, and two rights together:
+// each asks its own question.
+function gnapQuestions() {
+  const base = {
+    right: { id: 'pay', kind: 'object', actions: ['status'],
+             locations: ['https://pay.test/'], identifier: 'acct-1',
+             listed: true, protected: false, protectedDeclared: true,
+             limits: null },
+    owner: { known: false }, catalogue: { catalogued: true, owner: 'pay-api',
+      bearer: null, maxLifetimeS: null, acr: '', interaction: 'default',
+      consentActions: [], derivableFrom: [], introspectionClaims: [] },
+    token: { label: 'one', bearer: false, format: 'jwt', targets: ['a'] },
+    client: { id: 'app', class: '', hasAllowedAccess: false,
+              bearerRefused: false },
+    approver: '', approval: 'pending', session: {}, risk: {}, device: {}
+  };
+  const over = function (changes) {
+    const out = Object.assign({}, base);
+    Object.keys(changes).forEach(function (name) {
+      const held = base[name];
+      out[name] = held && typeof held === 'object'
+        ? Object.assign({}, held, changes[name]) : changes[name];
+    });
+    return out;
+  };
+  const uncatalogued = { catalogue: { catalogued: false } };
+  const reference = function (registered) {
+    return Object.assign(over({}), { catalogue: {}, right: { id: 'name',
+      kind: 'reference', listed: false, referenceRegistered: registered,
+      protected: false, protectedDeclared: true } });
+  };
+  const facts = [
+    over({}), over(uncatalogued), reference(true), reference(false),
+    over({ token: { bearer: true } }),
+    over({ token: { bearer: true }, catalogue: { bearer: false } }),
+    over({ token: { bearer: true }, catalogue: { bearer: true } }),
+    over({ token: { bearer: true }, client: { bearerRefused: true } }),
+    over({ client: { hasAllowedAccess: true }, right: { listed: false } }),
+    over({ client: { hasAllowedAccess: true } }),
+    over({ right: { protected: true, protectedDeclared: false } }),
+    over({ right: { protected: true } }),
+    over({ catalogue: { maxLifetimeS: 120 } }),
+    over({ catalogue: { acr: 'phr' } }),
+    over({ catalogue: { acr: 'mfa', maxLifetimeS: 60,
+                        interaction: 'always' } }),
+    over({ catalogue: { interaction: 'never' } }),
+    over({ catalogue: { interaction: 'default',
+                        consentActions: ['status'] } }),
+    over({ catalogue: { consentActions: ['refund'] } }),
+    over({ catalogue: { consentActions: ['refund'] },
+           right: { actions: undefined } }),
+    over({ owner: { known: true, owner: 'ada', source: 'lookup',
+                    unresolved: false, matches: true }, approver: 'ada',
+           approval: 'interaction' }),
+    over({ owner: { known: true, owner: 'ada', source: 'lookup',
+                    unresolved: false, matches: false }, approver: 'bob',
+           approval: 'interaction' }),
+    over({ owner: { known: false, unresolved: true } }),
+    over({ right: { limits: { json: '{"amount":5}', amount: 5,
+      currency: 'EUR', count: 3, receivers: ['r'], interval: 'R/P1D',
+      notBefore: '2026-01-01T00:00:00Z', notAfter: '' } } }),
+    over({ session: { acr: 'phr', amr: ['pwd', 'hwk'] },
+           risk: { level: 'high', signals: ['new-device'] },
+           device: { recognized: true, status: 'active',
+                     compliance: 'compliant', attestation: 'verified',
+                     ownerMatches: true } })
+  ];
+  const out = [];
+  ['development', 'product'].forEach(function (mode) {
+    ['request', 'issue'].forEach(function (stage) {
+      [[true, 'accept'], [false, 'refuse']].forEach(function (set) {
+        const ask = function (rights) {
+          return { subject: { kind: 'application', name: 'app' },
+            protocol: 'GNAP', mode: mode, stage: stage,
+            settings: { 'gnap.bearerTokens': set[0],
+                        'gnap.unknownAccessReferences': set[1] },
+            rights: rights };
+        };
+        facts.forEach(function (one) {
+          out.push(ask([one]));
+        });
+        out.push(ask([facts[0], facts[1], facts[4]]));
+      });
+    });
+  });
+  return out;
+}
+
 // A policy that says nothing of any verdict question, one that answers each
 // with a word nobody knows, and one that is Indeterminate.
 const STRING = 'http://www.w3.org/2001/XMLSchema#string';
@@ -355,6 +443,7 @@ function strangePolicy(templates) {
   const X = templates.EXCHANGE_ATTRIBUTE;
   const T = templates.TRANSFER_ATTRIBUTE;
   const P = templates.PASSKEY_ATTRIBUTE;
+  const G = templates.GNAP_RIGHT_ATTRIBUTE;
   return POLICY_HEAD.replace('NAME', 'strange') +
     '<Rule RuleId="r" Effect="Permit"/><ObligationExpressions>' +
     oblige(S.OBLIGATION, assign(S.VERDICT, 'perhaps') +
@@ -365,6 +454,15 @@ function strangePolicy(templates) {
     oblige(T.OBLIGATION, assign(T.VERDICT, 'perhaps')) +
     oblige(P.OBLIGATION, assign(P.VERDICT, 'perhaps') +
                          assign(P.REASON, 'pin-length')) +
+    oblige(G.OBLIGATION, assign(G.VERDICT, 'keep') +
+                         assign(G.DROP_ACTION, 'status') +
+                         assign(G.INTERACTION, 'sometimes') +
+                         assign(G.REQUIRED_ACR, 'phr') +
+                         assign(G.MAX_LIFETIME, '90')) +
+    oblige(G.OBLIGATION, assign(G.VERDICT, 'keep') +
+                         assign(G.DROP_ACTION, 'refund') +
+                         assign(G.INTERACTION, 'none') +
+                         assign(G.MAX_LIFETIME, 'soon')) +
     '</ObligationExpressions></Policy>';
 }
 
@@ -377,7 +475,8 @@ function questions(ROOT, model, templates, xml) {
     ['scope', scope, scopeQuestions(scope, model)],
     ['exchange', load('exchange'), exchangeQuestions()],
     ['transfer', load('transfer'), transferQuestions()],
-    ['passkey', load('passkey'), passkeyQuestions()]
+    ['passkey', load('passkey'), passkeyQuestions()],
+    ['gnap', load('gnap_right'), gnapQuestions()]
   ];
   const stored = { silent: silentPolicy(), strange: strangePolicy(templates) };
   const parsed = {};
@@ -389,8 +488,9 @@ function questions(ROOT, model, templates, xml) {
     set[2].forEach(function (question) {
       const row = { set: set[0], question: question,
                     builtIn: set[1].decide(question, null, {}) };
-      row.request = set[0] === 'scope'
-        ? (question.facts || []).map(function (fact) {
+      const each = set[0] === 'gnap' ? question.rights : question.facts;
+      row.request = set[0] === 'scope' || set[0] === 'gnap'
+        ? (each || []).map(function (fact) {
           return set[1].requestFor(question, fact);
         }) : set[1].requestFor(question);
       if (set[1].strictReading) {

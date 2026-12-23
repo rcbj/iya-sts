@@ -503,7 +503,11 @@ async fn nobody_reads_an_uncommitted_kerberos_write() {
                 stack.registry.clone(),
                 stack.directory.clone(),
                 stack.persistence.clone(),
-                stack.audit.clone(),
+                crate::solo::AuditedEffects::new(
+                    stack.audit.clone(),
+                    Default::default(),
+                    Default::default(),
+                ),
             ));
         let (key, entry) = role(&stack, "one");
         stack.directory.put(REALM, entry);

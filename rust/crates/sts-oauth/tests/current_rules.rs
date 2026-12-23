@@ -344,6 +344,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         ciba: None,
         consents: None,
         offers: none_offered(),
+        sightings: Default::default(),
     }
 }
 
@@ -599,6 +600,7 @@ async fn what_the_metadata_advertises_the_token_endpoint_answers() {
                 base,
                 ui_locales: Vec::new(),
                 grant_types: tokens.grant_types_supported(),
+                details_types: tokens.rich().types_supported(),
                 mtls_available: true,
                 realm_base: base,
             },
@@ -682,6 +684,9 @@ impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
             ))
         })
     }
+    fn detail(&self, asked: &Json) -> Result<Json, String> {
+        Ok(asked.clone())
+    }
     fn answered(
         &self,
         _: &sts_oauth::token_endpoint::pre_authorized::Offered,
@@ -689,11 +694,12 @@ impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
     ) {
     }
 }
-fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+fn none_offered() -> Arc<sts_oauth::token_endpoint::pre_authorized::OffersSlot>
+{
     let slot = std::sync::OnceLock::new();
     let filled: Arc<
         dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
     > = Arc::new(NoneOffered);
     slot.set(filled).ok();
-    slot
+    Arc::new(slot)
 }

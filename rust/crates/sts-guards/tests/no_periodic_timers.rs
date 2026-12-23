@@ -39,12 +39,26 @@ use sts_guards::{is_service_code, listed, ratchet, Workspace};
 
 /// `file|function|kind` → why it stays.
 const ALLOWED: &[(&str, &str)] = &[
+    // One request's wait for another's answer to the same question
+    // (`gnap_store.ts`'s `questionEnded()`), two seconds at most.
+    (
+        "bins/sts-runtime/src/family_gnap/stores.rs|answered|loop",
+        "a bounded wait of one request",
+    ),
     // Node's 'cluster/cluster.js|scheduleHeartbeat|timeout': the cluster
     // heartbeat. The scheduler's own leadership is a lease this renews, so
     // it cannot run on the scheduler.
     (
         "crates/sts-cluster/src/membership.rs|join|loop",
         "the heartbeat",
+    ),
+    // One start's wait for another node's, once in a process's life: it is
+    // before anything is served and before the scheduler is started, whose
+    // jobs read the realms this waits for. It ends when the claim is given
+    // back or expires.
+    (
+        "bins/sts-runtime/src/admin_first_start.rs|in_realm|loop",
+        "a start's wait for the realm another node is building",
     ),
 ];
 

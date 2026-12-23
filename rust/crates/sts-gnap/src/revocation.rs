@@ -112,6 +112,20 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         out
     }
 
+    /// `liveHeldGrants()`: the live grants that have a resource owner,
+    /// newest first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn live_held_grants(&self) -> Vec<Grant> {
+        let owned = |grant: &Grant| {
+            grant["ro"]["username"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+        };
+        let mut held = self.store.grants();
+        held.retain(|grant| is_live(grant) && owned(grant));
+        held
+    }
+
     /// `liveTokensOf()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn live_tokens_of(&self, grant: &Json) -> Vec<Json> {
@@ -209,7 +223,13 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         let Some(app) = self.service.application(identifier) else {
             return self.end_for_client(identifier, how);
         };
-        let named = self.entry_key_identities(&app);
+        self.end_for_keys_left(&app, how)
+    }
+
+    /// The same, of the entry as whoever changed it holds it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn end_for_keys_left(&self, app: &Application, how: &Ending) -> usize {
+        let named = self.entry_key_identities(app);
         self.end_where(how, |grant| {
             let held = self.grant_key_identities(grant);
             grant.client() == app.identifier

@@ -726,3 +726,61 @@ fn a_delegation_is_what_its_assertion_says() {
     }
     assert!(asked >= 6, "{asked}");
 }
+
+/// A JWT bound to something its sender does not show is not the sender's
+/// credential in product mode, which development does not ask: it verifies
+/// no credential. Inside `OnBehalfOf` and `ActAs` it is evidence, brought by
+/// a requester who is not its holder, and is read in both.
+#[test]
+fn a_bound_jwt_is_evidence_and_no_credential() {
+    let Some(all) = &vectors("operations") else {
+        return;
+    };
+    let keys = keys(all);
+    let key = realm_key(all);
+    // By OnBehalfOf or ActAs, by the requester, and by the mode.
+    let mut asked = std::collections::BTreeMap::new();
+    for one in rows(&all["cases"]) {
+        let named = s(&one["name"]);
+        let element = named.split(' ').next().unwrap_or_default();
+        let presented = named.contains(" by a JWT ");
+        let delegated = named.starts_with("OnBehalfOf a JWT ")
+            || named.starts_with("ActAs a JWT ");
+        let good = one["node"]["status"] == json!(200)
+            && rows(&one["node"]["jwts"])
+                .iter()
+                .all(|jwt| jwt["why"].is_null());
+        if !good || !(presented || delegated) {
+            continue;
+        }
+        let mut bound = one.clone();
+        bound["unshown"] = json!("it is bound to what was not shown");
+        let got = |case: &Json| {
+            let world = World::new(all, case, &keys);
+            let facts = facts(&world);
+            let got = answered(&world, &facts, &key, &world);
+            let records = unnamed(&recorded(&got.records));
+            (got.status, masked(&got.body), records)
+        };
+        let development = one["development"] == json!(true);
+        *asked
+            .entry((element.to_string(), presented, development))
+            .or_insert(0) += 1;
+        let (plain, bound) = (got(one), got(&bound));
+        assert_eq!(plain.0, 200, "{named}");
+        if presented && !development {
+            assert_eq!(bound.0, 500, "{named}");
+            assert!(bound.1.contains("FailedAuthentication"), "{named}");
+        } else {
+            assert_eq!(plain, bound, "{named}");
+        }
+    }
+    for element in ["OnBehalfOf", "ActAs"] {
+        for presented in [false, true] {
+            for development in [false, true] {
+                let kind = (element.to_string(), presented, development);
+                assert!(asked.contains_key(&kind), "{kind:?}: {asked:?}");
+            }
+        }
+    }
+}

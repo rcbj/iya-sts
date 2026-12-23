@@ -10,9 +10,13 @@
 //! row keeps is the serial, the subject, the expiry and who it was for,
 //! so that the OCSP responder can answer for it.
 //!
-//! NOT PORTED: the encryption leaf (#1668) and a holder's own public key
-//! from a PKCS #10 request (#1827), which come with the doors that ask for
-//! them. Neither can be asked for here.
+//! AN ENCRYPTION KEY PAIR (`issueEncryptionKeyPair()`) is the same leaf with
+//! another key usage: what this service decrypts with, for an application's
+//! WS-Trust requests (#1668) or a federation relationship. It has a function
+//! of its own, so that no request body can ask the signing one for it.
+//!
+//! NOT PORTED: a holder's own public key from a PKCS #10 request (#1827),
+//! which comes with the door that asks for it.
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
@@ -48,6 +52,52 @@ const SUBJECT_KINDS: [(&str, &str, &str); 2] = [
     ("application", "an application", "app-"),
     ("person", "a person", "person-"),
 ];
+
+/// Who a key pair to decrypt with is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncryptionHolder {
+    /// An application's WS-Trust decryption key (#1668).
+    Application,
+    /// A federation relationship's encryption key.
+    Federation,
+}
+
+/// What `issueSigningKeyPair()` calls the purpose of an encryption leaf.
+const ENCRYPTION: (&str, &str, &str) = ("encryption", "an encryption key", "");
+
+impl EncryptionHolder {
+    /// The kind, its label and what its kids begin with.
+    fn subject(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Application => ("application", "an application", "appenc-"),
+            Self::Federation => {
+                ("federation", "a federation relationship", "fedenc-")
+            }
+        }
+    }
+
+    /// `ENCRYPTION_KEY_ALGS` and `APPLICATION_ENCRYPTION_KEY_ALGS`. ML-KEM
+    /// is for WS-Trust's XML Encryption alone: a relationship's key is
+    /// published in metadata that announces RSA or EC.
+    #[tracing::instrument(level = "debug")]
+    pub fn key_algs(self) -> &'static [&'static str] {
+        const ALL: [&str; 9] = [
+            "rsa-3072",
+            "ec-p256",
+            "ec-p384",
+            "ml-kem-512",
+            "ml-kem-768",
+            "ml-kem-1024",
+            "ml-kem-768-x25519",
+            "ml-kem-768-p256",
+            "ml-kem-1024-p384",
+        ];
+        match self {
+            Self::Application => &ALL,
+            Self::Federation => &ALL[..3],
+        }
+    }
+}
 
 /// The ids of a table, as a sentence lists them.
 fn ids_of(table: &[(&str, &str, &str)]) -> String {
@@ -108,6 +158,14 @@ impl std::fmt::Debug for SigningKey {
     }
 }
 
+/// `stripPem()`.
+fn stripped(pem: &str) -> String {
+    pem.lines()
+        .filter(|line| !line.starts_with("-----"))
+        .map(str::trim)
+        .collect()
+}
+
 /// `jwsAlgFor()`: the JWS `alg` a key signs with. The CURVE decides an
 /// ECDSA one and the certificate's digest an RSA one; a post-quantum key
 /// has the one JOSE names for it, or none.
@@ -142,6 +200,38 @@ fn jws_alg_for(key: &KeyAlg, signature: &algorithms::SigAlg) -> Option<String> {
         }
         // An RSA key certified by an authority of another family.
         _ => Some("RS256".into()),
+    }
+}
+
+/// A key algorithm somebody is offered.
+#[derive(Debug, Clone)]
+pub struct KeyChoice {
+    pub id: String,
+    pub label: String,
+    /// A name for the page to draw in its reader's language.
+    pub family: &'static str,
+}
+
+/// `signingKeyFamily()`; `None` for what cannot sign.
+fn signing_family(key: &KeyAlg) -> Option<&'static str> {
+    if key.kind != "pqc" {
+        return Some("classical");
+    }
+    if !key.signs() {
+        return None;
+    }
+    let mut parts = key.id.split('-');
+    match parts.next()? {
+        "ml" => return Some("ml-dsa"),
+        "slh" => return Some("slh-dsa"),
+        _ => {}
+    }
+    // `mldsa65-ecdsa-p384-sha512`: the traditional half comes second.
+    match parts.next()? {
+        "ecdsa" => Some("composite-ecdsa"),
+        "ed25519" | "ed448" => Some("composite-eddsa"),
+        other if other.starts_with("rsa") => Some("composite-rsa"),
+        _ => None,
     }
 }
 
@@ -190,6 +280,51 @@ impl Authority {
         ))
     }
 
+    /// `signingKeyAlgorithms()` with `signingKeyFamily()`: what a signing
+    /// key pair of one purpose may be issued with in this realm, and what
+    /// kind of thing each is.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn signing_key_choices(&self, purpose: &str) -> Vec<KeyChoice> {
+        catalog::key_alg_ids()
+            .iter()
+            .filter_map(|id| catalog::key_alg(id))
+            .filter(|key| self.signing_key_floor(purpose, key).is_none())
+            .filter_map(|key| {
+                let family = signing_family(&key)?;
+                Some(KeyChoice {
+                    id: key.id,
+                    label: key.label,
+                    family,
+                })
+            })
+            .collect()
+    }
+
+    /// `leafNameFacts()`: the organisation, and the country where there is
+    /// one, as the end of a leaf's subject.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn leaf_name_facts(&self, scope: &str) -> Vec<Json> {
+        let row = self.raw_row_for(scope).unwrap_or(Json::Null);
+        let organisation = match str_of(&row, "organisation") {
+            "" => catalog::DEFAULT_ORGANISATION,
+            one => one,
+        };
+        let mut out = vec![json!({ "name": "O", "value": organisation })];
+        if !str_of(&row, "country").is_empty() {
+            out.push(json!({ "name": "C", "value": row["country"] }));
+        }
+        out
+    }
+
+    /// `defaultSigningKeyAlg()` of the ambient realm; '' with no authority.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn default_signing_key(&self, purpose: &str) -> String {
+        let scope = sts_core::realm::current_id();
+        self.raw_row_for(&scope).map_or_else(String::new, |chain| {
+            self.default_signing_key_alg(purpose, str_of(&chain, "keyAlg"))
+        })
+    }
+
     /// `defaultSigningKeyAlg()`: the Issuing CA's own algorithm, raised to
     /// the smallest RSA size the realm's floors admit.
     fn default_signing_key_alg(&self, purpose: &str, own: &str) -> String {
@@ -213,6 +348,42 @@ impl Authority {
         &self,
         scope: &str,
         spec: &SigningKeySpec,
+    ) -> Result<SigningKey, Refusal> {
+        self.issue_leaf(scope, spec, None)
+    }
+
+    /// `issueEncryptionKeyPair()`: `spec`'s purpose and subject kind are
+    /// not read, the holder says both.
+    #[tracing::instrument(level = "debug", skip(self, spec))]
+    pub fn issue_encryption_key(
+        &self,
+        scope: &str,
+        holder: EncryptionHolder,
+        spec: &SigningKeySpec,
+    ) -> Result<SigningKey, Refusal> {
+        let asked = spec.key_alg.as_deref().unwrap_or("rsa-3072");
+        if !holder.key_algs().contains(&asked) {
+            return Err(Refusal::new(
+                codes::STS_PKI_0192,
+                format!(
+                    "\"{asked}\" is not a key type this service issues an \
+                     encryption key pair of. It issues {}.",
+                    holder.key_algs().join(", ")
+                ),
+            ));
+        }
+        let spec = SigningKeySpec {
+            key_alg: Some(asked.to_string()),
+            ..spec.clone()
+        };
+        self.issue_leaf(scope, &spec, Some(holder))
+    }
+
+    fn issue_leaf(
+        &self,
+        scope: &str,
+        spec: &SigningKeySpec,
+        encryption: Option<EncryptionHolder>,
     ) -> Result<SigningKey, Refusal> {
         let id = catalog::scope_id(scope);
         let (Some([_, _, issuing]), Some(chain)) =
@@ -240,8 +411,11 @@ impl Authority {
             let asked = if asked.is_empty() { table[0].0 } else { asked };
             table.iter().find(|one| one.0 == asked).copied()
         };
-        let Some((purpose, purpose_label, profile_uri)) =
-            found(&PURPOSES, &spec.purpose)
+        let Some((purpose, purpose_label, profile_uri)) = encryption
+            .map_or_else(
+                || found(&PURPOSES, &spec.purpose),
+                |_| Some(ENCRYPTION),
+            )
         else {
             return Err(Refusal::new(
                 codes::STS_PKI_0011,
@@ -253,9 +427,10 @@ impl Authority {
                 ),
             ));
         };
-        let Some((kind, _, kid_prefix)) =
-            found(&SUBJECT_KINDS, &spec.subject_kind)
-        else {
+        let Some((kind, _, kid_prefix)) = encryption.map_or_else(
+            || found(&SUBJECT_KINDS, &spec.subject_kind),
+            |holder| Some(holder.subject()),
+        ) else {
             return Err(Refusal::new(
                 codes::STS_PKI_0012,
                 format!(
@@ -286,7 +461,12 @@ impl Authority {
                 ),
             ));
         };
-        if let Some(problem) = self.signing_key_floor(purpose, &key) {
+        // A key to decrypt with signs nothing.
+        let floor = match encryption {
+            Some(_) => None,
+            None => self.signing_key_floor(purpose, &key),
+        };
+        if let Some(problem) = floor {
             return Err(Refusal::new(codes::STS_PKI_0328, problem));
         }
         // The ISSUING CA's key makes the signature, so it is the issuer's
@@ -325,11 +505,21 @@ impl Authority {
             ));
         };
         // Known before a key is made: one no JWK can name is a key lost.
-        let Some(jws_alg) = jws_alg_for(&key, &signature) else {
-            return Err(unpublished(
-                &spec.identifier,
-                &format!("no JOSE signature algorithm for {}", key.id),
-            ));
+        let jws_alg = match (jws_alg_for(&key, &signature), encryption) {
+            (Some(alg), _) => alg,
+            (None, Some(_)) => String::new(),
+            (None, None) => {
+                return Err(unpublished(
+                    &spec.identifier,
+                    &format!("no JOSE signature algorithm for {}", key.id),
+                ));
+            }
+        };
+        // An encryption key says no signature algorithm; an AKP one names
+        // its own, which its thumbprint covers.
+        let published_alg = match encryption {
+            None => jws_alg.as_str(),
+            Some(_) => key.pqc.unwrap_or(""),
         };
         let days = if spec.days > 0 {
             spec.days
@@ -388,11 +578,17 @@ impl Authority {
             "" => catalog::primary_use_case_for(&id).to_string(),
             own => own.to_string(),
         };
+        let usages: &[&str] = match (encryption, key.kind) {
+            (None, _) => &["digitalSignature", "nonRepudiation"],
+            (Some(_), "ec") => &["keyAgreement"],
+            // RFC 9935 section 5 has an ML-KEM key say this one alone.
+            (Some(_), _) => &["keyEncipherment"],
+        };
         let mut extensions = json!({
             "basicConstraints": { "present": true, "critical": true,
                                   "ca": false },
             "keyUsage": { "present": true, "critical": true,
-                          "usages": ["digitalSignature", "nonRepudiation"] },
+                          "usages": usages },
             "subjectKeyIdentifier": { "present": true },
             "authorityKeyIdentifier": { "present": true },
             "subjectAltName": { "present": true, "critical": false,
@@ -406,7 +602,8 @@ impl Authority {
             "subject": subject,
             "subjectPublicKey": public_pem,
             "signatureAlg": signature.id,
-            "profile": "digital-signature",
+            "profile": if encryption.is_some() { "key-encipherment" }
+                       else { "digital-signature" },
             "notBefore": time::iso(&not_before),
             "notAfter": time::iso(&not_after),
             "issuer": { "certificatePem": issuing["certificatePem"],
@@ -418,7 +615,7 @@ impl Authority {
         let issued =
             issue_certificate(&issue).map_err(|e| refused(e.to_string()))?;
         let chain_pem = self.chain_pem_for(&id);
-        let public = Self::public_jwk(&key, &public_pem, &jws_alg)
+        let public = Self::public_jwk(&key, &public_pem, published_alg)
             .map_err(|why| unpublished(&spec.identifier, &why))?;
         let thumbprint =
             sts_crypto::keys::jwk_thumbprint(&public).ok_or_else(|| {
@@ -429,16 +626,11 @@ impl Authority {
             sts_crypto::b64::encode(&openssl::sha::sha256(&issued.der));
         let mut public = public;
         public["kid"] = json!(kid);
-        public["use"] = json!("sig");
+        public["use"] = json!(if encryption.is_some() { "enc" } else { "sig" });
         public["x5c"] = self
             .chain_through_root(&issued.pem, &chain_pem, &[], false)
             .iter()
-            .map(|pem| {
-                pem.lines()
-                    .filter(|line| !line.starts_with("-----"))
-                    .map(str::trim)
-                    .collect::<String>()
-            })
+            .map(|pem| stripped(pem))
             .collect();
         public["x5t#S256"] = json!(certificate_thumbprint);
         let not_after = time::iso(&not_after);
@@ -456,7 +648,7 @@ impl Authority {
             }),
         );
         tracing::info!(
-            "pki: a {} signing key pair was issued for \"{}\" in the \"{}\" \
+            "pki: a {} key pair was issued for \"{}\" in the \"{}\" \
              realm for {}, signed {} by the Issuing CA. kid={}, \
              thumbprint={}, expires {}.",
             key.label,
@@ -487,6 +679,95 @@ impl Authority {
         })
     }
 
+    /// The record of a key pair whose private half its holder keeps: an
+    /// uploaded certificate, in the shape an issued one has, so that both
+    /// are written and taken off alike. `kind` is `application` or `person`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn uploaded_key(
+        &self,
+        purpose: &str,
+        kind: &str,
+        certificate_pem: &str,
+        chain_pem: Vec<String>,
+    ) -> Result<SigningKey, Refusal> {
+        let unread = |why: &str| {
+            Refusal::new(
+                codes::STS_PKI_0143,
+                format!("The certificate could not be read: {why}."),
+            )
+        };
+        let found = |table: &'static [(&str, &str, &str)], id: &str| {
+            table.iter().find(|one| one.0 == id).copied()
+        };
+        let (purpose, purpose_label, _) =
+            found(&PURPOSES, purpose).ok_or_else(|| unread("no profile"))?;
+        let (_, _, prefix) =
+            found(&SUBJECT_KINDS, kind).ok_or_else(|| unread("no holder"))?;
+        let der =
+            pem_to_der(certificate_pem).map_err(|e| unread(&e.to_string()))?;
+        let facts = crate::fields::certificate_facts(&der)
+            .map_err(|e| unread(&e.to_string()))?;
+        let cert = crate::x509::read::Certificate::from_der(&der)
+            .map_err(|e| unread(&e.to_string()))?;
+        let jws_alg = match (facts.key_alg.as_str(), facts.curve.as_str()) {
+            ("ec", "prime256v1") => "ES256",
+            ("ec", "secp384r1") => "ES384",
+            ("ec", "secp521r1") => "ES512",
+            ("ec", "secp256k1") => "ES256K",
+            ("ed25519", _) => "EdDSA",
+            // An RSA key signs any of several, and none is guessed.
+            _ => "",
+        };
+        let thumbprint = sts_crypto::b64::encode(&openssl::sha::sha256(&der));
+        let mut kid = String::new();
+        let mut keys = Vec::new();
+        // An XML signature's key need not have a JOSE form.
+        if let Ok(mut jwk) = sts_crypto::keys::jwk_of_spki(&cert.spki) {
+            let print = sts_crypto::keys::jwk_thumbprint(&jwk)
+                .ok_or_else(|| unread("no thumbprint for its key"))?;
+            kid = format!("{prefix}{}", &print[..16]);
+            jwk["kid"] = json!(kid);
+            jwk["use"] = json!("sig");
+            if !jws_alg.is_empty() {
+                jwk["alg"] = json!(jws_alg);
+            }
+            jwk["x5c"] = self
+                .chain_through_root(certificate_pem, &chain_pem, &[], false)
+                .iter()
+                .map(|pem| stripped(pem))
+                .collect();
+            jwk["x5t#S256"] = json!(thumbprint);
+            keys.push(jwk);
+        } else if purpose == "jwt" {
+            return Err(unread("its key has no JSON Web Key form"));
+        }
+        let mut key_alg = facts.key_alg.clone();
+        if facts.key_bits > 0 && key_alg.starts_with("rsa") {
+            key_alg = format!("{key_alg}-{}", facts.key_bits);
+        }
+        if !facts.curve.is_empty() {
+            key_alg = format!("{key_alg}-{}", facts.curve);
+        }
+        Ok(SigningKey {
+            purpose,
+            purpose_label,
+            // Its list, where it has one, is its own issuer's.
+            use_case: String::new(),
+            kid,
+            key_alg,
+            jws_alg: jws_alg.to_string(),
+            serial_hex: facts.serial_hex.to_lowercase(),
+            subject: crate::path::entry::one_line_name(&cert.subject_der),
+            not_before: time::iso(&cert.not_before),
+            not_after: time::iso(&cert.not_after),
+            certificate_pem: certificate_pem.to_string(),
+            chain_pem,
+            private_key_pem: String::new(),
+            jwks: json!({ "keys": keys }),
+            certificate_thumbprint: thumbprint,
+        })
+    }
+
     fn public_jwk(
         key: &KeyAlg,
         public_pem: &str,
@@ -510,7 +791,9 @@ impl Authority {
             .map_err(|e| said(&e))?
             .ok_or("a shared secret has no public key")?;
         // Set before the thumbprint: it is a member of an AKP key's.
-        jwk["alg"] = json!(jws_alg);
+        if !jws_alg.is_empty() {
+            jwk["alg"] = json!(jws_alg);
+        }
         Ok(jwk)
     }
 
@@ -629,6 +912,49 @@ mod tests {
         );
         let nobody = SigningKeySpec::default();
         assert_eq!(code(&nobody), Err(codes::STS_PKI_0010));
+    }
+
+    #[test]
+    fn a_key_to_decrypt_with_can_only_be_encrypted_to() {
+        let a = authority(PkiConfig::development());
+        let app = EncryptionHolder::Application;
+        for id in app.key_algs() {
+            let made = a
+                .issue_encryption_key("default", app, &asked("jwt", Some(id)))
+                .unwrap();
+            let der = pem_to_der(&made.certificate_pem).unwrap();
+            let read = crate::path::facts::path_facts_of(&der);
+            let usage = if id.starts_with("ec-") {
+                "keyAgreement"
+            } else {
+                "keyEncipherment"
+            };
+            assert_eq!(read.key_usage.unwrap(), [usage], "{id}");
+            assert!(made.kid.starts_with("appenc-"), "{}", made.kid);
+            assert_eq!(made.purpose, "encryption");
+            let jwk = &made.jwks["keys"][0];
+            assert_eq!(jwk["use"], json!("enc"));
+            assert!(jwk.get("d").is_none() && jwk.get("priv").is_none());
+            let kept = a.issued_key_pairs_for("default", &made.use_case);
+            assert!(kept
+                .iter()
+                .any(|one| one["serialHex"] == json!(made.serial_hex)));
+        }
+        // A relationship's key is published where only RSA and EC are.
+        let refused = a.issue_encryption_key(
+            "default",
+            EncryptionHolder::Federation,
+            &asked("", Some("ml-kem-768")),
+        );
+        assert_eq!(refused.unwrap_err().code, codes::STS_PKI_0192);
+        let made = a
+            .issue_encryption_key(
+                "default",
+                EncryptionHolder::Federation,
+                &asked("", None),
+            )
+            .unwrap();
+        assert!(made.kid.starts_with("fedenc-") && made.key_alg == "rsa-3072");
     }
 
     #[test]

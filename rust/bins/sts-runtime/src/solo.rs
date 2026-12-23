@@ -11,10 +11,10 @@
 //! pieces, and replace these one for one.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use sts_registers::applications::env::NoEffects as NoAppEffects;
-use sts_registers::applications::AppEffects;
+use sts_registers::applications::{AppEffects, ApplicationRegistry};
 
 use serde_json::Value as Json;
 use sts_cluster::schedule::{compare_rows, BoxFuture};
@@ -22,6 +22,8 @@ use sts_cluster::scheduler::{
     Audit, Claim, ClaimRefused, Claims, Clock, Cluster, LeaseHandler, RunRows,
 };
 use sts_core::realm_store::RealmMap;
+
+use crate::account_events::{Change, Signals};
 
 /// A service of one process: the lease is granted at once, token 0.
 pub struct SoloCluster {
@@ -160,27 +162,53 @@ impl RunRows for RunStore {
     }
 }
 
+/// Whether a scope would still be granted to an application.
+pub type ScopeKept = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 /// The application register's side effects (`AppEffects`): its audit rows
-/// into the audit log, every other effect the not-yet-loaded families'
-/// answer (`NoEffects`).
+/// into the audit log, what changed to the account signals, every other
+/// effect the not-yet-loaded families' answer (`NoEffects`).
 ///
 /// An application removed takes the roles it owned, and itself off every
 /// other one, once [`AuditedEffects::told`] says which register holds them.
 /// Weak, because the application register holds this and that one it.
 pub struct AuditedEffects {
     audit: Arc<sts_audit::AuditLog>,
-    gone: std::sync::OnceLock<ApplicationGone>,
+    signals: Signals,
+    /// `scope_policy.judge()` over the same register, which is made after
+    /// it. Left empty by a register no act of which removes a scope.
+    pub kept: OnceLock<ScopeKept>,
+    gnap: crate::family_gnap::Seam,
+    /// The register these are the effects of: what it holds may not have
+    /// reached another copy of the directory yet.
+    register: OnceLock<Weak<ApplicationRegistry>>,
+    gone: OnceLock<ApplicationGone>,
 }
 
 type ApplicationGone = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 impl AuditedEffects {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(audit: Arc<sts_audit::AuditLog>) -> Arc<AuditedEffects> {
+    pub fn new(
+        audit: Arc<sts_audit::AuditLog>,
+        signals: Signals,
+        gnap: crate::family_gnap::Seam,
+    ) -> Arc<AuditedEffects> {
         Arc::new(AuditedEffects {
             audit,
-            gone: std::sync::OnceLock::new(),
+            signals,
+            kept: OnceLock::new(),
+            gnap,
+            register: OnceLock::new(),
+            gone: OnceLock::new(),
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn of(&self, register: &Arc<ApplicationRegistry>) {
+        if self.register.set(Arc::downgrade(register)).is_err() {
+            tracing::debug!("applications: these effects have a register.");
+        }
     }
 
     /// Names the registers an application removed is taken out of, once.
@@ -218,25 +246,40 @@ impl AppEffects for AuditedEffects {
         self.audit.failure(code.as_str(), row);
     }
     fn credential_changed(&self, notice: &Json) {
-        NoAppEffects.credential_changed(notice)
+        self.signals.say(Change::Credential(notice.clone()));
     }
     fn certificate_changed(&self, notice: &Json) {
-        NoAppEffects.certificate_changed(notice)
+        self.signals.say(Change::Certificate(notice.clone()));
     }
     fn application_removed(&self, identifier: &str, dn: &str, via: &str) {
         if let Some(gone) = self.gone.get() {
             gone(identifier, via);
         }
-        NoAppEffects.application_removed(identifier, dn, via)
+        self.signals.say(Change::ApplicationRemoved {
+            identifier: identifier.to_string(),
+            dn: dn.to_string(),
+            via: via.to_string(),
+        });
     }
     fn end_gnap_grants(&self, id: &str, changed: bool, how: &Json) -> i64 {
-        NoAppEffects.end_gnap_grants(id, changed, how)
+        let register = self.register.get().and_then(Weak::upgrade);
+        let entry = register.and_then(|r| r.get(id));
+        self.gnap
+            .end_for_application(id, changed.then_some(entry), how)
     }
     fn claims_fan_out(&self, id: &str, a: &str, removed: &str, aud: &str) {
-        NoAppEffects.claims_fan_out(id, a, removed, aud)
+        self.signals.say(Change::ScopeRemoved {
+            identifier: id.to_string(),
+            attribute: a.to_string(),
+            scope: removed.to_string(),
+            audience: aud.to_string(),
+        });
     }
     fn scope_kept(&self, scope: &str, identifier: &str) -> bool {
-        NoAppEffects.scope_kept(scope, identifier)
+        match self.kept.get() {
+            Some(kept) => kept(scope, identifier),
+            None => NoAppEffects.scope_kept(scope, identifier),
+        }
     }
     fn certificate_registration_problem(
         &self,

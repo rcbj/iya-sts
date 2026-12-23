@@ -63,7 +63,7 @@ pub struct Stack {
     /// Who else holds something in a person's name, filled by its family.
     pub forgetters: sts_registers::cascade::Forgetters,
     /// Who hears of a changed or compromised credential.
-    pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
+    pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -366,13 +366,14 @@ async fn guarded(
         return unavailable(codes::STS_WORKER_0053);
     }
     let before = guard.gate.mark();
-    // The request is one unit of work: kept for every answer but a 5xx, so
+    // The request is one unit of work: kept for every answer but a 5xx that
+    // is no protocol's refusal, so
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
     let ended = guard
         .units
-        .run(&name, next.run(request), |r| !r.status().is_server_error())
+        .run(&name, next.run(request), |r| !sts_http::undoes(r))
         .await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
@@ -426,6 +427,9 @@ impl Stack {
         );
         let handles = StoreHandles::new();
         let directory = Arc::new(MemoryDirectory::default());
+        // What changes an account, said to the receivers (`family_ssf`).
+        let signals = crate::account_events::Signals::default();
+        directory.observed_by(Arc::new(signals.clone()));
         let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
@@ -917,8 +921,6 @@ impl Stack {
         let selected =
             crate::family_oid4vc::SelectedClaims::new(&lifecycle, &handles);
         let forgetters = sts_registers::cascade::Forgetters::default();
-        let signals: Arc<dyn sts_credentials::ports::AccountSignals> =
-            Arc::new(sts_credentials::ports::NoSignals);
         // THE IDENTITY FUNNEL (`admin_stats.recordAuthentication()`'s
         // user observer, `autoCreateUser()`): every authentication the
         // session core and the password grant record is told to the
@@ -961,10 +963,16 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
-                signals: signals.clone(),
+                signals: Arc::new(signals.clone()),
                 crypto: threads.crypto.clone(),
             },
         );
+        let who = Arc::new(crate::who::Who {
+            sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
+        });
+        http.set_actor_resolver(who.clone());
+        http.set_steps(who);
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
@@ -1015,7 +1023,12 @@ impl Stack {
                         registry.clone(),
                         directory.clone(),
                         persistence.clone(),
-                        audit.clone(),
+                        crate::solo::AuditedEffects::new(
+                            audit.clone(),
+                            signals.clone(),
+                            // These write no GNAP member of an application.
+                            Default::default(),
+                        ),
                     ),
                 ),
                 audit: audit.clone(),
@@ -1028,6 +1041,9 @@ impl Stack {
             crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
+                signals: signals.clone(),
+                // It reads claims, and changes no application.
+                gnap: Default::default(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1042,6 +1058,7 @@ impl Stack {
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
                 custom,
+                signals: signals.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1086,9 +1103,15 @@ impl Stack {
                 surfaces.clone(),
                 &signin.api,
             ));
+        // Who approved an application is GNAP's, given up with the person.
+        if !forgetters.approvals(Arc::new(oauth.gnap.clone())) {
+            tracing::warn!("gnap: the approvals were given to another.");
+        }
+
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1100,17 +1123,23 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                saml2: logout_saml2.clone(),
+                gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
         // THE MANAGEMENT API (`19`, #444 phase 5's `apis` slice): phase 4's
         // router over the runtime's registers, its one store declared
         // before the store opens.
+        let documents =
+            Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
+                documents: documents.clone(),
+                signals: signals.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1160,9 +1189,20 @@ impl Stack {
             &handles,
         );
         scheduler.register(back_links.clone().job())?;
+        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
+        // declared before the store opens.
+        let saml = crate::saml::SamlStack::declare(
+            settings.clone(),
+            mode.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+            certifier.clone(),
+        );
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            signals: signals.clone(),
             policies: policies.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
@@ -1185,6 +1225,9 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            logout_saml2,
+            application_documents: documents,
+            saml: saml.clone(),
             identities: identity_rows,
             people: directory_ports.clone(),
             announcements: admin_stack.announcements.clone(),
@@ -1198,18 +1241,10 @@ impl Stack {
             scheduler.register(job)?;
         }
         admin_stack.families.set_protocols(families.clone());
+        admin_stack
+            .families
+            .set_directory(index.clone(), audit.clone());
         let authn_routes = authn_routes.merge(families.routes());
-        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
-        // declared before the store opens.
-        let saml = crate::saml::SamlStack::declare(
-            settings.clone(),
-            mode.clone(),
-            persistence.clone(),
-            &lifecycle,
-            &handles,
-            threads.crypto.clone(),
-            certifier.clone(),
-        );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
         let barrier_settings = settings.clone();
@@ -1276,6 +1311,7 @@ impl Stack {
     /// the list to what this runtime is known not to have.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn unfilled(&self) -> Vec<&'static str> {
+        use sts_credentials::ports::AccountSignals as _;
         let mut out = self.forgetters.unfilled();
         if !self.signals.heard() {
             out.push("Shared Signals of a changed credential");
@@ -1418,8 +1454,6 @@ impl Stack {
                 }),
             );
         }
-        // SAML 2.0 (`10a`): the routes ported so far.
-        routes = routes.merge(self.saml.router(self.http.clone()));
         // `pki/pki_service.ts` (17b): the public revocation surface.
         if let Some(authority) = self.pki.get() {
             routes = routes.merge(crate::pki::routes(
@@ -1441,7 +1475,7 @@ impl Stack {
                     persistence: self.persistence.clone(),
                     credentials: self.signin.signin.credentials.clone(),
                     claims: self.claims.clone(),
-                    signals: self.signals.clone(),
+                    signals: Arc::new(self.signals.clone()),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
                     fields: self.trust.clone(),
@@ -1451,8 +1485,12 @@ impl Stack {
                 },
                 authority.clone(),
             );
-            self.trust.enrolled_by(families.core.clone());
+            self.trust.enrolled_by(families.clone());
             // The families' acts on `/admin-api`, once they exist.
+            self.admin.families.set_door(
+                self.trust.door.clone(),
+                self.trust.truststores.clone(),
+            );
             self.admin.families.install(
                 authority.clone(),
                 families.clone(),

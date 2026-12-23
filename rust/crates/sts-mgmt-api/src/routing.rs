@@ -239,6 +239,29 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::BuildPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
+        | Operation::UploadPkiCertificate
+        | Operation::GetTruststores
+        | Operation::ShowTruststore
+        | Operation::CreateTruststore
+        | Operation::DeleteTruststore
+        | Operation::AddTruststoreCertificates
+        | Operation::RemoveTruststoreCertificate
+        | Operation::AssignTruststores
+        | Operation::UnassignTruststores
+        | Operation::SetTruststoreKeys
+        | Operation::IssueUserSigningCertificate
+        | Operation::RevokeUserSigningCertificate
+        | Operation::IssueApplicationSigningCertificate
+        | Operation::RevokeApplicationSigningCertificate
+        | Operation::GetUserCertificates
+        | Operation::AddUserCertificate
+        | Operation::RemoveUserCertificate
+        | Operation::AddApplicationCertificate
+        | Operation::RemoveApplicationCertificate
+        | Operation::IssueUserTlsClientCertificate
+        | Operation::RevokeUserTlsClientCertificate
+        | Operation::IssueApplicationTlsClientCertificate
+        | Operation::RevokeApplicationTlsClientCertificate
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab
@@ -266,6 +289,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScepMonitor
         | Operation::GetScim
         | Operation::GetScimMonitor
+        | Operation::GetGnap
+        | Operation::GetGnapMonitor
+        | Operation::RevokeGnapGrant
+        | Operation::DeleteGnapResourceSet
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -311,7 +338,35 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::BanSpiffeAgent
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
+        | Operation::CreateSpiffeJoinToken
+        | Operation::GetSaml11RelyingParties
+        | Operation::RegisterSaml11RelyingParty
+        | Operation::GetSaml2ServiceProviders
+        | Operation::RegisterSaml2ServiceProvider
+        | Operation::AddSaml2LogoutService
+        | Operation::RemoveSaml2LogoutService
+        | Operation::SetSaml2SigningCertificate
+        | Operation::RemoveSaml2SigningCertificate
+        | Operation::ConfirmSaml2SigningCertificate
+        | Operation::DiscardSaml2SigningCertificate
+        | Operation::SetSaml2MetadataSigningCertificate
+        | Operation::RefreshSaml2Metadata
+        | Operation::ImportSaml2MetadataFromMdq
+        | Operation::UploadSaml2Metadata
+        | Operation::UploadApplicationWsTrustDecryptionKey
+        | Operation::RemoveApplicationWsTrustDecryptionKey
+        | Operation::GetSamlIdpInitiatedApplications
+        | Operation::GetCredentialStatus
+        | Operation::SuspendCredential
+        | Operation::ReinstateCredential
+        | Operation::RevokeCredential
+        | Operation::PublishStatusList
+        | Operation::GetCredentialClaims
+        | Operation::SelectCredentialClaims
+        | Operation::AddCredentialClaim
+        | Operation::RemoveCredentialClaim
+        | Operation::ResetCredentialClaims
+        | Operation::PopulateDirectory => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -336,17 +391,23 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
+        | "/admin-api/gnap/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
+        | "/admin-api/vc-status/:action"
+        | "/admin-api/credential-claims/:action"
         | "/admin-api/ssf/:action"
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"
         | "/admin-api/signals/:action"
+        | "/admin-api/truststores/:action"
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
-        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
+        | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/saml11/:action"
+        | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,
     }
 }

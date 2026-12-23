@@ -15,6 +15,7 @@
 mod certificates;
 mod claim_locales;
 mod factors;
+mod gnap;
 mod grants;
 mod lacking;
 mod offers;
@@ -22,6 +23,8 @@ mod passkeys;
 mod person;
 mod resources;
 mod secrets;
+mod signing_keys;
+mod wallet;
 
 use std::sync::Arc;
 
@@ -593,6 +596,8 @@ impl AccountPorts for Account {
             "findDelegateCandidates" => self.delegate_candidates(asked),
             "getDeviceRequest" => self.device_request(asked),
             "answerDeviceRequest" => self.answer_device(asked),
+            "getGnapGrants" => return self.gnap_grants(asked),
+            "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),
@@ -602,6 +607,11 @@ impl AccountPorts for Account {
             "enrolKey" => self.enrol_key(asked),
             "removeKey" => self.drop_key(asked),
             "renameKey" => self.name_key(asked),
+            "getSigningKeys" => return self.signing_keys(asked),
+            "changeSigningKeys" => return self.change_signing_keys(asked),
+            "getOfferableCredentials" => return self.offerable(asked),
+            "createCredentialOffer" => return self.offer_credential(asked),
+            "removeIssuedCredential" => return self.remove_credential(asked),
             _ => return None,
         })
     }

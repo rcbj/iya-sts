@@ -13,8 +13,6 @@
 //! | [`limits`] | `common/access_limits.ts` |
 //! | [`rights`] | `gnap/gnap_rights.ts` |
 //! | [`merge`] | `gnap/grant_merge.ts` |
-//! | [`sf`] | `common/structured_fields.ts` |
-//! | [`httpsig`] | RFC 9421 and RFC 9530 in `common/crypto.js` |
 //! | [`keys`] | `gnap/gnap_keys.ts` |
 //! | [`proof`] | `gnap/gnap_proof.ts` |
 //! | [`push`] | `gnap/gnap_http.ts` |
@@ -47,7 +45,6 @@ pub mod approval;
 pub mod callers;
 pub mod delegation;
 pub mod grants;
-pub mod httpsig;
 pub mod interact;
 pub mod issuing;
 pub mod js;
@@ -67,7 +64,6 @@ pub mod revocation;
 pub mod rights;
 pub mod schemas;
 pub mod service;
-pub mod sf;
 pub mod spend;
 pub mod store;
 pub mod subject;

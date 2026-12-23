@@ -10,7 +10,7 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
@@ -76,7 +76,7 @@ pub trait Family: Send + Sync {
     /// An operation of its console page. `None` for one it does not have,
     /// which is answered as a route that is not there. It is asked while
     /// the request holds the registers' lock, so it may read and may not
-    /// call [`Door::act`].
+    /// call [`Door::act`]; it writes with [`Door::act_in_turn`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
         None
@@ -97,6 +97,8 @@ pub struct Opened {
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// Where the registers say what changed; Shared Signals hears it.
+    pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -132,6 +134,11 @@ pub struct FamilyDeps {
     /// That register's rows, for a page that reads one.
     pub identities: sts_core::realm_store::RealmMap<serde_json::Value>,
     pub logout: Arc<sts_logout::Logout>,
+    /// Where SAML 2.0 says whom a sign-out tells.
+    pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// Where a metadata document written on an application's page goes.
+    pub application_documents: Arc<crate::application_documents::DocumentSlot>,
+    pub saml: Arc<crate::saml::SamlStack>,
     /// `ssf_receivers.announcements`, which the management API declares.
     pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
@@ -226,10 +233,21 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<T, E>(
         &self,
-        mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
         contended: impl FnOnce() -> E,
     ) -> Result<T, E> {
         let _turn = self.turn();
+        self.act_in_turn(f, contended)
+    }
+
+    /// [`Door::act`] for an operation of `/admin-api`, whose request has the
+    /// turn already and would wait for itself.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_in_turn<T, E>(
+        &self,
+        mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        contended: impl FnOnce() -> E,
+    ) -> Result<T, E> {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         for _ in 0..TRIES {
             self.dir.reload();
@@ -339,13 +357,18 @@ pub struct Shared {
     pub door: Arc<Door>,
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
+    /// Whether an application may have something for a person.
+    pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
+    /// Filled by OpenID4VC, for the portal's own wallet page.
+    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
 }
 
 impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            signals: deps.signals.clone(),
             claims: deps.claims.clone(),
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),
@@ -354,17 +377,35 @@ impl Shared {
             live: deps.live.clone(),
             audit: deps.audit.clone(),
             forgetters: deps.forgetters.clone(),
+            gnap: deps.oauth.gnap.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
-        let access = crate::family_gate::Access::new(&deps, &registers);
-        Arc::new(Shared {
+        let engines = Arc::new(crate::family_gate::Engines::over(
+            &deps.settings,
+            &deps.mode,
+            &deps.registry,
+            &deps.audit,
+            &registers,
+        ));
+        let access = crate::family_gate::Access::new(&engines);
+        let issuance =
+            crate::family_issuance::Issuance::new(&deps, &registers, engines);
+        let shared = Arc::new(Shared {
             deps,
             door,
             registers,
             access,
+            issuance,
             names: Names::default(),
-        })
+            wallet: OnceLock::new(),
+        });
+        let seen =
+            Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
+        if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
+            tracing::debug!("the token endpoint writes its clients already");
+        }
+        shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for
@@ -435,15 +476,23 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
+    let kerberos =
+        crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
+    let [saml2, saml11, ws_trust] =
+        crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
     Ok(Families(vec![
+        saml2,
+        saml11,
+        ws_trust,
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
-        crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
-        crate::family_oid4vc::Vc::family(shared),
+        kerberos,
+        crate::family_oid4vc::Vc::family(shared.clone()),
+        crate::family_gnap::Gnap::family(shared),
     ]))
 }
 

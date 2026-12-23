@@ -464,10 +464,9 @@ impl SpiffeAuthority {
     }
 
     /// `signCsr()`: an SVID over the public key of a request. **Only that
-    /// key is read**: not the subject, not the names, not an extension, and
-    /// the request's own signature is not asked, as Node does not ask it —
-    /// whoever holds no such key can do nothing with the certificate. CPU
-    /// work.
+    /// key is read**: not the subject, not the names, not an extension.
+    /// Whoever does not hold the key can do nothing with the certificate.
+    /// CPU work.
     #[tracing::instrument(level = "debug", skip(self, csr, ask))]
     pub async fn sign_csr(
         &self,

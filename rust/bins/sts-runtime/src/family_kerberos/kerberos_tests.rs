@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU16, Ordering};
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -52,6 +52,13 @@ fn free_port() -> u16 {
             return port;
         }
     }
+}
+
+/// The microseconds of the next authenticator, never one twice: two of the
+/// same second with the same ones are a replay.
+fn next_cusec() -> i64 {
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed) % 1_000_000
 }
 
 /// A stack started as `main.rs` starts one, its families' sockets with it.
@@ -243,7 +250,7 @@ fn tgs_for(held: &Held, mut asked: KdcReqBody) -> Vec<u8> {
             r#type: 16,
             checksum: aes.checksum(&held.key.key, usage, &raw).unwrap(),
         }),
-        cusec: i64::from(random_bytes(1).unwrap()[0]),
+        cusec: next_cusec(),
         ctime: now(),
         subkey: None,
         seq_number: None,
@@ -580,7 +587,7 @@ fn presented(
             r#type: gss::CHECKSUM_TYPE_GSS,
             checksum: flags.unwrap(),
         }),
-        cusec: i64::from(random_bytes(1).unwrap()[0]),
+        cusec: next_cusec(),
         ctime: now(),
         subkey: None,
         seq_number: None,

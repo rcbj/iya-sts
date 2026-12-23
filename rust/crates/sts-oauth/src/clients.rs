@@ -28,7 +28,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
-use sts_registers::applications::ApplicationRegistry;
+use sts_registers::applications::{ApplicationRegistry, Sighting};
 
 /// The client lookups the endpoints make.
 pub trait Clients: Send + Sync {
@@ -50,6 +50,16 @@ pub trait Clients: Send + Sync {
     /// the client declares none.
     fn allowed_scopes_of(&self, _client_id: &str) -> Option<Vec<String>> {
         None
+    }
+    /// The access types this realm's applications declare, by name
+    /// (`authorization_details.declaredTypes()`).
+    fn access_types(&self) -> Map<String, Json> {
+        Map::new()
+    }
+    /// What recording that a client was seen would write
+    /// (`applications.seen()`).
+    fn sighting(&self, _detail: &Json) -> Sighting {
+        Sighting::Nothing
     }
     /// `holdsPermission(clientId, id)`: `oauthDelegatedPermission` on the
     /// client's entry names the permission's whole identifier.
@@ -341,6 +351,9 @@ pub struct RegisterClients {
 }
 
 impl Clients for RegisterClients {
+    fn sighting(&self, detail: &Json) -> Sighting {
+        self.registry.sighting(detail)
+    }
     #[tracing::instrument(level = "debug", skip(self))]
     fn ciba_of(&self, client_id: &str) -> Json {
         let who = client_id.trim();
@@ -640,6 +653,11 @@ impl Clients for RegisterClients {
     #[tracing::instrument(level = "debug", skip(self))]
     fn allowed_scopes_of(&self, client_id: &str) -> Option<Vec<String>> {
         self.registry.allowed_scopes_of(client_id)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn access_types(&self) -> Map<String, Json> {
+        self.registry.access_types()
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

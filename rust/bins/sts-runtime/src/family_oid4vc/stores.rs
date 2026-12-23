@@ -20,6 +20,7 @@ use sts_core::realm_store::{
     expiry_field, RealmMap, Retain, StoreHandles, StoreSpec,
 };
 use sts_core::settings::Settings;
+use sts_core::unit;
 use sts_oid4vc::claims::default_selection;
 use sts_oid4vc::credential_request::{Deferred, DeferredStore, DEFERRED_CLAIM};
 use sts_oid4vc::issued::{IssuedRow, IssuedStore};
@@ -28,7 +29,7 @@ use sts_oid4vc::offers::{
 };
 use sts_oid4vc::ports::{Claimed, OneTimeValues};
 use sts_oid4vc::proofs::{NonceStore, NONCE_CLAIM};
-use sts_oid4vc::status::{Entries, Row};
+use sts_oid4vc::status::{Entries, Row, RowEdit};
 use sts_oid4vc::vp_answer::TransactionStore;
 use sts_oid4vc::vp_request::{Transaction, RESPONSE_KID};
 
@@ -68,12 +69,17 @@ impl SelectedClaims {
         held.unwrap_or_else(default_selection)
     }
 
+    /// `setSelected()`'s write: the realm's credentials assert these.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn select(&self, selection: Vec<String>) {
+        self.0.set("", Selection { selection });
+    }
+
     /// Selects these, in a test.
     #[cfg(test)]
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn choose(&self, names: &[&str]) {
-        let selection = names.iter().map(|n| n.to_string()).collect();
-        self.0.set("", Selection { selection });
+        self.select(names.iter().map(|n| n.to_string()).collect());
     }
 }
 
@@ -364,6 +370,7 @@ impl DeferredStore for Stores {
     }
 }
 
+#[async_trait]
 impl Entries for Stores {
     fn get(&self, index: &str) -> Option<Row> {
         self.statuses.get(index)
@@ -375,6 +382,27 @@ impl Entries for Stores {
         for (index, row) in self.statuses.entries() {
             read(&index, &row);
         }
+    }
+    fn change(
+        &self,
+        index: &str,
+        edit: &mut (dyn FnMut(&mut Row) -> bool + Send),
+    ) -> bool {
+        self.statuses.update(index, edit).unwrap_or(false)
+    }
+    async fn change_for_good(
+        &self,
+        index: &str,
+        edit: RowEdit,
+    ) -> Result<bool, String> {
+        // The view is of the realm asked in, wherever the write is made.
+        let rows = self.statuses.in_realm(&realm::current_id());
+        let index = index.to_string();
+        unit::background("a revocation stands", async move {
+            rows.update(&index, edit).unwrap_or(false)
+        })
+        .await
+        .map_err(|e| e.to_string())
     }
 }
 

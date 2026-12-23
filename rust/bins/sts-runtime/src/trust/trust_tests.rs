@@ -553,3 +553,81 @@ async fn an_assigned_client_truststore_is_the_one_the_listeners_use() {
     assert_eq!(got[0].trim(), one.cert_pem.trim());
     stack.stop().await;
 }
+
+/// An outside certificate names the one person or application it is stored
+/// on. On two entries it names nobody, whichever of them is disabled, so
+/// that disabling one of them does not hand its certificate to the other; on
+/// one that is disabled it names that one, whose request is refused as
+/// theirs.
+#[tokio::test]
+async fn a_certificate_stored_on_two_entries_names_nobody() {
+    let stack = stack();
+    stack.start().await.unwrap();
+    let dir = directory(&stack);
+    let base = dir.base("default").unwrap();
+    let trust = stack.trust.clone();
+    let made = |name: &str| {
+        let (key, public) = sts_crypto::pkcs7::generate_rsa(2048).unwrap();
+        let pem = sts_pki::x509::issue::self_signed_cert_pem(&json!({
+            "publicPem": public, "privatePem": key,
+            "subject": format!("CN={name}"), "serial": "0a",
+        }))
+        .unwrap();
+        let der = sts_trust::material::Cert::from(pem.as_str())
+            .entry()
+            .unwrap()
+            .der
+            .clone();
+        (pem, der)
+    };
+    let (mine, der) = made("shared");
+    let (_, unknown) = made("nobody");
+    let person = |name: &str, more: &[(&str, &str)]| {
+        let dn = format!("uid={name},ou=users,{base}");
+        let mut attributes = vec![
+            classes("inetOrgPerson"),
+            one("uid", name),
+            one("cn", name),
+            one("sn", name),
+            one("userCertificate", &mine),
+        ];
+        attributes.extend(more.iter().map(|(k, v)| one(k, v)));
+        dir.put("default", &dn, &attributes, "test").unwrap();
+        dn
+    };
+    let held = |der: &[u8]| match trust.stored_on(der) {
+        Ok(on) => format!("{} {} {}", on.kind, on.name, on.serial),
+        Err(Unknown::Nowhere(_)) => "nowhere".to_string(),
+        Err(Unknown::Twice(why)) => {
+            assert!(why.contains("more than one"));
+            "twice".to_string()
+        }
+    };
+    assert_eq!(held(&der), "nowhere");
+    let ann = person("cert-ann", &[]);
+    assert_eq!(held(&der), "person cert-ann 0a");
+    assert_eq!(held(&unknown), "nowhere");
+    let disabled = [("stsAccountDisabled", "TRUE")];
+    let bob = person("cert-bob", &disabled);
+    assert_eq!(held(&der), "twice");
+    // The one that is left, though it is disabled.
+    assert!(dir.remove("default", Some(ann)));
+    assert_eq!(held(&der), "person cert-bob 0a");
+    let app = format!("appIdentifier=cert-app,ou=applications,{base}");
+    let row = [
+        one("appIdentifier", "cert-app"),
+        one("cn", "cert-app"),
+        one("userCertificate", &mine),
+    ];
+    dir.put("default", &app, &row.to_vec(), "test").unwrap();
+    assert_eq!(held(&der), "twice");
+    assert!(dir.remove("default", Some(bob)));
+    assert_eq!(held(&der), "application cert-app 0a");
+    // An entry of no person and no application is nobody's.
+    assert!(dir.remove("default", Some(app)));
+    let other = format!("cn=cert-other,ou=groups,{base}");
+    let row = vec![one("cn", "other"), one("userCertificate", &mine)];
+    dir.put("default", &other, &row, "test").unwrap();
+    assert_eq!(held(&der), "nowhere");
+    stack.stop().await;
+}
