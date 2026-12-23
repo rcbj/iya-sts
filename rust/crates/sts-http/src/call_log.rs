@@ -44,8 +44,30 @@ pub trait ActorResolver: Send + Sync {
     fn actor_of(&self, headers: &HeaderMap) -> (String, String);
 }
 
+/// Who a request says it is from: what the resolver is asked with, in the
+/// realm the request is for.
+pub(crate) struct Asker {
+    pub resolver: Arc<dyn ActorResolver>,
+    /// The request's headers, its cookies under this service's own names.
+    pub headers: HeaderMap,
+    pub realm: Option<Arc<sts_core::realm::Realm>>,
+}
+
+impl Asker {
+    /// The person and the session, as they are now.
+    // A hot path, asked once for every request's row: no span.
+    pub(crate) fn who(&self) -> (String, String) {
+        let ask = || self.resolver.actor_of(&self.headers);
+        match &self.realm {
+            Some(r) => sts_core::realm::run_sync(r.clone(), ask),
+            None => ask(),
+        }
+    }
+}
+
 /// What one request's row is built from, beside the response.
 pub struct CallState {
+    pub(crate) asker: Option<Asker>,
     pub(crate) log: Option<Arc<AuditLog>>,
     pub(crate) incident: Mutex<i64>,
     pub(crate) body: Mutex<Option<(String, String)>>,
@@ -53,8 +75,12 @@ pub struct CallState {
 }
 
 impl CallState {
-    pub(crate) fn new(log: Option<Arc<AuditLog>>) -> Arc<CallState> {
+    pub(crate) fn new(
+        log: Option<Arc<AuditLog>>,
+        asker: Option<Asker>,
+    ) -> Arc<CallState> {
         Arc::new(CallState {
+            asker,
             log,
             incident: Mutex::new(0),
             body: Mutex::new(None),
@@ -110,6 +136,17 @@ pub fn reserve_incident() -> i64 {
         *n
     })
     .unwrap_or(0)
+}
+
+/// `audit.sessionIdOf(audit.currentRequest())`: the session this request's
+/// browser holds, by its stable sid and never its cookie's handle; empty
+/// for none, and outside a request.
+#[tracing::instrument(level = "debug")]
+pub fn session_id() -> String {
+    CALL.try_with(|state| state.asker.as_ref().map(|a| a.who().1))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// `res.locals.apiCaller = { name, owner }`: who the management API's

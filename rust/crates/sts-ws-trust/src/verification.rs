@@ -308,6 +308,12 @@ pub trait Directory: Send + Sync {
     /// S4U_DELEGATION_INFO is.
     fn application_of_transited(&self, service: &str) -> Option<String>;
     fn account_disabled(&self, name: &str) -> bool;
+    /// A [`Record::Authenticated`], as soon as it is made and before the
+    /// subject of whom it names is asked for: where people are made as they
+    /// arrive, this is when. The record is in the answer's too.
+    ///
+    /// [`Record::Authenticated`]: crate::operation::Record::Authenticated
+    fn met(&self, _record: &crate::operation::Record) {}
 }
 
 /// The application that declares an address.

@@ -350,6 +350,15 @@ pub fn footer(
             },
         },
     ];
+    // THE SESSION (#1332), beside the incident: both are in the box a person
+    // copies. The sid, and never the cookie's handle.
+    let sid = crate::call_log::session_id();
+    if !sid.is_empty() {
+        rows.push(DiagnosticRow {
+            label: text(t, "errorPages.session", &[]),
+            value: sid,
+        });
+    }
     rows.extend(diagnostics.iter().cloned());
     // ROOT-RELATIVE, LIKE EVERY LINK A SERVER-DRAWN PAGE CARRIES: the
     // realm's prefix is put on it as the page is sent (`put_prefix_back`,
