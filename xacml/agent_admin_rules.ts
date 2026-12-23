@@ -237,15 +237,18 @@ class AgentAdminRules {
       and(kind('agent-accountability'), act('sign'), caller('person'),
         relation('accountable')),
       // An owner's read, with owner:read.
-      and(owners('owner-read'), steward, kind('agent', 'agent-hold'),
-        act('read')),
+      and(owners('owner-read'), steward, act('read'), or(
+        and(kind('agent'),
+          act(...listed('ownerAgentActions', DEFAULTS.agent))),
+        and(kind('agent-hold'),
+          act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       // The owners and operators of an agent or a host, with owner:write or
       // in the portal, for the acts this policy lists.
       and(or(owners('owner'), standing('person')), steward, or(
         and(kind('agent'),
           act(...listed('ownerAgentActions', DEFAULTS.agent)),
           not(act('create', 'setApprovalPolicy', 'releaseQuarantine'))),
-        and(kind('agent-evidence'), act('offer', 'reveal', 'submit')),
+        and(kind('agent-evidence'), act('offer')),
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))),
         and(kind('agent-host'), standing('person'),
@@ -265,6 +268,9 @@ class AgentAdminRules {
           and(act('endSession'), state('session-of-request')))),
         and(kind('agent-standing'), relation('giver', 'held-person'),
           act('revoke')),
+        // The person a workload-evidence link was sent to.
+        and(kind('agent-evidence'), relation('addressee'),
+          act('read', 'submit')),
         and(kind('agent-sponsorship'), relation('offered'),
           act('accept', 'decline')))));
 
@@ -301,11 +307,16 @@ class AgentAdminRules {
         'or bind an agent host.',
         and(portal, kind('agent-host'), or(act('create', 'delete'),
           writes('displayName', 'clientId', 'spiffeIds')))],
+      ['not-addressee', 'A workload-evidence link is opened and submitted ' +
+        'by the person it was sent to.',
+        and(or(act('answer-link'), and(portal, kind('agent-evidence'))),
+          not(relation('addressee')))],
       ['not-theirs', 'The object is not this person\'s.',
         and(portal, not(act('list', 'grant')),
           not(kind('agent-accountability')),
           not(or(steward,
-            relation('delegator', 'approver', 'giver', 'offered'),
+            relation('delegator', 'approver', 'giver', 'offered',
+              'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
         'policy.',
@@ -320,9 +331,11 @@ class AgentAdminRules {
           standing('open', 'internal', 'person'), not(admitted))],
       ['quarantine', 'An administrator releases an agent from quarantine, ' +
         'and nobody else changes one that is in it.',
-        and(kind('agent'), not(administrator), not(trusted),
+        or(and(kind('agent'), not(administrator), not(trusted),
           or(act('releaseQuarantine'),
-            and(state('quarantined'), not(act('read')))))],
+            and(state('quarantined'), not(act('read'))))),
+        and(kind('agent-evidence'), act('submit'), state('quarantined'),
+          not(addressee('administrator'))))],
       ['not-accountable', 'The accountability record is signed by the ' +
         'person the realm names.',
         and(kind('agent-accountability'), not(admitted))],
@@ -359,9 +372,6 @@ class AgentAdminRules {
         'owner, an operator, or an administrator.',
         and(act('address'),
           not(addressee('owner', 'operator', 'administrator')))],
-      ['not-addressee', 'A workload-evidence link is submitted by the ' +
-        'person it was sent to.',
-        and(act('answer-link'), not(relation('addressee')))],
       ['resume', 'A delegation is resumed in the portal by the person who ' +
         'suspended it there, while its sponsor stands.',
         and(portal, kind('agent-delegation'), act('resume'),

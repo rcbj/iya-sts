@@ -2518,6 +2518,306 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## GET /account-api/agent-evidence
+
+`getAgentEvidenceLink`
+
+**What a workload-evidence link asks for**
+
+The agent a mailed link is about and its SPIFFE credentials, for the person the link was sent to. The link's token is in `X-Link-Token`. It signs nobody in. Nothing is spent. Without a token the answer says the page is opened from the link, and names no agent.
+
+The door of the portal's `GET /portal/agent-evidence`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `X-Link-Token` | header | string |  | The single-use secret the link carried in its fragment. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: What the link asks for.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | string |  | The agent's id. |
+| `agentName` | string |  | The agent's registered name, or empty. |
+| `credentials` | list |  |  |
+| `credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `credentials[].id` | string | yes |  |
+| `credentials[].ref` | string | yes | The SPIFFE ID. |
+| `expiresAt` | string |  | When the link stops working. |
+| `kind` | one of `evidence` | yes |  |
+| `refused` | string |  | Why the link was refused, in English. |
+| `submitted` | boolean |  | Whether the evidence was recorded. |
+| `token` | string |  | The token the request presented, for the page's own form. |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`, with the `view` the page is drawn from.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, the access policy refused the person, the link was sent to somebody else, or the person is no longer the agent's owner, an operator or an administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**503**: The link could not be confirmed unused, or the register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+## POST /account-api/agent-evidence
+
+`submitOwnAgentEvidence`
+
+**Record your workload evidence**
+
+Records the SHA-256 digest of `text` on the agent, as an administrator's `attestWorkload` does, and spends the link. The text is not kept. The link works once. It is not spent when the evidence itself is refused.
+
+The door of the portal's `POST /portal/agent-evidence`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `credential` | string | yes | Which of the agent's SPIFFE credentials the evidence is about, by its id. |
+| `expiresInDays` | integer | yes | How many days the evidence counts. |
+| `text` | string | yes | What you know of the workload. Only its digest is kept. |
+| `token` | string | yes | The token from the mailed link. |
+
+**200**: Recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `view` | object | yes | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`, with the `view` the page is drawn from.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, the access policy refused the person, the link was sent to somebody else, or the person is no longer the agent's owner, an operator or an administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**503**: The link could not be confirmed unused, or the register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
 ## GET /account-api/agent-hosts
 
 `getAgentHosts`

@@ -1273,6 +1273,8 @@ const ACTIONS = [
            'changed' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
+  { action: 'agent.evidence.offered', category: 'admin',
+    label: 'A workload-evidence link was mailed to a person' },
   { action: 'agent.delegation.cascaded', category: 'admin',
     label: 'A delegation was suspended or revoked with ' +
            'its agent or its sponsor' },
