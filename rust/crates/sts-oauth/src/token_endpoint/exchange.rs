@@ -30,15 +30,13 @@
 //! `issued_token_type` naming the access token; and the act is written to
 //! the delegation register ([`crate::delegation_acts`]).
 //!
+//! A `saml2` or `saml1` token, and a `jwt` this realm did not sign, is an
+//! ASSERTION FROM A DECLARED ISSUER ([`super::exchange_assertion`], #114).
+//! One that does not hold is refused in product; development reads the JWT
+//! unverified, as it reads any other.
+//!
 //! NOT HERE, and what this runtime answers meanwhile:
 //!
-//! * ASSERTIONS AS TOKENS (#114, `exchange_assertions.ts`): RFC 7523 and
-//!   RFC 7522 verification is the jwt-bearer and saml2-bearer grants',
-//!   which are not ported. A `saml2` or `saml1` type is not one this
-//!   runtime exchanges (`STS-OAUTH-0627`, the list naming what it takes); a
-//!   `jwt` this realm did not sign is the unverified token it would be with
-//!   no issuer declared — refused `STS-OAUTH-0555` / `0556` in product, read
-//!   in development.
 //! * KERBEROS TOKENS (#658, `krb5_tokens.ts`): the six Kerberos Token
 //!   Profile types are not taken (`STS-OAUTH-0627`), and one asked for is
 //!   refused `STS-OAUTH-0994` as Node refuses it with the output off (its
@@ -48,15 +46,17 @@
 //! * OPAQUE TOKENS (#501, off by default): a handle is not found, and reads
 //!   as a token this realm cannot verify.
 //! * A PERSON IN ANOTHER CELL (#98 D6): cells are not ported.
-//! * RFC 9396 DETAILS AND THE FINE-GRAINED BOUND (#564): this token endpoint
-//!   reads no `authorization_details`, and sts-xacml holds no fine-grained
-//!   policy, so no detail is carried or refused.
+//! * THE FINE-GRAINED POLICY ITSELF (#564): the bound of an exchange is
+//!   held (`STS-FGA-0017`), and a detail inside it is still refused
+//!   undecided at the mint (`STS-FGA-0015`).
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 
+use super::exchange_assertion::{consumed, is_assertion_type};
 use super::{s, values_of, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
+use crate::assertion_grant::Asserted;
 use crate::delegation_policy::{
     may_act_names, row_text, DelegationPolicy, NoDelegationDirectory, Question,
 };
@@ -71,14 +71,18 @@ pub const JWT_TYPE: &str = "urn:ietf:params:oauth:token-type:jwt";
 pub const DEVICE_SECRET_TYPE: &str =
     "urn:openid:params:token-type:device-secret";
 
-/// `EXCHANGE_TOKEN_TYPES`, the types this runtime exchanges: the four a
-/// token of this service can be. Node's table also carries `saml2`,
-/// `saml1` and the Kerberos Token Profile's six (see the module header).
-pub const TOKEN_TYPES: [(&str, &str); 4] = [
+pub const SAML2_TYPE: &str = "urn:ietf:params:oauth:token-type:saml2";
+pub const SAML1_TYPE: &str = "urn:ietf:params:oauth:token-type:saml1";
+
+/// `EXCHANGE_TOKEN_TYPES`, the types this runtime exchanges. Node's table
+/// also carries the Kerberos Token Profile's six (see the module header).
+pub const TOKEN_TYPES: [(&str, &str); 6] = [
     (ACCESS_TOKEN_TYPE, "access_token"),
     (REFRESH_TOKEN_TYPE, "refresh_token"),
     (ID_TOKEN_TYPE, "id_token"),
     (JWT_TYPE, "jwt"),
+    (SAML2_TYPE, "saml2"),
+    (SAML1_TYPE, "saml1"),
 ];
 
 /// The Kerberos Token Profile 1.1's six value types (`krb5_tokens.ts`).
@@ -502,7 +506,42 @@ impl TokenEndpoint {
             }
         }
         let mut subject_verified = true;
-        let mut subject = match self.signer.verify_own(&subject_jws, now) {
+        let mut subject_assertion: Option<Asserted> = None;
+        let subject_type = s(body.get("subject_token_type"));
+        let subject_type = subject_type.trim();
+        let own = match self.signer.verify_own(&subject_jws, now) {
+            Err(_) if is_assertion_type(subject_type) => {
+                let presented = (subject_token.as_str(), subject_type);
+                match self
+                    .exchanged_assertion(
+                        issuing,
+                        &issuer,
+                        presented,
+                        "subject_token",
+                    )
+                    .await
+                {
+                    Ok(found) => {
+                        subject_assertion = Some(found.held);
+                        Ok(found.claims)
+                    }
+                    Err(e)
+                        if e.nobody || strict || subject_type != JWT_TYPE =>
+                    {
+                        tracing::info!(
+                            "oauth2: a token exchange by \"{client_id}\" \
+                             presented a {subject_type} subject_token that \
+                             was refused: {}",
+                            e.description
+                        );
+                        return self.invalid(e.code, &e.description);
+                    }
+                    Err(e) => Err(e.description),
+                }
+            }
+            read => read.map_err(|e| e.to_string()),
+        };
+        let mut subject = match own {
             Ok(c) => c,
             Err(why) => {
                 if strict {
@@ -558,7 +597,7 @@ impl TokenEndpoint {
                 subject["username"] = json!(named);
             }
         }
-        if subject_verified {
+        if subject_verified && subject_assertion.is_none() {
             let kind = own_token_kind(&subject_token, &subject);
             let mismatch = kind_problem(
                 s(body.get("subject_token_type")).trim(),
@@ -610,12 +649,42 @@ impl TokenEndpoint {
         // THE ACTOR, verified by the same rule (#550's rule after it).
         let actor_token = s(body.get("actor_token"));
         let mut actor_claims: Option<Json> = None;
-        if crate::js::truthy(body.get("actor_token")) {
-            let declared = s(body.get("actor_token_type")).trim().to_string();
+        let mut actor_assertion: Option<Asserted> = None;
+        let declared = s(body.get("actor_token_type")).trim().to_string();
+        // As one of this realm's own, or not at all.
+        let own_actor = match actor_token.as_str() {
+            "" => None,
+            presented => self.signer.verify_own(presented, now).ok(),
+        };
+        if !actor_token.is_empty()
+            && is_assertion_type(&declared)
+            && own_actor.is_none()
+        {
+            let presented = (actor_token.as_str(), declared.as_str());
+            match self
+                .exchanged_assertion(issuing, &issuer, presented, "actor_token")
+                .await
+            {
+                Ok(found) => {
+                    actor_assertion = Some(found.held);
+                    actor_claims = Some(found.claims);
+                }
+                Err(e) if strict || declared != JWT_TYPE => {
+                    return self.invalid(e.code, &e.description);
+                }
+                Err(e) => tracing::debug!(
+                    "oauth2: the actor_token is read unverified: {}",
+                    e.description
+                ),
+            }
+        }
+        if crate::js::truthy(body.get("actor_token"))
+            && actor_assertion.is_none()
+        {
             if strict {
-                let claims = match self.signer.verify_own(&actor_token, now) {
-                    Ok(c) => c,
-                    Err(_) => {
+                let claims = match own_actor {
+                    Some(c) => c,
+                    None => {
                         tracing::info!(
                             "oauth2: product mode refused a token exchange by \
                              \"{}\": the actor_token did not verify against \
@@ -648,7 +717,7 @@ impl TokenEndpoint {
             } else {
                 // #116: development holds this realm's own actor_token to
                 // its declared type too — a TYPE check, not a trust check.
-                if let Ok(own) = self.signer.verify_own(&actor_token, now) {
+                if let Some(own) = own_actor {
                     let mismatch = kind_problem(
                         &declared,
                         own_token_kind(&actor_token, &own),
@@ -745,7 +814,12 @@ impl TokenEndpoint {
         });
         let subject_username = s(subject.get("username"));
         let subject_sub = s(subject.get("sub"));
-        if let Some(records) = &self.records {
+        // An assertion's subject was recorded where it was verified.
+        if let Some(records) = self
+            .records
+            .as_ref()
+            .filter(|_| subject_assertion.is_none())
+        {
             records.record_authentication(
                 &json!({
                     "presented": if !subject_username.is_empty() {
@@ -882,7 +956,7 @@ impl TokenEndpoint {
         } else {
             "impersonation".to_string()
         };
-        let own_subject_chain = subject_verified;
+        let own_subject_chain = subject_verified && subject_assertion.is_none();
         let prior_chain = prior_act_chain(
             &prior_act,
             if own_subject_chain { &issuer } else { "" },
@@ -934,8 +1008,12 @@ impl TokenEndpoint {
         } else {
             subject_sub.clone()
         };
-        let consumed_subject =
-            consumed_input("subject_token", &subject_jti, subject_verified);
+        let consumed_subject = match &subject_assertion {
+            Some(held) => consumed("subject_token", held),
+            None => {
+                consumed_input("subject_token", &subject_jti, subject_verified)
+            }
+        };
         let intermediary_what = if actor_claims.is_some() {
             format!(
                 "the actor named in the actor_token, exchanging through \
@@ -1107,6 +1185,14 @@ impl TokenEndpoint {
             grant: "token exchange".into(),
             ..Mint::default()
         };
+        if let Some(asked) = &issuing.details {
+            let own = own_subject_chain.then(|| {
+                subject.get("authorization_details").unwrap_or(&Json::Null)
+            });
+            if let Err((code, why)) = self.rich().exchange_bound(asked, own) {
+                return self.details_refused(code, &why);
+            }
+        }
         let mut exchanged = match self.issue(issuing, opts).await {
             Ok(v) => v,
             Err(a) => return a,
@@ -1127,9 +1213,11 @@ impl TokenEndpoint {
             let application_id = audience_application
                 .as_ref()
                 .map(|a| s(a.get("identifier")));
-            let mut consumed = vec![consumed_subject];
-            if let Some(c) = &actor_claims {
-                consumed.push(json!({
+            let mut inputs = vec![consumed_subject];
+            if let Some(held) = &actor_assertion {
+                inputs.push(consumed("actor_token", held));
+            } else if let Some(c) = &actor_claims {
+                inputs.push(json!({
                     "kind": "actor_token",
                     "identifier": s(c.get("jti")),
                     "note": format!("{} — its `sub` is what goes into the \
@@ -1242,7 +1330,7 @@ impl TokenEndpoint {
                     },
                 },
                 "authorizedBy": row_text(&decision),
-                "consumed": consumed,
+                "consumed": inputs,
                 "produced": produced,
                 "sessionId": "",
             }));

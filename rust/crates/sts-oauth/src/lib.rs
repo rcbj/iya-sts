@@ -66,6 +66,7 @@ pub mod answer;
 pub mod answered;
 pub mod assertion_grant;
 pub mod assertion_jwe;
+pub mod authorization_details;
 pub mod authorization_servers;
 pub mod authorize;
 pub mod bcp;

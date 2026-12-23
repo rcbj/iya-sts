@@ -284,6 +284,87 @@ pub fn advertised(rows: &[&'static Row], format: Format) -> Json {
         .collect()
 }
 
+/// `parseClaimsDescriptions()`: the claims an authorization detail asks for
+/// (Appendix A.1), or why it cannot be granted; `Null` where it names none.
+/// Each path is one this issuer's metadata advertises for the format.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn asked_for(
+    raw: &Json,
+    advertised: &Json,
+    config_id: &str,
+) -> Result<Json, String> {
+    if raw.is_null() {
+        return Ok(Json::Null);
+    }
+    let Some(asked) = raw.as_array().filter(|all| !all.is_empty()) else {
+        return Err("the claims member of an authorization detail must be a \
+                    non-empty array of claims description objects (OID4VCI \
+                    Appendix A.1)."
+            .into());
+    };
+    let known: Vec<&Json> = advertised
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|one| &one["path"])
+        .collect();
+    let mut out: Vec<Json> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for (i, one) in asked.iter().enumerate() {
+        if !one.is_object() {
+            return Err(format!(
+                "claims[{i}] is not a claims description object."
+            ));
+        }
+        let path = &one["path"];
+        let Some(parts) = path.as_array().filter(|all| !all.is_empty()) else {
+            return Err(format!(
+                "claims[{i}].path must be a non-empty claims path pointer \
+                 array (OID4VCI Appendix B)."
+            ));
+        };
+        let bad = parts.iter().position(|part| {
+            !(part.is_string()
+                || part.is_null()
+                || part.as_f64().is_some_and(|n| n.fract() == 0.0))
+        });
+        if let Some(j) = bad {
+            return Err(format!(
+                "claims[{i}].path[{j}] must be a string, null or an integer \
+                 (OID4VCI Appendix B)."
+            ));
+        }
+        if out.iter().any(|seen| &seen["path"] == path) {
+            return Err(format!(
+                "the claim {path} is described twice; OID4VCI Appendix A.3 \
+                 says a repeated claims description MUST abort the \
+                 processing."
+            ));
+        }
+        let mut entry = json!({ "path": path });
+        match one.get("mandatory") {
+            None => {}
+            Some(Json::Bool(must)) => entry["mandatory"] = json!(must),
+            Some(_) => {
+                return Err(format!("claims[{i}].mandatory must be a boolean."))
+            }
+        }
+        if !known.contains(&path) {
+            unknown.push(path.to_string());
+        }
+        out.push(entry);
+    }
+    if unknown.is_empty() {
+        return Ok(Json::Array(out));
+    }
+    Err(format!(
+        "this issuer does not advertise {} for credential_configuration_id \
+         \"{config_id}\". Its metadata lists the claims it can carry in \
+         credential_configurations_supported.",
+        unknown.join(", ")
+    ))
+}
+
 /// `rowsForPaths()`: the rows an authorization's `claims` paths name.
 /// `element` is the path an mdoc carries a claim at, if it does.
 #[tracing::instrument(level = "debug", skip_all)]
