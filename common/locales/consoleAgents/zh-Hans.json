@@ -30,6 +30,7 @@
   "credentials": "凭证",
   "attestations": "证明",
   "kind": "类型",
+  "tenant": "租户（仅工作负载）",
   "ref": "引用",
   "status": "状态",
   "usable": "可用",

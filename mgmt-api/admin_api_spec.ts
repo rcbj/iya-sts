@@ -243,6 +243,11 @@ class AdminApiSpec {
         String(path || '') === '/admin-api/agent-standing/enable') {
       return 'admin:security';
     }
+    // And every write of an agent platform registration (#3028).
+    if (String(method).toUpperCase() === 'POST' &&
+        /^\/admin-api\/agent-platforms\//.test(String(path || ''))) {
+      return 'admin:security';
+    }
     // A POST the route table marks readsOnly (#2447). The gate asks
     // admin:read of POST /admin-api/transactions/status and of conditional
     // access's export, simulate and history (#1396). This copy cannot

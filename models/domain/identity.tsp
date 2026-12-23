@@ -658,6 +658,70 @@ model AgentDelegation {
 
 @domain(#{
   area: "Identity",
+  entry: "agentPlatform",
+  what: "An outside platform whose agent assertions this realm redeems. It says who is believed. It authorizes nothing by itself."
+})
+model AgentPlatform {
+  @fromAttr(#{attr: "cn"})
+  identifier: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformName"})
+  name?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformProfile"})
+  profile?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformIssuer"})
+  issuer?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformTenantClaim"})
+  tenantClaim?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformTenantValue"})
+  tenantValue?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformJwks"})
+  jwks?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformJwksUri"})
+  jwksUri?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformSponsor"})
+  sponsor?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformScope"})
+  scopes?: string[];
+
+  @fromAttr(#{attr: "stsAgentPlatformAudience"})
+  audiences?: string[];
+
+  @fromAttr(#{attr: "stsAgentPlatformHost"})
+  host?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformFirstUse"})
+  firstUse?: boolean;
+
+  @fromAttr(#{attr: "stsAgentPlatformAgentLimit"})
+  agentLimit?: integer;
+
+  @fromAttr(#{attr: "stsAgentPlatformDelegationDays"})
+  delegationDays?: integer;
+
+  @fromAttr(#{attr: "stsAgentPlatformFederation"})
+  federation?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformStatus"})
+  status?: string;
+
+  @fromAttr(#{attr: "stsAgentPlatformCreatedBy"})
+  createdBy?: string;
+
+  @derived(#{how: "The trust realm whose directory holds the entry."})
+  realm: string;
+}
+
+@domain(#{
+  area: "Identity",
   entry: "person",
   what: "What this service keeps about a person beyond their profile and credentials: federation links, delegation, consent and SPIFFE subjects."
 })

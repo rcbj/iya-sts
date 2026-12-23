@@ -11034,6 +11034,26 @@ class Credentials {
     return answer;
   }
 
+  // THE PLATFORM REGISTER (#3028), for `common/agent_platforms.ts`.
+  /**
+   * Calls one of the directory's hooks over `ou=agentPlatforms`. With no
+   * directory loaded nothing is registered and nothing can be.
+   *
+   * @param operation - the hook's name
+   * @param args - its arguments
+   * @returns the hook's answer
+   */
+  agentPlatformStore(operation: string, args: any[]): any {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Credentials.agentPlatformStore(). ' + operation);
+    const there = !!directory && typeof directory[operation] === 'function';
+    const answer = there ? directory[operation].apply(null, args)
+      : (operation === 'listAgentPlatformEntries' ? [] : false);
+    log.debug('Leaving Credentials.agentPlatformStore(). ' + there);
+    return answer;
+  }
+
   // THE CLAIMS PROVIDER REGISTER AND A PERSON'S TOKENS AT EACH (#147), for
   // `oauth-oidc/claims_providers.ts`: the directory function of that name,
   // or an empty answer where no directory is loaded (`oidfedStore()`'s

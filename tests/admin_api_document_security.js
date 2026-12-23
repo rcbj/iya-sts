@@ -172,7 +172,9 @@ async function run(t) {
     // Turning standing approval on or off (#3028) takes it too.
     const policyWrite = row.method.toUpperCase() !== 'GET' &&
                         (row.path === '/admin-api/policies/{action}' ||
-                         row.path === '/admin-api/agent-standing/enable');
+                         row.path === '/admin-api/agent-standing/enable' ||
+                         row.path.indexOf('/admin-api/agent-platforms/') ===
+                           0);
     // AND A REMOTE PEP'S DECISION RECORDS (#1827), xacml:pep-audit.
     const pepFeed = row.method.toUpperCase() === 'POST' &&
                     row.path === '/admin-api/pep-audit';

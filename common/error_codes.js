@@ -26655,6 +26655,89 @@ const CODES = [
       'assertion authorization grant, which only its own grant redeems ' +
       '(#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0605',
+    summary: 'An agent platform registration was refused because a field ' +
+      'was not usable (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0606',
+    summary: 'The agent platform register could not be read or written ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0607',
+    summary: 'An act named an agent platform registration that does not ' +
+      'exist (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0608',
+    summary: 'An agent platform registration was refused because its ' +
+      'issuer and tenant are already registered, or would match ' +
+      'two registrations (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0609',
+    summary: 'An agent platform registration was refused because the ' +
+      'realm holds as many as it may (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0610',
+    summary: 'An agent platform registration was refused because its ' +
+      'sponsor is not a person of the realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0611',
+    summary: 'A write of an agent platform registration was refused ' +
+      'because the caller is not a Security Administrator ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0612',
+    summary: 'An unknown act on an agent platform registration was ' +
+      'refused (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0613',
+    summary: 'A platform\'s assertion was refused because of its ' +
+      'algorithm or a claim its profile requires (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0614',
+    summary: 'A platform\'s assertion was refused because no key of its ' +
+      'registration verifies it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0615',
+    summary: 'A platform\'s assertion was refused because its audience ' +
+      'is not the issuer identifier of the realm alone (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0616',
+    summary: 'A platform\'s assertion was refused because it is expired, ' +
+      'not valid yet or valid for too long (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0617',
+    summary: 'A platform\'s assertion was refused because the request ' +
+      'proved no key, or not the key it names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0618',
+    summary: 'A platform\'s assertion was refused because it was already ' +
+      'used (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0619',
+    summary: 'A platform\'s assertion could not be judged, because ' +
+      'something it is judged by could not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0620',
+    summary: 'The public keys of a registered agent platform could not ' +
+      'be fetched (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0621',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because it was issued to another client (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0622',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because no one person is linked to its subject (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0623',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because it names another actor than the agent presenting ' +
+      'it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0624',
+    summary: 'A platform\'s assertion was refused because neither it nor ' +
+      'the request names one of several audiences (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

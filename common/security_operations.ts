@@ -31,6 +31,8 @@
 //   * `attestation` — `agents.requireAttestation` (#3028): whether an
 //     agent's use needs current workload evidence. Turning it off lets an
 //     agent whose workload nobody has checked go on.
+//   * `platform` — any write of an agent platform registration (#3028): it
+//     says whose signature this realm believes about agents.
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
@@ -83,7 +85,7 @@ const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
   '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
-  '/admin/agent-standing/enable']);
+  '/admin/agent-standing/enable', '/admin/agent-platforms']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -132,7 +134,7 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' | 'standing' |
-    'attestation';
+    'attestation' | 'platform';
   detail: string;
 }
 
@@ -409,6 +411,12 @@ class SecurityOperations {
       case '/admin/agent-standing/enable':
         answer = { kind: 'standing',
           detail: 'it turns standing approval on or off' };
+        break;
+      // EVERY WRITE OF A PLATFORM REGISTRATION (#3028): it decides whose
+      // signature makes an agent of this realm.
+      case '/admin/agent-platforms':
+        answer = { kind: 'platform',
+          detail: 'it decides which platform\'s agents this realm believes' };
         break;
       default:
         answer = null;

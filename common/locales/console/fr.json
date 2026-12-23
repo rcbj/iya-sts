@@ -132,6 +132,7 @@
   "nav.applications": "Applications",
   "nav.devices": "Appareils",
   "nav.agents": "Agents",
+  "nav.agent-platforms": "Plateformes d’agents",
   "nav.hardware-tokens": "Jetons matériels",
   "nav.hardware-tokens-settings": "Jetons matériels",
   "nav.piv": "PIV",

@@ -179,12 +179,17 @@ interface Cred {
   // An outside platform's workload only: who named it, and the name.
   issuer?: string;
   subject?: string;
+  // The value that tells the issuer's tenants apart, where it has several,
+  // and the platform registration that made the record, where one did.
+  tenant?: string;
+  platform?: string;
 }
 
 // A name and who gave it: what an outside issuer calls a workload.
 interface Pair {
   issuer: string;
   subject: string;
+  tenant?: string;
 }
 
 interface Attestation {
@@ -341,6 +346,10 @@ const DIGEST_SLOT = 'attestation-digest';
 // The index's kind for the owner and the operators, which is how a person
 // is told they own an agent without the register being read.
 const STEWARD_SLOT = 'steward';
+
+// The index's kind for the platform registration that made an agent, which
+// is how a registration's agents are counted.
+const PLATFORM_SLOT = 'platform';
 
 const NOT_STEWARDS = 'Only an administrator may bind that credential, ' +
   'except an OAuth client whose application you own.';
@@ -1398,6 +1407,10 @@ class Agents {
       return Agents.slotOf(cred.kind, cred.ref);
     }).concat(bundle.attestations.map(function (att: Attestation): string {
       return Agents.slotOf(DIGEST_SLOT, att.digest);
+    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
+      return !!cred.platform;
+    }).map(function (cred: Cred): string {
+      return Agents.slotOf(PLATFORM_SLOT, String(cred.platform));
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
@@ -1474,20 +1487,20 @@ class Agents {
    * kept out of both, and quoting leaves one reading. Nothing is trimmed or
    * folded, because both are compared as exact strings.
    *
-   * THE MIDDLE MEMBER IS THE TENANT'S, and is empty today. Where one issuer
-   * serves several tenants the namespace is the REGISTRATION, the issuer
-   * and the value of the claim that tells its tenants apart (section 6.3),
-   * and that value goes there. A reference stored without one stays what it
-   * is: the issuer whole.
+   * THE MIDDLE MEMBER IS THE TENANT'S. Where one issuer serves several
+   * tenants the namespace is the REGISTRATION, the issuer and the value of
+   * the claim that tells its tenants apart (section 6.3), and that value goes
+   * there. A reference stored without one is the issuer whole.
    *
    * @param issuer - the issuer identifier
    * @param subject - the subject under it
+   * @param tenant - the tenant's value, where the issuer has several
    * @returns the reference
    */
-  static pairRef(issuer: string, subject: string): string {
+  static pairRef(issuer: string, subject: string, tenant?: string): string {
     helpers.log.debug("Entering Agents.pairRef().");
     helpers.log.debug("Leaving Agents.pairRef().");
-    return JSON.stringify([issuer, '', subject]);
+    return JSON.stringify([issuer, tenant || '', subject]);
   }
 
   /**
@@ -1528,6 +1541,57 @@ class Agents {
     });
     log.debug("Leaving Agents.holders(). " + out.length);
     return out;
+  }
+
+  /**
+   * How many agents a platform registration made that are not at the end of
+   * their lifecycle. Throws as `holders()` does.
+   *
+   * @param platformId - the registration
+   * @returns how many
+   */
+  madeBy(platformId: string): number {
+    const { log } = this.deps;
+    log.debug("Entering Agents.madeBy().");
+    const out = this.holders(PLATFORM_SLOT, platformId).filter(
+      function (held: Held): boolean {
+        return UPDATABLE.indexOf(held.lifecycle) >= 0;
+      }).length;
+    log.debug("Leaving Agents.madeBy(). " + out);
+    return out;
+  }
+
+  /**
+   * The agent an outside platform's workload is, from the pair it is known
+   * by. A workload that was ever recorded is KNOWN, whatever became of the
+   * credential or its agent: a retired workload does not come back as a new
+   * one. Throws as `holders()` does.
+   *
+   * @param issuer - the issuer
+   * @param subject - the subject under it
+   * @param tenant - the tenant's value, or ''
+   * @returns whether it is known; the one agent that records it, or '' for
+   *   none or several; and whether the credential is active
+   */
+  workloadOf(issuer: string, subject: string, tenant: string):
+      { known: boolean, agentId: string, active: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.workloadOf().");
+    const ref = Agents.pairRef(issuer, subject, tenant);
+    const all = this.holders(OUTSIDE, ref);
+    const live = all.filter(function (held: Held): boolean {
+      const bundle = Agents.bundle(held.records);
+      return !!bundle && bundle.credentials.some(function (cred: Cred) {
+        return cred.kind === OUTSIDE && cred.ref === ref &&
+          cred.status === 'active';
+      });
+    });
+    const one = live.length === 1 ? live[0]
+      : (!live.length && all.length === 1 ? all[0] : null);
+    log.debug("Leaving Agents.workloadOf(). " + all.length);
+    return { known: all.length > 0,
+             agentId: one ? 'urn:uuid:' + one.identifier : '',
+             active: live.length === 1 };
   }
 
   /**
@@ -2581,7 +2645,9 @@ class Agents {
     // disagree names nobody and is not read.
     let bad = row.kind === OUTSIDE && (typeof row.issuer !== 'string' ||
       typeof row.subject !== 'string' ||
-      row.ref !== Agents.pairRef(row.issuer, row.subject));
+      ['undefined', 'string'].indexOf(typeof row.tenant) < 0 ||
+      ['undefined', 'string'].indexOf(typeof row.platform) < 0 ||
+      row.ref !== Agents.pairRef(row.issuer, row.subject, row.tenant));
     row.history.forEach(function (item: Json): void {
       const event = Agents.credEvent(item);
       if (!event) {
@@ -2601,6 +2667,8 @@ class Agents {
     if (row.kind === OUTSIDE) {
       out.issuer = row.issuer;
       out.subject = row.subject;
+      out.tenant = row.tenant;
+      out.platform = row.platform;
     }
     helpers.log.debug("Leaving Agents.cred().");
     return out;
@@ -2800,6 +2868,7 @@ class Agents {
         ref: cred.ref,
         issuer: cred.issuer === undefined ? null : cred.issuer,
         subject: cred.subject === undefined ? null : cred.subject,
+        tenant: cred.tenant || null,
         status: cred.status,
         rotatedFrom: cred.rotatedFrom || null,
         usable: Agents.usable(cred.status, effective),
@@ -2932,14 +3001,18 @@ class Agents {
         function (value: unknown): boolean {
           return typeof value !== 'string' || !value.trim() ||
             value.length > properties.AGENT_TEXT_MAX || CONTROL.test(value);
-        });
+        }) || (given(sent.tenant) && (typeof sent.tenant !== 'string' ||
+          sent.tenant.length > properties.AGENT_TEXT_MAX ||
+          CONTROL.test(sent.tenant)));
       log.debug("Leaving Agents.reference(). A pair: " + !bad);
       return bad ? { ok: false, sentence: 'Name the workload by its ' +
         'issuer and its subject.' } :
-        { ok: true, ref: Agents.pairRef(sent.issuer, sent.subject),
-          pair: { issuer: sent.issuer, subject: sent.subject } };
+        { ok: true,
+          ref: Agents.pairRef(sent.issuer, sent.subject, sent.tenant),
+          pair: { issuer: sent.issuer, subject: sent.subject,
+                  tenant: sent.tenant || undefined } };
     }
-    if (given(sent.issuer) || given(sent.subject)) {
+    if (given(sent.issuer) || given(sent.subject) || given(sent.tenant)) {
       log.debug("Leaving Agents.reference(). A pair for another kind.");
       return { ok: false, sentence: 'Only a workload credential has an ' +
         'issuer and a subject.' };
@@ -3152,6 +3225,10 @@ class Agents {
       ref: named.ref,
       issuer: named.pair && named.pair.issuer,
       subject: named.pair && named.pair.subject,
+      tenant: named.pair && named.pair.tenant,
+      // Said by the registration that is making the agent, never by a body
+      // an administrator or an owner sent.
+      platform: who.kind === 'platform' ? who.sub : undefined,
       status: status,
       rotatedFrom: '',
       history: [Agents.event(actor, 'issue', '', status)]
@@ -3234,6 +3311,8 @@ class Agents {
       ref: named.ref,
       issuer: named.pair && named.pair.issuer,
       subject: named.pair && named.pair.subject,
+      tenant: named.pair && named.pair.tenant,
+      platform: current.platform,
       status: status,
       rotatedFrom: current.id,
       history: [Agents.event(actor, 'rotate', '', status)]
@@ -4907,6 +4986,8 @@ export = {
   ownership: slot.forward('ownership'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
+  workloadOf: slot.forward('workloadOf'),
+  madeBy: slot.forward('madeBy'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),
