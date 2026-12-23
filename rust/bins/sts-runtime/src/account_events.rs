@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
+use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 
@@ -31,6 +32,8 @@ pub(crate) enum Change {
     Recovery(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
+    /// An OAuth grant that a revocation ended.
+    Grant(Box<EndedGrant>),
     /// `noteApplicationRemoved()`: an application's entry is gone.
     ApplicationRemoved {
         identifier: String,

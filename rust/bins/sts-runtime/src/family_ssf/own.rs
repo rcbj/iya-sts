@@ -531,8 +531,9 @@ impl SurfaceRealm for Here {
             })
         };
         let now = chrono::Utc::now().timestamp_millis();
+        let act = sts_oauth::grant_signals::Act::by("policy");
         let gone =
-            register.revoke_where(&realm::current_id(), &named, why, now);
+            register.revoke_where(&realm::current_id(), &named, why, act, now);
         match failed.into_inner() {
             Some(e) => Err(e),
             None => Ok(gone),

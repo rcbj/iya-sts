@@ -18,12 +18,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use indexmap::IndexSet;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
 use sts_core::unit;
 use sts_credentials::js::string_or;
 use sts_directory::{Directory as Tree, EntryExt as _};
+use sts_oauth::grant_signals::EndedGrant;
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
@@ -51,6 +53,7 @@ enum Due {
     ChangeRequired(Json),
     Recovery(Json),
     Certificate(Json),
+    Grant(Box<EndedGrant>),
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
     Entry(Written),
@@ -78,6 +81,10 @@ impl Due {
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
             }
+            Due::Grant(ended) if ended.username.is_empty() => {
+                format!("a {}", ended.application)
+            }
+            Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Entry(written) => format!("p {}", written.username),
         }
@@ -86,7 +93,27 @@ impl Due {
 
 /// The lines, by realm and account. One that is here has a task on it.
 #[derive(Default)]
-pub(super) struct Lines(Mutex<HashMap<String, VecDeque<Due>>>);
+pub(super) struct Lines(
+    Mutex<HashMap<String, VecDeque<Due>>>,
+    // The grants told of, by realm: the last ones, and a grant told of twice
+    // is a duplicate a receiver takes (CAEP section 3.1).
+    Mutex<IndexSet<(String, String)>>,
+);
+
+/// How many grants a process remembers having told of.
+const GRANTS_TOLD: usize = 5000;
+
+impl Lines {
+    // Whether this grant of the ambient realm was not told of here before.
+    fn first_of(&self, grant: &str) -> bool {
+        let mut told = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = told.insert((realm::current_id(), grant.to_string()));
+        while told.len() > GRANTS_TOLD {
+            told.shift_remove_index(0);
+        }
+        first
+    }
+}
 
 impl Lines {
     // Whether the line was empty, and so wants a task.
@@ -191,6 +218,13 @@ impl Here {
                 let names = names_in(&string_or(change.get("pem"), ""));
                 let raised = certificate_changed(&change, &names);
                 self.credential_event(rt, &raised.notice)
+            }
+            // One act revokes a grant as several tokens: it is told once.
+            Due::Grant(ended) => {
+                if !self.lines.first_of(&ended.grant_id) {
+                    return Ok(Emitted::default());
+                }
+                self.oauth_grant_event(rt, &ended)
             }
             // `accountSignals.applicationPurged()`.
             Due::ApplicationRemoved { identifier, dn } => self.account_act(
@@ -335,6 +369,7 @@ impl Listener for Hearing {
             Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
             Change::Certificate(change) => Due::Certificate(change),
+            Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {
                 identifier,
                 dn,

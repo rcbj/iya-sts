@@ -22,6 +22,7 @@ use sts_core::realm;
 use sts_core::unit;
 use sts_credentials::js::string_or;
 use sts_directory::{DomainMap, FromOptions};
+use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
@@ -261,6 +262,71 @@ impl Here {
                 },
             },
         )
+    }
+
+    /// `announce(one)`: an OAuth grant that ended, and before it the risk
+    /// where its credential was used twice.
+    pub(super) fn oauth_grant_event(
+        &self,
+        rt: &Handle,
+        ended: &EndedGrant,
+    ) -> Result<Emitted, StoreError> {
+        if !self.acts_on("revoked") {
+            tracing::info!(
+                "caep: OAuth grant {} of \"{}\" was revoked and NO \
+                 session-revoked was sent: caep.enabled, caep.autoEmit or \
+                 caep.autoEmitTypes excludes it.",
+                ended.grant_id,
+                ended.client_id
+            );
+            return Ok(Emitted::default());
+        }
+        let session = json!({ "format": "opaque", "id": ended.session() });
+        let subject = if ended.application.is_empty() {
+            let mut sub = self.subject_for_name(&ended.username);
+            for other in [&ended.sub, &ended.username] {
+                if sub.is_empty() {
+                    sub = other.clone();
+                }
+            }
+            json!({ "format": "complex",
+                    "user": { "format": "iss_sub", "iss": self.issuer(None),
+                              "sub": sub },
+                    "session": session })
+        } else {
+            json!({ "format": "complex",
+                    "application": { "format": "opaque",
+                                     "id": ended.application },
+                    "session": session })
+        };
+        let raise = |kind: &str, values: Json, entity: &str| {
+            self.protocol_event(
+                rt,
+                Raising {
+                    protocol: "OAuth 2.0",
+                    uri: format!("{CAEP_PREFIX}{kind}"),
+                    subject: Some(subject.clone()),
+                    values,
+                    why: Reasons {
+                        initiating_entity: entity.to_string(),
+                        admin: ended.reason_admin(),
+                        user: ended.reason_user(),
+                        ..Reasons::default()
+                    },
+                },
+            )
+        };
+        let mut all = Emitted::default();
+        if !ended.replay.is_empty() && self.acts_on("risk") {
+            let risk = json!({ "principal": "SESSION",
+                               "current_level": "HIGH",
+                               "risk_reason": ended.replay });
+            all = raise("risk-level-change", risk, "policy")?;
+        }
+        let gone = raise("session-revoked", json!({}), &ended.entity)?;
+        all.sent += gone.sent;
+        all.streams += gone.streams;
+        Ok(all)
     }
 
     // ---- an account ------------------------------------------------------

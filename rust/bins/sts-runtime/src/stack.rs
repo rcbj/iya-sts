@@ -895,6 +895,10 @@ impl Stack {
             settings.clone(),
             revoked,
         );
+        let hears = signals.clone();
+        tokens.tell_of_grants(Arc::new(move |ended| {
+            hears.say(crate::account_events::Change::Grant(Box::new(ended)));
+        }));
         // THE IDENTITY REGISTER (`admin_stats.users`), declared before the
         // store opens and written by every sign-in the session core
         // records (`recordAuthentication()`): the token register's
