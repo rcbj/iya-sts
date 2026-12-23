@@ -581,12 +581,14 @@ async fn told_by_one_node(units: bool) {
     let kek = std::env::temp_dir().join(format!("sts-ssf-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     let more = |name: &str| {
+        // Another test's node of the same name would hold its place.
+        let node = format!("{name}-{run}");
         let mut out = hears_all(units);
         out["persistence"]["mode"] = json!("postgres");
         out["persistence"]["atomicUnits"] = json!(units);
         out["persistence"]["databaseUrl"] = json!(url);
         out["persistence"]["databaseTlsRejectUnauthorized"] = json!(false);
-        out["cluster"] = json!({ "mode": "active-active", "nodeName": name });
+        out["cluster"] = json!({ "mode": "active-active", "nodeName": node });
         out["keys"] = json!({ "source": "persisted", "kekProvider": "file",
                               "kekFile": kek.to_str().unwrap() });
         out["global"] = json!({ "publicBaseUrl": "http://sts.example" });

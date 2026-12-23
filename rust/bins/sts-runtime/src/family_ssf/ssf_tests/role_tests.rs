@@ -498,12 +498,14 @@ async fn at_two_nodes(units: bool) {
     let kek = std::env::temp_dir().join(format!("sts-role-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     let more = |name: &str| {
+        // Another test's node of the same name would hold its place.
+        let node = format!("{name}-{run}");
         json!({
             "persistence": {
                 "mode": "postgres", "atomicUnits": units, "databaseUrl": url,
                 "databaseTlsRejectUnauthorized": false,
             },
-            "cluster": { "mode": "active-active", "nodeName": name },
+            "cluster": { "mode": "active-active", "nodeName": node },
             "keys": { "source": "persisted", "kekProvider": "file",
                       "kekFile": kek.to_str().unwrap() },
             "global": { "publicBaseUrl": "http://sts.example" },

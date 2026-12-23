@@ -590,12 +590,14 @@ async fn one_partner_set_at_two_nodes(atomic: bool) {
     // The same at every run: the store keeps what it sealed.
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     let more = |name: &str| {
+        // Another test's node of the same name would hold its place.
+        let node = format!("{name}-{run}");
         let mut out = plain(atomic);
         out["persistence"]["mode"] = json!("postgres");
         out["persistence"]["databaseUrl"] = json!(url);
         out["persistence"]["databaseTlsRejectUnauthorized"] = json!(false);
         out["ssf"]["actOnSignalsInDevelopment"] = json!(true);
-        out["cluster"] = json!({ "mode": "active-active", "nodeName": name });
+        out["cluster"] = json!({ "mode": "active-active", "nodeName": node });
         out["keys"] = json!({ "source": "persisted", "kekProvider": "file",
                               "kekFile": kek.to_str().unwrap() });
         out["global"] = json!({ "publicBaseUrl": "http://sts.example" });

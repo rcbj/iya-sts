@@ -361,12 +361,14 @@ async fn claimed_at_two_nodes(units: bool, at_once: bool) {
     let kek = std::env::temp_dir().join(format!("sts-claim-kek-{id}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     let more = |name: &str| {
+        // Another test's node of the same name would hold its place.
+        let node = format!("{name}-{id}");
         json!({
             "persistence": {
                 "mode": "postgres", "atomicUnits": units, "databaseUrl": url,
                 "databaseTlsRejectUnauthorized": false,
             },
-            "cluster": { "mode": "active-active", "nodeName": name },
+            "cluster": { "mode": "active-active", "nodeName": node },
             "keys": { "source": "persisted", "kekProvider": "file",
                       "kekFile": kek.to_str().unwrap() },
             "global": { "publicBaseUrl": "http://sts.example" },
