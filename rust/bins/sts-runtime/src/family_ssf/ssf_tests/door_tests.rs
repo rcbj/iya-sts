@@ -8,7 +8,7 @@
 //! them.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::Request;
@@ -117,7 +117,11 @@ impl Drop for Peer {
 fn plain(atomic: bool) -> Json {
     let mut out = json!({
         "persistence": { "mode": "memory" },
-        "ssf": { "pushAllowHttp": true, "minVerificationInterval": 0 },
+        // The machine may be busy: a request is given all the time there is,
+        // and no partner is polled but where a test asks for it.
+        "ssf": { "pushAllowHttp": true, "minVerificationInterval": 0,
+                 "pushTimeoutMs": 60_000, "foreignTimeoutMs": 60_000,
+                 "foreignPollS": 86_400 },
         "federation": { "outboundAllowHttp": true },
         "adminApi": { "authRequired": false },
     });
@@ -182,12 +186,17 @@ impl Service {
 async fn pushed_once_it_is_kept(atomic: bool) {
     let on = Service::start(plain(atomic)).await;
     let ann = basic("ann");
-    let slow = Duration::from_secs(4);
-    let to = Peer::start(move |got: Got| async move {
-        if got.path == "/slow" {
-            tokio::time::sleep(slow).await;
+    // `/slow` answers nobody until it is told to.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let shut = gate.clone();
+    let to = Peer::start(move |got: Got| {
+        let shut = shut.clone();
+        async move {
+            if got.path == "/slow" {
+                shut.acquire().await.unwrap().forget();
+            }
+            StatusCode::ACCEPTED.into_response()
         }
-        StatusCode::ACCEPTED.into_response()
     })
     .await;
     let mut ids = Vec::new();
@@ -210,9 +219,13 @@ async fn pushed_once_it_is_kept(atomic: bool) {
     assert_eq!(got[0].kind, SET);
     let said = claims_of(&got[0].body);
     assert_eq!(said["events"][VERIFICATION]["state"], "s");
+    let counted = |what: &str| {
+        let rows = on.rows("ssf_streams.streams");
+        let row = rows.into_iter().find(|(id, _)| *id == ids[1]).unwrap();
+        row.1["counters"][what].as_u64().unwrap_or(0)
+    };
     // An act does not wait for a receiver that takes its time, nor does
-    // the act after it.
-    let begun = Instant::now();
+    // the act after it: both are answered and no push has ended.
     for _ in 0..2 {
         let act = json!({ "stream_id": ids[1] });
         let path = "/admin-api/ssf/verify".to_string();
@@ -222,16 +235,12 @@ async fn pushed_once_it_is_kept(atomic: bool) {
         assert!(why.starts_with("Queued, and pushed once"), "{said}");
         assert_eq!(said["report"]["delivered"], json!(false));
     }
-    assert!(begun.elapsed() < slow, "{:?}", begun.elapsed());
+    assert_eq!((counted("delivered"), counted("failed")), (0, 0));
+    gate.add_permits(2);
     assert_eq!(to.until("/slow", 2).await.len(), 2);
     // Every push is settled: each was counted, and nothing is queued.
-    let delivered = || {
-        let rows = on.rows("ssf_streams.streams");
-        let row = rows.into_iter().find(|(id, _)| *id == ids[1]).unwrap();
-        row.1["counters"]["delivered"].as_u64()
-    };
     let settled = async {
-        while delivered() != Some(2) {
+        while counted("delivered") != 2 {
             tokio::task::yield_now().await;
         }
     };
