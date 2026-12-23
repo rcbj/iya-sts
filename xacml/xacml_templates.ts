@@ -85,6 +85,8 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import model = require('./xacml_model');
+// The access-control rules about AI agents (#3028), a leaf over the model.
+import AgentAdminRules = require('./agent_admin_rules');
 // THE SHARED VOCABULARY (#306): the identifiers a remote PEP must spell the
 // same way live with the one request builder, which that container copies;
 // the ones below that it needs are taken from there.
@@ -1126,7 +1128,29 @@ const AGENT_ATTRIBUTE = {
   // What the principal is (`person`, `application`, `group`, `agent`), and
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
-  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind'
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // OF A STANDING APPROVAL, for `let-repeat` and `repeat` only. The days and
+  // the runs a person asked for, or the day and the number of this run, each
+  // counted from 1; who chose them (`policy`, `person`, `administrator`);
+  // and whether the agent's last request failed in a way that is new.
+  REPEAT_DAYS: 'urn:sts:xacml:agent:repeat-days',
+  REPEAT_RUNS: 'urn:sts:xacml:agent:repeat-runs',
+  REPEAT_CHOSEN_BY: 'urn:sts:xacml:agent:repeat-chosen-by',
+  REPEAT_NEW_ERROR: 'urn:sts:xacml:agent:repeat-new-error'
+};
+
+/**
+ * What a policy says of a standing approval beside its decision, as advice:
+ * the most days and runs a person may be offered, with a Permit, and the
+ * reason it ends for good (`error`, `risk`), with a Deny. Advice, because an
+ * obligation this service cannot carry out refuses.
+ */
+const AGENT_REPEAT_ADVICE = {
+  LIMITS: 'urn:sts:xacml:advice:agent-repeat-limits',
+  ENDS: 'urn:sts:xacml:advice:agent-repeat-ends',
+  DAYS: 'urn:sts:xacml:agent:repeat-most-days',
+  RUNS: 'urn:sts:xacml:agent:repeat-most-runs',
+  REASON: 'urn:sts:xacml:agent:repeat-ends-by'
 };
 
 // ---------------------------------------------------------------------------
@@ -4564,6 +4588,171 @@ const TEMPLATES: TemplateRow[] = [
   },
   {
     // -----------------------------------------------------------------------
+    // WHAT A PERSON MAY LET AN AGENT REPEAT (#3028).
+    //
+    // Asked beside the realm's agent authorization policy, and both have to
+    // permit. NOTHING SEEDS IT, so a realm that made no entry named
+    // agent-approval has no standing approval. The limits are advice of the
+    // Permit, and `common/agent_standing.ts` uses no Permit without them.
+    //
+    // DENY-OVERRIDES, WITH THE TWO RULES THAT END ONE FIRST: the engine stops
+    // at the first Deny, and theirs is the one that says why.
+    // -----------------------------------------------------------------------
+    id: 'agent-approval',
+    label: 'Standing approvals (AI agents)',
+    blurb: 'Whether a person who approves an agent\'s action may let the ' +
+           'agent repeat it, for how long and how often, and what ends that.',
+    what: 'Produces a Deny rule for each limit below and one Permit rule, ' +
+          'under deny-overrides, for the actions let-repeat and repeat. The ' +
+          'entry named agent-approval covers every agent that names no ' +
+          'other. With no such entry nothing may be repeated.',
+    parameters: [
+      { name: 'personChooses', label: 'The person chooses the schedule',
+        dflt: 'no', type: 'string',
+        help: 'yes or no. yes: up to the limits below. no: they get exactly ' +
+              'those limits.' },
+      { name: 'administratorChooses',
+        label: 'An administrator may shorten a schedule', dflt: 'no',
+        type: 'string',
+        help: 'yes or no. Nobody can lengthen one, and an administrator can ' +
+              'revoke one either way.' },
+      { name: 'maxDays', label: 'Most days', dflt: '90', type: 'string',
+        help: 'From 1 to 366, counted from the day the person approved. ' +
+              'Anything else allows no standing approval.' },
+      { name: 'maxRuns', label: 'Most runs', dflt: '100', type: 'string',
+        help: 'From 1 to 1000. The action the person approved is the first. ' +
+              'Anything else allows no standing approval.' },
+      { name: 'endOnNewError', label: 'End it on a new kind of error',
+        dflt: 'yes', type: 'string',
+        help: 'yes or no. yes: it ends when a request under its delegation ' +
+              'is refused for a reason not seen before.' },
+      { name: 'endAtRisk', label: 'Risk level that ends it', dflt: 'HIGH',
+        type: 'string',
+        help: 'HIGH, or MEDIUM for MEDIUM and HIGH. An unknown level gives ' +
+              'no run.' }
+    ],
+    build: function (answers, options) {
+      log.debug("Entering buildAgentApproval().");
+      const given = answers || {};
+      const env = model.CATEGORY.ENVIRONMENT;
+      const repeating = ['let-repeat', 'repeat'];
+      const rules: any[] = [];
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any,
+                             advice?: any): void {
+        log.debug("Entering rule().");
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, obligations: [],
+                     advice: advice ? [advice] : [] });
+        log.debug("Leaving rule().");
+      };
+      const says = function (id: string, effect: string,
+                             values: Array<[string, string, string]>): any {
+        log.debug("Entering says().");
+        log.debug("Leaving says().");
+        return { id: id, on: effect, assignments: values.map(
+          function (one) {
+            return { attributeId: one[0], category: null, issuer: null,
+                     expression: B.value(one[1], one[2]) };
+          }) };
+      };
+      const oneOf = function (category: string, id: string,
+                              values: string[]): any {
+        log.debug("Entering oneOf().");
+        log.debug("Leaving oneOf().");
+        return B.apply(F1 + 'string-at-least-one-member-of', [
+          B.requiredDesignator(category, id, TYPE.STRING),
+          B.apply(F1 + 'string-bag', values.map(function (one) {
+            return B.value(TYPE.STRING, one);
+          }))]);
+      };
+      const doing = function (...acts: string[]): any {
+        log.debug("Entering doing().");
+        log.debug("Leaving doing().");
+        return oneOf(model.CATEGORY.ACTION, AGENT_ATTRIBUTE.ACTION, acts);
+      };
+      const ends = function (reason: string): any {
+        log.debug("Entering ends().");
+        log.debug("Leaving ends().");
+        return says(AGENT_REPEAT_ADVICE.ENDS, model.EFFECT.DENY,
+          [[AGENT_REPEAT_ADVICE.REASON, TYPE.STRING, reason]]);
+      };
+      const above = function (id: string, most: string): any {
+        log.debug("Entering above().");
+        log.debug("Leaving above().");
+        // Not a number: the engine cannot read the literal, so every
+        // question is an Indeterminate and is refused.
+        return B.apply(F1 + 'and', [doing(...repeating),
+          B.apply(F1 + 'integer-greater-than', [
+            B.apply(F1 + 'integer-one-and-only', [
+              B.requiredDesignator(env, id, TYPE.INTEGER)]),
+            B.value(TYPE.INTEGER, most)])]);
+      };
+      const days = String(given.maxDays === undefined ? '90'
+        : given.maxDays).trim();
+      const runs = String(given.maxRuns === undefined ? '100'
+        : given.maxRuns).trim();
+      if (B.yes(given.endOnNewError, true)) {
+        rule('new-error', model.EFFECT.DENY, 'End it when a request fails ' +
+             'in a way it had not failed before.',
+             B.apply(F1 + 'and', [doing('repeat'),
+               B.apply(F1 + 'boolean-one-and-only', [
+                 B.requiredDesignator(env, AGENT_ATTRIBUTE.REPEAT_NEW_ERROR,
+                                      TYPE.BOOLEAN)])]), ends('error'));
+      }
+      // A level that is neither is the stricter one.
+      const risky = String(given.endAtRisk === undefined ? 'HIGH'
+        : given.endAtRisk).trim().toUpperCase() === 'HIGH' ? ['HIGH']
+        : ['MEDIUM', 'HIGH'];
+      rule('risk', model.EFFECT.DENY, 'End it when the risk of the agent is ' +
+           risky.join(' or ') + '.', B.apply(F1 + 'and', [
+             doing(...repeating), oneOf(env, AGENT_ATTRIBUTE.RISK, risky)]),
+           ends('risk'));
+      [['person', given.personChooses, 'The person does not choose the ' +
+          'schedule.'],
+       ['administrator', given.administratorChooses, 'An administrator ' +
+          'does not choose the schedule.']].forEach(function (one) {
+        // Only a plain yes loosens: a typing error keeps the rule.
+        if (!/^(yes|true|on|y|1)$/i.test(String(one[1] || '').trim())) {
+          rule(one[0] + '-chooses', model.EFFECT.DENY, one[2],
+               B.apply(F1 + 'and', [doing('let-repeat'),
+                 oneOf(env, AGENT_ATTRIBUTE.REPEAT_CHOSEN_BY, [one[0]])]));
+        }
+      });
+      rule('days', model.EFFECT.DENY, 'No more than ' + days + ' day(s).',
+           above(AGENT_ATTRIBUTE.REPEAT_DAYS, days));
+      rule('runs', model.EFFECT.DENY, 'No more than ' + runs + ' run(s).',
+           above(AGENT_ATTRIBUTE.REPEAT_RUNS, runs));
+      rule('repeat', model.EFFECT.PERMIT, 'Permit a person to let an agent ' +
+           'repeat what they approved, and the agent to repeat it, at a ' +
+           'risk level that is known.', B.apply(F1 + 'and', [
+             doing(...repeating),
+             oneOf(env, AGENT_ATTRIBUTE.RISK, ['LOW', 'MEDIUM'])]),
+           says(AGENT_REPEAT_ADVICE.LIMITS, model.EFFECT.PERMIT, [
+             [AGENT_REPEAT_ADVICE.DAYS, TYPE.INTEGER, days],
+             [AGENT_REPEAT_ADVICE.RUNS, TYPE.INTEGER, runs]]));
+      log.debug("Leaving buildAgentApproval(). " + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'WHAT A PERSON MAY LET AN AGENT REPEAT. Asked when a ' +
+                     'person approves an agent\'s action, and before every ' +
+                     'run. Its limits hold for the standing approvals ' +
+                     'already given. Deleting or disabling it stops them ' +
+                     'all.',
+        combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
     // THE ACCESS-CONTROL POLICY (2026-09-06). The second of this service's own
     // two, and the sibling of `role-issuance` above.
     //
@@ -4633,7 +4822,10 @@ const TEMPLATES: TemplateRow[] = [
           '#2126 a report over a source for administrators (auditEvents, ' +
           'authActivity, credentialHolders, and any listed below) is ' +
           'permitted, by both rules, only to a subject holding ' +
-          'REPORT_ADMIN.',
+          'REPORT_ADMIN. Since #3028 the administration of an AI agent, ' +
+          'and of its hosts, holds, delegations, sessions, evidence links ' +
+          'and standing approvals, is decided by rules of its own: one ' +
+          'Permit, and a Deny for each reason to refuse.',
     parameters: [
       { name: 'permitOwner',
         label: 'Permit a subject to act on a resource they own',
@@ -4713,24 +4905,21 @@ const TEMPLATES: TemplateRow[] = [
               'forget, and never reveal-secret.' },
       { name: 'ownerAgentActions',
         label: 'What an owner or an operator may do to an agent',
-        dflt: 'read, update, activate, suspend, resume, restrict, expire, ' +
-              'revoke, terminate, issueCredential, rotateCredential, ' +
-              'activateCredential, suspendCredential, revokeCredential, ' +
-              'attestWorkload',
+        dflt: AgentAdminRules.DEFAULTS.agent,
         type: 'list',
         help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
               '/admin-api/agents/{action} (#3028). An agent\'s operators ' +
-              'reach it by this rule too, and whatever is listed here an ' +
-              'operator never changes the owner, the sponsor or the ' +
-              'operators. Never create.' },
+              'reach it by this rule too, and what an operator may not ' +
+              'change is a list of its own, below. Never create.' },
       { name: 'ownerAgentHostActions',
         label: 'What an owner or an operator may do on an agent host',
-        dflt: 'read, place, restore', type: 'list',
-        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
-              '/admin-api/agent-holds/{action} (#3028): hold every agent ' +
-              'acting for one person on that host, and restore them. An ' +
-              'operator who is the person held cannot restore the hold, ' +
-              'whatever is listed here.' },
+        dflt: AgentAdminRules.DEFAULTS.host, type: 'list',
+        help: 'Comma- or newline-separated: `read`, the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028) — hold every agent ' +
+              'acting for one person on that host, and restore them — and ' +
+              '`update`, which changes the host in the user portal. The ' +
+              'person held cannot restore the hold, whatever is listed ' +
+              'here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4817,7 +5006,7 @@ const TEMPLATES: TemplateRow[] = [
               'decision, whatever role they hold. A separation-of-duties ' +
               'rule of your own is a further Deny rule over the same ' +
               'facts.' }
-    ],
+    ].concat(AgentAdminRules.PARAMETERS),
     build: function (answers, options) {
       log.debug('Entering buildAccessControl().');
       const given = answers || {};
@@ -4958,10 +5147,14 @@ const TEMPLATES: TemplateRow[] = [
       // required would otherwise let its holder approve their own request,
       // round the fourth rule's self-approval refusal. A conjunct, so every
       // other resource is decided exactly as before.
-      conjuncts.push(B.apply(F1 + 'not', [B.apply(F1 + 'string-is-in', [
-        B.value(TYPE.STRING, 'authzen-access-request'),
+      // NOR THE ADMINISTRATION OF AN AGENT (#3028), whose own rules decide.
+      conjuncts.push(B.apply(F1 + 'not', [B.apply(F3 + 'any-of-any', [
+        { kind: 'function', functionId: F1 + 'string-equal' },
         B.designator(model.CATEGORY.RESOURCE, model.ATTRIBUTE.RESOURCE_ID,
-                     TYPE.STRING)])]));
+                     TYPE.STRING),
+        B.apply(F1 + 'string-bag', [
+          B.value(TYPE.STRING, 'authzen-access-request'),
+          B.value(TYPE.STRING, AgentAdminRules.RESOURCE)])])]));
       // A REPORT SOURCE FOR ADMINISTRATORS (#2126, ASVS 5.0.0 8.2.3): a
       // question carrying an administrators' source — the catalog's mark,
       // `report-admin-source`, or a source this realm's policy lists in
@@ -5054,14 +5247,9 @@ const TEMPLATES: TemplateRow[] = [
         'application': listedOr('ownerApplicationActions',
           'read, set, add, remove, update-fields, add-owner, remove-owner, ' +
           'regenerate-secret, rotate-secret, add-secret, remove-secret, ' +
-          'owner-share, owner-unshare, owner-approve, owner-refuse'),
-        'agent': listedOr('ownerAgentActions',
-          'read, update, activate, suspend, resume, restrict, expire, ' +
-          'revoke, terminate, issueCredential, rotateCredential, ' +
-          'activateCredential, suspendCredential, revokeCredential, ' +
-          'attestWorkload'),
-        'agent-host': listedOr('ownerAgentHostActions',
-          'read, place, restore')
+          'owner-share, owner-unshare, owner-approve, owner-refuse')
+        // An agent and an agent host are not here (#3028): their own rules
+        // decide, `xacml/agent_admin_rules.ts`.
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —
@@ -5366,6 +5554,8 @@ const TEMPLATES: TemplateRow[] = [
                          'AuthZEN access request names to decide it, and ' +
                          'the first rule never permits that resource'
                        : '') +
+                     '. The rules about AI agents (#3028) decide who may ' +
+                     'administer one and who may answer its approvals' +
                      '. Everything else is denied: the combining algorithm ' +
                      'is deny-unless-permit, so an access decision does not ' +
                      'depend on a PEP\'s bias.',
@@ -5390,7 +5580,10 @@ const TEMPLATES: TemplateRow[] = [
           obligations: [], advice: []
         }].concat(permitOwnerAdministration ? [ownerRule] : [])
           .concat(permitReportSharing ? [reportRule] : [])
-          .concat(permitApproval ? [approvalRule] : []),
+          .concat(permitApproval ? [approvalRule] : [])
+          // The rules about AI agents (#3028), each targeted at its own
+          // resource.
+          .concat(AgentAdminRules.build(B, given, options.idBase)),
         obligations: [], advice: []
       };
     }
@@ -6068,6 +6261,9 @@ class XacmlTemplates {
    * The attribute identifiers of an agent and its delegation (#3028).
    */
   static readonly AGENT_ATTRIBUTE = AGENT_ATTRIBUTE;
+
+  /** What a policy says of a standing approval beside its decision. */
+  static readonly AGENT_REPEAT_ADVICE = AGENT_REPEAT_ADVICE;
   /**
    * The template table.
    */
@@ -6239,6 +6435,7 @@ export = {
   SIGNAL_ATTRIBUTE: XacmlTemplates.SIGNAL_ATTRIBUTE,
   SIGNAL_RESPONSE: XacmlTemplates.SIGNAL_RESPONSE,
   AGENT_ATTRIBUTE: XacmlTemplates.AGENT_ATTRIBUTE,
+  AGENT_REPEAT_ADVICE: XacmlTemplates.AGENT_REPEAT_ADVICE,
   TEMPLATES: XacmlTemplates.TEMPLATES,
   lookup: slot.forward('lookup'),
   build: slot.forward('build'),

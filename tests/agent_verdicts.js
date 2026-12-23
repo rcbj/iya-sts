@@ -32,6 +32,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_verdicts',
@@ -166,8 +167,8 @@ async function sponsor(t, k) {
   log.debug('Entering sponsor().');
   t.log.info('=== 5. a sponsor who left, and a cascade that failed ===');
   const real = k.delegations.suspend;
-  const keeper = world.person(k, 'keeper-' + Math.random().toString(36)
-    .slice(2, 8));
+  const keeper = world.person(k, 'keeper-' +
+    nodeCrypto.randomBytes(3).toString('hex'));
   const w = world.ready(k, { sponsor: keeper.dn });
   await refusedEverywhere(t, w, '', '5. a sponsor who stands');
   k.delegations.suspend = function () {
@@ -200,7 +201,7 @@ function linked(k, parent, child) {
     log.debug('Leaving linked(). One link.');
     return world.ready(k, { operations: parent });
   }
-  const run = Math.random().toString(36).slice(2, 8);
+  const run = nodeCrypto.randomBytes(3).toString('hex');
   const owner = world.person(k, 'owner-' + run);
   const first = world.agent(k, owner);
   const second = world.agent(k, owner);
@@ -308,7 +309,7 @@ function beneath(t, k) {
         .projectDerived({ client: { identifier: w.agent.client,
           instanceId: w.agent.client } }, app,
         { sub: w.owner.name, username: w.owner.name,
-          jti: 'jti-' + Math.random() },
+          jti: 'jti-' + nodeCrypto.randomUUID() },
         [{ access: [{ type: 'api', actions: ['openid'],
                       locations: [world.RESOURCE, address] }] }], {}, '');
       return got.ok === true && got.kept.targets.indexOf(address) >= 0;
@@ -340,8 +341,8 @@ function ownToken(w, more) {
 function itself(t, k) {
   log.debug('Entering itself().');
   t.log.info('=== 8. an agent that acts for itself ===');
-  const owner = world.person(k, 'self-' + Math.random().toString(36)
-    .slice(2, 8));
+  const owner = world.person(k, 'self-' +
+    nodeCrypto.randomBytes(3).toString('hex'));
   t.equal(ownToken({ agent: world.agent(k, owner, { host: false }) }), '',
     '8. it needs no host');
   const w = world.ready(k);

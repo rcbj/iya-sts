@@ -43,8 +43,9 @@ const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
 const ownership = require('../common/ownership');
-const agentsApi = require('../mgmt-api/agents_api');
+const administration = require('../common/agent_administration');
 const SecurityOperations = require('../common/security_operations');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({ name: 'agent_stewards',
   level: process.env.LOG_LEVEL || 'info' });
@@ -203,6 +204,17 @@ function cascades(t, who) {
   log.debug('Leaving cascades().');
 }
 
+// An administrator's token with these claims, as the gate verified it.
+function callerOf(claims) {
+  log.debug('Entering callerOf().');
+  log.debug('Leaving callerOf().');
+  return administration.fromManagement({}, { locals: {
+    apiCaller: gated({ name: claims.username, kind: 'person',
+      sub: claims.sub, clientId: claims.client_id,
+      scopes: ['admin:write'] }),
+    apiTokenClaims: claims } });
+}
+
 function parties(t, who) {
   log.debug('Entering parties().');
   t.log.info('=== 3. an agent acting for its owner ===');
@@ -213,22 +225,21 @@ function parties(t, who) {
   act('issueCredential', agent, { kind: 'spiffe', ref: spiffe });
   act('issueCredential', agent, { kind: 'oauth-client', ref: client });
   const dn = agents.list({ agent: agent.id }).agent.dn;
-  const api = new agentsApi.AgentsApi(agentsApi.AgentsApi.defaultDeps());
   [agent.urn, dn, spiffe, 'urn:sts:client:' + client].forEach(
     function (sub) {
       const claims = { sub: 'urn:uuid:' + nodeCrypto.randomUUID(),
         username: who.name, client_id: 'some-client',
         act: { sub: 'urn:sts:client:other', act: { sub: sub } } };
       const refused = act('update', agent, { purpose: 'mine now' },
-        api.actorOf(null, claims, true));
+        callerOf(claims));
       t.check(refused.ok === false &&
         errorCodes.codeOf(refused) === 'STS-AGENT-0004',
       '3. ' + sub.split(':')[0] + ' nested in `act` is an agent calling',
       JSON.stringify(refused));
     });
   const person = act('update', agent, { purpose: 'still theirs' },
-    api.actorOf(null, { sub: 'x', username: who.name, client_id: 'c',
-      act: { sub: 'urn:sts:client:other' } }, true));
+    callerOf({ sub: 'x', username: who.name, client_id: 'c',
+      act: { sub: 'urn:sts:client:other' } }));
   t.check(person.ok === true, '3. an actor that is no agent is not refused',
     JSON.stringify(person));
   log.debug('Leaving parties().');
@@ -479,12 +490,11 @@ function pairs(t, who) {
   });
   t.equal(mixed.join(' '), Array(6).fill('STS-AGENT-0009').join(' '),
     '8. a pair with a part missing, and one on another kind, are refused');
-  const api = new agentsApi.AgentsApi(agentsApi.AgentsApi.defaultDeps());
   const calls = function (iss, subject) {
     return errorCodes.codeOf(act('update', one, { purpose: 'by ' + STAMP },
-      api.actorOf(null, { iss: 'https://here.example', sub: 'x',
+      callerOf({ iss: 'https://here.example', sub: 'x',
         username: who.name, client_id: 'c',
-        act: { iss: iss, sub: subject } }, true))) || 'done';
+        act: { iss: iss, sub: subject } }))) || 'done';
   };
   t.equal([calls(a, sub), calls('https://c.example', sub),
     calls(a, sub.replace(/^./, 'z')), calls('https://here.example', one.urn),

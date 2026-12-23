@@ -21,7 +21,7 @@ XACML policies are a different store. They live under **Protocols → XACML**,
 in `ou=policies`, and a PDP evaluates them. See
 [Authorization](authorization.md) and [XACML](xacml.md).
 
-## The eight kinds
+## The seven kinds
 
 The console draws the tabs in this order. **All profiles**, last, lists every
 profile of every kind.
@@ -35,7 +35,6 @@ profile of every kind.
 | Locale policy | `locale` | the language a page falls back to, and the language a new person is given | [Languages](languages.md#the-locale-policy) |
 | Attribute policy | `attributes` | the attributes every person must hold, and the realm's custom attributes | [The attribute policy](#the-attribute-policy) |
 | Post-login activity policy | `postLogin` | what a person is asked to do after signing in | [Post-login activities](post-login-activities.md) |
-| Agent approval policy | `agentApproval` | whether a person may let an agent repeat what they approved | [Agent approval policy](#agent-approval-policy) |
 
 A profile applies to the **next** password, sign-in, page or create. A
 password already stored, a session already started and a person already
@@ -321,31 +320,6 @@ keeps them out of a sign-in to that application only.
 
 [Which profile applies](post-login-activities.md#which-profile-applies-groups-and-applications-name-it)
 has the fields and a worked example.
-
-## Agent approval policy
-
-`ou=agentApprovalPolicies`. It says whether a person who approves an agent's
-action may let the agent repeat it: a
-[standing approval](agent-approvals.md#a-recurring-activity). It applies in
-both modes, and the built-in `default` allows none.
-
-| Field | Means | Built in |
-|---|---|---|
-| `standing` | A person may let an approval repeat | no |
-| `personChooses` | The person chooses how long and how many runs, within the limits below. Off, they get exactly those limits | no |
-| `administratorChooses` | An administrator may shorten a schedule | no |
-| `maxDays` | The longest it may last, 1 to 366 days | 90 |
-| `maxRuns` | The most runs it may cover, 1 to 1000 | 100 |
-| `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
-| `endAtRisk` | The risk level that ends it, `HIGH` or `MEDIUM` | `HIGH` |
-
-Only an **agent** names one, in `stsAgentApprovalPolicy`. A security
-administrator names it with `POST /admin-api/agents/setApprovalPolicy`,
-`{"id": "…", "policy": "monthly"}`. The agent's owner and its operators
-cannot. An agent that names nothing follows `default`.
-
-A stricter policy reaches the standing approvals already given, at their next
-run. A stored value that cannot be read allows none.
 
 ## All profiles
 

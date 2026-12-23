@@ -1910,7 +1910,7 @@ Scope: `admin:write`.
 
 **Shorten a standing approval (#3028)**
 
-Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
+Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
 
 **Mirrors** `POST /admin/agent-standing/schedule` on the admin console.
 
@@ -3629,7 +3629,7 @@ Scope: `admin:write`.
 
 **Name an agent's approval policy (#3028)**
 
-Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. A name the realm holds no policy of is refused. The name confers no authority.
+Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. The name is that of an enabled entry of `ou=policies`, made with the `agent-approval` template; one the realm does not hold is refused. An agent that names none has the entry `agent-approval`, and where the realm has no such entry nothing may be repeated. The name confers no authority.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -3647,7 +3647,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `id` | string | yes | The agent. |
-| `policy` | string | yes | The name of an agent approval policy this realm holds. Empty or `default` is the realm's default. |
+| `policy` | string | yes | The name of an enabled XACML policy of this realm. Empty or `default` is the entry `agent-approval`. |
 
 **200**: The agent names it.
 

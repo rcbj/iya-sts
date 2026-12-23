@@ -59,8 +59,9 @@ portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **A person can let an approved action repeat**, where a Security Administrator
-allows it. The new [agent approval policy](policies.md#agent-approval-policy)
-is off by default. The person fixes the details, gives a number a ceiling, and
+allows it. The XACML policy
+[`agent-approval`](agent-approvals.md#the-policy) decides it, and a realm has
+none until one is made. The person fixes the details, gives a number a ceiling, and
 chooses for how long and how often, up to 90 days and 100 runs unless the
 policy says otherwise. It ends early on a new kind of error or on high risk,
 and anything outside its limits asks the person again.
@@ -127,3 +128,12 @@ an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The
 person and every administrator of the realm are told, by mail and on the
 portal.
+
+**Who may administer an agent is decided by the realm's access-control
+policy**, in the management API and in the portal, and so is who may answer an
+approval. Its parameters say what an owner and an operator may do. A policy
+stored before this release needs no change: the built-in rules are asked beside
+it. With no policy deciding, these operations are refused. The person held on a
+host no longer lifts that hold themselves, an administrator included, and the
+fields that say who owns an agent or what a delegation allows need Admin Write
+over LDAP in every mode.

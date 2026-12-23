@@ -39,7 +39,6 @@ Do not edit it by hand.
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
 | [Operational attributes](#operational-attributes) | `Operational` |  | 8 |
 | [Person](#person) | `Person` | ou=users | 145 |
-| [Agent approval policy](#agent-approval-policy) | `PolicyAgentApproval` | ou=agentApprovalPolicies | 8 |
 | [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
 | [Authentication policy](#authentication-policy) | `PolicyAuthn` | ou=authnPolicies | 33 |
@@ -80,8 +79,8 @@ answers. The list is the model's `@protectedField`.
 
 | Model | Container | Protected fields |
 |---|---|---|
-| Agent | ou=agents | `cn` (It names the entry: the agent id, a UUID. A client id is never this.) |
-| AgentDelegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.) |
+| Agent | ou=agents | `cn` (It names the entry: the agent id, a UUID. A client id is never this.)<br>`owner` (It decides who administers the agent.)<br>`stsAgentSponsor` (It decides who answers for the agent.)<br>`stsAgentLifecycle` (It decides whether the agent may be used.)<br>`stsAgentLifecycleChange` (The record of who changed the lifecycle, and why.)<br>`stsAgentCreatedBy` (The record of who created the agent.)<br>`stsAgentExpiresAt` (It decides how long the agent may be used.)<br>`stsAgentOperator` (It decides who administers the agent.)<br>`stsAgentApprovalPolicy` (It names the rule for a standing approval, a Security Administrator's to set.)<br>`stsAgentCounted` (It decides whether the statistics count the agent.)<br>`stsAgentCredential` (It decides which credentials are the agent.) |
+| AgentDelegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.)<br>`stsDelegationDelegator` (It decides whose authority is passed on.)<br>`stsDelegationDelegate` (It decides who may use it.)<br>`stsDelegationSponsor` (It decides who answers for it.)<br>`stsDelegationScope` (A bound of what is passed on.)<br>`stsDelegationAudience` (A bound of what is passed on.)<br>`stsDelegationResource` (A bound of what is passed on.)<br>`stsDelegationOperation` (A bound of what is passed on.)<br>`stsDelegationDepth` (A bound of how far it is passed on.)<br>`stsDelegationExpiresAt` (A bound of how long it may be used.)<br>`stsDelegationStatus` (It decides whether it may be used.)<br>`stsDelegationHistory` (The record of who changed the status.)<br>`stsDelegationParent` (It decides which delegation bounds it.)<br>`stsDelegationDownstream` (It decides who it may be passed on to.)<br>`stsDelegationApproval` (It decides whether a person has to approve a use.)<br>`stsDelegationNotBefore` (A bound of when it may be used.) |
 | Application | ou=applications | `appIdentifier` (The application's key, which every protocol finds it by.)<br>`cn` (It names the entry.) |
 | Attribute source | ou=attributesources | `cn` (It names the entry: the source's name.) |
 | Claims provider | ou=claimproviders | none |
@@ -92,7 +91,6 @@ answers. The list is the model's `@protectedField`.
 | OpenID Federation entry | ou=oidfed | none |
 | Operational attributes | every entry | `memberOf` (The back-link of group membership (#1622). The directory writes it; no client may, administrator included.)<br>`stsMemberOfRole` (The back-link of role membership (#1622). The directory writes it; no client may, administrator included.) |
 | Person | ou=users | `uid` (It names the entry and is what every sign-in finds the person by.)<br>`cn` (On person's MUST list (RFC 4519), and released as the name claim.)<br>`sn` (On person's MUST list (RFC 4519), and released as the family_name claim.) |
-| Agent approval policy | ou=agentApprovalPolicies | none |
 | Attribute policy | ou=attributePolicies | none |
 | Authentication policy | ou=authnPolicies | none |
 | Locale policy | ou=localePolicies | none |
@@ -1024,27 +1022,6 @@ No SCHEMA export. One person is one entry, RDN uid.
 | `x509serialNumber` | several | this service | `1.3.6.1.4.1.67607.1.1.713` | On the entries a TLS client certificate seeds. There is no standard attribute type for "the DN inside the certificate", and the standard one that does exist — `userCertificate`, which is binary — is not what these are; certificatePlan() says the rest. |
 | `x509subject` | several | this service | `1.3.6.1.4.1.67607.1.1.714` | On the entries a TLS client certificate seeds. There is no standard attribute type for "the DN inside the certificate", and the standard one that does exist — `userCertificate`, which is binary — is not what these are; certificatePlan() says the rest. |
 | `x509svidsIssued` | one | this service | `1.3.6.1.4.1.67607.1.1.715` | THE SAME SIX ARE NOW ALSO WRITTEN BY THE SPIFFE ISSUING AUTHORITY, onto the entry of every identity it mints an X509-SVID for — the same names on purpose, because a certificate is a certificate however it arrived and a second set spelt `svid*` would mean a filter written for one path silently misses the other. The three below go with them and exist only on that path: an SVID is minted afresh every half-lifetime, so the six above are ASSIGNED rather than appended there and these are what is left to say how many times and since when. See applySpiffeCertificate(). |
-
-## Agent approval policy
-
-TypeSpec model `PolicyAgentApproval`.
-Container `ou=agentApprovalPolicies`.
-A policy profile, kind `agentApproval`.
-
-| Class | Origin | OID | Kind | Superior | Description |
-|---|---|---|---|---|---|
-| `stsAgentApprovalPolicy` | this service | `1.3.6.1.4.1.67607.1.2.30` | structural | top | This service's class for a standing-approval policy: whether a person may let an agent repeat what they approved, and how often. Named by the PROFILE (`cn=default`, or a named profile an agent names). |
-
-| Attribute | Values | Origin | OID | Description |
-|---|---|---|---|---|
-| `description` | several | RFC | `2.5.4.13` | What the profile is for, for the next person. |
-| `stsAgentApprovalAdministratorChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1734` | OFF BY DEFAULT. On, an administrator may shorten a standing approval. Nobody can lengthen one. An administrator can revoke one either way. |
-| `stsAgentApprovalEndAtRisk` | one | this service | `1.3.6.1.4.1.67607.1.1.1738` | The risk level at which a standing approval ends. HIGH ends it at HIGH; MEDIUM ends it at MEDIUM or HIGH. An unknown level gives no run. |
-| `stsAgentApprovalEndOnNewError` | one | this service | `1.3.6.1.4.1.67607.1.1.1737` | ON BY DEFAULT. A standing approval ends when a request under its delegation is refused for a reason not seen before. An administrator can restore it, and the same reason does not end it again. |
-| `stsAgentApprovalMaxDays` | one | this service | `1.3.6.1.4.1.67607.1.1.1735` | Counted from the day the person approved. Lowering it also ends the standing approvals already older than that. |
-| `stsAgentApprovalMaxRuns` | one | this service | `1.3.6.1.4.1.67607.1.1.1736` | The transaction the person approved is the first run. |
-| `stsAgentApprovalPersonChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1733` | OFF BY DEFAULT. On, the person chooses for how many days and runs, up to the limits below. Off, they get exactly those limits. |
-| `stsAgentApprovalStanding` | one | this service | `1.3.6.1.4.1.67607.1.1.1732` | OFF BY DEFAULT. On, a person who approves a transaction may let the agent repeat it, within the limits below. Off, every transaction asks, and a standing approval already given is not used. |
 
 ## Attribute policy
 
