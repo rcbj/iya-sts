@@ -7841,10 +7841,13 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'registers an agent, moves its lifecycle, or records a ' +
             'credential',
     what: 'NON-SPEC (#3028). create starts an agent at pending. update ' +
-          'changes its name, purpose, description, expiry, owner or ' +
-          'sponsor. activate, suspend, resume, restrict, expire, revoke ' +
-          'and terminate move the lifecycle, and suspending, expiring, ' +
-          'revoking or terminating also changes the credentials. ' +
+          'changes its name, purpose, description, start, expiry, ' +
+          'autonomy level, owner, deputy, operators or sponsor. ' +
+          'activate, suspend, resume, restrict, quarantine, ' +
+          'releaseQuarantine, expire, revoke and terminate move the ' +
+          'lifecycle, and each that stops the agent also changes the ' +
+          'credentials. askSponsor asks a person to take over as its ' +
+          'sponsor. ' +
           'issueCredential, rotateCredential, activateCredential, ' +
           'suspendCredential and revokeCredential record a reference. ' +
           'attestWorkload stores a digest. resolveCredential names the ' +

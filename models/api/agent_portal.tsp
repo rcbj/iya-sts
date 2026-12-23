@@ -107,8 +107,8 @@ model AgentPortalApprovalRow {
 model AgentPortalNoticeRow {
   `id`: string;
   @js(#{`description`:"What happened."})
-  `kind`: "hold-placed" | "hold-restored";
-  @js(#{`description`:"What it is about: for a hold, the hold's id."})
+  `kind`: "hold-placed" | "hold-restored" | "agent-state" | "sponsor-asked" | "sponsor-missing" | "review-due";
+  @js(#{`description`:"What it is about: the hold's id, the sponsorship request's, or the agent's."})
   `ref`: string;
   @js(#{`description`:"The notice, in the person's language."})
   `summary`: string;
@@ -234,6 +234,44 @@ model AgentPortalDelegationChanged {
   `ok`: boolean;
   `message`: string;
   `view`: AgentPortalDelegationPage;
+}
+
+@js(#{`description`:"One request to take over as an agent's sponsor."})
+model AgentPortalSponsorship {
+  @js(#{`description`:"The request's id."})
+  `id`: string;
+  @js(#{`description`:"The agent's id."})
+  `agent`: string;
+  `agentName`: string;
+  `purpose`: string;
+  @js(#{`description`:"The username of the sponsor who left."})
+  `from`: string;
+  `at`: string;
+}
+
+@js(#{`description`:"One agent the person is the deputy of."})
+model AgentPortalDeputyship {
+  `agent`: string;
+  `agentName`: string;
+  `lifecycle`: string;
+  @js(#{`description`:"The owner's name in the directory."})
+  `owner`: string;
+  @js(#{`description`:"What the directory says of the owner. It is not an answer to what the deputy may do."})
+  `ownerState`: "active" | "disabled" | "gone" | "unknown";
+}
+
+model AgentPortalSponsorshipList {
+  `kind`: "sponsorships";
+  `rows`: AgentPortalSponsorship[];
+  `paging`: AgentPortalPaging;
+  `deputies`: AgentPortalDeputyship[];
+  `deputyPaging`: AgentPortalPaging;
+}
+
+model AgentPortalSponsorshipAnswered {
+  `ok`: boolean;
+  `message`: string;
+  `view`: AgentPortalSponsorshipList;
 }
 
 @endpoint("/account-api/agent-approvals",
@@ -941,6 +979,157 @@ op actOnOwnAgentDelegation(
     `action`: "suspend" | "resume" | "revoke";
   },
   `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-sponsorships",
+  "get",
+  #{
+    `operationId`:"getOwnAgentSponsorships",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"Agents you are asked to sponsor, and those you are the deputy of",
+    `description`:"The open requests to take over from a sponsor who left (`rows`, moved by `page`), and the agents whose owner the access token's subject stands in for (`deputies`, moved by `deputyPage`). Twenty of each. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-sponsorships`.",
+    `parameters`:#[
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page, from 1.",
+        `example`:"1"
+      },
+      #{
+        `name`:"deputyPage",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page of `deputies`, from 1.",
+        `example`:"1"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-sponsorships"
+  })
+op getOwnAgentSponsorships(
+  @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:32}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipList,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-sponsorships",
+  "post",
+  #{
+    `operationId`:"answerAgentSponsorship",
+    `tags`:#["Agent sponsorships"],
+    `summary`:"Accept or decline to sponsor an agent",
+    `description`:"Answers the request `id` names, when it was made to you and is open. `accept` makes you the sponsor of the agent, and of each of its delegations that names the sponsor who left. It resumes nothing. A request is answered once.\n\nThe door of the portal's `POST /portal/agent-sponsorships`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Answered.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, or the access policy refused the person.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No open request of yours has that id.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The answer could not be stored. The request is still open.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-sponsorships",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`id`:"no-such-request",`action`:"decline"}}}
+    }
+  })
+op answerAgentSponsorship(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The request's id.",`maxLength`:128})
+    `id`: string;
+    `action`: "accept" | "decline";
+  },
+  `responses/200/content/application~1json/schema`: AgentPortalSponsorshipAnswered,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,

@@ -179,6 +179,26 @@
       "subject": "Une retenue de restriction a été levée sur {{service}}",
       "text": "{{actor}} a levé la retenue de restriction pour {{user}} sur l’hôte d’agent {{host}}.\n\nLes approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.\n",
       "html": "<p><strong>{{actor}}</strong> a levé la retenue de restriction pour <strong>{{user}}</strong> sur l’hôte d’agent <strong>{{host}}</strong>.</p><p>Les approbations permanentes ont été conservées. Si vous n’attendiez pas ceci, contactez la personne qui gère votre compte.</p>"
+    },
+    "agent-state": {
+      "subject": "Un agent a changé d’état sur {{service}}",
+      "text": "L’agent {{agent}} est maintenant dans l’état {{state}}. Motif : {{reason}}.\n",
+      "html": "<p>L’agent <strong>{{agent}}</strong> est maintenant dans l’état <strong>{{state}}</strong>. Motif : {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "On vous demande de parrainer un agent sur {{service}}",
+      "text": "Le parrain de l’agent {{agent}} est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.\n",
+      "html": "<p>Le parrain de l’agent <strong>{{agent}}</strong> est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "Un agent n’a pas de parrain sur {{service}}",
+      "text": "Le parrain de l’agent {{agent}} est parti, et personne n’est sollicité pour prendre le relais. Désignez une autre personne sur la page de l’agent.\n",
+      "html": "<p>Le parrain de l’agent <strong>{{agent}}</strong> est parti, et personne n’est sollicité pour prendre le relais. Désignez une autre personne sur la page de l’agent.</p>"
+    },
+    "agent-review-due": {
+      "subject": "Un agent doit être révisé sur {{service}}",
+      "text": "L’agent {{agent}} et ses délégations doivent être révisés. La révision était attendue le {{due}}.\n",
+      "html": "<p>L’agent <strong>{{agent}}</strong> et ses délégations doivent être révisés. La révision était attendue le {{due}}.</p>"
     }
   },
   "layout": {

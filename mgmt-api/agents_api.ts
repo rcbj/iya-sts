@@ -15,6 +15,7 @@
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
 //     `suspend`, `resume`, `restrict`, `expire`, `revoke`, `terminate`,
+//     `quarantine`, `releaseQuarantine`, `askSponsor`,
 //     and the credential acts `issueCredential`, `rotateCredential`,
 //     `activateCredential`, `suspendCredential`, `revokeCredential`,
 //     `attestWorkload` and `resolveCredential`. Suspending and
@@ -26,8 +27,8 @@
 // body's (#1579). The token's client id is passed only so the register
 // can see whether that client id is a stored OAuth credential of some
 // agent. It is never the agent's id. An agent is not a person, a
-// client, a service account or a device. The owner and the sponsor are
-// a person, a group, or an application. A credential is a reference
+// client, a service account or a device. The owner is a person, a group,
+// or an application, and the sponsor is one person. A credential is a reference
 // and confers no authority. None of these acts changes a token.
 //
 // A presented token with admin:write is a realm administrator, including
@@ -94,6 +95,9 @@ const OPERATION: Record<string, string> = {
   expire: 'expireAgent',
   revoke: 'revokeAgent',
   terminate: 'terminateAgent',
+  quarantine: 'quarantineAgent',
+  releaseQuarantine: 'releaseAgentQuarantine',
+  askSponsor: 'askAgentSponsor',
   issueCredential: 'issueCredential',
   rotateCredential: 'rotateCredential',
   activateCredential: 'activateCredential',
@@ -348,16 +352,38 @@ class AgentsApi {
    * @param action - the act
    * @param body - the body; `id` is the agent, as the register reads it
    * @param name - the token's subject
-   * @returns whether that person holds the named agent
+   * @param req - the request
+   * @param res - the response, which holds the gate's caller
+   * @returns whether that person holds the named agent, and the
+   *   access-control policy lets them do this to it
    */
-  relates(action: string, body: Json, name: string): boolean {
+  relates(action: string, body: Json, name: string, req: Json,
+      res: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.relates().");
     const id = String((body && body.id) || '').trim();
     const yes = action !== 'create' && !!id && id.length <= 128 &&
-      require('../common/ownership').owns(name, 'agent', id) === true;
+      require('../common/ownership').owns(name, 'agent', id) === true &&
+      this.permitted(action, id, req, res);
     log.debug("Leaving AgentsApi.relates(). " + yes);
     return yes;
+  }
+
+  // The policy's answer about this act on this agent. The gate asks it too,
+  // where it checks scopes; a deputy, who has a relation at all times and
+  // rights at some, is judged here in every mode.
+  private permitted(action: string, id: string, req: Json,
+      res: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.permitted(). " + action);
+    const administration = require('../common/agent_administration');
+    const caller = administration.fromManagement(req, res);
+    const facts = administration.objectFacts(caller, 'agent', id);
+    const refused = administration.decide({ kind: 'agent', id: id,
+      act: action, caller: caller, relations: facts.relations,
+      state: facts.state });
+    log.debug("Leaving AgentsApi.permitted(). " + !refused);
+    return !refused;
   }
 
   /**
@@ -393,7 +419,7 @@ class AgentsApi {
       }
       if (!policy && caller.kind !== 'application' &&
           caller.scopes.indexOf('owner:write') >= 0 &&
-          this.relates(asked, body, caller.name)) {
+          this.relates(asked, body, caller.name, req, res)) {
         log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
         return { ok: true, claims: null, administrator: false };
       }
@@ -419,7 +445,7 @@ class AgentsApi {
       return { ok: true, claims: claims, administrator: true };
     }
     if (!policy && username && scopes.indexOf('owner:write') >= 0 &&
-        this.relates(asked, body, username)) {
+        this.relates(asked, body, username, req, res)) {
       log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
       return { ok: true, claims: claims, administrator: false };
     }

@@ -453,6 +453,8 @@ const PORTAL: Record<string, string> = {
   '/portal/agent-hosts': 'user-facing-pages.html#agent-hosts',
   '/portal/agent-hosts/host': 'user-facing-pages.html#one-agent-host',
   '/portal/agent-delegations': 'user-facing-pages.html#agent-delegations',
+  '/portal/agent-sponsorships':
+    'user-facing-pages.html#agent-sponsorships',
   '/portal/agent-delegations/delegation':
     'user-facing-pages.html#agent-delegations',
   '/portal/device': 'configure-oidc-flows.html',

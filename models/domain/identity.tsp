@@ -591,6 +591,18 @@ model Agent {
   @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
   approvalPolicy?: string;
 
+  @fromAttr(#{attr: "stsAgentValidFrom", transform: "first"})
+  validFrom?: string;
+
+  @fromAttr(#{attr: "stsAgentAutonomyLevel", transform: "first"})
+  autonomyLevel?: string;
+
+  @fromAttr(#{attr: "stsAgentDeputy", transform: "first"})
+  deputy?: string;
+
+  @fromAttr(#{attr: "stsAgentSponsorOffer", transform: "first"})
+  sponsorOffer?: string;
+
   @fromAttr(#{attr: "stsAgentCredential"})
   records?: string;
 

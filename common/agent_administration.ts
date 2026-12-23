@@ -133,6 +133,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'agent': REGISTER,
     'operator-owner': NO_OPERATOR,
     'operator-operators': NO_OPERATOR,
+    'quarantine': ['STS-AGENT-0700', 'The agent is in quarantine. Only an ' +
+      'administrator can change it or lift the quarantine.'],
     'internal-client': ['STS-AGENT-0371',
       'This service\'s own application is not an agent\'s client.'],
     'binding': ['STS-AGENT-0370',

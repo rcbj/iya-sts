@@ -25760,8 +25760,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0002',
     summary: 'An agent was refused because its sponsor was missing, ' +
-      'empty, or not a person, a group, or an application in this ' +
-      'realm. The same principal may also own the agent (#3028).',
+      'empty, or not one enabled person of this realm. A group, an ' +
+      'application and an agent are not sponsors. The same person may ' +
+      'also own the agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0003',
     summary: 'A lifecycle act was refused because the agent\'s stored ' +
@@ -25846,8 +25847,8 @@ const CODES = [
       'this refusal (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0064',
-    summary: 'An operator changed the owner, the sponsor, or the ' +
-      'operators of an agent. Those acts stay with the owner. The ' +
+    summary: 'An operator changed the owner, the deputy, the sponsor, ' +
+      'or the operators of an agent. Those acts stay with the owner. The ' +
       'operator may still disable and enable the agent and change ' +
       'its other configuration in this realm (#3028).',
     spec: '' },
@@ -26763,6 +26764,34 @@ const CODES = [
       'person, asked to administer a delegation, a host, a session, ' +
       'a workload-evidence link or a standing approval (#3028).',
     spec: 'HTTP 403' },
+  // Section 23, the governance of agents: 0700 to 0739.
+  { code: 'STS-AGENT-0700',
+    summary: 'An agent in quarantine was to be changed or taken out of it ' +
+      'by somebody who may not. Only an administrator releases one, and ' +
+      'its entry is frozen until then (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0701',
+    summary: 'The deputy named for an agent is not one enabled person of ' +
+      'the realm, or is the agent\'s owner (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0702',
+    summary: 'An agent was to be activated or resumed, or a delegation ' +
+      'granted or resumed, and its sponsor is not one enabled person of ' +
+      'the realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0703',
+    summary: 'Somebody answered a request to sponsor an agent that was ' +
+      'not made to them, or that is answered or replaced already (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0704',
+    summary: 'A sponsor was disabled or deleted, and an agent of theirs ' +
+      'could not be suspended or handed over. A use still asks whether ' +
+      'the sponsor stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0705',
+    summary: 'An answer to a request to sponsor an agent could not be ' +
+      'stored. The request is still open (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

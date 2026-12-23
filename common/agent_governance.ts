@@ -21,10 +21,10 @@
 //   * `sponsorOffer`   the person asked to take over from a sponsor who left
 //                      (`agent_handover.ts`), as one JSON value.
 //
-// WHO MAY DO WHAT IS A QUESTION FOR THE POLICY. Until the interface for
-// people exists (`agent_administration`, feature/3028-pdp2) each of the
-// questions is one function here with its facts named: `deputyActing()` and
-// `mayLift()`. They are replaced by that call, not added to.
+// WHO MAY DO WHAT IS THE POLICY'S QUESTION (`agent_administration.ts`), and
+// so is WHEN A DEPUTY COUNTS: the register names the deputy at all times, and
+// the policy is sent the owner's state from the directory beside it. Nothing
+// here works that out.
 //
 // A library. It registers no route and keeps nothing.
 // ---------------------------------------------------------------------------
@@ -382,40 +382,6 @@ class AgentGovernance {
   }
 
   /**
-   * The deputy, while they have the owner's rights: the owner is disabled or
-   * gone, and the deputy is an enabled person. An owner nobody can read is
-   * neither, so the deputy has nothing then.
-   *
-   * @param held - the agent
-   * @returns the deputy's DN, or ''
-   */
-  deputyActing(held: Parties): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentGovernance.deputyActing().");
-    const deputy = held.governance.deputy;
-    const owner = deputy ? this.stateOf(held.owner) : 'active';
-    const out = (owner === 'disabled' || owner === 'gone') &&
-      this.stands(deputy) ? deputy : '';
-    log.debug("Leaving AgentGovernance.deputyActing(). " + !!out);
-    return out;
-  }
-
-  /**
-   * Whether a caller may take an agent out of quarantine: an administrator,
-   * and nobody who holds the agent.
-   *
-   * @param actor - the caller
-   * @returns whether they may
-   */
-  mayLift(actor: { administrator?: boolean }): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentGovernance.mayLift().");
-    const yes = !!actor && actor.administrator === true;
-    log.debug("Leaving AgentGovernance.mayLift(). " + yes);
-    return yes;
-  }
-
-  /**
    * Everybody who is told what the owner is told: the owner and the deputy.
    *
    * @param held - the agent
@@ -507,7 +473,7 @@ class AgentGovernance {
 
   /**
    * What the directory's index files an agent under besides its credentials
-   * and its owner: `[kind, DN key]`.
+   * and its stewards: `[kind, DN key]`.
    *
    * @param held - the agent
    * @returns the pairs
@@ -518,7 +484,6 @@ class AgentGovernance {
     const offer = this.offerOf(held.governance);
     const all: Array<[string, string]> = [
       ['sponsor', held.sponsor],
-      ['deputy', held.governance.deputy],
       ['offered', offer && offer.state === 'open' ? offer.to : '']];
     const out = all.filter((one) => !!one[1]).map(
       function (one): [string, string] {

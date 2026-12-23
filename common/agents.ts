@@ -229,8 +229,8 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
-  'restrict', 'expire', 'revoke', 'terminate', 'quarantine', 'release',
-  'askSponsor', 'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
+  'restrict', 'expire', 'revoke', 'terminate', 'quarantine',
+  'releaseQuarantine', 'askSponsor', 'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -264,10 +264,10 @@ const NEXT: Record<string, Record<string, string>> = {
   restricted: { suspend: 'suspended', resume: 'active',
     quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
-  // Every act but the first is a way out, and an administrator's
-  // (`agent_governance.ts` `mayLift()`). It is left to suspended, so that
+  // Every act but the first is a way out, and an administrator's by the
+  // access-control policy (`xacml/agent_admin_rules.ts`). It is left to suspended, so that
   // somebody still decides to resume the agent.
-  quarantined: { quarantine: 'quarantined', release: 'suspended',
+  quarantined: { quarantine: 'quarantined', releaseQuarantine: 'suspended',
     revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
   revoked: { expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' },
@@ -913,8 +913,9 @@ class Agents {
   }
 
   /**
-   * Whether somebody who may answer for the agent stands: its owner, or the
-   * deputy in their place.
+   * Whether somebody who answers for the agent stands: its owner, or the
+   * deputy named for when the owner does not. It is no question about the
+   * caller.
    *
    * @param held - the agent
    * @returns whether one does
@@ -923,7 +924,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.answered().");
     const yes = this.ownerActive(held.owner) ||
-      !!governance.deputyActing(held);
+      (!!held.governance.deputy && governance.stands(held.governance.deputy));
     log.debug("Leaving Agents.answered(). " + yes);
     return yes;
   }
@@ -1126,7 +1127,8 @@ class Agents {
 
   /**
    * An operator list. Absent stores none. An empty list stores none.
-   * Each item is a person in this realm. An agent is not an operator.
+   * Each item is a person or a group in this realm: a team is named here,
+   * because the sponsor is one person. An agent is not an operator.
    * Duplicates after resolution collapse.
    *
    * @param form - the body
@@ -1153,8 +1155,9 @@ class Agents {
         log.debug("Leaving Agents.takeOperators(). Rejected.");
         return { ok: false };
       }
-      const found = this.person(item.trim());
-      if (found.kind !== 'person' || !found.dn) {
+      const found = this.principal(item.trim());
+      if ((found.kind !== 'person' && found.kind !== 'group') ||
+          !found.dn) {
         log.debug("Leaving Agents.takeOperators(). Not a person.");
         return { ok: false };
       }
@@ -1194,6 +1197,8 @@ class Agents {
    * agent and do not own it. A realm administrator is not, one who is also
    * listed as an operator included. The owner may be a group, so the groups
    * the person is in are asked too; a steward who is neither is held to it.
+   * A deputy who is no operator is not: the access-control policy let them in
+   * only while they have the owner's place.
    *
    * @param actor - the token's subject
    * @param held - the agent
@@ -1211,8 +1216,8 @@ class Agents {
     const mine = function (dn: string): boolean {
       return keys.indexOf(ownership.dnKey(dn)) >= 0;
     };
-    const yes = !mine(held.owner) && !mine(governance.deputyActing(held)) &&
-      (actor.steward === true || held.operators.some(mine));
+    const yes = !mine(held.owner) && (held.operators.some(mine) ||
+      (actor.steward === true && !mine(held.governance.deputy)));
     log.debug("Leaving Agents.operatorOnly(). " + yes);
     return yes;
   }
@@ -1530,7 +1535,9 @@ class Agents {
 
   /**
    * Who may administer this agent besides an administrator: its owner and
-   * its operators. `ownership()` adds the deputy while the deputy acts.
+   * its operators. The deputy is among them at all times: this says who has
+   * anything to do with the agent, and the access-control policy says when a
+   * deputy may do something.
    *
    * @param held - the agent
    * @returns their distinguished names
@@ -1539,7 +1546,8 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.stewardsOf().");
     log.debug("Leaving Agents.stewardsOf().");
-    return [held.owner].concat(held.operators).filter(Boolean);
+    return [held.owner, held.governance.deputy].concat(held.operators)
+      .filter(Boolean);
   }
 
   /**
@@ -1556,8 +1564,7 @@ class Agents {
     const held = this.one(String(id || ''));
     log.debug("Leaving Agents.ownership(). " + !!held);
     return held ? { id: held.identifier, dn: held.dn,
-      owners: this.stewardsOf(held).concat(
-        [governance.deputyActing(held)].filter(Boolean)) } : null;
+      owners: this.stewardsOf(held) } : null;
   }
 
   /**
@@ -1574,8 +1581,28 @@ class Agents {
     const held = this.one(String(id || ''));
     log.debug("Leaving Agents.stewards(). " + !!held);
     return held ? { id: held.identifier, owner: [held.owner].filter(Boolean),
-      operator: held.operators.slice(), deputy: [],
+      operator: held.operators.slice(),
+      deputy: [held.governance.deputy].filter(Boolean),
       state: [held.lifecycle] } : null;
+  }
+
+  /**
+   * The agents a person is the deputy of, from the directory's index.
+   *
+   * @param dn - the person
+   * @returns the agents, by name
+   */
+  deputisedBy(dn: string): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.deputisedBy().");
+    const key = dnKey(dn);
+    const out = (dn ? this.holders(STEWARD_SLOT, key) : [])
+      .filter((held) => !!held.governance.deputy &&
+        dnKey(held.governance.deputy) === key)
+      .sort((a, b) => (a.displayName || a.identifier)
+        .localeCompare(b.displayName || b.identifier));
+    log.debug("Leaving Agents.deputisedBy(). " + out.length);
+    return out;
   }
 
   /**
@@ -1589,9 +1616,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.ownsAny().");
     const yes = dns.some((dn) =>
-      this.holders(STEWARD_SLOT, dnKey(dn)).length > 0 ||
-      this.holders('deputy', dnKey(dn)).some((held) =>
-        !!governance.deputyActing(held)));
+      this.holders(STEWARD_SLOT, dnKey(dn)).length > 0);
     log.debug("Leaving Agents.ownsAny(). " + yes);
     return yes;
   }
@@ -2623,12 +2648,6 @@ class Agents {
       (stored === 'suspended') && Agents.wasRestricted(held.lifecycleChange) ?
       'restricted' : row[action] || '';
     const now = Date.now();
-    if (stored === 'quarantined' && action !== 'quarantine' &&
-        !governance.mayLift(actor)) {
-      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
-      log.debug("Leaving Agents.move(). Quarantined.");
-      return refused;
-    }
     if (action === 'resume' && (terminal ||
         this.effective(held, now) === 'expired')) {
       const refused = this.refuse('STS-AGENT-0008',
@@ -2644,7 +2663,8 @@ class Agents {
       log.debug("Leaving Agents.move(). Not allowed.");
       return refused;
     }
-    if (['revoke', 'terminate', 'suspend', 'quarantine', 'release']
+    if (['revoke', 'terminate', 'suspend', 'quarantine',
+         'releaseQuarantine']
       .indexOf(action) < 0 && !this.answered(held)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.move(). Owner.");
@@ -5235,6 +5255,7 @@ export = {
   sponsorWent: slot.forward('sponsorWent'),
   resumeDelegation: slot.forward('resumeDelegation'),
   holders: slot.forward('holders'),
+  deputisedBy: slot.forward('deputisedBy'),
   write: slot.forward('write'),
   stop: slot.forward('stop'),
   recordReassign: slot.forward('recordReassign'),

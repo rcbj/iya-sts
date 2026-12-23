@@ -894,7 +894,11 @@
   "stsAgentApprovalMaxDays": 1735,
   "stsAgentApprovalMaxRuns": 1736,
   "stsAgentApprovalEndOnNewError": 1737,
-  "stsAgentApprovalEndAtRisk": 1738
+  "stsAgentApprovalEndAtRisk": 1738,
+  "stsAgentValidFrom": 1800,
+  "stsAgentAutonomyLevel": 1801,
+  "stsAgentDeputy": 1802,
+  "stsAgentSponsorOffer": 1803
  },
  "classes": {
   "spiffeAgent": 1,

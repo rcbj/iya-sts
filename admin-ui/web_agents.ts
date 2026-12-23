@@ -24,6 +24,7 @@ type Json = any;
 const PAGE = '/admin/agents';
 
 const LIFECYCLES = ['pending', 'active', 'suspended', 'restricted',
+  'quarantined',
   'expired', 'revoked', 'terminated'];
 
 /**

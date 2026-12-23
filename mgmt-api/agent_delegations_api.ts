@@ -380,11 +380,8 @@ class AgentDelegationsApi {
     } else if (action === 'suspend') {
       result = engine.suspend(this.relationshipId(body), by);
     } else if (action === 'resume') {
-      const id = this.relationshipId(body);
-      const row = engine.read(id);
-      result = (row && row.ok === true ?
-        this.deps.loadAgents().partiesRefusal(row.relationship) : null) ||
-        engine.resume(id, by);
+      result = this.deps.loadAgents()
+        .resumeDelegation(this.relationshipId(body), by);
     } else if (action === 'revoke') {
       result = engine.revoke(this.relationshipId(body), by);
     }

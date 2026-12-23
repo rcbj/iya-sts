@@ -26208,6 +26208,15 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agentSponsorships', group: 'Portal pages',
+    label: 'Show Agent sponsorships',
+    env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.device', group: 'Portal pages',
     label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
     type: 'bool', dflt: true, runtime: true,

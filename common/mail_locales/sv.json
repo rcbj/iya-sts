@@ -179,6 +179,26 @@
       "subject": "En begränsningsspärr hävdes på {{service}}",
       "text": "{{actor}} hävde begränsningsspärren för {{user}} på agentvärden {{host}}.\n\nBestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.\n",
       "html": "<p><strong>{{actor}}</strong> hävde begränsningsspärren för <strong>{{user}}</strong> på agentvärden <strong>{{host}}</strong>.</p><p>Bestående godkännanden behölls. Om du inte väntade dig detta, kontakta den som hanterar ditt konto.</p>"
+    },
+    "agent-state": {
+      "subject": "En agent har ändrat tillstånd på {{service}}",
+      "text": "Agenten {{agent}} har nu tillståndet {{state}}. Orsak: {{reason}}.\n",
+      "html": "<p>Agenten <strong>{{agent}}</strong> har nu tillståndet <strong>{{state}}</strong>. Orsak: {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "Du ombeds vara sponsor för en agent på {{service}}",
+      "text": "Sponsorn för agenten {{agent}} har slutat och du ombeds ta över. Logga in i användarportalen och öppna Agentsponsring för att godta eller avböja. Inget ändras om du inte godtar.\n",
+      "html": "<p>Sponsorn för agenten <strong>{{agent}}</strong> har slutat och du ombeds ta över. Logga in i användarportalen och öppna Agentsponsring för att godta eller avböja. Inget ändras om du inte godtar.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "En agent saknar sponsor på {{service}}",
+      "text": "Sponsorn för agenten {{agent}} har slutat och ingen har ombetts ta över. Ange en annan person på agentens sida.\n",
+      "html": "<p>Sponsorn för agenten <strong>{{agent}}</strong> har slutat och ingen har ombetts ta över. Ange en annan person på agentens sida.</p>"
+    },
+    "agent-review-due": {
+      "subject": "En agent ska granskas på {{service}}",
+      "text": "Agenten {{agent}} och dess delegeringar ska granskas. Granskningen skulle ha gjorts senast {{due}}.\n",
+      "html": "<p>Agenten <strong>{{agent}}</strong> och dess delegeringar ska granskas. Granskningen skulle ha gjorts senast {{due}}.</p>"
     }
   },
   "layout": {

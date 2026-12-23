@@ -58,14 +58,14 @@ model Agent {
 
   @attr(#{
     kind: "single",
-    what: "The DN of the one person who sponsors the agent. The same person may also own it. An agent is not a sponsor."
+    what: "The DN of the one person who sponsors the agent. The same person may also own it. A group, an application or an agent is not a sponsor."
   })
   @link(#{to: "person", cardinality: "single", owns: false, what: "The person who sponsors this agent."})
   stsAgentSponsor?: string;
 
   @attr(#{
     kind: "single",
-    what: "The lifecycle this service stored: pending, active, suspended, restricted, expired, revoked or terminated. What a reader sees as expired is worked out from this and stsAgentExpiresAt."
+    what: "The lifecycle this service stored: pending, active, suspended, restricted, quarantined, expired, revoked or terminated. What a reader sees is worked out from this, stsAgentValidFrom and stsAgentExpiresAt."
   })
   stsAgentLifecycle?: string;
 
@@ -113,9 +113,9 @@ model Agent {
 
   @attr(#{
     kind: "multi",
-    what: "The DN of a person who may administer this agent: disable it, enable it, change its configuration in this realm, and restore a hold. An operator cannot change the owner, the sponsor, or the operators. Not a group. Absent when the owner has named none."
+    what: "The DN of a person, or of a group whose members, may administer this agent: disable it, enable it, change its configuration in this realm, and restore a hold. An operator cannot change the owner, the sponsor, or the operators. Being an operator gives no right to approve what the agent asks for. Absent when the owner has named none."
   })
-  @link(#{to: "person", cardinality: "multi", owns: false, what: "A person who administers this agent. Not a group."})
+  @link(#{to: "person", cardinality: "multi", owns: false, what: "A person, or a group, who administers this agent."})
   stsAgentOperator?: string[];
 
   @attr(#{
@@ -123,6 +123,31 @@ model Agent {
     what: "The name of the standing-approval policy that applies to this agent. Absent uses the realm default. A security administrator sets it. Naming a policy confers no authority."
   })
   stsAgentApprovalPolicy?: string;
+
+  @attr(#{
+    kind: "single",
+    what: "When the agent may first be used, as an ISO-8601 instant, or absent when it may be used at once. The stored lifecycle does not change when it passes."
+  })
+  stsAgentValidFrom?: string;
+
+  @attr(#{
+    kind: "single",
+    what: "How far the agent works by itself: autonomous, semiAutonomous or supervised. A statement for reviews and reports, which no decision reads. Absent when nobody said."
+  })
+  stsAgentAutonomyLevel?: string;
+
+  @attr(#{
+    kind: "single",
+    what: "The DN of one person, not the owner, who has the owner's rights over the agent while the owner is disabled or gone, and none at any other time. Absent when none was named."
+  })
+  @link(#{to: "person", cardinality: "single", owns: false, what: "The person who stands in for this agent's owner."})
+  stsAgentDeputy?: string;
+
+  @attr(#{
+    kind: "single",
+    what: "The last request to take over from a sponsor who left, as one JSON value: id, from, to, at, state (open, accepted, declined or withdrawn) and answeredAt. Absent when nobody was asked."
+  })
+  stsAgentSponsorOffer?: DirectoryJson;
 
   @attr(#{
     kind: "single",

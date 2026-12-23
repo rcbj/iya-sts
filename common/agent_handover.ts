@@ -70,6 +70,8 @@ interface HandoverDeps {
   notices: { announce(input: Json): Json };
   claims: { claim(opts: Json): Promise<Json>;
             release(handle: Json): Promise<Json> };
+  /** Who may answer is asked of the access-control policy there. */
+  administration(): Json;
   audit(): Json;
 }
 
@@ -104,6 +106,9 @@ class AgentHandover {
       governance: governance,
       notices: agentNotices,
       claims: claims,
+      administration: function (): Json {
+        return require('./agent_administration');
+      },
       audit: function (): Json {
         return require('./audit');
       }
@@ -382,21 +387,26 @@ class AgentHandover {
   }
 
   /**
-   * The person's own answer to an offer. Only the person asked has one, and
-   * only while their account is enabled.
+   * The person's own answer to an offer. The access-control policy lets the
+   * person asked accept or decline it, from the portal, and nobody else.
    *
-   * @param username - the signed-in person
+   * @param caller - the signed-in person, as `agent_administration.ts`
+   *   `fromPortal()` describes them
    * @param id - the offer
    * @param accept - true to become the sponsor
    * @returns `{ ok: true, agent }`, or a refusal
    */
-  async answer(username: string, id: unknown, accept: boolean):
+  async answer(caller: Json, id: unknown, accept: boolean):
       Promise<Json> {
     const { log, claims: claimStore } = this.deps;
     log.debug("Entering AgentHandover.answer().");
-    if (!this.mine(username, id)) {
+    const username = String((caller && caller.name) || '');
+    const open = this.mine(username, id);
+    const denied = open ? this.denied(caller, open.offer, accept) :
+      this.refuse('STS-AGENT-0703', NOT_YOURS);
+    if (denied) {
       log.debug("Leaving AgentHandover.answer(). Not theirs.");
-      return this.refuse('STS-AGENT-0703', NOT_YOURS);
+      return denied;
     }
     let claimed: Json;
     try {
@@ -430,6 +440,21 @@ class AgentHandover {
       await claimStore.release(claimed.handle);
     }
     log.debug("Leaving AgentHandover.answer(). " + out.ok);
+    return out;
+  }
+
+  // The policy's refusal of an answer, or null.
+  private denied(caller: Json, offer: Json, accept: boolean): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHandover.denied().");
+    const administration = this.deps.administration();
+    const out = administration.decide({ kind: 'agent-sponsorship',
+      id: offer.id, act: accept ? 'accept' : 'decline', caller: caller,
+      relations: administration.relations(caller, { offered: [offer.to] }),
+      door: 'portal',
+      codes: { 'not-theirs': ['STS-AGENT-0703', NOT_YOURS],
+               'nobody': ['STS-AGENT-0703', NOT_YOURS] } });
+    log.debug("Leaving AgentHandover.denied(). " + !!out);
     return out;
   }
 

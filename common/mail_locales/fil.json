@@ -179,6 +179,26 @@
       "subject": "Inalis ang restriction hold sa {{service}}",
       "text": "Inalis ni {{actor}} ang restriction hold para kay {{user}} sa agent host na {{host}}.\n\nPinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.\n",
       "html": "<p>Inalis ni <strong>{{actor}}</strong> ang restriction hold para kay <strong>{{user}}</strong> sa agent host na <strong>{{host}}</strong>.</p><p>Pinanatili ang mga standing approval. Kung hindi mo ito inaasahan, makipag-ugnayan sa namamahala ng iyong account.</p>"
+    },
+    "agent-state": {
+      "subject": "Nagbago ang estado ng isang agent sa {{service}}",
+      "text": "Ang agent na {{agent}} ay {{state}} na ngayon. Dahilan: {{reason}}.\n",
+      "html": "<p>Ang agent na <strong>{{agent}}</strong> ay <strong>{{state}}</strong> na ngayon. Dahilan: {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "Hinihilingan kang maging sponsor ng isang agent sa {{service}}",
+      "text": "Umalis na ang sponsor ng agent na {{agent}}, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng agent para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.\n",
+      "html": "<p>Umalis na ang sponsor ng agent na <strong>{{agent}}</strong>, at hinihilingan kang pumalit. Mag-sign in sa user portal at buksan ang Mga sponsorship ng agent para tanggapin o tanggihan ito. Walang magbabago hangga’t hindi mo tinatanggap.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "Walang sponsor ang isang agent sa {{service}}",
+      "text": "Umalis na ang sponsor ng agent na {{agent}}, at walang hinilingang pumalit. Magtalaga ng ibang tao sa page ng agent.\n",
+      "html": "<p>Umalis na ang sponsor ng agent na <strong>{{agent}}</strong>, at walang hinilingang pumalit. Magtalaga ng ibang tao sa page ng agent.</p>"
+    },
+    "agent-review-due": {
+      "subject": "Kailangan nang suriin ang isang agent sa {{service}}",
+      "text": "Kailangan nang suriin ang agent na {{agent}} at ang mga delegasyon nito. Ang takdang petsa ng pagsusuri ay {{due}}.\n",
+      "html": "<p>Kailangan nang suriin ang agent na <strong>{{agent}}</strong> at ang mga delegasyon nito. Ang takdang petsa ng pagsusuri ay {{due}}.</p>"
     }
   },
   "layout": {

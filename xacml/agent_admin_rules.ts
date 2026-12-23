@@ -94,9 +94,9 @@ const DEFAULTS = {
   agent: 'read, runDrill, update, activate, suspend, resume, restrict, expire, ' +
     'revoke, terminate, issueCredential, rotateCredential, ' +
     'activateCredential, suspendCredential, revokeCredential, ' +
-    'attestWorkload',
+    'attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
-  operator: 'owner, sponsor, operators, owners'
+  operator: 'owner, deputy, sponsor, operators, owners'
 };
 
 /** The template's parameters these rules read. */
@@ -113,7 +113,7 @@ const PARAMETERS = [
   { name: 'operatorProtectedAttributes',
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
-    help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
+    help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor` and ' +
           '`operators` of an agent, `owners` and `operators` of an agent ' +
           'host. An operator is a person listed as one who is neither its ' +
           'owner nor an administrator.' },
@@ -330,7 +330,8 @@ class AgentAdminRules {
         'or operate this for the act.', not(admitted)],
       ['operator-owner', 'An operator changes neither the owner nor the ' +
         'sponsor.',
-        and(operatorOnly, guards('owner', 'sponsor', 'owners'))],
+        and(operatorOnly, or(guards('owner', 'deputy', 'sponsor', 'owners'),
+          act('askSponsor')))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
       ['owner-only', 'An operator does not run a shutdown drill.',

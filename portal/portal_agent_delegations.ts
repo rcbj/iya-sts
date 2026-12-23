@@ -498,8 +498,7 @@ class PortalAgentDelegations {
         return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0413',
           NOT_YOURS);
       }
-      result = this.deps.agents().partiesRefusal(row) ||
-        engine.resume(row.id, by);
+      result = this.deps.agents().resumeDelegation(row.id, by);
       message = said.text('portalAgents.delegation.resumed');
     }
     if (!result || result.ok !== true) {
