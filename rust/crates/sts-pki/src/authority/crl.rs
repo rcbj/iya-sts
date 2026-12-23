@@ -31,6 +31,7 @@ use super::hierarchy::{certificate_instant, ms_of, Authority, Refusal};
 use super::merge::normal_serial;
 use crate::der;
 use crate::error::{PkiError, PkiResult};
+use crate::status::crl::CrlDocument;
 use crate::x509::algorithms::{self, Hash, SigAlg, SigKind};
 use crate::x509::issue::sign_bytes;
 use crate::x509::keys::SigningKey;
@@ -163,6 +164,14 @@ pub struct CrlInputs<'a> {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn sign_crl(inputs: &CrlInputs<'_>) -> PkiResult<Vec<u8>> {
     let alg = algorithms::certificate_signature_identifier(&inputs.sig)?;
+    let tbs = tbs_of(inputs, &alg)?;
+    let key = SigningKey::from_pem(inputs.signer_pem)?;
+    let signature = sign_bytes(&inputs.sig, &key, &tbs)?;
+    Ok(der::sequence(&[tbs, alg, der::bit_string(&signature)]))
+}
+
+/// The part of a CRL that its signature covers.
+fn tbs_of(inputs: &CrlInputs<'_>, alg: &[u8]) -> PkiResult<Vec<u8>> {
     let this_update =
         certificate_instant(Some(inputs.this_update.timestamp_millis()));
     let next_update = DateTime::from_timestamp_millis(
@@ -171,7 +180,7 @@ pub fn sign_crl(inputs: &CrlInputs<'_>) -> PkiResult<Vec<u8>> {
     .ok_or_else(|| PkiError::new("Invalid time value"))?;
     let mut tbs = vec![
         der::integer(1),
-        alg.clone(),
+        alg.to_vec(),
         inputs.issuer.subject_der.clone(),
         crl_time(&this_update),
         crl_time(&next_update),
@@ -213,10 +222,35 @@ pub fn sign_crl(inputs: &CrlInputs<'_>) -> PkiResult<Vec<u8>> {
         extension("2.5.29.35", false, &akid)?,
     ]);
     tbs.push(der::context(0, true, &extensions));
-    let tbs = der::sequence(&tbs);
-    let key = SigningKey::from_pem(inputs.signer_pem)?;
-    let signature = sign_bytes(&inputs.sig, &key, &tbs)?;
-    Ok(der::sequence(&[tbs, alg, der::bit_string(&signature)]))
+    Ok(der::sequence(&tbs))
+}
+
+/// What a list that was signed before says of itself: the bytes its
+/// signature covers, when it was signed, and its number.
+struct Held<'a> {
+    tbs: &'a [u8],
+    this_update: DateTime<Utc>,
+    number: i64,
+}
+
+fn held(list: &[u8]) -> Option<Held<'_>> {
+    let tbs = der::children(der::read_whole(list)?.content)?;
+    let tbs = tbs.first()?;
+    let fields = der::children(tbs.content)?;
+    let extensions = fields.last().filter(|e| e.is_context(0))?;
+    let extensions =
+        der::children(der::read_whole(extensions.content)?.content)?;
+    let number = extensions.iter().find_map(|one| {
+        let parts = der::children(one.content)?;
+        let id = der::oid("2.5.29.20").ok()?;
+        (parts.first()?.raw == id.as_slice()).then_some(())?;
+        der::integer_value(der::read_whole(parts.last()?.content)?.content)
+    })?;
+    Some(Held {
+        tbs: tbs.raw,
+        this_update: time::read_time(fields.get(3)?)?,
+        number,
+    })
 }
 
 impl Authority {
@@ -247,6 +281,84 @@ impl Authority {
         ca: &str,
         now: DateTime<Utc>,
     ) -> Result<Crl, Refusal> {
+        let id = scope_id(scope);
+        let at = certificate_instant(Some(now.timestamp_millis()));
+        let number = self.crl_number_at(&id, ca, at.timestamp_millis());
+        self.build_crl_numbered(scope, ca, now, number)
+    }
+
+    /// The key an authority's CRL number is counted under, and the least
+    /// this process would sign its next list with. Where several nodes sign
+    /// for one authority the store has the last word (`agreedCrlNumber()`):
+    /// a clock a second behind would give a newer list a lower number, and
+    /// RFC 5280 section 5.2.3 lets a client keep the older list.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn crl_number_wanted(&self, scope: &str, ca: &str) -> (String, i64) {
+        let id = scope_id(scope);
+        let now = Utc::now().timestamp_millis();
+        (format!("{id}/{ca}"), self.crl_number_at(&id, ca, now))
+    }
+
+    /// `stillCurrent()`: whether a list signed before is the one that would
+    /// be signed now: the same revocations and lifetime, under the
+    /// authority's present certificate, and fresh for more than half of its
+    /// lifetime. Asked by writing it again with its own moment and number
+    /// and comparing every byte the signature covers.
+    #[tracing::instrument(level = "debug", skip(self, list))]
+    pub fn crl_is_current(
+        &self,
+        scope: &str,
+        ca: &str,
+        list: &[u8],
+        now: DateTime<Utc>,
+    ) -> bool {
+        let id = scope_id(scope);
+        let lifetime = self.config().crl_lifetime_ms();
+        let (Some(tier), Some(was)) = (self.tier_for(&id, ca), held(list))
+        else {
+            return false;
+        };
+        let age = (now - was.this_update).num_milliseconds();
+        if age < -60_000 || lifetime - age <= lifetime / 2 + 60_000 {
+            return false;
+        }
+        let same = || -> PkiResult<bool> {
+            let issuer = Certificate::from_pem(
+                tier.get("certificatePem")
+                    .and_then(Json::as_str)
+                    .unwrap_or(""),
+            )?;
+            let sig = status_signature_alg(&tier)?;
+            let alg = algorithms::certificate_signature_identifier(&sig)?;
+            let entries = self.list_for(&id, ca);
+            let again = tbs_of(
+                &CrlInputs {
+                    issuer: &issuer,
+                    signer_pem: "",
+                    sig,
+                    entries: &entries,
+                    this_update: was.this_update,
+                    lifetime_ms: lifetime,
+                    number: was.number,
+                },
+                &alg,
+            )?;
+            Ok(again == was.tbs
+                && CrlDocument::parse(list)
+                    .is_ok_and(|read| read.verifies_under(&issuer.spki)))
+        };
+        same().unwrap_or(false)
+    }
+
+    /// The same with the number it is to carry.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn build_crl_numbered(
+        &self,
+        scope: &str,
+        ca: &str,
+        now: DateTime<Utc>,
+        number: i64,
+    ) -> Result<Crl, Refusal> {
         // THE ROOT IS FOUND FROM ANY SCOPE, its list read from the scope
         // asked (`authorityFor()` and `listFor()` as Node has them): only
         // `service/root` names the Root's own list — `default/root` signs
@@ -263,7 +375,6 @@ impl Authority {
         };
         let entries = self.list_for(&id, ca);
         let now = certificate_instant(Some(now.timestamp_millis()));
-        let number = self.crl_number_at(&id, ca, now.timestamp_millis());
         let lifetime = self.config().crl_lifetime_ms();
         let signed = (|| -> PkiResult<Vec<u8>> {
             let issuer = Certificate::from_pem(
@@ -312,7 +423,47 @@ impl Authority {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use std::sync::Arc;
+
+    use chrono::Duration;
+
+    use super::super::config::PkiConfig;
+    use super::super::hierarchy::BuildOptions;
+    use super::super::rows::MemoryRows;
     use super::*;
+
+    #[test]
+    fn a_list_is_current_while_it_would_be_signed_the_same() {
+        let a = Authority::new(
+            Arc::new(MemoryRows::new()),
+            PkiConfig::development(),
+        );
+        assert!(a.start(&[]).built);
+        let now = Utc::now();
+        let current =
+            |list: &[u8], at| a.crl_is_current("default", "acme", list, at);
+        let empty = a.build_crl_at("default", "acme", now).unwrap().der;
+        assert!(current(&empty, now));
+        // Less than half of its life is left.
+        let half = Duration::milliseconds(a.config().crl_lifetime_ms() / 2);
+        assert!(!current(&empty, now + half));
+        // Another authority's, a changed octet, no list at all.
+        let est = a.build_crl_at("default", "est", now).unwrap().der;
+        assert!(!current(&est, now));
+        let mut changed = empty.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(!current(&changed, now));
+        assert!(!current(b"0\x03\x02\x01\x01", now));
+        // A revocation, and a branch built again.
+        a.revoke("default", "acme", "0abc", None, "", "").unwrap();
+        assert!(!current(&empty, now));
+        let one = a.build_crl_at("default", "acme", now).unwrap().der;
+        assert!(current(&one, now));
+        a.build_scope("default", &BuildOptions::default()).unwrap();
+        assert!(!current(&one, now));
+    }
 
     #[test]
     fn a_serial_is_positive_and_minimal() {

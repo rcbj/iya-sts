@@ -40,6 +40,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::realm::{self, Realm, RealmRegistry, DEFAULT_ID};
 use sts_core::unit;
 
@@ -411,7 +412,8 @@ pub struct Queued {
 
 /// The one scheduler for every periodic job.
 pub struct Scheduler {
-    schedules: RwLock<Schedules>,
+    /// Read as a whole and let go of: see [`Scheduler::schedules`].
+    schedules: RwLock<Arc<Schedules>>,
     deps: Deps,
     extras: Extras,
     state: Mutex<State>,
@@ -482,7 +484,7 @@ impl Scheduler {
         extras: Extras,
     ) -> Arc<Scheduler> {
         Arc::new_cyclic(|me| Scheduler {
-            schedules: RwLock::new(schedules),
+            schedules: RwLock::new(Arc::new(schedules)),
             deps,
             extras,
             state: Mutex::new(State {
@@ -512,15 +514,18 @@ impl Scheduler {
         })
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
+        let order = holding(Rank::Scheduler);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
-    fn schedules(&self) -> std::sync::RwLockReadGuard<'_, Schedules> {
+    /// The jobs as they are now, WITH NO LOCK HELD: a job's own `off` reads
+    /// stores, and a store asks the jobs when a run's row expires, so a lock
+    /// kept over the first would be waited for by the second.
+    fn schedules(&self) -> Arc<Schedules> {
         let held = self.schedules.read();
-        held.unwrap_or_else(PoisonError::into_inner)
+        held.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn arc(&self) -> Option<Arc<Scheduler>> {
@@ -529,10 +534,11 @@ impl Scheduler {
 
     /// Registers a job ([`Schedules::register`]'s rules).
     pub fn register(&self, spec: JobSpec) -> Result<(), String> {
-        self.schedules
+        let mut held = self
+            .schedules
             .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .register(spec)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::make_mut(&mut held).register(spec)
     }
 
     pub fn job(&self, id: &str) -> Option<JobSpec> {
@@ -1132,7 +1138,6 @@ impl Scheduler {
                         continue;
                     }
                 }
-                drop(schedules);
                 found.push((realm_id.clone(), row, job));
             }
         }
@@ -2333,6 +2338,7 @@ impl Scheduler {
         };
         // Looked for and written by one request at a time, or two that ask
         // at once would each find none.
+        let _order = holding(Rank::RunAsked);
         let _one = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
         let existing = self.pending().into_iter().find(|(realm, row)| {
             *realm == realm_id

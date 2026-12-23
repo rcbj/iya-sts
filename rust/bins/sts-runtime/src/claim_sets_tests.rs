@@ -38,6 +38,7 @@ fn asked(stack: &Stack, family: &str, action: &str, body: Json) -> Answered {
         base: "https://sts.example.org",
         setup: Some(&one),
     };
+    let _turn = stack.admin.a_turn();
     stack.admin.dir.reload();
     let answer = services.setup_ports.view(&asked).unwrap();
     stack.admin.dir.write_back();
@@ -151,6 +152,7 @@ async fn a_name_the_protocol_sets_is_refused_and_a_door_keeps_to_its_sets() {
 async fn the_roles_of_a_token_are_the_registers_as_it_is_issued() {
     let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
     let role = |users: &[&str]| {
+        let _turn = stack.admin.a_turn();
         stack.admin.dir.reload();
         let roles = &stack.admin.registers.roles;
         let made = roles.write("readers", &json!({ "users": users }));

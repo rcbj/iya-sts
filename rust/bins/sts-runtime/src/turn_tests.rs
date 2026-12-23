@@ -475,7 +475,10 @@ async fn nobody_reads_what_another_has_not_committed() {
             }
             see(false, "in the copy");
             see(true, "in the copy, refilled by the others");
-            dir.write_back();
+            {
+                let _turn = stack.admin.a_turn();
+                dir.write_back();
+            }
             see(false, "taken back");
             see(true, "taken back, refilled by the others");
             dir.reload();

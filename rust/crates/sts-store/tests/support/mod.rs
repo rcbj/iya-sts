@@ -308,6 +308,9 @@ pub fn process_over(
                 // The key-encryption key is this test's own file, which
                 // product refuses unless it is accepted by name.
                 "secrets": { "allowLocalSecrets": true },
+                // `change()` makes a realm each time, and is made again
+                // where a flush of its own accord came in between.
+                "realms": { "maxCount": 1000 },
                 "persistence": { "writeDelay": 0, "coordinate": true,
                                  "atomicUnits": atomic } }),
         HashMap::new(),

@@ -19,6 +19,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use sts_core::order::{holding, Rank};
 use sts_store::persistence::MemoryDirectory;
 use sts_store::shadow::EntryLookup;
 
@@ -55,6 +56,7 @@ impl LiveIndex {
     // request, so none carries a span.
 
     fn with<R>(&self, realm: &str, read: impl FnOnce(&Index) -> R) -> R {
+        let _order = holding(Rank::LiveIndex);
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         // Read BEFORE the changes are, so a write that lands meanwhile is
         // filed again by the next lookup rather than missed.

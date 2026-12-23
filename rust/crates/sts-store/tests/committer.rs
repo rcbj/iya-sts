@@ -443,6 +443,7 @@ async fn the_flush_says_it_once(engine: Engine) {
         Engine::Postgres => "uid=a\u{0}b".to_string(),
         Engine::Mariadb => never(engine).0,
     };
+    let before = p.persistence.write_position();
     p.directory.put("default", entry(&dn, &[]));
     p.directory.put("default", entry("uid=good", &[]));
     p.persistence.directory_changed(Some(&dn));
@@ -452,6 +453,11 @@ async fn the_flush_says_it_once(engine: Engine) {
         matches!(answer, Through::Failed(_)),
         "{engine:?}: {answer:?}"
     );
+    // One that asks only after that flush is told too; one that began
+    // since is not.
+    assert!(p.persistence.lost_since(before), "{engine:?}");
+    let since = p.persistence.write_position();
+    assert!(!p.persistence.lost_since(since), "{engine:?}");
     assert_eq!(owner.count("sts_ldap_entries").await, 1);
     // Nothing of it blocks what follows.
     p.change("1");
@@ -459,6 +465,7 @@ async fn the_flush_says_it_once(engine: Engine) {
     p.persistence.directory_changed(None);
     assert_eq!(p.through().await, Through::Written, "{engine:?}");
     assert_eq!(owner.count("sts_ldap_entries").await, 2);
+    assert!(!p.persistence.lost_since(since), "{engine:?}: said twice");
     assert!(!p.persistence.commit_backlog());
     owner.clean().await;
 }

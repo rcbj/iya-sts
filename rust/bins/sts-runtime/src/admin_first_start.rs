@@ -132,10 +132,9 @@ impl FirstStart {
     /// This node's directory with what the others stored; false where not
     /// all of it could be had.
     async fn catch_up(&self) -> bool {
-        // None where this process does not coordinate: it has everything.
-        let synced = self.persistence.sync_now().await;
+        let caught_up = self.persistence.catch_up().await;
         self.builder.dir.reload();
-        synced.is_none_or(|s| s.caught_up)
+        caught_up
     }
 
     async fn in_realm(
@@ -202,16 +201,12 @@ impl FirstStart {
                 if !whole {
                     // Another node may have built it.
                     self.claims.release(&claim.handle).await;
-                    failed += 1;
-                    if failed == ATTEMPTS {
-                        return Err(format!(
-                            "{}the \"{}\" realm's bootstrap: what other \
-                             nodes stored could not be read.",
-                            tag(codes::STS_AUTHN_0064),
-                            one.id
-                        ));
-                    }
-                    continue;
+                    return Err(format!(
+                        "{}the \"{}\" realm's bootstrap: what other nodes \
+                         stored could not be read.",
+                        tag(codes::STS_AUTHN_0064),
+                        one.id
+                    ));
                 }
             }
             let (this, realm_of) = (self.clone(), one.clone());
@@ -297,7 +292,7 @@ impl FirstStart {
     fn first_policy(&self, id: &str) {
         let seeded = self.policies.snapshot(id).and_then(|held| {
             if held.rows.is_empty() {
-                self.policies.seed(id)
+                crate::policy_watch::seeding(|| self.policies.seed(id))
             } else {
                 Ok(false)
             }
