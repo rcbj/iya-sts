@@ -17,8 +17,9 @@
 //!   of the group `admin.writeGroup` names. The open-console bootstrap is
 //!   not here, which is what the enrollment core asks of it anyway ("an
 //!   empty roster grants nothing here").
-//! * The issuance gate and the signals are [`crate::ports::Quiet`] until
-//!   their families are in the runtime; the audit rows go to the audit log
+//! * The issuance gate is the runtime's, over the policies every issuer
+//!   asks; the signals are [`crate::ports::Quiet`] until their family is in
+//!   the runtime; the audit rows go to the audit log
 //!   the HTTP layer writes its call log to ([`RingAudit`]).
 //!
 //! [`EnrollStack::declare`] declares the stores before the store opens;
@@ -492,6 +493,8 @@ pub struct RuntimeParts {
     pub crypto: Arc<CryptoPool>,
     /// What paranoid PKI mode asks of a certificate.
     pub fields: Arc<dyn crate::ports::CertificateFields>,
+    /// Whether an application may be issued a certificate over a family.
+    pub gate: Arc<dyn crate::ports::IssuanceGate>,
 }
 
 /// `audit.record(row)` and `audit.failure(code, row)` into the audit log;
@@ -603,7 +606,7 @@ impl EnrollStack {
                 registry: parts.registry.clone(),
                 settings: parts.settings.clone(),
             }),
-            gate: quiet.clone(),
+            gate: parts.gate.clone(),
             fields: parts.fields.clone(),
             audit: Arc::new(RingAudit(parts.http.audit_log())),
             signals: quiet.clone(),

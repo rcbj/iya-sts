@@ -101,6 +101,8 @@ pub struct Stack {
     pub authn_routes: axum::Router,
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// What may be issued, to whom, for which application.
+    policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
@@ -999,8 +1001,29 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
+            Arc::new(crate::family_kerberos::policy::World {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                lifecycle: lifecycle.clone(),
+                register: Arc::new(
+                    crate::family_kerberos::register::Register::new(
+                        settings.clone(),
+                        mode.clone(),
+                        registry.clone(),
+                        directory.clone(),
+                        persistence.clone(),
+                        audit.clone(),
+                    ),
+                ),
+                audit: audit.clone(),
+            }),
+            None,
+        ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                policies: policies.clone(),
+                index: index.clone(),
                 claims: enroll_claims.clone(),
                 trust: trust.clone(),
                 caches: caches.clone(),
@@ -1114,6 +1137,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            policies: policies.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1201,6 +1225,7 @@ impl Stack {
             signin,
             authn_routes,
             oauth,
+            policies,
             enroll,
             claims: enroll_claims,
             pki: OnceLock::new(),
@@ -1274,14 +1299,10 @@ impl Stack {
         // second.
         let realms = self.registry.list();
         let authority = crate::pki::authority(
-            &self.settings,
-            &self.mode,
+            self.settings.clone(),
+            self.mode.clone(),
             self.persistence.key_sets(),
-            realms
-                .iter()
-                .filter(|r| !r.domain.is_empty())
-                .map(|r| (r.id.clone(), r.domain.clone()))
-                .collect(),
+            self.registry.clone(),
             self.trust.authorities_changed(),
             self.certifier.branches(),
         );
@@ -1395,6 +1416,9 @@ impl Stack {
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
                     fields: self.trust.clone(),
+                    gate: Arc::new(crate::issuance::CertificateIssuance {
+                        policies: self.policies.clone(),
+                    }),
                 },
                 authority.clone(),
             );
