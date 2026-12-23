@@ -320,6 +320,7 @@ fn new_proof(o: &Json) -> NewProof<'_> {
         id: member(o, "id"),
         previous,
         members: o["proofMembers"].as_object().cloned().unwrap_or_default(),
+        mandatory: &[],
     }
 }
 
