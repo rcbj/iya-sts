@@ -5647,21 +5647,6 @@ function noteFederationCertificateOverwrite(dn, previous, stored, opts) {
            describe(after) + '. Written from ' + frames + '.');
 }
 
-// Put an entry in the store. `attributes` is a plain object whose values may be
-// a string or an array; the operational attributes are added here so that every
-// entry has them however it was created.
-//
-// A value carrying a NUL is not stored (#1391). The LDAP socket already
-// refused one (`refuseNulValues()`, STS-LDAP-0008) on add and modify; the
-// library doors — `createGroup()` among them — call this function and did
-// not. Returning the refusal, and writing nothing, is what lets that door
-// answer 400 instead of planting a row the store can never commit.
-//
-// A description that carries an operator code is not stored either (#1416).
-// The fuzz check is written to flag that stored text, and a later read of
-// the same entry would send the code back. Refusing here, and writing
-// nothing, is what every library door shares; the LDAP socket refuses the
-// same value before it calls this function.
 const AGENT_CLIENT_KEPT = 'The tokens of an OAuth client this entry names ' +
   'could not be revoked, so it was not made the agent\'s.';
 
@@ -5680,6 +5665,21 @@ function agentClientsTaken(dn, before, after) {
   return taken;
 }
 
+// Put an entry in the store. `attributes` is a plain object whose values may be
+// a string or an array; the operational attributes are added here so that every
+// entry has them however it was created.
+//
+// A value carrying a NUL is not stored (#1391). The LDAP socket already
+// refused one (`refuseNulValues()`, STS-LDAP-0008) on add and modify; the
+// library doors — `createGroup()` among them — call this function and did
+// not. Returning the refusal, and writing nothing, is what lets that door
+// answer 400 instead of planting a row the store can never commit.
+//
+// A description that carries an operator code is not stored either (#1416).
+// The fuzz check is written to flag that stored text, and a later read of
+// the same entry would send the code back. Refusing here, and writing
+// nothing, is what every library door shares; the LDAP socket refuses the
+// same value before it calls this function.
 // The refusal a write door hands back when the directory refused a change to
 // a protected field (#2971): putEntry()'s shape for a refusal, so every caller
 // that already returns a NUL refusal returns this one the same way.
