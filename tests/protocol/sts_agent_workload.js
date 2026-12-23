@@ -21,6 +21,8 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const exchangeKit = require('./agent_exchange_kit.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -65,6 +67,7 @@ const BAD_ATT_EXP = 'The attestation expiry must be an ISO-8601 ' +
   'instant in UTC, in the future.';
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
+const OPTION = 'agents.requireAttestation';
 const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
 
@@ -158,7 +161,7 @@ async function act(action, payload) {
   return answer;
 }
 
-async function adminTokens() {
+async function adminTokens(scope) {
   log.debug('Entering adminTokens().');
   const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
     process.env.ADMIN_API_CLIENT_SECRET || '';
@@ -166,7 +169,7 @@ async function adminTokens() {
     'ADMIN_API_CLIENT_SECRET is set');
   const form = new URLSearchParams({
     grant_type: 'client_credentials',
-    scope: 'admin:read admin:write',
+    scope: scope || 'admin:read admin:write',
     resource: base + '/admin-api'
   });
   const response = await fetch(base + '/oauth2/token', {
@@ -190,6 +193,139 @@ async function adminTokens() {
   assert.ok(body && body.access_token, text.slice(0, 300));
   writer = body.access_token;
   log.debug('Leaving adminTokens().');
+}
+
+// One digest offered for several agents at once. On a deployment with
+// request workers, or with several nodes, the requests are not all one
+// process's, and one of them is stored.
+async function replayedAtOnce() {
+  log.debug('Entering replayedAtOnce().');
+  const many = 8;
+  const held = [];
+  for (let i = 0; i < many; i += 1) {
+    const made = await act('create', { owner: ALICE, sponsor: ALICE,
+      purpose: 'race ' + i + ' ' + STAMP });
+    const id = made.body.agent.id;
+    await act('activate', { id: id });
+    const issued = await act('issueCredential', { id: id, kind: 'spiffe',
+      ref: 'spiffe://example.test/race/' + STAMP + '/' + i });
+    held.push({ id: id, credential: issued.body.agent.credentials[0].id });
+  }
+  const answers = await Promise.all(held.map(function (one) {
+    return act('attestWorkload', { id: one.id, credential: one.credential,
+      attestation: 'raced-' + STAMP, expiresAt: FUTURE });
+  }));
+  let stored = 0;
+  for (const one of held) {
+    stored += (await agentOf(one.id)).body.agent.attestations.length;
+  }
+  check('of one digest offered for ' + many + ' agents at once, one is ' +
+    'stored', function () {
+    const ok = answers.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    });
+    assert.strictEqual(ok.length, 1, answers.map(function (one) {
+      return one.status;
+    }).join(' '));
+    answers.forEach(function (one) {
+      if (one.status !== HttpStatus.OK) {
+        says(one, REPLAY);
+      }
+    });
+    assert.strictEqual(stored, 1);
+  });
+  log.debug('Leaving replayedAtOnce().');
+}
+
+// WHO SETS THE OPTION, AND WHAT IT DOES TO A USE. `bearer` is the token the
+// call is made with.
+async function setOption(path, body, bearer) {
+  log.debug('Entering setOption(). ' + path);
+  const mine = writer;
+  writer = bearer;
+  try {
+    return await call('POST', '/admin-api' + path, body);
+  } finally {
+    writer = mine;
+    log.debug('Leaving setOption().');
+  }
+}
+
+async function option() {
+  log.debug('Entering option().');
+  const plain = writer;
+  await adminTokens('admin:read admin:security');
+  const security = writer;
+  writer = plain;
+  const world = await exchangeKit.world(site());
+  const bare = await world.agent('bare');
+  const before = await world.exchange(bare.client, await world.signIn());
+  check('the option is off by default: an agent with no attestation is ' +
+    'issued a token', function () {
+    assert.ok(exchangeKit.issued(before), before.text.slice(0, 300));
+  });
+  const refused = await setOption('/config/set', { key: OPTION,
+    value: 'true' }, plain);
+  const many = {};
+  many[OPTION] = 'true';
+  const refusedMany = await setOption('/config/set-many', many, plain);
+  const still = await world.exchange(bare.client, await world.signIn());
+  check('an administrator who is no security administrator does not turn ' +
+    'it on', function () {
+    [refused, refusedMany].forEach(function (one) {
+      assert.strictEqual(one.status, HttpStatus.FORBIDDEN,
+        one.text.slice(0, 300));
+      noCode(one.text);
+    });
+    assert.ok(exchangeKit.issued(still), still.text.slice(0, 300));
+  });
+  const on = await setOption('/config/set', { key: OPTION, value: 'true' },
+    security);
+  check('a security administrator does', function () {
+    assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 300));
+  });
+  const stale = function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && !r.json.access_token;
+  };
+  await kit.refusedAs(site(), 'STS-AGENT-0372', async function () {
+    return world.exchange(bare.client, await world.signIn());
+  }, stale);
+  check('and an agent with no attestation is then issued nothing',
+    function () {});
+  const issued = await act('issueCredential', { id: bare.id, kind: 'spiffe',
+    ref: 'spiffe://example.test/option/' + STAMP });
+  const credential = issued.body.agent.credentials.filter(function (one) {
+    return one.kind === 'spiffe';
+  })[0].id;
+  const until = Date.now() + 8000;
+  const attested = await act('attestWorkload', { id: bare.id,
+    credential: credential, attestation: 'option-' + STAMP,
+    expiresAt: new Date(until).toISOString() });
+  const fresh = await world.exchange(bare.client, await world.signIn());
+  const inTime = Date.now() < until;
+  check('with a current one it is issued a token', function () {
+    assert.strictEqual(attested.status, HttpStatus.OK,
+      attested.text.slice(0, 300));
+    assert.ok(!inTime || exchangeKit.issued(fresh),
+      fresh.text.slice(0, 300));
+    assert.ok(inTime, 'the exchange took longer than the attestation lasts');
+  });
+  const offered = await setOption('/config/reset', { key: OPTION }, plain);
+  const off = await setOption('/config/reset', { key: OPTION }, security);
+  check('nor does that administrator turn it off', function () {
+    assert.strictEqual(offered.status, HttpStatus.FORBIDDEN,
+      offered.text.slice(0, 300));
+    assert.strictEqual(off.status, HttpStatus.OK, off.text.slice(0, 300));
+  });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, Math.max(0, until + 1000 - Date.now()));
+  });
+  await kit.refusedAs(site(), 'STS-AGENT-0372', async function () {
+    return world.exchange(bare.client, await world.signIn());
+  }, stale);
+  check('an agent whose attestation has lapsed is issued nothing, the ' +
+    'option off', function () {});
+  log.debug('Leaving option().');
 }
 
 async function agentOf(id) {
@@ -397,7 +533,10 @@ async function main() {
     assert.ok(!gone.body.agent, gone.text.slice(0, 300));
   });
 
-  assert.ok(checks >= 14, 'only ' + checks + ' checks ran');
+  await replayedAtOnce();
+  await option();
+
+  assert.ok(checks >= 22, 'only ' + checks + ' checks ran');
   log.info('sts_agent_workload: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }
