@@ -187,16 +187,10 @@ pub trait Monitor: Send + Sync {
     fn record(&self, family: &str, detail: &Json);
 }
 
-/// The answers of a port nothing has been configured for yet: the gate
-/// allows (rule 3v), the audit and the signals log, the monitor counts
+/// The answers of a port nothing has been configured for yet, where silence
+/// permits nothing: the audit and the signals log, the monitor counts
 /// nothing. What the runtime installs where a family is not ported.
 pub struct Quiet;
-
-impl IssuanceGate for Quiet {
-    fn certificate_allowed(&self, _application: &str, _family: &str) -> bool {
-        true
-    }
-}
 
 impl Audit for Quiet {
     fn record(&self, row: &Json) {

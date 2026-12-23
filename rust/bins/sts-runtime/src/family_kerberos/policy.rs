@@ -114,10 +114,10 @@ impl PolicyDirectory for World {
         Ok(Some(self.register.live.changes().to_string()))
     }
     fn write(&self, _: &str, _: &str, _: &Object) -> Asked<bool> {
-        missing("writing a policy from the KDC")
+        missing("writing a policy from the issuance gate")
     }
     fn delete(&self, _: &str, _: &str) -> Asked<bool> {
-        missing("deleting a policy from the KDC")
+        missing("deleting a policy from the issuance gate")
     }
 }
 
@@ -192,7 +192,8 @@ impl Journal for World {
     // runtime yet.
     fn record(&self, realm: &str, asker: &str, decision: &str, allowed: bool) {
         tracing::debug!(
-            "krb5: the PDP answered {asker} {decision} (allowed: {allowed}) \
+            "issuance: the PDP answered {asker} {decision} (allowed: \
+             {allowed}) \
              in {realm}"
         );
     }
@@ -248,13 +249,22 @@ impl IssuanceFacts for World {
             .map(|fields| declared_families_of(&fields))
             .unwrap_or_default())
     }
+    // A NAMED authentication policy (`appAuthnPolicy`, a group's
+    // `stsAuthnPolicy`) is not resolved in this runtime yet, so a sign-in
+    // one governs cannot be judged. Nothing named is every mechanism.
     fn allowed_mechanisms(
         &self,
         _: &str,
-        _: &str,
-        _: &str,
+        application: &str,
+        person: &str,
     ) -> Asked<Vec<String>> {
-        missing("an application's allowed mechanisms")
+        if self
+            .register
+            .with(|v| v.names_authn_policy(application, person))
+        {
+            return missing("a named authentication policy");
+        }
+        Ok(Vec::new())
     }
     fn mechanisms_of(&self, _sign_in: SignIn<'_>) -> Vec<String> {
         Vec::new()
@@ -402,8 +412,89 @@ impl Policies {
         }
     }
 
+    /// The registers the policies are asked about.
+    // Hot path: a field.
+    pub fn register(&self) -> Arc<Register> {
+        self.world.register.clone()
+    }
+
+    /// `gate.check()`, as its callers write the question.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn issuance(
+        &self,
+        realm: &str,
+        asked: &Json,
+    ) -> sts_pdp::answer::Answer {
+        self.gate.check(realm, asked)
+    }
+
     fn delegating(&self) -> Delegating {
         self.world.register.delegating()
+    }
+
+    /// `role_selection.noBrowserRefusal()`: why, where this person has to
+    /// choose a dynamic role the door named cannot ask for.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn role_to_choose(
+        &self,
+        username: &str,
+        application: &str,
+        protocol: &str,
+    ) -> Option<String> {
+        let username = username.trim();
+        if username.is_empty() {
+            return None;
+        }
+        let why = "This application needs you to choose a role when you \
+                   sign in, which cannot be done this way. Sign in at this \
+                   service's sign-in screen.";
+        let needed = self.eligibility.required_for(
+            &realm::current_id(),
+            &eligibility::Question {
+                username: username.to_string(),
+                application: application.to_string(),
+                protocol: protocol.to_string(),
+                ..eligibility::Question::default()
+            },
+        );
+        let needed = match needed {
+            Ok(needed) if needed.roles.is_empty() => return None,
+            Ok(needed) => needed,
+            Err(e) => {
+                tracing::error!(
+                    "{}role_selection: whether \"{username}\" has to choose \
+                     a role could not be asked ({e}); refused.",
+                    tag(codes::STS_XACML_0332)
+                );
+                return Some(why.to_string());
+            }
+        };
+        tracing::info!(
+            "{}role_selection: {protocol} for \"{username}\" was refused: {} \
+             requires a dynamic role the person must choose at the sign-in \
+             screen ({}).",
+            tag(codes::STS_XACML_0332),
+            if needed.application.is_empty() {
+                "this realm".to_string()
+            } else {
+                format!("\"{}\"", needed.application)
+            },
+            needed.roles.join(", ")
+        );
+        self.world.audit.audit(&json!({
+            "action": "roles.selection.refused", "outcome": "failure",
+            "actor": username, "target": username,
+            "errorCode": codes::STS_XACML_0332.to_string(),
+            "protocol": protocol,
+            "summary": format!(
+                "{protocol} for {username} was refused: a required dynamic \
+                 role cannot be chosen there"
+            ),
+            "detail": {
+                "application": needed.application, "roles": needed.roles,
+            },
+        }));
+        Some(why.to_string())
     }
 
     // Is a sign-in's risk decided on here, and not only observed?
@@ -473,60 +564,7 @@ impl KdcPolicy for Policies {
         username: &str,
         application: Option<&str>,
     ) -> Option<String> {
-        let username = username.trim();
-        if username.is_empty() {
-            return None;
-        }
-        let why = "This application needs you to choose a role when you \
-                   sign in, which cannot be done this way. Sign in at this \
-                   service's sign-in screen.";
-        let needed = self.eligibility.required_for(
-            &realm::current_id(),
-            &eligibility::Question {
-                username: username.to_string(),
-                application: application.unwrap_or("").to_string(),
-                protocol: "Kerberos".to_string(),
-                ..eligibility::Question::default()
-            },
-        );
-        let needed = match needed {
-            Ok(needed) if needed.roles.is_empty() => return None,
-            Ok(needed) => needed,
-            Err(e) => {
-                tracing::error!(
-                    "{}role_selection: whether \"{username}\" has to choose \
-                     a role could not be asked ({e}); refused.",
-                    tag(codes::STS_XACML_0332)
-                );
-                return Some(why.to_string());
-            }
-        };
-        tracing::info!(
-            "{}role_selection: Kerberos for \"{username}\" was refused: {} \
-             requires a dynamic role the person must choose at the sign-in \
-             screen ({}).",
-            tag(codes::STS_XACML_0332),
-            if needed.application.is_empty() {
-                "this realm".to_string()
-            } else {
-                format!("\"{}\"", needed.application)
-            },
-            needed.roles.join(", ")
-        );
-        self.world.audit.audit(&json!({
-            "action": "roles.selection.refused", "outcome": "failure",
-            "actor": username, "target": username,
-            "errorCode": codes::STS_XACML_0332.to_string(),
-            "protocol": "Kerberos",
-            "summary": format!(
-                "Kerberos for {username} was refused: a required dynamic \
-                 role cannot be chosen there"
-            ),
-            "detail": {
-                "application": needed.application, "roles": needed.roles,
-            },
-        }));
-        Some(why.to_string())
+        self.role_to_choose(username, application.unwrap_or(""), "Kerberos")
     }
 
     fn sign_in<'a>(
