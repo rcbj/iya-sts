@@ -93,7 +93,7 @@ more than one family needs it, not because it felt general.
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
-| `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy. Fails closed. |
+| `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
 
 **`config_file.js` is new with the 2026-08-23 reorganisation and it exists

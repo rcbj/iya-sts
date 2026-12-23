@@ -25,6 +25,9 @@ class PortalProperties {
   static readonly BINDING_MAX_AGE_S = 600;
   // portal/portal_consents.ts and others
   static readonly PER_PAGE = 20;
+  // portal/portal_agent_delegations.ts: how many of a person's delegations
+  // may be active or suspended at once, granted on the portal.
+  static readonly DELEGATIONS_MAX = 100;
   // portal/portal_delegate.ts
   static readonly SEARCH_MIN = 3;
   // portal/portal_device.ts

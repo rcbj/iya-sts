@@ -84,6 +84,15 @@
 //   tokenAct = agentActChain.issuedAct(act, issuedSub,
 //     actIssuer, String(client.client_id || ''));
 //
+// THE EXCHANGE NAMES THE RELATIONSHIP IT WAS ISSUED ON, AND THEN THE CHAIN
+// IS THAT ONE'S. `onRelationship()` reads the row by id and each parent
+// above it, so an agent with two delegators is not explained by whichever
+// was found first. The outside entry is the row's delegate, the agent that
+// presented itself, and each row above adds its own. That holds for an
+// impersonation too, which on its own names no actor: an agent acting for a
+// person is said on the token whatever the exchange's semantics. The chain a
+// caller presented is never copied.
+//
 // `issuedSub` is the issued subject. `actIssuer` is
 // `self.issuerOf(base)`, not an `iss` on the request.
 // ---------------------------------------------------------------------------
@@ -216,6 +225,87 @@ class AgentActChain {
       }
     }
     log.debug("Leaving AgentActChain.issuedAct().");
+    return out;
+  }
+
+  /**
+   * The act of a token issued on one stored relationship.
+   *
+   * The delegates from that row up, until the subject. Where the subject is
+   * itself an agent, who delegated to it follows, as in `build`. A
+   * relationship that cannot be read is `issuedAct`'s answer.
+   *
+   * @param existing - the exchange's own act
+   * @param subject - the issued subject
+   * @param iss - the caller's issuer
+   * @param clientId - the exchanging client
+   * @param relationshipId - the relationship the token is issued on
+   * @returns the act to put on the token
+   */
+  onRelationship(existing: unknown, subject: string, iss: string,
+      clientId: string, relationshipId: string): unknown {
+    log.debug("Entering AgentActChain.onRelationship().");
+    const actors: string[] = [];
+    let above = false;
+    try {
+      this.lineage(relationshipId).forEach((row) => {
+        const delegate = this.text(row.delegate);
+        above = above || this.same(delegate, subject);
+        const actor = above ? this.text(row.delegator) : delegate;
+        if (actor && !this.clientActor(actor, clientId)) {
+          actors.push(this.shown(actor));
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in AgentActChain.onRelationship(): " +
+        ((e && (e as Error).message) || e));
+      actors.length = 0;
+    }
+    const out = actors.length ? this.nest(actors, iss) :
+      this.issuedAct(existing, subject, iss, clientId);
+    log.debug("Leaving AgentActChain.onRelationship(). " + actors.length);
+    return out;
+  }
+
+  /**
+   * A stored row and every row above it, by id. Nothing is listed. The
+   * register refuses a cycle; the bound is what stops a damaged one.
+   *
+   * @param id - the relationship
+   * @returns the rows, or none when one of them cannot be read
+   */
+  private lineage(id: string): Row[] {
+    log.debug("Entering AgentActChain.lineage().");
+    let rows: Row[] = [];
+    let next = id;
+    while (next && rows.length <= AgentActChain.DEPTH_MAX) {
+      const got = agentDelegations.read(next);
+      if (!got || got.ok !== true) {
+        rows = [];
+        break;
+      }
+      rows.push(got.relationship);
+      next = this.text(got.relationship.parent);
+    }
+    const out = rows.length > AgentActChain.DEPTH_MAX ? [] : rows;
+    log.debug("Leaving AgentActChain.lineage(). " + out.length);
+    return out;
+  }
+
+  /**
+   * An agent as its urn, whichever way the row spells it.
+   *
+   * @param value - a stored party
+   * @returns the text for the entry
+   */
+  private shown(value: string): string {
+    log.debug("Entering AgentActChain.shown().");
+    const identity = this.party(value);
+    const agent = 'agent:';
+    const out = identity.indexOf(agent) === 0 &&
+      UUID.test(identity.slice(agent.length)) ?
+      URN_PREFIX + identity.slice(agent.length) : value;
+    log.debug("Leaving AgentActChain.shown().");
     return out;
   }
 

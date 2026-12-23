@@ -2026,6 +2026,7 @@ var config = {
     agentApprovals: true,             // Show Agent approvals
     agentNotifications: true,         // Show Agent notifications
     agentHosts: true,                 // Show Agent hosts
+    agentDelegations: true,           // Show Agent delegations
     device: true,                     // Show Sign in a device
     claimSources: true,               // Show Claim sources
     connectedAccounts: true           // Show Connected accounts

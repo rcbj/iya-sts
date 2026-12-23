@@ -163,8 +163,8 @@ async function run(t) {
       keys.push(page.key);
     });
   });
-  t.equal(keys.length, 37,
-          '1. the column has the thirty-seven pages');
+  t.equal(keys.length, 38,
+          '1. the column has the thirty-eight pages');
   t.equal(new Set(keys).size, keys.length,
           '1. and each page key is its own');
 

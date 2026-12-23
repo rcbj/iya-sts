@@ -71,6 +71,14 @@ person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
 its own realm.
 
+An audience and a resource follow the same rule: a delegator passes on only
+one whose application they may use themselves, and in product mode only one
+that an application registers. **A person delegates to an agent on the
+portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
+what they granted; `portalPages.agentDelegations` hides the page. Every change
+of a delegation is a row of the audit log and an entry of its history. A token
+an agent is issued for a person names each agent of the delegation in `act`.
+
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every

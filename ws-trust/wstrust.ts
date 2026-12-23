@@ -768,8 +768,13 @@ class WsTrust {
     if (issuedSub) {
       try {
         const agentActChain = require('../oauth-oidc/agent_act_chain');
-        tokenAct = agentActChain.issuedAct(act, issuedSub, issuer,
-          String(clientId || ''));
+        // An accepted agent's is the chain of the relationship it was
+        // accepted on.
+        tokenAct = claims.relationshipId
+          ? agentActChain.onRelationship(act, issuedSub, issuer,
+              String(clientId || ''), String(claims.relationshipId))
+          : agentActChain.issuedAct(act, issuedSub, issuer,
+              String(clientId || ''));
       } catch (e) {
         // The chain could not be asked. The delegates act stays,
         // which is what a token about a person already carries.
@@ -1270,7 +1275,7 @@ class WsTrust {
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
       const parties = this.samlDelegates(subject, delegates, requester,
-        jwtIssuer);
+        jwtIssuer, confirmation);
       const built11 = this.buildSaml11Token(subject, audience, lifetimeMin,
                                             authnContextClassRef, application,
                                             parties, jwtIssuer);
@@ -1279,7 +1284,7 @@ class WsTrust {
     }
     // The options, and why, are saml2TokenOptions()'s.
     const parties = this.samlDelegates(subject, delegates, requester,
-      jwtIssuer);
+      jwtIssuer, confirmation);
     const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
       this.saml2TokenOptions(audience, authnContextClassRef, parties,
                              application, jwtIssuer));
@@ -1323,7 +1328,7 @@ class WsTrust {
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
       const parties = this.samlDelegates(subject, delegates, requester,
-        jwtIssuer);
+        jwtIssuer, confirmation);
       const assertion11 = await this.deps.buildSaml11AssertionAsync(
         this.saml11TokenOptions(subject, audience, lifetimeMin,
                                 authnContextClassRef, application, parties,
@@ -1333,7 +1338,7 @@ class WsTrust {
       return this.saml11TokenFrom(assertion11);
     }
     const parties = this.samlDelegates(subject, delegates, requester,
-      jwtIssuer);
+      jwtIssuer, confirmation);
     const assertion = await buildSamlAssertionAsync(subject, audience,
       lifetimeMin, this.saml2TokenOptions(audience, authnContextClassRef,
                                           parties, application, jwtIssuer));
@@ -1356,7 +1361,8 @@ class WsTrust {
   // keep this array. The chain is not authority, so a missing chain
   // does not refuse the token. The require stays at this call.
   // `jwtDraft()` is not asked again.
-  private samlDelegates(subject, delegates, requester, jwtIssuer) {
+  private samlDelegates(subject, delegates, requester, jwtIssuer,
+                        confirmation) {
     const { log } = this.deps;
     log.debug("Entering WsTrust.samlDelegates().");
     const issuedSub = String(subject || '');
@@ -1367,8 +1373,13 @@ class WsTrust {
       const act = this.rstAct(delegates, issuer);
       try {
         const agentActChain = require('../oauth-oidc/agent_act_chain');
-        const tokenAct = agentActChain.issuedAct(act, issuedSub, issuer,
-          String(clientId || ''));
+        const relationshipId = this.agentClaimText(
+          confirmation && confirmation.relationshipId);
+        const tokenAct = relationshipId
+          ? agentActChain.onRelationship(act, issuedSub, issuer,
+              String(clientId || ''), relationshipId)
+          : agentActChain.issuedAct(act, issuedSub, issuer,
+              String(clientId || ''));
         if (tokenAct !== act) {
           const flat = this.flattenIssuedAct(tokenAct);
           if (flat.length) {

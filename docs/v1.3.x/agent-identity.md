@@ -92,8 +92,8 @@ These checks are made in development mode and in product mode alike.
 |---|---|
 | The agent entry, its lifecycle and credentials | In place |
 | Delegations, made through the management API | In place |
-| A delegator's roles checked at the grant and at each use | In place for scopes. Audiences and resources: planned |
-| A person making a delegation in the user portal | Planned |
+| A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
+| A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
 | Execution sessions | In place |
 | Agent hosts | In place |

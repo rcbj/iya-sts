@@ -3615,6 +3615,8 @@
   "portalPages.agentNotifications|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.agentHosts|label": "Show Agent hosts",
   "portalPages.agentHosts|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
+  "portalPages.agentDelegations|label": "Show Agent delegations",
+  "portalPages.agentDelegations|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.device|label": "Show Sign in a device",
   "portalPages.device|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.claimSources|label": "Show Claim sources",

@@ -398,10 +398,14 @@ function childMain() {
     const nested = claimsOf(passed);
     note(passed.status === 200 && nested.relationshipId === below &&
       nested.situation === 'agent-for-agent' && nested.scope === READ &&
-      JSON.stringify(nested.act || {}).indexOf(parent.client) > 0 &&
-      JSON.stringify(nested.act || {}).indexOf(child.client) > 0,
+      (nested.act || {}).sub === child.urn &&
+      ((nested.act || {}).act || {}).sub === parent.urn,
     '3b. a delegation between two agents is what the second is issued on',
     brief(passed));
+    const exchanger = require(ROOT_DIR + '/oauth-oidc/agent_exchange');
+    note(!!exchanger.onward({ relationshipId: above, username: ALICE },
+      child.urn) && !exchanger.onward({ relationshipId: above, username: BOB },
+      child.urn), '3b. and only for the person the chain begins with');
     const other = await exchange(child.client, 'access_token',
       await heldBy(beside));
     note(refusedAs(other, 400, 'invalid_request'),
