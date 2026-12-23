@@ -409,7 +409,8 @@ function childMain() {
       for (const client of [renewing.client, plain]) {
         const got = await exchange(client, asked);
         note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_request'),
-          '2. an exchange does not issue a ' + asked + ' to ' + (client === plain
+          '2. an exchange does not issue a ' + asked + ' to ' +
+            (client === plain
           ? 'an ordinary client' : 'an agent with a delegation'),
         brief(got));
       }
