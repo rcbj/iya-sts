@@ -30,7 +30,8 @@ use sts_core::settings::{SettingValue, Settings};
 /// The export.
 const TABLES: &str = include_str!("../tables/oauth_reports.json");
 
-fn tables() -> &'static Json {
+/// Read once. A hot path (an accessor), so it carries no span.
+pub(crate) fn tables() -> &'static Json {
     static PARSED: OnceLock<Json> = OnceLock::new();
     PARSED.get_or_init(|| serde_json::from_str(TABLES).unwrap_or(Json::Null))
 }
@@ -78,10 +79,7 @@ impl Reports<'_> {
     /// `bcp.enabled()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn bcp_enabled(&self) -> bool {
-        self.flag("oauth2.rfc9700")
-            || self.oauth21()
-            || !self.fapi().is_empty()
-            || self.mode.enforces_oauth_security_bcp()
+        crate::bcp::enabled(self.settings, self.mode)
     }
 
     /// `implicitWaived()`.

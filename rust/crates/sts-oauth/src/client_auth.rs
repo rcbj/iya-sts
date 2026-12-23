@@ -1332,6 +1332,17 @@ impl ClientAuth {
                 ));
             }
         }
+        // FAPI 2.0 section 5.3.2.1 item 8 (#140): "as a string".
+        if claims.get("aud").is_some_and(Json::is_array)
+            && crate::fapi::Fapi::of(&self.settings).second()
+        {
+            return Err(refusal(
+                codes::STS_OAUTH_0283,
+                "the client_assertion must name this authorization server's \
+                 issuer identifier as a STRING in aud (FAPI 2.0 section \
+                 5.3.2.1 item 8), and it names an array.",
+            ));
+        }
         // Before the `jti` is spent, so a refused assertion is not used up.
         if used.jwk.is_object() {
             self.keys.registered_key(&used, client_id).await?;

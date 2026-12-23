@@ -43,6 +43,10 @@ pub struct TlsFacts {
     /// The client's chain as it SENT it, DER, leaf first; empty when it
     /// presented none. A resumed session carries the leaf alone.
     pub peer_chain: Vec<Vec<u8>>,
+    /// The path OpenSSL verified it by, leaf first and to its anchor: what
+    /// the client sent, completed from the listener's own anchors. Empty on
+    /// a resumed session, and where nothing verified.
+    pub verified_chain: Vec<Vec<u8>>,
     /// `socket.authorized`: OpenSSL built a path to an anchor.
     pub authorized: bool,
     /// `socket.authorizationError`, node's spelling of OpenSSL's verify

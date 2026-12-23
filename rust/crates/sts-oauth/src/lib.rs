@@ -83,6 +83,7 @@ pub mod device_authorization;
 pub mod dpop;
 pub mod dpop_reservation;
 pub mod dpop_stores;
+pub mod fapi;
 pub mod grants;
 pub mod id_token;
 pub mod id_token_encryption;

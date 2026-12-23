@@ -515,6 +515,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             applied,
             listeners::http2_for(&settings, &ListenerKind::Main),
         );
+        main.hold_clients_by(stack.trust.clone());
         let tcp = match main.bind(&bind).await {
             Ok(tcp) => tcp,
             Err(why) => {
@@ -620,6 +621,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             applied,
             listeners::http2_for(&settings, &kind),
         );
+        l.hold_clients_by(stack.trust.clone());
         listeners.register(l.clone(), kind, Some(certificate));
         match l.bind(&format!("{}:{}", host, one.port)).await {
             Ok(tcp) => {

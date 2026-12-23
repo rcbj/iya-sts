@@ -250,10 +250,7 @@ pub struct UserInfo {
 
 impl UserInfo {
     fn bcp(&self) -> bool {
-        let st = &self.tokens.settings;
-        st.value_of("oauth2.rfc9700").as_bool()
-            || st.value_of("oauth2.oauth21").as_bool()
-            || self.tokens.mode.enforces_oauth_security_bcp()
+        crate::bcp::enabled(&self.tokens.settings, &self.tokens.mode)
     }
 
     /// `stepUpChallenged()`, RFC 9470 section 3: the challenge where the

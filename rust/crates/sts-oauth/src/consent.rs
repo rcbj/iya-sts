@@ -131,6 +131,12 @@ pub struct ConsentRegister {
 }
 
 impl ConsentRegister {
+    /// `nameForSubject(sub)`: empty for a subject nobody here has.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn name_of(&self, sub: &str) -> String {
+        self.directory.name_for_subject(sub)
+    }
+
     /// Declares `authorization_details.consented` (before the store opens).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn declare_answers(

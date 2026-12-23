@@ -249,6 +249,7 @@ function oauthReports() {
   const config = require(path.join(ROOT, 'common', 'config.js'));
   const bcp = require(path.join(ROOT, 'oauth-oidc', 'oauth2_bcp.js'));
   const oauth21 = require(path.join(ROOT, 'oauth-oidc', 'oauth21.js'));
+  const fapi = require(path.join(ROOT, 'oauth-oidc', 'fapi.js'));
   const real = config.value;
   const forced = {};
   config.value = function (key) {
@@ -295,6 +296,17 @@ function oauthReports() {
     delete forced['global.https'];
     return out;
   };
+  // `GET /oauth2/fapi`, once for each profile: what it says of the settings
+  // is added as it is served.
+  const profiles = {};
+  [''].concat(fapi.PROFILES).forEach(function (profile) {
+    forced['oauth2.fapi'] = profile;
+    const state = fapi.state();
+    delete state.settings;
+    delete state.require_mtls;
+    profiles[profile] = state;
+  });
+  delete forced['oauth2.fapi'];
   try {
     const rfc9700 = bcp.state();
     const draft = oauth21.state();
@@ -319,6 +331,7 @@ function oauthReports() {
         exemptions: draft.exemptions,
         requirements: draft.requirements
       },
+      fapi: profiles,
       sender_constraints_note: rfc9700.sender_constraints.note
     }));
   } finally {

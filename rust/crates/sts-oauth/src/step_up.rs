@@ -113,6 +113,14 @@ fn acr_value_ok(one: &str) -> bool {
         })
 }
 
+/// `parseAcrValues(text).invalid`: what cannot be an acr value.
+#[tracing::instrument(level = "debug")]
+pub fn unusable_acr_values(text: &str) -> Vec<&str> {
+    text.split_whitespace()
+        .filter(|one| !acr_value_ok(one))
+        .collect()
+}
+
 /// `parseAcrValues(text)`: the values in order, each once.
 #[tracing::instrument(level = "debug")]
 pub fn parse_acr_values(text: &str) -> Vec<String> {

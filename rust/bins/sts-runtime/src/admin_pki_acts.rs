@@ -229,7 +229,7 @@ impl PkiActs<'_> {
         let reached =
             service_signals::ca_revoked(&seen, scope, ca, serial, reason, now);
         let (tier, notices) = match reached {
-            Ok((tier, _)) if tier.is_empty() => return String::new(),
+            Ok(("", _)) => return String::new(),
             Ok(reached) => reached,
             Err(e) => {
                 tracing::warn!(

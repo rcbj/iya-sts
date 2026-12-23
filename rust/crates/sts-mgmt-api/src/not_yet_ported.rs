@@ -363,7 +363,6 @@ macro_rules! not_yet_ported {
         | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
-        | Operation::ImportUserU2fKey
         | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct

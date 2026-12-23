@@ -401,6 +401,27 @@ fn decode_part(text: &str) -> String {
     .unwrap_or_else(|| text.to_string())
 }
 
+/// `presentedClientIds()`: every client identifier a request carries — the
+/// Basic header's, the `client_id` parameter and the assertion's `sub`.
+fn presented_client_ids(
+    authorization: &str,
+    body: &Map<String, Json>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    // An unreadable header names nothing here; `client_from()` reports it.
+    let basic = client_from(authorization, &Map::new());
+    if basic.basic {
+        out.push(basic.client_id);
+    }
+    out.push(s(body.get("client_id")));
+    let assertion = s(body.get("client_assertion"));
+    if assertion.split('.').count() == 3 {
+        let claims = crate::js::segment_json(&assertion, 1);
+        out.extend(claims.ok().map(|claims| s(claims.get("sub"))));
+    }
+    out
+}
+
 /// `clientFrom()`: an `Authorization: Basic` credential, else the body's.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn client_from(
@@ -448,9 +469,7 @@ pub fn client_from(
 impl TokenEndpoint {
     fn bcp_mode(&self) -> BcpMode {
         BcpMode {
-            enabled: self.settings.value_of("oauth2.rfc9700").as_bool()
-                || self.settings.value_of("oauth2.oauth21").as_bool()
-                || self.mode.enforces_oauth_security_bcp(),
+            enabled: bcp::enabled(&self.settings, &self.mode),
         }
     }
 
@@ -554,7 +573,8 @@ impl TokenEndpoint {
     }
 
     /// What this request's authorization server signs and seals with.
-    fn algorithms(&self) -> crate::token_algorithms::TokenAlgorithms<'_> {
+    // A hot path (an accessor), so it carries no span.
+    pub fn algorithms(&self) -> crate::token_algorithms::TokenAlgorithms<'_> {
         crate::token_algorithms::TokenAlgorithms {
             settings: &self.settings,
             mode: &self.mode,
@@ -634,6 +654,14 @@ impl TokenEndpoint {
             let a = self.refusal(codes::STS_OAUTH_0949, 401, "invalid_client", &format!(
                 "The client \"{}\" is not registered in this realm. In product mode this authorization server serves only a client registered ahead of time (the console, /admin-api, RFC 7591, an LDAP add under ou=applications or an OpenID Federation); one that was only seen is not registered.",
                 client.client_id.trim()));
+            return self.with_basic_challenge(a, client.basic);
+        }
+        // FAPI (#138): one client, however many ways the request names it.
+        let fapi = crate::fapi::Fapi::of(&self.settings);
+        let ids = presented_client_ids(&ask.authorization, &body);
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        if let Some(no) = fapi.identifier_refusal(&ids) {
+            let a = self.refusal(no.code, 401, no.error, &no.description);
             return self.with_basic_challenge(a, client.basic);
         }
         // OAUTH 2.1 — THE SHAPE OF THE REQUEST, before anything in it is
@@ -761,8 +789,8 @@ impl TokenEndpoint {
         let advertised = self.grant_types_supported();
         if !grant.is_empty() && !advertised.contains(&grant) {
             return self.refusal(codes::STS_OAUTH_0197, 400, "unsupported_grant_type", &format!(
-                "The \"default\" authorization server advertises grant_types_supported {} and this request asks for \"{}\". What its metadata says is what it does.",
-                json!(advertised), grant));
+                "The \"{}\" authorization server advertises grant_types_supported {} and this request asks for \"{}\". What its metadata says is what it does.",
+                crate::authorization_servers::current(), json!(advertised), grant));
         }
         let audiences = vec![
             format!("{}/oauth2/token", ask.base),
@@ -781,8 +809,9 @@ impl TokenEndpoint {
             issuer: ask.base.clone(),
             peer: ask.peer.clone(),
             // `oauth21.strictClientAssertionAudience()`: the issuer as the
-            // assertion's SOLE audience in OAuth 2.1 mode.
-            strict_audience: if oauth21 {
+            // assertion's SOLE audience in OAuth 2.1 mode, and under FAPI
+            // 2.0.
+            strict_audience: if oauth21 || fapi.second() {
                 crate::jwt_access_token::JwtAccessTokens::new(
                     self.settings.clone(),
                 )
@@ -988,41 +1017,12 @@ impl TokenEndpoint {
                 }
             }
         }
-        // FAPI (#139): every access token is bound to a key the request
-        // showed, asked before any grant is spent.
-        let fapi = crate::sender_constraints::fapi_refusal(
-            &self.settings,
-            &crate::sender_constraints::Proved {
-                grant: &grant,
-                dpop_jkt: &dpop_jkt,
-                certificate: ask.peer.is_some(),
-                certificate_verified: ask
-                    .peer
-                    .as_ref()
-                    .is_some_and(|p| p.verified),
-                mtls_available: self
-                    .settings
-                    .value_of("global.https")
-                    .as_bool(),
-                client_id: &client.client_id,
-            },
-            &observed.method,
-        );
-        if let Some(r) = fapi {
-            return self.refusal(r.code, 400, r.error, &r.description);
-        }
-        if let Some((code, description)) =
-            crate::oauth21::token_client_authentication_refusal(
-                oauth21,
-                &grant,
-                observed.authenticated,
-                &observed.why,
-                client.basic
-                    || body.contains_key("client_secret")
-                    || !client.assertion.is_empty(),
-            )
+        // FAPI (#138): a confidential client authenticates with mutual TLS or
+        // a signed assertion, never a plain secret.
+        if let Some(no) =
+            fapi.authentication_refusal(&observed.method, &client.client_id)
         {
-            let a = self.refusal(code, 401, "invalid_client", &description);
+            let a = self.refusal(no.code, 401, no.error, &no.description);
             return self.with_basic_challenge(a, client.basic);
         }
         let flows = if client.client_id.is_empty() {
@@ -1050,6 +1050,64 @@ impl TokenEndpoint {
                     "Client \"{}\" declares grant_types {}, and this request is the {} grant (RFC 7591 section 2).",
                     client.client_id, json!(list), grant));
             }
+        }
+        // FAPI 2.0 section 5.3.2.1 item 13, and section 5.4.1 and Advanced's
+        // 8.6: when the client's assertion is dated, and its algorithm,
+        // whatever the client registered.
+        if !client.assertion.is_empty() {
+            let what = "the client assertion";
+            let claims = crate::js::segment_json(&client.assertion, 1)
+                .unwrap_or_default();
+            let now_s = self.clock.now_s();
+            if let Some(no) = fapi.future_refusal(&claims, what, now_s) {
+                return self.refusal(no.code, 400, no.error, &no.description);
+            }
+            let alg = crate::js::header_member(&client.assertion, "alg");
+            if let Some(no) = fapi.algorithm_refusal(&alg, what) {
+                return self.refusal(
+                    no.code,
+                    401,
+                    "invalid_client",
+                    &no.description,
+                );
+            }
+        }
+        // FAPI (#139): every access token is bound to a key the request
+        // showed, asked before any grant is spent.
+        let unbound = crate::sender_constraints::fapi_refusal(
+            &self.settings,
+            &crate::sender_constraints::Proved {
+                grant: &grant,
+                dpop_jkt: &dpop_jkt,
+                certificate: ask.peer.is_some(),
+                certificate_verified: ask
+                    .peer
+                    .as_ref()
+                    .is_some_and(|p| p.verified),
+                mtls_available: self
+                    .settings
+                    .value_of("global.https")
+                    .as_bool(),
+                client_id: &client.client_id,
+            },
+            &observed.method,
+        );
+        if let Some(r) = unbound {
+            return self.refusal(r.code, 400, r.error, &r.description);
+        }
+        if let Some((code, description)) =
+            crate::oauth21::token_client_authentication_refusal(
+                oauth21,
+                &grant,
+                observed.authenticated,
+                &observed.why,
+                client.basic
+                    || body.contains_key("client_secret")
+                    || !client.assertion.is_empty(),
+            )
+        {
+            let a = self.refusal(code, 401, "invalid_client", &description);
+            return self.with_basic_challenge(a, client.basic);
         }
         if let Some(r) = crate::mtls::declared_refusal(
             &registered,
@@ -1164,6 +1222,14 @@ impl TokenEndpoint {
     ) -> Result<(bool, String), Answer> {
         let client = client_from(authorization, body);
         let registered = self.clients.client_config_of(&client.client_id);
+        // FAPI (#138): one client, however many ways the request names it.
+        let fapi = crate::fapi::Fapi::of(&self.settings);
+        let ids = presented_client_ids(authorization, body);
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        if let Some(no) = fapi.identifier_refusal(&ids) {
+            let a = self.refusal(no.code, 401, no.error, &no.description);
+            return Err(self.with_basic_challenge(a, client.basic));
+        }
         let issuer = crate::jwt_access_token::JwtAccessTokens::new(
             self.settings.clone(),
         )
@@ -1185,6 +1251,7 @@ impl TokenEndpoint {
                 .settings
                 .value_of("oauth2.oauth21")
                 .as_bool()
+                || crate::fapi::Fapi::of(&self.settings).second()
             {
                 issuer.clone()
             } else {
@@ -1219,6 +1286,39 @@ impl TokenEndpoint {
         }
         let observed =
             bcp::observe_client_authentication(&self.auth, &q, &memo).await;
+        // FAPI (#138, #140): the methods it allows; a push authenticates its
+        // client, this service's own public clients excepted; and the
+        // assertion is not from the future.
+        if let Some(no) =
+            fapi.authentication_refusal(&observed.method, &client.client_id)
+        {
+            let a = self.refusal(no.code, 401, no.error, &no.description);
+            return Err(self.with_basic_challenge(a, client.basic));
+        }
+        let declared = s(registered.get("token_endpoint_auth_method"));
+        let who = &client.client_id;
+        if let Some(no) = fapi.push_refusal(
+            observed.authenticated
+                || crate::fapi::public_client_exempt(who, &declared),
+        ) {
+            return Err(self.refusal(no.code, 401, no.error, &no.description));
+        }
+        if !client.assertion.is_empty() {
+            let claims = crate::js::segment_json(&client.assertion, 1)
+                .unwrap_or_default();
+            if let Some(no) = fapi.future_refusal(
+                &claims,
+                "the client assertion",
+                self.clock.now_s(),
+            ) {
+                return Err(self.refusal(
+                    no.code,
+                    400,
+                    no.error,
+                    &no.description,
+                ));
+            }
+        }
         // Nothing is issued here, so the bound tokens wait for the token
         // endpoint.
         if let Some(r) = crate::mtls::declared_refusal(
@@ -1346,6 +1446,7 @@ impl TokenEndpoint {
                     "session_id": f.session_id, "grant": f.grant,
                     "set_id": set_id, "access_token": out.access_token,
                     "code": f.code, "scope": f.scope,
+                    "session_authenticated": f.session_authenticated,
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
@@ -3118,6 +3219,8 @@ impl TokenEndpoint {
                     "amr": opts.amr, "acr": opts.acr,
                     "session_id": opts.session_id, "grant": opts.grant,
                     "set_id": set_id, "access_token": access, "scope": scope,
+                    "grant_family": family,
+                    "session_authenticated": !opts.nobody_signed_in,
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
                     "ciba_auth_req_id": opts.ciba_auth_req_id,
@@ -3510,7 +3613,12 @@ impl TokenEndpoint {
         for (name, value) in &opts.asserted {
             payload.entry(name.clone()).or_insert_with(|| value.clone());
         }
-        let payload = self.over_configured(base, opts, audiences, payload);
+        let mut payload = self.over_configured(base, opts, audiences, payload);
+        // FAPI 1.0 Part 1 section 5.2.2 item 21 (#138): under ten minutes
+        // unless the token is bound to a key.
+        let life = crate::fapi::Fapi::of(&self.settings)
+            .access_token_lifetime_s(ttl, payload.contains_key("cnf"));
+        payload.insert("exp".into(), json!(iat + life));
         let signed = self
             .signer
             .sign(

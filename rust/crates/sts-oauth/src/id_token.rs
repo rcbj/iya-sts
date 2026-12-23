@@ -36,6 +36,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
 
 use crate::clients::Clients;
+use crate::minted::{IssuedUnder, TokenRegister};
 use crate::token_endpoint::{Awaited, IdTokens, Signer};
 
 /// The core ID Token.
@@ -50,6 +51,9 @@ pub struct CoreIdTokens {
     /// The realm's claim sets, which every ID Token is given.
     pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
     pub encryption: crate::id_token_encryption::ClientEncryption,
+    /// Where each is recorded, so that it is listed with the response it
+    /// went back in, and is revoked with its session.
+    pub register: Arc<TokenRegister>,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -135,12 +139,14 @@ pub async fn client_signature(
 }
 
 impl CoreIdTokens {
-    /// Signed, then encrypted where the client registered it.
+    /// Signed and recorded, then encrypted where the client registered it.
+    /// What is recorded is the token inside, which is the credential.
     async fn sealed(
         &self,
         claims: &Map<String, Json>,
         alg: &str,
         registered: &Json,
+        under: &IssuedUnder,
     ) -> Result<String, String> {
         let signed = client_signature(
             &self.settings,
@@ -151,6 +157,13 @@ impl CoreIdTokens {
             registered,
         )
         .await?;
+        self.register.record_jwt(
+            &sts_core::realm::current_id(),
+            &Json::Object(claims.clone()),
+            &signed,
+            under,
+            chrono::Utc::now().timestamp_millis(),
+        );
         let made = self.encryption.protect(signed, registered, "JWT").await?;
         Ok(made.token)
     }
@@ -164,7 +177,13 @@ impl CoreIdTokens {
             _ => crate::token_algorithms::response_default(&self.settings)
                 .to_string(),
         };
-        if sts_crypto::jws_alg::JwsAlg::by_name(&alg).is_none() {
+        // Refused and never downgraded: a client that registered one
+        // algorithm and is sent another has no way to notice.
+        let barred = crate::fapi::Fapi::of(&self.settings)
+            .algorithm_refusal(&alg, "an ID Token");
+        if barred.is_some()
+            || sts_crypto::jws_alg::JwsAlg::by_name(&alg).is_none()
+        {
             tracing::warn!(
                 "{}oauth2: \"{}\" registered id_token_signed_response_alg \
                  \"{}\", which this service does not sign ID Tokens with; \
@@ -317,7 +336,24 @@ impl CoreIdTokens {
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
-        match self.sealed(&p, &alg, &registered).await {
+        let set_id = s(issuing.get("set_id"));
+        let family = s(issuing.get("grant_family"));
+        let under = IssuedUnder {
+            kind: "id_token".to_string(),
+            grant: s(issuing.get("grant")),
+            session_id: sid.clone(),
+            session_authenticated: issuing.get("session_authenticated")
+                != Some(&Json::Bool(false)),
+            grant_refresh: !family.is_empty(),
+            grant_id: if family.is_empty() {
+                set_id.clone()
+            } else {
+                family
+            },
+            set_id,
+            ..IssuedUnder::default()
+        };
+        match self.sealed(&p, &alg, &registered, &under).await {
             Ok(t) => Some(t),
             Err(e) => {
                 tracing::error!(

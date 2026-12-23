@@ -173,7 +173,7 @@ pub async fn respond(
 }
 
 /// `ENC_MEMBER`.
-const ENC_MEMBER: &str = "authorization_encrypted_response_alg";
+pub(crate) const ENC_MEMBER: &str = "authorization_encrypted_response_alg";
 
 /// What kind of key an algorithm encrypts to (`jweRecipientKeyNeed()`).
 fn key_need(alg: &str) -> (&'static [&'static str], &'static str) {

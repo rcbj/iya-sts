@@ -44,7 +44,9 @@ use sts_credentials::webauthn::enrolment::{
     is_user_handle, key_credential_type, key_name, lane_user,
     reported_cred_protect, reported_min_pin_length, transports_of,
 };
-use sts_credentials::webauthn::policy::{lane_or_primary, PRIMARY_LANE};
+use sts_credentials::webauthn::policy::{
+    key_app_id, lane_or_primary, PRIMARY_LANE,
+};
 use sts_credentials::Verdict;
 use unicode_normalization::UnicodeNormalization;
 
@@ -736,8 +738,8 @@ impl SignIn {
                 .filter(|n| n.is_finite()),
             public_key_jwk: known["publicKeyJwk"].clone(),
             allow_insecure: self.webauthn.insecure_algorithms_allowed(),
-            // No key here is an imported U2F one: the import (#1955) is not
-            // ported, and without an AppID it is held to the RP ID.
+            // No AppID: an imported U2F key holds no user handle, so it was
+            // refused above, and could not verify the person.
             ..AssertionInput::default()
         }) {
             Ok(v) => v,
@@ -896,7 +898,18 @@ impl SignIn {
             .map(|a| text(a.get("application")))
             .unwrap_or_default();
         self.webauthn.select(&username, &application);
-        let stored = self.credentials.keys_of(&username);
+        let rp_id = self.rp_id_of(&call.base);
+        // AN IMPORTED U2F KEY IS OFFERED ONLY WHERE IT CAN ANSWER (#1955
+        // P7): a second-factor step, while the realm permits its AppID at
+        // this RP ID. Left out it decides nothing here, so a person who
+        // holds no other is offered what a person holding none is.
+        let mut stored = self.credentials.keys_of(&username);
+        stored.retain(|key| {
+            key_app_id(key).is_none_or(|app_id| {
+                !passwordless
+                    && self.webauthn.legacy_app_id_permitted(app_id, &rp_id)
+            })
+        });
         // A DECOY STEP'S KEYS ARE `decoy_passkeys()`'s, read after the same
         // lookup a holder's step makes. They are never post-quantum- or
         // hardware-refused, since a decoy must not be told less than a
@@ -1029,7 +1042,6 @@ impl SignIn {
             });
             self.stores.mfa.set(id, step.clone());
         }
-        let rp_id = self.rp_id_of(&call.base);
         let options = self.webauthn.settings();
         let classical_only = truthy(step.get("classicalOnly"));
         let pl = &step["postLogin"];
@@ -1137,7 +1149,7 @@ impl SignIn {
                 classical_only,
             )
         } else {
-            self.webauthn.request_options(&rp_id)
+            self.webauthn.assertion_options(&rp_id, &allowed)
         };
         // None on a passwordless assertion, which excludes nothing: the list
         // would name a holder's keys beside a decoy's empty one.
@@ -1963,6 +1975,17 @@ impl SignIn {
                 text(handled.value.get("why")),
             );
         }
+        // THE ENFORCEMENT of what the options offered: `allowCredentials`
+        // is a hint.
+        let expected = match self.webauthn.assertion_expectations(
+            &known,
+            &expected_rp_id,
+            &credential,
+            truthy(step.get("passwordless")),
+        ) {
+            Ok(expected) => expected,
+            Err((code, why)) => return threw(code, why.to_string()),
+        };
         let verdict = match verify_assertion(&AssertionInput {
             authenticator_data: text(response.get("authenticatorData")),
             client_data_json: text(response.get("clientDataJSON")),
@@ -1970,15 +1993,13 @@ impl SignIn {
             expected_challenge: step["challenge"].clone(),
             expected_origin: json!(expected_origin),
             expected_rp_id,
-            require_user_verification: self
-                .webauthn
-                .require_user_verification(),
+            require_user_verification: expected.user_verification,
+            expected_app_id: expected.app_id,
+            appid_used: expected.appid_used,
             previous_sign_count: Some(number(known.get("signCount")))
                 .filter(|n| n.is_finite()),
             public_key_jwk: known["publicKeyJwk"].clone(),
             allow_insecure: self.webauthn.insecure_algorithms_allowed(),
-            // No key here is an imported U2F one: the import (#1955) is not
-            // ported, and without an AppID it is held to the RP ID.
             ..AssertionInput::default()
         }) {
             Ok(v) => v,

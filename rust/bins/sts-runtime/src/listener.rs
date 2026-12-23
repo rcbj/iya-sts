@@ -52,10 +52,9 @@
 //! server-name rule and the TLS 1.2 ticket-name record (#429, #507: TLS 1.2
 //! is off by default), the active-active shared ticket key
 //! (`tls/session_tickets.ts`, which needs `SSL_CTX_set_tlsext_ticket_keys`
-//! wrapped in `sts-crypto` and the cluster's store), the path-rule hold and
-//! revocation of a presented chain (`holdToPathRules()`, `checkedSocket()`:
-//! the validation door's, phase 6) and the sighting
-//! (`recordClientCertificate()`: the directory's, phase 4).
+//! wrapped in `sts-crypto` and the cluster's store) and the sighting
+//! (`recordClientCertificate()`: the directory's, phase 4). A presented
+//! chain's revocation is asked for where the certificate is used.
 
 // Some of what is here is the seam a later phase calls (the settings'
 // change notification, the truststore doors, /admin-api/listeners); the
@@ -283,6 +282,19 @@ pub struct ListenerStatus {
     pub code: Option<sts_core::errors::ErrorCode>,
 }
 
+/// What a client certificate OpenSSL verified is held to before a request
+/// on its connection is read (`holdToPathRules()` and
+/// `holdChainGuardVerdict()`).
+#[async_trait::async_trait]
+pub trait ClientHold: Send + Sync {
+    /// Makes the connection unverified where the certificate may not be
+    /// used, saying why in `authorization_error`; never the reverse.
+    async fn hold(&self, tls: &mut TlsFacts, at: &str);
+    /// The listener refused a chain OpenSSL verified: a session made from
+    /// that handshake resumes with its leaf alone, which may hold.
+    fn refused_by_guard(&self, tls: &TlsFacts);
+}
+
 /// One TLS listener.
 pub struct TlsListener {
     pub id: String,
@@ -292,6 +304,7 @@ pub struct TlsListener {
     held: AtomicUsize,
     told_full: AtomicBool,
     http2: bool,
+    clients: std::sync::OnceLock<Arc<dyn ClientHold>>,
     pub status: Mutex<ListenerStatus>,
 }
 
@@ -370,6 +383,12 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
             }
         }
     }
+    let verified_chain: Vec<Vec<u8>> = ssl
+        .verified_chain()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.to_der().ok())
+        .collect();
     let verify = ssl.verify_result();
     let presented = !peer_chain.is_empty();
     let authorized = presented && verify.as_raw() == 0;
@@ -406,6 +425,11 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
             Some(authorization_error_name(verify.as_raw()))
         } else {
             None
+        },
+        verified_chain: if authorized {
+            verified_chain
+        } else {
+            Vec::new()
         },
         peer_chain,
     }
@@ -453,6 +477,7 @@ impl TlsListener {
             held: AtomicUsize::new(0),
             told_full: AtomicBool::new(false),
             http2,
+            clients: std::sync::OnceLock::new(),
             status: Mutex::new(ListenerStatus {
                 id: id.to_string(),
                 port,
@@ -461,6 +486,15 @@ impl TlsListener {
                 code: None,
             }),
         })
+    }
+
+    /// Who holds a verified client certificate to its rules. Without one,
+    /// none is verified here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn hold_clients_by(&self, hold: Arc<dyn ClientHold>) {
+        if self.clients.set(hold).is_err() {
+            tracing::debug!("{}: already holds its clients", self.label);
+        }
     }
 
     /// Whether the listener offers h2.
@@ -609,8 +643,13 @@ impl TlsListener {
             }
             return;
         }
-        let facts = facts_of(tls.ssl());
-        if chain_has_refused_curve(&facts.peer_chain) {
+        let mut facts = facts_of(tls.ssl());
+        if chain_has_refused_curve(&facts.peer_chain)
+            || chain_has_refused_curve(&facts.verified_chain)
+        {
+            if let Some(clients) = self.clients.get() {
+                clients.refused_by_guard(&facts);
+            }
             tracing::warn!(
                 "{}tls: a connection from {} on {} was closed: its client certificate (or one in its chain) \
                  has an EC key on a curve outside the NIST set.",
@@ -621,6 +660,19 @@ impl TlsListener {
             return;
         }
         self.report_weak_hash_chain(&applied.policy, &facts, peer);
+        if facts.authorized {
+            match self.clients.get() {
+                Some(clients) => clients.hold(&mut facts, &self.label).await,
+                None => {
+                    facts.authorized = false;
+                    facts.authorization_error = Some(
+                        "ERR_STS_PATH_RULES: nothing holds a client \
+                         certificate to its rules on this listener"
+                            .to_string(),
+                    );
+                }
+            }
+        }
         if applied.require_verified && !facts.authorized {
             tracing::debug!(
                 "tls: {} requires a verified client certificate and {} presented {}.",
@@ -1095,6 +1147,15 @@ mod tests {
         assert!(peer_refused_certificate("no shared cipher").is_none());
     }
 
+    /// Admits what OpenSSL verified.
+    struct Admits;
+
+    #[async_trait::async_trait]
+    impl ClientHold for Admits {
+        async fn hold(&self, _tls: &mut TlsFacts, _at: &str) {}
+        fn refused_by_guard(&self, _tls: &TlsFacts) {}
+    }
+
     /// One request over a real handshake: what the request was told.
     async fn ask(
         port: u16,
@@ -1295,6 +1356,7 @@ mod tests {
                 build_context("t", &p, &[certificate()], &ca, Some(true))
                     .unwrap();
             let listener = TlsListener::new("main", "t", 0, applied, true);
+            listener.hold_clients_by(Arc::new(Admits));
             let tcp = listener.bind("127.0.0.1:0").await.unwrap();
             let port = tcp.local_addr().unwrap().port();
             let router =
