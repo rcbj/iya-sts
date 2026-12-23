@@ -817,7 +817,8 @@ class DualControl {
         log.debug("Entering isConsoleGroup().");
         const answer = CONSOLE_GROUP_SETTINGS.some(function (key: string) {
           return SecurityOperations.sameName(group, config.value(key));
-        }) || self.deps.loadRbac().rolesOfGroupNamed(group).length > 0;
+        }) || self.deps.loadRbac().rolesOfGroupNamed(
+          group, self.deps.realms.currentId()).length > 0;
         log.debug("Leaving isConsoleGroup(). " + answer);
         return answer;
       },
@@ -858,7 +859,9 @@ class DualControl {
     log.debug("Entering DualControl.holders(). " + rosterRole);
     const out: string[] = [];
     try {
-      const roster = this.deps.loadRbac().rosterFor(rosterRole);
+      // The realm by name: unnamed, the roster is the service's (#3174).
+      const roster = this.deps.loadRbac()
+        .rosterFor(rosterRole, this.deps.realms.currentId());
       const members = (roster && roster.members || [])
         .concat(roster && roster.claimed || []);
       members.forEach(function (one: Json) {

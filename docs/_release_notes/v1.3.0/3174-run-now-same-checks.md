@@ -22,5 +22,9 @@ use the same checks as the operation a job belongs to:
 * **Certificates on the Root's list.** `revoke-certificate` with `ca` = `root`
   is a service administrator's act. A realm's own administrator, or a token of
   that realm, is refused with 403.
+* **Who decides.** An act about one realm asked for by a service administrator
+  may be decided by the service's administrators or by that realm's. A realm's
+  administrators are counted from the realm's own roster, and the service's
+  count beside them.
 
-The last three apply from 1.2.0.
+The last four apply from 1.2.0.

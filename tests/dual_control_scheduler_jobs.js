@@ -255,7 +255,8 @@ async function checks(t) {
     within(function () {
       config.setOverride('admin.dualControl', true);
       ldap.createUser('dcjobs-c', { invent: false });
-      rbac.grant('dcjobs-c', 'write', { via: 'test' });
+      rbac.grant('dcjobs-c', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
     });
     const own = within(function () {
       return ask('/admin-api/keys/:action', 'rotate', {});
@@ -285,9 +286,17 @@ async function checks(t) {
     rbac.revoke('dcjobs-b', 'write', { via: 'test' });
     within(function () {
       ldap.createUser('dcjobs-d', { invent: false });
-      rbac.grant('dcjobs-d', 'write', { via: 'test' });
+      rbac.grant('dcjobs-d', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
     });
     realms.create({ id: 'dcjobsx', name: 'dcjobsx' });
+    t.check(within(function () {
+      return dualControl.holders('write').sort().join();
+    }) === 'dcjobs-c,dcjobs-d',
+            'F. a realm\'s administrators are counted from its own roster',
+            within(function () {
+              return dualControl.holders('write').join();
+            }));
     const JOB = 'signing.rotate-now';
     const CONFIG = '/admin-api/config/:action';
     const seenIn = function (realm, id) {
@@ -297,7 +306,7 @@ async function checks(t) {
         });
       });
     };
-    const act = function (action, id, caller) {
+    const decideAs = function (action, id, caller) {
       const made = exchange('/admin-api/approvals/:action', action,
                             { id: id }, caller, 'dcjobs');
       return within(function () {
@@ -308,19 +317,23 @@ async function checks(t) {
     t.check(dualControl.approversOf('ADMIN_WRITE', 'dcjobs-a').length === 0,
             'F. nobody else administers the service in this test',
             JSON.stringify(dualControl.approversOf('ADMIN_WRITE', '')));
+    const waiting = function () {
+      return within(function () {
+        return dualControl.state().pending;
+      });
+    };
+    const waited = waiting();
     const run1 = press(undefined, JOB, 'dcjobs');
     const id1 = (run1.body.approval || {}).id;
     t.check(run1.status === 202 && !!dualControl.get(id1) &&
             seenIn('dcjobs', id1) && !seenIn('dcjobsx', id1) &&
-            within(function () {
-              return dualControl.state().pending === 1;
-            }),
+            waiting() === waited + 1,
             'F. a run in a realm by the only service administrator is held, ' +
             'and that realm lists it, and no other', JSON.stringify(run1));
     const namesake = Object.assign({}, confined, { name: 'dcjobs-a',
                                                    sub: 'other' });
-    const taken = await act('withdraw', id1, namesake);
-    const self1 = await act('approve', id1, namesake);
+    const taken = await decideAs('withdraw', id1, namesake);
+    const self1 = await decideAs('approve', id1, namesake);
     t.check(taken.errorCode === 'STS-ADMIN-0981' &&
             self1.errorCode === 'STS-ADMIN-0971' &&
             dualControl.get(id1).status === 'pending',
@@ -335,8 +348,8 @@ async function checks(t) {
     };
     let both = [];
     try {
-      both = await Promise.all([act('approve', id1, confined),
-        act('approve', id1, Object.assign({}, confined, {
+      both = await Promise.all([decideAs('approve', id1, confined),
+        decideAs('approve', id1, Object.assign({}, confined, {
           name: 'dcjobs-d', sub: 'dcjobs-d' }))]);
     } finally {
       cryptoMetadata.keysAction = keysAction;
@@ -350,7 +363,7 @@ async function checks(t) {
 
     const drop = ask('/admin-api/realms/:action', 'remove', { id: 'dcjobs' });
     const dropId = (drop.body.approval || {}).id;
-    const no = dropId ? await act('refuse', dropId, confined) : {};
+    const no = dropId ? await decideAs('refuse', dropId, confined) : {};
     t.check(drop.status === 202 && no.ok === true &&
             dualControl.get(dropId).status === 'refused',
             'F. removing the realm is held, and its administrator may refuse ' +
@@ -397,13 +410,15 @@ async function checks(t) {
 
     // One administrator in each realm: they decide each other's.
     within(function () {
-      rbac.revoke('dcjobs-d', 'write', { via: 'test' });
+      rbac.revoke('dcjobs-d', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
     });
     t.check(askAs(confined, 'reset-all', {}).answered &&
             press(undefined, JOB, 'dcjobs').answered,
             'F. with one administrator in each realm both are still held');
     within(function () {
-      rbac.revoke('dcjobs-c', 'write', { via: 'test' });
+      rbac.revoke('dcjobs-c', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
     });
     const alone = [press(undefined, JOB, 'dcjobs').answered,
       within(function () {
@@ -416,7 +431,8 @@ async function checks(t) {
     // The service's setting on and the realm's off: the service's act alone.
     within(function () {
       config.setOverride('admin.dualControl', false);
-      rbac.grant('dcjobs-c', 'write', { via: 'test' });
+      rbac.grant('dcjobs-c', 'write', { via: 'test',
+                                          realm: 'dcjobs' });
     });
     config.setOverride('admin.dualControl', true);
     rbac.grant('dcjobs-b', 'write', { via: 'test' });
