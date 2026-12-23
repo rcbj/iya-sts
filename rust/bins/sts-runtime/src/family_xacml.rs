@@ -313,11 +313,19 @@ impl Xacml {
         let headers = request.headers().clone();
         let body = found.get::<sts_http::body::ParsedBody>();
         let raw_query = request.uri().query().unwrap_or("").to_string();
+        // One said twice is read as `String()` reads the list of them.
+        let mut query = HashMap::<String, String>::new();
+        for (name, value) in sts_oauth::js::form_decode(&raw_query) {
+            query
+                .entry(name)
+                .and_modify(|held| *held = format!("{held},{value}"))
+                .or_insert(value);
+        }
         let prefix = http.registry().current_prefix();
         Arrived {
             method: request.method().to_string(),
             path: request.uri().path().to_string(),
-            query: sts_oauth::js::form_decode(&raw_query).into_iter().collect(),
+            query,
             raw_query,
             base: sts_authn_api::router::base_of(
                 &self.shared.deps.settings,
@@ -577,10 +585,27 @@ impl Xacml {
         let is_one =
             |said: &str, all: &[&str]| said.is_empty() || all.contains(&said);
         let lower = format.to_lowercase();
-        let problem = if !is_one(&lower, &["json", "xml", "html"]) {
-            Some("format: must be \"json\", \"xml\" or \"html\"\n")
+        let given = sts_oauth::js::form_decode(&sent.raw_query);
+        let times = |name| given.iter().filter(|(k, _)| k == name).count();
+        let repeated = ["format", "bias"]
+            .into_iter()
+            .map(|name| (name, times(name)))
+            .find(|(_, times)| *times > 1);
+        let problem = if let Some((name, times)) = repeated {
+            Some(format!(
+                "the parameter \"{name}\" was given {times} times and this \
+                 endpoint takes it once. It is refused rather than resolved \
+                 to one of them, because choosing silently is how two \
+                 readers of the same request come to disagree.\n"
+            ))
+        } else if !is_one(&lower, &["json", "xml", "html"]) {
+            Some("format: must be \"json\", \"xml\" or \"html\"\n".to_string())
         } else if !is_one(bias, &["deny-biased", "permit-biased"]) {
-            Some("bias: must be one of deny-biased, permit-biased\n")
+            Some(
+                "the query parameter \"bias\" is not acceptable: Invalid \
+                 input.\n"
+                    .to_string(),
+            )
         } else {
             None
         };
@@ -719,13 +744,9 @@ impl Xacml {
 }
 
 impl Family for Xacml {
+    // `/admin-api/xacml` is `admin_xacml`'s, so this is not its name.
     fn name(&self) -> &'static str {
-        "xacml"
-    }
-
-    // The console's page and its operations are `admin_xacml`'s.
-    fn administers(&self, _: &str) -> bool {
-        false
+        "xacml-doors"
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

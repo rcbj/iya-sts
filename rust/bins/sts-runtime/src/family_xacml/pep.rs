@@ -180,6 +180,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/register`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn register(&self, rt: &Handle, sent: &Arrived) -> Told {
         let asking = "a remote PEP registration";
         let who = self.point(rt, sent, "write", asking)?;
@@ -271,6 +272,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/heartbeat`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn heartbeat(&self, rt: &Handle, sent: &Arrived) -> Told {
         let who = self.point(rt, sent, "write", "a remote PEP heartbeat")?;
         let body = sent.parsed();
@@ -369,6 +371,7 @@ impl Xacml {
     }
 
     /// `GET /xacml/pep/policies`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn pull_policies(&self, rt: &Handle, sent: &Arrived) -> Told {
         let asking = "a remote PEP policy pull";
         let who = self.point(rt, sent, "read", asking)?;
@@ -597,6 +600,7 @@ impl Xacml {
     }
 
     /// `GET /xacml/pep/proxy`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn pull_proxy(&self, rt: &Handle, sent: &Arrived) -> Told {
         let asking = "a remote PEP proxy configuration pull";
         let who = self.point(rt, sent, "read", asking)?;
@@ -620,6 +624,7 @@ impl Xacml {
     }
 
     /// `GET /xacml/pep/settings`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn pull_settings(&self, rt: &Handle, sent: &Arrived) -> Told {
         let asking = "a remote PEP settings pull";
         let who = self.point(rt, sent, "read", asking)?;
@@ -636,6 +641,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/listener-certificate`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn listener_certificate(
         &self,
         rt: &Handle,

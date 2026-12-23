@@ -75,7 +75,14 @@ impl PepAdmin {
         let authority = &self.certificates.authority;
         let held = authority.listener_certificate(realm, slot)?;
         Ok(held.map_or(Json::Null, |held| {
-            let member = |key: &&str| (key.to_string(), held[*key].clone());
+            let member = |key: &&str| {
+                let value = match *key {
+                    "issuedAt" => json!(js::integer(held.get("createdAt"))
+                        .map_or_else(String::new, |at| super::iso(at as i64))),
+                    key => held[key].clone(),
+                };
+                (key.to_string(), value)
+            };
             Json::Object(members.iter().map(member).collect())
         }))
     }

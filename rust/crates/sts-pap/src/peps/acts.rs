@@ -44,6 +44,7 @@ impl Rejected {
 /// What an act answers: Node's object.
 pub type Acted = Result<Json, Rejected>;
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn no(code: ErrorCode, why: impl Into<String>) -> Asked<Acted> {
     Ok(Err(Rejected::new(code, why)))
 }
@@ -221,6 +222,7 @@ pub(super) enum Part {
 }
 
 impl Owner<'_> {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn name(&self) -> &str {
         match self {
             Owner::Pep(row) => &row.name,
@@ -280,6 +282,7 @@ pub struct PepAdmin {
 }
 
 impl PepAdmin {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn audit(&self, realm: &str, action: &str, detail: String) {
         let row = json!({ "action": action, "actor": "",
                           "protocol": "XACML", "detail": detail });
@@ -287,6 +290,7 @@ impl PepAdmin {
             .audit(realm, row.as_object().cloned().unwrap_or_default());
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn permits(&self, realm: &str) -> Permits {
         self.registry.registers.permits(realm)
     }
@@ -514,6 +518,7 @@ impl PepAdmin {
     }
 
     // Writes one of an owner's documents; an empty one removes it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn save(
         &self,
         realm: &str,
@@ -544,6 +549,7 @@ impl PepAdmin {
 
     // `nudgeMembers()`: a point is told of its own change by its next pull,
     // and a cluster's members are told now.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn tell(
         &self,
         realm: &str,
@@ -565,6 +571,7 @@ impl PepAdmin {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn settings_act(
         &self,
         realm: &str,
@@ -646,6 +653,7 @@ impl PepAdmin {
         Ok(Ok(json!({ "ok": true, "settings": held, "what": what })))
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn listener_act(
         &self,
         realm: &str,
@@ -1010,6 +1018,7 @@ impl PepAdmin {
     }
 
     /// The policies of a document's routes, written together or not at all.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn write_policies(
         &self,
         realm: &str,
@@ -1019,6 +1028,7 @@ impl PepAdmin {
         self.write_policies_as(realm, &owner.policy_owner(), document)
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn write_policies_as(
         &self,
         realm: &str,
@@ -1045,6 +1055,7 @@ impl PepAdmin {
 
     /// `routePolicies.remove()` of several routes: the names of those that
     /// had one.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn remove_policies(
         &self,
         realm: &str,
@@ -1069,6 +1080,7 @@ impl PepAdmin {
         })
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn proxy_act(
         &self,
         realm: &str,
@@ -1275,6 +1287,7 @@ impl PepAdmin {
     }
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn or_none(list: &[String]) -> String {
     if list.is_empty() {
         "none".to_string()

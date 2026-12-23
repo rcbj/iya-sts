@@ -528,6 +528,7 @@ impl Registered {
 
 /// `clearOrigin` and the rest of what a realm's mode allows a point; nothing
 /// where the realm cannot be told.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn permits_of(mode: &Mode, settings: &Settings) -> Permits {
     let clear = mode.serves_proxy_browsers_in_the_clear();
     Permits {

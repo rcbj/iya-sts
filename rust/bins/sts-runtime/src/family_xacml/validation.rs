@@ -321,6 +321,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/introspect`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn introspect(&self, rt: &Handle, sent: &Arrived) -> Told {
         self.validates(rt, sent, "introspect", |me, _, _, body, _| {
             let token = member(body, "token", 16_384);
@@ -366,6 +367,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/basic`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn basic(&self, rt: &Handle, sent: &Arrived) -> Told {
         self.validates(rt, sent, "basic", Xacml::password)
     }
@@ -491,6 +493,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/saml`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn saml(&self, rt: &Handle, sent: &Arrived) -> Told {
         self.validates(rt, sent, "saml", |me, rt, sent, body, _| {
             Ok(me.assertion(rt, body, &sent.base))
@@ -650,6 +653,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/session`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn session(&self, rt: &Handle, sent: &Arrived) -> Told {
         self.validates(rt, sent, "session", |me, _, _, body, _| {
             let sid = member(body, "sid", 512);
@@ -682,6 +686,7 @@ impl Xacml {
     }
 
     /// `POST /xacml/pep/identity`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn identity(&self, rt: &Handle, sent: &Arrived) -> Told {
         self.validates(rt, sent, "identity", Xacml::identified)
     }
