@@ -9904,6 +9904,44 @@ class AdminApi {
           { action: 'set-keys', operationId: 'setTruststoreKeys' }
         ] }),
 
+      // ONE ASYNCHRONOUS HIERARCHY ACT (#1651), as the 202 of `build`,
+      // `build-scope` or `recertify` named it. Never dispatched
+      // (`common/request_pool.js`): the run store is the front process's.
+      { method: 'GET', path: BASE + '/pki/run', tag: 'PKI',
+        operationId: 'getPkiRun',
+        // Not `GET /admin/pki` alone, which would make this that page's
+        // operation: its endpoints would be added to every poll, and the
+        // answer's model has no such member.
+        mirrors: 'GET /admin/pki while an act it queued runs',
+        parameters: [
+          { name: 'run', in: 'query', required: true,
+            schema: { type: 'string', minLength: 1, maxLength: 128 },
+            description: 'The run, as `runId` of the 202 named it.' }
+        ],
+        handler: function (req, res) {
+          log.debug("Entering the management API PKI run endpoint.");
+          pkiAdmin.hierarchyRun(String((req.query && req.query.run) || ''))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                     'STS-PKI-0336');
+                self.sendJson(res, HttpStatus.NOT_FOUND,
+                              { ok: false, errors: result.errors });
+              } else {
+                self.sendJson(res, HttpStatus.OK, result);
+              }
+              log.debug("Leaving the management API PKI run endpoint.");
+            }).catch(function (e) {
+              errorCodes.mark(res, 'STS-API-0021');
+              log.error('the management API PKI run endpoint threw: ' +
+                        (e && e.stack ? e.stack : e));
+              self.sendJson(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                { ok: false, errors: ['The run could not be read: ' +
+                                      ((e && e.message) || e)] });
+            });
+          log.debug("Leaving handler().");
+        } },
+
       ApiRows.actions({ method: 'POST',
         route: BASE + '/pki/:action', tag: 'PKI',
         // TWO CONSOLE PATHS, because the pane answers with a PAGE rather than a
@@ -9924,8 +9962,22 @@ class AdminApi {
           // and then POSTs). Express 4 does not look at what a handler returns,
           // so an unhandled rejection here would be a request that never gets
           // an answer.
-          pkiAdmin.pkiAction(self.withAction(req, body))
+          pkiAdmin.pkiAction(self.withAction(req, body), {
+            requestedBy: self.callerNameOf(res), channel: 'http',
+            via: 'the management API at /admin-api/pki' })
             .then(function (result) {
+            // QUEUED (#1651): the act was asked for with `async` and is a
+            // run of the scheduler's now, followed at the address named.
+            if (result.ok && result.accepted) {
+              const run = BASE + '/pki/run?run=' +
+                          encodeURIComponent(result.runId);
+              res.set('Location', run);
+              self.sendJson(res, HttpStatus.ACCEPTED,
+                            Object.assign({}, result, { run: run }));
+              log.debug("Leaving the management API PKI action endpoint. " +
+                        "Queued " + result.runId + ".");
+              return;
+            }
             if (!result.ok) {
               errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0055');
             }
@@ -9941,7 +9993,10 @@ class AdminApi {
             // not the request: 503 with Retry-After, which a client retries,
             // rather than a 400 it would take as its own fault (CI run #250,
             // `pki.isBusyRefusal()`).
-            const busy = pki.isBusyRefusal(result);
+            // So is a realm with as many of these acts waiting as it may
+            // have (#1651).
+            const busy = pki.isBusyRefusal(result) ||
+              (!result.ok && errorCodes.codeOf(result) === 'STS-SCHED-0025');
             if (busy) {
               res.setHeader('Retry-After', '5');
             }

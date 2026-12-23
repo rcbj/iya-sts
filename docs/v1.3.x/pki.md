@@ -2198,6 +2198,44 @@ curl -sk -X POST https://localhost:8081/admin-api/pki/clear -H "$H" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
+### Not waiting for a slow build
+
+A build makes about fifty signatures. With most key algorithms that is a second
+or two. With the slow SLH-DSA parameter sets it is a minute or more, which is
+longer than many clients, proxies and load balancers wait. `build`,
+`build-scope` and `recertify` therefore take `"async": true`:
+
+```bash
+curl -sk -X POST https://localhost:8081/admin-api/pki/build -H "$H" \
+  -H 'Content-Type: application/json' \
+  -d '{"keyAlg":"slh-dsa-shake-256s","async":true}'
+# 202 {"ok":true,"accepted":true,"runId":"m-…","run":"/admin-api/pki/run?run=m-…", …}
+
+curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
+# {"ok":true,"action":"build","state":"running", …}
+# {"ok":true,"action":"build","state":"done","answer":{"ok":true,"chain":{…}}, …}
+```
+
+* `state` is `queued`, `running`, `done` or `failed`. Once the act is over,
+  `answer` is what the same request without `async` would have answered: a
+  refusal is `failed`, with its `errors`.
+* The act is a run of the scheduler's job `pki.hierarchy-now`, so it starts at
+  the scheduler's next tick (`scheduler.tickS`), and a trust realm runs one at a
+  time, in the order they were asked. A second build asked while one runs waits
+  for it. With five already waiting, another is refused with 503 and
+  `Retry-After`; the same act asked twice while it waits is one run.
+* **Accept a 200 as well.** Where that job is switched off
+  (`scheduler.enabled`, `scheduler.disabledJobs`), the act runs in the request
+  and answers as it does without `async`.
+* With two-person approval on, `build-scope` is held first, and the approval's
+  answer carries the 202.
+* A finished run is kept as long as any other (`scheduler.runHistoryCount`,
+  `scheduler.runHistoryHours`), and `GET /admin-api/pki` always has the
+  hierarchy as it is.
+
+The console's Build, Rebuild and Renew buttons do this, and show how the run
+stands under the form. Leaving the page does not stop it.
+
 **The workbench has eight of its own, and every one of them takes and returns the
 whole form.** That is not an API shaped by a page: `apply-profile` rewrites
 twenty-two of its hundred and fifteen fields, and a caller reconstructing that

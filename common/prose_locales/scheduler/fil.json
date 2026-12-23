@@ -575,6 +575,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Nire-renew ang Root, pagkatapos ang bawat Intermediate, pagkatapos ang bawat Issuing CA na nasa loob ng lead nito (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) gamit ang parehong key at subject, kaya nabe-verify pa rin ang lahat ng pinirmahan nito. Ang na-renew na Root ay naka-publish sa tabi ng pinalitan nito hanggang mag-expire iyon. Ang operator ang nagre-renew ng na-import na CA."
   },
+  "sched.jobs.pki.hierarchy-now.title": {
+    "en": "36462b9b489f6bd8",
+    "text": "Muling pagbuo ng certificate authority, nang mano-mano"
+  },
+  "sched.jobs.pki.hierarchy-now.describe": {
+    "en": "d19ae5a61740246e",
+    "text": "Binubuo ang certificate authority ng realm o ang isang sangay, o nire-renew ang mga certificate sa ilalim ng isang Issuing CA, para sa kahilingang ayaw maghintay."
+  },
   "sched.jobs.pki.hsm-key-destroy.title": {
     "en": "aa2a4e974e6865f9",
     "text": "Pagsira ng mga napalitang CA key sa HSM"

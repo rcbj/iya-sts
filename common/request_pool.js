@@ -3226,6 +3226,9 @@ const NEVER_DISPATCHED = ['/tls', '/admin/tls/trust', '/admin-api/tls/trust',
                           '/admin/node-health', '/admin-api/node-health',
                           '/admin/listeners', '/admin-api/listeners',
                           '/admin/scheduler', '/admin-api/scheduler',
+                          // #1651: one run of that store, for the caller
+                          // that asked for it.
+                          '/admin-api/pki/run',
                           // #2164: the counts and the per-address limit are
                           // the front's, so a report and the read of them
                           // land in this process (`common/csp_reports.ts`).

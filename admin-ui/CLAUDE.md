@@ -2402,6 +2402,28 @@ is this file's:
 
 `tests/signing_history.js` pins the store and the model.
 
+### AN ACT ON THE HIERARCHY MAY RUN AFTER ITS ANSWER (#1651)
+
+A branch is about fifty signatures, and with a slow SLH-DSA parameter set that
+is a minute. `build`, `build-scope` and `recertify` sent with `async` are runs
+of the on-demand job `pki.hierarchy-now`; `hierarchyRun()` answers the run, and
+the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
+
+* **`async` is a preference, and its absence is the old answer.** The API has
+  been compatible since 1.0.0, and scripts read the chain off the 200. With the
+  job off the act runs in the request.
+* **The run row keeps counts, not the chain** (`facts`): a row holds 500
+  characters. `hierarchyAnswer()` makes the sentence from them in both forms,
+  and the chain is answered only while it is still the one that run built.
+* **Only this page queues the job** (`askedAt`, `cluster/CLAUDE.md`). Run now
+  takes any parameters, so it would pass by the two-person approval that holds
+  `build-scope` and the rule that a realm's administrator does not edit the
+  service's branches.
+* **`build-root`, `reissue-use-case` and `rekey-ca-into-hsm` stay in the
+  request.** A replaced Root is tied to the listener certificate the front
+  process holds back until the answer has gone; the ticket did not ask for the
+  others.
+
 ### THE TWO KEY-PAIR TABLES ARE PAGED (2026-09-13)
 
 *Applications* and *People* drew every row they had. They page now, separately,

@@ -283,6 +283,16 @@ interface JobSpec {
   off?: (realmId: string) => string;
   // Whether an administrator may run it now.
   manual?: boolean;
+  // WHERE AN ON-DEMAND JOB IS ASKED FOR, when only its owner may queue it
+  // (#1651), or absent: Run now and `POST /admin-api/scheduler/run` then
+  // refuse it (STS-SCHED-0005) and name this. For a job whose own act decides
+  // who may ask — two-person approval, a realm administrator's reach — which
+  // a run queued with hand-written parameters would pass by.
+  askedAt?: string;
+  // HOW MANY RUNS ASKED BY HAND MAY WAIT in one realm (#1651), or absent for
+  // no bound. A run past it is refused (STS-SCHED-0025): for a job whose run
+  // is long enough that a caller who does not wait could line up hours of it.
+  maxQueued?: number;
   timeoutS?: number | (() => number);
   // WHY A CLUSTER JOB MUST RUN ON THE FRONT PROCESS'S THREAD (#408), or
   // absent: every other cluster job's `run()` is handed to a request worker.
@@ -1121,6 +1131,16 @@ class Scheduler {
     }
     if (s.scope && ['service', 'realm'].indexOf(s.scope) < 0) {
       problems.push('a scope of service or realm');
+    }
+    if (s.askedAt !== undefined &&
+        (typeof s.askedAt !== 'string' || !s.askedAt.trim() ||
+         !s.manualOnly)) {
+      problems.push('an askedAt that says where the job is asked for, on a ' +
+                    'manualOnly job');
+    }
+    if (s.maxQueued !== undefined &&
+        !(Number.isInteger(s.maxQueued) && s.maxQueued > 0)) {
+      problems.push('a maxQueued of a whole number above 0');
     }
     if (s.quiet && s.kind !== 'per-process') {
       problems.push('no quiet flag: only a per-process job is recorded ' +
@@ -3555,7 +3575,10 @@ class Scheduler {
       return { ok: true, result: Scheduler.summaryOf(result),
                why: Scheduler.whyOf(result) };
     }, function (e: Json): Json {
-      return { ok: false, error: String((e && e.message) || e) };
+      // A body that names its own failure (`schedulerCode`) keeps it across
+      // the channel, as it does when it runs inline (#1651).
+      return { ok: false, error: String((e && e.message) || e),
+               code: String((e && e.schedulerCode) || '') };
     }).then(function (answer: Json): Json {
       self.delegated.delete(runId);
       return answer;
@@ -3890,7 +3913,8 @@ class Scheduler {
    *
    * @param jobId - the job's id
    * @param opts - `realm` (for a realm-scoped job), `params`, `requestedBy`,
-   *   `via` and `channel`
+   *   `via`, `channel`, and `askedByOwner`, which a job with an `askedAt`
+   *   needs
    * @returns `{ ok: true, runId, run }`, or `{ ok: false, errorCode, status,
    *   why }` for an unknown or off job, one not run by hand, or an unknown
    *   realm
@@ -3916,6 +3940,13 @@ class Scheduler {
                       ? ': it is a per-process job, which every process ' +
                         'runs for itself.' : '.') };
     }
+    if (job.askedAt && o.askedByOwner !== true) {
+      log.debug("Leaving Scheduler.requestRun(). Its owner's to ask.");
+      return { ok: false, errorCode: 'STS-SCHED-0005', status:
+        HttpStatus.BAD_REQUEST,
+               why: job.id + ' is not run from here: ask for it at ' +
+                    job.askedAt + '.' };
+    }
     const realmId = job.scope === 'realm'
       ? String(o.realm || realms.DEFAULT_ID) : realms.DEFAULT_ID;
     if (job.scope === 'realm' && !realms.get(realmId)) {
@@ -3936,12 +3967,16 @@ class Scheduler {
     // The index of the rows a tick has to see (#623) holds every queued
     // manual run, so this is not a read of the realm's whole history either.
     let existing: Json = null;
+    let waiting = 0;
     this.pending().forEach(function (pair: Json): void {
       const row = pair.row;
-      if (!existing && pair.realm === String(realmId || realms.DEFAULT_ID) &&
-          row.kind === 'run' && row.jobId === job.id &&
-          row.state === 'queued' &&
-          JSON.stringify(row.params || null) === paramsText) {
+      if (pair.realm !== String(realmId || realms.DEFAULT_ID) ||
+          row.kind !== 'run' || row.jobId !== job.id ||
+          row.state !== 'queued') {
+        return;
+      }
+      waiting += 1;
+      if (!existing && JSON.stringify(row.params || null) === paramsText) {
         existing = row;
       }
     });
@@ -3949,6 +3984,13 @@ class Scheduler {
       log.debug("Leaving Scheduler.requestRun(). Already queued.");
       return { ok: true, runId: existing.runId, alreadyQueued: true,
                run: this.runView(existing) };
+    }
+    if (job.maxQueued && waiting >= job.maxQueued) {
+      log.debug("Leaving Scheduler.requestRun(). Too many wait.");
+      return { ok: false, errorCode: 'STS-SCHED-0025', status:
+        HttpStatus.SERVICE_UNAVAILABLE,
+               why: waiting + ' runs of ' + job.id + ' are already waiting ' +
+                    'in this realm. Ask again when one has finished.' };
     }
     const row = this.writeRow(realmId, {
       runId: 'm-' + stsCrypto.randomBytes(12).toString('base64url'),
@@ -4562,7 +4604,8 @@ class Scheduler {
       },
       state: off ? 'off' : 'enabled',
       offReason: off || null,
-      manual: job.manual !== false && job.kind !== 'per-process',
+      manual: job.manual !== false && job.kind !== 'per-process' &&
+        !job.askedAt,
       timeoutMs: this.timeoutMsOf(job),
       // Where a cluster run's body goes (#408): a request worker, or the
       // front process with the reason its owner gave.

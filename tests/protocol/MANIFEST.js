@@ -939,6 +939,9 @@ const JOBS = [
   // assertion about its structure would still pass; and that the console's
   // two controls reach the register at all.
   { file: 'sts_pki_revocation.js',       browser: false },
+  // A CERTIFICATE AUTHORITY BUILD THAT ANSWERS AT ONCE (#1651): the run a
+  // worker queued, started by the real leader and polled to its answer.
+  { file: 'sts_pki_async_build.js', browser: false, local: true },
   // EVERY REVOCATION ADDRESS EVERY CERTIFICATE NAMES, FOLLOWED AS WRITTEN, IN
   // EVERY TRUST REALM (2026-09-13). `local: true` on `tests/CLAUDE.md`'s third
   // kind: whether an address inside a certificate answers from where the

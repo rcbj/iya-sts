@@ -454,6 +454,36 @@ async function run(t) {
     t.equal(node.scheduler.requestRun('test.realm',
                                       { realm: 'nowhere' }).errorCode,
             'STS-SCHED-0012', 'a realm that does not exist is refused');
+    // A JOB ONLY ITS OWNER QUEUES, AND A BOUND ON WHAT WAITS (#1651).
+    node.scheduler.register(baseJob({ id: 'test.owned', manualOnly: true,
+      everyMs: undefined, askedAt: 'the page that owns it', maxQueued: 2,
+      run: function () {} }));
+    const byHand = node.scheduler.requestRun('test.owned', {});
+    t.check(byHand.errorCode === 'STS-SCHED-0005' &&
+            /the page that owns it/.test(byHand.why),
+            'a job with an askedAt is refused, naming where to ask',
+            JSON.stringify(byHand));
+    const owned = [1, 2, 3].map(function (n) {
+      return node.scheduler.requestRun('test.owned', { askedByOwner: true,
+        params: { n: n } });
+    });
+    t.check(owned[0].ok && owned[1].ok &&
+            owned[2].errorCode === 'STS-SCHED-0025',
+            'its owner queues it, up to its maxQueued',
+            JSON.stringify(owned.map(function (o) {
+              return o.errorCode || o.runId;
+            })));
+    ['', 7].forEach(function (askedAt) {
+      let threw = '';
+      try {
+        node.scheduler.register(baseJob({ id: 'test.bad-asked',
+          manualOnly: true, everyMs: undefined, askedAt: askedAt }));
+      } catch (e) {
+        threw = e.message;
+      }
+      t.check(/askedAt/.test(threw), 'an askedAt that names nothing is not ' +
+              'a job', threw);
+    });
     const inAcme = node.scheduler.requestRun('test.realm', { realm: 'acme' });
     t.check(inAcme.ok && inAcme.run.realm === 'acme' &&
             w.stores.get('acme').has(inAcme.runId),
