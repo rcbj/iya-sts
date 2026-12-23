@@ -9114,17 +9114,21 @@ class OAuth2Server {
    * non-empty string. The execution session id is added the
    * same way, from that agent's newest live row, and not from
    * the subject token. A host id is not written onto the call.
-   * After that pass, stored risk facts are read when the agent,
-   * the relationship id and the session id are already non-blank.
+   * When the relationship requires an approval, that check is
+   * next and reads payment fields from the subject token only.
+   * A promise is returned only when redeem() was called. After
+   * that, stored risk facts are read when the agent, the
+   * relationship id and the session id are already non-blank.
    * That session id stays the subject token's sid. A facts
    * refusal has the same shape and does not copy the four or
    * the execution session.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
-   * @returns `{ skip }` or `{ refused, code, sentence }` or the lists
+   * @returns `{ skip }` or `{ refused, code, sentence }` or the
+   *   lists, or a promise of that only when redeem() was called
    */
-  private projectTokenExchange(input: Json): Json {
+  private projectTokenExchange(input: Json): Json | Promise<Json> {
     const { log, delegationPolicy, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.projectTokenExchange().");
     const subject = input.subject || {};
@@ -9307,6 +9311,190 @@ class OAuth2Server {
         sentence: String(sentence)
       };
     }
+    // AN APPROVAL THE RELATIONSHIP REQUIRES (#3028). none, an
+    // empty field and a missing relationship do not, and those
+    // exchanges stay a plain object: a caller that does not await
+    // still reads one. Payment fields are the subject token's
+    // claims. A sibling of subject, the actor token and the
+    // exchange body are not an approval, and a host is not read.
+    // redeem() is a promise, so a promise is returned only when
+    // it was called. A missing payment, a refusal that does not
+    // continue, and an approval already spent for this tuple stay
+    // synchronous. The spent tuple falls through to the facts.
+    // A throw fails closed and issues nothing.
+    try {
+      const approvals = require('../common/agent_approvals');
+      if (approvals.requiresApproval(relationship) === true) {
+        const operation = scopeWords[0] || '';
+        const resource = audiences[0] || resources[0] || '';
+        const relationshipId = relationship.id;
+        // An approval already spent for this tuple is not asked
+        // again. The facts tail after this try is the same path
+        // an approval of none uses, so a throw there stays that
+        // failure and is not an approval mismatch.
+        if (approvals.matches({
+          agentId: agentId,
+          relationshipId: relationshipId,
+          operation: operation,
+          resource: resource
+        }) !== true) {
+          const approvalId = subject.approvalId;
+          const paymentId = subject.paymentId;
+          const payee = subject.payee;
+          const amount = subject.amount;
+          const approvalPresent = typeof approvalId === 'string' &&
+            approvalId.length > 0;
+          const paymentPresent = typeof paymentId === 'string' &&
+            paymentId.length > 0;
+          const payeePresent = typeof payee === 'string' &&
+            payee.length > 0;
+          const amountPresent = (typeof amount === 'string' &&
+            amount.length > 0) || (typeof amount === 'number' &&
+            Number.isFinite(amount));
+          if (!approvalPresent || !paymentPresent || !payeePresent ||
+              !amountPresent) {
+            const missing = approvals.unmatched();
+            const missingErrors = missing && missing.errors;
+            const missingSentence = (missingErrors &&
+              missingErrors[0]) ||
+              'The approval does not match the transaction.';
+            log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+              "Refused.");
+            return {
+              skip: false,
+              refused: true,
+              code: String(errorCodes.codeOf(missing) ||
+                'STS-AGENT-0136'),
+              sentence: String(missingSentence)
+            };
+          }
+          const delegator = String(subject.sub || '');
+          const askBody: Json = {
+            approvalId: approvalId,
+            paymentId: paymentId,
+            amount: amount,
+            payee: payee,
+            delegator: delegator,
+            agentId: agentId,
+            relationshipId: relationshipId,
+            relationship: relationship,
+            expiresAt: relationship.expiresAt,
+            operation: operation,
+            resource: resource
+          };
+          if (relationship.approval === 'webauthn') {
+            askBody.requiredAmr = 'webauthn';
+          }
+          const asked = approvals.ask(askBody);
+          const askedErrors = asked && asked.errors;
+          const askedSentence = askedErrors && askedErrors[0];
+          let redeemNow = false;
+          if (asked && asked.ok === true) {
+            redeemNow = true;
+          } else if (askedSentence ===
+              'That approval was already asked.') {
+            redeemNow = true;
+          }
+          if (!redeemNow) {
+            log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+              "Refused.");
+            return {
+              skip: false,
+              refused: true,
+              code: String(errorCodes.codeOf(asked) ||
+                'STS-AGENT-0136'),
+              sentence: String(askedSentence ||
+                'The approval does not match the transaction.')
+            };
+          }
+          const presented: Json = {
+            approvalId: approvalId,
+            paymentId: paymentId,
+            amount: amount,
+            payee: payee,
+            agentId: agentId,
+            relationshipId: relationshipId,
+            delegator: delegator,
+            operation: operation,
+            resource: resource
+          };
+          const evidence: Json = {
+            approver: delegator,
+            amr: subject.amr,
+            credential: subject.credential
+          };
+          const pending = approvals.redeem(presented, evidence);
+          const self = this;
+          log.debug("Leaving OAuth2Server.projectTokenExchange().");
+          return Promise.resolve(pending).then(function (result) {
+            if (!result || result.ok !== true) {
+              const errors = result && result.errors;
+              const sentence = (errors && errors[0]) ||
+                'The approval does not match the transaction.';
+              log.debug("Leaving " +
+                "OAuth2Server.projectTokenExchange(). Refused.");
+              return {
+                skip: false,
+                refused: true,
+                code: String(errorCodes.codeOf(result) ||
+                  'STS-AGENT-0136'),
+                sentence: String(sentence)
+              };
+            }
+            const accepted = self.finishTokenExchangeProjection(
+              evaluated, agentId, call);
+            log.debug("Leaving OAuth2Server.projectTokenExchange().");
+            return accepted;
+          }, function (e) {
+            log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+              ((e && e.message) || e));
+            log.debug("Leaving " +
+              "OAuth2Server.projectTokenExchange(). Refused.");
+            return {
+              skip: false,
+              refused: true,
+              code: 'STS-AGENT-0137',
+              sentence: 'The approval could not be confirmed unused.'
+            };
+          });
+        }
+      }
+    } catch (e) {
+      // The approval list could not be asked. That is not a token:
+      // nothing is issued. A relationship that requires nothing
+      // never reaches here.
+      log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+        "Refused.");
+      return {
+        skip: false,
+        refused: true,
+        code: 'STS-AGENT-0136',
+        sentence: 'The approval does not match the transaction.'
+      };
+    }
+    const finished = this.finishTokenExchangeProjection(
+      evaluated, agentId, call);
+    log.debug("Leaving OAuth2Server.projectTokenExchange().");
+    return finished;
+  }
+
+  /**
+   * The facts read and the acceptance, after the projection
+   * passed and any approval it required was already settled.
+   *
+   * @param evaluated - the projection that passed
+   * @param agentId - the agent the exchange named, or ''
+   * @param call - the call already built, including the
+   *   relationship
+   * @returns the acceptance, or `{ refused, code, sentence }`
+   */
+  private finishTokenExchangeProjection(evaluated: Json,
+      agentId: string, call: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering " +
+      "OAuth2Server.finishTokenExchangeProjection().");
     // A missing relationship id or session id is not filled in, and
     // a projection that already passed is not refused for that. The
     // stored facts are read only when the agent, that id and the
@@ -9334,7 +9522,7 @@ class OAuth2Server {
       } catch (e) {
         // The risk read threw. That is not a token: nothing is
         // issued. An exchange with no agent never reaches here.
-        log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+        log.debug("Caught in OAuth2Server.finishTokenExchangeProjection(): " +
                   ((e && e.message) || e));
         failed = true;
       }
@@ -9352,7 +9540,7 @@ class OAuth2Server {
         if (typeof first === 'string' && first !== '') {
           sentence = first;
         }
-        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+        log.debug("Leaving OAuth2Server.finishTokenExchangeProjection(). " +
                   "Refused.");
         return {
           skip: false,
@@ -9429,7 +9617,7 @@ class OAuth2Server {
     } catch (e) {
       // The session index could not be read. The exchange already
       // passed, so the claim is omitted and the token is still issued.
-      log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+      log.debug("Caught in OAuth2Server.finishTokenExchangeProjection(): " +
                 ((e && e.message) || e));
       found = '';
     }
@@ -9437,7 +9625,7 @@ class OAuth2Server {
     if (sessionClaim) {
       out.sessionId = sessionClaim;
     }
-    log.debug("Leaving OAuth2Server.projectTokenExchange().");
+    log.debug("Leaving OAuth2Server.finishTokenExchangeProjection().");
     return out;
   }
 
@@ -21551,7 +21739,7 @@ class OAuth2Server {
         // and that exchange is issued as it was. A refusal is the
         // projection's sentence and nothing is issued. An acceptance
         // replaces the audience with the projected list.
-        const projected = self.projectTokenExchange({
+        const projected = await self.projectTokenExchange({
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,
@@ -21726,7 +21914,7 @@ class OAuth2Server {
         // client that is not an agent included. A refusal issues
         // nothing. An acceptance replaces the scope, the audience, the
         // resource and the operation with the projected lists.
-        const projected = self.projectTokenExchange({
+        const projected = await self.projectTokenExchange({
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,

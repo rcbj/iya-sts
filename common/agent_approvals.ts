@@ -38,14 +38,18 @@
 // ask named one, is a mismatch and is not copied from the row.
 // Neither field is in the hash. The approver is not in the hash.
 // An approver who is the agent, or the urn:uuid of that agent, is
-// refused, and that attempt does not spend the approval.
+// refused, and that attempt does not spend the approval. When the
+// second argument names an approver, that name is the subject and
+// the body's approver is not required.
 //
 // A policy that required WebAuthn is remembered on the row. A
 // redeem whose presented `amr` does not include `webauthn` is
 // refused, including a password (`pwd`), and the approval stays
 // unspent. Omitting `requiredAmr` on the redeem does not clear the
-// row. The portal page that would complete that ceremony is not
-// this module.
+// row. When the second argument is passed, `amr` comes from that
+// argument and not from the body. An oauth-client credential on
+// that argument is refused when it is this agent. The portal page
+// that would complete that ceremony is not this module.
 //
 // The pending list holds at most CAP rows. An ask that finds the
 // list full drops expired unspent rows first. A new ask is not
@@ -304,13 +308,20 @@ class AgentApprovals {
    * Spends a pending approval when the presented fields hash to the
    * stored approval. An omitted field is a mismatch.
    *
+   * The second argument, when it is an object, is the authentication
+   * that happened. Its `amr` is checked instead of the body's, and
+   * an oauth-client credential that is this agent is refused. One
+   * argument keeps the body's `amr` and approver.
+   *
    * @param input - the same transaction fields, plus the approver
+   * @param evidence - the authentication, when one was verified
    * @returns a promise of the acceptance, or one sentence
    */
-  redeem(input: unknown): Promise<Decision> {
+  redeem(input: unknown, evidence?: unknown): Promise<Decision> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentApprovals.redeem().");
-    const ready = this.readRedeem(input);
+    const proof = this.recordOf(evidence);
+    const ready = this.readRedeem(input, proof);
     if (!ready.ok) {
       logger.debug("Leaving AgentApprovals.redeem().");
       return Promise.resolve(ready);
@@ -342,6 +353,17 @@ class AgentApprovals {
     if (bound) {
       logger.debug("Leaving AgentApprovals.redeem().");
       return Promise.resolve(bound);
+    }
+    // After the hash, so a mismatch is still reported when this
+    // client is not the agent, and before the claim, so a refusal
+    // does not spend. The lookup grants nothing. A host is not read
+    // from the body or from this argument.
+    if (proof) {
+      const credential = this.oauthClientRefused(ready.row, proof);
+      if (credential) {
+        logger.debug("Leaving AgentApprovals.redeem().");
+        return Promise.resolve(credential);
+      }
     }
     // An agent form is the restriction hold, before the claim, so a
     // refusal does not spend the approval. No host id was accepted
@@ -621,11 +643,16 @@ class AgentApprovals {
   /**
    * The presented hash. The stored row is found by the approval id
    * and is not a source of fields. An unknown id is a mismatch.
+   * The hash is only the input's fields. Evidence, when passed,
+   * supplies the approver and the `amr`, and the body's `requiredAmr`
+   * does not turn the WebAuthn check on or off.
    *
    * @param input - the redeem body
+   * @param evidence - the second argument, or null
    * @returns the row and the presented hash, or a mismatch
    */
-  readRedeem(input: unknown): RedeemReady | Refusal {
+  readRedeem(input: unknown,
+      evidence: Record<string, unknown> | null): RedeemReady | Refusal {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentApprovals.readRedeem().");
     const record = this.recordOf(input);
@@ -643,7 +670,21 @@ class AgentApprovals {
       logger.debug("Leaving AgentApprovals.readRedeem().");
       return refusal;
     }
-    const approver = record ? this.textOf(record.approver) : null;
+    let approver = record ? this.textOf(record.approver) : null;
+    let amr: unknown = record ? record.amr : null;
+    let fromBody = false;
+    if (evidence) {
+      // The body can claim webauthn, or name no approver. Neither
+      // is the authentication that happened. A blank subject still
+      // needs the body's approver.
+      amr = evidence.amr;
+      const subject = this.textOf(evidence.approver);
+      if (subject && subject.trim().length > 0) {
+        approver = subject;
+      }
+    } else {
+      fromBody = this.requiredAmrOf(record) === 'webauthn';
+    }
     if (!approver || approver.trim().length === 0) {
       const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
         MISMATCH);
@@ -651,13 +692,12 @@ class AgentApprovals {
       return refusal;
     }
     const parts = this.presentedParts(record);
-    const fromBody = this.requiredAmrOf(record) === 'webauthn';
     const ready: RedeemReady = {
       ok: true,
       row: row,
       hash: this.hashOf(parts),
       approver: approver,
-      amr: record ? record.amr : null,
+      amr: amr,
       requireWebAuthn: row.requiredAmr === 'webauthn' || fromBody
     };
     logger.debug("Leaving AgentApprovals.readRedeem().");
@@ -716,6 +756,84 @@ class AgentApprovals {
     const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
     logger.debug("Leaving AgentApprovals.agentApprover().");
     return refusal;
+  }
+
+  /**
+   * An oauth-client credential that is this agent. The lookup is
+   * not authority: it does not make the relationship live, delegate,
+   * or issue anything. A throw, a missing answer, and two agents for
+   * one client are the same refusal, and the approval is not spent.
+   * Another client is not a refusal. Compared with the stored agent
+   * id, not with a presented one and not with the approver.
+   *
+   * @param row - the stored approval
+   * @param evidence - the second argument
+   * @returns the refusal, or null when the credential is not this agent
+   */
+  oauthClientRefused(row: ApprovalRow,
+      evidence: Record<string, unknown>): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.oauthClientRefused().");
+    const cred = this.recordOf(evidence.credential);
+    const kind = cred ? this.textOf(cred.kind) : null;
+    const clientId = cred ? this.textOf(cred.clientId) : null;
+    if (kind !== 'oauth-client' || !clientId) {
+      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
+      return null;
+    }
+    let found: unknown = null;
+    try {
+      // Required here, not at load, so a one-argument redeem does
+      // not load the register and this file does not join its cycle.
+      const agents = require('../common/agents');
+      found = agents.agentForOauthClient(clientId);
+    } catch (e) {
+      logger.debug("Caught in AgentApprovals.oauthClientRefused(): " +
+        ((e && (e as Error).message) || e));
+      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
+      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
+      return refusal;
+    }
+    const answer = this.recordOf(found);
+    if (!answer || answer.ok !== true) {
+      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
+      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
+      return refusal;
+    }
+    const named = this.textOf(answer.agentId);
+    if (named && this.sameAgentId(named, row.agentId)) {
+      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
+      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
+      return refusal;
+    }
+    logger.debug("Leaving AgentApprovals.oauthClientRefused().");
+    return null;
+  }
+
+  /**
+   * The looked-up agent and the stored agent id. The lookup returns
+   * `urn:uuid:` plus the identifier and does not lowercase it. The
+   * row may store either spelling. Either one may be the other with
+   * that prefix. The presented agent id is not read.
+   *
+   * @param found - the agent id the lookup returned
+   * @param stored - the approval's agent id
+   * @returns true when they name the same agent
+   */
+  sameAgentId(found: string, stored: string): boolean {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentApprovals.sameAgentId().");
+    const left = found.trim().toLowerCase();
+    const right = stored.trim().toLowerCase();
+    let same = false;
+    if (left.length > 0 && right.length > 0) {
+      if (left === right || left === 'urn:uuid:' + right ||
+          right === 'urn:uuid:' + left) {
+        same = true;
+      }
+    }
+    logger.debug("Leaving AgentApprovals.sameAgentId().");
+    return same;
   }
 
   /**

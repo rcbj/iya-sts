@@ -20,7 +20,9 @@
 // the person. It is not an account operation an agent can call.
 //
 // The rows live on this instance. Nothing here writes the standing
-// policy, a hold, or the one-transaction approval store.
+// policy or a hold. complete() spends one approval by calling
+// approvals.redeem and does not call ask. It is not an account
+// operation and not an HTTP door.
 // ---------------------------------------------------------------------------
 
 import nodeCrypto = require('crypto');
@@ -157,6 +159,76 @@ class PortalAgentApprovals {
     const row = this.keep(this.notices, subject, fields || {});
     log.debug("Leaving PortalAgentApprovals.recordNotice().");
     return row;
+  }
+
+  /**
+   * Spends one approval. The approver is `caller.subject` — empty
+   * when the gate did not resolve one, and never the username and
+   * never a presented approver. The amr is the ceremony the portal
+   * already verified. The transaction fields are the ones presented,
+   * not a stored task, notice or approval. This calls
+   * approvals.redeem and does not call ask. It is not an account
+   * operation and not an HTTP door.
+   *
+   * @param caller - `{ subject, username }`, and `credential` when
+   *   the gate resolved one
+   * @param ceremony - `{ amr }` from that verified ceremony
+   * @param presented - the transaction fields the person presented
+   * @returns the promise redeem returns
+   */
+  complete(caller: Json, ceremony: Json, presented: Json):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.complete().");
+    let approvals: Json = null;
+    try {
+      // Method-local so a missing store is this call's refusal,
+      // not a failure to load the portal module.
+      approvals = require('../common/agent_approvals');
+    } catch (e) {
+      log.debug("Caught in PortalAgentApprovals.complete(): " +
+        ((e && e.message) || e));
+      const refusal = {
+        ok: false,
+        errors: ['The approval does not match the transaction.']
+      };
+      log.debug("Leaving PortalAgentApprovals.complete().");
+      return Promise.resolve(refusal);
+    }
+    let given: Json = {};
+    if (presented && typeof presented === 'object' &&
+        !Array.isArray(presented)) {
+      given = presented;
+    }
+    // Absent stays absent. Nothing is copied off a stored row, and
+    // the presented approver and amr are not evidence.
+    const body: Json = {
+      approvalId: given.approvalId,
+      paymentId: given.paymentId,
+      amount: given.amount,
+      payee: given.payee,
+      agentId: given.agentId,
+      relationshipId: given.relationshipId,
+      delegator: given.delegator,
+      operation: given.operation,
+      resource: given.resource
+    };
+    let subject = '';
+    if (caller && typeof caller.subject === 'string') {
+      subject = caller.subject;
+    }
+    let credential: Json = undefined;
+    if (caller) {
+      credential = caller.credential;
+    }
+    const evidence = {
+      approver: subject,
+      amr: ceremony && ceremony.amr,
+      credential: credential
+    };
+    const pending = approvals.redeem(body, evidence);
+    log.debug("Leaving PortalAgentApprovals.complete().");
+    return pending;
   }
 
   /**

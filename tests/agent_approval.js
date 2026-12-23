@@ -18,9 +18,11 @@
 // expired approval, a rejected one, and an approver who is the
 // agent are refused without spending it. A second redeem of a
 // spent approval is refused. When the ask required webauthn, a
-// password amr is refused and does not spend it. The pending list
-// drops expired unspent rows before it refuses a new ask for
-// being full.
+// password amr is refused and does not spend it. When redeem is
+// given a second argument, that argument's amr is the
+// authentication, and an oauth-client credential that is this
+// agent is refused without spending. The pending list drops
+// expired unspent rows before it refuses a new ask for being full.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -55,6 +57,10 @@ const AMR_TEXT =
   'The approval requires a WebAuthn authentication.';
 const PAST = '2000-01-01T00:00:00Z';
 const FUTURE = '2099-01-01T00:00:00Z';
+const SELF_CLIENT = 'client-self-approval';
+const OTHER_CLIENT = 'client-other-approval';
+const BOOM_CLIENT = 'client-boom-approval';
+const RAW_AGENT = 'RawAgentApproval';
 
 let seq = 0;
 
@@ -587,6 +593,247 @@ function webauthn(t) {
   return work;
 }
 
+function clientEvidence(person, clientId) {
+  log.debug('Entering clientEvidence().');
+  const out = {
+    amr: ['webauthn'],
+    approver: person,
+    credential: { kind: 'oauth-client', clientId: clientId }
+  };
+  log.debug('Leaving clientEvidence().');
+  return out;
+}
+
+function clientLookup(clientId) {
+  log.debug('Entering clientLookup().');
+  if (clientId === BOOM_CLIENT) {
+    log.debug('Leaving clientLookup().');
+    throw new Error('client lookup failed');
+  }
+  let answer = { ok: true, agentId: '' };
+  if (clientId === SELF_CLIENT) {
+    answer = { ok: true, agentId: 'urn:uuid:' + RAW_AGENT };
+  } else if (clientId === OTHER_CLIENT) {
+    answer = { ok: true, agentId: 'urn:uuid:someone-else' };
+  }
+  log.debug('Leaving clientLookup().');
+  return answer;
+}
+
+function installLookup(fn) {
+  log.debug('Entering installLookup().');
+  const agents = require('../common/agents');
+  const owned = Object.prototype.hasOwnProperty.call(
+    agents, 'agentForOauthClient');
+  const original = agents.agentForOauthClient;
+  agents.agentForOauthClient = fn;
+  log.debug('Leaving installLookup().');
+  return { agents: agents, owned: owned, original: original };
+}
+
+function restoreLookup(saved) {
+  log.debug('Entering restoreLookup().');
+  // The facade is slot.forward. An own property is put back. A
+  // method that lived on the prototype is restored by deleting the
+  // own property this test added.
+  if (saved.owned) {
+    saved.agents.agentForOauthClient = saved.original;
+  } else {
+    delete saved.agents.agentForOauthClient;
+  }
+  log.debug('Leaving restoreLookup().');
+}
+
+function selfClient(t, person) {
+  log.debug('Entering selfClient().');
+  const raw = fresh({
+    requiredAmr: 'webauthn',
+    agentId: RAW_AGENT
+  });
+  opened(t, raw, '23. the raw-id approval is stored');
+  const evidence = clientEvidence(person, SELF_CLIENT);
+  const rawBody = Object.assign({}, raw.body, {
+    amr: ['webauthn'],
+    approver: person
+  });
+  const work = approvals.redeem(rawBody, evidence)
+    .then(function (result) {
+      expect(t, result, AGENT_CODE, AGENT_TEXT,
+        '23. an oauth client of the raw agent cannot spend it');
+      const later = Object.assign({}, raw.body, {
+        amr: ['webauthn']
+      });
+      return approvals.redeem(later);
+    }).then(function (spent) {
+      t.check(spent.ok === true && clean(spent),
+        '23. the client refusal did not spend the raw approval',
+        JSON.stringify(spent));
+      const urnId = 'URN:UUID:' + RAW_AGENT.toUpperCase();
+      const urn = fresh({
+        requiredAmr: 'webauthn',
+        agentId: urnId
+      });
+      opened(t, urn, '24. the urn approval for that client is stored');
+      const urnBody = Object.assign({}, urn.body, {
+        amr: ['webauthn'],
+        approver: person
+      });
+      return approvals.redeem(urnBody, evidence)
+        .then(function (result) {
+          expect(t, result, AGENT_CODE, AGENT_TEXT,
+            '24. the urn spelling of that agent cannot spend it');
+          return approvals.redeem(urnBody, evidence);
+        });
+    }).then(function (again) {
+      expect(t, again, AGENT_CODE, AGENT_TEXT,
+        '24. the client refusal did not spend the urn approval');
+      log.debug('Leaving selfClient().');
+    });
+  log.debug('Leaving selfClient(). Pending.');
+  return work;
+}
+
+function otherClient(t, person) {
+  log.debug('Entering otherClient().');
+  const made = fresh({
+    requiredAmr: 'webauthn',
+    agentId: 'payroll-other'
+  });
+  opened(t, made, '25. the other-client approval is stored');
+  const body = Object.assign({}, made.body, {
+    amr: ['pwd'],
+    approver: person
+  });
+  const evidence = clientEvidence(person, OTHER_CLIENT);
+  const work = approvals.redeem(body, evidence).then(function (result) {
+    t.check(result.ok === true && clean(result),
+      '25. another oauth client does not by itself refuse',
+      JSON.stringify(result));
+    return approvals.redeem(body, evidence);
+  }).then(function (again) {
+    expect(t, again, SPENT, SPENT_TEXT,
+      '25. that redeem spent the approval once');
+    log.debug('Leaving otherClient().');
+  });
+  log.debug('Leaving otherClient(). Pending.');
+  return work;
+}
+
+function thrownClient(t, person) {
+  log.debug('Entering thrownClient().');
+  const made = fresh({
+    requiredAmr: 'webauthn',
+    agentId: 'payroll-throw'
+  });
+  opened(t, made, '26. the throwing-lookup approval is stored');
+  const body = Object.assign({}, made.body, {
+    amr: ['webauthn'],
+    approver: person
+  });
+  const evidence = clientEvidence(person, BOOM_CLIENT);
+  const work = approvals.redeem(body, evidence).then(function (result) {
+    expect(t, result, AGENT_CODE, AGENT_TEXT,
+      '26. a lookup that throws does not spend the approval');
+    const later = Object.assign({}, made.body, {
+      amr: ['webauthn']
+    });
+    return approvals.redeem(later);
+  }).then(function (spent) {
+    t.check(spent.ok === true && clean(spent),
+      '26. the thrown lookup left the approval unspent',
+      JSON.stringify(spent));
+    log.debug('Leaving thrownClient().');
+  });
+  log.debug('Leaving thrownClient(). Pending.');
+  return work;
+}
+
+function credentialCases(t, person) {
+  log.debug('Entering credentialCases().');
+  const saved = installLookup(clientLookup);
+  let pending;
+  try {
+    pending = selfClient(t, person).then(function () {
+      return otherClient(t, person);
+    }).then(function () {
+      return thrownClient(t, person);
+    });
+  } catch (e) {
+    restoreLookup(saved);
+    log.debug('Caught in credentialCases(): ' +
+      ((e && e.message) || e));
+    log.debug('Leaving credentialCases().');
+    throw e;
+  }
+  const done = pending.then(function (value) {
+    restoreLookup(saved);
+    log.debug('Leaving credentialCases().');
+    return value;
+  }, function (e) {
+    restoreLookup(saved);
+    log.debug('Caught in credentialCases(): ' +
+      ((e && e.message) || e));
+    log.debug('Leaving credentialCases().');
+    throw e;
+  });
+  log.debug('Leaving credentialCases(). Pending.');
+  return done;
+}
+
+function evidence(t) {
+  log.debug('Entering evidence().');
+  const made = fresh({
+    requiredAmr: 'webauthn',
+    agentId: 'payroll-agent'
+  });
+  opened(t, made, '21. the evidence approval is stored');
+  const person = made.body.approver;
+  const pwdBody = Object.assign({}, made.body, { amr: ['webauthn'] });
+  delete pwdBody.approver;
+  const work = approvals.redeem(pwdBody, {
+    amr: ['pwd'],
+    approver: person
+  }).then(function (result) {
+    expect(t, result, AMR_CODE, AMR_TEXT,
+      '21. a body amr of webauthn does not satisfy evidence amr pwd');
+    const later = Object.assign({}, made.body, { amr: ['webauthn'] });
+    return approvals.redeem(later);
+  }).then(function (spent) {
+    t.check(spent.ok === true && clean(spent),
+      '21. the password evidence did not spend the approval',
+      JSON.stringify(spent));
+    const second = fresh({
+      requiredAmr: 'webauthn',
+      agentId: 'payroll-agent'
+    });
+    opened(t, second, '22. the webauthn evidence approval is stored');
+    const body = Object.assign({}, second.body, {
+      amr: ['webauthn']
+    });
+    delete body.approver;
+    return approvals.redeem(body, {
+      amr: ['webauthn'],
+      approver: person
+    }).then(function (ok) {
+      t.check(ok.ok === true && clean(ok),
+        '22. evidence amr webauthn spends the approval once',
+        JSON.stringify(ok));
+      return approvals.redeem(body, {
+        amr: ['webauthn'],
+        approver: person
+      });
+    });
+  }).then(function (again) {
+    expect(t, again, SPENT, SPENT_TEXT,
+      '22. a second redeem of the same approval is already spent');
+    return credentialCases(t, person);
+  }).then(function () {
+    log.debug('Leaving evidence().');
+  });
+  log.debug('Leaving evidence(). Pending.');
+  return work;
+}
+
 function run(t) {
   log.debug('Entering run().');
   const done = mismatches(t).then(function () {
@@ -596,6 +843,8 @@ function run(t) {
   }).then(function () {
     parties(t);
     return webauthn(t);
+  }).then(function () {
+    return evidence(t);
   }).then(function () {
     cap(t);
     log.debug('Leaving run().');
@@ -607,6 +856,7 @@ function run(t) {
 module.exports = {
   name: 'agent-approval',
   describe: 'One-transaction agent approval (#3028): the hash, the ' +
-    'delegator, the single spend, WebAuthn, and the pending list',
+    'delegator, the single spend, WebAuthn, evidence, and the ' +
+    'pending list',
   run: run
 };
