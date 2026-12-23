@@ -337,18 +337,18 @@ function childMain() {
         assertion: jwtFor({}, { typ: typ }) }, extra || {}));
     };
     const unnamed = await bare('oauth-wag+jwt');
-    const ordinary = await bare('JWT');
-    const named = await bare('oauth-wag+jwt', { client_id: plain,
+    const usual = await bare('JWT');
+    const byName = await bare('oauth-wag+jwt', { client_id: plain,
       client_secret: 'secret-' + plain });
     config.clearOverride('oauth2.delegatedPermissionsEnforced');
     note(refusedAs(unnamed, 400, 'invalid_grant') &&
       coded('STS-AGENT-0600') === kinds.length * 2 + 1,
     '1. a platform\'s grant with no client is held to its registration, ' +
       'and not to a client\'s permissions', brief(unnamed));
-    note(refusedAs(named, 400, 'invalid_scope') &&
-      ordinary.json.error === 'invalid_scope',
+    note(refusedAs(byName, 400, 'invalid_scope') &&
+      usual.json.error === 'invalid_scope',
     '1. one that names a client is held to that client\'s, and any other ' +
-      'assertion to what it was', brief(named) + ' ' + brief(ordinary));
+      'assertion to what it was', brief(byName) + ' ' + brief(usual));
     const claimed = await present(jwtFor({ typ: 'oauth-id-jag+jwt' }));
     note(claimed.status === HttpStatus.OK && !claimsOf(claimed).sts_agent,
       '1. a typ in the payload declares nothing', brief(claimed));

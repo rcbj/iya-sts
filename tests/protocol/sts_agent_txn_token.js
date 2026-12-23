@@ -631,7 +631,9 @@ async function doors(w, agent) {
   // A client that authenticates with an assertion and nothing else.
   const keyed = 'agw-keyed-' + w.stamp;
   const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const itself = 'https://' + keyed + '.example.com/';
   await w.application(keyed, { oauthGrantType: ['client_credentials'],
+    oauthAudience: [itself],
     oauthTokenEndpointAuthMethod: 'private_key_jwt',
     oauthJwks: JSON.stringify({ keys: [Object.assign(
       pair.publicKey.export({ format: 'jwk' }),
@@ -790,14 +792,17 @@ async function doors(w, agent) {
   await kit.admin(BASE, '/applications/add', { application: w.tool,
     attribute: 'wstrustAppliesTo', value: w.audience });
   const credential = await ws(txn);
-  const person = await ws(mine);
-  job.check('7. it is no WS-Trust credential, where the person\'s token is',
+  // Addressed to the client that presents it, as product mode asks.
+  const held = await assertion(mineToo('JWT'), '',
+    { grant_type: 'client_credentials', resource: itself });
+  const own = await ws(held.json.access_token);
+  job.check('7. it is no WS-Trust credential, where a client\'s token is',
     function () {
       assert.ok(/Fault>/.test(credential.text) &&
         !/RequestedSecurityToken>/.test(credential.text),
       credential.text.slice(0, 500));
-      assert.ok(/RequestedSecurityToken>/.test(person.text),
-                person.text.slice(0, 500));
+      assert.ok(/RequestedSecurityToken>/.test(own.text),
+        held.text.slice(0, 200) + own.text.slice(0, 700));
     });
   log.debug('Leaving doors().');
 }
