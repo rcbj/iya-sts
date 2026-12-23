@@ -283,13 +283,18 @@ impl TokenDoor for Door<'_> {
         Ok(StatusRef { idx, uri })
     }
 
-    // No claim set is configured in this runtime yet, for any protocol.
+    #[tracing::instrument(level = "debug", skip_all)]
     fn configured_claims(
         &self,
-        _application: &str,
-        _username: &str,
+        application: &str,
+        username: &str,
     ) -> Result<Map<String, Json>, String> {
-        Ok(Map::new())
+        let about = json!({ "application": application,
+                            "client_id": application, "username": username });
+        let now = chrono::Utc::now().timestamp_millis();
+        Ok(self.0.parts.shared.deps.oauth.custom.ask(|sets| {
+            sets.configured_jwt_claims("gnap_access_token", &about, now)
+        }))
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
