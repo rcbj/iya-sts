@@ -89,6 +89,10 @@ const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
   payee: '7', amount: '8', currency: '13', scopes: ['9'],
   audiences: ['10'], risk: 'LOW', answeredBy: '', at: '11',
   expiresAt: '12' };
+const STANDING = { id: '1', state: 'active', reason: 'risk', agentId: '2',
+  operation: '3', resource: '4', chosenBy: '5', runs: 1, maxRuns: 2,
+  at: '6', endsAt: '7', limits: [{ name: '8', value: '9',
+                                   limit: 'exact' }] };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
     rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
@@ -122,7 +126,12 @@ const VIEWS = {
     { found: false },
     { agents: [AGENT], filter: { q: '1' }, perPage: 1,
       agentsPaging: PAGING },
-    { agents: [] }]
+    { agents: [] }],
+  '/admin/agent-standing': [
+    { standing: ['active', 'revoked', 'ended'].map(function (state) {
+      return Object.assign({}, STANDING, { state: state });
+    }), paging: PAGING },
+    { standing: [] }]
 };
 
 // Every message about agents: { tag, name, en, text }.

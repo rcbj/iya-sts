@@ -149,7 +149,8 @@ allows no standing approval.
 | `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
 | `endAtRisk` | The risk level that ends it, `HIGH` or `MEDIUM` | `HIGH` |
 
-One agent can have another policy. A security administrator names it with
+One agent can have another policy. A security administrator names it on the
+agent's page in the console, or with
 `POST /admin-api/agents/setApprovalPolicy`,
 `{"id": "…", "policy": "monthly"}`, and the agent's owner and its operators
 cannot. An agent whose named policy is gone may repeat nothing.
@@ -175,7 +176,8 @@ The person revokes it on **Agent approvals**, where everything that still
 repeats is listed. Withdrawing the approval that started it ends it too. The
 next run asks again.
 
-Administrators see them at `GET /admin-api/agent-standing`, can revoke one,
+Administrators see them on **Directory → Standing approvals** of the console, or
+at `GET /admin-api/agent-standing`, can revoke one,
 and can shorten its schedule where the policy allows that. They can never
 lengthen it. After a review, one that ended on an error or on risk can be put
 back with `POST /admin-api/agent-standing/restore`, with the runs it had left.

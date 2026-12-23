@@ -104,6 +104,7 @@ const CONSOLE: Record<string, string> = {
   '/admin/registration': 'self-registration.html',
   '/admin/devices': 'devices.html',
   '/admin/agents': 'agents.html',
+  '/admin/agent-standing': 'agent-approvals.html#a-recurring-activity',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',
   '/admin/devices/monitor': 'devices.html',
