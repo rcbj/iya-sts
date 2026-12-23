@@ -2855,6 +2855,11 @@ source scan quotes verbatim stays in that file.
 
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
+**None of the three agent pages decides who may.** `portal_agent_door.ts`
+describes the token's person and asks the access-control policy; a page gives
+it the relation and the state and answers what it is told. Somebody else's
+object is answered as one that does not exist, by the policy's reason.
+
 **The delegator and the sponsor are the token's person, never a field.**
 Somebody else's delegation is answered as one that does not exist, to read and
 to change. **A person resumes only what they suspended here**

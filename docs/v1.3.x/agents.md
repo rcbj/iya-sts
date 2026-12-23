@@ -221,8 +221,44 @@ owns the agent counts as an owner.
 
 An owner or operator binds an OAuth client only when they own its
 application, and binds no certificate or SPIFFE ID. Nobody binds one of this
-service's own applications. An administrator can take acts away from owners
-with the `ownerAgentActions` parameter of the access-control policy.
+service's own applications.
+
+### Who may administer an agent is a policy
+
+Every operation on an agent, a host, a hold, a delegation, a session, a
+workload-evidence link and a standing approval, and every answer to an
+approval, in the management API and in the user portal, is a question to the
+realm's `access-control` [XACML](xacml.md) policy. The service sends the facts:
+who asks, what they are to the object, the state it is in, and what the change
+would write. The rules in the policy decide, and what is not permitted is
+refused. To change them, store the policy from its template with other
+answers:
+
+| Parameter | Default | What it decides |
+|---|---|---|
+| `permitAgentAdministration` | `yes` | `no` refuses every one of these operations |
+| `ownerAgentActions` | every act but `create` | What an owner or an operator may do to an agent |
+| `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
+| `operatorProtectedAttributes` | `owner, sponsor, operators, owners` | What an operator may not change |
+| `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
+
+An agent, and a token an agent acts with, administers nothing.
+
+**An access-control policy stored before this release** does not hold these
+rules. The built-in ones are then asked beside it, and both have to permit, so
+nothing has to be rebuilt. Store it from the template again to change the
+rules about agents.
+
+**When no policy decides**, because the stored one is disabled, does not load,
+or `xacml.enforceAccess` is off, these operations are refused in every mode.
+An administrator may still read, suspend or revoke an agent, a credential or a
+delegation, place a hold, and revoke a standing approval. The console and the
+rest of the management API keep [what they do](xacml.md) in that case.
+
+An LDAP client changes none of the attributes that say who owns an agent, what
+state it is in, or what a delegation allows, unless it is bound as somebody
+with Admin Write, in every mode
+([protected fields](ldap.md#protected-fields)).
 
 ## Credentials and workload bindings
 
@@ -313,11 +349,12 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
 field of the body. A create ignores an id, a lifecycle and an actor sent
-in the body. It also ignores a credential. A presented access token
-without `admin:write`, and without `owner:write` for an agent its subject
-owns or operates, is refused on registration, update, and every lifecycle
-act, in every mode, and the attempt is audited. An agent is refused even
-when it acts for its owner. A request
+in the body. It also ignores a credential. The
+[access-control policy](#who-may-administer-an-agent-is-a-policy) says who may.
+As it is built in, an access token without `admin:write`, and without
+`owner:write` for an agent its subject owns or operates, is refused on
+registration, update, and every lifecycle act, in every mode, and the attempt
+is audited. An agent is refused even when it acts for its owner. A request
 that presents no token is development's open management API. The
 token's client id is read only to see whether it is a stored OAuth
 credential of some agent.
@@ -550,14 +587,14 @@ lifted, if it has not expired. A hold on any host of the agent stops it. `restor
 takes the `holdId` and clears it. A hold already restored is refused, and of
 several restores at once one succeeds. `check` answers whether an agent may
 proceed; a check that names no user is refused while anybody is held on that
-host. `GET /admin-api/agent-holds` lists the holds.
+host, and so is one that names a user the directory cannot identify. `GET /admin-api/agent-holds` lists the holds.
 
 An administrator places and restores holds. So does an owner or an operator
 of that host, with a token that carries `owner:write`, on that host alone; an
 administrator can take this away with the `ownerAgentHostActions` parameter
 of the access-control policy. An agent never does, whatever its token
-carries. An operator who is the person held cannot restore the hold on
-themselves; an administrator or another operator does.
+carries. The person held cannot restore the hold on themselves, an
+administrator included; another administrator or operator does.
 
 A hold stops standing approvals from being used and removes none of them. The
 answer lists the ones the person has on that host, or `null` when they cannot

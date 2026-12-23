@@ -22,6 +22,10 @@
 
 delete process.env.CONFIG_FILE;
 
+const agents = require('../common/agents');
+const applications = require('../common/applications');
+const credentials = require('../common/credentials');
+const ldap = require('../ldap/ldap_server');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
 const portal = require('../portal/portal_agent_approvals');
@@ -30,6 +34,8 @@ const PortalPages = require('../portal/web_portal_pages');
 const log = require('bunyan').createLogger({ name: 'agent_portal_approval',
   level: process.env.LOG_LEVEL || 'info' });
 
+const CLIENT = 'approval-client-' + require('crypto').randomBytes(3)
+  .toString('hex');
 const NOW = Math.floor(Date.now() / 1000);
 
 function signOn(methods, age) {
@@ -119,9 +125,8 @@ async function repeated(t) {
       'F. and not one that is not theirs or has ended: ' + id,
     JSON.stringify(sent));
   }
-  w.owner = { ok: true, agentId: 'urn:uuid:b' };
   w.revoked.length = 0;
-  sent = await w.send('revoke', {}, { id: 'st-1' });
+  sent = await w.send('revoke', { clientId: CLIENT }, { id: 'st-1' });
   t.check(sent.code === 'STS-AGENT-0504' && !w.revoked.length,
     'F. nor may an agent', JSON.stringify(sent));
   log.debug('Leaving repeated().');
@@ -129,7 +134,7 @@ async function repeated(t) {
 
 function world(policy) {
   log.debug('Entering world().');
-  const w = { answers: [], owner: { ok: true, agentId: '' },
+  const w = { answers: [],
               result: { ok: true, state: 'approved' }, sent: null,
               headers: {}, offer: { days: 90, runs: 100, choose: true },
               row: { id: 'r', state: 'pending', agentId: 'urn:uuid:b',
@@ -144,7 +149,7 @@ function world(policy) {
     approvals: function () {
       return {
         requestFor: function () {
-          return { id: 'r', approval: policy };
+          return { id: 'r', approval: policy, state: w.row.state };
         },
         answer: function (id, who, approve, facts) {
           w.answers.push({ id: id, who: who, approve: approve,
@@ -170,14 +175,6 @@ function world(policy) {
             { ok: false, errors: ['None.'] }, 'STS-AGENT-0206'));
         }
       };
-    },
-    agents: function () {
-      return { agentForOauthClient: function () {
-        if (w.owner === 'throws') {
-          throw new Error('unreadable');
-        }
-        return w.owner;
-      } };
     }
   });
   const ctx = {
@@ -220,8 +217,24 @@ function world(policy) {
   return w;
 }
 
+// The person who answers, and an agent with an OAuth client of its own.
+function people(t) {
+  log.debug('Entering people().');
+  ldap.createUser('alice', { invent: false, attributes: { cn: 'alice',
+    givenName: 'Alice', sn: 'Portal', mail: 'alice@example.test' } });
+  const made = agents.act('create', { owner: 'alice', sponsor: 'alice',
+    purpose: 'approval ' + CLIENT }, 'the-admin');
+  applications.createApplication({ identifier: CLIENT });
+  const bound = made.ok ? agents.act('issueCredential', {
+    id: made.agent.id, kind: 'oauth-client', ref: CLIENT }, 'the-admin') : {};
+  t.check(bound.ok === true, 'fixture: a person and an agent\'s client',
+    JSON.stringify([made, bound]));
+  log.debug('Leaving people().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
+  people(t);
   let w = world('ciba');
   const ok = await w.send('approve');
   t.check(ok.status === HttpStatus.OK && w.answers.length === 1 &&
@@ -230,21 +243,24 @@ async function run(t) {
   'B. a recent sign-in approves, and what it proved is recorded',
   JSON.stringify([ok, w.answers]));
   for (const action of ['approve', 'deny']) {
-    w.owner = { ok: true, agentId: 'urn:uuid:b' };
-    let sent = await w.send(action);
+    let sent = await w.send(action, { clientId: CLIENT });
     t.check(sent.status === HttpStatus.FORBIDDEN &&
       sent.code === 'STS-AGENT-0504' &&
       !w.answers.length, 'A. an agent\'s own client cannot ' + action,
     JSON.stringify(sent));
-    w.owner = { ok: false };
-    sent = await w.send(action);
-    t.equal(sent.code, 'STS-AGENT-0504', 'A. nor a client the register ' +
-      'cannot say about (' + action + ')');
-    w.owner = 'throws';
-    sent = await w.send(action);
-    t.equal(sent.code, 'STS-AGENT-0504', 'A. nor when it cannot be read (' +
-      action + ')');
-    w.owner = { ok: true, agentId: '' };
+    const directory = credentials.directoryInstalled();
+    const real = directory.agentEntriesBySlot;
+    directory.agentEntriesBySlot = function () {
+      throw new Error('the directory is down');
+    };
+    try {
+      sent = await w.send(action, { clientId: 'another-client' });
+    } finally {
+      directory.agentEntriesBySlot = real;
+    }
+    t.check(sent.code === 'STS-AGENT-0519' && !w.answers.length,
+      'A. nor a client the register cannot say about (' + action + ')',
+      JSON.stringify(sent));
     sent = await w.send(action, { delegated: true });
     t.equal(sent.code, 'STS-AGENT-0504', 'A. nor a token issued through a ' +
       'delegation (' + action + ')');

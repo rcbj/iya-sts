@@ -3020,6 +3020,18 @@ demonstration document was deleted, and its principal rows are this
 operation's `database` (`?databasePage=`), which `sts_kerberos_samba.js` reads
 for the salts and kvnos it hands Samba.
 
+## THE AGENT OPERATIONS ASK ONE DOOR (#3028, 2026-12-23)
+
+`agent_door.ts` is what every `/admin-api/agent-*` operation asks before it
+reads the body's meaning: `admit()` puts the caller, the object and the act to
+the access-control policy (`common/agent_administration.ts`), and audits and
+answers a refusal. No module here reads a scope or a role. `/agents` asks from
+`common/agents.ts` instead, because the register knows which attributes an
+update changes, and `/agent-hosts` asks both: the door for the act, the
+register for the owners it would leave. **A new operation passes its kind, id
+and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
+policy deciding, and fails on one that answers.
+
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 
 rcbj: a person may update the roles, groups, service accounts and

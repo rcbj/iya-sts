@@ -180,12 +180,21 @@ async function prepare(t, what) {
   return out;
 }
 
+// An administrator the door identified by this DN.
+function callerOf(dn) {
+  log.debug('Entering callerOf().');
+  log.debug('Leaving callerOf().');
+  return { standing: ['administrator'], kind: 'person', name: 'ada', dn: dn,
+           keys: [String(dn || '').toLowerCase()].filter(Boolean),
+           door: 'admin-api' };
+}
+
 function submit(mail, token, text, actorDn) {
   log.debug('Entering submit().');
   const pending = mail.submit({
     token: token,
     text: text,
-    actorDn: actorDn
+    caller: callerOf(actorDn)
   });
   log.debug('Leaving submit().');
   return pending;
@@ -513,7 +522,7 @@ async function textAndToken(t) {
         '11. a missing token is refused');
       return made.mail.submit({
         text: 'someone wrote this',
-        actorDn: DN
+        caller: callerOf(DN)
       });
     }).then(function (absent) {
       expect(t, absent, TOKEN, NAME_TOKEN,

@@ -131,3 +131,12 @@ an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The
 person and every administrator of the realm are told, by mail and on the
 portal.
+
+**Who may administer an agent is decided by the realm's access-control
+policy**, in the management API and in the portal, and so is who may answer an
+approval. Its parameters say what an owner and an operator may do. A policy
+stored before this release needs no change: the built-in rules are asked beside
+it. With no policy deciding, these operations are refused. The person held on a
+host no longer lifts that hold themselves, an administrator included, and the
+fields that say who owns an agent or what a delegation allows need Admin Write
+over LDAP in every mode.

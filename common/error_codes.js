@@ -26050,10 +26050,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0202',
     summary: 'Only a security administrator can set standing (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0203',
     summary: 'Name the caller (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0204',
     summary: 'A schedule for a standing approval went beyond the days or ' +
       'the runs the agent\'s policy allows (#3028).',
@@ -26635,7 +26635,7 @@ const CODES = [
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0471',
     summary: 'The person a hold is on asked to restore it as the host\'s ' +
-      'owner or operator, and not as an administrator (#3028).',
+      'owner, its operator or an administrator (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0490',
     summary: 'An agent\'s token request was refused because its ' +
@@ -26751,6 +26751,31 @@ const CODES = [
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
       'an agent\'s approval policy (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0518',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because no access-control policy decided it: the policy is ' +
+      'switched off, disabled, or could not be read. While that is ' +
+      'so an administrator may still suspend, revoke and place a ' +
+      'hold, and each of those is logged under this code (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0519',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because the directory could not say who was asking (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0520',
+    summary: 'A person asked the user portal to create, delete, rename or ' +
+      'bind an agent host, which an administrator does (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0521',
+    summary: 'An agent, or a token issued to somebody acting for another ' +
+      'person, asked to administer a delegation, a host, a session, ' +
+      'a workload-evidence link or a standing approval (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0522',
+    summary: 'Whether a person is held on an agent host could not be said, ' +
+      'because the directory names nobody by what was given or could not ' +
+      'be read, so the agent was refused (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
