@@ -269,6 +269,65 @@ async function checkSsh(t) {
           '3c. and the key by its fingerprint alone');
   await unblock(made.token.key);
   t.check(record('new-print').ok, '3d. unblocked, a new key is recorded');
+
+  // A report that stopped after it marked the record (#3146).
+  const Cls = tokens.HardwareTokens;
+  const half = async function (name) {
+    log.debug("Entering half().");
+    const one = tokens.recordAttested({ username: ANN, vendor: MAKER,
+      serial: name + serial, credential: { kind: 'ssh', ref: name + print },
+      evidence: { source: 'ssh-security-key-attestation', aaguid: MODEL } });
+    const stopped = new Cls(Cls.defaultDeps());
+    stopped.noteLossRecoveries = function () {
+      throw new Error('stopped');
+    };
+    await stopped.markLost({ key: one.token.key, actor: 'admin', via: 'admin',
+                             reason: 'stolen' }).catch(function (e) {
+      log.debug('Caught in half(): ' + ((e && e.message) || e));
+    });
+    log.debug("Leaving half().");
+    return one.token.key;
+  };
+  const rowOf = function (key) {
+    log.debug("Entering rowOf().");
+    log.debug("Leaving rowOf().");
+    return realms.handleFor('hardware_tokens.register')
+      .read(realms.currentId(), key).value;
+  };
+  const free = function (name) {
+    log.debug("Entering free().");
+    log.debug("Leaving free().");
+    return !blocks.refusalFor({ vendor: MAKER, serial: name + serial });
+  };
+  const keyBlocked = function (name) {
+    log.debug("Entering keyBlocked().");
+    log.debug("Leaving keyBlocked().");
+    return code(blocks.refusalFor({ keys: blocks.DeviceBlocks.sshKeys(
+      'SHA256:' + name + print) })) === BLOCKED;
+  };
+  const x = await half('X');
+  const before = Cls.unsettled(rowOf(x)).length;
+  await unblock(x);
+  t.check(before === 1 && !Cls.unsettled(rowOf(x)).length && free('X') &&
+          keyBlocked('X'), '3e. AN UNBLOCK FIRST RETIRES WHAT THE REPORT ' +
+          'NEVER REACHED: the device is free and that key is not',
+          JSON.stringify(rowOf(x)));
+  const y = await half('Y');
+  const early = new Cls(Cls.defaultDeps());
+  early.markRecordLost = async function () {
+    return { ok: false };
+  };
+  await early.unblock({ key: y, reason: 'found', actor: 'admin' });
+  const job = new Cls(Object.assign(Cls.defaultDeps(), {
+    now: function () {
+      return Date.now() + 600000;
+    } }));
+  const owed = Cls.unsettled(rowOf(y)).length;
+  await job.syncEntries();
+  t.check(owed === 1 && !Cls.unsettled(rowOf(y)).length && free('Y') &&
+          keyBlocked('Y'), '3f. AND THE ENTRIES JOB, finishing a loss ' +
+          'already released, does not block the device again',
+          JSON.stringify(rowOf(y)));
   log.debug("Leaving checkSsh().");
 }
 

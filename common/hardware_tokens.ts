@@ -202,6 +202,7 @@ import CommonProperties = require('./properties');
 const MAX_CREDENTIALS = CommonProperties.MAX_CREDENTIALS;
 const MAX_EVIDENCE = CommonProperties.MAX_EVIDENCE;
 const MIN_MAKER_LENGTH = CommonProperties.MIN_MAKER_LENGTH;
+const LOSS_SETTLE_MS = CommonProperties.LOSS_SETTLE_MS;
 const MAX_TEXT = 128;
 // The most rows one console page asks for; the newest-rows question the
 // on-demand store answers is capped at a thousand (`minted.newest`).
@@ -242,7 +243,9 @@ const register = realms.map({
       }
     });
     // A row whose holders' entries were not written (#2051).
-    if (record.entrySync === 'pending') {
+    // Or one reported lost with a credential nothing has retired (#3146).
+    if (record.entrySync === 'pending' ||
+        HardwareTokens.unsettled(record).length) {
       out.push('e:pending');
     }
     return out;
@@ -693,8 +696,10 @@ class HardwareTokens {
       vendor: vendor, serial: serial, holder: holder,
       model: HardwareTokens.text(s.model), firmware:
         HardwareTokens.text(s.firmware), formFactor: formFactor,
-      credentials: [], evidence: [], status: 'active', lost: null,
-      registeredAt: now, updatedAt: now,
+      // What the loss never retired is still live, so the next one must
+      // find it (#3146).
+      credentials: HardwareTokens.unsettled(held), evidence: [],
+      status: 'active', lost: null, registeredAt: now, updatedAt: now,
       previousLoss: held && held.status === 'lost' ? held.lost : null
     } : JSON.parse(JSON.stringify(held));
     const previousHolder = created ? '' : String(base.holder || '');
@@ -891,6 +896,35 @@ class HardwareTokens {
   // Pure, and the same whichever side is `mine`: each part is the greater of
   // two in one order, so merging the answer again changes nothing.
   // -------------------------------------------------------------------------
+  // HOT PATH: asked for the index of every row written, so no
+  // Entering/Leaving pair in these two.
+  /**
+   * Lists the credentials of a token reported lost that no report has dealt
+   * with, successfully or not.
+   *
+   * @param record - a register row
+   * @returns the credentials; [] for a token in use
+   */
+  static unsettled(record: Json): Json[] {
+    const done = ((record && record.lost) || {}).retired || [];
+    return !record || record.status !== 'lost' ? []
+      : (record.credentials || []).filter(function (c: Json) {
+        return !done.some(function (r: Json) {
+          return r.kind === c.kind && r.ref === c.ref;
+        });
+      });
+  }
+
+  // The same, with those whose retirement failed.
+  private static unretired(record: Json): Json[] {
+    const done = ((record && record.lost) || {}).retired || [];
+    return (record.credentials || []).filter(function (c: Json) {
+      return !done.some(function (r: Json) {
+        return r.ok && r.kind === c.kind && r.ref === c.ref;
+      });
+    });
+  }
+
   /**
    * Two copies of one token's record, merged.
    *
@@ -926,17 +960,43 @@ class HardwareTokens {
                 (Date.parse(String(row.registeredAt || '')) || 0)),
               JSON.stringify(main(row))];
     });
+    const lossOf = function (row: Json): Json {
+      return (row.status === 'lost' ? row.lost : row.previousLoss) || null;
+    };
     const loss = greater(function (row) {
-      const at = row.status === 'lost' ? row.lost : row.previousLoss;
+      const at = lossOf(row);
+      const bare = at ? Object.assign({}, at, { retired: [] }) : null;
       return [String((at && at.at) || ''),
               at && row.status !== 'lost' ? '2'
                 : (at && at.released ? '1' : '0'),
-              digits(((at && at.retired) || []).length),
-              JSON.stringify([row.status, row.lost || null,
-                              row.previousLoss || null])];
+              JSON.stringify([bare, row.status === 'lost'
+                ? row.previousLoss || null : null])];
     });
     const id = function (one: Json): string {
       return String(one.kind) + ':' + String(one.ref);
+    };
+    // What became of each credential, from both copies of one report: a
+    // retirement that worked stands over one that did not.
+    const settled = function (): Json[] {
+      const byId = new Map<string, Json>();
+      [mine, theirs].forEach(function (row: Json): void {
+        const at = lossOf(row);
+        if (!at || at.at !== lossOf(loss).at) {
+          return;
+        }
+        (at.retired || []).forEach(function (one: Json): void {
+          const was = byId.get(id(one));
+          const rank = function (r: Json): string {
+            return (r.ok ? '1' : '0') + JSON.stringify(r);
+          };
+          if (!was || rank(one) > rank(was)) {
+            byId.set(id(one), one);
+          }
+        });
+      });
+      return Array.from(byId.values()).sort(function (a, b) {
+        return id(a) < id(b) ? -1 : (id(a) > id(b) ? 1 : 0);
+      });
     };
     // The later of each, by the time `field` says.
     const union = function (name: string, field: string): Json[] {
@@ -989,6 +1049,10 @@ class HardwareTokens {
       out.previousLoss = loss.previousLoss;
     } else {
       delete out.previousLoss;
+    }
+    if (lossOf(loss)) {
+      out[loss.status === 'lost' ? 'lost' : 'previousLoss'] =
+        Object.assign({}, lossOf(loss), { retired: settled() });
     }
     if (removed.length) {
       out.removed = removed;
@@ -1867,7 +1931,7 @@ class HardwareTokens {
         'unblocked (reason).');
     }
     const key = await this.tokenKeyOf(String(s.key || ''));
-    const record: Json = await this.rowAsync(key);
+    let record: Json = await this.rowAsync(key);
     if (!record) {
       log.debug("Leaving HardwareTokens.unblock(). Unknown.");
       return this.refuse('STS-HWTOKEN-0005', 'No hardware token "' +
@@ -1878,6 +1942,19 @@ class HardwareTokens {
       return this.refuse('STS-HWTOKEN-0022', 'Hardware token ' + key +
         ' is not blocked.');
     }
+    // What the loss never retired goes before the device comes back (#3146):
+    // its keys stay blocked.
+    const finished = async (k: string, of: Json): Promise<Json> => {
+      log.debug("Entering finished().");
+      if (HardwareTokens.unsettled(of).length) {
+        await this.markRecordLost({ key: k, via: String(of.lost.via || ''),
+          actor: String(of.lost.by || ''), initiatingEntity: 'admin' },
+          { finishing: true });
+      }
+      log.debug("Leaving finished().");
+      return await this.rowAsync(k) || of;
+    };
+    record = await finished(key, record);
     const now = this.nowIso();
     const actor = String(s.actor || '');
     const next = JSON.parse(JSON.stringify(record));
@@ -1893,8 +1970,9 @@ class HardwareTokens {
     // And every other record of the device (#3146), or one of them would go
     // on refusing it.
     for (const other of await this.siblingsOf(key, record)) {
-      const held: Json = await this.rowAsync(other);
+      let held: Json = await this.rowAsync(other);
       if (held && held.status === 'lost' && !(held.lost || {}).released) {
+        held = await finished(other, held);
         const freed = JSON.parse(JSON.stringify(held));
         freed.lost = Object.assign({}, freed.lost,
                                    { released: next.lost.released });
@@ -1937,7 +2015,7 @@ class HardwareTokens {
           'STS-HWTOKEN-0006')) {
       for (const other of await this.siblingsOf(key, record)) {
         const more = await this.markRecordLost(
-          Object.assign({}, s, { key: other }), true);
+          Object.assign({}, s, { key: other }), { sibling: true });
         if (more.ok) {
           out = out.ok ? Object.assign({}, out, {
             retired: out.retired.concat(more.retired),
@@ -1953,9 +2031,16 @@ class HardwareTokens {
     return out;
   }
 
-  // One record's part of the act above; `sibling` for one the caller did
-  // not name.
-  private async markRecordLost(spec: Json, sibling?: boolean):
+  // One record's part of the act above; `how.sibling` for one the caller
+  // did not name.
+  // Asked again of a record already lost, it retires what is still open: a
+  // credential another node added while the loss was being reported, or one
+  // whose retirement failed. `how.finishing` is the entries job's and the
+  // unblock's: only what has no outcome at all, and never the device
+  // blocked again once an administrator released it.
+  private async markRecordLost(spec: Json,
+                               how?: { sibling?: boolean;
+                                       finishing?: boolean }):
       Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.markRecordLost().");
@@ -1965,8 +2050,14 @@ class HardwareTokens {
     // Read from the store when this process does not hold it: a token
     // found through the credential index may be another process's row.
     const record: Json = await this.rowAsync(key);
-    const onlyHolder = s.onlyHolder ? this.holderOf(String(s.onlyHolder))
-                                    : '';
+    const { sibling, finishing } = how || {};
+    // One unblocked and lost again, before anything new was registered on
+    // it, is reported as any other.
+    const again = !!record && record.status === 'lost' &&
+      (finishing || !(record.lost || {}).released);
+    const onlyHolder = finishing
+      ? String((again && record.lost && record.lost.reportedFor) || '')
+      : (s.onlyHolder ? this.holderOf(String(s.onlyHolder)) : '');
     // A PERSON MAY REPORT A TOKEN LOST WHEN THEY HOLD IT OR ANY CREDENTIAL
     // ON IT (the #1955 review). EVERY credential on it is retired, another
     // person's too (#3147; their own only until then): the device is gone
@@ -1976,7 +2067,7 @@ class HardwareTokens {
        (record.credentials || []).some(function (c: Json) {
          return c && c.holder === onlyHolder;
        }));
-    if (!record || (s.onlyHolder && !holds && !sibling)) {
+    if (!record || (s.onlyHolder && !finishing && !holds && !sibling)) {
       log.debug("Leaving HardwareTokens.markRecordLost(). Unknown.");
       // The key the caller gave, never the token it resolved to: a token
       // somebody else holds is not named to this caller.
@@ -1984,15 +2075,26 @@ class HardwareTokens {
         HardwareTokens.text(given) + '" is ' + (s.onlyHolder
           ? 'held by you.' : 'in this realm\'s register.'));
     }
-    const reason = this.reasonOf(s.reason);
+    const reason = this.reasonOf(finishing ? (record.lost || {}).reason
+                                           : s.reason);
     if (!reason) {
       log.debug("Leaving HardwareTokens.markRecordLost(). Reason.");
       return this.refuse('STS-HWTOKEN-0020',
         'reason must be "lost" or "stolen".');
     }
-    // One unblocked and lost again, before anything new was registered on
-    // it, is reported as any other.
-    if (record.status === 'lost' && !(record.lost || {}).released) {
+    const openOf = (of: Json): TokenCredential[] => {
+      log.debug("Entering openOf().");
+      log.debug("Leaving openOf().");
+      return !again ? of.credentials || []
+        : (finishing ? HardwareTokens.unsettled(of)
+          : HardwareTokens.unretired(of).filter((c: Json) => {
+            // One that failed for want of a retirer fails again without one.
+            return !!this.retirers[c.kind] ||
+                   HardwareTokens.unsettled(of).indexOf(c) >= 0;
+          }));
+    };
+    // Nothing to finish on a record registered again since.
+    if ((finishing && !again) || (again && !openOf(record).length)) {
       log.debug("Leaving HardwareTokens.markRecordLost(). Already.");
       return this.refuse('STS-HWTOKEN-0006', 'Hardware token ' + key +
         ' was already reported lost on ' + String((record.lost || {}).at) +
@@ -2005,16 +2107,17 @@ class HardwareTokens {
     // its write; then the record is read again, for a credential that was
     // filed in between.
     const self = this;
+    const freed = !!(record.lost || {}).released && again;
     const blockAll = (of: Json): void => {
       log.debug("Entering blockAll().");
-      this.deps.loadBlocks().block({ vendor: of.vendor, serial: of.serial,
-        reason: reason,
+      this.deps.loadBlocks().block({ vendor: of.vendor,
+        serial: freed ? '' : of.serial, reason: reason,
         aaguids: (of.evidence || []).map(function (e: Json) {
           return String((e && e.aaguid) || '');
         }).filter(function (one: string, i: number, all: string[]) {
           return /[1-9a-f]/i.test(one) && all.indexOf(one) === i;
         }),
-        keys: [].concat.apply([], (of.credentials || []).map(
+        keys: [].concat.apply([], openOf(of).map(
           function (c: Json) {
             return self.identitiesOf(c);
           })) });
@@ -2028,14 +2131,20 @@ class HardwareTokens {
     }
     // MARKED NEXT (header): from here no credential on it is evidence.
     const marked = JSON.parse(JSON.stringify(latest));
-    if (marked.status === 'lost') {
-      marked.previousLoss = marked.lost;
+    if (!again) {
+      if (marked.status === 'lost') {
+        marked.previousLoss = marked.lost;
+      }
+      marked.status = 'lost';
+      marked.lost = { reason: reason, at: now, by: actor,
+                      via: String(s.via || ''), retired: [] };
+      if (onlyHolder) {
+        marked.lost.reportedFor = onlyHolder;
+      }
+      marked.updatedAt = now;
+      this.put(key, marked, latest);
     }
-    marked.status = 'lost';
-    marked.lost = { reason: reason, at: now, by: actor,
-                    via: String(s.via || ''), retired: [] };
-    marked.updatedAt = now;
-    this.put(key, marked, latest);
+    const open = openOf(marked);
     // THE RECOVERY THE LOSS OWES (#724, design X2): a person whose every
     // passkey is on this token is left with nothing as strong, so before
     // the keys go — while `credentials.holdsPasskey()` is still true — a
@@ -2044,7 +2153,8 @@ class HardwareTokens {
     // answer exactly as it holds a reset link's (`not-weaker`: the
     // sign-in screen's set-up step registers a new passkey, and no session
     // until one signs them in); under `any` nothing is written.
-    const recoveries = this.noteLossRecoveries(marked, '');
+    const recoveries = this.noteLossRecoveries(
+      Object.assign({}, marked, { credentials: open }), '');
     const ctx = { actor: actor, via: String(s.via || ''),
                   initiatingEntity: s.initiatingEntity === 'admin'
                     ? 'admin' : 'user',
@@ -2056,7 +2166,7 @@ class HardwareTokens {
     // still one per credential.
     const retireAll = async (): Promise<void> => {
       log.debug("Entering retireAll().");
-      for (const c of (marked.credentials || []) as TokenCredential[]) {
+      for (const c of open) {
         const retirer = this.retirers[c.kind];
         if (!retirer) {
           notRetired.push({ kind: c.kind, ref: c.ref,
@@ -2099,20 +2209,31 @@ class HardwareTokens {
       await retireAll();
     }
     const done = JSON.parse(JSON.stringify(register.get(key) || marked));
-    done.lost = Object.assign({}, done.lost || marked.lost, {
-      retired: retired.concat(notRetired).map(function (r) {
-        return { kind: r.kind, ref: r.ref, ok: !!r.ok,
-                 errorCode: r.errorCode || '' };
-      })
-    });
-    done.credentials = (done.credentials || []).map(function (c: Json) {
-      const r = retired.concat(notRetired).filter(function (x) {
+    const outcomeOf = function (c: Json): Json {
+      return retired.concat(notRetired).filter(function (x) {
         return x.kind === c.kind && x.ref === c.ref;
       })[0];
-      return r ? Object.assign({}, c, { retired: { at: now, ok: !!r.ok,
-                                                   code: r.errorCode || '' } })
-               : c;
-    });
+    };
+    if (done.status === 'lost') {
+      done.lost = Object.assign({}, done.lost, {
+        retired: ((done.lost || {}).retired || []).filter(function (r: Json) {
+          return !outcomeOf(r);
+        }).concat(retired.concat(notRetired).map(function (r) {
+          return { kind: r.kind, ref: r.ref, ok: !!r.ok,
+                   errorCode: r.errorCode || '' };
+        }))
+      });
+      done.credentials = (done.credentials || []).map(function (c: Json) {
+        const r = outcomeOf(c);
+        return r ? Object.assign({}, c, { retired: { at: now, ok: !!r.ok,
+          code: r.errorCode || '' } }) : c;
+      });
+    } else {
+      // Registered again while this ran: in use, without what was retired.
+      done.credentials = (done.credentials || []).filter(function (c: Json) {
+        return !(outcomeOf(c) || {}).ok;
+      });
+    }
     this.put(key, done, marked);
     const target = ctx.holderName;
     this.recordAudit('hardware-token.lost', actor, target,
@@ -2630,6 +2751,23 @@ class HardwareTokens {
     let pending = 0;
     for (const one of rows) {
       if (!one || !one.value) {
+        continue;
+      }
+      // A LOSS WITH A CREDENTIAL NOTHING RETIRED (#3146): added at another
+      // node as the loss was reported, or left by a report that stopped
+      // half way. The report itself gets its time first.
+      if (HardwareTokens.unsettled(one.value).length &&
+          this.deps.now() - (Date.parse(String((one.value.lost || {}).at)) ||
+                             0) >= LOSS_SETTLE_MS) {
+        const lost = one.value.lost || {};
+        const ended = await this.markRecordLost({ key: String(one.key),
+          actor: String(lost.by || ''), via: String(lost.via || ''),
+          initiatingEntity: lost.reportedFor ? 'user' : 'admin' },
+          { finishing: true });
+        log.info('hardware_tokens: the loss of token ' + String(one.key) +
+                 ' was finished: ' + ((ended && ended.retired) || []).length +
+                 ' credential(s) retired.');
+        written += 1;
         continue;
       }
       const failed = await this.projectRecordAsync(String(one.key),

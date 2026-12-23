@@ -112,6 +112,15 @@ second record of the same device.
 **A loss report covers every record of the device** that names the same maker
 or model. A record an earlier release filed under a model alone, and one from
 a seed file, share neither: report each of them lost.
+So do records whose makers' names differ by more than a legal form, such as
+"Example" in a seed file and "Example Technologies Co., Ltd." in the device's
+certificate. Search the hardware token list for the serial number to see every
+record that has it.
+
+**A credential added at the moment of the report** at another server is
+retired by the `token.entries` job a few minutes later. Reporting the token a
+second time retires it at once, and tries again anything the first report could
+not retire.
 
 **The vendor of a key that is not Yubico's is its maker's name**
 (`example-keys`), in the token's key and in the

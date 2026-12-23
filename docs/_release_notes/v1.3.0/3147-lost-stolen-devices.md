@@ -1,6 +1,6 @@
 ---
 title: "A lost or stolen security key is blocked in its realm"
-kind: feature
+kind: added
 issue: 3147
 ---
 

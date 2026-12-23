@@ -313,6 +313,8 @@ class CommonProperties {
   static readonly MAX_EVIDENCE = 16;
   // The shortest one-word maker's name compared without its legal form.
   static readonly MIN_MAKER_LENGTH = 6;
+  // How long a loss report has before the entries job finishes it.
+  static readonly LOSS_SETTLE_MS = 120000;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js

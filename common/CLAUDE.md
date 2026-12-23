@@ -14916,6 +14916,16 @@ this directory has to know beside it:
   `advance()` keeps on every write, so **a write that bypasses `advance()`
   has its removals undone by the merge**. What neither writer projected is
   marked `entrySync: pending` for the entries job.
+* **A lost record may carry a live credential (#3146, the #3152 review).**
+  One added at another node as the loss was reported is in the union and no
+  retirer ran on it; so is everything on it when a report stops half way.
+  `unsettled()` names them: on a lost record, with no row in `lost.retired`.
+  The entries job finishes such a loss after `LOSS_SETTLE_MS`, in the
+  report's own scope (`lost.reportedFor`); a second report retires them at
+  once, and tries again what failed. `STS-HWTOKEN-0006` is the answer only
+  when nothing is left to do. A device registered again keeps them on its
+  record. `mergeRecord()` unites `lost.retired` of one report, or two nodes'
+  outcomes would undo each other.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across
