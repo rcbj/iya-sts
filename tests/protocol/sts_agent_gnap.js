@@ -305,6 +305,20 @@ async function test() {
       assert.ok(renewed.json && renewed.json.access_token,
         renewed.status + ' ' + renewed.text.slice(0, 400));
     });
+  // The audience comes to need a role this person has not got.
+  const gate = 'gnag-gate-' + TAG;
+  await kit.admin(G.base, '/roles/create-role', { role: gate });
+  await kit.admin(G.base, '/applications/create', { identifier: gate,
+    kind: 'oauth2-client', name: gate, protocols: ['oauth2'],
+    fields: { oauthClientId: [gate], oauthAudience: [cast.esb.uri],
+      appRequiredRole: [gate] } });
+  await kit.refusedAs(G.base, 'STS-AGENT-0352', function () {
+    return rotate(tier, renewed.json.access_token);
+  }, denied);
+  job.check('4. nor rotated once the person may not use its audience',
+    function () {});
+  await kit.admin(G.base, '/applications/remove', { application: gate,
+    attribute: 'appRequiredRole', value: gate });
   await kit.admin(G.base, '/agent-delegations/revoke',
     { id: relationship.id });
   const rotated = await rotate(tier, renewed.json.access_token);
@@ -341,7 +355,7 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 19, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 20, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
