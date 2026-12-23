@@ -5,6 +5,8 @@
   "sched.jobs.account.review-backfill.describe": "Files the people who existed before the account review index did, a slice a run in key order, at their last multi-factor sign-in or their creation, so the dormant and disabled lists can name them, and tries again any index write that failed. Does nothing more once every person has been read.",
   "sched.jobs.admin.dual-control.title": "Two-person approval expiry",
   "sched.jobs.admin.dual-control.describe": "Moves every administrator act held for a second administrator (#2166) past its deadline to expired, writing its audit row, ends as failed one whose node stopped while it ran, and removes a finished one a week after it finished. A read applies the deadline itself, so an expired act is never run between two runs.",
+  "sched.jobs.agents.approvals.title": "Agent approval requests",
+  "sched.jobs.agents.approvals.describe": "Puts a transaction its first approver did not answer to the group behind them, records the requests that expired, and deletes those past their retention (#3028).",
   "sched.jobs.agents.records-retention.title": "Agent session retention",
   "sched.jobs.agents.records-retention.describe": "Writes down the agent execution sessions that ended with their delegation, their agent or their time, and deletes ended sessions, exchange bindings and correlation rows past their retention (#3028).",
   "sched.jobs.attribute-sources.refresh.title": "Attribute sources: scheduled refresh",
