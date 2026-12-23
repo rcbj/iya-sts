@@ -58,6 +58,16 @@ function translator() {
       const text = key + (values ? ' ' + JSON.stringify(values) : '');
       log.debug('Leaving html().');
       return text;
+    },
+    text: function (key, values) {
+      log.debug('Entering text().');
+      log.debug('Leaving text().');
+      return t.html(key, values);
+    },
+    date: function (ms) {
+      log.debug('Entering date().');
+      log.debug('Leaving date().');
+      return 'at ' + new Date(ms).toISOString();
     }
   };
   log.debug('Leaving translator().');

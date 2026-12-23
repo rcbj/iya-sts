@@ -90,25 +90,32 @@ async function cases(t) {
   applications.createApplication({ identifier: 'apr-app-' + STAMP });
   const app = 'cn=apr-app-' + STAMP + ',' +
     ldap.groupsDn().replace(/^ou=[^,]+/i, 'ou=applications');
-  const one = agent(t, alice.name, 'one');
-  const two = agent(t, alice.name, 'two');
-
-  same(t, delegate(t, alice.dn, one, bob.dn), alice.name, '',
+  // A direction holds one delegation, so each case has agents of its own.
+  let made = 0;
+  const next = function () {
+    log.debug('Entering next().');
+    made += 1;
+    log.debug('Leaving next().');
+    return agent(t, alice.name, 'a' + made);
+  };
+  same(t, delegate(t, alice.dn, next(), bob.dn), alice.name, '',
     'A. the person who made it, and not its sponsor');
-  const first = delegate(t, alice.dn, one, groupDn, { depth: 2,
-    delegates: [two] });
-  const below = delegate(t, one, two, bob.dn, { parent: first });
+  const upper = next();
+  const lower = next();
+  const first = delegate(t, alice.dn, upper, groupDn, { depth: 2,
+    delegates: [lower] });
+  const below = delegate(t, upper, lower, bob.dn, { parent: first });
   same(t, below, alice.name, groupDn,
     'A. below an agent, the person the chain begins with');
-  same(t, delegate(t, groupDn, one, alice.dn), alice.name, groupDn,
+  same(t, delegate(t, groupDn, next(), alice.dn), alice.name, groupDn,
     'B. a group made it: the sponsor, and then the group');
-  same(t, delegate(t, app, one, alice.dn), alice.name, '',
+  same(t, delegate(t, app, next(), alice.dn), alice.name, '',
     'B. an application made it: the sponsor');
-  same(t, delegate(t, groupDn, two, otherDn), '', groupDn,
+  same(t, delegate(t, groupDn, next(), otherDn), '', groupDn,
     'C. the group the chain begins with goes before the sponsoring one');
-  same(t, delegate(t, app, two, otherDn), '', otherDn,
+  same(t, delegate(t, app, next(), otherDn), '', otherDn,
     'C. an application, sponsored by a group: that group');
-  same(t, delegate(t, app, two, app), '', '',
+  same(t, delegate(t, app, next(), app), '', '',
     'D. an application and nobody else: nobody');
   same(t, 'no-such-relationship', '', '', 'D. no relationship: nobody');
   const revoked = delegations.revoke(first);

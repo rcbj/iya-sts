@@ -13,6 +13,7 @@
   "approvals.delegation": "Delegation",
   "approvals.session": "Session",
   "approvals.risk": "Risk",
+  "approvals.riskLevel": "{level, select, LOW {Low} MEDIUM {Medium} HIGH {High} other {Not scored}}",
   "approvals.expires": "Expires",
   "approvals.needsPasskey": "Approving this needs a passkey or a security key.",
   "approvals.waitingForAgent": "Approved by {by}. The agent has not used it yet.",

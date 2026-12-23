@@ -21,6 +21,8 @@ const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
+const agents = require('../common/agents');
+const policy = require('../common/delegation_policy');
 const standing = require('../common/agent_standing');
 
 const log = require('bunyan').createLogger({ name: 'agent_token_standing',
@@ -70,6 +72,12 @@ async function run(t) {
   };
   stub(hosts, 'hostForClient', function () {
     return 'host-1';
+  });
+  stub(agents, 'agentForOauthClient', function () {
+    return { ok: true, agentId: '' };
+  });
+  stub(policy, 'agentParty', function (text) {
+    return text === AGENT;
   });
   stub(delegations, 'live', function () {
     return { ok: true, relationship: { id: 'rel-standing', delegate: AGENT,

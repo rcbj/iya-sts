@@ -36,6 +36,7 @@ const ldap = require('../ldap/ldap_server');
 const workload = require('../oauth-oidc/agent_workload_grant');
 const delegations = require('../common/agent_delegations');
 const holds = require('../common/agent_holds');
+const sessions = require('../common/agent_sessions');
 const hosts = require('../common/agent_hosts');
 const approvals = require('../common/agent_approvals');
 const authzen = require('../authzen/authzen');
@@ -312,8 +313,13 @@ async function approvalOf(t, relationship, hostId) {
   log.debug('Entering approvalOf().');
   const away = hosts.create(admin(), { displayName: 'A third gateway',
     owners: [PERSON], clientId: 'hold3028-third' }).host.id;
+  const opened = sessions.open({ agentId: AGENT, audience: PAY,
+    delegationId: relationship.id });
+  t.check(opened && opened.ok === true, 'the agent has a session',
+    JSON.stringify(opened));
   const settle = function (at) {
-    return approvals.settle({ agentId: AGENT, sessionId: 'hold-3028',
+    return approvals.settle({ agentId: AGENT,
+      sessionId: opened.session.id,
       relationshipId: relationship.id, scopes: [READ], audiences: [PAY],
       transaction: { payment_id: 'hold-3028', payee: 'Contractor',
                      amount: '400.00', currency: 'USD' },

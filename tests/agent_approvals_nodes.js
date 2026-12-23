@@ -81,10 +81,9 @@ async function body(t, node) {
   const rows = Approvals.localStore();
   const there = new Approvals(Object.assign({ store: rows }, LIVE));
   const keyOf = function (paymentId) {
-    return approvals.deps.store.keys().filter(function (key) {
-      return approvals.deps.store.get(key).transaction.payment_id ===
-        paymentId;
-    })[0];
+    return approvals.deps.store.all().filter(function (row) {
+      return row.transaction.payment_id === paymentId;
+    })[0].key;
   };
 
   let one = asking();

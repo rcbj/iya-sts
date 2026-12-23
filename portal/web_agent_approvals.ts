@@ -80,7 +80,9 @@ class AgentApprovalPages {
         ? row.agentName + ' (' + row.agentId + ')' : row.agentId) +
       line('for', row.subject) + line('scopes', row.scopes) +
       line('where', row.audiences) + line('delegation', row.relationshipId) +
-      line('session', row.sessionId) + line('risk', row.risk) +
+      line('session', row.sessionId) +
+      line('risk', t.text('portalAgents.approvals.riskLevel',
+        { level: String(row.risk || '') })) +
       line('when', t.date(Date.parse(row.at))) +
       line('expires', t.date(Date.parse(row.expiresAt))) + '</table>' +
       (waiting ? '' : '<p class="sub">' +

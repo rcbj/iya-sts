@@ -255,8 +255,8 @@ async function askedAndSpent(w, alice, bob, agent) {
   });
   shows(await go(), 'invalid_grant', '4. a replay is refused');
   shows(await w.exchange(agent.client, await w.signIn(),
-    detailsOf(payment('one'))), 'invalid_request',
-  '4. and so is the same payment in another session');
+    detailsOf(payment('one'))), 'invalid_grant',
+  '4. and so is one after she signs in again');
   log.debug('Leaving askedAndSpent().');
 }
 

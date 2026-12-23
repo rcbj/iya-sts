@@ -29,6 +29,8 @@ const exchange = require('../oauth-oidc/agent_exchange');
 const renewal = require('../oauth-oidc/agent_renewal');
 const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
+const agents = require('../common/agents');
+const policy = require('../common/delegation_policy');
 const approvals = require('../common/agent_approvals');
 const errorCodes = require('../common/error_codes');
 
@@ -68,6 +70,12 @@ function install(undo) {
   };
   stub(hosts, 'hostForClient', function () {
     return 'host-1';
+  }, undo);
+  stub(agents, 'agentForOauthClient', function () {
+    return { ok: true, agentId: '' };
+  }, undo);
+  stub(policy, 'agentParty', function (text) {
+    return text === AGENT;
   }, undo);
   stub(delegations, 'live', function () {
     return { ok: true, relationship: relationship() };
