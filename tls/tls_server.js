@@ -2956,6 +2956,85 @@ function listenerAwaitsBranch() {
   return !chains;
 }
 
+// ---------------------------------------------------------------------------
+// DOES THIS LISTENER PRESENT A CHAIN UNDER THAT ROOT? (#3102, 2026-12-20)
+//
+// `common/request_pool.js` holds a worker's answer that saved the service
+// Root or the process branch until this is true for the Root the answer
+// names — the Root this process holds now is that one, by its SHA-256
+// fingerprint, and every certificate this process serves is current against
+// it (`strandedListenerCertificates()`: the Root signs it and it travels with
+// the branch held here). A listener that is not this process's to make — an
+// operator's `tls.certificateFile`, a worker's handed-in copy — and a process
+// with no Root have nothing to wait for, and answer true.
+// ---------------------------------------------------------------------------
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, upper
+ * case, as node spells it; empty when there is none or it will not parse.
+ *
+ * @returns the fingerprint, or ''
+ */
+function heldRootFingerprint() {
+  log.debug("Entering heldRootFingerprint().");
+  const rootPem = currentRootPem();
+  let held = '';
+  try {
+    held = rootPem
+      ? String(stsCrypto.parseCertificate(rootPem).fingerprint256 || '') : '';
+  } catch (e) {
+    // A Root that will not parse is not one anybody is waiting for.
+    log.debug("Caught in heldRootFingerprint(): " + ((e && e.message) || e));
+    held = '';
+  }
+  log.debug("Leaving heldRootFingerprint().");
+  return held.toUpperCase();
+}
+
+/**
+ * Says whether the service Root this process holds has this SHA-256
+ * fingerprint.
+ *
+ * @param fingerprint - as node spells it
+ * @returns true when it does
+ */
+function holdsRoot(fingerprint) {
+  log.debug("Entering holdsRoot().");
+  const held = heldRootFingerprint();
+  log.debug("Leaving holdsRoot().");
+  return !!held && held === String(fingerprint).toUpperCase();
+}
+
+/**
+ * Says whether every certificate this process's listeners present chains,
+ * through the branch held here, to the service Root with this fingerprint.
+ *
+ * @param fingerprint - the Root's SHA-256 fingerprint, as node spells it;
+ *   empty to accept whichever Root is held
+ * @returns true when it does, or when there is nothing to wait for
+ */
+function listenerChainsTo(fingerprint) {
+  log.debug("Entering listenerChainsTo().");
+  if (!SERVER_CERTIFICATE || SERVER_CERTIFICATE.algorithm === 'supplied' ||
+      SERVER_CERTIFICATE.handedIn) {
+    log.debug("Leaving listenerChainsTo(). Not this process's to make.");
+    return true;
+  }
+  const rootPem = currentRootPem();
+  if (!rootPem) {
+    log.debug("Leaving listenerChainsTo(). No Root.");
+    return true;
+  }
+  if (fingerprint) {
+    if (!holdsRoot(fingerprint)) {
+      log.debug("Leaving listenerChainsTo(). Another Root is held here.");
+      return false;
+    }
+  }
+  const current = !strandedListenerCertificates(rootPem).length;
+  log.debug("Leaving listenerChainsTo(). " + current);
+  return current;
+}
+
 // `options.buildBranch === false` (2026-09-13): a process branch that does not
 // chain to the Root is WAITED FOR rather than rebuilt here. The front process
 // of a dispatched service passes it on every hierarchy a worker publishes —
@@ -8362,6 +8441,9 @@ module.exports = {
   // Whether the listener is waiting for a process branch another process is
   // building (2026-09-13) — `common/request_pool.js` arms its fallback on it.
   listenerAwaitsBranch: listenerAwaitsBranch,
+  listenerChainsTo: listenerChainsTo,
+  holdsRoot: holdsRoot,
+  heldRootFingerprint: heldRootFingerprint,
   serverCertificateBundle: serverCertificateBundle,
   adoptServerCertificate: adoptServerCertificate,
   /**

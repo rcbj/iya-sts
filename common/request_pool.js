@@ -698,6 +698,62 @@ const REVOKE_KEY = '!revoke';
 // `request_worker.ts` and in `common/revoking_writes.ts`;
 // `tests/revoking_writes.js` compares the three.
 const REVOKING_HEADER = 'x-sts-pool-revoking';
+// ---------------------------------------------------------------------------
+// AN ANSWER THAT SAVED THE LISTENER'S HIERARCHY IS HELD UNTIL THIS PROCESS'S
+// LISTENER CHAINS TO IT (#3102, 2026-12-20).
+//
+// `POST /admin-api/pki/build-root` lands on a worker, which replaces the
+// Root and rebuilds every branch in the same act (`pki.md`: "Every branch is
+// re-issued under the new Root in the same act"). The main port is THIS
+// process's socket, and its certificate is re-issued here only once the
+// process branch under the new Root reaches this process. Where the store
+// merges a certificate authority's row the worker's broadcast is a nudge to
+// read the row (`keystore.adoptPki()`), and it is sent when the worker
+// HOLDS the row, before the row commits — so the read found the old branch,
+// and the new one arrived with this process's change-log pull. In the
+// MariaDB run 50660909304 that was nine seconds after `build-root` had
+// answered 200, and for those nine seconds the revocation listener published
+// the new Root while the main port presented a chain under the old one:
+// `sts_console_after_root` fetched the anchor the moment the answer came
+// and could verify nothing.
+//
+// So a worker marks THE ANSWER OF THE ACT THAT REPLACED THE SERVICE ROOT AND
+// REBUILT THE PROCESS BRANCH UNDER IT (`request_worker.ts`,
+// `markListenerAnswer()`; a request merely in flight beside it, an act that
+// moves the Root without its branch, a rollback and an error answer are
+// not marked), with the fingerprint of that Root, and this
+// process forwards it only once its listener presents a chain under THAT
+// Root (`tls.listenerChainsTo()`): it reads both rows as the store holds
+// them now, runs one listener pass, and looks again after a pause until the
+// budget (`LISTENER_HOLD_MS`) runs out. Every answer held for one Root
+// shares ONE such wait (`sharedListenerWait()`), and every step of a look
+// is bounded by the time left, so a store that stalls cannot keep an answer
+// past the budget. A pause or a step's timeout inside one held answer is a
+// retry within one operation, not periodic work. **There is no early exit
+// for "the Root is here and its branch is not"**: only the act that rebuilt
+// the branch is marked, so a branch is always coming, and that state is the
+// very window being waited out (the third review of #3103). **A wait whose
+// Root has since been replaced AGAIN** — two build-roots, or a build-root
+// and an HSM re-key, answered by two workers — ends as superseded, at
+// debug, once the listener chains to the newer Root this process holds now
+// (neither the one asked for nor the one held when the wait began), so it
+// never goes out while the port is on a stale chain. A hold that runs out
+// forwards the answer anyway, logged under STS-WORKER-0060: the listener is
+// re-issued when the branch arrives, as
+// before. **What it does not cover is another NODE's listener**: each node
+// re-issues its own when the rows reach it, and no answer of this node
+// passes through another node's front (`tls/CLAUDE.md`).
+// ---------------------------------------------------------------------------
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+// How long a marked answer is held, and the pause between two looks.
+// Shorter than LISTENER_BRANCH_GRACE_MS (below), so a branch that never
+// arrives costs the answer this and no more.
+const LISTENER_HOLD_MS = 20000;
+const LISTENER_HOLD_RETRY_MS = 100;
+let listenerHolds = 0;
+let listenerHoldsRunOut = 0;
+let listenerWaitsStarted = 0;
+let listenerHoldsSuperseded = 0;
 // A path whose every request may end a session: a sign-out door.
 const SIGN_OUT_PATH = /(?:^|\/)(?:logout|slo|signout|sign-out)(?:\/|$)/i;
 // WS-Federation's sign-out is a query on `/wsfed`.
@@ -3310,6 +3366,252 @@ function ensureSocketDir() {
  * @param entry - the announcing worker's table entry
  * @param committed - the worker's announcement
  */
+// One look's step, or `false` once `ms` have passed, whichever is first: a
+// timeout within one held answer, cleared when the step settles. A step that
+// throws answers false. The step left running is not waited for; what it
+// adopts is adopted, as any late read is (keystore.js, applyStoredChange()).
+function withinMs(step, ms) {
+  log.debug("Entering withinMs().");
+  let timer = null;
+  const late = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      resolve(false);
+    }, Math.max(0, ms));
+  });
+  const done = Promise.resolve().then(step).then(function () {
+    return true;
+  }, function (e) {
+    log.debug("Caught in withinMs(): " + ((e && e.message) || e));
+    return false;
+  });
+  log.debug("Leaving withinMs().");
+  return Promise.race([done, late]).then(function (finished) {
+    clearTimeout(timer);
+    return finished;
+  });
+}
+
+/**
+ * Waits until this process's listener presents a chain under the Root whose
+ * SHA-256 fingerprint is `fingerprint`, reading the service and process rows
+ * from the store and running a listener pass between looks
+ * (LISTENER_ROOT_HEADER's block). Every step of a look is bounded by the time
+ * left, so it answers by the deadline whatever the store does.
+ *
+ * SUPERSEDED (#3103's third review): when, after a look, the Root this
+ * process holds is neither `fingerprint` nor the Root the act REPLACED, and
+ * the listener chains to it, a later act has replaced the Root this answer
+ * was for and the port has converged on that one: the wait ends without a
+ * warning. The replaced Root is excluded because the listener chaining to
+ * it says nothing. **It is the act's, named by the worker (the fourth
+ * review)**, not the Root this process held when the wait began: with two
+ * build-roots back to back on two workers, the second's Root can reach this
+ * process before the first's wait begins, and excluding THAT one held the
+ * first answer the whole budget and warned STS-WORKER-0060 for nothing. The
+ * starting Root stands in only when the worker named none.
+ *
+ * **AND ONLY AGAINST THE STORE'S CURRENT ROOT (the re-review of #3139).**
+ * Excluding the two named Roots is not enough: a copy here OLDER than the
+ * replaced one passed as "later". A replaced R0 with R1 and B R1 with R2;
+ * B's answer came with `R2;R1` while this process still held R0, the look's
+ * read of the service row failed or ran out with budget left, and R0 —
+ * neither R2 nor R1, and chained to — ended the wait as superseded with the
+ * port on R0. So a look judges superseded only when BOTH its store reads
+ * succeeded (no error, no write of ours pending, within the time left), and
+ * then only when the Root held is the one the service row gave in that
+ * look, other than the Root this answer named. A look whose read failed
+ * goes on looking.
+ *
+ * @param fingerprint - the Root's fingerprint, as node spells it
+ * @param budgetMs - how long to wait at most
+ * @param replacedRoot - optional: the fingerprint of the Root the act
+ *   replaced, as the worker named it
+ * @returns a promise of `'chains'`, `'superseded'` or `'ran-out'`; never
+ *   rejected
+ */
+async function awaitListenerUnder(fingerprint, budgetMs, replacedRoot) {
+  log.debug("Entering awaitListenerUnder().");
+  // Lazily, for runListenerPass()'s reason (rule 1): tls_server.js registers
+  // routes when it is required.
+  const tls = require('../tls/tls_server');
+  const pki = require('./pki');
+  const deadline = Date.now() + budgetMs;
+  const wanted = String(fingerprint).toUpperCase();
+  // PER WAIT, not per answer: the wait is shared by the whole header (the
+  // new Root and the one it replaced), and the replaced Root is what a later
+  // Root is told apart from; the Root held when the wait began only when
+  // the worker named none.
+  const startRoot = replacedRoot
+    ? String(replacedRoot).toUpperCase() : tls.heldRootFingerprint();
+  const left = function () {
+    return deadline - Date.now();
+  };
+  // THE ROWS AS THE STORE HOLDS THEM NOW: the worker's broadcast was read
+  // before its write committed, and this answer goes out after it. Reading
+  // the current row is what makes a late or repeated read safe (keystore.js,
+  // applyStoredChange()).
+  // What one look learned: whether each store read answered whole, and the
+  // Root this process held straight after the service row's.
+  let look = null;
+  // A store read answered whole: the row was READ (`read: true`), with no
+  // error and no write of ours still pending. Where the keystore does not
+  // merge the row (development, unless `keys.source` is `persisted`) it
+  // reads nothing and says so (`read: false`), and no look is whole.
+  const readWhole = function (answer) {
+    return !!answer && answer.read === true && !answer.error &&
+      !answer.pending;
+  };
+  const steps = [
+    // Each step writes into the look it began in: one left running past
+    // its time must not vouch for the next look.
+    function () {
+      const mine = look;
+      return Promise.resolve(
+        keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE))
+        .then(function (answer) {
+          mine.serviceRead = readWhole(answer);
+          mine.storeRoot = mine.serviceRead ? tls.heldRootFingerprint() : '';
+        });
+    },
+    function () {
+      const mine = look;
+      return Promise.resolve(
+        keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE))
+        .then(function (answer) {
+          mine.processRead = readWhole(answer);
+        });
+    },
+    function () {
+      return reconcileTheListener();
+    }
+  ];
+  try {
+    for (;;) {
+      look = { serviceRead: false, processRead: false, storeRoot: '',
+               inTime: true };
+      for (const step of steps) {
+        if (!(await withinMs(step, left()))) {
+          // Failed or ran out: this look learned nothing it can judge by.
+          look.inTime = false;
+          if (left() <= 0) {
+            log.debug("Leaving awaitListenerUnder(). Ran out inside a look.");
+            return tls.listenerChainsTo(fingerprint) ? 'chains' : 'ran-out';
+          }
+        }
+      }
+      if (tls.listenerChainsTo(fingerprint)) {
+        log.debug("Leaving awaitListenerUnder(). It does.");
+        return 'chains';
+      }
+      const heldNow = tls.heldRootFingerprint();
+      const current = look.inTime && look.serviceRead && look.processRead &&
+        !!look.storeRoot && heldNow === look.storeRoot;
+      if (current && heldNow && heldNow !== wanted && heldNow !== startRoot &&
+          tls.listenerChainsTo(heldNow)) {
+        log.debug("Leaving awaitListenerUnder(). Superseded: the listener " +
+                  "chains to a later Root.");
+        return 'superseded';
+      }
+      if (left() < LISTENER_HOLD_RETRY_MS) {
+        log.debug("Leaving awaitListenerUnder(). Ran out.");
+        return 'ran-out';
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, LISTENER_HOLD_RETRY_MS);
+      });
+    }
+  } catch (e) {
+    log.debug("Caught in awaitListenerUnder(): " + ((e && e.message) || e));
+    log.debug("Leaving awaitListenerUnder(). Failed.");
+    return 'ran-out';
+  }
+}
+
+// ONE WAIT PER ROOT, SHARED (the review of #3103): fingerprint -> the
+// awaitListenerUnder() promise every answer held for that Root awaits. An
+// answer joining a wait in flight shares its deadline: the looks read the
+// store afresh, so a wait begun before its write committed still sees it
+// at the next look.
+const listenerWaits = new Map();
+
+/**
+ * The shared wait for the listener to chain to the Root `fingerprint`: the
+ * one in flight, or a new one.
+ *
+ * @param fingerprint - the Root's fingerprint
+ * @param budgetMs - the budget of a new wait
+ * @param replacedRoot - optional: the Root the act replaced
+ * @returns a promise of the wait's outcome (awaitListenerUnder()); never
+ *   rejected
+ */
+function sharedListenerWait(fingerprint, budgetMs, replacedRoot) {
+  log.debug("Entering sharedListenerWait().");
+  const key = fingerprint + ';' + (replacedRoot || '');
+  const held = listenerWaits.get(key);
+  if (held) {
+    log.debug("Leaving sharedListenerWait(). Joined the wait in flight.");
+    return held;
+  }
+  listenerWaitsStarted++;
+  const wait = awaitListenerUnder(fingerprint, budgetMs, replacedRoot)
+    .then(function (outcome) {
+      listenerWaits.delete(key);
+      return outcome;
+    });
+  listenerWaits.set(key, wait);
+  log.debug("Leaving sharedListenerWait(). Started.");
+  return wait;
+}
+
+/**
+ * Hands a worker's answer on at once, or — where it is marked
+ * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
+ * the Root the answer names, or the budget runs out, so a client that reads
+ * the new Root after the answer can verify the main port.
+ *
+ * @param answer - the worker's answer
+ * @param onAnswer - what forwards it
+ * @param path - the request's path, for the log
+ * @param testing - optional, for a test: `{ budgetMs }` in place of
+ *   LISTENER_HOLD_MS
+ */
+function holdForListener(answer, onAnswer, path, testing) {
+  log.debug("Entering holdForListener().");
+  const marked = answer && answer.headers &&
+    answer.headers[LISTENER_ROOT_HEADER];
+  // `NEW` or `NEW;REPLACED` (request_worker.ts, markListenerAnswer()).
+  const parts = String(marked || '').split(';');
+  const fingerprint = parts[0];
+  const replacedRoot = parts[1] || '';
+  if (!fingerprint) {
+    log.debug("Leaving holdForListener(). Not a hierarchy answer.");
+    onAnswer(answer);
+    return;
+  }
+  listenerHolds++;
+  const budget = testing && Number(testing.budgetMs) > 0
+    ? Number(testing.budgetMs) : LISTENER_HOLD_MS;
+  sharedListenerWait(String(fingerprint), budget, replacedRoot)
+    .then(function (outcome) {
+      if (outcome === 'superseded') {
+        listenerHoldsSuperseded++;
+        log.debug('holdForListener(): the Root the answer to ' + path +
+                  ' named has been replaced again, and the listener chains ' +
+                  'to the later one; it is forwarded.');
+      } else if (outcome !== 'chains') {
+        listenerHoldsRunOut++;
+        warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
+                      path + ' replaced the service Root, and this ' +
+                      'process\'s listener did not present a chain under ' +
+                      'that Root within ' + (budget / 1000) + 's; it is ' +
+                      'forwarded, and the listener is re-issued when the ' +
+                      'branch arrives.');
+      }
+      onAnswer(answer);
+    });
+  log.debug("Leaving holdForListener(). Held.");
+}
+
 function receiveCommitted(entry, committed) {
   log.debug("Entering receiveCommitted().");
   if (!readYourWrite()) {
@@ -7845,6 +8147,13 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
   // Nothing a client says about whose directory connections should close may be
   // believed. See LDAP_DROP_HEADER.
   delete headers[LDAP_DROP_HEADER];
+  // THE ANSWER MARK A WORKER SETS FOR THIS PROCESS'S LISTENER HOLD
+  // (LISTENER_ROOT_HEADER, #3102) is read only off a worker's answer,
+  // never off a request, so a caller's copy decides nothing today. It is
+  // deleted anyway, as every other `x-sts-` name is: a handler that ever
+  // reflected a request header onto its answer would otherwise let a
+  // client make this process hold an answer for the listener.
+  delete headers[LISTENER_ROOT_HEADER];
   // THE COOKIE HEADER AS THE BROWSER SENT IT, AND THAT IT CAME OVER TLS, so
   // that the worker translates the names by ITS view of the realm's mode
   // (`common/cookie_wire.ts`, A REQUEST A WORKER ANSWERS; GitHub Actions run
@@ -8168,7 +8477,8 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // client's — for the reason the hop-by-hop headers below are dropped, and
       // because a header naming an identity key has no place on a page.
       if (name === LDAP_DROP_HEADER || name === requestPhases.PHASES_HEADER ||
-          name === REVOKING_HEADER || name === wire.PREFIX_HEADER) {
+          name === REVOKING_HEADER || name === wire.PREFIX_HEADER ||
+          name === LISTENER_ROOT_HEADER) {
         return;
       }
       // Hop-by-hop headers belong to the connection this process made and not
@@ -8244,6 +8554,84 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     log.debug("Leaving onAnswer().");
   };
 
+  // -------------------------------------------------------------------------
+  // AN ANSWER HELD BEFORE IT IS FORWARDED (#3102's fourth review): a
+  // build-root answer is held for the listener (1.1.x has no settings
+  // catch-up, develop's #2019), an ordinary one is forwarded in this turn,
+  // as it always was. While one is held, three things can happen to it, and
+  // each was unhandled until this:
+  //
+  // * ITS OWN STREAM FAILS (the worker's connection cut while the answer
+  //   waits). Node emits an IncomingMessage's `error` only when it has a
+  //   listener, so the failure was dropped, and the hold then piped a
+  //   destroyed stream that never ends: the client waited for nothing and
+  //   this request never finished. A listener is attached before the hold,
+  //   and a failed answer is ended as a truncation (STS-WORKER-0029).
+  // * THE UPSTREAM REQUEST FAILS. The worker HAS answered — it ran the act,
+  //   and a build-root replaced the Root — so it is `answered` from here:
+  //   it is never sent again, its ticket is the worker's to announce, and
+  //   no 502 says it went away (a client told that would build a third
+  //   Root). The answer's own stream reports what was lost.
+  // * THE CLIENT GOES. The `close` handler finishes the request; the hold
+  //   then forwards nothing.
+  // -------------------------------------------------------------------------
+  let holding = false;
+  const receive = function (answer) {
+    log.debug("Entering receive().");
+    const path = req.originalUrl || req.url;
+    const headers = (answer && answer.headers) || {};
+    if (!headers[LISTENER_ROOT_HEADER]) {
+      onAnswer(answer);
+      log.debug("Leaving receive(). Forwarded at once.");
+      return;
+    }
+    answered = true;
+    holding = true;
+    let heldFailure = null;
+    const onHeldError = function (err) {
+      heldFailure = err;
+    };
+    answer.on('error', onHeldError);
+    const release = function (held) {
+      log.debug("Entering release().");
+      holding = false;
+      answer.removeListener('error', onHeldError);
+      if (done || clientGone || res.headersSent || res.destroyed) {
+        // Nobody to answer, or somebody already did.
+        answer.resume();
+        finish();
+        log.debug("Leaving release(). Nobody is waiting.");
+        return;
+      }
+      const failure = heldFailure || answer.errored;
+      if (failure) {
+        log.warn(errorCodes.tag('STS-WORKER-0029') +
+                 'request_pool: the answer from worker ' + entry.pid +
+                 ' to ' + path + ' failed while it was held: ' +
+                 ((failure && failure.message) || failure));
+        finish();
+        res.destroy();
+        log.debug("Leaving release(). The answer failed while held.");
+        return;
+      }
+      try {
+        onAnswer(held);
+      } catch (e) {
+        // Inside a promise's continuation: a throw here would be an
+        // unhandled rejection and the client would wait for nothing.
+        log.warn(errorCodes.tag('STS-WORKER-0029') +
+                 'request_pool: the held answer from worker ' + entry.pid +
+                 ' to ' + path + ' could not be forwarded: ' +
+                 ((e && e.message) || e));
+        finish();
+        res.destroy();
+      }
+      log.debug("Leaving release().");
+    };
+    holdForListener(answer, release, path);
+    log.debug("Leaving receive(). Held.");
+  };
+
   const open = function () {
     log.debug("Entering open().");
     if (!askedAt) {
@@ -8263,7 +8651,11 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // A worker's answer may carry headers past node's 16 KiB default
       // (#1225); see WORKER_ANSWER_MAX_HEADER_BYTES.
       maxHeaderSize: WORKER_ANSWER_MAX_HEADER_BYTES
-    }, onAnswer);
+    }, function (answer) {
+      // Held for the listener when a build-root marked it (#3102); an
+      // ordinary answer goes on at once (receive()).
+      receive(answer);
+    });
     // The `socket` event is when the agent hands one over. Measured on
     // node 22, it is not emitted inside `http.request()`, so the listener
     // sees it; `one.socket` covers a node that emits it during construction.
@@ -8324,6 +8716,16 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
     // Nothing more is written to a connection that has failed — see the
     // body's `data` handler below.
     failed = true;
+    if (holding) {
+      // A HELD ANSWER (receive(), above): the worker answered, and the
+      // answer's own stream says whether anything of it was lost. Not sent
+      // again, and no 502.
+      log.debug('request_pool: the connection to worker ' + entry.pid +
+                ' for a held answer to ' + req.method + ' ' + req.url +
+                ' ended: ' + err.message);
+      log.debug("Leaving onUpstreamError(). A held answer.");
+      return;
+    }
     if (detached && answered) {
       // AN EARLY ANSWER'S CONNECTION ENDING (#215, 2026-09-26). The worker
       // answered before the body had all arrived and this process stopped
@@ -9762,6 +10164,17 @@ module.exports = {
   // And the revoking answer's (the review of #879), for
   // tests/revoking_writes.js.
   REVOKING_HEADER: REVOKING_HEADER,
+  // And the listener's hold (#3102), for tests/front_listener_hold.js.
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  holdForListener: holdForListener,
+  awaitListenerUnder: awaitListenerUnder,
+  listenerHoldCounts: function () {
+    log.debug("Entering listenerHoldCounts().");
+    log.debug("Leaving listenerHoldCounts().");
+    return { holds: listenerHolds, runOut: listenerHoldsRunOut,
+             waits: listenerWaitsStarted,
+             superseded: listenerHoldsSuperseded };
+  },
   WORKER_DECIDES: WORKER_DECIDES,
   // THIS PROCESS'S OWN WRITES MOVING THE GENERATION, exported so that
   // tests/front_process_writes.js can drive it without a store, a fork or a

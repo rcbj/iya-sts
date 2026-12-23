@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5796** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5797** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -52,7 +52,7 @@ is an ordinary outcome.
 * [HTTP front door (`STS-HTTP`)](#sts-http) — 22
 * [PROXY protocol (`STS-PROXY`)](#sts-proxy) — 9
 * [Service core (`STS-CORE`)](#sts-core) — 111
-* [Worker pools (`STS-WORKER`)](#sts-worker) — 54
+* [Worker pools (`STS-WORKER`)](#sts-worker) — 55
 * [Persistence and coordination (`STS-STORE`)](#sts-store) — 114
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
@@ -333,6 +333,7 @@ Raised from: common/request_pool.js, common/request_worker.ts, common/service_st
 | `STS-WORKER-0052` | A request worker revoked something a refresh token rests on (a session, a token, a refresh family, a grant or an account) after the answer's headers had gone, so the front process could not file it for the refresh grant's wait before the client saw the answer (the review of #879). The revocation stands; a refresh routed to a worker that has not applied it may be answered until the workers converge. Logged at the first and every hundredth. | Nothing: the request is answered as it was |
 | `STS-WORKER-0053` | A dispatched request or operation was refused because its request worker had not caught up with the writes answered before it within workers.readBarrierTimeoutMs; answering from what that worker held could have been wrong. The worker's STS-STORE-0039 line says where its change pull's time went. | HTTP 503 (Retry-After: 5), plain text; an LDAP operation LDAP_UNAVAILABLE, a Kerberos message KDC_ERR_SVC_UNAVAILABLE |
 | `STS-WORKER-0054` | A request the front process answers itself was refused because that process had not caught up with the change log within workers.readBarrierTimeoutMs; answering from its own copy could have been wrong. | HTTP 503 (Retry-After: 5), plain text |
+| `STS-WORKER-0060` | The front process held the answer of a request that replaced the service Root until its own listener presented a chain under that Root, and it did not in time, or the hold failed: the answer is forwarded, and the listener is re-issued when the branch reaches this process (#3102). | Log line |
 
 ## STS-STORE
 

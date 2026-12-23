@@ -730,7 +730,7 @@ class PkiAdmin {
   // re-certify what hung under each. It is here rather than in `common/pki.js`
   // because the list of realms is the console's question — that module is
   // handed scope ids and has no opinion about which exist.
-  private async rebuildEveryScope() {
+  private async rebuildEveryScope(replacedRoot?: string) {
     const { log, config, pki, errorCodes } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.rebuildEveryScope().');
@@ -748,6 +748,15 @@ class PkiAdmin {
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
+        // THE PROCESS BRANCH IS UNDER THE NEW ROOT NOW (#3102): this act's
+        // answer is held by the front process until its listener presents
+        // a chain under it. Only here, where the branch was rebuilt in the
+        // same act — a Root moved without its branch has no chain coming.
+        // With the Root it replaced, so the front can tell a later act's
+        // Root from that one (the fourth review of #3103).
+        if (scopes[i] === pki.PROCESS_SCOPE) {
+          pki.listenerRootReplaced(replacedRoot || '');
+        }
       } else {
         log.error(errorCodes.tag('STS-PKI-0104') + 'pki_admin: the "' +
                   scopes[i] + '" ' +
@@ -2092,7 +2101,9 @@ class PkiAdmin {
       // refused and the page would show a Root and three branches that look
       // right. Rebuilding them here is what makes "replace the Root" mean what
       // the button says.
-      const rebuilt = await self.rebuildEveryScope();
+      // The Root this act replaced, as the build read it under its claim
+      // (the review of #3139), never a read made before it was queued.
+      const rebuilt = await self.rebuildEveryScope(built.replaced);
       const toldRoot = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.pkiAction(). A new Root.');
       return { ok: true,

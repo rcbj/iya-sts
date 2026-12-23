@@ -1594,6 +1594,13 @@ const CODES = [
       'workers.readBarrierTimeoutMs; answering from its own copy could ' +
       'have been wrong.',
     spec: 'HTTP 503 (Retry-After: 5), plain text' },
+  { code: 'STS-WORKER-0060',
+    summary: 'The front process held the answer of a request that ' +
+      'replaced the service Root until its own listener presented a chain ' +
+      'under that Root, and it did not in time, or the hold failed: ' +
+      'the answer is forwarded, and the listener is re-issued when the ' +
+      'branch reaches this process (#3102).',
+    spec: 'Log line' },
   { code: 'STS-STORE-0001',
     summary: 'A scheduled persistence flush threw past its own handler.',
     spec: '' },
