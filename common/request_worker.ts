@@ -349,6 +349,10 @@ const SETTINGS_HEADER = 'x-sts-pool-settings';
 const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
 // The property an answer carries when its request saved a new service Root.
 const LISTENER_ROOT_FLAG = Symbol('stsListenerRoot');
+// The fingerprint of the Root the flagged act replaced (#3102's fourth
+// review), sent after the new one in LISTENER_ROOT_HEADER as `NEW;REPLACED`
+// so the front can tell a later act's Root from it.
+const LISTENER_REPLACED_ROOT = Symbol('stsListenerReplacedRoot');
 // How many revocations came after their answer's headers had gone.
 let lateRevocations = 0;
 
@@ -753,7 +757,14 @@ class RequestWorker {
           status < HttpStatus.BAD_REQUEST) {
         const fingerprint = rootFingerprint();
         if (fingerprint) {
-          res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
+          // `NEW;REPLACED` when the act said which Root it replaced: a
+          // fingerprint is hex and colons, so `;` cannot occur in one.
+          const replacedRoot = String((res as any)[LISTENER_REPLACED_ROOT] ||
+                                      '');
+          res.setHeader(LISTENER_ROOT_HEADER,
+                        replacedRoot && replacedRoot !== fingerprint
+                          ? fingerprint + ';' + replacedRoot
+                          : fingerprint);
         }
       }
       return (writeHead as any).apply(res, args);
@@ -768,10 +779,13 @@ class RequestWorker {
    *
    * @param res - the answer in flight; `currentResponse`'s when omitted
    * @param replaced - false to clear the flag (a rollback); true otherwise
+   * @param replacedRoot - the fingerprint of the Root the act replaced, or
+   *   '' when it is not known
    * @returns whether an answer was flagged
    */
   static flagListenerRoot(res?: http.ServerResponse,
-                          replaced?: boolean): boolean {
+                          replaced?: boolean,
+                          replacedRoot?: string): boolean {
     log.debug('Entering RequestWorker.flagListenerRoot().');
     const answer = res || currentResponse.getStore();
     if (!answer || answer.headersSent) {
@@ -781,6 +795,9 @@ class RequestWorker {
     }
     // `replaced === false` is a rollback of the service row: the mark goes.
     (answer as any)[LISTENER_ROOT_FLAG] = replaced !== false;
+    if (replaced !== false && replacedRoot) {
+      (answer as any)[LISTENER_REPLACED_ROOT] = String(replacedRoot);
+    }
     log.debug('Leaving RequestWorker.flagListenerRoot(). ' +
               (replaced !== false ? 'Flagged.' : 'Cleared.'));
     return true;
@@ -794,8 +811,8 @@ class RequestWorker {
     const { log } = this.deps;
     log.debug('Entering RequestWorker.installListenerRootMarker().');
     require('./keystore').onListenerRootSaved(function (
-      replaced: boolean): void {
-      RequestWorker.flagListenerRoot(undefined, replaced);
+      replaced: boolean, replacedRoot?: string): void {
+      RequestWorker.flagListenerRoot(undefined, replaced, replacedRoot);
     });
     log.debug('Leaving RequestWorker.installListenerRootMarker().');
   }
