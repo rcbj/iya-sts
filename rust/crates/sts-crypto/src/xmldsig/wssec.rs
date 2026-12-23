@@ -1018,10 +1018,14 @@ fn engine_verify(
     if transform_refusal(&copy, si).is_some() {
         return fail();
     }
-    let si_octets = canonicalize_by(&copy, si, &c14n_alg, cm_prefixes, None)
-        .unwrap_or_default();
-    let signature_bytes =
-        decode_base64(&strip_ws(&copy.text(sv))).unwrap_or_default();
+    let Ok(si_octets) =
+        canonicalize_by(&copy, si, &c14n_alg, cm_prefixes, None)
+    else {
+        return fail();
+    };
+    let Some(signature_bytes) = decode_base64(&strip_ws(&copy.text(sv))) else {
+        return fail();
+    };
     let signature_valid = verifier(&si_octets, &signature_bytes);
 
     let mut outcomes: Vec<(String, bool, String)> = Vec::new();

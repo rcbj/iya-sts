@@ -896,6 +896,9 @@ impl OAuthStack {
             }),
             crate::solo::AuditedEffects::new(
                 parts.audit.clone(),
+                parts.trust.door.clone(),
+                settings.clone(),
+                mode.clone(),
                 parts.signals.clone(),
                 gnap.clone(),
             ),
@@ -1154,6 +1157,9 @@ impl OAuthStack {
                 Arc::new(UserCodeOf(parts.directory_ports.clone())),
                 crate::solo::AuditedEffects::new(
                     parts.audit.clone(),
+                    parts.trust.door.clone(),
+                    settings.clone(),
+                    mode.clone(),
                     parts.signals.clone(),
                     gnap.clone(),
                 ),
