@@ -2004,8 +2004,11 @@ only one.
 single-use recovery codes on `/portal/mfa`. Where they hold codes, the
 passkey step offers **I do not have my passkey — use a recovery code**, which
 takes them to `/authn/backup-code`.
-A recovery code replaces a *second* factor only: it does not sign in a person
-whose passkey is their only credential. See
+A person who has no password can also use one at the passkey step of a
+sign-in without a password, and is signed in on the code alone. A person who
+has a password gives the code after it. Either way,
+`recoveryAssurance` ([below](#losing-a-passkey-and-account-recovery)) decides
+what the sign-in may reach. See
 [Recovery codes](authentication.md#recovery-codes).
 
 **Removing a lost passkey.**

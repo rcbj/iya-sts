@@ -57,11 +57,14 @@ look for the label.
 
 | Line | Kind | Released | Active until | Security only until | End of life |
 |---|---|---|---|---|---|
-| **1.2.x** | **LTS** | 1.2.0's release (not yet released) | 1.2.0 + 12 months | 1.2.0 + 24 months | 1.2.0 + 24 months |
-| 1.1.x | Standard | 2026-11-19 | 1.2.0's release | 1.2.0 + 3 months | 1.2.0 + 3 months |
+| **1.2.x** | **LTS** | 2026-12-21 | 2027-12-21 | 2028-12-21 | 2028-12-21 |
+| 1.1.x | Standard | 2026-11-19 | 2026-12-21 | 2027-03-31 | 2027-03-31 |
 | 1.0.x | Standard | 2026-11-10 | 2026-11-19 | — | **Ended** |
 
-The dates are filled in when 1.2.0 is released. A line's end of life is
+The 1.1.x line is supported to the end of March 2027, ten days more than
+its three months.
+
+A line's end of life is
 announced in the release notes of the release that starts its last phase,
 and on this page, at least three months ahead.
 
