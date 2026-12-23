@@ -24,7 +24,7 @@ const log = require('bunyan').createLogger({ name: 'agent_standing_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.standing';
-const ASSERTIONS = 10;
+const ASSERTIONS = 11;
 const AGENT = 'urn:uuid:99999999-9999-4999-8999-999999999999';
 const FILES = 'https://files.example/exports';
 const POLICY = { standing: true, personChooses: true,
@@ -141,6 +141,9 @@ async function body(t, node) {
   const second = await give(50);
   const before = node.stored(HANDLE, second);
   t.equal((await here.settle(asking())).ok, true, 'D. another covers a run');
+  const same = await Promise.all([here.settle(asking('the-same')),
+                                  there.settle(asking('the-same'))]);
+  t.equal(issued(same), 1, 'C. one transaction at both nodes is one run');
   await far.revoke(second, 'alice');
   await heard(second);
   t.equal(codeOf(await here.settle(asking())), 'STS-AGENT-0492',
