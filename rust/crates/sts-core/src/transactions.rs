@@ -5,8 +5,8 @@
 //! `tables/transactions.json`, which `tests/tools/export-rust-tables.js`
 //! writes from the model's own table. An API's index names them.
 //!
-//! THE REGISTRY ITSELF IS NOT HERE (`common/transactions.ts`): this runtime
-//! issues and redeems no identifier.
+//! The registry that issues and redeems the identifiers
+//! (`common/transactions.ts`) is `sts-transactions`.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;

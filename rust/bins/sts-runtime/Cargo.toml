@@ -31,6 +31,7 @@ sts-logout.workspace = true
 sts-saml.workspace = true
 sts-enroll.workspace = true
 sts-mgmt-api.workspace = true
+sts-transactions.workspace = true
 sts-pdp.workspace = true
 sts-xacml.workspace = true
 sts-spiffe.workspace = true

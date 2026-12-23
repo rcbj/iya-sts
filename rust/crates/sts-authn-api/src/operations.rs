@@ -75,6 +75,7 @@ pub enum Handler {
     AccountsPost,
     AccountsList,
     Consent,
+    Transactions,
 }
 
 /// One operation of the API.
@@ -546,6 +547,51 @@ pub static OPERATIONS: &[Operation] = &[
         H::Consent,
         None,
     ),
+    op(
+        "POST",
+        "/authn-api/transactions",
+        "postAuthnTransactions",
+        A::Public,
+        None,
+        H::Transactions,
+        None,
+    ),
+    op(
+        "POST",
+        "/authn-api/transactions/status",
+        "postAuthnTransactionsStatus",
+        A::Public,
+        None,
+        H::Transactions,
+        None,
+    ),
+    op(
+        "POST",
+        "/authn-api/transactions/revoke",
+        "postAuthnTransactionsRevoke",
+        A::Public,
+        None,
+        H::Transactions,
+        None,
+    ),
+    op(
+        "POST",
+        "/authn-api/transactions/probe",
+        "postAuthnTransactionsProbe",
+        A::Public,
+        None,
+        H::Transactions,
+        None,
+    ),
+    op(
+        "POST",
+        "/authn-api/transactions/probe-navigation",
+        "postAuthnTransactionsProbeNavigation",
+        A::Public,
+        None,
+        H::Transactions,
+        None,
+    ),
 ];
 
 impl Operation {
@@ -622,11 +668,6 @@ pub static NOT_YET_PORTED: &[Unported] = &[
     not_ported("POST", "/authn-api/mfa/:id/post-login/piv", "answerPostLoginPiv"),
     not_ported("POST", "/authn-api/mfa/:id/roles", "chooseRoles"),
     not_ported("POST", "/authn-api/mfa/:id/terms", "answerTerms"),
-    not_ported("POST", "/authn-api/transactions", "postAuthnTransactions"),
-    not_ported("POST", "/authn-api/transactions/status", "postAuthnTransactionsStatus"),
-    not_ported("POST", "/authn-api/transactions/revoke", "postAuthnTransactionsRevoke"),
-    not_ported("POST", "/authn-api/transactions/probe", "postAuthnTransactionsProbe"),
-    not_ported("POST", "/authn-api/transactions/probe-navigation", "postAuthnTransactionsProbeNavigation"),
     not_ported("GET", "/authn-api/register/discovery", "getAuthnRegisterDiscovery"),
     not_ported("GET", "/authn-api/register/status", "getAuthnRegisterStatus"),
     not_ported("POST", "/authn-api/register/start", "postAuthnRegisterStart"),

@@ -13,8 +13,9 @@
 //!   in a window and, beside it, in a burst; a program's only where an
 //!   operator set a number.
 //!
-//! Node asks two more here that are not ported: a second administrator's
-//! approval (`admin.dualControl`) and the transaction identifier.
+//! After these, and last of all, the transaction identifier
+//! ([`crate::transactions`]). Node asks one more between them that is not
+//! ported: a second administrator's approval (`admin.dualControl`).
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -163,6 +164,39 @@ pub fn needs_recent_sign_in(
             .any(|(r, acts)| *r == route && acts.contains(&action))
 }
 
+/// The POSTs that write nothing and show something (`readsOnly` on Node's
+/// rows): asked for what a read is, and counted in a budget of their own.
+const ONLY_READ: &[&str] =
+    &["postAdminTransactionsStatus", "revealMaskedValue"];
+
+fn is_only_read(operation: &OperationRow) -> bool {
+    ONLY_READ.contains(&operation.id)
+}
+
+/// `readsOnlyAction()`: whether a request, its path under the API's base, is
+/// for one of those.
+#[tracing::instrument(level = "debug")]
+pub fn only_reads(method: &str, path: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    method == "POST"
+        && crate::operations::find(
+            method,
+            &format!("{}{}", crate::gate::BASE, path),
+        )
+        .is_some_and(is_only_read)
+}
+
+/// The sentence a caller over its budget is told.
+// Hot path (a sentence is built): no span.
+pub fn over_budget_sentence(operation: &OperationRow, seconds: i64) -> String {
+    let what = if is_only_read(operation) {
+        "Too many values shown"
+    } else {
+        "Too many changes through the management API"
+    };
+    format!("{what} in a short while. Wait {seconds} seconds and try again.")
+}
+
 /// `signInIsStale(caller)`: the limit in seconds when the PERSON behind the
 /// token signed in longer ago than it allows, or named no sign-in.
 /// `is_program` is asked only when the answer rests on it.
@@ -236,8 +270,10 @@ pub fn over_write_budget(
     is_program: impl FnOnce(&Caller) -> bool,
     now_s: i64,
 ) -> Option<i64> {
+    let reads = is_only_read(operation);
     let caller = caller.filter(|_| {
-        operation.method == "POST" && !row.is_some_and(|r| r.writes_nothing)
+        operation.method == "POST"
+            && (reads || !row.is_some_and(|r| r.writes_nothing))
     })?;
     let number = |key: &str| settings.value_of(key).as_int();
     let person_most = number("adminApi.writesPerSubject");
@@ -268,7 +304,9 @@ pub fn over_write_budget(
             caller.sub.clone()
         }
     );
-    let what = if program {
+    let what = if reads {
+        "admin-read-act"
+    } else if program {
         "admin-program-write"
     } else {
         "admin-write"

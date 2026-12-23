@@ -182,6 +182,8 @@ pub struct AdminParts {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 /// The registers' directory, over the live one.
@@ -2985,6 +2987,7 @@ impl AdminStack {
                 apps: apps.clone(),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+            transactions: parts.transactions.clone(),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {

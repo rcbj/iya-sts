@@ -90,6 +90,7 @@ mod stack_slots_tests;
 mod store;
 mod surface_callbacks;
 mod threads;
+mod transactions;
 mod trust;
 #[cfg(test)]
 mod unit_tests;
