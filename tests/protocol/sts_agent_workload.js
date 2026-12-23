@@ -55,6 +55,7 @@ const CLIENT = ('agt-work-' + STAMP).slice(0, 64);
 const SPIFFE = 'spiffe://example.test/workload/' + STAMP;
 const FUTURE = '2099-01-01T00:00:00Z';
 const PAST = '2000-01-01T00:00:00Z';
+const NO_CREDENTIAL = 'No such credential.';
 const NOT_SPIFFE = 'That is not a SPIFFE ID.';
 const NO_WORKLOAD = 'That SPIFFE ID does not name a workload.';
 const RESERVED_ID = 'That SPIFFE ID is reserved.';

@@ -9209,6 +9209,51 @@ class OAuth2Server {
   }
 
   /**
+   * The delegation from the agent a subject token was issued to, to the
+   * agent now presenting it (#3028): alice let A act, and A let B. The
+   * token's `act` chain is not read. Its `relationshipId` says which stored
+   * relationship it was issued on, and everything else is the register's:
+   * the next row has to be live, made under that one, and lead back to a
+   * delegation the subject made.
+   *
+   * @param subject - the verified subject token's claims
+   * @param actorAgent - the presenting agent's id
+   * @param subjectParty - the subject, as the register names it
+   * @returns the live relationship, or null
+   */
+  private onwardDelegation(subject: Json, actorAgent: string,
+      subjectParty: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.onwardDelegation().");
+    const delegations = require('../common/agent_delegations');
+    const named = this.agentClaimText(subject.relationshipId);
+    const from = named ? delegations.read(named) : null;
+    const hop = from && from.ok === true
+      ? delegations.live(from.relationship.delegate, actorAgent) : null;
+    if (!hop || hop.ok !== true ||
+        hop.relationship.parent !== from.relationship.id) {
+      log.debug("Leaving OAuth2Server.onwardDelegation(). None.");
+      return null;
+    }
+    // The register refuses a cycle; `seen` is what bounds a damaged one.
+    const seen: string[] = [];
+    let row = from.relationship;
+    while (row && row.parent && seen.indexOf(row.id) < 0) {
+      seen.push(row.id);
+      const above = delegations.read(row.parent);
+      row = above && above.ok === true ? above.relationship : null;
+    }
+    const party = delegations.AgentDelegations.party;
+    const root = row && !row.parent ? party(row.delegator) : null;
+    const person = party(subjectParty);
+    const out = root && person && root.identity === person.identity
+      ? hop.relationship : null;
+    log.debug("Leaving OAuth2Server.onwardDelegation(). " +
+              (out ? 'Found.' : 'Not the subject\'s.'));
+    return out;
+  }
+
+  /**
    * The sign-on session a subject token rests on (#3028). An access token
    * does not say it, so it is read off the token register by the token's
    * jti; a token this service did not issue on a session has none.
@@ -9327,6 +9372,9 @@ class OAuth2Server {
           String(actorLive || ''));
         if (hop && hop.ok === true && hop.relationship) {
           relationship = hop.relationship;
+        } else if (actorAgent && !subjectAgent) {
+          relationship = this.onwardDelegation(subject, actorAgent,
+            String(subjectLive || ''));
         }
       } catch (e) {
         // live() could not be asked. The policy's row, when it kept

@@ -21,6 +21,9 @@
 //    assertion grant refuses it too.
 // 3. A refresh token from an agent's exchange renews with the delegation's
 //    claims, never wider, and not once the delegation is revoked.
+//    An agent acting for an agent is issued on the delegation between them,
+//    made under the one the token it presents names, and not once that is
+//    revoked.
 // 4. A client credential suspended on its agent is refused at the token
 //    endpoint, the authorization endpoint, PAR, device authorization, CIBA
 //    and introspection. Revoking a token stays possible.
@@ -138,8 +141,8 @@ function childMain() {
       mail: ALICE + '@example.test' } }).dn;
     const clientOf = function (name) {
       const id = 'agd-' + name + '-' + stamp;
-      applications.createApplication({ identifier: id,
-        protocols: ['oauth2'], fields: {
+      const made = applications.createApplication({ identifier: id,
+        protocols: ['oauth2', 'oidc'], fields: {
           oauthClientId: [id],
           oauthClientSecret: 'secret-' + id,
           oauthTokenEndpointAuthMethod: 'client_secret_post',
@@ -151,6 +154,8 @@ function childMain() {
             'urn:ietf:params:oauth:grant-type:device_code',
             'urn:openid:params:grant-type:ciba']
         } });
+      note(made.ok === true, 'fixture: the client ' + name,
+        JSON.stringify(made.errors));
       return id;
     };
     // The one application that declares the assertion issuers.
@@ -331,6 +336,51 @@ function childMain() {
     note(refusedAs(gone, 400, 'invalid_grant'),
       '3. and none is issued once the delegation is revoked', brief(gone));
 
+    // --- 3b. An agent acting for an agent, on the row between the two.
+    const parent = agentOf('parent');
+    const child = agentOf('child');
+    const beside = agentOf('beside');
+    const onto = function (from, extra) {
+      const made = delegations.grant(Object.assign({ sponsor: dn,
+        delegator: from.urn, delegate: child.urn, scopes: [READ],
+        heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE],
+        expiresAt: '2099-01-01T00:00:00Z' }, extra));
+      note(made.ok === true, 'fixture: a delegation below another',
+        JSON.stringify(made));
+      return made.ok ? made.relationship.id : '';
+    };
+    const above = delegate(parent, { depth: 2, delegates: [child.urn] });
+    delegate(beside, { depth: 2, delegates: [child.urn] });
+    const below = onto(parent, { parent: above, depth: 1 });
+    const heldBy = async function (agent) {
+      alice = await personToken();
+      const got = await exchange(agent.client, 'access_token');
+      note(got.status === 200, 'fixture: a token held by an agent',
+        brief(got));
+      return { subject_token: got.json.access_token };
+    };
+    const onward = await heldBy(parent);
+    const passed = await exchange(child.client, 'access_token', onward);
+    const nested = claimsOf(passed);
+    note(passed.status === 200 && nested.relationshipId === below &&
+      nested.situation === 'agent-for-agent' && nested.scope === READ &&
+      JSON.stringify(nested.act || {}).indexOf(parent.urn) > 0 &&
+      JSON.stringify(nested.act || {}).indexOf(child.urn) > 0,
+    '3b. a delegation between two agents is what the second is issued on',
+    brief(passed));
+    const other = await exchange(child.client, 'access_token',
+      await heldBy(beside));
+    note(refusedAs(other, 400, 'invalid_request'),
+      '3b. a token an agent that did not delegate to it holds is refused',
+      brief(other));
+    const again = await heldBy(parent);
+    delegations.revoke(above);
+    const ended = await exchange(child.client, 'access_token', again);
+    note(refusedAs(ended, 400, 'invalid_request') ||
+      refusedAs(ended, 400, 'invalid_grant'),
+    '3b. revoking the first delegation refuses the second agent',
+    brief(ended));
+
     // --- 4. The client credential, at every endpoint that asks for one.
     const stopped = agentOf('stopped');
     const back = 'https://client.example/' + stopped.client;
@@ -429,7 +479,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 40,
+  if (t.check(Array.isArray(findings) && findings.length >= 60,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

@@ -199,7 +199,8 @@ async function overlap() {
 
 async function situations() {
   log.debug('Entering situations().');
-  await kit.delegate(BASE, world.a.urn, world.b.urn, world.alice, {
+  const onward = await kit.delegate(BASE, world.a.urn, world.b.urn,
+    world.alice, {
     parent: world.first.id, scopes: [READ], heldScopes: [READ],
     audiences: [AUDIENCE], depth: 1 });
   const own = issued(await token(world.a.client, {
@@ -222,6 +223,10 @@ async function situations() {
       assert.strictEqual(seen.forPerson.situation, 'agent-for-person');
       assert.strictEqual(seen.forAgent.situation, 'agent-for-agent');
     });
+  job.check('3. on the delegation between the two agents', function () {
+    assert.strictEqual(seen.forAgent.relationshipId, onward.id);
+    assert.strictEqual(seen.forAgent.scope, READ);
+  });
   const chained = JSON.stringify(seen.forAgent.act || {});
   job.check('3. the second agent\'s token carries both actors',
     function () {

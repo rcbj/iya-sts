@@ -7005,3 +7005,9 @@ of the agent; GNAP's rotation and release ask the same class. Where an
 approval was spent there is no refresh token, because the approval was for one
 transaction. An execution session this process does not hold is not a
 refusal there: those sessions are one process's memory.
+
+**An agent acting for an agent is issued on the stored row between them**
+(`onwardDelegation()`). The presented token's `relationshipId` says which row
+it was issued on; the next row must be live, have that one as its parent, and
+lead back to a delegation the subject made. The `act` chain is not read for
+it, because the chain is not authority.

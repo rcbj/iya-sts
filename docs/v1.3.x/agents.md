@@ -77,6 +77,11 @@ included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
 WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
 
+An agent may exchange a token another agent was issued for a person. The
+delegation it needs is the one from that agent to it, made under the
+delegation the presented token names, and the issued token names it. The
+`act` claim of the presented token grants nothing.
+
 A delegation that requires an approval is used by a token exchange, which is
 the one request that can carry the approval. The assertion grants, a GNAP
 derivation and WS-Trust refuse it.
