@@ -1336,8 +1336,8 @@
     "text": "Récupération de compte pour une personne qui détient une clé d’accès"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1472,8 +1472,8 @@
     "text": "ACTIVÉ PAR DÉFAUT : une seule étape « Utiliser la clé d’accès » dont la requête liste toutes les clés d’accès de la personne, et le navigateur propose celle qui est présente. Désactivé, une personne qui en a plusieurs se voit proposer un choix par clé d’accès, par son nom, et la requête ne nomme que celle-là."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` PAR DÉFAUT EN DÉVELOPPEMENT, `not-weaker` EN PRODUIT. Indique si un moyen de revenir dans le compte qui ne demande aucune clé d’accès — un lien de réinitialisation du mot de passe, un lien d’activation, un code de récupération, un code ou un lien envoyé par courriel — rétablit l’accès d’une personne qui en détient une. `any` : immédiatement. `not-weaker` : la première connexion qui suit et qui n’est pas une connexion par clé d’accès n’atteint aucune application ; la personne enregistre une clé d’accès conforme à cette politique et se connecte avec elle. `operator-only` : comme not-weaker, et les portes en libre-service (le formulaire de mot de passe oublié, un code de récupération ou un code ou lien envoyé par courriel à la connexion) sont refusées ; seuls le lien de réinitialisation, le mot de passe généré ou le lien d’activation d’un administrateur restent possibles. Omise lors d’un enregistrement, la valeur par défaut intégrée est conservée. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1504,8 +1504,8 @@
     "text": "À quoi sert le profil, pour la personne suivante."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Une récupération a rétabli l’accès de cette personne, qui détient une clé d’accès, et aucune clé d’accès ne l’a connectée depuis : la porte et le moment, sous la forme `<door> <ISO 8601 instant>`. Tant que le recoveryAssurance de la politique des clés d’accès vaut not-weaker ou operator-only, une connexion qui n’est pas une clé d’accès n’atteint aucune application. Tenu à jour par ce service."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Une récupération a rétabli l’accès de cette personne, qui détient une clé d’accès, et aucune clé d’accès ne l’a connectée depuis : la porte et le moment, sous la forme `<door> <ISO 8601 instant>`. Tant que le recoveryAssurance de la politique des clés d’accès vaut not-weaker ou operator-only, une connexion qui n’est pas une clé d’accès n’atteint aucune application. Tenu à jour par ce service. Une carte PIV compte ici comme une clé d’accès."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1628,12 @@
     "text": "une récupération de compte rétablit l’accès immédiatement, quelle que soit la clé d’accès que détient la personne"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "après une récupération de compte, une personne qui détient une clé d’accès n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée"
+    "en": "8fd46912799a95d3",
+    "text": "après une récupération de compte, une personne qui détient une clé d’accès n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée (une carte PIV compte comme une clé d’accès)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "une personne qui détient une clé d’accès ne récupère son compte que par un administrateur, puis n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée"
+    "en": "bdc2253d91ed2897",
+    "text": "une personne qui détient une clé d’accès ne récupère son compte que par un administrateur, puis n’atteint aucune application tant qu’une clé d’accès conforme à cette politique ne l’a pas connectée (une carte PIV compte comme une clé d’accès)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",

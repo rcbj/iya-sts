@@ -306,6 +306,11 @@ interface CredentialsDeps {
   // `persistence/persistence.js`, loaded where it is used — see
   // `sharedStore()`.
   loadPersistence(): typeof import('../persistence/persistence');
+  // Lazily (#3149): `cert_enrollment.ts` requires this module.
+  loadEnrollment(): {
+    enrolledOf(entry: { kind: string; id: string }): any[];
+    normalSerial(serial: unknown): string;
+  };
   // #246: the console roles a person holds (`admin-ui/admin_rbac.ts`), loaded
   // where it is used — the console is built at 18, long after this module,
   // and requiring it here would close a cycle through the directory.
@@ -986,6 +991,9 @@ class Credentials {
       },
       loadPersistence: function () {
         return require('../persistence/persistence');
+      },
+      loadEnrollment: function () {
+        return require('./cert_enrollment');
       }
     };
   }
@@ -13944,6 +13952,134 @@ class Credentials {
     return out;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE PIV CARDS A RECOVERY MUST BE NO WEAKER THAN (#3149). A person whose
+  // strong sign-in is a smart card is covered by `recoveryAssurance` as a
+  // passkey holder is. Two things say so, both already on the entry: a valid
+  // `piv-auth` certificate enrolled here, and, where the realm trusts an
+  // outside issuer (`piv.externalIssuers`), a card UUID in `stsPivCardUuid`.
+  // The card authentication key (`piv-card-auth`, slot 9e) works with no PIN
+  // and is not counted. THROWS where the certificates cannot be read; each
+  // caller decides what that means, and both decide the safe way.
+  // ---------------------------------------------------------------------------
+  private smartCardCertificatesOf(name: string): any[] {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.smartCardCertificatesOf().");
+    const out = (this.deps.loadEnrollment()
+      .enrolledOf({ kind: 'person', id: name }) || [])
+      .filter(function (one: any) {
+        return String(one.profile || '') === 'piv-auth' &&
+               String(one.status || '') === 'valid';
+      });
+    log.debug("Leaving Credentials.smartCardCertificatesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether a person holds a PIV card they can sign in with (#3149).
+   *
+   * @param username - the person
+   * @returns true for a valid PIV authentication certificate, or an outside
+   *   card where the realm trusts its issuer; true also where the
+   *   certificates cannot be read, so a recovery is held rather than let by
+   */
+  holdsSmartCard(username) {
+    const { log, config } = this.deps;
+    log.debug("Entering Credentials.holdsSmartCard().");
+    const name = String(username || '').trim();
+    const directory = this.directory;
+    if (!name || !directory) {
+      log.debug("Leaving Credentials.holdsSmartCard(). Nobody to ask about.");
+      return false;
+    }
+    let held = false;
+    try {
+      held = this.smartCardCertificatesOf(name).length > 0;
+      if (!held && typeof directory.readPivCardUuid === 'function') {
+        const issuers = config.value('piv.externalIssuers');
+        held = (Array.isArray(issuers) ? issuers.length > 0 : !!issuers) &&
+               !!directory.readPivCardUuid(name);
+      }
+    } catch (e) {
+      log.debug("Caught in Credentials.holdsSmartCard(): " +
+                ((e && e.message) || e));
+      held = true;
+    }
+    log.debug("Leaving Credentials.holdsSmartCard(). " + held);
+    return held;
+  }
+
+  /**
+   * Whether `recoveryAssurance` covers a person: they hold a passkey (#724)
+   * or a PIV card (#3149), or reported their last one lost.
+   *
+   * @param username - the person
+   * @returns true when a recovery must be no weaker than what they hold
+   */
+  recoveryCovered(username) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.recoveryCovered().");
+    const out = this.holdsPasskey(username) || this.holdsSmartCard(username);
+    log.debug("Leaving Credentials.recoveryCovered(). " + out);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHICH CARD COMPLETES A RECOVERY (#3149). A password a recovery set can
+  // enrol a certificate (EST takes one), and a `piv-auth` profile says
+  // nothing of where the key is: a software key enrolled that way would
+  // otherwise complete the recovery that produced it. So a certificate
+  // enrolled here counts when it was issued BEFORE the recovery, or by an
+  // administrator who is somebody else, or over an attested hardware key,
+  // which is what registering a new passkey under the policy proves. One not
+  // enrolled here (an outside card) was vouched for by its own issuer. The
+  // card authentication key never counts: it asks for no PIN.
+  // ---------------------------------------------------------------------------
+  /**
+   * Whether the certificate that signed a person in is a smart card that
+   * may complete a pending recovery (#3149).
+   *
+   * @param username - the person
+   * @param credential - the session's certificate credential: `kind`,
+   *   `serial`, `smartCard`, `cardAuth`
+   * @returns true when it answers a recovery as a passkey does
+   */
+  smartCardAnswersRecovery(username, credential) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.smartCardAnswersRecovery().");
+    const given = credential || {};
+    if (String(given.kind || '') !== 'certificate' ||
+        given.smartCard !== true || given.cardAuth === true) {
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). No card.");
+      return false;
+    }
+    const name = String(username || '').trim();
+    let record: any = null;
+    try {
+      const enrollment = this.deps.loadEnrollment();
+      const wanted = enrollment.normalSerial(String(given.serial || ''));
+      record = (enrollment.enrolledOf({ kind: 'person', id: name }) || [])
+        .filter(function (one: any) {
+          return !!wanted && enrollment.normalSerial(one.serialHex) === wanted;
+        })[0] || null;
+    } catch (e) {
+      log.debug("Caught in Credentials.smartCardAnswersRecovery(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving Credentials.smartCardAnswersRecovery(). Unread.");
+      return false;
+    }
+    const pending = this.recoveryPending(name);
+    const by = (record && record.requestedBy) || {};
+    const since = pending ? Date.parse(pending.at) : NaN;
+    const out = !record || !pending ||
+      Date.parse(String(record.issuedAt || '')) < since ||
+      (by.admin === true && !!by.id &&
+       String(by.id).toLowerCase() !== name.toLowerCase()) ||
+      String(record.keySource || '') === 'attested-hardware';
+    log.debug("Leaving Credentials.smartCardAnswersRecovery(). " + out);
+    return out;
+  }
+
   /**
    * The pending recovery on a person's entry (#724).
    *
@@ -13998,8 +14134,12 @@ class Credentials {
     // — a passkey signing them in — ends it.
     const current = door ? this.recoveryPending(name) : null;
     const kept = current && current.door === 'lost-key' ? 'lost-key' : '';
-    const value = door ? String(kept || door) + ' ' +
-                         new Date().toISOString() : '';
+    // AND THE FIRST INSTANT IS KEPT (#3149): `at` is when the recovery that
+    // nothing has completed began. A second recovery that moved it would
+    // make a certificate enrolled between the two look older than both.
+    const began = current && Number.isFinite(Date.parse(current.at))
+      ? current.at : new Date().toISOString();
+    const value = door ? String(kept || door) + ' ' + began : '';
     let written = false;
     try {
       written = !!directory.writeRecoveryPending(name, value);
@@ -14033,9 +14173,9 @@ class Credentials {
     const { log, passkeyPolicy } = this.deps;
     log.debug("Entering Credentials.recoveryHoldRequired().");
     const name = String(username || '').trim();
-    if (!name || !this.holdsPasskey(name)) {
+    if (!name || !this.recoveryCovered(name)) {
       log.debug("Leaving Credentials.recoveryHoldRequired(). Holds no " +
-                "passkey.");
+                "passkey and no smart card.");
       return false;
     }
     if (!passkeyPolicy.hasSelection()) {
@@ -14099,13 +14239,25 @@ class Credentials {
     }
     const issuedAt = held && held.expires
       ? Number(held.expires) - this.activationTtlMs() : 0;
-    const before = issuedAt > 0 && this.keysOf(name).some(function (one) {
+    let before = issuedAt > 0 && this.keysOf(name).some(function (one) {
       return Number(one.enrolledAt || 0) > 0 &&
              Number(one.enrolledAt) < issuedAt;
     });
+    if (!before && issuedAt > 0) {
+      // Or a PIV card (#3149). Certificates that cannot be read hold it.
+      try {
+        before = this.smartCardCertificatesOf(name).some(function (one) {
+          return Date.parse(String(one.issuedAt || '')) < issuedAt;
+        });
+      } catch (e) {
+        log.debug("Caught in Credentials.noteActivationRecovery(): " +
+                  ((e && e.message) || e));
+        before = true;
+      }
+    }
     if (!before) {
       log.debug("Leaving Credentials.noteActivationRecovery(). No passkey " +
-                "held before the link.");
+                "or smart card held before the link.");
       return false;
     }
     const out = this.noteRecovery(name, 'activation');
@@ -15151,6 +15303,9 @@ export = {
   consumePasswordReset: slot.forward('consumePasswordReset'),
   holdsPasskey: slot.forward('holdsPasskey'),
   recoveryPending: slot.forward('recoveryPending'),
+  holdsSmartCard: slot.forward('holdsSmartCard'),
+  recoveryCovered: slot.forward('recoveryCovered'),
+  smartCardAnswersRecovery: slot.forward('smartCardAnswersRecovery'),
   setRecoveryPending: slot.forward('setRecoveryPending'),
   recoveryHoldRequired: slot.forward('recoveryHoldRequired'),
   noteRecovery: slot.forward('noteRecovery'),

@@ -85,6 +85,16 @@
 //      password sign-in starts no session (the recovery set-up step, and
 //      STS-AUTHN-0381 at startSession()). This section runs after I
 //      restores the real recovery write.
+//   K. A PIV CARD (#3149). A person who holds a valid piv-auth certificate
+//      and no passkey is covered; one who holds only a piv-sign
+//      certificate, or neither, is not. A reset link leaves a pending
+//      recovery, the password is refused STS-AUTHN-0381, and the card
+//      they already held signs them in and completes it, ALONE AND BEFORE
+//      A SECOND FACTOR (what every card sign-in in product mode is). A
+//      software certificate they enrol DURING the recovery does not, even
+//      after a second recovery is begun; one an administrator issued
+//      does. The card authentication key never does. Under operator-only
+//      the self-service link is refused, and under `any` nothing is held.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -213,7 +223,8 @@ function childMain() {
         ['', 'forgot-password', 'admin-reset', 'recovery-code']
           .forEach(function (door) {
           ['door', 'session'].forEach(function (at) {
-            ['', 'password', 'webauthn'].forEach(function (credential) {
+            ['', 'password', 'webauthn', 'smart-card'].forEach(
+              function (credential) {
               [true, false].forEach(function (covered) {
                 [true, false].forEach(function (pending) {
                   const q = {
@@ -550,7 +561,7 @@ function childMain() {
           },
           credentials: function () {
             return { accountDisabled: function () { return false; },
-                     holdsPasskey: function (u) { return u === ANN; },
+                     recoveryCovered: function (u) { return u === ANN; },
                      issuePasswordReset: function (u) {
                        issued.push(u);
                        return { ok: true, token: 't', expiresAt: 'soon' };
@@ -1295,6 +1306,146 @@ function childMain() {
              'J6. at startSession() that sign-in is refused ' +
              'STS-AUTHN-0381 and the activation recovery stays pending',
              JSON.stringify(jAppDetail) + ' door=' + doorOf(jAppUser));
+      }
+
+      // ==================================================================
+      // K. A PIV CARD (#3149)
+      // ==================================================================
+      {
+        const core = require(ROOT + '/common/cert_enrollment');
+        const crypto = require('crypto');
+        config.setOverride('est.allowedProfiles',
+                           'tls-client,piv-auth,piv-sign');
+        const pki = require(ROOT + '/common/pki');
+        if (!pki.hasRoot()) {
+          await pki.start({});
+        }
+        await pki.ensureScope(realms.currentId());
+        await core.ensureAuthority('est');
+        const enrol = async function (who, profile, by) {
+          const pair = crypto.generateKeyPairSync('ec',
+                                                  { namedCurve: 'P-256' });
+          const out = await core.issue({
+            family: 'est', profile: profile,
+            principal: by || core.sessionPrincipal(who, 'test',
+                                                   { admin: false }),
+            target: { kind: 'person', id: who },
+            publicKeyPem: pair.publicKey.export({ type: 'spki',
+                                                  format: 'pem' }),
+            requested: {}, keySource: 'client', via: 'test' });
+          return out.ok ? String(out.record.serialHex)
+            : 'not issued: ' + JSON.stringify(out.errors || out);
+        };
+        const card = function (serial, extra) {
+          return Object.assign({ kind: 'certificate', id: 'k-' + serial,
+                                 serial: serial, smartCard: true },
+                               extra || {});
+        };
+        const tick = async function () {
+          await new Promise(function (r) { setTimeout(r, 5); });
+        };
+        const tryIn = function (who, credential, amr, acr) {
+          const detail = { credential: credential };
+          const made = authn.startSession(res, who, amr || ['swk'],
+                                          acr || '1', 'a test', detail);
+          return { ok: !!made, code: String(detail.refusedWith || '') };
+        };
+        const recoverBy = async function (who, password) {
+          const link = issueLink(who);
+          const got = await spend(who, link, password);
+          await tick();
+          return got;
+        };
+        const CARD = 'ra-card-' + STAMP;
+        const SIGNER = 'ra-signer-' + STAMP;
+        const PLAIN = 'ra-plain-' + STAMP;
+        [CARD, SIGNER, PLAIN].forEach(function (who) {
+          ldapServer.createUser(who, {});
+        });
+        const own = await enrol(CARD, 'piv-auth');
+        const sign = await enrol(SIGNER, 'piv-sign');
+        await tick();
+        note(credentials.holdsPasskey(CARD) === false &&
+             credentials.recoveryCovered(CARD) === true &&
+             credentials.recoveryCovered(SIGNER) === false &&
+             credentials.recoveryCovered(PLAIN) === false,
+             'K1. a piv-auth certificate covers its holder; a piv-sign ' +
+             'one, or none, does not', own + ' / ' + sign);
+
+        rows('any');
+        await recoverBy(CARD, 'Card-Pass-111!');
+        note(doorOf(CARD) === '' &&
+             tryIn(CARD, { kind: 'password' }, ['pwd']).ok,
+             'K2. under any nothing is recorded and the password signs in',
+             doorOf(CARD));
+
+        rows('not-weaker');
+        await recoverBy(CARD, 'Card-Pass-222!');
+        let pw = tryIn(CARD, { kind: 'password' }, ['pwd']);
+        note(doorOf(CARD) === 'admin-reset' && !pw.ok &&
+             pw.code === 'STS-AUTHN-0381',
+             'K3. under not-weaker the link leaves a pending recovery and ' +
+             'the password is refused STS-AUTHN-0381',
+             doorOf(CARD) + ' ' + JSON.stringify(pw));
+        r = await signInAt({ username: CARD, password: 'Card-Pass-222!' });
+        note(recoveryStep(r) && !signedIn(r),
+             'K4. the screen offers the registration of a passkey rather ' +
+             'than locking them out',
+             JSON.stringify(r.view || r.text).slice(0, 240));
+
+        const before = credentials.recoveryPending(CARD);
+        const soft = await enrol(CARD, 'piv-auth');
+        let got = tryIn(CARD, card(soft));
+        note(!got.ok && got.code === 'STS-AUTHN-0381' &&
+             doorOf(CARD) === 'admin-reset',
+             'K5. a software certificate enrolled DURING the recovery does ' +
+             'not complete it', soft + ' ' + JSON.stringify(got));
+        await tick();
+        await recoverBy(CARD, 'Card-Pass-333!');
+        got = tryIn(CARD, card(soft));
+        note(!got.ok && (credentials.recoveryPending(CARD) || {}).at ===
+             before.at,
+             'K6. nor after a second recovery: the first instant is kept',
+             JSON.stringify([before, credentials.recoveryPending(CARD), got]));
+        got = tryIn(CARD, card(own, { cardAuth: true }));
+        note(!got.ok, 'K7. the card authentication key does not complete it',
+             JSON.stringify(got));
+        got = tryIn(CARD, card(own, { smartCard: false }));
+        note(!got.ok, 'K8. nor does a certificate that is not a smart card',
+             JSON.stringify(got));
+        got = tryIn(CARD, card(own));
+        note(got.ok && doorOf(CARD) === '',
+             'K9. the card they held before signs them in and completes it',
+             JSON.stringify(got));
+
+        await recoverBy(CARD, 'Card-Pass-444!');
+        got = tryIn(CARD, { kind: 'totp', first: card(own) },
+                    ['swk', 'otp'], 'mfa');
+        note(got.ok && doorOf(CARD) === '',
+             'K10. and so it does before a second factor',
+             JSON.stringify(got));
+
+        await recoverBy(CARD, 'Card-Pass-555!');
+        const issued = await enrol(CARD, 'piv-auth',
+          { kind: 'person', id: 'admin', admin: true, via: 'test',
+            hasEntry: true });
+        got = tryIn(CARD, card(issued));
+        note(got.ok && doorOf(CARD) === '',
+             'K11. a new card an administrator issued completes it',
+             issued + ' ' + JSON.stringify(got));
+
+        await recoverBy(PLAIN, 'Plain-Pass-111!');
+        pw = tryIn(PLAIN, { kind: 'password' }, ['pwd']);
+        note(pw.ok && doorOf(PLAIN) === '',
+             'K12. a person with neither is not held', JSON.stringify(pw));
+
+        rows('operator-only');
+        const mine = credentials.issuePasswordReset(CARD, { source: 'self' });
+        r = await spend(CARD, String(mine.token || ''), 'Card-Pass-666!');
+        note(r.status === HttpStatus.FORBIDDEN && /operator-only/.test(r.text),
+             'K13. under operator-only a self-service link is refused to a ' +
+             'card holder', r.status + ' ' + r.text.slice(0, 200));
+        config.clearOverride('est.allowedProfiles');
       }
 
       passkeyPolicy.reset('default');

@@ -530,7 +530,8 @@ class AccountReset {
     log.debug("Entering AccountReset.recoveryCheck(). " + door);
     passkeyPolicy.select(username, '');
     const refused = passkeyPolicy.recoveryRefusal({ username: username,
-      door: door, at: 'door', covered: credentials.holdsPasskey(username) });
+      door: door, at: 'door',
+      covered: credentials.recoveryCovered(username) });
     if (!refused) {
       log.debug("Leaving AccountReset.recoveryCheck(). Allowed.");
       return null;

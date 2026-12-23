@@ -18697,6 +18697,28 @@ not refused, and the default stays.
   passkey registered at the step sends `credential-change` (create) where it
   is written, so the portal's Security activity shows both.
 * Codes `STS-AUTHN-0380` to `0383`. `tests/recovery_assurance.js` holds it.
+* **A PIV CARD IS COVERED AS A PASSKEY IS (#3149, 2026-12-22).** Until then
+  "covered" was `holdsPasskey()` alone, and a person whose strong sign-in was
+  a card recovered with a mailed link. The question every caller asks is now
+  `credentials.recoveryCovered()`: `holdsPasskey()` or `holdsSmartCard()` (a
+  valid `piv-auth` certificate, or `stsPivCardUuid` where
+  `piv.externalIssuers` is set; unreadable certificates count as held).
+  **`smartCardAnswersRecovery()` says which card completes one**, and the
+  trap it closes is that a recovered password can enrol a certificate over
+  EST, and `piv-auth` proves nothing about where the key is: the certificate
+  must be older than the recovery, issued by another person who is an
+  administrator, or attested hardware. So **a pending recovery keeps its
+  FIRST instant**, or a second recovery would make a certificate enrolled
+  after the first look old. An activation link covers an enrolled card, not
+  an outside one, whose binding carries no date.
+* **A CARD BEFORE A SECOND FACTOR WAS FORGOTTEN (#3149).** Every finisher
+  names the factor that answered last, so `startSessionHere()` was told of a
+  one-time code and never of the card before it, which in product mode is
+  every card sign-in. The step carries `firstCredential` and
+  `answeredAfter()` puts it on the credential as `first`;
+  `certificateOf()` reads either. `pivCertificateUsed()` (#2009) had the same
+  fault: a re-issued card's predecessor was not revoked at first use. **A new
+  finisher of a step owes `answeredAfter()`.**
 * **A LOST SECURITY KEY (#1955 P1)** is the eighth source of a pending
   recovery, `lost-key`: the lost-key act writes it before it removes the
   person's last passkeys, `holdsPasskey()` keeps such a person covered while
