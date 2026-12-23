@@ -477,7 +477,7 @@ async function notOffered(w) {
 // Deleting one record, under a delegation that lists what may be done.
 async function notAPayment(w, alice) {
   log.debug('Entering notAPayment().');
-  const records = w.audience + '/records';
+  const records = w.audience + 'records';
   const agent = await approvedAgent(w, 'crm', {
     operations: ['delete_record', 'read_record'] });
   const subject = await w.signIn();
@@ -555,7 +555,7 @@ async function endsOne(w, alice, bob) {
     const act = function (id, operation) {
       return w.exchange(agent.client, subject, Object.assign(detailsOf({
         type: 'agent_transaction', transaction_id: name + id,
-        actions: [operation], identifier: w.audience + '/records/' + id,
+        actions: [operation], identifier: w.audience + 'records/' + id,
         details: { reason: 'Closed' } }), { agent_session: session.id }));
     };
     assert.ok(saying('authorization_pending')(
@@ -723,7 +723,7 @@ async function main() {
     domain: REALM + '.example.net', name: 'agent approvals (#3028)',
     overrides: { 'mail.transport': 'off' } });
   const w = await exchangeKit.world(BASE);
-  account = w.audience + '/accounts/1';
+  account = w.audience + 'accounts/1';
   const bobName = 'agp-bob-' + STAMP;
   await registry.ensurePerson(BASE, bobName, w.password);
   const alice = await portalSignin.signInToThePortal(BASE, w.username, null,

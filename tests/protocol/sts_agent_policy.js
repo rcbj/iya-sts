@@ -66,6 +66,7 @@ const NO_OPERATIONS = 'STS-AGENT-0420';
 const BOTH = worlds.SCOPE + ' openid';
 // What UserInfo answers for: a token for another API is refused there.
 const OWN = BASE + '/resource';
+const RESOURCE = 'sts-resource';
 
 const job = kit.counter(log);
 
@@ -287,6 +288,12 @@ async function test() {
     .json.hosts.filter(function (one) {
       return one.clientId === agent.client;
     })[0].id;
+  // UserInfo's API is an application of this realm's own, and the person's
+  // token gets there as it gets to the tool.
+  await kit.admin(BASE, '/applications/add', { application: w.web,
+    attribute: 'appAllowedToDelegateTo', value: RESOURCE });
+  await kit.admin(BASE, '/applications/add', { application: RESOURCE,
+    attribute: 'appAllowedToActOnBehalfOf', value: agent.client });
   await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [w.scope,
     'openid'], heldScopes: [w.scope, 'openid'],
     audiences: [w.audience, OWN], operations: ['read', 'list'] });

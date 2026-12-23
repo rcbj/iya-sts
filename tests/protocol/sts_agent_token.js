@@ -59,7 +59,9 @@
 // for the web application, which delegates to the APIs, and each API accepts
 // the agents' clients (`agent_exchange_kit.js` argues it). A scope is asked
 // for and delegated by its identifier (`READ`), and a token for the tool
-// carries its name (`READ_NAME`).
+// carries its name (`READ_NAME`). An agent hands its work on with a token for
+// the next agent's client (`handedTo()`), which is the application that then
+// exchanges it.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -158,6 +160,23 @@ async function agentClient(name, fields) {
   return made;
 }
 
+function audienceOf(agent) {
+  log.debug('Entering audienceOf().');
+  log.debug('Leaving audienceOf().');
+  return 'https://' + agent.client + '.example.com';
+}
+
+// `from`, holding a token for the application `source`, may be issued one
+// for the client of `to`.
+async function hands(source, from, to) {
+  log.debug('Entering hands().');
+  await kit.admin(BASE, '/applications/add', { application: source,
+    attribute: 'appAllowedToDelegateTo', value: to.client });
+  await kit.admin(BASE, '/applications/add', { application: to.client,
+    attribute: 'appAllowedToActOnBehalfOf', value: from.client });
+  log.debug('Leaving hands().');
+}
+
 function token(client, form) {
   log.debug('Entering token(). ' + form.grant_type);
   log.debug('Leaving token().');
@@ -193,6 +212,15 @@ function refusal(status, error) {
     return r.status === status && r.json.error === error &&
       !r.json.access_token;
   };
+}
+
+// The token `from` is issued for the next agent, from `subject`.
+async function handedTo(from, to, subject) {
+  log.debug('Entering handedTo().');
+  const r = await exchange(from.client, subject,
+    { resource: audienceOf(to), scope: 'openid' });
+  log.debug('Leaving handedTo().');
+  return issued(r, 'a token for the next agent');
 }
 
 function issued(r, what) {
@@ -236,8 +264,10 @@ async function overlap() {
   await kit.host(BASE, world.alice, world.a.client);
   await kit.host(BASE, world.alice, world.b.client);
   world.first = await kit.delegate(BASE, world.alice, world.a.urn,
-    world.alice, { scopes: [READ], heldScopes: [READ, WRITE],
-      audiences: [AUDIENCE], depth: 2, delegates: [world.b.urn] });
+    world.alice, { scopes: [READ, 'openid'],
+      heldScopes: [READ, WRITE, 'openid'],
+      audiences: [AUDIENCE, audienceOf(world.b), audienceOf(world.c)],
+      depth: 2, delegates: [world.b.urn] });
   const r = await exchange(world.a.client, world.person);
   world.forPerson = issued(r, 'the agent\'s exchange');
   const seen = await introspect(world.forPerson);
@@ -278,12 +308,14 @@ async function situations() {
   log.debug('Entering situations().');
   const onward = await kit.delegate(BASE, world.a.urn, world.b.urn,
     world.alice, {
-    parent: world.first.id, scopes: [READ], heldScopes: [READ],
-    audiences: [AUDIENCE], depth: 1 });
+    parent: world.first.id, scopes: [READ, 'openid'],
+    heldScopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(world.c)], depth: 1 });
   const own = issued(await token(world.a.client, {
     grant_type: 'client_credentials', scope: 'openid', resource: AUDIENCE }),
   'the agent\'s own token');
-  const nested = issued(await exchange(world.b.client, world.forPerson),
+  const nested = issued(await exchange(world.b.client,
+    await handedTo(world.a, world.b, await signIn())),
     'the second agent\'s exchange');
   const seen = { person: await introspect(world.person, false, WEB),
     forPerson: await introspect(world.forPerson),
@@ -313,10 +345,11 @@ async function situations() {
     assert.strictEqual(acting.act.act, undefined, told);
     assert.strictEqual(seen.forAgent.act.sub, world.b.urn);
   });
-  const third = await agentClient('third');
-  await kit.host(BASE, world.alice, third.client);
+  await kit.host(BASE, world.alice, world.c.client);
+  const presented = await handedTo(world.b, world.c,
+    await handedTo(world.a, world.b, await signIn()));
   await kit.refusedAs(BASE, 'STS-AGENT-0105', function () {
-    return exchange(third.client, nested);
+    return exchange(world.c.client, presented);
   }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
   job.check('15. a presented chain gives a third agent nothing',
     function () {});
@@ -542,8 +575,9 @@ async function readAgain() {
   const below = await agentClient('lower');
   await kit.host(BASE, world.alice, above.client);
   await kit.host(BASE, world.alice, below.client);
-  const terms = { scopes: [READ], heldScopes: [READ],
-    audiences: [AUDIENCE] };
+  await hands(WEB, above, below);
+  const terms = { scopes: [READ, 'openid'], heldScopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(below)] };
   const issue = async function (extra) {
     const row = await kit.delegate(BASE, world.alice, above.urn,
       world.alice, Object.assign({ depth: 2, delegates: [below.urn] },
@@ -557,7 +591,8 @@ async function readAgain() {
     const made = await issue();
     await kit.delegate(BASE, above.urn, below.urn, world.alice,
       Object.assign({ parent: made.row.id, depth: 1 }, terms));
-    made.value = issued(await exchange(below.client, made.value),
+    made.value = issued(await exchange(below.client,
+      await handedTo(above, below, await signIn(ALICE))),
       'the second agent\'s token');
     await introspect(made.value);
     return made;
@@ -638,7 +673,7 @@ async function whoIsAnAgent() {
   });
   job.check('10. a DN under another OU is not an agent', function () {});
   const direct = await token(world.a.client, { grant_type: EXCHANGE,
-    subject_token: world.forPerson, subject_token_type: TYPE +
+    subject_token: await signIn(), subject_token_type: TYPE +
       'access_token', resource: ELSEWHERE, scope: 'openid' });
   job.check('10. an agent named by its urn is held to its relationship',
     function () {
@@ -1045,20 +1080,20 @@ async function parentRevoked() {
   for (const one of pair) {
     await kit.host(BASE, world.alice, one.client);
   }
-  const terms = { scopes: [READ], audiences: [AUDIENCE] };
+  await hands(WEB, pair[0], pair[1]);
+  const terms = { scopes: [READ, 'openid'],
+    audiences: [AUDIENCE, audienceOf(pair[1])] };
   const top = await kit.delegate(BASE, world.alice, pair[0].urn,
     world.alice, Object.assign({ depth: 2, delegates: [pair[1].urn] },
       terms));
   await kit.delegate(BASE, pair[0].urn, pair[1].urn,
     world.alice, Object.assign({ parent: top.id, depth: 1 }, terms));
   // Each exchange opens the session it runs in.
-  const first = issued(await exchange(pair[0].client, await signIn()),
-    'the parent agent');
+  const first = await handedTo(pair[0], pair[1], await signIn());
   issued(await exchange(pair[1].client, first), 'the child agent');
   const before = await liveSessions(pair);
   // A token the child has not exchanged, bought before the revoke.
-  const unused = issued(await exchange(pair[0].client, await signIn()),
-    'the parent agent again');
+  const unused = await handedTo(pair[0], pair[1], await signIn());
   await kit.admin(BASE, '/agent-delegations/revoke', { id: top.id });
   const bad = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
   const above = await exchange(pair[0].client, await signIn());
@@ -1206,6 +1241,9 @@ async function main() {
   world.bob = await kit.personDn(BASE, BOB);
   world.a = await agentClient('a');
   world.b = await agentClient('b');
+  world.c = await agentClient('c');
+  await hands(WEB, world.a, world.b);
+  await hands(world.b.client, world.b, world.c);
   world.person = await signIn();
   await withoutDelegation();
   await overlap();

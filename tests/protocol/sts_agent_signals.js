@@ -206,7 +206,7 @@ async function repeats(world) {
   const asked = await world.exchange(agent.client, await world.signIn(), {
     authorization_details: JSON.stringify([{ type: "agent_transaction",
       transaction_id: "run-1", actions: ["delete"],
-      identifier: world.audience + "/exports",
+      identifier: world.audience + "exports",
       details: { reason: "expired" } }]) });
   assert.strictEqual(asked.json.error, "authorization_pending", asked.text);
   const portal = await portalSignin.signInToThePortal(world.base,

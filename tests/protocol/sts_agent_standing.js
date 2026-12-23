@@ -167,7 +167,7 @@ async function agentFor(w, name, named) {
   agent.act = function (changed, extra) {
     const detail = Object.assign({ type: 'agent_transaction',
       transaction_id: fresh(), actions: ['delete'],
-      identifier: w.audience + '/exports',
+      identifier: w.audience + 'exports',
       details: { reason: 'expired', megabytes: '500' } }, changed || {});
     return w.exchange(agent.client, subject, Object.assign({
       authorization_details: JSON.stringify([detail]) }, extra || {}));
@@ -392,7 +392,7 @@ async function hundred(w, alice) {
       assert.strictEqual(Date.parse(row.endsAt) - Date.parse(row.at),
                          DAYS * DAY_MS);
       assert.deepStrictEqual([row.operation, row.resource, row.chosenBy],
-        ['delete', w.audience + '/exports', w.username]);
+        ['delete', w.audience + 'exports', w.username]);
       assert.deepStrictEqual(row.limits.map(function (one) {
         return [one.name, one.value, one.limit];
       }).sort(), [['megabytes', '500', 'up-to'],
@@ -440,7 +440,7 @@ async function limits(w, alice) {
     limits: ['exact:reason', 'up-to:megabytes'] });
   const small = { reason: 'expired', megabytes: '1' };
   for (const changed of [{ actions: ['archive'] },
-    { identifier: w.audience + '/invoices' },
+    { identifier: w.audience + 'invoices' },
     { details: { reason: 'cancelled', megabytes: '1' } },
     { details: { reason: 'expired', megabytes: '500.01' } },
     { details: { megabytes: '1' } }, { details: { reason: 'expired' } },
@@ -473,7 +473,7 @@ async function payment(w, alice) {
   log.debug('Entering payment().');
   const agent = await agentFor(w, 'payer', true);
   const pay = function (amount, payee) {
-    return { actions: ['pay'], identifier: w.audience + '/accounts/1',
+    return { actions: ['pay'], identifier: w.audience + 'accounts/1',
       details: undefined, payee: payee || 'Acme Ltd', amount: amount,
       currency: 'EUR' };
   };

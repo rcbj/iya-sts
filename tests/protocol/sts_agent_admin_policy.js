@@ -173,7 +173,8 @@ async function setUp() {
   await kit.admin(BASE, '/rbac/grant', { username: world.ada.name,
     role: 'write' });
   await kit.admin(BASE, '/applications/create', { identifier: CLIENT,
-    kind: 'oauth2-client', name: CLIENT, protocols: ['oauth2', 'oidc'], fields: {
+    kind: 'oauth2-client', name: CLIENT,
+    protocols: ['oauth2', 'oidc'], fields: {
       oauthClientId: [CLIENT], oauthClientSecret: SECRET,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthGrantType: ['authorization_code'], oauthResponseType: ['code'],

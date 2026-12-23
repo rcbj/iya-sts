@@ -78,6 +78,7 @@ const DEVICE_APP = 'agm-device-' + STAMP;
 const TLS_APP = 'agm-tls-' + STAMP;
 const WORKER = 'agm-worker-' + STAMP;
 const PLAIN = 'agm-plain-' + STAMP;
+const PLAIN_API = 'https://' + PLAIN + '.example.net';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
@@ -328,7 +329,8 @@ async function known() {
 
 async function strangers() {
   log.debug('Entering strangers().');
-  await application(PLAIN, {}, ['client_credentials']);
+  await application(PLAIN, { oauthAudience: [PLAIN_API] },
+    ['client_credentials']);
   const before = await figures();
   issued(await token(PLAIN, { grant_type: 'client_credentials',
     scope: SCOPE }), 'an ordinary client');
@@ -504,7 +506,7 @@ async function second() {
     delegator: world.alice, delegate: agent, sponsor: world.bob,
     scopes: [SCOPE], heldScopes: [SCOPE],
     operations: ['read'], approval: 'none',
-    audiences: ['https://' + PLAIN + '.example.net'],
+    audiences: [PLAIN_API],
     expiresAt: '2099-01-01T00:00:00Z' });
   await asHost(world.second, '/agent-delegations/revoke',
     { id: held.relationship.id });
@@ -533,11 +535,10 @@ async function acts() {
   log.debug('Entering acts().');
   const agent = 'urn:uuid:' + await register(world.second, 'three');
   await kit.admin(BASE, '/agents/activate', { id: agent.slice(9) });
-  const audience = 'https://' + PLAIN + '.example.net';
   const held = await kit.delegate(BASE, world.alice, agent, world.bob, {
     scopes: [SCOPE], heldScopes: [SCOPE],
     operations: ['read'], approval: 'none',
-    audiences: [audience] });
+    audiences: [PLAIN_API] });
   // The enforcement point that asks, a client of its own.
   await kit.admin(BASE, '/permissions/grant-permission', { client: PLAIN,
     permission: 'urn:sts:authzen-api:authzen:evaluate' });
@@ -549,7 +550,7 @@ async function acts() {
     scope: 'authzen:evaluate', resource: BASE + '/access/v1' }),
   'the enforcement point');
   const before = await figures();
-  const one = await kit.openSession(BASE, agent, held.id, audience);
+  const one = await kit.openSession(BASE, agent, held.id, PLAIN_API);
   await kit.admin(BASE, '/agent-sessions/terminate', { id: one.id });
   const asked = await kit.call('POST', BASE + '/access/v1/evaluation', {
     subject: { type: 'agent', id: agent }, action: { name: 'erase' },
