@@ -590,8 +590,8 @@ class AgentExchange {
   /**
    * Which of the four situations this presenter is.
    *
-   * A second agent, on the actor or in the recorded chain, is an
-   * agent acting for an agent. The chain is counted. It is not the
+   * A second agent, on the actor, in the recorded chain or above
+   * the relationship, is an agent acting for an agent. The chain is counted. It is not the
    * presenter. A subject that is the agent, with no agent actor, is
    * the sponsor case. Anything else with a presenter is an agent
    * acting for a person.
@@ -614,8 +614,12 @@ class AgentExchange {
       i += 1;
     }
     let situation = 'agent-for-person';
+    // Only an agent delegates below another delegation, so a parent says
+    // an agent let this one act. The act chain names agents by their
+    // clients, and does not show it.
+    const onward = !subjectAgent && this.below(norm.relationship);
     if ((subjectAgent && actorAgent &&
-        !this.same(norm.subject, norm.actorSub)) || other) {
+        !this.same(norm.subject, norm.actorSub)) || other || onward) {
       situation = 'agent-for-agent';
     } else if (subjectAgent && !actorAgent) {
       situation = 'agent-for-sponsor';
@@ -1195,6 +1199,20 @@ class AgentExchange {
     }
     log.debug("Leaving AgentExchange.named().");
     return named;
+  }
+
+  /**
+   * Whether the relationship was made under another one.
+   *
+   * @param relationship - the caller's relationship
+   * @returns true when it names a parent
+   */
+  private below(relationship: unknown): boolean {
+    log.debug("Entering AgentExchange.below().");
+    const body = this.record(relationship);
+    const out = !!(body && this.text(body.parent));
+    log.debug("Leaving AgentExchange.below().");
+    return out;
   }
 
   /**

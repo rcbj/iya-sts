@@ -91,7 +91,6 @@ async function agentClient(name) {
     oauthAudience: ['https://' + client + '.example.com'],
     oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
     appDelegationSemantics: ['delegation', 'impersonation'],
-    appDefaultDelegationSemantics: 'impersonation',
     appAllowedToDelegateTo: [TOOL, OTHER] });
   const made = await kit.agent(BASE, ALICE, client, name + ' ' + STAMP);
   log.debug('Leaving agentClient().');
@@ -187,6 +186,13 @@ async function overlap() {
   const away = await exchange(world.a.client, world.person,
     { resource: ELSEWHERE });
   const other = await exchange(world.b.client, world.person);
+  const hidden = await exchange(world.a.client, world.person,
+    { exchange_semantics: 'impersonation' });
+  job.check('2. an impersonation, which would not name the agent, is ' +
+    'refused', function () {
+    assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(hidden),
+      hidden.text.slice(0, 300));
+  });
   job.check('2. another audience, and another agent, are refused',
     function () {
       [away, other].forEach(function (one) {
@@ -230,8 +236,8 @@ async function situations() {
   const chained = JSON.stringify(seen.forAgent.act || {});
   job.check('3. the second agent\'s token carries both actors',
     function () {
-      assert.ok(chained.indexOf(world.a.urn) >= 0 &&
-        chained.indexOf(world.b.urn) >= 0, chained);
+      assert.ok(chained.indexOf(world.a.client) >= 0 &&
+        chained.indexOf(world.b.client) >= 0, chained);
     });
   log.debug('Leaving situations().');
 }
