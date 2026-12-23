@@ -148,11 +148,13 @@ function purpose(who, text) {
   return api('/agents/update', { id: world.agent, purpose: text }, who);
 }
 
-function operators(who) {
+// The operators, with one more. A list that is what the agent has already is
+// no change, and no question.
+function operators(who, added) {
   log.debug('Entering operators(). ' + who);
   log.debug('Leaving operators().');
   return api('/agents/update', { id: world.agent,
-    operators: [world.oper.name, world.ada.name] }, who);
+    operators: [world.oper.name, world[added].name] }, who);
 }
 
 function restore(who, id) {
@@ -211,7 +213,7 @@ async function builtIn() {
   refuses(await api('/agents/update', { id: world.agent,
     sponsor: world.oper.name }, 'oper'),
   '1. an operator does not change the sponsor');
-  refuses(await operators('oper'), '1. nor the operators');
+  refuses(await operators('oper', 'ada'), '1. nor the operators');
   const hold = await kit.hold(BASE, world.ada.dn, world.host);
   await refusesAs('STS-AGENT-0471', function () {
     return restore('ada', hold);
@@ -228,13 +230,13 @@ async function edited() {
   permits(await purpose('ada', 'five'), '2. and not an administrator');
   await policy({ operatorProtectedAttributes: 'owner, sponsor',
                  forbidLiftingOwnHold: 'no' });
-  permits(await operators('oper'),
+  permits(await operators('oper', 'ada'),
     '2. a policy that does not keep the operators lets an operator');
   const hold = await kit.hold(BASE, world.ada.dn, world.host);
   permits(await restore('ada', hold),
     '2. and one that lets a person lift their own hold does');
   await kit.admin(BASE, '/xacml/delete', { name: POLICY });
-  refuses(await operators('oper'),
+  refuses(await operators('oper', 'nell'),
     '2. the stored policy deleted, the answer is what it was');
   permits(await purpose('owner', 'six'), '2. for the owner too');
   log.debug('Leaving edited().');
