@@ -450,7 +450,7 @@ impl Trust {
         connection: Option<ConnectionFacts>,
     ) -> Option<PeerCertificate> {
         let tls = connection?.tls?;
-        let (leaf, chain) = tls.peer_chain.split_first()?;
+        let (leaf, chain) = tls.leaf_and_path()?;
         let presented = self.door.presented(&Handshake {
             leaf: leaf.clone(),
             chain: chain.to_vec(),

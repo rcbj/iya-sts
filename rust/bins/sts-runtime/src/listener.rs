@@ -373,6 +373,13 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
     let verify = ssl.verify_result();
     let presented = !peer_chain.is_empty();
     let authorized = presented && verify.as_raw() == 0;
+    let verified_chain: Vec<Vec<u8>> = ssl
+        .verified_chain()
+        .filter(|_| authorized)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.to_der().ok())
+        .collect();
     let cipher = ssl
         .current_cipher()
         .and_then(|c| c.standard_name())
@@ -408,6 +415,7 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
             None
         },
         peer_chain,
+        verified_chain,
     }
 }
 
