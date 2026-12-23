@@ -8986,51 +8986,6 @@ class OAuth2Server {
   }
 
   /**
-   * The restriction hold for an agent the pure grant would issue.
-   *
-   * `hostId` is a host this process already accepted. Absent, the
-   * check is asked with no host and refuses. A string the host store
-   * does not return is that store's refusal. The raw string is not
-   * passed through as a host that matches itself.
-   *
-   * @param agentId - the agent party
-   * @param hostId - the accepted host id, or not one
-   * @returns the refusal, or null when the agent may proceed
-   */
-  private agentGrantHold(agentId: string, hostId: unknown): Json {
-    const { log } = this.deps;
-    log.debug("Entering OAuth2Server.agentGrantHold().");
-    const holds = require('../common/agent_holds');
-    const named = typeof hostId === 'string' ? hostId.trim() : '';
-    let checked: Json = null;
-    if (!named) {
-      checked = holds.check({ agentId: agentId });
-    } else {
-      const hosts = require('../common/agent_hosts');
-      const got = hosts.get(named);
-      const host = got && got.host;
-      const id = host && got.ok === true ? String(host.id || '') : '';
-      if (got && got.ok === true && id) {
-        checked = holds.check({
-          agentId: agentId,
-          hostId: id,
-          hosts: [{ id: id }]
-        });
-      } else if (got && got.ok !== true) {
-        checked = got;
-      } else {
-        checked = holds.check({ agentId: agentId });
-      }
-    }
-    let refused: Json = null;
-    if (!checked || checked.ok !== true) {
-      refused = checked;
-    }
-    log.debug("Leaving OAuth2Server.agentGrantHold().");
-    return refused;
-  }
-
-  /**
    * A situation field the projection already returned, or ''.
    *
    * Only a non-empty string is carried. An object, a blank and a
@@ -9083,11 +9038,13 @@ class OAuth2Server {
    * host store does not return is that refusal.
    *
    * @param input - `kind` (`wag` or `id-jag`), `clientId`, `parties`,
-   *   `delegators`, `scope`, `audiences`, `holderJkt`,
-   *   `holderRequired`, `nbf`, `iat`. A `hostId` member is ignored
+   *   `delegators`, `subject`, `scope`, `audiences`, `holderJkt`,
+   *   `holderRequired`, `nbf`, `iat`, and the `agentSession` the request
+   *   named. A `hostId` member is ignored
    * @param hostId - the accepted host id, or omitted so the client's
    *   one bound host is used
-   * @returns `{ applies: false }`, a refusal, or the intersection
+   * @returns `{ applies: false }`, a refusal, or the intersection with
+   *   the `claims` the token carries
    */
   private applyAgentGrant(input: Json, hostId?: unknown): Json {
     const { log } = this.deps;
@@ -9169,16 +9126,10 @@ class OAuth2Server {
       // None, or two, is the call with no host, so the missing-host
       // refusal still happens. A string the host store does not know
       // is the store's refusal, not a host that matches itself.
-      let held: Json = null;
-      if (hostId === undefined) {
-        const hosts = require('../common/agent_hosts');
-        const found = hosts.hostForClient(clientId);
-        // The real host id when one client has one host. '' is
-        // none or two, and the hold is asked with no host.
-        held = this.agentGrantHold(agentId, found);
-      } else {
-        held = this.agentGrantHold(agentId, hostId);
-      }
+      let held: Json = require('./agent_renewal').hold(agentId,
+        String(relationship.id), hostId === undefined
+          ? require('../common/agent_hosts').hostForClient(clientId)
+          : hostId);
       if (!held) {
         held = require('../common/agents').issuanceRefusal(agentId,
           relationship);
@@ -9188,9 +9139,30 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.applyAgentGrant(). Held.");
         return refused;
       }
+      const session = require('../common/agent_sessions').resolve({
+        agentId: agentId,
+        delegationId: relationship.id,
+        audience: granted.audiences[0],
+        named: body.agentSession
+      });
+      if (session.ok !== true) {
+        const refused = this.agentGrantRefused(session);
+        log.debug("Leaving OAuth2Server.applyAgentGrant(). The session.");
+        return refused;
+      }
+      const subjectIsAgent = this.exchangeAgentId(
+        [String(body.subject || '')], clientId) !== '';
       const out = {
         applies: true,
         refused: false,
+        claims: {
+          situation: subjectIsAgent ? 'agent-for-sponsor'
+            : 'agent-for-person',
+          subject: subjectIsAgent ? agentId : String(body.subject || ''),
+          actor: subjectIsAgent ? '' : agentId,
+          relationshipId: String(relationship.id),
+          sessionId: session.session.id
+        },
         scopes: granted.scopes,
         audiences: granted.audiences,
         stsAgent: stsFromMap || String(granted.stsAgent || '')
@@ -9206,51 +9178,6 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.applyAgentGrant(). Fault.");
       return refused;
     }
-  }
-
-  /**
-   * The delegation from the agent a subject token was issued to, to the
-   * agent now presenting it (#3028): alice let A act, and A let B. The
-   * token's `act` chain is not read. Its `relationshipId` says which stored
-   * relationship it was issued on, and everything else is the register's:
-   * the next row has to be live, made under that one, and lead back to a
-   * delegation the subject made.
-   *
-   * @param subject - the verified subject token's claims
-   * @param actorAgent - the presenting agent's id
-   * @param subjectParty - the subject, as the register names it
-   * @returns the live relationship, or null
-   */
-  private onwardDelegation(subject: Json, actorAgent: string,
-      subjectParty: string): Json {
-    const { log } = this.deps;
-    log.debug("Entering OAuth2Server.onwardDelegation().");
-    const delegations = require('../common/agent_delegations');
-    const named = this.agentClaimText(subject.relationshipId);
-    const from = named ? delegations.read(named) : null;
-    const hop = from && from.ok === true
-      ? delegations.live(from.relationship.delegate, actorAgent) : null;
-    if (!hop || hop.ok !== true ||
-        hop.relationship.parent !== from.relationship.id) {
-      log.debug("Leaving OAuth2Server.onwardDelegation(). None.");
-      return null;
-    }
-    // The register refuses a cycle; `seen` is what bounds a damaged one.
-    const seen: string[] = [];
-    let row = from.relationship;
-    while (row && row.parent && seen.indexOf(row.id) < 0) {
-      seen.push(row.id);
-      const above = delegations.read(row.parent);
-      row = above && above.ok === true ? above.relationship : null;
-    }
-    const party = delegations.AgentDelegations.party;
-    const root = row && !row.parent ? party(row.delegator) : null;
-    const person = party(subjectParty);
-    const out = root && person && root.identity === person.identity
-      ? hop.relationship : null;
-    log.debug("Leaving OAuth2Server.onwardDelegation(). " +
-              (out ? 'Found.' : 'Not the subject\'s.'));
-    return out;
   }
 
   /**
@@ -9285,22 +9212,19 @@ class OAuth2Server {
    * the projection's sentence and the code it already marked.
    * An acceptance carries the projected lists, and situation,
    * subject, actor and relationshipId when each is already a
-   * non-empty string. The execution session id is added the
-   * same way, from that agent's newest live row, and not from
-   * the subject token. A host id is not written onto the call.
+   * non-empty string. The execution session is the projection's:
+   * the one the request named in `agent_session`, or the one it
+   * settled. A host id is not written onto the call.
    * A standing approval id on the subject is counted first.
    * When the relationship requires an approval, that check is
    * next and reads payment fields from the subject token only.
    * A promise is returned only when standing.run() or redeem()
-   * was called. After that, stored risk facts are read when the
-   * agent, the relationship id and the session id are already
-   * non-blank.
-   * That session id stays the subject token's sid. A facts
-   * refusal has the same shape and does not copy the four or
-   * the execution session.
+   * was called. After that, the stored risk facts are read. A facts
+   * refusal has the same shape and copies none of the claims.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
-   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`
+   *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
+   *   and the optional `agentSession` the request named
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
    *   lists, or a promise of that only when standing.run() or
    *   redeem() was called
@@ -9373,8 +9297,8 @@ class OAuth2Server {
         if (hop && hop.ok === true && hop.relationship) {
           relationship = hop.relationship;
         } else if (actorAgent && !subjectAgent) {
-          relationship = this.onwardDelegation(subject, actorAgent,
-            String(subjectLive || ''));
+          relationship = require('./agent_exchange').onward(subject,
+            actorAgent, String(subjectLive || ''));
         }
       } catch (e) {
         // live() could not be asked. The policy's row, when it kept
@@ -9402,11 +9326,13 @@ class OAuth2Server {
       clientId: clientId,
       subject: subjectShown,
       actor: actorShown,
-      sessionId: this.subjectSession(subject),
+      sessionId: String(input.agentSession || ''),
+      signOnSession: this.subjectSession(subject),
       audience: audiences[0] || '',
       scope: scopeWords.join(' '),
       resource: input.resource,
       exchangeId: String(subject.jti || ''),
+      expiresAt: Number(subject.exp) || undefined,
       requested: {
         scopes: scopeWords,
         audiences: audiences,
@@ -9422,6 +9348,11 @@ class OAuth2Server {
     }
     if (relationship) {
       call.relationship = relationship;
+      // This agent's own token, presented again: it runs in the session it
+      // was issued in, and in no other.
+      if (subject.relationshipId === relationship.id) {
+        call.priorSessionId = this.agentClaimText(subject.sessionId);
+      }
     }
     let evaluated: Json = null;
     try {
@@ -9458,6 +9389,13 @@ class OAuth2Server {
       throw e;
     }
     if (!evaluated || evaluated.applies !== true) {
+      if (call.sessionId) {
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). A session " +
+                  "with no agent.");
+        return { skip: false, refused: true, code: 'STS-AGENT-0396',
+                 sentence: 'An execution session is an agent\'s, and no ' +
+                           'agent is a party to this exchange.' };
+      }
       log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
                 "No projection.");
       return { skip: true };
@@ -9520,6 +9458,8 @@ class OAuth2Server {
         return Promise.resolve(pending).then(function (result) {
           if (result && result.ok === true) {
             call.approvalSpent = true;
+            require('../common/agent_correlation').append(
+              evaluated.sessionId, 'approval', standingId);
             const accepted = self.finishTokenExchangeProjection(
               evaluated, agentId, call);
             log.debug("Leaving " +
@@ -9759,6 +9699,8 @@ class OAuth2Server {
             sentence: String(sentence)
           };
         }
+        require('../common/agent_correlation').append(
+          evaluated.sessionId, 'approval', approvalId);
         const accepted = self.finishTokenExchangeProjection(
           evaluated, agentId, call);
         log.debug("Leaving " +
@@ -9808,19 +9750,16 @@ class OAuth2Server {
     const { log, errorCodes } = this.deps;
     log.debug("Entering " +
       "OAuth2Server.finishTokenExchangeProjection().");
-    // A missing relationship id or session id is not filled in, and
-    // a projection that already passed is not refused for that. The
-    // stored facts are read only when the agent, that id and the
-    // session id are already non-blank. A level of HIGH with ok true
+    // The stored facts are read for every agent issuance. The session is
+    // the person's sign-on session where the subject token rests on one,
+    // and otherwise the execution session. A level of HIGH with ok true
     // is not a refusal, and no score is written.
     const heldRelationship = call.relationship;
     const relationshipText = heldRelationship &&
       typeof heldRelationship.id === 'string' ?
       heldRelationship.id : '';
-    const sessionReady = typeof call.sessionId === 'string' &&
-      call.sessionId.trim() !== '';
-    if (evaluated.ok === true && agentId.trim() !== '' &&
-        relationshipText.trim() !== '' && sessionReady) {
+    const executionSession = this.agentClaimText(evaluated.sessionId);
+    if (evaluated.ok === true && agentId.trim() !== '') {
       let assessed: Json = null;
       let failed = false;
       try {
@@ -9829,7 +9768,7 @@ class OAuth2Server {
         assessed = facts.evaluate({
           subject: agentId,
           relationshipId: relationshipText,
-          sessionId: call.sessionId,
+          sessionId: call.signOnSession || executionSession,
           realm: realms.currentId()
         });
       } catch (e) {
@@ -9862,6 +9801,8 @@ class OAuth2Server {
           sentence: sentence
         };
       }
+      require('../common/agent_correlation').append(executionSession, 'risk',
+        assessed.level);
     }
     const issuedScopes = (Array.isArray(evaluated.scopes) ?
       evaluated.scopes : []).map(function (one: Json): string {
@@ -9895,7 +9836,8 @@ class OAuth2Server {
     if (issuedSubject) {
       out.subject = issuedSubject;
     }
-    const issuedActor = this.agentClaimText(evaluated.actor);
+    const issuedActor = this.agentClaimText(evaluated.actor) ||
+      this.agentClaimText(evaluated.actor && evaluated.actor.sub);
     if (issuedActor) {
       out.actor = issuedActor;
     }
@@ -9913,39 +9855,9 @@ class OAuth2Server {
         !require('../common/agent_approvals').requiresApproval(
           call.relationship);
     }
-    // The execution session (#3028). The subject token's sid stays
-    // the facts argument above. This id is the newest live row for
-    // the agent already named, walked from the end of that agent's
-    // index. Audience and delegation are not filters. Two live rows
-    // do not refuse: the newest wins. No row leaves the claim off.
-    // A throw omits it and does not refuse the exchange. The request
-    // is not read for an id.
-    let found = '';
-    try {
-      const agentSessions = require('../common/agent_sessions');
-      const listed = agentSessions.forAgent(agentId);
-      const rows = listed && Array.isArray(listed.sessions) ?
-        listed.sessions : [];
-      let i = rows.length - 1;
-      while (i >= 0 && !found) {
-        const row = rows[i];
-        const same = !!(row && row.live === true &&
-          row.agentId === agentId);
-        if (same && typeof row.id === 'string' && row.id) {
-          found = row.id;
-        }
-        i -= 1;
-      }
-    } catch (e) {
-      // The session index could not be read. The exchange already
-      // passed, so the claim is omitted and the token is still issued.
-      log.debug("Caught in OAuth2Server.finishTokenExchangeProjection(): " +
-                ((e && e.message) || e));
-      found = '';
-    }
-    const sessionClaim = this.agentClaimText(found);
-    if (sessionClaim) {
-      out.sessionId = sessionClaim;
+    // The execution session the projection settled (`agent_sessions.ts`).
+    if (executionSession) {
+      out.sessionId = executionSession;
     }
     log.debug("Leaving OAuth2Server.finishTokenExchangeProjection().");
     return out;
@@ -20529,6 +20441,8 @@ class OAuth2Server {
         clientId: String(client.client_id || ''),
         parties: assertionParties,
         delegators: assertionParties,
+        subject: checked.subject,
+        agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
         holderJkt: dpopJkt,
@@ -20636,6 +20550,7 @@ class OAuth2Server {
         user: subject,
         sub: subjectIsAgent ? stsAgent : undefined,
         sts_agent: stsAgent || undefined,
+        ...(agentGrant.claims || {}),
         client_id: client.client_id,
         act: agentGrant.applies === true && tokenAct &&
           typeof tokenAct === 'object' ? tokenAct : undefined,
@@ -20796,6 +20711,8 @@ class OAuth2Server {
         clientId: String(client.client_id || ''),
         parties: samlParties,
         delegators: samlParties,
+        subject: checked.subject,
+        agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
         holderJkt: dpopJkt,
@@ -20867,6 +20784,7 @@ class OAuth2Server {
         user: subject,
         client_id: client.client_id,
         sts_agent: agentApplies ? agentGrant.stsAgent : undefined,
+        ...(agentGrant.claims || {}),
         // No refresh token beside an agent's, as for the JWT profile.
         withRefresh: !agentApplies,
         scope: (agentApplies ? agentGrant.scopes : checked.scope).join(' '),
@@ -21418,6 +21336,14 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.tokenGrant().");
         return self.oauthError(res, 400, 'invalid_request',
                                'The subject_token has been revoked.');
+      }
+      if (subjectVerified && !subjectAssertion && !subjectKerberos &&
+          self.agentTokenEnded(subject)) {
+        errorCodes.mark(res, 'STS-AGENT-0395');
+        log.debug("Leaving OAuth2Server.tokenGrant(). An agent's token.");
+        return self.oauthError(res, 400, 'invalid_request',
+                               'The delegation or the session the ' +
+                               'subject_token was issued on has ended.');
       }
       let act;
       // The actor_token's claims, verified in product and read in development
@@ -22168,7 +22094,8 @@ class OAuth2Server {
             : String(subject.scope || ''),
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource
+          resource: body.resource,
+          agentSession: body.agent_session
         });
         if (projected.refused === true) {
           if (projected.code) {
@@ -22345,7 +22272,8 @@ class OAuth2Server {
           scope: issuedScope,
           audiences: issuedAudiences,
           resources: requestedResources,
-          resource: body.resource
+          resource: body.resource,
+          agentSession: body.agent_session
         });
         const askedTokenType =
           String(body.requested_token_type || '').trim();
@@ -22357,8 +22285,7 @@ class OAuth2Server {
         // ID-JAG whose projection did not skip is the pure check.
         // This handler passes no host id. The grant looks up the one
         // host bound to the authenticated client. A host on the body
-        // is not authority. A workload grant has no situation or
-        // execution session.
+        // is not authority. It runs in the projection's session.
         // THE PROJECTION'S REFUSAL IS FINAL WHATEVER TOKEN TYPE WAS ASKED
         // FOR. It alone reads the session, a substituted subject, the act
         // chain, the approval and the risk facts; the pure check reads none
@@ -22398,6 +22325,8 @@ class OAuth2Server {
             clientId: String(client.client_id || ''),
             parties: exchangeParties,
             delegators: exchangeParties,
+            subject: subject.sub || subject.username,
+            agentSession: projected.sessionId,
             // The projection above accepted, so it spent any approval.
             approvalSettled: true,
             scope: issuedScope,
@@ -22423,6 +22352,11 @@ class OAuth2Server {
           issuedAudiences = agentGrant.audiences;
           agentResources = agentGrant.audiences;
           agentSts = String(agentGrant.stsAgent || '');
+          agentSituation = agentGrant.claims.situation;
+          agentSubjectClaim = agentGrant.claims.subject;
+          agentActorClaim = agentGrant.claims.actor;
+          agentRelationship = agentGrant.claims.relationshipId;
+          agentSession = agentGrant.claims.sessionId;
           // Neither grant is renewed: the agent asks again.
           agentRenewable = false;
         }
@@ -22535,9 +22469,8 @@ class OAuth2Server {
           operations: agentOperations && agentOperations.length
             ? agentOperations.slice() : undefined,
           // The projection's situation, and only when it supplied a
-          // non-empty string. A skip, a refusal and a workload or
-          // identity-assertion grant leave these off. The execution
-          // session is copied the same way, and it is not sid.
+          // non-empty string. A skip and a refusal leave these off. The
+          // execution session is copied the same way, and it is not sid.
           situation: agentSituation || undefined,
           subject: agentSubjectClaim || undefined,
           actor: agentActorClaim || undefined,
@@ -23717,6 +23650,26 @@ class OAuth2Server {
              amr: Array.isArray(answer.amr) ? answer.amr : [] };
   }
 
+  /**
+   * Whether a verified token is an agent's whose delegation, agent or
+   * execution session has ended (#3028). Any other token is not.
+   *
+   * @param claims - the token's claims
+   * @returns true when it is no longer good
+   */
+  private agentTokenEnded(claims: Json): boolean {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering OAuth2Server.agentTokenEnded().");
+    const code = require('./agent_renewal').ended(claims);
+    if (code) {
+      log.info(errorCodes.tag(code) + 'oauth2: an agent\'s token is no ' +
+               'longer good; its delegation, its agent or its execution ' +
+               'session has ended.');
+    }
+    log.debug("Leaving OAuth2Server.agentTokenEnded(). " + !!code);
+    return !!code;
+  }
+
   private introspectionOf(token: Json,
                           shape?: (claims: Json) => Json): Json {
     const { log, stats, refreshTokenCrypto } = this.deps;
@@ -23741,6 +23694,10 @@ class OAuth2Server {
       if (found.kind === 'active') {
         if (stats.isRevoked(found.claims && found.claims.jti)) {
           log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
+          return inactive;
+        }
+        if (self.agentTokenEnded(found.claims)) {
+          log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
           return inactive;
         }
         log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, active.");
@@ -23787,6 +23744,11 @@ class OAuth2Server {
     }
     if (stats.isRevoked(claims.jti)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
+      return inactive;
+    }
+    if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
+      ? claims.agent_binding : claims)) {
+      log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
       return inactive;
     }
     log.debug("Leaving OAuth2Server.introspectionOf(). Active.");

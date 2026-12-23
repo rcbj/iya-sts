@@ -8,459 +8,427 @@
 // ===========================================================================
 // AGENT EXECUTION SESSIONS (#3028, section 8), in process.
 //
-// The real store, not a stub and not a scan of its source. One
-// termination leaves the other session on that delegation. Ended
-// sessions stay readable and do not fill the cap. A missing id is
-// refused, and an unknown id is not treated as a live session.
-// Opening past a store full of ended sessions still succeeds. A
-// session opened in one realm is not listed or ended from another,
-// and an empty realm id is not the default realm.
+// The real store over rows two instances share, as two processes do. The
+// delegation register and the agent register are small fakes whose rows a
+// check changes, and the clock is one it moves.
+// `tests/protocol/sts_agent_session.js` holds the same over HTTP with the
+// real registers.
+//
+// 1. Terminating one leaves its sibling, and is seen by the other process.
+// 2. A missing or unknown id, delegation or audience is refused, and so is
+//    a delegation of another agent and an agent that is not active.
+// 3. Ended sessions do not count. A delegation's cap ends its own oldest
+//    and never another delegation's. Retention and the ended cap delete.
+// 4. A revoked, suspended or expired delegation, one above it, and a
+//    stopped agent end the session with nothing called; a resume brings
+//    none back. A delegation that cannot be found is not written as ended.
+// 5. `resolve()`: named, prior, newest, or a new one.
+// 6. A session stays in its realm.
+// 7. Two copies of one row become one, from either side.
+// 8. What a session was for, and its end, are correlated.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const sessions = require('../common/agent_sessions');
+const correlations = require('../common/agent_correlation');
 const errorCodes = require('../common/error_codes');
+const realms = require('../common/realms');
 
 const log = require('bunyan').createLogger({ name: 'agent_sessions',
   level: process.env.LOG_LEVEL || 'info' });
 
-const NAME_AGENT = 'Name the agent.';
-const NAME_DELEGATION = 'Name the delegation.';
-const NAME_AUDIENCE = 'Name the audience.';
-const NAME_SESSION = 'Name the session.';
-const NO_SESSION = 'No such session.';
-const NOT_LIVE = 'That session is not live.';
-const LIVE_CAP = 10000;
-const EXPIRED_CAP = 1000;
+const AgentSessions = sessions.constructor;
+const ALICE = 'uid=alice,ou=users,dc=example,dc=com';
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const ONE = 'https://tools.example/one';
+const TWO = 'https://tools.example/two';
+const DAY = 24 * 60 * 60 * 1000;
+const START = Date.parse('2030-01-01T00:00:00Z');
+const SHAPE = 'agentId,audience,delegationId,endReason,endedAt,expiresAt,' +
+  'id,live,openedAt';
 
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
-  log.debug('Leaving codeOf().');
-  return code;
-}
-
-function clean(result) {
-  log.debug('Entering clean().');
-  const text = JSON.stringify(result);
-  log.debug('Leaving clean().');
-  return text.indexOf('STS-') < 0;
-}
-
-function expect(t, result, code, sentence, what) {
-  log.debug('Entering expect().');
-  const errors = result && result.errors;
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    clean(result), what, JSON.stringify(result));
-  log.debug('Leaving expect().');
-}
-
-function fresh() {
-  log.debug('Entering fresh().');
-  const store = new sessions.constructor();
-  log.debug('Leaving fresh().');
-  return store;
-}
-
-function openOf(store, label) {
-  log.debug('Entering openOf().');
-  const opened = store.open({
-    agentId: label,
-    delegationId: 'delegation-' + label,
-    audience: 'https://tools.example/' + label
-  });
-  log.debug('Leaving openOf().');
-  return opened;
-}
-
-function fill(store, count, label) {
-  log.debug('Entering fill().');
-  const ids = [];
-  let failed = null;
-  for (let i = 0; i < count; i += 1) {
-    const opened = openOf(store, label);
-    if (!opened || opened.ok !== true || !opened.session ||
-        opened.session.live !== true || !opened.session.id) {
-      failed = opened;
-      break;
+// The two registers, a clock, and as many processes as a check asks for.
+function world() {
+  log.debug('Entering world().');
+  const rows = {};
+  const lifecycles = {};
+  const audited = [];
+  const clock = { now: START };
+  const store = AgentSessions.localStore();
+  const correlation = new correlations.constructor({
+    store: correlations.constructor.localStore(),
+    now: function () {
+      return clock.now;
     }
-    ids.push(opened.session.id);
+  });
+  function lifecycle(urn) {
+    return lifecycles[String(urn).slice('urn:uuid:'.length)] || 'active';
   }
-  log.debug('Leaving fill().');
-  return { ids: ids, failed: failed };
+  const delegations = {
+    read: function (id) {
+      return rows[id] ? { ok: true, relationship: rows[id] }
+        : { ok: false };
+    },
+    liveById: function (id) {
+      let row = rows[id];
+      let live = !!row;
+      while (row && live) {
+        live = row.status === 'active' &&
+          Date.parse(row.expiresAt) > clock.now;
+        live = live && (!row.parent || !!rows[row.parent]);
+        row = rows[row.parent];
+      }
+      return live ? { ok: true, relationship: rows[id] } : { ok: false };
+    }
+  };
+  const agents = {
+    lifecycleOf: lifecycle,
+    issuanceRefusal: function (urn) {
+      const held = lifecycle(urn);
+      return held === 'active' || held === 'restricted' ? null
+        : { ok: false };
+    },
+    one: function () {
+      return { sponsor: ALICE };
+    }
+  };
+  const out = {
+    clock: clock, store: store, correlation: correlation, rows: rows,
+    lifecycles: lifecycles, audited: audited,
+    process: function () {
+      return new AgentSessions({ store: store,
+        now: function () {
+          return clock.now;
+        },
+        delegations: function () {
+          return delegations;
+        },
+        agents: function () {
+          return agents;
+        },
+        correlation: function () {
+          return correlation;
+        },
+        audit: function () {
+          return { audit: function (row) {
+            audited.push(row);
+          } };
+        } });
+    },
+    grant: function (id, agent, parent) {
+      rows[id] = { id: id, delegator: parent ? rows[parent].delegate : ALICE,
+        delegate: 'urn:uuid:' + agent, parent: parent || '',
+        status: 'active', audiences: [ONE, TWO], history: [],
+        expiresAt: new Date(START + 365 * DAY).toISOString() };
+    },
+    move: function (id, act, status) {
+      clock.now += 1;
+      rows[id].history = rows[id].history.concat([{ act: act,
+        at: new Date(clock.now).toISOString() }]);
+      rows[id].status = status;
+    }
+  };
+  out.grant('d1', A);
+  log.debug('Leaving world().');
+  return out;
 }
 
-function liveCount(store) {
-  log.debug('Entering liveCount().');
-  const listed = store.list();
-  let n = 0;
-  const rows = (listed && listed.sessions) || [];
-  rows.forEach(function (row) {
-    if (row && row.live === true) {
-      n += 1;
-    }
+function open(store, delegation, audience, agent) {
+  log.debug('Entering open().');
+  log.debug('Leaving open().');
+  return store.open({ agentId: agent || A, delegationId: delegation,
+                      audience: audience || ONE });
+}
+
+function refusal(t, result, code, what) {
+  log.debug('Entering refusal().');
+  t.check(!!result && result.ok === false && result.errors.length === 1 &&
+    errorCodes.codeOf(result) === code &&
+    JSON.stringify(result).indexOf('STS-') < 0, what,
+    errorCodes.codeOf(result) + ' ' + JSON.stringify(result));
+  log.debug('Leaving refusal().');
+}
+
+function live(store) {
+  log.debug('Entering live().');
+  const rows = store.list().sessions.filter(function (row) {
+    return row.live;
   });
-  log.debug('Leaving liveCount().');
-  return n;
+  log.debug('Leaving live().');
+  return rows;
 }
 
 function sibling(t) {
   log.debug('Entering sibling().');
-  const one = fresh();
-  const other = fresh();
-  const first = one.open({
-    agentId: 'agent-1',
-    delegationId: 'delegation-9',
-    audience: 'https://tools.example/one'
-  });
-  const second = one.open({
-    agentId: 'agent-1',
-    delegationId: 'delegation-9',
-    audience: 'https://tools.example/two'
-  });
-  t.check(other.list().sessions.length === 0,
-    '1a. a second store does not see the first store\'s rows',
-    String(other.list().sessions.length));
-  const keys = first.ok ? Object.keys(first.session).sort().join(',') : '';
-  t.check(first.ok === true && second.ok === true &&
-    first.session.id !== second.session.id &&
-    first.session.id !== 'agent-1' &&
-    first.session.id !== 'delegation-9' &&
-    first.session.live === true && second.session.live === true &&
-    first.session.delegationId === 'delegation-9' &&
-    second.session.delegationId === 'delegation-9' &&
-    first.session.audience === 'https://tools.example/one' &&
-    keys === 'agentId,audience,delegationId,id,live',
-    '1b. two live sessions on one delegation, each with its own id',
-    JSON.stringify([first, second]));
-  const stopped = one.terminate(first.session.id);
-  const siblingRow = one.get(second.session.id);
-  const endedRow = one.get(first.session.id);
-  const listed = one.list();
-  let liveListed = 0;
-  let endedListed = 0;
-  listed.sessions.forEach(function (row) {
-    if (row.live === true) {
-      liveListed += 1;
-    } else {
-      endedListed += 1;
-    }
-  });
-  t.check(stopped.ok === true && stopped.session.live === false &&
-    stopped.session.id === first.session.id &&
-    siblingRow.ok === true && siblingRow.session.live === true &&
-    siblingRow.session.delegationId === 'delegation-9' &&
-    siblingRow.session.audience === 'https://tools.example/two' &&
-    endedRow.ok === true && endedRow.session.live === false &&
-    listed.ok === true && liveListed === 1 && endedListed === 1,
-    '1c. terminating one leaves the sibling live and the ended row ' +
-      'readable',
-    JSON.stringify([stopped, siblingRow, endedRow, listed]));
-  if (siblingRow && siblingRow.session) {
-    siblingRow.session.live = false;
-  }
-  const reread = one.get(second.session.id);
-  t.check(reread.ok === true && reread.session.live === true,
-    '1d. a read cannot end the sibling',
-    JSON.stringify(reread));
-  expect(t, one.terminate(first.session.id), 'STS-AGENT-0092', NOT_LIVE,
-    '1e. terminating a session that is not live is refused');
+  const w = world();
+  const here = w.process();
+  const there = w.process();
+  const first = open(here, 'd1', ONE).session;
+  const second = open(here, 'd1', TWO).session;
+  t.check(first.live && second.live && first.id !== second.id &&
+    Object.keys(first).sort().join(',') === SHAPE && first.endedAt === '' &&
+    first.openedAt === new Date(START).toISOString(),
+    '1a. two live sessions on one delegation', JSON.stringify(first));
+  t.check(there.list().sessions.length === 2,
+    '1b. the other process lists both');
+  const stopped = there.terminate(first.id);
+  t.check(stopped.ok && !stopped.session.live &&
+    stopped.session.endReason === 'terminated',
+    '1c. the other process ends one', JSON.stringify(stopped));
+  t.check(!here.get(first.id).session.live && here.get(second.id).session.live,
+    '1d. and the first sees that one ended and the other live');
+  refusal(t, here.terminate(first.id), 'STS-AGENT-0092',
+    '1e. an ended session is not ended again');
   log.debug('Leaving sibling().');
 }
 
-function missing(t) {
-  log.debug('Entering missing().');
-  const store = fresh();
-  expect(t, store.open(), 'STS-AGENT-0090', NAME_AGENT,
-    '2a. opening with no agent is refused');
-  expect(t, store.open({}), 'STS-AGENT-0090', NAME_AGENT,
-    '2b. an empty body names the agent');
-  expect(t, store.open({ agentId: '   ' }), 'STS-AGENT-0090', NAME_AGENT,
-    '2c. a blank agent is missing');
-  expect(t, store.open({ agentId: 'agent-1' }), 'STS-AGENT-0090',
-    NAME_DELEGATION, '2d. a missing delegation is refused');
-  expect(t, store.open({
-    agentId: 'agent-1',
-    delegationId: 'delegation-9'
-  }), 'STS-AGENT-0090', NAME_AUDIENCE,
-    '2e. a missing audience is refused');
-  expect(t, store.open({
-    agentId: 'agent-1',
-    delegationId: ' ',
-    audience: 'https://tools.example/one'
-  }), 'STS-AGENT-0090', NAME_DELEGATION,
-    '2f. a blank delegation is missing');
-  const listed = store.list();
-  t.check(listed.ok === true && listed.sessions.length === 0 &&
-    liveCount(store) === 0,
-    '2g. a refusal never leaves a live session',
-    JSON.stringify(listed));
-  expect(t, store.get(), 'STS-AGENT-0090', NAME_SESSION,
-    '2h. get with no id is refused');
-  expect(t, store.get(''), 'STS-AGENT-0090', NAME_SESSION,
-    '2i. get with an empty id is refused');
-  const unknown = store.get('no-such-session');
-  expect(t, unknown, 'STS-AGENT-0091', NO_SESSION,
-    '2j. get of an unknown id is refused');
-  t.check(unknown !== null && unknown.ok === false &&
-    unknown.live !== true &&
-    (!unknown.session || unknown.session.live !== true),
-    '2k. an unknown id is not a live session',
-    JSON.stringify(unknown));
-  expect(t, store.terminate(), 'STS-AGENT-0090', NAME_SESSION,
-    '2l. terminate with no id is refused');
-  expect(t, store.terminate('no-such-session'), 'STS-AGENT-0091',
-    NO_SESSION, '2m. terminate of an unknown id is refused');
-  log.debug('Leaving missing().');
+function refused(t) {
+  log.debug('Entering refused().');
+  const w = world();
+  const store = w.process();
+  refusal(t, store.open(), 'STS-AGENT-0090', '2a. no agent');
+  refusal(t, store.open({ agentId: A }), 'STS-AGENT-0090',
+    '2b. no delegation');
+  refusal(t, store.open({ agentId: A, delegationId: 'd1', audience: ' ' }),
+    'STS-AGENT-0090', '2c. no audience');
+  refusal(t, open(store, 'invented'), 'STS-AGENT-0390',
+    '2d. a delegation nobody made');
+  refusal(t, open(store, 'd1', ONE, B), 'STS-AGENT-0391',
+    '2e. a delegation of another agent');
+  refusal(t, open(store, 'd1', 'https://elsewhere.example/'),
+    'STS-AGENT-0392', '2f. an audience it does not name');
+  ['pending', 'suspended', 'revoked'].forEach(function (lifecycle) {
+    w.lifecycles[A] = lifecycle;
+    refusal(t, open(store, 'd1'), 'STS-AGENT-0393',
+      '2g. an agent that is ' + lifecycle);
+  });
+  w.lifecycles[A] = 'active';
+  w.move('d1', 'suspend', 'suspended');
+  refusal(t, open(store, 'd1'), 'STS-AGENT-0390',
+    '2h. a suspended delegation');
+  t.check(store.list().sessions.length === 0,
+    '2i. no refusal left a session');
+  refusal(t, store.get(''), 'STS-AGENT-0090', '2j. get with no id');
+  refusal(t, store.get('nobody'), 'STS-AGENT-0091', '2k. an unknown id');
+  refusal(t, store.terminate('nobody'), 'STS-AGENT-0091',
+    '2l. terminating an unknown id');
+  log.debug('Leaving refused().');
 }
 
-function endedDoNotFill(t) {
-  log.debug('Entering endedDoNotFill().');
-  const store = fresh();
-  const made = fill(store, LIVE_CAP, 'ended');
-  t.check(!made.failed && made.ids.length === LIVE_CAP,
-    '3 precondition: the live cap was opened',
-    made.failed ? JSON.stringify(made.failed) : String(made.ids.length));
-  let endOk = true;
-  for (let i = 0; i < made.ids.length; i += 1) {
-    const done = store.terminate(made.ids[i]);
-    if (!done || done.ok !== true || !done.session ||
-        done.session.live !== false) {
-      endOk = false;
-      break;
-    }
+function caps(t) {
+  log.debug('Entering caps().');
+  const w = world();
+  w.grant('d2', B);
+  const store = w.process();
+  const other = open(store, 'd2', ONE, B).session;
+  const cap = AgentSessions.LIVE_CAP;
+  for (let i = 0; i < cap * 2; i += 1) {
+    store.terminate(open(store, 'd1').session.id);
   }
-  const readable = store.get(made.ids[made.ids.length - 1]);
-  t.check(endOk && liveCount(store) === 0 &&
-    readable && readable.ok === true && readable.session.live === false,
-    '3a. ending the cap leaves those sessions readable and not live',
-    JSON.stringify(readable));
-  const again = fill(store, LIVE_CAP, 'ended-again');
-  t.check(!again.failed && again.ids.length === LIVE_CAP &&
-    liveCount(store) === LIVE_CAP,
-    '3b. ended sessions do not fill the cap',
-    again.failed ? JSON.stringify(again.failed) :
-      String(again.ids.length) + ' live ' + liveCount(store));
-  log.debug('Leaving endedDoNotFill().');
-}
-
-function overCap(t) {
-  log.debug('Entering overCap().');
-  const store = fresh();
-  let ended = 0;
-  let failed = null;
-  for (let i = 0; i < LIVE_CAP + 1; i += 1) {
-    const opened = openOf(store, 'over');
-    if (!opened || opened.ok !== true || !opened.session) {
-      failed = opened;
-      break;
-    }
-    const done = store.terminate(opened.session.id);
-    if (!done || done.ok !== true || !done.session ||
-        done.session.live !== false) {
-      failed = done;
-      break;
-    }
-    ended += 1;
+  const ids = [];
+  for (let i = 0; i < cap; i += 1) {
+    ids.push(open(store, 'd1').session.id);
   }
-  const extra = openOf(store, 'over-new');
-  t.check(!failed && ended === LIVE_CAP + 1 &&
-    extra && extra.ok === true && extra.session.live === true,
-    '4. more than the cap of ended sessions still allows a new open',
-    failed ? JSON.stringify(failed) :
-      String(ended) + ' ' + JSON.stringify(extra));
-  log.debug('Leaving overCap().');
-}
-
-function evictEnded(t) {
-  log.debug('Entering evictEnded().');
-  const store = fresh();
-  const made = fill(store, LIVE_CAP, 'mix');
-  t.check(!made.failed && made.ids.length === LIVE_CAP,
-    '5 precondition: the live cap was opened',
-    made.failed ? JSON.stringify(made.failed) : String(made.ids.length));
-  const older = store.terminate(made.ids[100]);
-  const newer = store.terminate(made.ids[5000]);
-  const held = store.get(made.ids[100]);
-  t.check(older.ok === true && newer.ok === true &&
-    held.ok === true && held.session.live === false,
-    '5a. an ended session stays readable while the store has room',
-    JSON.stringify(held));
-  const opened = openOf(store, 'mix-new');
-  const gone = store.get(made.ids[100]);
-  const stays = store.get(made.ids[5000]);
-  const oldestLive = store.get(made.ids[0]);
-  t.check(opened.ok === true && opened.session.live === true &&
-    gone.ok === false &&
-    stays.ok === true && stays.session.live === false &&
-    oldestLive.ok === true && oldestLive.session.live === true &&
-    liveCount(store) === LIVE_CAP - 1,
-    '5b. a full store drops the oldest ended session, not a live one',
-    JSON.stringify({
-      opened: opened && opened.ok,
-      gone: gone && gone.ok,
-      stays: stays && stays.session && stays.session.live,
-      oldest: oldestLive && oldestLive.session &&
-        oldestLive.session.live,
-      live: liveCount(store)
-    }));
-  log.debug('Leaving evictEnded().');
-}
-
-function evictLive(t) {
-  log.debug('Entering evictLive().');
-  const store = fresh();
-  const made = fill(store, LIVE_CAP, 'live');
-  t.check(!made.failed && made.ids.length === LIVE_CAP,
-    '6 precondition: the live cap was opened',
-    made.failed ? JSON.stringify(made.failed) : String(made.ids.length));
-  let extraOk = true;
-  let last = null;
-  for (let i = 0; i < EXPIRED_CAP + 1; i += 1) {
-    last = openOf(store, 'live-new');
-    if (!last || last.ok !== true || !last.session ||
-        last.session.live !== true) {
-      extraOk = false;
-      break;
-    }
+  t.check(ids.every(function (id) {
+    return store.get(id).session.live;
+  }), '3a. ended sessions do not count toward the live cap');
+  const next = open(store, 'd1');
+  t.check(next.ok && live(store).length === cap + 1 &&
+    store.get(ids[0]).session.endReason === 'replaced' &&
+    store.get(ids[1]).session.live && store.get(other.id).session.live,
+    '3b. one more ends that delegation\'s oldest and no other\'s',
+    JSON.stringify([live(store).length, store.get(ids[0])]));
+  w.clock.now += AgentSessions.RETAIN_MS + 1;
+  const swept = store.sweep();
+  t.check(swept.removed === cap * 2 + 1 && !store.get(ids[0]).ok &&
+    store.get(ids[1]).session.live,
+    '3c. an ended session is deleted after its retention, a live one is not',
+    JSON.stringify(swept));
+  for (let i = 0; i <= AgentSessions.ENDED_CAP; i += 1) {
+    w.store.put('e' + i, { id: 'e' + i, agentId: A, delegationId: 'd1',
+      audience: ONE, openedAt: w.clock.now, expiresAt: w.clock.now + DAY,
+      mark: '', endedAt: w.clock.now + i, endReason: 'terminated' });
   }
-  const dropped = store.get(made.ids[0]);
-  const kept = store.get(made.ids[1]);
-  const boundary = store.get(made.ids[EXPIRED_CAP]);
-  const stillLive = store.get(made.ids[EXPIRED_CAP + 1]);
-  t.check(extraOk && liveCount(store) === LIVE_CAP &&
-    dropped && dropped.ok === false &&
-    kept && kept.ok === true && kept.session.live === false &&
-    boundary && boundary.ok === true && boundary.session.live === false &&
-    stillLive && stillLive.ok === true && stillLive.session.live === true &&
-    last && last.ok === true && last.session.live === true,
-    '6. a full live set ends the oldest live row, keeps it until the ' +
-      'expired list drops the oldest, and the new open succeeds',
-    JSON.stringify({
-      extraOk: extraOk,
-      live: liveCount(store),
-      dropped: dropped && dropped.ok,
-      kept: kept && kept.session && kept.session.live,
-      boundary: boundary && boundary.session && boundary.session.live,
-      stillLive: stillLive && stillLive.session &&
-        stillLive.session.live
-    }));
-  log.debug('Leaving evictLive().');
+  open(store, 'd1');
+  t.check(!store.get('e0').ok &&
+    store.get('e' + AgentSessions.ENDED_CAP).ok &&
+    w.store.keys('ended').length <= AgentSessions.ENDED_CAP &&
+    store.get(other.id).session.live,
+    '3d. a realm keeps its newest ended sessions, inside the cap',
+    String(w.store.keys('ended').length));
+  log.debug('Leaving caps().');
+}
+
+function endings(t) {
+  log.debug('Entering endings().');
+  const w = world();
+  w.grant('child', B, 'd1');
+  const here = w.process();
+  const there = w.process();
+  const first = open(here, 'd1').session;
+  const below = open(here, 'child', ONE, B).session;
+  w.move('d1', 'suspend', 'suspended');
+  const during = there.get(below.id).session;
+  t.check(!during.live && during.endReason === 'delegation-suspended',
+    '4a. a suspension above ends the session below it',
+    JSON.stringify(during));
+  w.move('d1', 'resume', 'active');
+  t.check(!there.get(first.id).session.live &&
+    !there.get(below.id).session.live,
+    '4b. a resume revives neither, though nobody read the first in between');
+  const again = open(here, 'd1').session;
+  t.check(again.live, '4c. and a new session can be opened');
+  w.lifecycles[A] = 'suspended';
+  t.check(!there.get(again.id).session.live,
+    '4d. a suspended agent ends it');
+  w.lifecycles[A] = 'active';
+  t.check(!here.get(again.id).session.live,
+    '4e. and a resumed one does not bring it back');
+  const third = open(here, 'd1').session;
+  w.move('d1', 'revoke', 'revoked');
+  t.check(there.get(third.id).session.endReason === 'delegation-revoked',
+    '4f. a revocation ends it');
+  w.grant('d3', A);
+  w.rows.d3.expiresAt = new Date(w.clock.now + DAY).toISOString();
+  const fourth = open(here, 'd3').session;
+  t.check(fourth.expiresAt === w.rows.d3.expiresAt,
+    '4g. a session does not outlast its delegation');
+  const held = w.rows.d3;
+  delete w.rows.d3;
+  t.check(!there.get(fourth.id).session.live &&
+    w.store.get(fourth.id).endedAt === 0,
+    '4h. a delegation that cannot be found is not live, and not written');
+  w.rows.d3 = held;
+  t.check(there.get(fourth.id).session.live, '4i. and is live once it is');
+  w.clock.now += DAY + 1;
+  t.check(here.sweep().ended === 1 && !here.get(fourth.id).session.live,
+    '4j. the sweep writes down a session nobody read');
+  log.debug('Leaving endings().');
+}
+
+function resolving(t) {
+  log.debug('Entering resolving().');
+  const w = world();
+  w.grant('d2', B);
+  const store = w.process();
+  function ask(extra) {
+    return store.resolve(Object.assign({ agentId: 'urn:uuid:' + A,
+      delegationId: 'd1', audience: ONE }, extra));
+  }
+  const opened = ask();
+  t.check(opened.ok && live(store).length === 1 &&
+    w.audited.length === 1 && w.audited[0].action === 'agent.session.opened' &&
+    w.audited[0].detail.sessionId === opened.session.id,
+    '5a. with none live, one is opened and audited',
+    JSON.stringify(w.audited));
+  const second = open(store, 'd1').session;
+  const elsewhere = open(store, 'd1', TWO).session;
+  const theirs = open(store, 'd2', ONE, B).session;
+  t.check(ask().session.id === second.id,
+    '5b. of two live ones the newest is taken');
+  t.check(ask({ named: opened.session.id }).session.id === opened.session.id &&
+    ask({ prior: opened.session.id }).session.id === opened.session.id &&
+    ask({ named: second.id, prior: opened.session.id }).session.id ===
+      second.id,
+    '5c. a named one is taken, and a token\'s own before the newest');
+  refusal(t, ask({ named: elsewhere.id }), 'STS-AGENT-0394',
+    '5d. a session at another audience');
+  refusal(t, ask({ named: theirs.id }), 'STS-AGENT-0394',
+    '5e. another agent\'s session');
+  refusal(t, ask({ named: 'nobody' }), 'STS-AGENT-0091',
+    '5f. a session nobody opened');
+  store.terminate(second.id);
+  refusal(t, ask({ prior: second.id }), 'STS-AGENT-0092',
+    '5g. an ended one is refused and not replaced');
+  t.check(ask().session.id === opened.session.id,
+    '5h. with none named, the live one left is taken');
+  log.debug('Leaving resolving().');
 }
 
 function realmSplit(t) {
   log.debug('Entering realmSplit().');
-  const realms = require('../common/realms');
-  const store = fresh();
-  let opened = null;
-  realms.run('sess-a', function () {
-    opened = store.open({
-      agentId: 'agent-1',
-      delegationId: 'delegation-9',
-      audience: 'https://tools.example/one'
-    });
+  const w = world();
+  const store = w.process();
+  const id = realms.run('sess-a', function () {
+    return open(store, 'd1').session.id;
   });
-  t.check(opened && opened.ok === true && opened.session &&
-    opened.session.live === true,
-    '7 precondition: realm A opened a session',
-    JSON.stringify(opened));
-  if (!opened || !opened.session) {
-    log.debug('Leaving realmSplit(). No session.');
-    return;
-  }
-  let listed = null;
-  let fetched = null;
-  let stopped = null;
   realms.run('sess-b', function () {
-    listed = store.list();
-    fetched = store.get(opened.session.id);
-    stopped = store.terminate(opened.session.id);
+    t.check(store.list().sessions.length === 0,
+      '6a. another realm lists none');
+    refusal(t, store.terminate(id), 'STS-AGENT-0091',
+      '6b. and ends none');
   });
-  t.check(listed && listed.ok === true && listed.sessions.length === 0,
-    '7a. another realm lists none of these sessions',
-    JSON.stringify(listed));
-  expect(t, fetched, 'STS-AGENT-0091', NO_SESSION,
-    '7b. another realm does not read this session');
-  expect(t, stopped, 'STS-AGENT-0091', NO_SESSION,
-    '7c. another realm does not terminate this session');
-  let siblingRow = null;
-  realms.run('sess-a', function () {
-    siblingRow = store.open({
-      agentId: 'agent-1',
-      delegationId: 'delegation-9',
-      audience: 'https://tools.example/two'
-    });
-    stopped = store.terminate(opened.session.id);
-  });
-  let still = null;
-  let ended = null;
-  if (siblingRow && siblingRow.session) {
-    realms.run('sess-a', function () {
-      still = store.get(siblingRow.session.id);
-      ended = store.get(opened.session.id);
-    });
-  }
-  t.check(stopped && stopped.ok === true && stopped.session.live === false &&
-    still && still.ok === true && still.session.live === true &&
-    still.session.delegationId === 'delegation-9' &&
-    still.session.audience === 'https://tools.example/two' &&
-    ended && ended.ok === true && ended.session.live === false,
-    '7d. ending one session in its realm leaves the sibling live',
-    JSON.stringify([stopped, still, ended]));
-  const home = store.list();
-  t.check(home.ok === true && home.sessions.length === 0 &&
-    liveCount(store) === 0,
-    '7e. the default realm does not list another realm\'s session',
-    JSON.stringify(home));
-  let blank = null;
-  realms.run({ id: '', overrides: {} }, function () {
-    blank = store.open({
-      agentId: 'agent-1',
-      delegationId: 'delegation-9',
-      audience: 'https://tools.example/blank'
-    });
-  });
-  const blankId = blank && blank.session && blank.session.id;
-  const homeAfter = store.get(blankId);
-  let blankStill = null;
-  if (blankId) {
-    realms.run({ id: '', overrides: {} }, function () {
-      blankStill = store.get(blankId);
-    });
-  }
-  t.check(blank && blank.ok === true && blank.session.live === true &&
-    homeAfter && homeAfter.ok === false &&
-    blankStill && blankStill.ok === true && blankStill.session.live === true,
-    '7f. an empty realm id is not the default realm',
-    JSON.stringify([homeAfter, blankStill]));
+  t.check(realms.run('sess-a', function () {
+    return store.get(id).session.live;
+  }), '6c. it stays live in its own');
   log.debug('Leaving realmSplit().');
+}
+
+function merging(t) {
+  log.debug('Entering merging().');
+  const merge = AgentSessions.SESSION_ROWS.mergeRow;
+  const row = { id: 's', agentId: A, delegationId: 'd1', audience: ONE,
+    openedAt: 1, expiresAt: 9, mark: '', endedAt: 0, endReason: '' };
+  const early = Object.assign({}, row, { endedAt: 3, endReason: 'replaced' });
+  const late = Object.assign({}, row, { endedAt: 5, endReason: 'expired' });
+  const pairs = [[row, early], [early, late], [row, late]];
+  t.check(pairs.every(function (pair) {
+    const one = JSON.stringify(merge(pair[0], pair[1]));
+    const settled = merge(pair[1], pair[0]);
+    return one === JSON.stringify(settled) &&
+      one === JSON.stringify(merge(settled, pair[0])) &&
+      settled.endedAt > 0;
+  }), '7a. an ending is never undone, from either side');
+  t.check(merge(early, late).endedAt === 3, '7b. the first ending stands');
+  log.debug('Leaving merging().');
+}
+
+function correlated(t) {
+  log.debug('Entering correlated().');
+  const w = world();
+  w.grant('child', B, 'd1');
+  const store = w.process();
+  const id = open(store, 'child', ONE, B).session.id;
+  store.terminate(id);
+  const held = w.correlation.retrieve(id);
+  t.check(held.ok && held.record.person === ALICE &&
+    held.record.agent === 'urn:uuid:' + B &&
+    held.record.sponsor === ALICE &&
+    JSON.stringify(held.record.chain) === '["child","d1"]' &&
+    held.events.length === 1 && held.events[0].kind === 'end' &&
+    held.events[0].ref === 'terminated',
+    '8. the person, the agent, the sponsor, the chain and the end',
+    JSON.stringify(held));
+  log.debug('Leaving correlated().');
 }
 
 function run(t) {
   log.debug('Entering run().');
-  t.log.info('=== 1. one termination leaves the sibling ===');
+  t.log.info('=== 1. one termination, two processes ===');
   sibling(t);
-  t.log.info('=== 2. a missing id is refused ===');
-  missing(t);
-  t.log.info('=== 3. ended sessions do not fill the cap ===');
-  endedDoNotFill(t);
-  t.log.info('=== 4. more ended sessions than the cap still open ===');
-  overCap(t);
-  t.log.info('=== 5. a full store drops the oldest ended session ===');
-  evictEnded(t);
-  t.log.info('=== 6. a full live set retains then drops expired rows ===');
-  evictLive(t);
-  t.log.info('=== 7. a session stays in its realm ===');
+  t.log.info('=== 2. what is refused ===');
+  refused(t);
+  t.log.info('=== 3. caps and retention ===');
+  caps(t);
+  t.log.info('=== 4. what ends a session ===');
+  endings(t);
+  t.log.info('=== 5. the session of an issuance ===');
+  resolving(t);
+  t.log.info('=== 6. realms ===');
   realmSplit(t);
+  t.log.info('=== 7. two copies of one row ===');
+  merging(t);
+  t.log.info('=== 8. correlation ===');
+  correlated(t);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_sessions',
-  describe: 'Agent execution sessions (#3028): terminating one leaves ' +
-    'its sibling, ended sessions do not fill the cap, and a missing ' +
-    'id is refused',
+  describe: 'Agent execution sessions (#3028): each rests on a live ' +
+    'delegation and an active agent, every process sees one end, and ' +
+    'ended ones do not count',
   run: run
 };

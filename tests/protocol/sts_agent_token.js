@@ -23,6 +23,15 @@
 // 6. More than 256 exchanges, and the last is still issued.
 // 7. A suspended credential authenticates nowhere, and a suspended agent
 //    is issued nothing.
+// 8. A request names its session. A subject token used in one session, at
+//    one audience, by one agent is refused in another of each. Terminating
+//    a session ends its tokens and leaves the other session's.
+// 9. The person's own token is not active for the tool.
+// 10. A DN under another OU called "agents" is not an agent, and an agent
+//    named by its `urn:uuid:` is.
+// 11. A hold on Alice's agents at a host stops what acts for her there: the
+//    exchange and the refresh. The same agent for Bob is still served, and
+//    so is an agent of Alice's at another host.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -55,6 +64,7 @@ const STAMP = kit.stamp();
 const REALM = ('agx' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const BASE = ROOT + '/realm/' + REALM;
 const ALICE = 'agx-alice-' + STAMP;
+const BOB = 'agx-bob-' + STAMP;
 const PASSWORD = 'Agent-' + kit.stamp() + '-9a!B';
 const WEB = 'agx-web-' + STAMP;
 const TOOL = 'agx-tool-' + STAMP;
@@ -144,16 +154,18 @@ function issued(r, what) {
 
 // A new token of the person's. Each agent is given its own: one that an
 // agent has exchanged is refused to another.
-async function signIn() {
+async function signIn(who) {
   log.debug('Entering signIn().');
   const granted = await chain.authorizationCode(BASE, { clientId: WEB,
-    redirectUri: REDIRECT, username: ALICE, password: PASSWORD,
+    redirectUri: REDIRECT, username: who || ALICE, password: PASSWORD,
     scope: READ + ' ' + WRITE, extra: { resource: AUDIENCE } });
   const r = await token(WEB, { grant_type: 'authorization_code',
     code: granted.code, redirect_uri: REDIRECT,
     code_verifier: granted.verifier });
   issued(r, 'the web application\'s code');
-  world.refresh = r.json.refresh_token || world.refresh;
+  if (!who) {
+    world.refresh = r.json.refresh_token || world.refresh;
+  }
   log.debug('Leaving signIn().');
   return r.json.access_token;
 }
@@ -286,6 +298,198 @@ async function renewal() {
   log.debug('Leaving renewal().');
 }
 
+async function whoami(value, client) {
+  log.debug('Entering whoami(). ' + client);
+  const r = await kit.call('POST', BASE + '/oauth2/introspect',
+    new URLSearchParams({ token: value, client_id: client,
+      client_secret: secrets[client] }));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving whoami().');
+  return r.json;
+}
+
+async function sessions() {
+  log.debug('Entering sessions().');
+  const agent = await agentClient('sessions');
+  const rival = await agentClient('rival');
+  await kit.host(BASE, world.alice, agent.client);
+  await kit.host(BASE, world.alice, rival.client);
+  const terms = { scopes: [READ], heldScopes: [READ],
+    audiences: [AUDIENCE, ELSEWHERE] };
+  const held = await kit.delegate(BASE, world.alice, agent.urn,
+    world.alice, terms);
+  const theirs = await kit.delegate(BASE, world.alice, rival.urn,
+    world.alice, terms);
+  const one = await kit.openSession(BASE, agent.urn, held.id, AUDIENCE);
+  const two = await kit.openSession(BASE, agent.urn, held.id, AUDIENCE);
+  const foreign = await kit.openSession(BASE, rival.urn, theirs.id,
+    AUDIENCE);
+  const p1 = await signIn();
+  const p2 = await signIn();
+  const inOne = issued(await exchange(agent.client, p1,
+    { agent_session: one.id }), 'the first session');
+  const inTwo = issued(await exchange(agent.client, p2,
+    { agent_session: two.id }), 'the second session');
+  const seen = [await introspect(inOne), await introspect(inTwo)];
+  job.check('8. two live sessions, and each token names its own',
+    function () {
+      assert.strictEqual(seen[0].sessionId, one.id);
+      assert.strictEqual(seen[1].sessionId, two.id);
+    });
+  const invalid = refusal(HttpStatus.BAD_REQUEST, 'invalid_request');
+  const wrong = [
+    ['another session', agent.client, p1, { agent_session: two.id }],
+    ['another audience', agent.client, p1, { resource: ELSEWHERE }],
+    ['another agent', rival.client, p1, {}],
+    ['another agent\'s session', agent.client, p2,
+      { agent_session: foreign.id }],
+    ['a session that does not exist', agent.client, p2,
+      { agent_session: 'no-such-session' }]
+  ];
+  for (const each of wrong) {
+    const r = await exchange(each[1], each[2], each[3]);
+    job.check('8. refused: ' + each[0], function () {
+      assert.ok(invalid(r), r.status + ' ' + r.text.slice(0, 300));
+    });
+  }
+  const again = await introspect(issued(await exchange(agent.client, p1),
+    'the first session again'));
+  job.check('8. a token used in a session stays in it unasked',
+    function () {
+      assert.strictEqual(again.sessionId, one.id);
+    });
+  const about = await kit.session(BASE, one.id);
+  job.check('8. the session correlates the person, the chain and the token',
+    function () {
+      assert.strictEqual(about.correlation.person, world.alice);
+      assert.deepStrictEqual(about.correlation.chain, [held.id]);
+      const refs = about.correlation.events.map(function (event) {
+        return event.kind + ':' + event.ref;
+      });
+      assert.ok(refs.indexOf('issuance:' + seen[0].jti) >= 0,
+        refs.join(' '));
+      assert.ok(refs.some(function (ref) {
+        return ref.indexOf('risk:') === 0;
+      }), refs.join(' '));
+    });
+  const log1 = await kit.call('GET', BASE + '/admin-api/audit?session=' +
+    encodeURIComponent(one.id));
+  job.check('8. and the audit log finds it by the same id', function () {
+    assert.ok((log1.json.events || []).length > 0,
+      log1.text.slice(0, 300));
+  });
+  await kit.admin(BASE, '/agent-sessions/terminate', { id: one.id });
+  const dead = await whoami(inOne, TOOL);
+  const alive = await whoami(inTwo, TOOL);
+  const late = await exchange(agent.client, p1);
+  job.check('8. a terminated session ends its tokens, not the other\'s',
+    function () {
+      assert.strictEqual(dead.active, false, JSON.stringify(dead));
+      assert.strictEqual(alive.active, true, JSON.stringify(alive));
+      assert.ok(invalid(late), late.text.slice(0, 300));
+    });
+  const nested = await exchange(rival.client, inOne);
+  job.check('8. and its token is exchanged by nobody', function () {
+    assert.ok(invalid(nested), nested.text.slice(0, 300));
+  });
+  await kit.admin(BASE, '/agent-delegations/revoke', { id: held.id });
+  const revoked = await whoami(inTwo, TOOL);
+  job.check('8. a revoked delegation ends the rest', function () {
+    assert.strictEqual(revoked.active, false, JSON.stringify(revoked));
+  });
+  log.debug('Leaving sessions().');
+}
+
+async function atTheTool() {
+  log.debug('Entering atTheTool().');
+  // The person's own token, for the web application and not for the tool.
+  const granted = await chain.authorizationCode(BASE, { clientId: WEB,
+    redirectUri: REDIRECT, username: ALICE, password: PASSWORD,
+    scope: READ, extra: { resource: ELSEWHERE } });
+  const own = issued(await token(WEB, { grant_type: 'authorization_code',
+    code: granted.code, redirect_uri: REDIRECT,
+    code_verifier: granted.verifier }), 'the person\'s own token');
+  const there = await whoami(own, TOOL);
+  const here = await whoami(own, OTHER);
+  job.check('9. the person\'s token is not active for the tool',
+    function () {
+      assert.strictEqual(there.active, false, JSON.stringify(there));
+      assert.strictEqual(here.active, true, JSON.stringify(here));
+    });
+  log.debug('Leaving atTheTool().');
+}
+
+async function whoIsAnAgent() {
+  log.debug('Entering whoIsAnAgent().');
+  const base = world.alice.replace(/^[^,]+,ou=[^,]+,/i, '');
+  const impostor = 'cn=' + world.a.id + ',ou=agents,ou=staff,' + base;
+  const r = await kit.call('POST', BASE +
+    '/admin-api/agent-delegations/grant', { delegator: world.alice,
+    delegate: impostor, sponsor: world.alice,
+    expiresAt: '2099-01-01T00:00:00Z', scopes: [READ], heldScopes: [READ],
+    audiences: [AUDIENCE], resources: [AUDIENCE] });
+  job.check('10. a DN under another OU called agents is not an agent',
+    function () {
+      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
+        r.text.slice(0, 300));
+      assert.strictEqual(r.text.indexOf('STS-'), -1, r.text);
+    });
+  const direct = await token(world.a.client, { grant_type: EXCHANGE,
+    subject_token: world.forPerson, subject_token_type: TYPE +
+      'access_token', resource: ELSEWHERE, scope: READ });
+  job.check('10. an agent named by its urn is held to its relationship',
+    function () {
+      assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(direct),
+        direct.text.slice(0, 300));
+    });
+  log.debug('Leaving whoIsAnAgent().');
+}
+
+async function held() {
+  log.debug('Entering held().');
+  const shared = await agentClient('shared');
+  const away = await agentClient('away');
+  const here = await kit.host(BASE, world.alice, shared.client);
+  await kit.host(BASE, world.alice, away.client);
+  const terms = { scopes: [READ], heldScopes: [READ],
+    audiences: [AUDIENCE] };
+  await kit.delegate(BASE, world.alice, shared.urn, world.alice, terms);
+  await kit.delegate(BASE, world.bob, shared.urn, world.bob, terms);
+  await kit.delegate(BASE, world.alice, away.urn, world.alice, terms);
+  const renewable = { requested_token_type: TYPE + 'refresh_token' };
+  const hers = await exchange(shared.client, await signIn(ALICE), renewable);
+  const his = await exchange(shared.client, await signIn(BOB), renewable);
+  issued(hers, 'the agent for Alice');
+  issued(his, 'the agent for Bob');
+  const renew = function (r) {
+    return token(shared.client, { grant_type: 'refresh_token',
+      refresh_token: r.json.refresh_token });
+  };
+  const hold = await kit.hold(BASE, world.alice, here.id);
+  const stopped = await exchange(shared.client, await signIn(ALICE));
+  const served = await exchange(shared.client, await signIn(BOB));
+  const elsewhere = await exchange(away.client, await signIn(ALICE));
+  const notRenewed = await renew(hers);
+  const renewed = await renew(his);
+  job.check('11. a hold on Alice stops the agent for her', function () {
+    assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(stopped),
+      stopped.text.slice(0, 300));
+    assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_grant')(notRenewed),
+      notRenewed.text.slice(0, 300));
+  });
+  job.check('11. and not for Bob, nor hers at another host', function () {
+    issued(served, 'the agent for Bob, during the hold');
+    issued(renewed, 'the refresh for Bob, during the hold');
+    issued(elsewhere, 'Alice\'s agent at another host');
+  });
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: hold });
+  const freed = await exchange(shared.client, await signIn(ALICE));
+  job.check('11. restored, it acts for Alice again', function () {
+    issued(freed, 'the agent for Alice, restored');
+  });
+  log.debug('Leaving held().');
+}
+
 async function many() {
   log.debug('Entering many().');
   let last = null;
@@ -339,12 +543,14 @@ async function main() {
     domain: REALM + '.example.net', name: 'agent tokens (#3028)',
     overrides: { 'mail.transport': 'off' } });
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
+  await registry.ensurePerson(BASE, BOB, PASSWORD);
   await application(WEB, { oauthRedirectUri: [REDIRECT],
     oauthGrantType: ['authorization_code', 'refresh_token'],
     oauthResponseType: ['code'] });
   await application(TOOL, { oauthAudience: [AUDIENCE] });
   await application(OTHER, { oauthAudience: [ELSEWHERE] });
   world.alice = await kit.personDn(BASE, ALICE);
+  world.bob = await kit.personDn(BASE, BOB);
   world.a = await agentClient('a');
   world.b = await agentClient('b');
   world.person = await signIn();
@@ -353,9 +559,13 @@ async function main() {
   await situations();
   await approvals();
   await renewal();
+  await sessions();
+  await atTheTool();
+  await whoIsAnAgent();
+  await held();
   await many();
   await stopped();
-  assert.ok(job.checks >= 11, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 29, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

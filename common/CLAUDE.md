@@ -90,6 +90,7 @@ more than one family needs it, not because it felt general.
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
+| `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy. Fails closed. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -2063,6 +2064,7 @@ request worker possible at all.
 | 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
 | 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
 | 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
+| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The three stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
 | 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
@@ -20065,3 +20067,14 @@ none of these is an identity.
 and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
 than lift one**; only cleared holds make room.
+
+**`agent_sessions.ts`, `agent_projection.ts` and `agent_correlation.ts` are
+on it too, and none of them asks to be told that a delegation ended.** A
+session's liveness is worked out at the read, from the delegation's chain and
+the agent, so a revocation reaches every process with the delegation itself.
+What a resume must not do is bring a session back: a session keeps the
+instant each link was last suspended, and a different one now means it was
+suspended in between. `resolve()` is the one way a token gets its session,
+in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
+token and no longer, and its cap is per agent, so one agent cannot push out
+another's. The caps make room at the write; `agent_retention.ts` only tidies.

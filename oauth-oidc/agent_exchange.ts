@@ -11,33 +11,22 @@
 // RFC 8693 token exchange, a GNAP derivation and WS-Trust ActAs /
 // OnBehalfOf are the same decision. This module reads the shape each
 // door already has and calls `common/agent_projection.ts`. It does not
-// issue a token, and it is not wired into `oauth2.ts`. A later edit of
-// `OAuth2Server.tokenGrant()` calls `evaluate` after the issuance
-// policy has allowed the exchange and before `issue()`:
-//
-//   const agentExchange = require('./agent_exchange');
-//   const projected = agentExchange.evaluate({
-//     protocol: 'rfc8693',
-//     grant_type: grant,
-//     clientId: String(client.client_id || ''),
-//     agentId: agentUrn,
-//     subject: subject,
-//     actor: actorClaims,
-//     act: act,
-//     sessionId: sessionId,
-//     audience: issuedAudiences[0] || '',
-//     scope: issuedScope,
-//     resource: body.resource,
-//     relationship: relationship,
-//     exchangeId: String((subject && subject.jti) || ''),
-//     presentedKind: presentedKind
-//   });
+// issue a token. `OAuth2Server.projectTokenExchange()`,
+// `GnapGrants.projectDerived()` and `WsTrust.projectDelegation()` call
+// `evaluate`, each after the issuance policy has allowed the exchange
+// and before a token is made.
 //
 // `agentId` is `urn:uuid:` of the agent, or a DN whose parent RDN is
 // exactly `ou=agents`. It is never `client.client_id`. `act` is copied
 // onto the result so introspection can show the chain. It is not read
 // as the agent. `relationship` is the live row, including its id, or
 // it is omitted and the call is a refusal.
+//
+// `sessionId` IS THE EXECUTION SESSION THE REQUEST NAMES, and it is
+// optional; a subject token's `sid` is a person's sign-on session and is
+// not read as one. `priorSessionId` is the execution session the subject
+// token itself was issued in. The session the issuance runs in is on the
+// result.
 //
 // `projected.ok === false` is a refusal. The code is
 // `errorCodes.codeOf(projected)` (STS-AGENT-0105 through 0113) and the
@@ -53,7 +42,8 @@
 // result, not the request. Introspection tells the four situations
 // apart by `situation`, `subject`, `actor` and `relationshipId`.
 //
-// That acceptance is then the restriction hold. `hostId`, the second
+// The restriction hold and the agent's lifecycle are asked before the
+// session, so an agent they stop opens none. `hostId`, the second
 // argument, is a host id this process already accepted. It is not a
 // field of the input. Omitted, the check is asked with no host and
 // refuses, and nothing is issued. A string the host store does not
@@ -62,16 +52,16 @@
 // projection already made — an empty intersection included — is left
 // as it was.
 //
-// GNAP's `deriveToken` and WS-Trust's OnBehalfOf / ActAs call the same
-// `evaluate` with `protocol` `gnap` or `wstrust`. The three share the
-// projection's exchange store, so the same agent, session, audience
-// and relationship are allowed or refused the same way.
+// The three share the projection's bindings and the session register, so
+// the same agent, session, audience and relationship are allowed or
+// refused the same way.
 //
 // A library (rule 3). It registers no route.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
 import agentProjection = require('../common/agent_projection');
+import agentCorrelation = require('../common/agent_correlation');
 
 const log = bunyan.createLogger({
   name: 'sts-agent-exchange',
@@ -120,6 +110,8 @@ interface Norm {
   relationship: unknown;
   requested: Record<string, unknown>;
   exchangeId: string;
+  expiresAt: unknown;
+  priorSessionId: string;
   presentedKind: string;
   onBehalfOf: boolean;
   workload: boolean;
@@ -141,7 +133,7 @@ class AgentExchange {
    * not the agent. The act chain is not the grant. A human token is
    * refused at the tool. OnBehalfOf requires impersonation. A
    * workload grant's scope is the intersection. An agent acceptance
-   * is then the restriction hold: `hostId` is a host this process
+   * also passes the restriction hold: `hostId` is a host this process
    * already accepted, not a field of `input`.
    *
    * @param input - the door's request, or the normalized fields
@@ -170,7 +162,7 @@ class AgentExchange {
       log.debug("Leaving AgentExchange.evaluate(). OnBehalfOf.");
       return out;
     }
-    const workload = this.workload(norm, presenter);
+    const workload = this.workload(norm, presenter, hostId);
     if (workload) {
       const out = this.release(workload, norm, hostId);
       log.debug("Leaving AgentExchange.evaluate(). Workload.");
@@ -181,10 +173,49 @@ class AgentExchange {
       log.debug("Leaving AgentExchange.evaluate(). No agent.");
       return open;
     }
-    const bound = this.release(this.note(this.bind(norm, presenter),
-      norm, presenter), norm, hostId);
+    const bound = this.note(this.bind(norm, presenter, hostId), norm,
+      presenter);
+    if (bound.ok === true && bound.applies === true) {
+      agentCorrelation.append(bound.sessionId, 'workload', hostId);
+    }
     log.debug("Leaving AgentExchange.evaluate().");
     return bound;
+  }
+
+  /**
+   * The delegation from the agent a token was issued to, to the agent now
+   * presenting it (#3028): alice let A act, and A let B. The token's `act`
+   * chain is not read. Its `relationshipId` says which stored relationship
+   * it was issued on, and everything else is the register's: the next row
+   * has to be live, made under that one, and lead back to a delegation the
+   * subject made. Every door asks here.
+   *
+   * @param token - the verified token's claims, or its stored record
+   * @param actorAgent - the presenting agent's id
+   * @param subjectParty - the subject, as the register names it
+   * @returns the live relationship, or null
+   */
+  onward(token: Record<string, unknown>, actorAgent: string,
+      subjectParty: string): Record<string, unknown> | null {
+    log.debug("Entering AgentExchange.onward().");
+    const delegations = require('../common/agent_delegations');
+    const named = this.text(token && token.relationshipId);
+    const from = named ? delegations.read(named) : null;
+    const hop = from && from.ok === true
+      ? delegations.live(from.relationship.delegate, actorAgent) : null;
+    if (!hop || hop.ok !== true ||
+        hop.relationship.parent !== from.relationship.id) {
+      log.debug("Leaving AgentExchange.onward(). None.");
+      return null;
+    }
+    const party = delegations.AgentDelegations.party;
+    const root = party(require('./agent_renewal').root(named));
+    const person = party(subjectParty);
+    const out = root && person && root.identity === person.identity
+      ? hop.relationship : null;
+    log.debug("Leaving AgentExchange.onward(). " +
+              (out ? 'Found.' : 'Not the subject\'s.'));
+    return out;
   }
 
   /**
@@ -208,9 +239,7 @@ class AgentExchange {
       if (presenter) {
         // The lifecycle is after the hold, and both must pass. It is read
         // here because every protocol's projection leaves through here.
-        const held = this.holdOf(presenter, hostId) ||
-          require('../common/agents').issuanceRefusal(presenter,
-            norm.relationship) as Answer | null;
+        const held = this.gate(presenter, norm, hostId);
         if (held) {
           out = this.note(held, norm, presenter);
         }
@@ -221,73 +250,39 @@ class AgentExchange {
   }
 
   /**
-   * The restriction hold, or null when the agent may proceed.
+   * The hold, then the lifecycle. Both must pass.
    *
-   * Absent, the check is asked with no host and refuses. A string
-   * the host store does not return is that store's refusal. The raw
-   * string is not offered as a host that matches itself. The id the
-   * store returned is what the check matches, so case folding stays
-   * the check's.
-   *
-   * @param agentId - the agent party
+   * @param presenter - the agent
+   * @param norm - the normalized input
    * @param hostId - the accepted host id, or not one
    * @returns the refusal, or null
    */
-  private holdOf(agentId: string, hostId: unknown): Answer | null {
-    log.debug("Entering AgentExchange.holdOf().");
-    let refused: Answer | null = null;
-    try {
-      const holds = require('../common/agent_holds');
-      const named = typeof hostId === 'string' ? hostId.trim() : '';
-      let checked: Answer;
-      if (!named) {
-        checked = holds.check({ agentId: agentId }) as Answer;
-      } else {
-        checked = this.heldOn(holds, agentId, named);
-      }
-      if (!checked || checked.ok !== true) {
-        refused = checked;
-      }
-    } catch (e) {
-      log.debug("Caught in AgentExchange.holdOf(): " +
-        ((e && (e as Error).message) || e));
-      log.debug("Leaving AgentExchange.holdOf(). Fault.");
-      throw e;
-    }
-    log.debug("Leaving AgentExchange.holdOf().");
-    return refused;
+  private gate(presenter: string, norm: Norm,
+      hostId: unknown): Answer | null {
+    log.debug("Entering AgentExchange.gate().");
+    const out = this.holdOf(presenter, norm, hostId) ||
+      require('../common/agents').issuanceRefusal(presenter,
+        norm.relationship) as Answer | null;
+    log.debug("Leaving AgentExchange.gate(). " + !out);
+    return out;
   }
 
   /**
-   * The check against one host the store returned, or the store's
-   * refusal when it did not return that host.
+   * The restriction hold (`agent_renewal.ts`, `hold()`), on the person at
+   * the root of the relationship's chain.
    *
-   * @param holds - the hold store
    * @param agentId - the agent party
-   * @param named - the trimmed host id
-   * @returns the check, or the store's refusal
+   * @param norm - the normalized input
+   * @param hostId - the accepted host id, or not one
+   * @returns the refusal, or null
    */
-  private heldOn(holds: { check: (query: unknown) => Answer },
-      agentId: string, named: string): Answer {
-    log.debug("Entering AgentExchange.heldOn().");
-    const hosts = require('../common/agent_hosts');
-    const got = hosts.get(named);
-    const host = got && got.host;
-    const id = host && got.ok === true ? String(host.id || '') : '';
-    let checked: Answer;
-    if (got && got.ok === true && id) {
-      checked = holds.check({
-        agentId: agentId,
-        hostId: id,
-        hosts: [{ id: id }]
-      });
-    } else if (got && got.ok !== true) {
-      checked = got as Answer;
-    } else {
-      checked = holds.check({ agentId: agentId });
-    }
-    log.debug("Leaving AgentExchange.heldOn().");
-    return checked;
+  private holdOf(agentId: string, norm: Norm,
+      hostId: unknown): Answer | null {
+    log.debug("Entering AgentExchange.holdOf().");
+    const refused = require('./agent_renewal').hold(agentId,
+      this.relId(norm.relationship), hostId) as Answer | null;
+    log.debug("Leaving AgentExchange.holdOf().");
+    return refused;
   }
 
   /**
@@ -382,9 +377,11 @@ class AgentExchange {
    *
    * @param norm - the normalized input
    * @param presenter - the agent, when one was named
+   * @param hostId - the accepted host id, or not one
    * @returns the projection's scope result, or null
    */
-  private workload(norm: Norm, presenter: string): Answer | null {
+  private workload(norm: Norm, presenter: string,
+      hostId: unknown): Answer | null {
     log.debug("Entering AgentExchange.workload().");
     if (!norm.workload) {
       log.debug("Leaving AgentExchange.workload(). No.");
@@ -420,12 +417,13 @@ class AgentExchange {
       return noted;
     }
     if (norm.sessionId || norm.audience || norm.exchangeId) {
-      const bound = this.bind(norm, presenter);
+      const bound = this.bind(norm, presenter, hostId);
       if (!bound.ok) {
         const noted = this.note(bound, norm, presenter);
         log.debug("Leaving AgentExchange.workload(). Bound.");
         return noted;
       }
+      granted.sessionId = bound.sessionId;
     }
     const noted = this.note(granted, norm, presenter);
     log.debug("Leaving AgentExchange.workload().");
@@ -480,21 +478,28 @@ class AgentExchange {
    *
    * @param norm - the normalized input
    * @param presenter - the agent id
+   * @param hostId - the accepted host id, or not one
    * @returns the projection's result
    */
-  private bind(norm: Norm, presenter: string): Answer {
+  private bind(norm: Norm, presenter: string, hostId: unknown): Answer {
     log.debug("Entering AgentExchange.bind().");
+    const self = this;
     let relationship: unknown;
     if (this.relId(norm.relationship)) {
       relationship = norm.relationship;
     }
     const out = agentProjection.accept({
       exchangeId: norm.exchangeId,
+      expiresAt: norm.expiresAt,
       agentId: presenter,
       sessionId: norm.sessionId,
+      priorSessionId: norm.priorSessionId,
       audience: norm.audience,
       relationship: relationship,
-      requested: norm.requested
+      requested: norm.requested,
+      gate: function (): Answer | null {
+        return self.gate(presenter, norm, hostId);
+      }
     }) as Answer;
     log.debug("Leaving AgentExchange.bind().");
     return out;
@@ -578,7 +583,7 @@ class AgentExchange {
     } else {
       answer.relationshipId = this.relId(norm.relationship) || null;
     }
-    answer.sessionId = norm.sessionId || null;
+    answer.sessionId = answer.sessionId || norm.sessionId || null;
     answer.applies = situation !== 'person';
     if (!answer.ok) {
       answer.applies = true;
@@ -730,11 +735,13 @@ class AgentExchange {
       sponsor: sponsor,
       act: act,
       chain: this.cleanAct(act) !== null,
-      sessionId: this.sessionOf(body),
+      sessionId: this.text(body.sessionId),
       audience: audience,
       relationship: body.relationship,
       requested: requested,
       exchangeId: this.text(body.exchangeId),
+      expiresAt: body.expiresAt,
+      priorSessionId: this.text(body.priorSessionId),
       presentedKind: this.text(body.presentedKind),
       onBehalfOf: this.onBehalf(body, protocol),
       workload: wag || requestedScope !== undefined,
@@ -951,32 +958,6 @@ class AgentExchange {
     }
     log.debug("Leaving AgentExchange.onBehalf(). " + behalf);
     return behalf;
-  }
-
-  /**
-   * The execution session. A subject token's `sid` is the session.
-   * An act entry's session is not.
-   *
-   * @param body - the caller's object
-   * @returns the session id, or ''
-   */
-  private sessionOf(body: Record<string, unknown>): string {
-    log.debug("Entering AgentExchange.sessionOf().");
-    let sid = this.text(body.sessionId || body.sid);
-    if (!sid) {
-      const subject = this.record(body.subject);
-      if (subject) {
-        sid = this.text(subject.sid || subject.sessionId);
-      }
-    }
-    if (!sid) {
-      const token = this.record(body.subject_token);
-      if (token) {
-        sid = this.text(token.sid || token.sessionId);
-      }
-    }
-    log.debug("Leaving AgentExchange.sessionOf().");
-    return sid;
   }
 
   /**

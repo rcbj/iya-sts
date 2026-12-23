@@ -6,14 +6,21 @@
 // File: agent_correlation.ts
 //
 // ---------------------------------------------------------------------------
-// ONE CORRELATION ID (#3028, section 11).
+// ONE CORRELATION ID (#3028, sections 8 and 11).
 //
-// The store is not the audit log. It does not read the audit log and
-// it does not write one. A row is the facts a caller handed in under
-// one id, so an auditor can ask for the person, the agent, the
-// workload, the sponsor, the chain, the policy revision, the
-// approval, the issuances, the tool call and the signals. It does not
-// decide, it does not issue a token, and it registers no route.
+// THE ID IS THE EXECUTION SESSION'S. `agent_sessions.ts` records the
+// person, the agent, the sponsor and the chain when a session opens, and
+// every door that then acts in it appends what it did: a token issued, an
+// approval spent, the risk level read, the workload host that asked, and
+// the session's end. `GET /admin-api/agent-sessions?session=` answers it.
+//
+// It is not the audit log, which it neither reads nor writes: the log's
+// rows carry the same id in `detail.sessionId`. It does not decide, it
+// does not issue a token, and it registers no route.
+//
+// THE ROWS ARE EVERY PROCESS'S (`agent_store.ts`). Two processes that
+// append to one row at once both keep their event: a merge is the union,
+// and the newest `EVENT_CAP` stay.
 //
 // A credential confers no authority. `authority`, `token` and any
 // other field this store does not name are dropped, not stored, so a
@@ -28,25 +35,34 @@
 // The value of `access_token=` is removed even when it is short. The
 // parameter name stays, so an auditor can see that it was there.
 //
-// The cap drops the oldest. The singleton keeps one thousand distinct
-// ids. The constructor argument `max` is the retention cap for a
-// second instance (a test passes a small one). Re-recording an id
-// replaces that row and does not evict a different id. A fact the
+// An event's `ref` is an identifier (a `jti`, an approval's id), and is
+// kept as it is unless it is a JWT.
+//
+// A realm holds `CAP` rows and loses its oldest tenth when full. The
+// scheduled sweep deletes a row `RETAIN_MS` after its last event.
+// Re-recording an id replaces its facts and keeps its events. A fact the
 // replacement omits is gone, so a secret cannot linger in a field the
-// caller no longer sends. A second instance does not see the first
-// instance's rows.
+// caller no longer sends.
 // ---------------------------------------------------------------------------
 
-import bunyan = require('bunyan');
+import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
+import AgentStore = require('./agent_store');
 
-const log = bunyan.createLogger({
-  name: 'sts-agent-correlation',
-  level: process.env.LOG_LEVEL || 'info'
-});
+const log = helpers.log;
 
-/** Rows kept when the caller does not pass a retention cap. */
-const DEFAULT_CAP = 1000;
+/** How many rows a realm keeps. */
+const DEFAULT_CAP = 10000;
+
+/** How many events one row keeps, the newest. */
+const EVENT_CAP = 100;
+
+/** A session's longest life, and the time an ended one is kept. */
+const RETAIN_MS = 120 * 24 * 60 * 60 * 1000;
+
+/** What an event may be. */
+const EVENT_KINDS = ['issuance', 'approval', 'risk', 'signal', 'workload',
+  'end'];
 
 const NAME_THE_CORRELATION = 'Name the correlation.';
 
@@ -88,6 +104,86 @@ const OPAQUE = /^[A-Za-z0-9._~+/-]+$/;
 const UUID = new RegExp('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-' +
   '[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
 
+interface CorrelationEvent {
+  at: number;
+  kind: string;
+  ref: string;
+}
+
+/** One id's facts and events. `at` is when the facts were recorded. */
+interface CorrelationRow {
+  id: string;
+  at: number;
+  facts: Record<string, unknown>;
+  events: CorrelationEvent[];
+}
+
+interface CorrelationDeps {
+  store: AgentStore<CorrelationRow>;
+  now(): number;
+  max: number;
+}
+
+/**
+ * The newest `EVENT_CAP` of some events, one of each kind and ref.
+ *
+ * @param events - in any order
+ * @returns the events, oldest first
+ */
+function newest(events: CorrelationEvent[]): CorrelationEvent[] {
+  log.debug("Entering newest().");
+  const seen = new Map<string, CorrelationEvent>();
+  events.forEach(function (one): void {
+    const key = one.kind + '\n' + one.ref;
+    const held = seen.get(key);
+    // The first sighting is when it happened.
+    if (!held || one.at < held.at) {
+      seen.set(key, one);
+    }
+  });
+  const out = Array.from(seen.values()).sort(function (a, b): number {
+    const left = a.kind + a.ref;
+    const right = b.kind + b.ref;
+    return a.at - b.at || (left < right ? -1 : left > right ? 1 : 0);
+  }).slice(-EVENT_CAP);
+  log.debug("Leaving newest().");
+  return out;
+}
+
+const CORRELATION_ROWS = {
+  persist: 'agents.correlation',
+  // The later facts win, and the events are the union.
+  mergeRow: function (mine: CorrelationRow, theirs: CorrelationRow):
+      CorrelationRow {
+    log.debug("Entering mergeCorrelation().");
+    const left = JSON.stringify(mine.facts);
+    const right = JSON.stringify(theirs.facts);
+    const later = mine.at !== theirs.at ? mine.at > theirs.at
+      : left >= right;
+    const facts = later ? mine : theirs;
+    log.debug("Leaving mergeCorrelation().");
+    return { id: facts.id, at: facts.at, facts: facts.facts,
+             events: newest(mine.events.concat(theirs.events)) };
+  },
+  expiresAt: function (row: CorrelationRow): number {
+    return lastOf(row) + RETAIN_MS;
+  }
+};
+
+/**
+ * When something was last recorded under an id.
+ *
+ * @param row - the stored row
+ * @returns the instant
+ */
+function lastOf(row: CorrelationRow): number {
+  // No Entering/Leaving pair: a sweep asks it of every row.
+  const last = row.events[row.events.length - 1];
+  return Math.max(row.at, last ? last.at : 0);
+}
+
+const sharedRows = AgentStore.shared<CorrelationRow>(CORRELATION_ROWS);
+
 interface Ack {
   ok: true;
   id: string;
@@ -102,40 +198,54 @@ interface Retrieved {
   ok: true;
   id: string;
   record: Record<string, unknown>;
+  events: { at: string, kind: string, ref: string }[];
 }
 
 /**
- * Caller-supplied facts under one correlation id (#3028).
+ * What happened under one correlation id (#3028).
  *
- * The instance this module exports is the one a caller uses. A second
- * instance has a store of its own. Nothing here reads the audit log,
- * and a credential confers no authority.
+ * Every instance reads the rows all processes share, unless a test gives
+ * it a store of its own.
  */
 class AgentCorrelation {
-  /** How many distinct ids this instance keeps. The retention cap. */
-  private readonly max: number;
+  /** How many rows a realm keeps. */
+  static readonly CAP = DEFAULT_CAP;
 
-  /** Insertion order is age. The first key is the oldest. */
-  private readonly rows: Map<string, Record<string, unknown>>;
+  /** How many events one row keeps. */
+  static readonly EVENT_CAP = EVENT_CAP;
+
+  /** How long a row outlives its last event. */
+  static readonly RETAIN_MS = RETAIN_MS;
+
+  /** The store's options, for a test that merges two rows. */
+  static readonly CORRELATION_ROWS = CORRELATION_ROWS;
+
+  private readonly deps: CorrelationDeps;
 
   /**
-   * Builds a store. `max` is the retention cap: how many distinct
-   * correlation ids this instance keeps. Omitted, or not a positive
-   * integer, the cap is one thousand. A test passes a small cap so
-   * it can show that the oldest id is the one that goes.
-   *
-   * @param max - the retention cap
+   * @param deps - replaces the store, the clock or the cap
    */
-  constructor(max?: number) {
+  constructor(deps?: Partial<CorrelationDeps>) {
     log.debug("Entering AgentCorrelation.constructor().");
-    let cap = DEFAULT_CAP;
-    if (typeof max === 'number' &&
-        Number.isInteger(max) && max >= 1) {
-      cap = max;
-    }
-    this.max = cap;
-    this.rows = new Map();
+    this.deps = Object.assign({
+      store: sharedRows,
+      now: function (): number {
+        return Date.now();
+      },
+      max: DEFAULT_CAP
+    }, deps || {});
     log.debug("Leaving AgentCorrelation.constructor().");
+  }
+
+  /**
+   * Rows no other instance sees, for a test.
+   *
+   * @returns the store
+   */
+  static localStore(): AgentStore<CorrelationRow> {
+    log.debug("Entering AgentCorrelation.localStore().");
+    log.debug("Leaving AgentCorrelation.localStore().");
+    return AgentStore.local<CorrelationRow>(CORRELATION_ROWS);
   }
 
   /**
@@ -377,38 +487,100 @@ class AgentCorrelation {
   }
 
   /**
-   * Drops the oldest id. The cap is counted in distinct ids, and the
-   * oldest is the one inserted first.
+   * Makes room for a new id: a full realm loses its oldest tenth at once,
+   * so it does not sort them at every new session.
    */
-  private dropOldest(): void {
-    log.debug("Entering AgentCorrelation.dropOldest().");
-    const oldest = this.rows.keys().next();
-    if (!oldest.done) {
-      this.rows.delete(oldest.value);
+  private makeRoom(): void {
+    log.debug("Entering AgentCorrelation.makeRoom().");
+    const { store, max } = this.deps;
+    if (store.size() >= max) {
+      store.all().sort(function (a, b): number {
+        return lastOf(a) - lastOf(b);
+      }).slice(0, store.size() - Math.ceil(max * 0.9) + 1).forEach(
+        function (row): void {
+          store.remove(row.id);
+        });
     }
-    log.debug("Leaving AgentCorrelation.dropOldest().");
+    log.debug("Leaving AgentCorrelation.makeRoom().");
   }
 
   /**
-   * Stores a replacement for `id`. An id that is already here is
-   * updated in place, so it does not become the youngest and it does
-   * not push a different id out. A new id past the cap drops the
-   * oldest first.
+   * Stores the facts of `id`, and keeps the events it already has.
    *
    * @param id - the correlation id
    * @param facts - the redacted copy
    */
   private keep(id: string, facts: Record<string, unknown>): void {
     log.debug("Entering AgentCorrelation.keep().");
-    if (this.rows.has(id)) {
-      this.rows.set(id, facts);
-    } else {
-      if (this.rows.size >= this.max) {
-        this.dropOldest();
-      }
-      this.rows.set(id, facts);
+    const { store } = this.deps;
+    const held = store.get(id);
+    if (!held) {
+      this.makeRoom();
     }
+    store.put(id, { id: id, at: this.deps.now(), facts: facts,
+                    events: held ? held.events : [] });
     log.debug("Leaving AgentCorrelation.keep().");
+  }
+
+  /**
+   * Adds one event under an id. The same kind and ref again adds nothing.
+   * It never throws: what it records has already happened.
+   *
+   * @param id - the correlation id
+   * @param kind - one of the kinds this store keeps
+   * @param ref - what it was: a `jti`, an approval's id, a level
+   * @returns whether it is stored
+   */
+  append(id: unknown, kind: string, ref: unknown): boolean {
+    log.debug("Entering AgentCorrelation.append(). " + kind);
+    const { store } = this.deps;
+    let stored = false;
+    try {
+      const key = this.trimmed(id);
+      const text = this.trimmed(ref).slice(0, 256);
+      if (key && text && EVENT_KINDS.indexOf(kind) >= 0) {
+        const held = store.get(key);
+        const event = { at: this.deps.now(), kind: kind,
+                        ref: JWT.test(text) && text.length >= 64
+                          ? '[redacted]' : text };
+        const known = !!held && held.events.some(function (one): boolean {
+          return one.kind === event.kind && one.ref === event.ref;
+        });
+        if (!held) {
+          this.makeRoom();
+        }
+        if (!known) {
+          store.put(key, { id: key, at: held ? held.at : event.at,
+            facts: held ? held.facts : {},
+            events: newest((held ? held.events : []).concat([event])) });
+        }
+        stored = true;
+      }
+    } catch (e) {
+      log.debug("Caught in AgentCorrelation.append(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentCorrelation.append(). " + stored);
+    return stored;
+  }
+
+  /**
+   * Deletes the rows past their retention, for the scheduler.
+   *
+   * @returns how many were deleted
+   */
+  sweep(): { removed: number } {
+    log.debug("Entering AgentCorrelation.sweep().");
+    const { store } = this.deps;
+    const before = this.deps.now() - RETAIN_MS;
+    const dead = store.all().filter(function (row): boolean {
+      return lastOf(row) <= before;
+    });
+    dead.forEach(function (row): void {
+      store.remove(row.id);
+    });
+    log.debug("Leaving AgentCorrelation.sweep(). " + dead.length);
+    return { removed: dead.length };
   }
 
   /**
@@ -478,16 +650,20 @@ class AgentCorrelation {
     log.debug("Entering AgentCorrelation.retrieve().");
     try {
       const key = this.trimmed(id);
-      const stored = key ? this.rows.get(key) : undefined;
+      const stored = key ? this.deps.store.get(key) : undefined;
       if (!key || !stored) {
         const refused = this.refusal();
         log.debug("Leaving AgentCorrelation.retrieve().");
         return refused;
       }
       const seen = new WeakSet<object>();
-      const copied = this.copyValue(stored, key, seen);
+      const copied = this.copyValue(stored.facts, key, seen);
       const record = this.asRecord(copied);
-      const out: Retrieved = { ok: true, id: key, record: record };
+      const out: Retrieved = { ok: true, id: key, record: record,
+        events: stored.events.map(function (one) {
+          return { at: new Date(one.at).toISOString(), kind: one.kind,
+                   ref: one.ref };
+        }) };
       log.debug("Leaving AgentCorrelation.retrieve().");
       return out;
     } catch (e) {
