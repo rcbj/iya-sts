@@ -307,6 +307,7 @@
   "audit.actions.agent.attestation.label": "A workload attestation was recorded for an AI agent",
   "audit.actions.agent.evidence.offered.label": "A workload-evidence link was mailed to a person",
   "audit.actions.agent.delegation.cascaded.label": "A delegation was suspended or revoked with its agent or its sponsor",
+  "audit.actions.agent.platform.label": "An agent platform's registration was changed",
   "audit.actions.agent.workload.label": "An AI agent presented its workload identity",
   "audit.actions.agent.workload.refused.label": "A workload identity an AI agent presented was refused",
   "audit.actions.agent.administration.refused.label": "A write to the agent register was refused",

@@ -5607,6 +5607,38 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
+| `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
+| `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
+| `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion authorization grant, which this service does not issue (#3028). | — |
+| `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
+| `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
+| `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
+| `STS-AGENT-0607` | An act named an agent platform registration that does not exist (#3028). | — |
+| `STS-AGENT-0608` | An agent platform registration was refused because its issuer and tenant are already registered, or would match two registrations (#3028). | — |
+| `STS-AGENT-0609` | An agent platform registration was refused because the realm holds as many as it may (#3028). | — |
+| `STS-AGENT-0610` | An agent platform registration was refused because its sponsor is not a person of the realm (#3028). | — |
+| `STS-AGENT-0611` | A write of an agent platform registration was refused because the caller is not a Security Administrator (#3028). | — |
+| `STS-AGENT-0612` | An unknown act on an agent platform registration was refused (#3028). | — |
+| `STS-AGENT-0613` | A platform's assertion was refused because of its algorithm or a claim its profile requires (#3028). | — |
+| `STS-AGENT-0614` | A platform's assertion was refused because no key of its registration verifies it (#3028). | — |
+| `STS-AGENT-0615` | A platform's assertion was refused because its audience is not the issuer identifier of the realm alone (#3028). | — |
+| `STS-AGENT-0616` | A platform's assertion was refused because it is expired, not valid yet or valid for too long (#3028). | — |
+| `STS-AGENT-0617` | A platform's assertion was refused because the request proved no key, or not the key it names (#3028). | — |
+| `STS-AGENT-0618` | A platform's assertion was refused because it was already used (#3028). | — |
+| `STS-AGENT-0619` | A platform's assertion could not be judged, because something it is judged by could not be read (#3028). | — |
+| `STS-AGENT-0620` | The public keys of a registered agent platform could not be fetched (#3028). | — |
+| `STS-AGENT-0621` | An identity assertion authorization grant was refused because it was issued to another client, or its own did not authenticate (#3028). | — |
+| `STS-AGENT-0622` | An identity assertion authorization grant was refused because no one person is linked to its subject (#3028). | — |
+| `STS-AGENT-0623` | An identity assertion authorization grant was refused because it names another actor than the agent presenting it (#3028). | — |
+| `STS-AGENT-0624` | A platform's assertion was refused because neither it nor the request names one of several audiences (#3028). | — |
+| `STS-AGENT-0625` | An agent was not made at its first use, because the registration of its platform does not allow it (#3028). | — |
+| `STS-AGENT-0626` | A platform's assertion was refused because the credential the agent is known by there is not active (#3028). | — |
+| `STS-AGENT-0627` | An identity assertion authorization grant was refused because the client presenting it is no agent's (#3028). | — |
+| `STS-AGENT-0628` | A platform's assertion was refused because the platform has as many agents made at first use as its registration allows (#3028). | — |
+| `STS-AGENT-0629` | A platform's assertion was refused because another request is making its agent (#3028). | — |
+| `STS-AGENT-0630` | A platform's assertion was refused because its agent could not be made (#3028). | — |
+| `STS-AGENT-0631` | A platform's assertion was refused because the request names authorization_details (#3028). | — |
 
 ## STS-HWTOKEN
 

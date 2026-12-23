@@ -355,6 +355,8 @@
   "endpoints.route./admin-api/agents/:action.name": "Agent acts",
   "endpoints.route./admin-api/agent-delegations.name": "Agent delegations",
   "endpoints.route./admin-api/agent-delegations/:action.name": "Agent delegation acts",
+  "endpoints.route./admin-api/agent-platforms.name": "Agent platforms",
+  "endpoints.route./admin-api/agent-platforms/:action.name": "Agent platform acts",
   "endpoints.route./admin-api/agent-sessions.name": "Agent sessions",
   "endpoints.route./admin-api/agent-sessions/open.name": "Open an agent session",
   "endpoints.route./admin-api/agent-sessions/terminate.name": "Terminate an agent session",

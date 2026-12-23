@@ -29,6 +29,7 @@ Do not edit it by hand.
 |---|---|---|---|
 | [Agent](#agent) | `Agent` | ou=agents | 15 |
 | [AgentDelegation](#agentdelegation) | `AgentDelegation` | ou=delegations | 16 |
+| [AgentPlatform](#agentplatform) | `AgentPlatform` | ou=agentPlatforms | 19 |
 | [Application](#application) | `Application` | ou=applications | 372 |
 | [Attribute source](#attribute-source) | `AttributeSource` | ou=attributesources | 4 |
 | [Claims provider](#claims-provider) | `ClaimProvider` | ou=claimproviders | 2 |
@@ -82,6 +83,7 @@ answers. The list is the model's `@protectedField`.
 |---|---|---|
 | Agent | ou=agents | `cn` (It names the entry: the agent id, a UUID. A client id is never this.) |
 | AgentDelegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.) |
+| AgentPlatform | ou=agentPlatforms | `cn` (It names the entry: the registration id, a UUID.) |
 | Application | ou=applications | `appIdentifier` (The application's key, which every protocol finds it by.)<br>`cn` (It names the entry.) |
 | Attribute source | ou=attributesources | `cn` (It names the entry: the source's name.) |
 | Claims provider | ou=claimproviders | none |
@@ -172,6 +174,40 @@ One delegation relationship. The delegator and the delegate are a person, a grou
 | `stsDelegationScope` | several | this service | `1.3.6.1.4.1.67607.1.1.1720` | A scope the relationship allows. A child cannot add one. Empty allows nothing. |
 | `stsDelegationSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1719` | The sponsor. A person, a group, or an application. Not an agent. |
 | `stsDelegationStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1726` | The stored status: active, suspended, or revoked. An agent's lifecycle does not change it. |
+
+## AgentPlatform
+
+TypeSpec model `AgentPlatform`.
+Container `ou=agentPlatforms`.
+Recorded in `./agent_platforms`.
+One outside platform whose agent assertions this realm redeems, made by a Security Administrator. It says who is believed, and authorizes nothing by itself.
+
+| Class | Origin | OID | Kind | Superior | Description |
+|---|---|---|---|---|---|
+| `stsAgentPlatform` | this service | `1.3.6.1.4.1.67607.1.2.40` | structural | top | A platform registration: the issuer, its keys, its tenant, and the limits a redeemed grant is held to. Not an agent. |
+| `top` | RFC | `2.5.6.0` | abstract |  | The abstract class every entry carries. |
+
+| Attribute | Values | Origin | OID | Description |
+|---|---|---|---|---|
+| `cn` | one | RFC | `2.5.4.3` | The registration id, a UUID this service assigns. |
+| `stsAgentPlatformAgentLimit` | one | this service | `1.3.6.1.4.1.67607.1.1.1792` | How many agents first use may register, at most 100. |
+| `stsAgentPlatformAudience` | several | this service | `1.3.6.1.4.1.67607.1.1.1789` | An audience a grant of this registration may be for. Empty allows nothing. |
+| `stsAgentPlatformCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1796` | Who registered it. |
+| `stsAgentPlatformDelegationDays` | one | this service | `1.3.6.1.4.1.67607.1.1.1793` | How many days the delegation that first use records lasts. |
+| `stsAgentPlatformFederation` | one | this service | `1.3.6.1.4.1.67607.1.1.1794` | The federation relationship whose links say which person an id-jag subject is. |
+| `stsAgentPlatformFirstUse` | one | this service | `1.3.6.1.4.1.67607.1.1.1791` | TRUE when an unknown workload of this issuer is registered as an agent the first time it presents a grant. Absent is off. |
+| `stsAgentPlatformHost` | one | this service | `1.3.6.1.4.1.67607.1.1.1790` | The agent host the holds are asked about, by its id. |
+| `stsAgentPlatformIssuer` | one | this service | `1.3.6.1.4.1.67607.1.1.1782` | The issuer identifier, an https URL. An assertion matches when its iss is this exact string. |
+| `stsAgentPlatformJwks` | one | this service | `1.3.6.1.4.1.67607.1.1.1785` | The JWK Set the issuer signs with, public keys only. With stsAgentPlatformJwksUri it is one or the other. No key an assertion carries is ever used. |
+| `stsAgentPlatformJwksUri` | one | this service | `1.3.6.1.4.1.67607.1.1.1786` | The https URL the JWK Set is fetched from. |
+| `stsAgentPlatformName` | one | this service | `1.3.6.1.4.1.67607.1.1.1780` | The name an administrator reads. It is never matched. |
+| `stsAgentPlatformOperation` | several | this service | `1.3.6.1.4.1.67607.1.1.1797` | An operation the delegation made at a first use lists. First use needs one. |
+| `stsAgentPlatformProfile` | one | this service | `1.3.6.1.4.1.67607.1.1.1781` | Which grant this registration redeems: wag, a Workload Authorization Grant, or id-jag, an Identity Assertion Authorization Grant. Never both. |
+| `stsAgentPlatformScope` | several | this service | `1.3.6.1.4.1.67607.1.1.1788` | A scope a grant of this registration may carry. Empty allows nothing. |
+| `stsAgentPlatformSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1787` | The person every agent of a wag registration acts for. A redeemed grant needs a live delegation from them. |
+| `stsAgentPlatformStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1795` | active or suspended. Nothing of a suspended registration is accepted. |
+| `stsAgentPlatformTenantClaim` | one | this service | `1.3.6.1.4.1.67607.1.1.1783` | The claim that tells the tenants of one issuer apart, or absent. An assertion without the claim does not match. |
+| `stsAgentPlatformTenantValue` | one | this service | `1.3.6.1.4.1.67607.1.1.1784` | The value that claim must have, compared exactly. |
 
 ## Application
 
