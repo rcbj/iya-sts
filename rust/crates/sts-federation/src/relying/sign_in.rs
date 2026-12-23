@@ -70,6 +70,9 @@ pub struct SignIn {
     pub partner_refresh: Option<Refresh>,
     /// When the partner authenticated them, in seconds; 0 for unsaid.
     pub authenticated_at: f64,
+    /// What a newcomer was asked for here and gave, by attribute.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_supplied: Option<Map<String, Json>>,
 }
 
 // A row whose signer cannot be read has none, and is refused for it.
@@ -104,6 +107,20 @@ pub fn disowns_mail(bag: &Map<String, Json>) -> bool {
 }
 
 impl SignIn {
+    /// What the person gave here, where this sign-in is to create them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn supplied(&self, decision: &Decision) -> Option<&Map<String, Json>> {
+        self.profile_supplied.as_ref().filter(|_| decision.create)
+    }
+
+    /// An address the newcomer typed is unverified, whatever the partner
+    /// said of the one it did not send.
+    fn typed_mail(&self, decision: &Decision) -> bool {
+        self.supplied(decision).is_some_and(|all| {
+            all.keys().any(|n| n.eq_ignore_ascii_case("mail"))
+        })
+    }
+
     /// What the subject rules read of it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn asserted(&self) -> Asserted {
@@ -228,7 +245,8 @@ pub fn session_detail(
             "how": decision.how.id(),
             "updateAttributes": record.on("fedUpdateUserAttributes", true),
             "attributes": mapped.json()["attributes"],
-            "mailVerified": !disowns_mail(&result.bag),
+            "mailVerified":
+                !disowns_mail(&result.bag) && !result.typed_mail(decision),
             "mapped": mapped.mapped.len(),
             "unmapped": mapped
                 .unmapped

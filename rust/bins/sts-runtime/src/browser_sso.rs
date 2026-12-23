@@ -620,7 +620,7 @@ impl BrowserSso {
 
     // `RedirectNotice.leaves()`: whether the address is on another site. A
     // path of this service stays; `//host` and `/\host` do not.
-    fn leaves(&self, visit: &Visit, url: &str) -> bool {
+    fn leaves(&self, base: &str, url: &str) -> bool {
         let raw = url.trim();
         if raw.is_empty() {
             return false;
@@ -638,12 +638,20 @@ impl BrowserSso {
                     let set = self.deps().settings.value_of(key);
                     origin_of(set.as_str()) == origin
                 };
-                origin_of(&visit.base) != origin
+                origin_of(base) != origin
                     && !own("global.publicBaseUrl")
                     && !own("debugger.publicBaseUrl")
             }
             _ => true,
         }
+    }
+
+    /// Whether a page of this service's asks before it goes to `url`, which
+    /// an answer of `/account-api` says (`enabled()` and `leaves()`): `base`
+    /// is the realm's address, as the request reached it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn asks_before(&self, base: &str, url: &str) -> bool {
+        self.on(NOTICE) && self.leaves(base, url)
     }
 
     // `RedirectNotice.signedInSession()`.
@@ -659,7 +667,9 @@ impl BrowserSso {
     /// browser is sent to `url`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn holds(&self, visit: &Visit, url: &str) -> bool {
-        if !self.on(NOTICE) || !visit.is_document() || !self.leaves(visit, url)
+        if !self.on(NOTICE)
+            || !visit.is_document()
+            || !self.leaves(&visit.base, url)
         {
             return false;
         }

@@ -20,6 +20,7 @@ mod admin;
 mod answer;
 mod atproto;
 mod client;
+pub(crate) mod connect;
 mod console;
 mod consumer_answer;
 mod dial;
@@ -33,6 +34,7 @@ mod notifications;
 mod pages;
 pub(crate) mod people;
 mod ports;
+mod profile;
 mod refresh;
 mod saml_answer;
 mod signout;
@@ -329,6 +331,10 @@ impl Federation {
         me.shared.deps.logout_federation.set(&port);
         let port: Arc<dyn HomeRealms> = me.clone();
         me.shared.deps.signin.homes.set(&port);
+        let own = Arc::downgrade(&me);
+        if me.shared.federation.set(own).is_err() {
+            tracing::debug!("federation: a second family of one stack");
+        }
         me.define_undoing();
         me
     }
@@ -584,6 +590,12 @@ impl Family for Federation {
                 axum::routing::post(at(|turn| turn.notified())).fallback(none),
             )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
+            .route(
+                &one("profile"),
+                get(at(|turn| turn.profile()))
+                    .post(at(|turn| turn.profile_given()))
+                    .fallback(none),
+            )
             .route(
                 surface::path("fragmentScript"),
                 get(|| async { pages::fragment_script() }).fallback(none),

@@ -25,11 +25,13 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::stack::Stack;
 
 mod client_tests;
+mod connected_tests;
 mod console_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
 mod people_tests;
+mod profile_tests;
 mod saml_tests;
 mod slo_tests;
 mod told_tests;
@@ -156,12 +158,25 @@ impl Browser {
         to: &str,
         form: &str,
     ) -> Answer {
+        self.send_with(run, method, to, form, &[]).await
+    }
+
+    async fn send_with(
+        &mut self,
+        run: &Run,
+        method: &str,
+        to: &str,
+        form: &str,
+        more: &[(&str, &str)],
+    ) -> Answer {
+        let more: String =
+            more.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
         let cookies: Vec<String> =
             self.0.iter().map(|(n, v)| format!("{n}={v}")).collect();
         let text = format!(
             "{method} {to} HTTP/1.1\r\nHost: sts.example\r\nConnection: \
              close\r\nCookie: {}\r\nContent-Type: \
-             application/{}\r\nContent-Length: {}\r\n\r\n{form}",
+             application/{}\r\n{more}Content-Length: {}\r\n\r\n{form}",
             cookies.join("; "),
             match form.starts_with('{') {
                 true => "json",
@@ -245,7 +260,11 @@ impl Run {
             ] },
         });
         for (group, values) in more.as_object().unwrap() {
-            for (name, value) in values.as_object().unwrap() {
+            let Some(values) = values.as_object() else {
+                operator[group] = values.clone();
+                continue;
+            };
+            for (name, value) in values {
                 operator[group][name] = value.clone();
             }
         }

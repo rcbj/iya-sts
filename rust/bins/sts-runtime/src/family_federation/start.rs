@@ -283,45 +283,56 @@ impl Turn<'_> {
         if saml2 {
             return self.authn_request(&record, &started);
         }
+        let to = if atproto {
+            self.atproto_request(&record, &started)?
+        } else {
+            self.request_address(&record, &started)?
+        };
+        Ok(self.leaves(StatusCode::FOUND, &to))
+    }
+
+    /// `authorizationRequestUrl()`: the partner's address with what it is
+    /// asked, for a sign-in that is kept. A FAPI 2.0 partner is told first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn request_address(
+        &self,
+        record: &Record,
+        started: &Started,
+    ) -> Step<String> {
         let Started {
             handle,
             flow,
             nonce,
-        } = &started;
-        if atproto {
-            let to = self.atproto_request(&record, &started)?;
-            return Ok(self.leaves(StatusCode::FOUND, &to));
-        }
+        } = started;
         let base = &self.arrived.base;
         let now = sts_core::time::iso_now();
         let to = match record.protocol() {
-            "saml11" => asks::saml11(base, &record, handle),
-            "wsfed" => asks::wsfed(base, &record, flow, handle, &now),
-            _ if providers::adapts(&record, "steam-openid2") => {
-                consumer::steam_request(base, &record, handle)
+            "saml11" => asks::saml11(base, record, handle),
+            "wsfed" => asks::wsfed(base, record, flow, handle, &now),
+            _ if providers::adapts(record, "steam-openid2") => {
+                consumer::steam_request(base, record, handle)
             }
-            _ if providers::adapts(&record, "discourse-connect") => {
+            _ if providers::adapts(record, "discourse-connect") => {
                 let vault = Keys(self.deps());
-                let secret = client_secret(&vault, &record);
+                let secret = client_secret(&vault, record);
                 consumer::discourse_request(
-                    base, &record, handle, nonce, &secret,
+                    base, record, handle, nonce, &secret,
                 )
                 .map_err(failed)?
             }
             _ => String::new(),
         };
         if !to.is_empty() {
-            return Ok(self.leaves(StatusCode::FOUND, &to));
+            return Ok(to);
         }
-        let shaped = fapi::shaped(&record);
+        let shaped = fapi::shaped(record);
         let mut asked = asks::authorization(base, &shaped, flow, handle, nonce);
-        self.add_request_object(&record, &mut asked)?;
-        asks::finish_authorization(&record, &mut asked);
-        let to = match two {
-            Some(_) => self.pushed(&record, &started, &asked)?,
-            None => asked.after(record.text("fedSsoUrl")),
-        };
-        Ok(self.leaves(StatusCode::FOUND, &to))
+        self.add_request_object(record, &mut asked)?;
+        asks::finish_authorization(record, &mut asked);
+        match Profile::of(record).filter(|p| p.is_two()) {
+            Some(_) => self.pushed(record, started, &asked),
+            None => Ok(asked.after(record.text("fedSsoUrl"))),
+        }
     }
 
     /// `sendSaml2AuthnRequest()`: by a form where the relationship says so,
