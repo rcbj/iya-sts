@@ -212,8 +212,8 @@
     "text": "اقتصر تسجيل الدخول بعد استرداد الحساب على تسجيل مفتاح مرور"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "سجّل مفتاح مرور دخول أحدهم بعد استرداد الحساب"
+    "en": "f7e16a37fd478142",
+    "text": "سجّل مفتاح مرور أو بطاقة PIV دخول شخص بعد استرداد حساب"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

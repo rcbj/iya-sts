@@ -11196,11 +11196,20 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
-**The chain guards' verdict rides on the same row, in a field of its own
-(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
-and in product a resumed session with none here waits for it the same way
-outside paranoid mode too. It is not `held`, so it can never stand in for the
-path rules' verdict; `tls/CLAUDE.md` argues it.
+**The chain guards' and the path rules' verdicts are NOT on that row (#3082,
+#3105; rcbj's design of 2026-12-21, "record only the tickets of handshakes
+that verified").** A full handshake whose chain passed every check its
+listener asked records its session TICKETS in `tls.verifiedTickets`, a
+per-realm `realms.map()` keyed by a digest of the listener and of the
+ticket's own digest (the TLS 1.3 ticket's session id, the TLS 1.2 session's
+master secret; neither is held), written once with the kinds it passed and
+an expiry one listener session lifetime away, and never for a refusal. A
+resumed session is verified only by its own ticket's row; a missing row is
+a read barrier away on a listener sharing the cluster's ticket key, and
+otherwise demotes, which is all a lost row can do. Paranoid mode's `held` is
+never read in its place. The store and its concurrency argument are above
+`recordVerifiedTicket()` in `revocation_status.js`; `tls/CLAUDE.md` argues
+the rest.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS
@@ -18748,6 +18757,33 @@ not refused, and the default stays.
   passkey registered at the step sends `credential-change` (create) where it
   is written, so the portal's Security activity shows both.
 * Codes `STS-AUTHN-0380` to `0383`. `tests/recovery_assurance.js` holds it.
+* **A PIV CARD IS COVERED AS A PASSKEY IS (#3149, 2026-12-22).** Until then
+  "covered" was `holdsPasskey()` alone, and a person whose strong sign-in was
+  a card recovered with a mailed link. The question every caller asks is now
+  `credentials.recoveryCovered()`: `holdsPasskey()` or `holdsSmartCard()` (a
+  valid certificate `PivAttestation.isSignInCard()` takes, or
+  `stsPivCardUuid` where `piv.externalIssuers` is set; unreadable
+  certificates count as held). **That rule must stay as wide as the TLS
+  door's `smartCardOf()`** (the #3154 review): `piv-auth` alone missed a card
+  attested under `smartcard-logon`, a default profile.
+  **`smartCardAnswersRecovery()` says which card completes one**, and the
+  trap it closes is that a recovered password can enrol a certificate over
+  EST, and `piv-auth` proves nothing about where the key is: the certificate
+  must be valid, and older than the recovery, issued by another person who is
+  an administrator, or attested hardware. One this realm did not enrol counts
+  only as `pivCard`, mapped by its card UUID: a `certSignIn.profiles` profile
+  may bind by a mail address, which the recovery itself proved. So **a pending recovery keeps its
+  FIRST instant**, or a second recovery would make a certificate enrolled
+  after the first look old. An activation link covers an enrolled card, not
+  an outside one, whose binding carries no date.
+* **A CARD BEFORE A SECOND FACTOR WAS FORGOTTEN (#3149).** Every finisher
+  names the factor that answered last, so `startSessionHere()` was told of a
+  one-time code and never of the card before it, which in product mode is
+  every card sign-in. The step carries `firstCredential` and
+  `answeredAfter()` puts it on the credential as `first`;
+  `certificateOf()` reads either. `pivCertificateUsed()` (#2009) had the same
+  fault: a re-issued card's predecessor was not revoked at first use. **A new
+  finisher of a step owes `answeredAfter()`.**
 * **A LOST SECURITY KEY (#1955 P1)** is the eighth source of a pending
   recovery, `lost-key`: the lost-key act writes it before it removes the
   person's last passkeys, `holdsPasskey()` keeps such a person covered while

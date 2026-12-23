@@ -52,7 +52,7 @@
   "audit.actions.authn.mfa.enrolled.label": "Somebody set up a required second factor at sign-in",
   "audit.actions.authn.recovery.refused.label": "The passkey policy refused a self-service account recovery",
   "audit.actions.authn.recovery.limited.label": "A sign-in after an account recovery was limited to registering a passkey",
-  "audit.actions.authn.recovery.completed.label": "A passkey signed somebody in after an account recovery",
+  "audit.actions.authn.recovery.completed.label": "A passkey or a PIV card signed somebody in after an account recovery",
   "audit.actions.authn.sign-in.started-over.label": "Somebody left a sign-in step and started the sign-in over",
   "audit.actions.portal.mfa.started.label": "Somebody was shown a new authenticator-app secret",
   "audit.actions.portal.mfa.enrolled.label": "Somebody set up an authenticator app on their own account",

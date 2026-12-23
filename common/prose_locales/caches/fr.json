@@ -1627,6 +1627,22 @@
     "en": "f016ce1d11af0c30",
     "text": "Partagée par chaque nœud et répliquée : la durée de vie de session de l’écouteur (tls.sessionTimeoutS), soit la durée de vie d’un ticket."
   },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Tickets de certificats client vérifiés, pour les sessions reprises"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Les tickets de session émis par des négociations TLS complètes dont la chaîne de certificat client a satisfait aux contrôles de chaîne et aux règles de chemin, par écouteur, chacun avec les types de contrôle qu'il a réussis (#3105). Une session reprise ne garde son certificat vérifié que si son ticket figure ici ; rien n'est écrit pour une négociation refusée, si bien qu'une ligne perdue ne peut que rétrograder. Indexé par empreintes uniquement : aucun identifiant de ticket ni secret de session n'est conservé."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "Appliqué : 262144 lignes par realm, lignes des autres nœuds comprises ; pour faire de la place, la ligne que détient ce processus et qui expire le plus tôt est oubliée ici, ce qui ne fait que rendre une reprise de celle-ci non vérifiée. S'il n'a rien à oublier (chaque ligne attend encore le stockage), un nouveau ticket est envoyé sans être enregistré."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Écrit une seule fois et répliqué : la durée de session de l'écouteur plus une minute à partir de la négociation complète, soit la durée pendant laquelle son ticket peut être présenté."
+  },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",
     "text": "Justificatifs VC-API avec statut"

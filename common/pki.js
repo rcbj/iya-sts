@@ -2469,6 +2469,15 @@ async function buildRootNow(opts) {
                       '. Nothing was stored.'] }, 'STS-PKI-0005');
   }
   const row = serviceRow() || {};
+  // THE ROOT THIS BUILD REPLACES (#3102, the review of #3139), read HERE:
+  // inside the per-process queue and the cluster claim, after the row was
+  // read again, so it is the Root this build actually replaces. Read by the
+  // caller before `buildRoot()`, it was the Root of this worker's copy
+  // when the act began, and two overlapping acts (the second queued behind
+  // the first's build) or a copy behind the store named a Root two steps
+  // back; the front then ended the second answer's wait as superseded
+  // before the port moved to its Root.
+  const replaced = rootFingerprintOf(row.root);
   // **A ROOT CANNOT USEFULLY REVOKE ITSELF AND THIS DOES NOT PRETEND TO.**
   // The old Root is self-signed, so the only list that could carry it is the
   // one it signs — and a validator that does not already trust it will not
@@ -2494,7 +2503,7 @@ async function buildRootNow(opts) {
              : 'It is held in memory only — this service is in development ' +
                'mode, where key material is generated per start.'));
   log.debug('Leaving buildRoot().');
-  return { ok: true, root: describeTier(root) };
+  return { ok: true, root: describeTier(root), replaced: replaced };
 }
 
 /**
@@ -19579,14 +19588,59 @@ config.addWriteRule(sshUserCaLaneWriteRule);
 // process holds until its listener chains to the new Root. Nothing else
 // calls it: an act that moves the Root and leaves the branches (import-ca,
 // `ensureRoot()`) has no new listener chain coming.
+//
+// **AND WHICH ROOT IT REPLACED (#3102's fourth review).** The front process
+// tells a later act's Root from the one this act replaced; the Root it held
+// when its own wait began is not that one when another act's Root reached it
+// first (two build-roots back to back on two workers), and the wait then
+// ran its whole budget and warned STS-WORKER-0060 for nothing.
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it.
+ *
+ * @param replacedRoot - the SHA-256 fingerprint of the Root the act
+ *   replaced (`buildRoot()`'s `replaced`, read under its claim), or ''
+ *   when unknown
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug('Entering listenerRootReplaced().');
-  keystore.listenerRootReplaced();
+  keystore.listenerRootReplaced(replacedRoot || '');
   log.debug('Leaving listenerRootReplaced().');
+}
+
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, as node
+ * spells it, or '' when it holds none (or one that will not parse).
+ *
+ * @returns the fingerprint
+ */
+function serviceRootFingerprint() {
+  log.debug('Entering serviceRootFingerprint().');
+  log.debug('Leaving serviceRootFingerprint().');
+  return rootFingerprintOf(serviceRoot());
+}
+
+/**
+ * The SHA-256 fingerprint of a Root tier, as node spells it, or ''.
+ *
+ * @param root - a Root tier (`{ certificatePem }`), or nothing
+ * @returns the fingerprint
+ */
+function rootFingerprintOf(root) {
+  log.debug('Entering rootFingerprintOf().');
+  let fingerprint = '';
+  try {
+    if (root && root.certificatePem) {
+      fingerprint = String(stsCrypto.parseCertificate(root.certificatePem)
+        .fingerprint256 || '');
+    }
+  } catch (e) {
+    // No Root, or one that will not parse: nothing to name.
+    log.debug('Caught in rootFingerprintOf(): ' + ((e && e.message) || e));
+    fingerprint = '';
+  }
+  log.debug('Leaving rootFingerprintOf().');
+  return fingerprint;
 }
 
 module.exports = {
@@ -19689,6 +19743,7 @@ module.exports = {
   useCasesFor: useCasesFor,
   scopeKindOf: scopeKindOf,
   serviceRoot: serviceRoot,
+  serviceRootFingerprint: serviceRootFingerprint,
   // The service row as held, as `rawRowFor()` answers a scope's — for the
   // register of CA keys in the HSM (#2354) and its test.
   serviceRow: serviceRow,

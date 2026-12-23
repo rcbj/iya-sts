@@ -417,7 +417,8 @@ const ACTIONS = [
     label: 'A sign-in after an account recovery was limited to registering ' +
            'a passkey' },
   { action: 'authn.recovery.completed', category: 'authentication',
-    label: 'A passkey signed somebody in after an account recovery' },
+    label: 'A passkey or a PIV card signed somebody in after an account ' +
+           'recovery' },
   { action: 'authn.sign-in.started-over', category: 'authentication',
     label: 'Somebody left a sign-in step and started the sign-in over' },
 

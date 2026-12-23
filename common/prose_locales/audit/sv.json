@@ -212,8 +212,8 @@
     "text": "En inloggning efter en kontoåterställning begränsades till att registrera en nyckel"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "En nyckel loggade in någon efter en kontoåterställning"
+    "en": "f7e16a37fd478142",
+    "text": "En nyckel eller ett PIV-kort loggade in någon efter en kontoåterställning"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

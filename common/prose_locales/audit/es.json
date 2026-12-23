@@ -212,8 +212,8 @@
     "text": "Un inicio de sesión tras una recuperación de cuenta se limitó a registrar una llave de acceso"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "Una llave de acceso inició la sesión de alguien tras una recuperación de cuenta"
+    "en": "f7e16a37fd478142",
+    "text": "Una llave de acceso o una tarjeta PIV inició la sesión de alguien tras una recuperación de cuenta"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

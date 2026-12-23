@@ -3339,7 +3339,7 @@ const TEMPLATES: TemplateRow[] = [
           'Under recoveryAssurance operator-only, refuse a SELF-SERVICE ' +
           'recovery — the forgot-password request and its link, a ' +
           'recovery code or an emailed code or link at sign-in — for a ' +
-          'person who holds a passkey. An operator\'s reset or ' +
+          'person who holds a passkey or a PIV card. An operator\'s reset or ' +
           'activation link remains.',
           and([carries('recovery'),
                fact(R2, PK.RECOVERY_COVERED, true),
@@ -3348,11 +3348,12 @@ const TEMPLATES: TemplateRow[] = [
                         'operator-only')])),
         pkRule(PK.RECOVER_ACTION, 'recovery-enrol-first',
           'Under recoveryAssurance not-weaker or operator-only, a session ' +
-          'for a person who holds a passkey, started after a recovery ' +
+          'for a person who holds a passkey or a PIV card, started after a ' +
+          'recovery ' +
           '(one is pending on their entry, or this sign-in is itself a ' +
           'recovery code or an emailed code or link) by anything but a ' +
-          'passkey, reaches no application: it is limited to registering ' +
-          'a passkey that satisfies the policy.',
+          'passkey or a PIV card, reaches no application: it is limited ' +
+          'to registering a passkey that satisfies the policy.',
           and([carries('recovery'),
                stringIs(R2, PK.RECOVERY_AT, 'session'),
                fact(R2, PK.RECOVERY_COVERED, true),
@@ -3361,6 +3362,7 @@ const TEMPLATES: TemplateRow[] = [
                              strBag(R2, PK.RECOVERY_DOOR),
                              'integer-greater-than')]),
                not(stringIs(R2, PK.RECOVERY_CREDENTIAL, 'webauthn')),
+               not(stringIs(R2, PK.RECOVERY_CREDENTIAL, 'smart-card')),
                anyOf([stringIs(env, pkSetting('recoveryAssurance'),
                                'not-weaker'),
                       stringIs(env, pkSetting('recoveryAssurance'),
