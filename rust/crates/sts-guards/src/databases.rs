@@ -30,6 +30,8 @@ pub enum Database {
     Gnap,
     /// And PostgreSQL for federation's two nodes, with a key of its own.
     Federation,
+    /// And one for OpenID Federation's two nodes, the same way.
+    Oidfed,
     /// PostgreSQL, empty and with nobody connected: a template each test of
     /// a restart copies for itself.
     Seed,
@@ -45,6 +47,7 @@ impl Database {
             Database::Services => "STS_TEST_SSF_DATABASE_URL",
             Database::Gnap => "STS_TEST_GNAP_DATABASE_URL",
             Database::Federation => "STS_TEST_FEDERATION_DATABASE_URL",
+            Database::Oidfed => "STS_TEST_OIDFED_DATABASE_URL",
             Database::Seed => "STS_TEST_SEED_DATABASE_URL",
             Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
         }

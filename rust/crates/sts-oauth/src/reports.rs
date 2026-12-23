@@ -103,6 +103,7 @@ impl Reports<'_> {
     }
 
     /// `implicitWaived()`.
+    // A hot path, three settings; no span.
     pub(crate) fn implicit_waived(&self) -> bool {
         waived(self.settings)
     }

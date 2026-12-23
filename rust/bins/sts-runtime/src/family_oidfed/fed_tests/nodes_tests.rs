@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use sts_guards::databases::Database;
+
 use super::*;
 
 fn node(name: &str, url: &str, kek: &str, units: bool) -> Json {
@@ -44,8 +46,7 @@ async fn two_nodes_are_one_entity() {
 }
 
 async fn one_entity_on_two_nodes(units: bool) {
-    let Ok(url) = std::env::var("STS_TEST_OIDFED_DATABASE_URL") else {
-        eprintln!("STS_TEST_OIDFED_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Oidfed.address() else {
         return;
     };
     let run = sts_crypto::random::random_uuid().unwrap();
