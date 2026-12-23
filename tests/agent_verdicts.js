@@ -23,6 +23,9 @@
 //      one issued before is refused at use
 //   7. a realm's policy that denies is the only change, and every door and
 //      every use refuses; put back, each is open again
+//   8  an agent that acts for itself needs no host; one it has that cannot be
+//      read refuses, and a hold at either of two is found
+//   9  a stored list that is too long gets no token
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -239,6 +242,97 @@ async function noOperations(t, k) {
   log.debug('Leaving noOperations().');
 }
 
+// A row from before there was a limit gets no token, and can be ended.
+async function tooLong(t, k) {
+  log.debug('Entering tooLong().');
+  t.log.info('=== 9. a stored list that is too long ===');
+  const w = world.ready(k);
+  const real = k.delegations.chainOf;
+  const lists = { delegates: 0, operations: 0, resources: 0, audiences: 0,
+                  scopes: 0 };
+  for (const name of Object.keys(lists)) {
+    k.delegations.chainOf = function (id) {
+      const got = real(id);
+      return !got.ok ? got : Object.assign({}, got, {
+        rows: got.rows.map((row) => Object.assign({}, row, {
+          [name]: (row[name] || []).concat(Array.from({ length: 65 },
+            (_, i) => 'https://v' + i + '.example/')) })) });
+    };
+    try {
+      const doors = world.doorsOf(w);
+      t.equal(await doors.refresh(), 'STS-AGENT-0421', '9. ' + name +
+        ': a refresh');
+      t.equal(await doors.use(), 'STS-AGENT-0395', '9. ' + name +
+        ': a use');
+    } finally {
+      k.delegations.chainOf = real;
+    }
+  }
+  await refusedEverywhere(t, w, '', '9. as it is stored');
+  log.debug('Leaving tooLong().');
+}
+
+// Its own token, from its own client.
+function ownToken(w) {
+  log.debug('Entering ownToken().');
+  const got = require('../common/agent_issuance').issueItself({
+    agentId: w.agent.urn, clientIds: [w.agent.client], door: 'oauth',
+    grant: 'client_credentials', scopes: ['openid'] });
+  log.debug('Leaving ownToken().');
+  return got.ok ? '' : require('../common/error_codes').codeOf(got) ||
+    'refused';
+}
+
+// It needs no host. What cannot be read of one it has is not "none".
+function itself(t, k) {
+  log.debug('Entering itself().');
+  t.log.info('=== 8. an agent that acts for itself ===');
+  const owner = world.person(k, 'self-' + Math.random().toString(36)
+    .slice(2, 8));
+  t.equal(ownToken({ agent: world.agent(k, owner, { host: false }) }), '',
+    '8. it needs no host');
+  const w = world.ready(k);
+  t.equal(ownToken(w), '', '8. and one it has is no obstacle');
+  const away = function (register, name, answer, what) {
+    const real = register[name];
+    register[name] = answer;
+    try {
+      const got = ownToken(w);
+      t.check(!!got, '8. ' + what + ' refuses', got);
+    } finally {
+      register[name] = real;
+    }
+  };
+  const down = function () {
+    throw new Error('the directory is away');
+  };
+  const none = () => ({ ok: false, errors: ['away'] });
+  away(k.hosts, 'hostForClient', down, 'an index that cannot be read');
+  away(k.hosts, 'hostsOfClient', down, 'or one that cannot say how many');
+  away(k.hosts, 'get', down, 'a host that cannot be read');
+  away(k.hosts, 'get', none, 'a host that is not answered');
+  away(k.holds, 'check', down, 'holds that cannot be read');
+  // As when two processes each bound the client to a host of their own.
+  const other = world.agent(k, owner);
+  const hold = world.must(k.holds.place({ userId: owner.dn,
+    hostId: other.host, hosts: [{ id: other.host }] }, 'the-admin'), 'hold');
+  const single = k.hosts.hostForClient;
+  const both = k.hosts.hostsOfClient;
+  const twice = { agent: world.agent(k, owner, { host: false }) };
+  k.hosts.hostForClient = (id) => id === twice.agent.client ? ''
+    : single.call(k.hosts, id);
+  k.hosts.hostsOfClient = (id) => id === twice.agent.client
+    ? [w.agent.host, other.host] : both.call(k.hosts, id);
+  try {
+    t.equal(ownToken(twice), 'STS-AGENT-0223', '8. a hold at one of two ' +
+      'hosts of its client is found', JSON.stringify(hold));
+  } finally {
+    k.hosts.hostForClient = single;
+    k.hosts.hostsOfClient = both;
+  }
+  log.debug('Leaving itself().');
+}
+
 async function onlyPolicy(t, k) {
   log.debug('Entering onlyPolicy().');
   t.log.info('=== 7. only the realm\'s policy changes ===');
@@ -262,6 +356,8 @@ async function run(t) {
     await sponsor(t, k);
     await noOperations(t, k);
     await onlyPolicy(t, k);
+    itself(t, k);
+    await tooLong(t, k);
   });
   log.debug('Leaving run().');
 }

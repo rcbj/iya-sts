@@ -353,6 +353,9 @@ function told(t, grants) {
   t.equal(JSON.stringify(grants.accessWithin([transaction(id)],
     { scopes: ['export'], targets: ['https://crm.test/contacts'] })), '[]',
   'B. an action is not a scope');
+  t.equal(JSON.stringify(grants.accessWithin(['read', 'write'],
+    { scopes: ['read'], targets: [] })), '["read"]',
+  'B. a right that is a reference is kept or not');
   log.debug('Leaving told().');
 }
 

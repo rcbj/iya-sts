@@ -53592,6 +53592,9 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `passesOn`: AgentDelegationPassesOn | null
 }
 
+@js(#{`maxLength`:1024})
+@hoisted scalar AgentDelegationWord extends string;
+
 @hoisted model AgentDelegationGrantBody {
   @js(#{`description`:"Who delegates: a person, a group, an application or an agent."})
   `delegator`?: string;
@@ -53601,18 +53604,18 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `sponsor`?: string;
   @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
   `expiresAt`?: string;
-  @js(#{`description`:"The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away."})
-  `heldScopes`?: string[];
-  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one."})
-  `scopes`?: string[];
-  @js(#{`description`:"Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused."})
-  `audiences`?: string[];
-  @js(#{`description`:"Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is."})
-  `resources`?: string[];
-  @js(#{`description`:"Operations the relationship allows. A child cannot add one."})
-  `operations`?: string[];
-  @js(#{`description`:"Downstream parties a child may name. A child cannot add one."})
-  `delegates`?: string[];
+  @js(#{`description`:"The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away.",`maxItems`:64})
+  `heldScopes`?: AgentDelegationWord[];
+  @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one.",`maxItems`:64})
+  `scopes`?: AgentDelegationWord[];
+  @js(#{`description`:"Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused.",`maxItems`:64})
+  `audiences`?: AgentDelegationWord[];
+  @js(#{`description`:"Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is.",`maxItems`:64})
+  `resources`?: AgentDelegationWord[];
+  @js(#{`description`:"Operations the relationship allows. A child cannot add one.",`maxItems`:64})
+  `operations`?: AgentDelegationWord[];
+  @js(#{`description`:"Downstream parties a child may name. A child cannot add one.",`maxItems`:64})
+  `delegates`?: AgentDelegationWord[];
   @js(#{`description`:"How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more."})
   `depth`?: integer;
   @js(#{`description`:"none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root."})

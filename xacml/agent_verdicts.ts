@@ -61,6 +61,13 @@ interface Refused {
   why: string;
 }
 
+/** What the boundary refused, and the values it is about where it says. */
+interface Denied {
+  reason: string;
+  why: string;
+  outside: Set<string>;
+}
+
 /** What `ask()` answers. */
 interface Verdict {
   ok: boolean;
@@ -160,8 +167,10 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'no-session': { default: 'STS-AGENT-0441' },
   'compromised': { default: 'STS-AGENT-0417', use: 'STS-AGENT-0417' },
   'answerable': { default: UNKNOWN },
+  'unknown': { default: UNKNOWN, use: UNKNOWN },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
                 renew: 'STS-AGENT-0352' },
+  'oversized': { default: 'STS-AGENT-0421' },
   'risk-unknown': { default: 'STS-AGENT-0436' },
   'value': { default: 'STS-AGENT-0418' },
   'unreadable': { default: 'STS-AGENT-0442' }
@@ -267,6 +276,19 @@ class AgentVerdicts {
     });
   }
 
+  // What one question asks of every link, and of the party they begin with.
+  private static askedOf(question: Question, facts: Facts): string[] {
+    const out: string[] = [];
+    AgentVerdicts.values(question).forEach(function (value) {
+      facts.holders.forEach(function (holder) {
+        if (AgentVerdicts.listed(holder, value[0])) {
+          out.push(AgentVerdicts.text(holder.id, value[0], value[1]) + END);
+        }
+      });
+    });
+    return out;
+  }
+
   // The operations and the resources of some questions.
   private static acting(questions: Question[]): string[] {
     const out: string[] = [];
@@ -359,15 +381,7 @@ class AgentVerdicts {
     const asked: string[] = [];
     const passed: string[] = [];
     questions.forEach(function (question) {
-      AgentVerdicts.values(question).forEach(function (value) {
-        facts.holders.forEach(function (holder) {
-          const list = AgentVerdicts.listed(holder, value[0]);
-          if (list) {
-            asked.push(AgentVerdicts.text(holder.id, value[0], value[1]) +
-              END);
-          }
-        });
-      });
+      asked.push(...AgentVerdicts.askedOf(question, facts));
     });
     const kinds = KINDS.filter(function (kind) {
       return questions.some((question) => question[kind] !== undefined);
@@ -475,10 +489,11 @@ class AgentVerdicts {
    * @param facts - what the registers say
    * @param questions - what it is asked about
    * @param acting - the operations and resources of the whole ask
-   * @returns the refusal, or null for a Permit
+   * @returns the refusal, with the values it is about where it says them, or
+   *   null for a Permit
    */
   private bounded(action: string, facts: Facts, questions: Question[],
-      acting: string[]): Refused | null {
+      acting: string[]): Denied | null {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.bounded().");
     let answer: Json = null;
@@ -496,18 +511,20 @@ class AgentVerdicts {
       one && one.id === boundary.OBLIGATION)[0];
     const said = ((found && found.assignments) || []).filter((one: Json) =>
       one.attributeId === boundary.REASON)[0];
-    let out: Refused | null = null;
+    let out: Denied | null = null;
     if (answer.decision === model.DECISION.DENY) {
       const reason = String((said && (said.lexical !== undefined
         ? said.lexical : said.value)) || '');
       out = { reason: reason,
-        code: AgentVerdicts.codeOf(reason, action, questions[0]),
+        outside: new Set(found ? found.assignments.filter((one: Json) =>
+          one.attributeId === boundary.OUTSIDE).map((one: Json) =>
+          String(one.value)) : []),
         why: 'the delegation boundary denied it: ' +
           (reason || 'it gave no reason') };
     } else if (answer.decision !== model.DECISION.PERMIT ||
         (answer.obligations || []).length) {
       const status = answer.status || {};
-      out = { reason: 'unknown', code: UNKNOWN, why: 'this service does ' +
+      out = { reason: 'unknown', outside: new Set(), why: 'this service does ' +
         'not know everything the delegation boundary asks: ' +
         String(status.message || status.code || 'no reason was given') };
     }
@@ -555,19 +572,7 @@ class AgentVerdicts {
       return sound;
     });
     const acting = AgentVerdicts.acting(questions);
-    const all = kept.length
-      ? this.bounded(asked.action, about.facts, kept, acting) : null;
-    if (all) {
-      const only = kept.length === 1 ? all : null;
-      kept = kept.filter((one) => {
-        const why = only || this.bounded(asked.action, about.facts, [one],
-          acting);
-        if (why) {
-          drop(one, why);
-        }
-        return !why;
-      });
-    }
+    kept = this.within(asked.action, about.facts, kept, acting, drop);
     if (kept.length && REALM.indexOf(asked.action) >= 0) {
       kept = this.byRealm(asked.action, about.facts, kept, out,
         asked.policies || []);
@@ -584,6 +589,48 @@ class AgentVerdicts {
     }
     log.debug("Leaving AgentVerdicts.ask(). " + out.kept.length + " kept.");
     return out;
+  }
+
+  /**
+   * What the boundary leaves. It is asked about everything at once. Where
+   * its answer names the values that nothing covers, the questions they are
+   * of are dropped and it is asked again about the rest; any other answer is
+   * about all of them.
+   *
+   * @param action - what is asked
+   * @param facts - what the registers say
+   * @param questions - what it is asked about
+   * @param acting - the operations and resources of the whole ask
+   * @param drop - takes a question that is refused, and why
+   * @returns the questions that are left
+   */
+  private within(action: string, facts: Facts, questions: Question[],
+      acting: string[], drop: (one: Question, why: Refused) => void):
+      Question[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentVerdicts.within(). " + questions.length);
+    const refused = new Map<Question, Refused>();
+    let kept = questions;
+    let got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+    while (got) {
+      const { reason, why, outside } = got;
+      const named = kept.filter((one) =>
+        AgentVerdicts.askedOf(one, facts).some((text) => outside.has(text)));
+      // Nothing named, or nothing this service asked: all of it is refused.
+      const gone = new Set(named.length ? named : kept);
+      gone.forEach((one) => refused.set(one, { reason: reason, why: why,
+        code: AgentVerdicts.codeOf(reason, action, one) }));
+      kept = kept.filter((one) => !gone.has(one));
+      got = kept.length ? this.bounded(action, facts, kept, acting) : null;
+    }
+    questions.forEach(function (one) {
+      const why = refused.get(one);
+      if (why) {
+        drop(one, why);
+      }
+    });
+    log.debug("Leaving AgentVerdicts.within(). " + kept.length);
+    return kept;
   }
 
   // What the realm's policy, and each other one named, leaves.

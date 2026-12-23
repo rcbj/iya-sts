@@ -4552,9 +4552,22 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
   (`/v1` covers `/v1/a` and not `/v10`). An audience matches exactly. It is a
   string comparison in the policy, over a `passed` bag `agent_verdicts.ts`
   builds, and a value with a control character in it is refused before that.
+* **ONE EVALUATION DECIDES A WHOLE REQUEST, and its cost grows with the number
+  of values, not of pairs.** Comparing each pair cost a second of processor
+  time on a chain of 64 links, which any use of its token could ask for. So
+  the comparison is this service's own function (`xacml_functions.js`,
+  `NOT_BEGUN`, not in `names()`), and the rules `uncovered` and `not-held` say
+  which values nothing covers. Those questions are dropped and the rest is
+  asked again. **A new rule over a whole chain has to keep that**: a standard
+  higher-order function calls a function for each pair.
 * **A delegation that lists no operation gives no token** (rcbj, 2026-12-23,
   STS-AGENT-0420), at any link, at issue, renewal, session and use. There is
   no switch, and an approval does not lift it.
+* **A list of a delegation has at most 64 values of 1024 characters**
+  (STS-AGENT-0421, `AgentDelegations.oversized()`), because every use compares
+  the lists of the whole chain. `grant()` refuses more, and a longer row that
+  is stored already can be read and ended and gets no token: its lists are
+  not put to a policy.
 * **Every link's sponsor has to be enabled**, and the agent's own, read each
   time (STS-AGENT-0419). The act that suspends a delegation when its sponsor
   goes can fail, and this does not depend on it.
