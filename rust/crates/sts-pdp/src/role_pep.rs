@@ -1117,49 +1117,54 @@ impl RolePep {
     /// `issuancePolicyState()`: what `/admin/roles` says of the policy.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn policy_state(&self, realm: &str) -> Asked<Value> {
-        let snapshot = self.engine.snapshot(realm)?;
-        let in_force =
-            self.engine.in_force(realm, BuiltIn::Issuance, &snapshot);
-        let row = snapshot.read(&in_force.name);
-        let why = match &in_force.policy {
-            Ok(_) => String::new(),
-            Err(why) => not_loaded(&in_force.name, why),
-        };
-        let reads_risk = in_force.policy.as_ref().is_ok_and(|policy| {
-            sts_xacml::xml::write_policy(policy).contains(risk::LEVEL)
-        });
-        let ok = in_force.policy.is_ok();
-        let mut effect = if !ok {
-            format!("NOTHING IS BEING EVALUATED: {why}")
-        } else if in_force.built_in {
-            "The BUILT-IN document decides. It is what the `role-issuance` \
+        policy_state_of(&self.engine, realm)
+    }
+}
+
+/// [`RolePep::policy_state`], for a page that enforces nothing.
+#[tracing::instrument(level = "debug", skip(engine))]
+pub fn policy_state_of(engine: &Engine, realm: &str) -> Asked<Value> {
+    let snapshot = engine.snapshot(realm)?;
+    let in_force = engine.in_force(realm, BuiltIn::Issuance, &snapshot);
+    let row = snapshot.read(&in_force.name);
+    let why = match &in_force.policy {
+        Ok(_) => String::new(),
+        Err(why) => not_loaded(&in_force.name, why),
+    };
+    let reads_risk = in_force.policy.as_ref().is_ok_and(|policy| {
+        sts_xacml::xml::write_policy(policy).contains(risk::LEVEL)
+    });
+    let ok = in_force.policy.is_ok();
+    let mut effect = if !ok {
+        format!("NOTHING IS BEING EVALUATED: {why}")
+    } else if in_force.built_in {
+        "The BUILT-IN document decides. It is what the `role-issuance` \
              template builds, called rather than seeded, so every realm has \
              it with nothing written down and nothing to delete."
-                .to_string()
-        } else {
-            format!(
-                "The repository entry \"{}\" decides. It overrides the \
+            .to_string()
+    } else {
+        format!(
+            "The repository entry \"{}\" decides. It overrides the \
                  built-in document.",
-                in_force.name
-            )
-        };
-        if ok && !reads_risk {
-            effect.push_str(&format!(
-                " IT READS NO RISK ATTRIBUTE ({}), so nothing is refused or \
+            in_force.name
+        )
+    };
+    if ok && !reads_risk {
+        effect.push_str(&format!(
+            " IT READS NO RISK ATTRIBUTE ({}), so nothing is refused or \
                  stepped up on the risk of an authentication in this realm \
                  (#62): rebuild it from the `role-issuance` template, or add \
                  the risk rules, to decide on it.",
-                risk::LEVEL
-            ));
-        }
-        Ok(json!({
-            "name": in_force.name, "ok": ok, "builtIn": in_force.built_in,
-            "why": why, "setting": BuiltIn::Issuance.setting(),
-            "template": BuiltIn::Issuance.template(),
-            "entry": row.is_some(), "enabled": row.map(|r| r.enabled),
-            "effect": effect, "readsRisk": reads_risk,
-        }))
+            risk::LEVEL
+        ));
     }
+    Ok(json!({
+        "name": in_force.name, "ok": ok, "builtIn": in_force.built_in,
+        "why": why, "setting": BuiltIn::Issuance.setting(),
+        "template": BuiltIn::Issuance.template(),
+        "entry": row.is_some(), "enabled": row.map(|r| r.enabled),
+        "effect": effect, "readsRisk": reads_risk,
+    }))
 }
 
 /// `(subject.name || 'nobody')`.

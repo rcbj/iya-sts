@@ -25,6 +25,7 @@ pub mod reactions;
 pub mod request;
 pub mod revisions;
 pub mod role_pep;
+pub mod root;
 pub mod say;
 pub mod store;
 pub mod verdicts;
