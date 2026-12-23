@@ -32,6 +32,8 @@ const dpop = require('../oauth-oidc/dpop');
 const pqJose = require('../common/pq_jose');
 const oauth2 = require('../oauth-oidc/oauth2');
 const scopePolicy = require('../common/scope_policy');
+// The agent register is the directory's, and an unreadable one refuses (#3028).
+require('../ldap/ldap_server');
 
 const log = require('bunyan').createLogger({ name: 'device_key_binding',
   level: process.env.LOG_LEVEL || 'info' });

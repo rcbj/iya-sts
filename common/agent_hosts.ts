@@ -56,7 +56,7 @@
 // administrator deletes one to make room.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
@@ -944,7 +944,7 @@ class AgentHosts {
       revs[name] = 1;
     });
     const row: HostRow = {
-      id: nodeCrypto.randomUUID(),
+      id: stsCrypto.randomUuid(),
       displayName: displayName,
       owners: owners.values,
       operators: operators,

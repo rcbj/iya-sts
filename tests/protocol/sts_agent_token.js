@@ -49,11 +49,16 @@
 // 17. A delegation past its expiry is refused.
 // 18. Exchanges on one delegation at once, with its revocation among them:
 //    each is issued on it or refused, and none is issued afterwards.
+// 19. An assertion about the agent itself, naming the person it acts for, is
+//    a token about the agent, for its sponsor. Without the delegation, or
+//    without the person, it is nothing, and an ordinary client that holds
+//    the token exchanges it for nothing.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
 
 const assert = require('assert');
+const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
@@ -96,6 +101,8 @@ const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE = 'urn:ietf:params:oauth:token-type:';
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const CIBA = 'urn:openid:params:grant-type:ciba';
+const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+const ISSUER = 'https://agx-issuer-' + STAMP + '.example.com';
 const MANY = 260;
 // What needs a role: a permission of the tool's API, and another API.
 const PAY = AUDIENCE + 'pay';
@@ -298,6 +305,65 @@ async function situations() {
   job.check('15. a presented chain gives a third agent nothing',
     function () {});
   log.debug('Leaving situations().');
+}
+
+// An RFC 7523 assertion about the agent, `act` naming the person.
+async function forSponsor() {
+  log.debug('Entering forSponsor().');
+  const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+  const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+    { kid: 'agx-' + STAMP, alg: 'RS256', use: 'sig' });
+  await application('agx-issuer-' + STAMP, {
+    oauthAssertionIssuer: [ISSUER],
+    oauthAssertionJwks: JSON.stringify({ keys: [jwk] }) });
+  const agent = await agentClient('sponsored', {
+    oauthGrantType: [EXCHANGE, JWT_BEARER] });
+  const plain = 'agx-plain-' + STAMP;
+  await application(plain, { oauthGrantType: [EXCHANGE],
+    appDelegationSemantics: ['delegation', 'impersonation'],
+    appAllowedToDelegateTo: [TOOL] });
+  await kit.host(BASE, world.alice, agent.client);
+  const present = function (claims) {
+    const now = Math.floor(Date.now() / 1000);
+    const input = [{ alg: 'RS256', typ: 'JWT', kid: jwk.kid },
+      Object.assign({ iss: ISSUER, sub: agent.urn,
+        aud: BASE + '/oauth2/token', iat: now, exp: now + 120,
+        jti: crypto.randomUUID() }, claims)].map(function (part) {
+      return Buffer.from(JSON.stringify(part)).toString('base64url');
+    }).join('.');
+    return token(agent.client, { grant_type: JWT_BEARER, resource: AUDIENCE,
+      scope: READ + ' ' + WRITE, assertion: input + '.' +
+        crypto.sign('sha256', Buffer.from(input), pair.privateKey)
+          .toString('base64url') });
+  };
+  const named = { act: { sub: ALICE } };
+  const none = await present(named);
+  const held = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
+    { scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE] });
+  const alone = await present({});
+  job.check('19. an assertion about an agent needs the person\'s ' +
+    'delegation, and the person', function () {
+    [none, alone].forEach(function (r) {
+      assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_grant')(r),
+        r.status + ' ' + r.text.slice(0, 300));
+    });
+  });
+  const value = issued(await present(named), 'the assertion grant');
+  const seen = await introspect(value);
+  job.check('19. with both, the token is the agent\'s, for its sponsor',
+    function () {
+      const told = JSON.stringify(seen);
+      assert.strictEqual(seen.situation, 'agent-for-sponsor', told);
+      assert.strictEqual(seen.sub, agent.urn, told);
+      assert.strictEqual(seen.relationshipId, held.id, told);
+      assert.strictEqual(seen.scope, READ, told);
+    });
+  const passed = await exchange(plain, value);
+  job.check('19. an ordinary client exchanges it for nothing', function () {
+    assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(passed),
+      passed.status + ' ' + passed.text.slice(0, 300));
+  });
+  log.debug('Leaving forSponsor().');
 }
 
 async function approvals() {
@@ -1116,6 +1182,7 @@ async function main() {
   await withoutDelegation();
   await overlap();
   await situations();
+  await forSponsor();
   await approvals();
   await renewal();
   await sessions();
@@ -1130,7 +1197,7 @@ async function main() {
   await atOnce();
   await many();
   await stopped();
-  assert.ok(job.checks >= 63, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 70, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

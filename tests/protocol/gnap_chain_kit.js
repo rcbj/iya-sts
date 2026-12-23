@@ -955,6 +955,7 @@ function writeCapture(G, job, useCase) {
 
 module.exports = {
   start: start,
+  castFor: castFor,
   provisionCast: provisionCast,
   oidcSignIn: oidcSignIn,
   presentAssertion: presentAssertion,

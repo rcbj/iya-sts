@@ -250,7 +250,13 @@ class AgentDelegationPages {
    */
   static one(view: Json, ctx: Json): string {
     const t = ctx.t;
-    const row = (view && view.delegation) || {};
+    const row = view && view.delegation;
+    if (!row) {
+      return '<div class="card"><h2>' +
+        t.html('portalAgents.delegation.oneHeading') +
+        '</h2><p class="sub">' + t.html('portalAgents.delegation.unnamed') +
+        '</p></div>';
+    }
     const id = String(row.id || '');
     const label = function (name: string): string {
       return t.html('portalAgents.delegation.' + name);

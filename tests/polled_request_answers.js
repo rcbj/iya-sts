@@ -150,6 +150,9 @@ async function body(t, dir) {
     config.setOverride(pair[0], pair[1]);
   });
   const all = kinds();
+  // The agent register is the directory's, and an unreadable one refuses
+  // (#3028).
+  require('../ldap/ldap_server');
   const scope = require('../persistence/write_scope');
   const handsBack = require('../common/realms').map({
     persist: 'test.polled.merge', mergeOnApply: true,
