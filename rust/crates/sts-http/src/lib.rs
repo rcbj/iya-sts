@@ -126,6 +126,28 @@ pub fn undoes(response: &Response) -> bool {
         && response.extensions().get::<RefusedInFull>().is_none()
 }
 
+/// On a 4xx that did something FOR whoever asked, as UMA's
+/// `request_submitted` does: it refuses the access and keeps the request
+/// for its owner to decide.
+#[derive(Clone, Copy, Debug)]
+struct Acted;
+
+/// Marks an answer as an act, though its status is a refusal's.
+// A hot path: every such answer; no span.
+pub fn acted(mut response: Response) -> Response {
+    response.extensions_mut().insert(Acted);
+    response
+}
+
+/// Whether the answer is a refusal and let nobody act: what it recorded
+/// stands, whoever was signed out meanwhile.
+// A hot path: every response; no span.
+pub fn let_nobody_act(response: &Response) -> bool {
+    let of = response.extensions();
+    (response.status().is_client_error() && of.get::<Acted>().is_none())
+        || of.get::<RefusedInFull>().is_some()
+}
+
 /// The error code a response was marked with.
 // A hot path: every response at the flush; no span.
 pub fn code_of(response: &Response) -> Option<ErrorCode> {
@@ -1453,5 +1475,30 @@ mod realm_link_tests {
              <form action=\"/realm/acme?x=1\"></form>"
         );
         assert_eq!(with_realm_links(page, ""), page);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_let_nobody_act_unless_it_says_it_did() {
+        let of = |status: u16| {
+            let mut response = Response::default();
+            *response.status_mut() = StatusCode::from_u16(status).unwrap();
+            response
+        };
+        for (status, refused) in [
+            (200, false),
+            (303, false),
+            (400, true),
+            (403, true),
+            (500, false),
+        ] {
+            assert_eq!(let_nobody_act(&of(status)), refused, "{status}");
+        }
+        assert!(!let_nobody_act(&acted(of(403))));
+        assert!(let_nobody_act(&refused_in_full(of(500))));
     }
 }

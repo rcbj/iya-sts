@@ -229,7 +229,10 @@ refusal that is committed, and each has its answer:
 What the unit itself writes does not count: an administrator may lock their
 own account. A unit that wrote nothing is not asked again. Nor is one that
 answers with a refusal (a 4xx): it let nobody act, so what it recorded is kept
-and its answer stands (`unit::let_nobody_act()`). With units off
+and its answer stands (`unit::let_nobody_act()`). A 4xx that did
+do something for whoever asked is marked `sts_http::acted()` and is asked like
+a success: UMA's `request_submitted` keeps a request for its owner to
+decide. With units off
 there is no end to ask at, as in Node, and a lock committed on another node is
 seen once its change arrives. With units on, a unit that is asked this reads
 the change log before its commit (`Persistence::caught_up()`, one pull, shared
@@ -574,7 +577,7 @@ done, send it again". Before the cutover it could mean "done a little later".
 The one exception is Node's too: a connection lost at COMMIT whose outcome
 cannot be learned (STS-STORE-0206).
 
-## 11. Stores read on demand (proposal, 2026-12-23)
+## 11. Stores read on demand (approved, 2026-12-23)
 
 **The goal**: 200 million people with the start time and the memory of one
 thousand. Node reads 27 stores on demand (`onDemand` in its sources), the
@@ -627,6 +630,11 @@ even if the caller threw the error away, and a debug build stops there. A test
 runs each door with a cache of nothing, so a key the door forgot to fetch
 fails in the test and not under load.
 
+**Many that miss one key make one statement.** A fetch under way is found by
+the next that needs its key, and both wait for the one answer; it belongs to
+nobody, so the first to give up does not end it for the others. A fetch that
+failed is the failure of all who waited, and the next one asks again.
+
 **11.4 A read that fails is a refusal**: `Unread`, 503 with `Retry-After`, and
 nothing is remembered. Node answers "absent" here (STS-STORE-0084), which is
 safe for a token and not for a revocation; Node keeps those keys resident for
@@ -635,8 +643,14 @@ credential and is not "absent" either.
 
 **11.5 Another node's change** replaces a row that is held, removes a
 remembered absence, marks a fetch under way, and is otherwise skipped without
-its body being read. An absence is remembered for 60 seconds, within the same
-bound.
+its body being read. An absence is remembered for 60 seconds.
+
+**What a stranger makes up takes no room from what is real.** Absences have a
+bound of their own, and what is dropped to keep it is an absence. And nothing
+is asked for a value that can be refused without the store: its form, its
+length and its signature are checked first, so a made-up token that is signed
+by nobody never becomes a statement. What cannot be checked so (a code, an
+opaque handle, a user name) is asked for, under the rate limits its door has.
 
 **11.6 Revoked tokens.** Node keeps the key of every live revocation in
 memory. A sign-out revokes what its session issued, so with 200 million people
@@ -658,8 +672,11 @@ the mark is there the store is `whole`: read at the start as today, and "not
 held" means absent. An empty store is on demand at once. The filing is the
 scheduler job that Node has, in slices. One difference: a process that sees
 the mark appear begins to drop rows then, and needs no second start.
-Memory mode, an LDIF store and several cells stay whole, through the same
-calls, which then never wait.
+Memory mode and an LDIF store stay whole, through the same calls, which then
+never wait. **With several cells the stores are on demand too**, as in Node,
+which asks only for a database, persisted minted state and sealed keys
+(`onDemandActive()`), and reads each store from its own tier. Only Node's
+session window and directory window need a single cell.
 
 **11.8 The directory.** The same rows, fetch, units, misses and changes carry
 it: people and devices on demand, everything else resident, as in Node. What
@@ -678,5 +695,6 @@ OAuth agent, sessions, account sets, users. (4) The other stores of the list.
 (5) The directory. After each: the start and the memory at 20,000 and 200,000
 people, which must be equal; the number of statements a request makes; and two
 nodes, both engines, with a cache of one row, so that every rule of 11.2 is
-met. What a request adds is at most one round trip, for a caller not in
+met; and many made-up keys beside real ones, after which the real rows are
+still held. What a request adds is at most one round trip, for a caller not in
 memory.

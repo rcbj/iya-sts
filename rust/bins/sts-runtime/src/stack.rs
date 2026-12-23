@@ -399,7 +399,7 @@ async fn guarded(
     let name = format!("{} {}", request.method(), request.uri().path());
     let work = async {
         let response = next.run(request).await;
-        if response.status().is_client_error() {
+        if sts_http::let_nobody_act(&response) {
             sts_core::unit::let_nobody_act();
         }
         response
