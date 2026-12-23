@@ -639,13 +639,22 @@ function childMain() {
     const unread = [await pushed(own.client), await pushed(plain)];
     const unasked = require(ROOT_DIR + '/oauth-oidc/agent_renewal')
       .personRefusal(plain, ALICE);
+    const whose = agents.agentForOauthClient;
+    agents.agentForOauthClient = function () {
+      // Two agents hold it, so whose it is cannot be said.
+      return { ok: false };
+    };
+    note(!!require(ROOT_DIR + '/oauth-oidc/agent_renewal')
+      .personRefusal(plain, ALICE), '5. a client that is two agents\' ' +
+      'signs nobody in');
+    agents.agentForOauthClient = whose;
     const asked503 = await as(plain, { grant_type: 'client_credentials',
       scope: READ });
     credentials.agentStore = real;
     note(unread.every(function (one) {
       return !!one.why && !one.claims.sub;
-    }) && asked503.status === 503 && !!unasked, '5. a register that cannot be read ' +
-      'issues nothing, pushed or asked for',
+    }) && asked503.status === 503 && !!unasked,
+    '5. a register that cannot be read issues nothing, pushed or asked for',
     JSON.stringify(unread) + brief(asked503));
 
     const engine = new oauth2.OAuth2Server(
