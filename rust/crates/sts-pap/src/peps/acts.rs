@@ -28,7 +28,7 @@ use super::{listeners, parsed, proxy, resolve, settings, tuning};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rejected {
     pub refused: Refused,
-    pub more: Object,
+    pub more: Box<Object>,
 }
 
 impl Rejected {
@@ -36,7 +36,7 @@ impl Rejected {
     pub fn new(code: ErrorCode, why: impl Into<String>) -> Rejected {
         Rejected {
             refused: Refused::new(code, why),
-            more: Object::new(),
+            more: Box::default(),
         }
     }
 }

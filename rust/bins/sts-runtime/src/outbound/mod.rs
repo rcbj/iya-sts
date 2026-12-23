@@ -37,7 +37,7 @@ mod tls;
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
-use std::pin::{pin, Pin};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -401,46 +401,46 @@ pub struct Connection {
 
 impl AsyncRead for Connection {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         into: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_read(cx, into),
-            Socket::Tls(s) => Pin::new(s).poll_read(cx, into),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_read(cx, into),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_read(cx, into),
         }
     }
 }
 
 impl AsyncWrite for Connection {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<std::io::Result<usize>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_write(cx, bytes),
-            Socket::Tls(s) => Pin::new(s).poll_write(cx, bytes),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
         }
     }
 
     fn poll_flush(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_flush(cx),
-            Socket::Tls(s) => Pin::new(s).poll_flush(cx),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_shutdown(cx),
-            Socket::Tls(s) => Pin::new(s).poll_shutdown(cx),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_shutdown(cx),
         }
     }
 }
@@ -584,6 +584,12 @@ impl OutboundDoor {
             pin: None,
         };
         self.ask(ask, server).await
+    }
+
+    /// Which hosts may be dialled.
+    // Hot path: an accessor.
+    pub fn hosts(&self) -> &Hosts {
+        &self.parts.hosts
     }
 
     /// The policy of every family's requests.

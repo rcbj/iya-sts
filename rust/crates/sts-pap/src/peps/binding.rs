@@ -21,9 +21,9 @@ pub const REMOTE_PEP_ROLE: &str = "REMOTE_PEPS";
 
 /// The bindings.
 pub struct Binding {
-    pub(crate) accounts: Arc<dyn PepAccounts>,
-    pub(crate) registry: Arc<Registry>,
-    pub(crate) journal: Arc<dyn Journal>,
+    pub accounts: Arc<dyn PepAccounts>,
+    pub registry: Arc<Registry>,
+    pub journal: Arc<dyn Journal>,
 }
 
 type Answer = Asked<Result<Json, Refused>>;

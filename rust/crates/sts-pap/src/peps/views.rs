@@ -235,6 +235,28 @@ impl PepAdmin {
         self.registry.all(realm)
     }
 
+    /// The points as the monitor counts them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn monitored(&self, realm: &str) -> Asked<Vec<Json>> {
+        let of = |row: PepRow| {
+            json!({
+                "name": row.name, "notifyUrl": row.notify_url,
+                "resource": row.resource, "bias": row.bias,
+                "decisions": row.decisions, "allowed": row.allowed,
+                "refused": row.refused,
+                "undischargeable": row.undischargeable,
+                "authenticated": row.authenticated,
+                "certificateSubject": row.certificate_subject,
+                "current": row.current, "stale": row.stale,
+                "enabled": row.enabled, "registeredAt": row.registered_at,
+                "lastSeen": row.last_seen, "syncToken": row.sync_token,
+                "policyCount": row.policy_count, "version": row.version,
+                "lastNotify": row.last_notify,
+            })
+        };
+        Ok(self.registry.all(realm)?.into_iter().map(of).collect())
+    }
+
     /// `pepsJson()`: every point, or the one named with a route of its.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn peps(&self, realm: &str, pep: &str, route: &str) -> Asked<Json> {

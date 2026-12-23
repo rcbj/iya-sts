@@ -2198,7 +2198,7 @@ const MASK: &str = "(set — not returned)";
 /// `directoryRowOf(stored)`: the entry's attributes under their canonical
 /// names, the withheld values withheld; `masked` applies
 /// `DirectorySecrets.withoutSecrets()` too.
-fn directory_row_of(
+pub(super) fn directory_row_of(
     stored: &sts_store::model::StoredEntry,
     masked: bool,
 ) -> Json {

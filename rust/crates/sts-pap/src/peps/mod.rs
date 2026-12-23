@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 use sts_pdp::js;
 
 pub mod acts;
+pub mod audit;
 pub mod binding;
 pub mod certificates;
 mod cluster_acts;

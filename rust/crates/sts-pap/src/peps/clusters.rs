@@ -491,6 +491,37 @@ impl Clusters {
         }
     }
 
+    /// The register the clusters are over.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// `notifiable()`: the enabled points with an address to nudge, and the
+    /// address.
+    #[tracing::instrument(level = "debug", skip(self, permits))]
+    pub fn notifiable(
+        &self,
+        realm: &str,
+        permits: Permits,
+    ) -> Asked<Vec<(String, String)>> {
+        let clusters = self.all(realm)?;
+        let rows = self.registry.all(realm)?;
+        let address = |row: PepRow| {
+            let own = clusters
+                .iter()
+                .find(|c| c.members.iter().any(|m| m.pep == row.name));
+            let row = Self::effective_in(own, row);
+            let url = settings::notify_url_of(
+                &row.settings,
+                &row.notify_url,
+                permits,
+            );
+            (row.enabled && !url.is_empty()).then_some((row.name, url))
+        };
+        Ok(rows.into_iter().filter_map(address).collect())
+    }
+
     // `memberProblem()` of one member.
     fn problem_of(
         &self,

@@ -61,7 +61,12 @@ pub struct PolicyWatch {
     pub monitor: Monitor,
     runtime: Handle,
     revisions: OnceLock<(Arc<Revisions>, Arc<Shared>)>,
+    /// Tells the remote enforcement points of a realm.
+    points: OnceLock<Points>,
 }
+
+/// Given the realm that changed, and what did.
+pub type Points = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 impl PolicyWatch {
     /// Made on the runtime its tasks are to run on.
@@ -71,6 +76,7 @@ impl PolicyWatch {
             monitor: Monitor::new(),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
+            points: OnceLock::new(),
         })
     }
 
@@ -90,14 +96,25 @@ impl PolicyWatch {
         }
     }
 
+    /// Every change of a repository is told to the remote points too.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_points(&self, points: Points) {
+        if self.points.set(points).is_err() {
+            tracing::warn!("xacml: the remote PEPs were connected already.");
+        }
+    }
+
     /// What a repository tells its changes to. It does not keep this alive:
     /// the numbering keeps such a repository itself.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn observer(self: &Arc<Self>) -> ChangeObserver {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
-        Arc::new(move |realm, _what| {
+        Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
                 me.soon(realm);
+                if let Some(points) = me.points.get() {
+                    points(realm, what);
+                }
             }
             Ok(())
         })

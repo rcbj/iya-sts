@@ -36,7 +36,9 @@ pub struct Family {
     pub what: &'static str,
     /// The setting that, off, stops every one of them.
     pub sends: &'static str,
+    /// Empty where plain http is never dialled.
     pub allow_http: &'static str,
+    /// Empty where the certificate is verified in every mode.
     pub skip_verification: &'static str,
     /// The truststore use case, whose unassigned default is the runtime's
     /// store and the family's CA file.
@@ -91,6 +93,18 @@ pub static AUDIT: Family = Family {
     loopback_http: false,
     http_refused: codes::STS_AUDIT_0005,
     skip_ignored: codes::STS_AUDIT_0012,
+};
+
+// `xacml/xacml_pep_http.ts`, whose two switches were retired.
+pub static PEP_NUDGE: Family = Family {
+    what: "an XACML PEP nudge",
+    sends: "xacml.pepNotify",
+    allow_http: "",
+    skip_verification: "",
+    use_case: "outbound-xacml-pep",
+    loopback_http: false,
+    http_refused: codes::STS_XACML_0259,
+    skip_ignored: codes::STS_XACML_0258,
 };
 
 /// What a server's certificate is verified against.
@@ -160,6 +174,15 @@ impl Policy {
         family: &Family,
         host: &str,
     ) -> Result<(), HttpRefused> {
+        if family.allow_http.is_empty() {
+            return Err(HttpRefused {
+                code: Some(family.http_refused),
+                why: format!(
+                    "it is an http:// URL, and {} goes over https only",
+                    family.what
+                ),
+            });
+        }
         if !self.settings.value_of(family.allow_http).as_bool() {
             return Err(HttpRefused {
                 code: None,
@@ -195,7 +218,7 @@ impl Policy {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn skips_verification(&self, family: &Family) -> bool {
         let key = family.skip_verification;
-        if !self.settings.value_of(key).as_bool() {
+        if key.is_empty() || !self.settings.value_of(key).as_bool() {
             return false;
         }
         if self.mode.skips_outbound_tls_verification() {

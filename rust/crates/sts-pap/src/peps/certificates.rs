@@ -93,10 +93,10 @@ fn joined(issued: &Json) -> String {
 
 /// The certificates.
 pub struct Certificates {
-    pub(crate) authority: Arc<dyn PepAuthority>,
-    pub(crate) keys: Arc<dyn PepKeys>,
-    pub(crate) binding: Arc<Binding>,
-    pub(crate) journal: Arc<dyn Journal>,
+    pub authority: Arc<dyn PepAuthority>,
+    pub keys: Arc<dyn PepKeys>,
+    pub binding: Arc<Binding>,
+    pub journal: Arc<dyn Journal>,
 }
 
 impl Certificates {
@@ -405,7 +405,8 @@ impl Certificates {
                     codes::STS_XACML_0337,
                     format!("{what} {}", refused.why),
                 );
-                rejected.more = issued.as_object().cloned().unwrap_or_default();
+                rejected.more =
+                    Box::new(issued.as_object().cloned().unwrap_or_default());
                 Err(rejected)
             }
         })

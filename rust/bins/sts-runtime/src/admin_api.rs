@@ -65,6 +65,7 @@ mod policies;
 mod realm_seed;
 #[path = "admin_roles.rs"]
 mod roles;
+pub(crate) use roles::application_choices;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_views.rs"]
@@ -2853,7 +2854,12 @@ impl AdminStack {
         );
         let console_roles =
             Arc::new(roles::ConsoleRoles::new(&settings, &registers, &engines));
+        let families =
+            Arc::new(crate::admin_families::AdminFamilies::default());
+        let points =
+            crate::pep_ports::PepShared::declare(&parts, families.clone());
         let console_xacml = xacml::ConsoleXacml::new(
+            &points,
             &engines,
             &registers,
             &parts.registry,
@@ -2988,8 +2994,6 @@ impl AdminStack {
             one: Mutex::default(),
             recorded: Arc::default(),
         });
-        let families =
-            Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
         let services = Arc::new(Services {
             crypto: parts.threads.crypto.clone(),
