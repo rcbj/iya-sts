@@ -409,6 +409,9 @@ impl Federation {
                 self.link_act(&rt, asked)
             })));
         }
+        if asked.operation_id == "getFederationMap" {
+            return Some(self.map(asked));
+        }
         if asked.action.is_empty() {
             return Some(Answered {
                 status: 200,

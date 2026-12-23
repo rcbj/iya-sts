@@ -331,7 +331,6 @@ macro_rules! not_yet_ported {
         | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
         | Operation::GetDelegationMap
-        | Operation::GetFederationMap
         | Operation::GetDelegationCluster
         | Operation::GetDelegationAllowed
         | Operation::GetDelegationSettings

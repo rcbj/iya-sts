@@ -30,6 +30,7 @@ mod groups;
 mod homes;
 mod jobs;
 mod keys;
+mod map;
 mod notifications;
 mod pages;
 pub(crate) mod people;
