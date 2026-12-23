@@ -211,9 +211,9 @@ impl People {
             "a group delete"
         };
         let absent = || DeleteRefused::Absent(Some(codes::STS_LDAP_0013));
-        let (stored, followed) = self.door().act(
+        let (stored, rows) = self.door().act(
             |_| {
-                let (gone, followed) = self.shared.registers.act(via, |tree| {
+                let (gone, rows) = self.shared.registers.act(via, |tree| {
                     let r = LiveDir::realm_index(tree, &realm::current_id())
                         .ok_or_else(absent)?;
                     let stored = located(tree, r, id, person)
@@ -240,17 +240,13 @@ impl People {
                         None => Ok(stored),
                     }
                 });
-                Ok((gone?, followed))
+                Ok((gone?, rows))
             },
             || DeleteRefused::Changed,
         )?;
-        let deps = &self.shared.deps;
-        for row in &followed.rows {
-            deps.audit.audit(row);
+        for row in rows {
+            self.shared.deps.audit.audit(&row);
         }
-        deps.oauth
-            .gnap
-            .forget_people(&deps.registry, &followed.people);
         Ok(stored)
     }
 
@@ -871,7 +867,9 @@ impl Directory for People {
         _by: &Caller,
     ) -> Result<(), DeleteRefused> {
         let gone = self.remove(id, read, Create::Person(id))?;
-        self.end_everything(&Tree::person_name_of(&gone), "a SCIM DELETE");
+        let name = Tree::person_name_of(&gone);
+        self.end_everything(&name, "a SCIM DELETE");
+        self.shared.deps.oauth.gnap.forget_approver(&name);
         Ok(())
     }
 
