@@ -51,7 +51,7 @@ use crate::model::{DirectoryChange, StoredEntry};
 use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
 
-pub use crate::live_directory::{MemoryDirectory, WrittenOver};
+pub use crate::live_directory::{MemoryDirectory, WriteOver, WrittenOver};
 
 const RETRY_FIRST_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 30_000;
@@ -822,7 +822,8 @@ impl Persistence {
     /// The batch's secret settings sealed, and the data keys they were
     /// sealed under stored. The marks keep the plaintext, which is what the
     /// shadow compares.
-    async fn seal_settings(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn seal_settings(
         &self,
         batch: &mut FlushBatch,
     ) -> Result<(), String> {

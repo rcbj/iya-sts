@@ -19,10 +19,11 @@ use axum::http::Request;
 use serde_json::{json, Value as Json};
 use sts_core::realm_store::{OnConflict, StoreSpec};
 use sts_core::settings::Settings;
-use sts_core::unit::{Committer, Ended, InMemory, Later, Refusal, Units, Work};
+use sts_core::unit::{Committer, Ended, Later, Refusal, Units, Work};
 use sts_directory::{EntryExt, Field, LiveIndex};
 use sts_store::persistence::LiveDirectory;
 use sts_store::shadow::EntryLookup;
+use sts_store::unit_commit::{Commits, UnitCommits};
 use tower::ServiceExt;
 
 use crate::stack::Stack;
@@ -32,10 +33,9 @@ async fn a_moment() {
     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
 }
 
-/// A store that can be made to fail.
-#[derive(Default)]
+/// The runtime's own committer, which can be made to fail.
 struct Failing {
-    inner: InMemory,
+    inner: Commits,
     fails: AtomicBool,
 }
 
@@ -66,7 +66,10 @@ async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
-    let store = Arc::new(Failing::default());
+    let store = Arc::new(Failing {
+        inner: Commits(UnitCommits::new(&stack.persistence)),
+        fails: AtomicBool::new(false),
+    });
     stack.units.commit_through(store.clone());
     (Arc::new(stack), store)
 }
@@ -84,6 +87,7 @@ async fn text_of(response: axum::response::Response) -> String {
 /// the client got.
 async fn left_by(atomic: bool, how: &'static str) -> (u16, bool, bool) {
     let (stack, store) = stack(atomic).await;
+    stack.listener_keys.delete("k");
     store.fails.store(how == "refused", Ordering::SeqCst);
     let writer = stack.clone();
     let routes = axum::Router::new().route(
@@ -132,19 +136,27 @@ async fn a_request_that_fails_leaves_nothing() {
 // ---------------------------------------------------------------------------
 
 /// This service's resource server, which the seed of a realm registers: a
-/// token is addressed to nothing that is not.
+/// token is addressed to nothing that is not. And the client, which product
+/// mode serves only when it is registered.
 fn a_resource_server(stack: &Stack) {
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
-    let mut entry = sts_store::StoredEntry {
-        dn: format!("cn=sts-resource,ou=applications,{base}"),
-        ..Default::default()
-    };
-    for name in ["cn", "appidentifier"] {
-        entry
-            .attributes
-            .insert(name.into(), vec!["sts-resource".into()]);
+    let client = [
+        ("oauthconfidential", "FALSE"),
+        ("oauthtokenendpointauthmethod", "none"),
+        ("oauthredirecturi", "https://rp.example/cb"),
+    ];
+    for (id, more) in [("sts-resource", &client[..0]), ("rp", &client[..])] {
+        let mut entry = sts_store::StoredEntry {
+            dn: format!("cn={id},ou=applications,{base}"),
+            ..Default::default()
+        };
+        let named = [("cn", id), ("appidentifier", id)];
+        for (name, value) in named.iter().chain(more) {
+            let values = vec![value.to_string()];
+            entry.attributes.insert(name.to_string(), values);
+        }
+        stack.directory.put(REALM, entry);
     }
-    stack.directory.put(REALM, entry);
     stack.oauth.reload_directory();
 }
 
@@ -278,6 +290,7 @@ async fn idle(stack: &Stack) {
 async fn written_there(atomic: bool, how: &'static str) -> (u16, bool) {
     let small = json!({ "crypto": 1, "cryptoQueueLimit": 1 });
     let (stack, store) = stack_with(atomic, small).await;
+    stack.listener_keys.delete("k");
     store.fails.store(how == "refused", Ordering::SeqCst);
     let one = stack.clone();
     let work = move || async move {
@@ -570,10 +583,14 @@ async fn first_sign_ins_at_once_make_one_person() {
             let asked: Vec<_> = (0..4)
                 .map(|i| {
                     let (funnel, gate) = (funnel.clone(), gate.clone());
+                    // A write starts a flush, as on any thread of the
+                    // runtime's.
+                    let runtime = tokio::runtime::Handle::current();
                     let record = json!({ "presented": name,
                         "event": "authentication",
                         "protocol": format!("protocol {i}") });
                     s.spawn(move || {
+                        let _entered = runtime.enter();
                         gate.wait();
                         let e = funnel.observe(&record).unwrap();
                         e.first("entryuuid").unwrap().to_string()
@@ -592,6 +609,47 @@ async fn first_sign_ins_at_once_make_one_person() {
             assert!(notes.contains(&format!("protocol {i}")), "{notes}");
         }
     }
+    stack.stop().await;
+}
+
+// ---------------------------------------------------------------------------
+// A job.
+// ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_session_sweep_ends_what_is_over_in_every_realm() {
+    let (stack, store) = stack(true).await;
+    stack
+        .lifecycle
+        .create("acme", "", "", "", &serde_json::Map::new(), false)
+        .unwrap();
+    let handles = stack.handles.handles();
+    let rows = handles.iter().find(|h| h.handle == "authn.sessions");
+    let rows = &rows.unwrap().access;
+    let now = sts_core::time::now_ms_f64();
+    for realm in [REALM, "acme"] {
+        for (id, expires) in [("over", 1.0), ("live", now + 3_600_000.0)] {
+            let row = json!({ "id": id, "startedAt": now, "expires": expires,
+                              "updatedAt": now });
+            rows.write(realm, id, Some(row)).unwrap();
+        }
+    }
+    let held = |id: &str| [REALM, "acme"].map(|r| rows.read(r, id).is_some());
+    let sessions = &stack.signin.sessions;
+
+    // The store is out: the sweep says so, and no session is ended.
+    store.fails.store(true, Ordering::SeqCst);
+    sessions
+        .sweep_expired_sessions(&stack.units)
+        .await
+        .unwrap_err();
+    assert_eq!(held("over"), [true, true]);
+
+    store.fails.store(false, Ordering::SeqCst);
+    let ended = sessions.sweep_expired_sessions(&stack.units).await;
+    assert_eq!(ended, Ok(2));
+    assert_eq!(held("over"), [false, false]);
+    assert_eq!(held("live"), [true, true]);
     stack.stop().await;
 }
 

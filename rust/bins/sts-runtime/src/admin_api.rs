@@ -35,7 +35,6 @@
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "admin_bootstrap.rs"]
@@ -75,7 +74,8 @@ use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
 use sts_registers::security_roster::{self, NotClaimed, RosterClaims};
 use sts_store::key_sets::KeySet;
-use sts_store::persistence::{MemoryDirectory, Persistence};
+use sts_store::model::StoredEntry;
+use sts_store::persistence::{MemoryDirectory, Persistence, WriteOver};
 
 use crate::live_copy::LiveCopy;
 
@@ -174,15 +174,12 @@ pub struct LiveDir {
     copy: LiveCopy,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
-    // The number of the last reading of a container.
-    readings: AtomicU64,
 }
 
-/// What was under a container: as of which change and epoch it was looked
-/// at, the number of the reading it was last different in, and its entries.
+/// What was under a container: as of which change it was looked at, the
+/// change it was last different after, and its entries.
 struct Contained {
     looked: u64,
-    epoch: u64,
     changed: u64,
     rows: Arc<Vec<sts_directory::Entry>>,
 }
@@ -201,7 +198,6 @@ impl LiveDir {
             tree: tree.clone(),
             copy: LiveCopy::new(settings, registry, live, tree).written_back(),
             containers: Mutex::default(),
-            readings: AtomicU64::new(0),
         })
     }
 
@@ -228,70 +224,106 @@ impl LiveDir {
     /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
+        self.put_back(false);
+    }
+
+    /// [`LiveDir::write_back`] only while nobody has written to the realm
+    /// since the last [`LiveDir::reload`]: false, with nothing written,
+    /// where somebody has. What the request wrote was decided from other
+    /// entries too, and is to be worked out again; the next reload takes it
+    /// out of the copy.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn write_back_unmoved(&self) -> bool {
+        self.put_back(true)
+    }
+
+    fn put_back(&self, unmoved: bool) -> bool {
+        let as_of = unmoved.then(|| self.copy.seen());
         let touched = self.copy.touched.take();
         if touched.is_empty() {
-            return;
+            return true;
         }
         let in_a_unit = sts_core::unit::inside();
-        if in_a_unit {
-            // The copy shows these before they are committed, and is to
-            // show them no longer where they never are.
-            self.copy.undone_unless_committed(touched.clone());
+        let mut by_realm: indexmap::IndexMap<String, Vec<String>> =
+            indexmap::IndexMap::new();
+        for (realm_id, key) in &touched {
+            by_realm
+                .entry(realm_id.clone())
+                .or_default()
+                .push(key.clone());
         }
         let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
-        for (realm_id, key) in touched {
-            let Some(r) = tree.realms().iter().position(|t| t.id == realm_id)
-            else {
+        for (realm_id, keys) in by_realm {
+            let Some(r) = Self::realm_index(&tree, &realm_id) else {
                 continue;
             };
-            let entry = tree.get(r, &key).cloned();
-            let was = self.copy.base(&realm_id, &key);
-            let over = self.copy.live.write_over(
-                &realm_id,
-                &key,
-                was.as_deref(),
-                entry.clone(),
-            );
-            if over.wrote {
-                applied += 1;
-                self.persistence.directory_changed(Some(&key));
-            }
-            if over.held != entry {
-                match &over.held {
-                    Some(held) => tree.restore(&realm_id, vec![held.clone()]),
-                    // Somebody deleted it.
-                    None => tree.forget(&realm_id, &key),
+            let writes: Vec<WriteOver> = keys
+                .into_iter()
+                .map(|key| WriteOver {
+                    was: self.copy.base(&realm_id, &key),
+                    mine: tree.get(r, &key).cloned(),
+                    key,
+                })
+                .collect();
+            // What another realm of the act has written stands: an act is
+            // in one realm.
+            let as_of = as_of.filter(|_| applied == 0);
+            let live = &self.copy.live;
+            let over = live.write_all_over(&realm_id, as_of, writes.clone());
+            let Some(over) = over else {
+                drop(tree);
+                self.copy.touched.add(touched);
+                return false;
+            };
+            for (WriteOver { key, mine, .. }, over) in
+                writes.into_iter().zip(over)
+            {
+                if over.wrote {
+                    applied += 1;
+                    self.persistence.directory_changed(Some(&key));
                 }
+                if over.held.as_deref() != mine.as_ref() {
+                    match &over.held {
+                        Some(held) => tree
+                            .restore(&realm_id, vec![StoredEntry::clone(held)]),
+                        // Somebody deleted it.
+                        None => tree.forget(&realm_id, &key),
+                    }
+                }
+                self.copy.set_base(&realm_id, &key, over.held);
             }
-            self.copy.set_base(&realm_id, &key, over.held.map(Arc::new));
         }
-        // In a unit nothing is in the live directory yet: the commit logs
-        // each entry there, and the next refill takes them from the log.
-        if !in_a_unit {
+        drop(tree);
+        if in_a_unit {
+            // The copy shows these before they are committed, and is to
+            // show them no longer where they never are. In a unit nothing
+            // is in the live directory yet: the commit logs each entry
+            // there, and the next refill takes them from the log.
+            self.copy.undone_unless_committed(touched);
+        } else {
             self.copy.wrote(before, applied);
         }
+        true
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
-    /// with every change to them; `None` for no such realm. It costs the
+    /// with every change to them, none where they are not as they are
+    /// committed; `None` for no such realm. It costs the
     /// changes since it was last asked and not the realm's size: these are
     /// read for every decision. A hot path, so it carries no span.
     ///
-    /// The number is of a READING, and no two readings share one: a copy
-    /// may hold writes that are not committed yet, and what is filed under
-    /// their number is never found again once they are undone. A copy with
-    /// writes of its own is read afresh.
+    /// The number is the COPY's own count and never the live directory's:
+    /// what is filed under a change the copy does not hold yet would be
+    /// kept as current. Entries written and not committed are read afresh.
     pub(crate) fn container(
         &self,
         realm_id: &str,
         ou: &str,
-    ) -> Option<(u64, Arc<Vec<sts_directory::Entry>>)> {
+    ) -> Option<(Option<u64>, Arc<Vec<sts_directory::Entry>>)> {
         use sts_ldap::service_dn::normalize_dn;
-        let epoch = self.copy.epoch();
         let seen = self.copy.seen();
-        let clean = self.copy.touched.is_empty();
         let base = self.with(|t| {
             Self::realm_index(t, realm_id).map(|r| t.realms()[r].base.clone())
         })?;
@@ -311,9 +343,11 @@ impl LiveDir {
                     .unwrap_or_default()
             }))
         };
-        let next = || self.readings.fetch_add(1, Ordering::AcqRel) + 1;
-        if !clean {
-            return Some((next(), read()));
+        if self
+            .copy
+            .differs(|id, key| id == realm_id && key.ends_with(&under))
+        {
+            return Some((None, read()));
         }
         let mut held = self
             .containers
@@ -321,96 +355,26 @@ impl LiveDir {
             .unwrap_or_else(PoisonError::into_inner);
         let key = (realm_id.to_string(), under.clone());
         if let Some(at) = held.get_mut(&key) {
-            let same = at.epoch == epoch
-                && (at.looked == seen
-                    || self.copy.live.changed_since(at.looked).is_some_and(
-                        |l| {
-                            !l.iter().any(|(id, k)| {
-                                id == realm_id && k.ends_with(&under)
-                            })
-                        },
-                    ));
+            let same = at.looked == seen
+                || self.copy.live.changed_since(at.looked).is_some_and(|l| {
+                    !l.iter()
+                        .any(|(id, k)| id == realm_id && k.ends_with(&under))
+                });
             if same {
                 at.looked = seen;
-                return Some((at.changed, at.rows.clone()));
+                return Some((Some(at.changed), at.rows.clone()));
             }
         }
         let rows = read();
-        let changed = next();
         held.insert(
             key,
             Contained {
                 looked: seen,
-                epoch,
-                changed,
+                changed: seen,
                 rows: rows.clone(),
             },
         );
-        Some((changed, rows))
-    }
-
-    /// The live directory. A hot path, so it carries no span.
-    pub(crate) fn live(&self) -> &Arc<MemoryDirectory> {
-        &self.copy.live
-    }
-
-    /// [`LiveDir::write_back`] only while nobody has written to the live
-    /// directory since `seen`: false, with nothing written, where somebody
-    /// has. The next [`LiveDir::reload`] then undoes what this copy holds.
-    /// Each entry is swapped for the one that was read, so a write that
-    /// lands in between is found and never written over: the first entry
-    /// then refuses the whole act, and what follows it takes the later
-    /// write's place no more than a deletion's clean-up does.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(crate) fn write_back_if(&self, seen: u64) -> bool {
-        use sts_ldap::service_dn::normalize_dn;
-        use sts_store::persistence::LiveDirectory;
-        use sts_store::shadow::EntryLookup;
-        let touched = self.copy.touched.take();
-        if touched.is_empty() {
-            return true;
-        }
-        let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-        let live = &self.copy.live;
-        let was: Vec<_> =
-            touched.iter().map(|(id, k)| live.entry_at(id, k)).collect();
-        let again = || {
-            use sts_directory::ports::DirectoryJournal;
-            for (id, key) in &touched {
-                self.copy.touched.touched(id, key);
-            }
-            false
-        };
-        if live.changes() != seen {
-            return again();
-        }
-        let mut applied: u64 = 0;
-        for ((id, key), was) in touched.iter().zip(&was) {
-            let Some(r) = Self::realm_index(&tree, id) else {
-                continue;
-            };
-            let entry = tree.get(r, &normalize_dn(Some(key))).cloned();
-            if !live.swap_entry(id, key, was.as_ref(), entry) {
-                if applied == 0 {
-                    return again();
-                }
-                tracing::warn!(
-                    "directory: {} changed while a write that reaches it was \
-                     being put back; the other change was kept.",
-                    key
-                );
-                continue;
-            }
-            applied += 1;
-            self.persistence.directory_changed(Some(key));
-        }
-        if sts_core::unit::inside() {
-            // As `write_back()` does: shown before they are committed.
-            self.copy.undone_unless_committed(touched);
-        } else {
-            self.copy.wrote(seen, applied);
-        }
-        true
+        Some((Some(seen), rows))
     }
 
     /// Reads the registers' directory. A hot path: every port's read goes
@@ -943,7 +907,16 @@ impl RosterClaims for ClusterRosterClaims {
             self.claims
                 .claim(security_roster::SCOPE, key, &self.realm, ttl);
         match crate::admin_families::finish(work) {
-            Ok(held) => Ok(held.handle.to_string()),
+            Ok(held) => {
+                // A removal that is rolled back holds nobody off.
+                let (claims, handle) =
+                    (self.claims.clone(), held.handle.clone());
+                sts_core::unit::compensate(move || async move {
+                    claims.release(&handle).await;
+                    Ok(())
+                });
+                Ok(held.handle.to_string())
+            }
             Err(sts_cluster::scheduler::ClaimRefused::Held) => {
                 Err(NotClaimed::Used)
             }
@@ -981,11 +954,18 @@ impl RosterRoles {
             Arc::new(LogAudit(self.audit.clone())),
             self.mode.clone(),
             Arc::new(Bootstrap(self.settings.clone(), self.mode.mode.clone())),
-            Arc::new(ClusterRosterClaims {
-                claims: self.claims.clone(),
-                realm: realm_id.to_string(),
-            }),
+            self.claims(realm_id),
         )
+    }
+
+    /// What keeps two removals of a realm's last Security Administrators
+    /// apart, on any nodes.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn claims(&self, realm_id: &str) -> Arc<dyn RosterClaims> {
+        Arc::new(ClusterRosterClaims {
+            claims: self.claims.clone(),
+            realm: realm_id.to_string(),
+        })
     }
 }
 
@@ -2489,14 +2469,13 @@ impl sts_mgmt_api::account::AccountPorts for Account {
 
 /// What a set of registers is made over.
 pub(crate) struct RegisterParts {
+    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
-    /// What the console roster's changes are claimed through.
-    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
 }
 
 /// The registers over one copy of the live directory: the applications, the
@@ -2633,13 +2612,13 @@ impl AdminStack {
             ownership,
             roster,
         } = Registers::over(&RegisterParts {
+            claims: parts.claims.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
             registry: parts.registry.clone(),
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
-            claims: parts.claims.clone(),
         });
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),

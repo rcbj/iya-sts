@@ -760,6 +760,60 @@ async fn a_short_rsa_key_is_refused() {
     );
 }
 
+/// The REALM's floor (`keys.peerRsaMinBits`) is held at issue, so that no
+/// certificate is made that the realm would refuse when it comes back, and a
+/// key this service makes is made large enough.
+#[tokio::test]
+async fn an_rsa_key_under_the_realms_floor_is_refused() {
+    let w = world();
+    w.core
+        .settings()
+        .set_override("keys.peerRsaMinBits", json!(3072))
+        .unwrap();
+    let auth = basic("alicew", "x");
+    for (bits, status) in [(2048, 400), (3072, 200)] {
+        let (private, public) = sts_crypto::pkcs7::generate_rsa(bits).unwrap();
+        let csr = sts_pki::x509::issue::certification_request(&json!({
+            "subject": [{ "name": "CN", "value": "alicew" }],
+            "publicKeyPem": public, "privateKeyPem": private,
+            "subjectAltName": [],
+        }))
+        .unwrap();
+        let r = w
+            .est
+            .handle(&req(
+                "POST",
+                "/.well-known/est/tls-client/simpleenroll",
+                &[
+                    ("content-type", "application/pkcs10"),
+                    ("authorization", &auth),
+                ],
+                STANDARD.encode(&csr.der).into_bytes(),
+            ))
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&r.body).to_string();
+        assert_eq!(r.status, status, "{bits}: {text}");
+        if status == 400 {
+            assert!(
+                text.starts_with(
+                    "The request carries a 2048-bit RSA key, and this realm \
+                     refuses an RSA key under 3072 bits \
+                     (keys.peerRsaMinBits) wherever a tls-client"
+                ),
+                "{text}"
+            );
+        }
+    }
+    for (asked, given) in [
+        ("rsa-2048", "rsa-3072"),
+        ("rsa-4096", "rsa-4096"),
+        ("ec-p256", "ec-p256"),
+    ] {
+        assert_eq!(w.core.admitted_key_alg(asked), given);
+    }
+}
+
 /// Paranoid PKI mode's field checks, asked of a certificate that holds in
 /// every other way: with the variant of where it came from, and once more
 /// of the signer of any SCEP message.

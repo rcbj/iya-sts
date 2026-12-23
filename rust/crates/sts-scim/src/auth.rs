@@ -56,7 +56,7 @@ use crate::error::ScimError;
 use crate::js;
 use crate::schemes::{AuthSettings, Scheme, ALL};
 use crate::store::{
-    Create, Directory, NewPerson, NotHeld, WriteRefused, Writing,
+    as_one, Create, Directory, NewPerson, NotHeld, WriteRefused, Writing,
 };
 
 /// The password no sign-in is accepted with, in any mode.
@@ -1858,7 +1858,9 @@ impl Turnstile<'_> {
                         detail,
                     }
                 })?;
-        let done = self.add_key(name, signed_in, &kid, &der);
+        let done = as_one(self.deps.directory.as_ref(), || {
+            self.add_key(name, signed_in, &kid, &der)
+        });
         held.settle(done.is_ok());
         let done = done?;
         tracing::info!(

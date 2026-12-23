@@ -158,6 +158,15 @@ impl<V> Cells<V> {
         note();
     }
 
+    /// Several rows looked at and written as one step, under the lock every
+    /// write of one takes: for work no unit holds, as [`Cells::put`] is.
+    pub fn together<R>(
+        &self,
+        f: impl FnOnce(&mut IndexMap<String, Arc<V>>) -> R,
+    ) -> R {
+        f(&mut self.rows.write().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// Replaces every row at once.
     pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
         let mut rows =

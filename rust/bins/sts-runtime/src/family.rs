@@ -17,6 +17,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
+use sts_core::unit::Around;
 use sts_directory::Directory;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
@@ -135,9 +136,13 @@ pub struct FamilyDeps {
 /// The directory as the families have it.
 ///
 /// **A WRITE IS ONE ACT** ([`Door::act`]): it is worked out over the entries
-/// as they are now and put back only if nobody wrote meanwhile, and is
-/// worked out again where somebody did. So what a family compares inside the
-/// act is what it writes over, which a compare-and-set needs.
+/// as they are now and put back only if nobody wrote to the realm meanwhile,
+/// and is worked out again where somebody did. So what a family compares
+/// inside the act is what it writes over, which a compare-and-set needs.
+///
+/// **IN A UNIT OF WORK** (`rust/UNITS_OF_WORK.md`) what an act writes is the
+/// unit's. The copy shows it before it is committed, so no other act and no
+/// management request runs until the unit has ended.
 pub struct Door {
     dir: Arc<LiveDir>,
     // The copy is refilled and written by one request at a time.
@@ -183,6 +188,18 @@ impl Door {
         })
     }
 
+    /// Keeps every other writer of the registers out until the operation has
+    /// ended, or while what it answers lives where there is no operation.
+    /// An operation that also waits for a name takes this FIRST ([`Names`]):
+    /// whoever has the name may be waiting for this.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        let serial = &self.serial;
+        sts_core::unit::hold_once(Arc::as_ptr(serial) as usize, || {
+            serial.clone().blocking_lock_owned()
+        })
+    }
+
     /// One act on the directory: `f` reads and writes the copy, and what it
     /// wrote goes to the live directory whole. `f` runs again where another
     /// door wrote meanwhile, so it does nothing but read and write the copy.
@@ -197,14 +214,13 @@ impl Door {
         mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
         contended: impl FnOnce() -> E,
     ) -> Result<T, E> {
-        let _serial = self.serial.blocking_lock();
+        let _turn = self.turn();
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         for _ in 0..TRIES {
-            let seen = self.dir.live().changes();
             self.dir.reload();
             match f(&self.dir) {
                 Ok(done) => {
-                    if self.dir.write_back_if(seen) {
+                    if self.dir.write_back_unmoved() {
                         return Ok(done);
                     }
                 }
@@ -269,13 +285,13 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            claims: deps.claims.clone(),
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),
             registry: deps.registry.clone(),
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
-            claims: deps.claims.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
@@ -288,6 +304,66 @@ impl Shared {
             names: Names::default(),
         })
     }
+
+    /// Runs a request's work on the blocking pool, where it may wait: for
+    /// [`Door::act`], and for what is asynchronous. What is the request's
+    /// goes with it: its unit of work, its realm, its call-log row, and
+    /// `address`, which its audit rows carry. The copy is brought up to
+    /// date first. An `Err` says why there is no answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn waiting<T: Send + 'static>(
+        self: &Arc<Self>,
+        address: String,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, String> {
+        let around = [
+            sts_core::unit::carried(),
+            sts_http::call_log::carried(),
+            Some(from(address)),
+            Some(in_realm(realm::current())),
+        ];
+        let door = self.door.clone();
+        let done = self.deps.threads.blocking.run(move || {
+            let mut out = None;
+            let mut work = Some(work);
+            run_in(&mut around.into_iter().flatten(), &mut || {
+                door.refresh();
+                out = work.take().map(|work| work());
+            });
+            out
+        });
+        match done.await {
+            Ok(Some(out)) => Ok(out),
+            Ok(None) => Err("the request was not worked on".to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+// Runs work with each of these around it, the first outermost.
+fn run_in(around: &mut dyn Iterator<Item = Around>, work: &mut dyn FnMut()) {
+    match around.next() {
+        Some(one) => one(&mut || run_in(around, work)),
+        None => work(),
+    }
+}
+
+fn in_realm(one: Arc<realm::Realm>) -> Around {
+    Box::new(move |work| realm::run_sync(one, work))
+}
+
+// The audit log keeps an address on the thread, and does not take it off
+// when the work panics: the next request's rows would carry it.
+fn from(address: String) -> Around {
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    Box::new(move |work| {
+        let ended = sts_audit::AuditLog::with_source(&address, || {
+            catch_unwind(AssertUnwindSafe(work))
+        });
+        if let Err(panicked) = ended {
+            resume_unwind(panicked);
+        }
+    })
 }
 
 /// EVERY FAMILY, ONE LINE EACH, in the order their routes are matched
