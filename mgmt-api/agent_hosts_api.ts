@@ -24,16 +24,13 @@
 // `Cache-Control: no-store`. The code stays on the response. The
 // JSON does not carry it.
 //
-// EVERY WRITE IS AN ADMINISTRATOR'S. A presented token without
-// admin:write is refused here, in every mode, with the sentence the
-// agent register uses, and one that carries it is an administrator,
-// which is what the gate decided too. An owner or an operator of a
-// host who is not an administrator manages it in the portal
-// (`portal/portal_agent_hosts.ts`), where their groups are read from
-// the directory and an operator may change neither the owners nor the
-// operators. No header and no list is development's open API: the act
-// is attempted, and nobody is an administrator, so the store refuses.
-// The body's `administrator` is never that fact.
+// WHO MAY IS THE ACCESS-CONTROL POLICY'S (`agent_door.ts`), and the
+// register asks it again about the owners a change would leave. As it
+// is built in, every write here is an administrator's; an owner or an
+// operator manages a host in the portal
+// (`portal/portal_agent_hosts.ts`). No header and no list is
+// development's open API, whose caller is nobody and no administrator.
+// The body's `administrator` is never a fact of the question.
 //
 // OPEN DOES NOT READ AUTHENTICATION FROM THE BODY. This process has
 // no already-accepted host authentication on the request, so the

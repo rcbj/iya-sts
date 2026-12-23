@@ -375,6 +375,52 @@ function changed(t) {
   log.debug('Leaving changed().');
 }
 
+// Who a caller is to an agent with a deputy, and what its owners are now.
+function deputies(t) {
+  log.debug('Entering deputies().');
+  const state = {};
+  const one = new AgentAdministration(Object.assign(
+    AgentAdministration.defaultDeps(), {
+      agents: function () {
+        return { stewards: function () {
+          return { owner: ['uid=a,o=t', 'uid=b,o=t'], operator: [],
+                   deputy: [ME] };
+        }, principal: function (dn) {
+          if (state[dn] === 'unread') {
+            throw new Error('the directory is down');
+          }
+          return state[dn] === 'gone' ? { kind: 'none', dn: '' } :
+            { kind: 'person', dn: dn };
+        } };
+      },
+      accounts: function () {
+        return { disabledState: function (name) {
+          return state['uid=' + name + ',o=t'];
+        } };
+      } }));
+  const { ask } = asker(build(), true);
+  [['enabled', 'enabled', WRITE], ['disabled', 'enabled', WRITE],
+   ['disabled', 'disabled', 'Permit'], ['gone', 'disabled', 'Permit'],
+   ['gone', 'gone', 'Permit'], ['gone', 'unread', WRITE],
+   ['disabled', 'unknown', WRITE]].forEach(function (row) {
+    state['uid=a,o=t'] = row[0];
+    state['uid=b,o=t'] = row[1];
+    t.equal(ask('agent', 'update', OWNER,
+      one.objectFacts(OWNER, 'agent', '1')), row[2],
+    '1. a deputy, with owners ' + row[0] + ' and ' + row[1]);
+  });
+  const unread = new AgentAdministration(Object.assign(
+    AgentAdministration.defaultDeps(), { ownership: function () {
+      return { identityOf: function () {
+        return { dn: '', keys: [], groups: [], unreadable: true };
+      } };
+    } })).describe({ name: 'x', kind: 'person',
+    standing: ['administrator'] });
+  t.equal(ask('agent', 'update', unread, {}), 'STS-AGENT-0519',
+    '1. a caller whose groups cannot be read is refused');
+  log.debug('Leaving deputies().');
+}
+
 function personOf(tag) {
   log.debug('Entering personOf(). ' + tag);
   const name = 'aap-' + tag + '-' + STAMP;
@@ -565,6 +611,7 @@ function elsewhere(t) {
 async function run(t) {
   log.debug('Entering run().');
   rules(t);
+  deputies(t);
   changed(t);
   await doors(t, world(t));
   log.debug('Leaving run().');
