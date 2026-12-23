@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the console reads and does, through `/admin-api` over loopback
-//! HTTP: every answer passes the model on its way out.
+//! HTTP: every answer passes the model on its way out. Its helper
+//! is on no hot path, and being a test's it carries no span.
 
 use super::*;
 
 impl Run {
-    async fn asked(&self, method: &str, to: &str, body: Json) -> (u16, Json) {
+    pub(super) async fn asked(
+        &self,
+        method: &str,
+        to: &str,
+        body: Json,
+    ) -> (u16, Json) {
         let body = match method {
             "GET" => String::new(),
             _ => body.to_string(),
@@ -83,13 +89,20 @@ async fn is_read_and_changed(units: bool) {
     assert_eq!((status, &one["found"]), (200, &json!(true)), "{one}");
     assert!(!one.to_string().contains("hush"), "{one}");
     assert_eq!(one["fields"]["fedClientSecret"], "(set — not returned)");
-    // Its own realm's addresses, and none that nothing answers at.
+    // Its own realm's addresses.
     let acs = one["endpoints"]["assertionConsumerService"]
         .as_str()
         .unwrap();
     assert!(acs.ends_with("/realm/acme/federation/acs/op"), "{acs}");
     let ends = one["signOut"].as_object().unwrap();
-    assert_eq!(ends.keys().collect::<Vec<_>>(), ["backchannelLogout"]);
+    let mut ends: Vec<_> = ends.keys().collect();
+    ends.sort();
+    let all = [
+        "backchannelLogout",
+        "frontchannelLogout",
+        "postLogoutRedirect",
+    ];
+    assert_eq!(ends, all);
     // Another realm has neither.
     let here = "/admin-api/federation?relationship=op";
     let (_, none) = run.asked("GET", here, json!({})).await;

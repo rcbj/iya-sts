@@ -21,7 +21,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use indexmap::IndexMap;
 use sts_core::cells::{
@@ -170,23 +170,32 @@ pub trait WriteObserver: Send + Sync {
 pub struct MemoryDirectory {
     realms: Mutex<IndexMap<String, Entries>>,
     log: Arc<Log>,
-    observer: OnceLock<Arc<dyn WriteObserver>>,
+    observers: RwLock<Vec<Arc<dyn WriteObserver>>>,
 }
 
 impl MemoryDirectory {
-    /// Installs the one observer, at start; the first one stays.
+    /// Adds an observer, at start. Each is told of every write, in the order
+    /// they were added.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn observed_by(&self, observer: Arc<dyn WriteObserver>) {
-        if self.observer.set(observer).is_err() {
-            tracing::warn!("the directory has its observer already");
-        }
+        self.observers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(observer);
     }
 
     fn tell(&self, realm: &str, writes: Vec<EntryWrite>) {
-        if let Some(observer) = self.observer.get() {
-            if !writes.is_empty() {
-                observer.wrote(realm, writes);
-            }
+        if writes.is_empty() {
+            return;
+        }
+        // Told with the list let go of: an observer may write.
+        let all = self
+            .observers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        for observer in all {
+            observer.wrote(realm, writes.clone());
         }
     }
 
@@ -651,7 +660,11 @@ mod tests {
             assert_eq!(realm, "default");
             let mut all = self.0.lock().unwrap();
             for one in writes {
-                all.push((one.key, one.before.is_some(), one.after.is_some()));
+                all.push((
+                    one.key.clone(),
+                    one.before.is_some(),
+                    one.after.is_some(),
+                ));
             }
         }
     }

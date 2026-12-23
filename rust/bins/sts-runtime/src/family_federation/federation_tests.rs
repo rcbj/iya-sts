@@ -29,7 +29,9 @@ mod console_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
+mod people_tests;
 mod saml_tests;
+mod slo_tests;
 mod told_tests;
 mod two_tests;
 
@@ -280,6 +282,19 @@ impl Run {
         run
     }
 
+    // The sessions there are once what a write is followed by has been done.
+    async fn sessions_come_to(&self, wanted: usize) {
+        let store = self.stack.signin.sessions.store().in_realm("default");
+        let live = || store.pick(|_, row| !row["user"].is_null()).len();
+        for _ in 0..200 {
+            if live() == wanted {
+                return;
+            }
+            a_moment().await;
+        }
+        assert_eq!(live(), wanted);
+    }
+
     async fn stop(self) {
         for one in &self.serving {
             one.abort();
@@ -431,6 +446,10 @@ impl Run {
     }
 }
 
+async fn a_moment() {
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+}
+
 async fn signs_in_and_once(units: bool) {
     let run = Run::start(units, json!({})).await;
     let mut browser = Browser::default();
@@ -474,6 +493,7 @@ async fn signs_in_and_once(units: bool) {
     assert_eq!(ann["mail"], ["ann@partner.example"]);
     assert_eq!(ann["federationrelationship"], [FED]);
     assert!(ann["federationlink"][0].ends_with(" s-1"));
+    assert_eq!(ann["stsprovisionedby"], [format!("federation:{FED}")]);
     assert_eq!(run.noted("fedAuthentications"), "1");
 
     // The answer is good for one sign-in, in the same browser too.

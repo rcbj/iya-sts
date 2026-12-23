@@ -103,8 +103,6 @@ macro_rules! not_yet_ported {
         | Operation::DeactivateUserPublishedDid
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
-        | Operation::LinkUserFederation
-        | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade

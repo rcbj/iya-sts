@@ -140,6 +140,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// And federation's, filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Where the sign-in asks whether a session may start.
     pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.

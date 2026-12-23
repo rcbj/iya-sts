@@ -7,7 +7,7 @@
 //! and the subject's metadata resolved through it.
 //!
 //! **EVERY STEP A REMOTE DOCUMENT CAN ASK FOR IS COUNTED.** The hints
-//! followed, the depth, the fetches, and — this port's own — the steps of
+//! followed, the depth, the fetches, and the steps of
 //! the walk and the chains it assembles, because a step answered from
 //! memory costs no fetch.
 //!

@@ -402,6 +402,13 @@ impl Federation {
         if asked.family != "federation" {
             return None;
         }
+        if asked.action.starts_with("federation-") {
+            let rt = Handle::try_current().ok()?;
+            return Some(answered(tokio::task::block_in_place(|| {
+                self.shared.door.refresh();
+                self.link_act(&rt, asked)
+            })));
+        }
         if asked.action.is_empty() {
             return Some(Answered {
                 status: 200,
@@ -443,18 +450,7 @@ impl Federation {
             self.shared.door.refresh();
             self.acted(&rt, asked)
         });
-        Some(match acted {
-            Ok(body) => Answered {
-                status: 200,
-                body,
-                code: None,
-            },
-            Err((code, errors)) => Answered {
-                status: 400,
-                body: json!({ "ok": false, "errors": errors }),
-                code: Some(code),
-            },
-        })
+        Some(answered(acted))
     }
 
     fn acted(self: &Arc<Self>, rt: &Handle, asked: &Asked<'_>) -> Acted {
@@ -498,6 +494,21 @@ impl Federation {
                 Ok(json!({ "ok": true, "message": gone.message }))
             }
         }
+    }
+}
+
+fn answered(acted: Acted) -> Answered {
+    match acted {
+        Ok(body) => Answered {
+            status: 200,
+            body,
+            code: None,
+        },
+        Err((code, errors)) => Answered {
+            status: 400,
+            body: json!({ "ok": false, "errors": errors }),
+            code: Some(code),
+        },
     }
 }
 

@@ -407,25 +407,16 @@ impl Turn<'_> {
         code: &str,
     ) -> Step<Sent> {
         let secret = self.shared_secret(record)?;
-        let mut asked = oauth::token_request(
+        let asked = oauth::token_request(
             &self.arrived.base,
             record,
             flow,
             code,
             &secret,
         );
-        let profile = Profile::of(record);
-        if profile.is_none() && record.text("fedTokenAuth") == "private_key_jwt"
-        {
-            let form = &mut asked.form;
-            asked.basic = None;
-            form.set("client_id", record.text("fedClientId"));
-            form.set("client_assertion_type", fapi::CLIENT_ASSERTION_TYPE);
-            form.set("client_assertion", self.realm_assertion(record)?);
-        }
-        let answer = match profile {
+        let answer = match Profile::of(record) {
             Some(_) => self.fapi_token(record, flow, &asked.form),
-            None => self.dial().token(record, &asked),
+            None => self.token(record, asked),
         };
         let Some(Json::Object(tokens)) = answer.document() else {
             return Err(not_redeemed(&answer));

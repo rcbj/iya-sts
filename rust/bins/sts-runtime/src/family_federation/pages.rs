@@ -14,6 +14,7 @@ use axum::response::Response;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
 use sts_core::sentence::{Param, Sentence};
 use sts_federation::record::Record;
 use sts_federation::relying::{Refused, Said};
@@ -25,6 +26,9 @@ use sts_http::scripts::{integrity_of, ScriptSet};
 use sts_http::shell::{self, ServeOptions};
 use sts_registers::people::encode_uri_component;
 
+pub(super) use sts_http::error_page::{html, text as words};
+
+use super::signout::No;
 use super::wire::Arrived;
 use crate::family::FamilyDeps;
 
@@ -57,6 +61,30 @@ const PAGE_CSS: &str = "body{font-family:system-ui,-apple-system,\"Segoe UI\",\
     Arial,sans-serif;background:#f4f4f7;margin:0;padding:2rem;color:#222;\
     line-height:1.45}h1{font-size:1.3em;margin:0 0 4px;color:#12107c}\
     .note{color:#666;font-size:.9em}.bad{color:#b00020}";
+
+/// The style of a result's page.
+const RESULT_CSS: &str = "body{font-family:system-ui,Segoe UI,Helvetica,\
+    Arial,sans-serif;margin:2rem auto;max-width:52rem;line-height:1.5;\
+    color:#111}h1{font-size:1.4rem}h2{font-size:1.05rem;margin-top:1.6rem}\
+    code{background:#f4f4f5;padding:.1rem .3rem;border-radius:3px;\
+    word-break:break-all}table{border-collapse:collapse;width:100%;\
+    margin:.6rem 0}th,td{border:1px solid #ddd;padding:.35rem .5rem;\
+    text-align:left;font-size:.9rem;vertical-align:top}\
+    th{background:#fafafa}.note{color:#555;font-size:.9rem}";
+
+/// The style of a sign-out's page.
+const SIGN_OUT_CSS: &str = "body{font-family:system-ui,Segoe UI,Helvetica,\
+    Arial,sans-serif;margin:2rem auto;max-width:52rem;line-height:1.5;\
+    color:#111}h1{font-size:1.4rem}h2{font-size:1.05rem;margin-top:1.6rem}\
+    code{background:#f4f4f5;padding:.1rem .3rem;border-radius:3px;\
+    word-break:break-all}.bad{color:#a00;font-weight:600}.ok{color:#060}\
+    .note{color:#555;font-size:.9rem}button{font:inherit;padding:.5rem 1rem;\
+    border:1px solid #333;background:#111;color:#fff;border-radius:4px;\
+    cursor:pointer}table{border-collapse:collapse;width:100%;margin:.6rem 0}\
+    th,td{border:1px solid #ddd;padding:.35rem .5rem;text-align:left;\
+    font-size:.9rem;vertical-align:top}.sub{color:#555;font-size:.9rem}\
+    .cannot{color:#a00}details.language-row{float:right;\
+    margin:0 0 .5rem 1rem}";
 
 fn fragment_integrity() -> &'static str {
     static MADE: OnceLock<String> = OnceLock::new();
@@ -149,7 +177,12 @@ impl Pages<'_> {
     }
 
     // `PageLocale.translatorFor()`.
-    fn translator(&self, application: &str, person: &str) -> Translator<'_> {
+    // A hot path, asked for every page: no span.
+    pub fn translator(
+        &self,
+        application: &str,
+        person: &str,
+    ) -> Translator<'_> {
         let surfaces = &self.deps.surfaces.shells().surfaces;
         let own = (!person.is_empty())
             .then(|| self.deps.signin.facts.preferred_language_of(person))
@@ -168,6 +201,134 @@ impl Pages<'_> {
         surfaces.catalogs.translator(&wanted, &last)
     }
 
+    /// Who is signed in in this browser, or ''.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn person(&self) -> String {
+        let request = self.arrived.session_request();
+        self.deps
+            .sessions
+            .session_of(&request, false)
+            .and_then(|s| s["user"]["username"].as_str().map(String::from))
+            .unwrap_or_default()
+    }
+
+    /// The language chooser, which comes back to `here`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn chooser(&self, t: &Translator<'_>, here: &str) -> String {
+        let surfaces = &self.deps.surfaces.shells().surfaces;
+        error_page::chooser(t, &surfaces.catalogs, here)
+    }
+
+    /// A page of a sign-out's, with what a browser loads on it allowed.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn signed_out(
+        &self,
+        t: &Translator<'_>,
+        title: &str,
+        body: &str,
+        policy: &[(String, String)],
+    ) -> Response {
+        let mut out = unkept(sts_http::html(format!(
+            "<!DOCTYPE html>\n<html{}><head><meta charset=\"utf-8\"><meta \
+             name=\"viewport\" content=\"width=device-width,\
+             initial-scale=1\"><title>{}</title><style>{SIGN_OUT_CSS}{}\
+             </style></head><body>{body}</body></html>",
+            error_page::html_attributes(t),
+            escape_html(title),
+            error_page::ROW_CSS,
+        )));
+        let all: Vec<_> = policy
+            .iter()
+            .map(|(n, v)| (n.as_str(), Some(v.as_str())))
+            .collect();
+        has_policy(&mut out, &sts_http::csp::content_security_policy(&all));
+        out
+    }
+
+    /// `errorPage()` of `federation_slo.ts`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sign_out_refusal(
+        &self,
+        id: &str,
+        record: Option<&Record>,
+        no: &No,
+    ) -> Response {
+        const ALL: &str = "federationSloErrors";
+        let asked = self.arrived.params();
+        let person = self.person();
+        let t = self.translator(id, &person);
+        let field = |name: &str| record.map_or("", |r| r.text(name));
+        let partner = match (field("fedName"), field("fedPeer")) {
+            ("", peer) => peer.to_string(),
+            (name, peer) if peer.is_empty() || peer == name => name.into(),
+            (name, peer) => format!("{name} ({peer})"),
+        };
+        let sent = |name: &str| {
+            let one = asked.get(name).and_then(Json::as_str);
+            one.unwrap_or("").to_string()
+        };
+        let diagnostics = [
+            ("relationship", id.to_string()),
+            ("partner", partner),
+            ("wa", sent("wa")),
+            ("relayState", sent("RelayState")),
+            ("state", sent("state")),
+            ("signedInAs", person),
+            ("summary", no.what.clone()),
+            ("detail", no.why.clone()),
+        ]
+        .map(|(key, value)| DiagnosticRow {
+            label: words(&t, &format!("errorPages.{key}"), &[]),
+            value,
+        });
+        let (title, refused) = match no.code {
+            codes::STS_FED_0001 => ("off", false),
+            codes::STS_FED_0002 => ("none", false),
+            _ => ("refused", true),
+        };
+        let after = match no.code {
+            codes::STS_FED_0136 => "mayNotHaveFinished",
+            _ => "nothingEnded",
+        };
+        let say = |key: &str| html(&t, &format!("{ALL}.{key}"), &[]);
+        let here = format!("{}{}", self.arrived.prefix, self.arrived.url());
+        let surfaces = &self.deps.surfaces.shells().surfaces;
+        let background = if refused {
+            say("background")
+        } else {
+            "".into()
+        };
+        let spec = ErrorPageSpec {
+            chooser: self.chooser(&t, &here),
+            status: no.status.as_u16(),
+            title: words(&t, &format!("{ALL}.title.{title}"), &[]),
+            message: error_page::sentence(
+                &t,
+                &[
+                    format!("{ALL}.refusal.{}", no.code),
+                    format!("{ALL}.refusal.general"),
+                ],
+                &[],
+            ),
+            after: format!("<p>{}</p>", say(after)),
+            background,
+            diagnostics: diagnostics.into(),
+            ..ErrorPageSpec::default()
+        };
+        let drawn = error_page::document(
+            &t,
+            &spec,
+            sts_http::call_log::reserve_incident(),
+            &error_page::iso_now(),
+            &self.arrived.prefix,
+            &sts_http::footer::facts(
+                &surfaces.version,
+                Some(surfaces.rules.clone()),
+            ),
+        );
+        with_status(no.status.as_u16(), sts_http::html(drawn))
+    }
+
     /// `refusalPage()`. `record` is absent for a relationship there is none
     /// of, and `id` is then what was asked for.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -178,13 +339,7 @@ impl Pages<'_> {
         no: &Refused,
     ) -> Response {
         let asked = self.arrived.params();
-        let request = self.arrived.session_request();
-        let person = self
-            .deps
-            .sessions
-            .session_of(&request, false)
-            .and_then(|s| s["user"]["username"].as_str().map(String::from))
-            .unwrap_or_default();
+        let person = self.person();
         let t = self.translator(id, &person);
         let named = record.map_or("", |r| r.text("fedName"));
         let partner = if named.is_empty() { id } else { named };
@@ -265,7 +420,9 @@ impl Pages<'_> {
         message: &str,
         handle: &str,
         application: &str,
+        held: impl FnOnce(&Translator<'_>, &str) -> String,
     ) -> Response {
+        const FORM: &str = "federation-post-form";
         const TO: &str = "handoff.federation.continueTo";
         let t = self.translator(application, "");
         let key = |name: &str| format!("{TO}.{name}");
@@ -313,8 +470,8 @@ impl Pages<'_> {
              initial-scale=1\"><title>{}</title><style>{PAGE_CSS}</style>\
              </head><body>{chooser}<h1>{}</h1><p>{} {}</p>\
              <p class=\"note\">{}</p><form method=\"post\" action=\"{}\" \
-             id=\"federation-post-form\">{inputs}<button type=\"submit\">\
-             {}</button></form></body></html>",
+             id=\"{FORM}\">{inputs}<button type=\"submit\">\
+             {}</button></form>{}</body></html>",
             error_page::html_attributes(&t),
             escape_html(&error_page::text(&t, &key("title"), &partner)),
             html("title", &partner),
@@ -326,8 +483,168 @@ impl Pages<'_> {
             html("note", &[]),
             escape_html(action),
             error_page::html(&t, "handoff.federation.continueToIdp", &[]),
+            held(&t, FORM),
         );
         unkept(sts_http::html(drawn))
+    }
+
+    /// `signedInPage()`: what came of a partner's answer, where nothing else
+    /// is waiting for the person. `view` is what the surface's page is of.
+    /// What the partner sent is data, and stays as it was sent.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn signed_in(
+        &self,
+        view: &Json,
+        application: &str,
+        person: &str,
+    ) -> Response {
+        let t = self.translator(application, person);
+        let of = |name: &str| view[name].as_str().unwrap_or("");
+        let say = |name: &str, params: &[(&str, &str)]| {
+            html(&t, &format!("handoff.federation.signedIn.{name}"), params)
+        };
+        let word = |name: &str| say(name, &[]);
+        let note =
+            |inside: String| format!("<span class=\"note\">{inside}</span>");
+        let or = |value: &str, none: &str| match value {
+            "" => word(none),
+            value => escape_html(value),
+        };
+        let row = |name: &str, value: String| {
+            format!("<tr><td>{}</td><td>{value}</td></tr>", word(name))
+        };
+        let values = |one: &Json| {
+            let all = one["values"].as_array().into_iter().flatten();
+            let all = all.map(|v| escape_html(&sts_registers::js::string(v)));
+            all.collect::<Vec<_>>().join("<br>")
+        };
+        let text = |one: &Json, name: &str| {
+            escape_html(one[name].as_str().unwrap_or(""))
+        };
+        let all = |name: &str| view[name].as_array().into_iter().flatten();
+        let mapped: String = all("mapped")
+            .map(|one| {
+                format!(
+                    "<tr><td><code>{}</code></td><td><code>{}</code></td>\
+                     <td>{}</td><td class=\"note\">{}</td></tr>",
+                    text(one, "incoming"),
+                    text(one, "ldap"),
+                    values(one),
+                    text(one, "where")
+                )
+            })
+            .collect();
+        let unmapped: String = all("unmapped")
+            .map(|one| {
+                format!(
+                    "<tr><td><code>{}</code></td><td colspan=\"2\">{}</td>\
+                     <td class=\"note\">{}</td></tr>",
+                    text(one, "incoming"),
+                    values(one),
+                    word("notWritten")
+                )
+            })
+            .collect();
+        let mut name = format!("<code>{}</code>", escape_html(of("username")));
+        if view["usernamePrefixed"] == true {
+            name.push(' ');
+            name.push_str(&note(word("prefixed")));
+        }
+        name.push(' ');
+        name.push_str(&note(say("from", &[("source", of("usernameFrom"))])));
+        let mut entry = if view["autocreate"] == true {
+            let users = "<a href=\"/admin/users\">/admin/users</a>";
+            format!("{} {users}", word("created"))
+        } else {
+            note(word("neverCreated"))
+        };
+        entry.push_str(&if view["updates"] == true {
+            word("updated")
+        } else {
+            note(word("writtenOnce"))
+        });
+        let rows = [
+            row(
+                "partner",
+                format!("<code>{}</code>", or(of("peer"), "unnamed")),
+            ),
+            row("protocol", escape_html(of("protocol"))),
+            row(
+                "subject",
+                format!("<code>{}</code>", or(of("subject"), "none")),
+            ),
+            row("usernameHere", name),
+            row("entry", entry),
+        ]
+        .concat();
+        let attributes = if !mapped.is_empty() {
+            let heads: String =
+                ["partnerSent", "became", "values", "decidedBy"]
+                    .iter()
+                    .map(|name| format!("<th>{}</th>", word(name)))
+                    .collect();
+            format!(
+                "<h2>{}</h2><table><tr>{heads}</tr>{mapped}{unmapped}</table>",
+                word("mappedHeading")
+            )
+        } else {
+            let table = match unmapped.as_str() {
+                "" => String::new(),
+                rows => format!("<table>{rows}</table>"),
+            };
+            format!(
+                "<h2>{}</h2><p class=\"note\">{}</p>{table}",
+                word("attributes"),
+                word("noAttributes")
+            )
+        };
+        let console = format!(
+            "/admin/federation?relationship={}",
+            encode_uri_component(of("relationship"))
+        );
+        let thrown = match all("unmapped").count() {
+            0 => String::new(),
+            n => format!(
+                "<p class=\"note\">{} <a href=\"{console}\">{}</a> {}</p>",
+                say("thrownAway", &[("n", &n.to_string())]),
+                word("theRelationship"),
+                word("toKeepOne")
+            ),
+        };
+        let body = format!(
+            "<h1>{}</h1><p>{}</p><table><tr><th>{}</th><th>{}</th></tr>\
+             {rows}</table>{attributes}{thrown}<p><a href=\"/federation\">\
+             {}</a> · <a href=\"{console}\">{}</a></p>",
+            say("heading", &[("partner", of("partner"))]),
+            say(
+                "lead",
+                &[("username", of("username")), ("session", of("session"))]
+            ),
+            word("what"),
+            word("value"),
+            word("backToIndex"),
+            word("inConsole"),
+        );
+        let title = words(&t, "handoff.federation.signedIn.title", &[]);
+        let language = error_page::html_attributes(&t);
+        unkept(page(&title, &language, &body))
+    }
+
+    /// What the metadata's address says of a relationship that has none.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn no_metadata(&self, id: &str) -> Response {
+        let body = format!(
+            "<h1>No metadata here</h1><p>There is no SAML or WS-Federation \
+             service-provider-side relationship called <code>{}</code>. An \
+             OpenID Connect relationship publishes its encryption key at \
+             {}/{{id}} instead, and a plain OAuth 2.0 one publishes nothing \
+             — what a partner needs for those is on <a \
+             href=\"/federation\">/federation</a>.</p>",
+            escape_html(id),
+            surface::path("jwks")
+        );
+        let page = page("No such metadata", " lang=\"en\"", &body);
+        with_status(404, page)
     }
 
     /// `fragmentPage()`: the page whose script brings what is after the `#`.
@@ -358,12 +675,54 @@ impl Pages<'_> {
             Some(&scripts.sources()),
         )]);
         let mut out = unkept(sts_http::html(drawn));
-        if let Ok(policy) = HeaderValue::from_str(&policy) {
+        has_policy(&mut out, &policy);
+        out
+    }
+}
+
+// `FederationSp.page()`.
+fn page(title: &str, language: &str, body: &str) -> Response {
+    sts_http::html(format!(
+        "<!DOCTYPE html>\n<html{language}><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,\
+         initial-scale=1\"><title>{}</title><style>{RESULT_CSS}</style>\
+         </head><body>{body}</body></html>",
+        escape_html(title)
+    ))
+}
+
+fn has_policy(out: &mut Response, policy: &str) {
+    match HeaderValue::from_str(policy) {
+        Ok(policy) => {
             out.headers_mut()
                 .insert(header::CONTENT_SECURITY_POLICY, policy);
         }
-        out
+        // What every response has is the stricter one.
+        Err(e) => tracing::warn!("federation: a page's policy: {e}"),
     }
+}
+
+/// A page only these origins may put in a frame.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn framed(
+    mut out: Response,
+    origins: &[String],
+    policy: &[(String, String)],
+) -> Response {
+    let origins: Vec<&str> = origins.iter().map(String::as_str).collect();
+    let all: Vec<_> = policy
+        .iter()
+        .map(|(n, v)| (n.as_str(), Some(v.as_str())))
+        .collect();
+    let policy = sts_http::csp::framed_content_security_policy(&origins, &all);
+    has_policy(&mut out, &policy);
+    let headers = out.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache, no-store"),
+    );
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    out
 }
 
 /// `GET /federation/fragment.js`.
@@ -394,7 +753,9 @@ fn with_status(status: u16, mut out: Response) -> Response {
     unkept(out)
 }
 
-fn unkept(mut out: Response) -> Response {
+// A hot path, two headers: no span.
+pub(super) fn unkept(mut out: Response) -> Response {
+    out.headers_mut().remove(header::PRAGMA);
     out.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     out

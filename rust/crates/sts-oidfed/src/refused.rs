@@ -14,7 +14,7 @@ pub struct Refused {
 }
 
 impl Refused {
-    // A hot path, built on every refusal of a hostile document; no span.
+    // A hot path, built on every refusal; no span.
     pub fn new(code: ErrorCode, why: impl Into<String>) -> Refused {
         Refused {
             code,

@@ -28,6 +28,7 @@ pub mod links;
 pub mod map;
 pub mod pattern;
 pub mod person;
+pub mod pointers;
 pub mod providers;
 pub mod record;
 pub mod register;
