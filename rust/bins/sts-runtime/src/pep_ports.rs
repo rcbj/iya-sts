@@ -884,6 +884,12 @@ impl Issuing {
             days: days.unwrap_or(0),
             ..KeyAsked::default()
         };
+        // A realm made a moment ago has its authority built by the first
+        // act that issues from it.
+        let authority = self.families.authority().ok_or_else(starting)?;
+        authority
+            .ensure_scope(&realm::current_id())
+            .map_err(|r| refused(&r))?;
         let by = By {
             initiating: "admin",
             via: "issue-pep-credential",

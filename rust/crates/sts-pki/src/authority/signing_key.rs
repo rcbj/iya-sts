@@ -193,16 +193,23 @@ fn jws_alg_for(key: &KeyAlg, signature: &algorithms::SigAlg) -> Option<String> {
                 .as_str()
                 .map(str::to_string)
         }
-        (_, SigKind::Rsa { hash, pss }) => {
+        // An RSA key, whatever family of authority certified it: a digest of
+        // the signature's, where it has one.
+        (_, kind) => {
+            let (hash, family) = match kind {
+                SigKind::Rsa { hash, pss: true } => (Some(hash), "PS"),
+                SigKind::Rsa { hash, .. } | SigKind::Ec { hash } => {
+                    (Some(hash), "RS")
+                }
+                _ => (None, "RS"),
+            };
             let bits = match hash {
-                Hash::Sha512 => "512",
-                Hash::Sha384 => "384",
+                Some(Hash::Sha512) => "512",
+                Some(Hash::Sha384) => "384",
                 _ => "256",
             };
-            Some(format!("{}{}", if pss { "PS" } else { "RS" }, bits))
+            Some(format!("{family}{bits}"))
         }
-        // An RSA key certified by an authority of another family.
-        _ => Some("RS256".into()),
     }
 }
 
