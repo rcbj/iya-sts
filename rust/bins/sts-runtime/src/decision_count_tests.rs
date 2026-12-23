@@ -19,6 +19,7 @@ use sts_core::settings::Settings;
 use sts_pap::monitor::Facts;
 use tower::ServiceExt;
 
+use crate::admin_api::{Database, Engine};
 use crate::stack::Stack;
 
 // One refused decision in a request of its own that ends as `how` says, and
@@ -97,22 +98,28 @@ async fn told(stack: &Arc<Stack>) -> u64 {
     std::str::from_utf8(&body).unwrap().parse().unwrap()
 }
 
-/// On the PostgreSQL store that `STS_TEST_DECISIONS_DATABASE_URL` names
-/// (unset: this says so and passes): a database of this test's own, built
-/// from `postgres/schema.sql`.
+/// On each engine, in a database of this test's own (`admin_restart_tests.rs`
+/// says from what). One with no address is not checked, which it says.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refusal_that_never_committed_is_counted_at_both_nodes() {
-    let Ok(url) = std::env::var("STS_TEST_DECISIONS_DATABASE_URL") else {
-        eprintln!("STS_TEST_DECISIONS_DATABASE_URL is not set: not checked");
-        return;
-    };
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        if let Some(own) = Database::new(engine).await {
+            counted_at_both(mode, &own.url).await;
+        }
+    }
+}
+
+async fn counted_at_both(mode: &str, url: &str) {
     let dir = std::env::temp_dir();
-    let kek = dir.join(format!("sts-decisions-kek-{}", std::process::id()));
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = dir.join(format!("sts-decisions-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     for atomic in [false, true] {
         let node = |name: &str| {
             let settings = json!({
-                "persistence": { "mode": "postgres", "databaseUrl": url,
+                "persistence": { "mode": mode, "databaseUrl": url,
                     "atomicUnits": atomic,
                     "databaseTlsRejectUnauthorized": false },
                 "global": { "publicBaseUrl": "http://sts.example" },

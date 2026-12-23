@@ -561,3 +561,5 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "admin_restart_tests.rs"]
 mod restart_tests;
+#[cfg(test)]
+pub(crate) use restart_tests::{Database, Engine};
