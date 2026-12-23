@@ -17,9 +17,12 @@
 // 1. No delegation from the person, no token.
 // 2. With one, the derived token names the relationship.
 // 3. A right the delegation does not cover is refused.
-// 4. The token is not rotated once the delegation is revoked, and nothing
-//    more is derived.
+// 4. The token is rotated while the delegation lives and not once it is
+//    revoked, and nothing more is derived.
 // 5. A suspended credential starts no grant.
+// 6. A delegation that requires an approval is refused.
+// 7. A user assertion with no interaction (RFC 9635 section 2.4) is honoured
+//    for the web application, and not once that is an agent's client.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
@@ -49,6 +52,8 @@ if (appconfigProblem) {
 // Its own entries on every run: an agent's client is held by one agent.
 const TAG = 'gnagt' + kit.stamp();
 const DELEGATES = { semantics: ['delegation'], default: 'delegation' };
+const IMPERSONATES = { semantics: ['impersonation'],
+  default: 'impersonation' };
 const job = kit.counter(log);
 
 function denied(r) {
@@ -66,6 +71,32 @@ function deriving(G, cast, value) {
     client: { key: tier.client.keyObject() },
     existing_access_token: value,
     access_token: { access: chain.rightsFor(cast, tier.next) } } });
+}
+
+// The trusted client that needs no interaction for a verified person: the
+// same request, before and after an agent holds that client.
+async function assertion(G, cast) {
+  log.debug('Entering assertion().');
+  await chain.provisionCast(G, cast, { webapp1: IMPERSONATES,
+    apigw1: DELEGATES }, { finish: G.h.FINISH, skipInteraction: true,
+    oidcClient: true });
+  const signed = await chain.oidcSignIn(G, cast);
+  const present = function () {
+    return chain.presentAssertion(G, cast.webapp, signed.value,
+      cast.gateway, cast);
+  };
+  const plain = await present();
+  job.check('7. a user assertion is honoured for an ordinary client',
+    function () {
+      assert.ok(plain.json && plain.json.access_token,
+        plain.status + ' ' + plain.text.slice(0, 400));
+    });
+  const agent = await kit.agent(G.base, cast.user, cast.webapp.identifier,
+    'gnap web ' + TAG);
+  await kit.refusedAs(G.base, 'STS-AGENT-0355', present, denied);
+  job.check('7. and not for an agent\'s', function () {});
+  await kit.admin(G.base, '/agents/terminate', { id: agent.id });
+  log.debug('Leaving assertion().');
 }
 
 async function test() {
@@ -111,14 +142,21 @@ async function test() {
     assert.strictEqual(seen.json.situation, 'agent-for-person');
   });
 
+  const rotate = function (token) {
+    assert.ok(token.manage && token.manage.uri, 'the token has no ' +
+      'management URI: ' + JSON.stringify(token).slice(0, 300));
+    return tier.client.send('POST', token.manage.uri,
+      { token: (token.manage.access_token || {}).value });
+  };
+  const renewed = await rotate(derived);
+  job.check('4. the derived token is rotated while the delegation lives',
+    function () {
+      assert.ok(renewed.json && renewed.json.access_token,
+        renewed.status + ' ' + renewed.text.slice(0, 400));
+    });
   await kit.admin(G.base, '/agent-delegations/revoke',
     { id: relationship.id });
-  assert.ok(derived.manage && derived.manage.uri, 'the derived token has ' +
-    'no management URI: ' + JSON.stringify(derived).slice(0, 300));
-  const manage = derived.manage.access_token &&
-    derived.manage.access_token.value;
-  const rotated = await tier.client.send('POST', derived.manage.uri,
-    { token: manage });
+  const rotated = await rotate(renewed.json.access_token);
   job.check('4. it is not rotated once the delegation is revoked',
     function () {
       assert.ok(denied(rotated), rotated.status + ' ' +
@@ -130,6 +168,17 @@ async function test() {
     assert.ok(denied(more), more.text.slice(0, 400));
   });
 
+  const asking = await kit.delegate(G.base, person, agent.urn, person, {
+    scopes: ['read'], heldScopes: ['read'], audiences: [cast.esb.uri],
+    approval: 'ciba' });
+  await kit.refusedAs(G.base, 'STS-AGENT-0353', function () {
+    return deriving(G, cast, held);
+  }, denied);
+  job.check('6. a derivation cannot stand in for a required approval',
+    function () {});
+  await kit.admin(G.base, '/agent-delegations/revoke', { id: asking.id });
+
+  await assertion(G, cast);
   await kit.admin(G.base, '/agents/suspendCredential', { id: agent.id,
     credential: agent.credential });
   await kit.refusedAs(G.base, 'STS-AGENT-0161', function () {
@@ -139,7 +188,7 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 6, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 10, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
