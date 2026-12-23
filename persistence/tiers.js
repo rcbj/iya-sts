@@ -463,7 +463,7 @@ const CELL_MINTED = [
   // and is answered in the cell that asked.
   'agents.explanations',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
-  'agents.approvals',
+  'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

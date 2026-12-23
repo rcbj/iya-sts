@@ -39,9 +39,13 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 
 const PER_PAGE = PortalProperties.PER_PAGE;
 
+// The standing approvals the page draws.
+const STANDING_SHOWN = 50;
+
 interface ApprovalDeps {
   log: { debug(message: string): void };
   approvals: () => Json;
+  standing: () => Json;
   agents: () => Json;
   stepUp: () => Json;
   authn: () => Json;
@@ -94,6 +98,7 @@ class PortalAgentApprovals {
     return {
       log: helpers.log,
       approvals: (): Json => require('../common/agent_approvals'),
+      standing: (): Json => require('../common/agent_standing'),
       agents: (): Json => require('../common/agents'),
       stepUp: (): Json => require('../oauth-oidc/step_up'),
       authn: (): Json => require('../authn/authn'),
@@ -140,15 +145,71 @@ class PortalAgentApprovals {
     const self = this;
     const shown = mine.slice((at - 1) * PER_PAGE, at * PER_PAGE)
       .map(function (row: Json): Json {
-        return Object.assign({ agentName: self.nameOf(row.agentId) }, row);
+        return self.task(row);
       });
+    const standing = username
+      ? this.repeating(username) : [];
     log.debug("Leaving PortalAgentApprovals.page(). " +
       mine.length + " row(s).");
-    return {
+    return Object.assign({
       kind: 'tasks',
       rows: shown,
       paging: { page: at, pages: pages, per: PER_PAGE,
                 total: mine.length }
+    }, {
+      standing: standing.slice(0, STANDING_SHOWN).map(
+        function (row: Json): Json {
+          return self.standingRow(row);
+        }),
+      standingTotal: standing.length
+    });
+  }
+
+  /**
+   * One request, with the agent's name and what may be let repeat.
+   *
+   * @param row - the request
+   * @returns the row the page draws
+   */
+  private task(row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.task().");
+    const repeat = row.state === 'pending'
+      ? this.deps.approvals().offer(row.agentId) : null;
+    log.debug("Leaving PortalAgentApprovals.task().");
+    return Object.assign({ agentName: this.nameOf(row.agentId) }, row,
+      repeat ? { repeat: repeat } : {});
+  }
+
+  /**
+   * The standing approvals still good that a person gave, or that let an
+   * agent act for them.
+   *
+   * @param username - the person
+   * @returns the approvals, newest first
+   */
+  private repeating(username: string): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.repeating().");
+    const out = this.deps.standing().listFor(username).filter(
+      function (row: Json): boolean {
+        return row.state === 'active';
+      });
+    log.debug("Leaving PortalAgentApprovals.repeating(). " + out.length);
+    return out;
+  }
+
+  // The members the portal shows of a standing approval.
+  private standingRow(row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.standingRow().");
+    log.debug("Leaving PortalAgentApprovals.standingRow().");
+    return {
+      id: row.id, agentId: row.agentId, agentName: this.nameOf(row.agentId),
+      relationshipId: row.relationshipId, operation: row.operation,
+      resource: row.resource, limits: row.limits, scopes: row.scopes,
+      audiences: row.audiences, chosenBy: row.chosenBy, runs: row.runs,
+      maxRuns: row.maxRuns, at: row.at, endsAt: row.endsAt
     };
   }
 
@@ -220,6 +281,60 @@ class PortalAgentApprovals {
   }
 
   /**
+   * POST: revokes a standing approval of the person's.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param id - the standing approval
+   * @returns the answer
+   */
+  private async revoke(ctx: AccountContext, res: Json,
+                       caller: AccountCaller, id: string):
+                       Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.revoke().");
+    const mine = this.repeating(caller.username).some(
+      function (row: Json): boolean {
+        return row.id === id;
+      });
+    // What is somebody else's is not there, for this person.
+    const done = await this.deps.standing().revoke(mine ? id : '',
+      caller.username);
+    if (done.ok !== true) {
+      log.debug("Leaving PortalAgentApprovals.revoke(). Refused.");
+      const code = ctx.errorCodes.codeOf(done) || 'STS-AGENT-0206';
+      // error-code: none — the engine's own code, read off the refusal
+      return ctx.refuse(res, code === 'STS-AGENT-0213'
+        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST, code,
+        done.errors);
+    }
+    log.debug("Leaving PortalAgentApprovals.revoke().");
+    return ctx.json(res, 200, { ok: true,
+      message: ctx.translatorFor(caller.username)
+        .text('portalAgents.standing.revoked') });
+  }
+
+  /**
+   * What a person asked to let repeat, or null. A form sends text: a whole
+   * number becomes one, and anything else stays what it was, to be refused.
+   *
+   * @param body - the checked body
+   * @returns `{ days, runs, limits }`, or null
+   */
+  private repeatOf(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.repeatOf().");
+    const whole = function (value: Json): Json {
+      return value === undefined || value === '' ? undefined
+        : (/^[0-9]{1,8}$/.test(String(value)) ? Number(value) : value);
+    };
+    log.debug("Leaving PortalAgentApprovals.repeatOf().");
+    return body.standing === 'yes' ? { days: whole(body.days),
+      runs: whole(body.runs), limits: body.limits } : null;
+  }
+
+  /**
    * POST: the person's answer to one request.
    *
    * @param ctx - the account API's helpers
@@ -238,6 +353,10 @@ class PortalAgentApprovals {
       return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0504',
         'An agent cannot answer. Sign in to the user portal yourself.');
     }
+    if (body.action === 'revoke') {
+      log.debug("Leaving PortalAgentApprovals.answer(). A revocation.");
+      return this.revoke(ctx, res, caller, body.id);
+    }
     const approvals = this.deps.approvals();
     const approve = body.action === 'approve';
     const request = approve
@@ -253,7 +372,8 @@ class PortalAgentApprovals {
     }
     const proved = this.deps.authn().sessionView(caller.signOn || {});
     const answered = await approvals.answer(body.id, caller.username,
-      approve, { amr: proved.methods || [] });
+      approve, { amr: proved.methods || [],
+                 standing: this.repeatOf(body) });
     if (answered.ok !== true) {
       const code = ctx.errorCodes.codeOf(answered) || 'STS-AGENT-0499';
       const unsaved = code === 'STS-AGENT-0501';
@@ -268,7 +388,10 @@ class PortalAgentApprovals {
     }
     const t = ctx.translatorFor(caller.username);
     log.debug("Leaving PortalAgentApprovals.answer(). " + answered.state);
-    return ctx.json(res, 200, { ok: true, message: approve
+    const given = answered.standing;
+    return ctx.json(res, 200, { ok: true, message: given
+      ? t.text('portalAgents.standing.given', { runs: given.maxRuns,
+        until: t.date(Date.parse(given.endsAt)) }) : approve
       ? t.text('portalAgents.approvals.approved')
       : t.text('portalAgents.approvals.denied') });
   }

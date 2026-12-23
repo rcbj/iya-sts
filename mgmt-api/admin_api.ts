@@ -11922,10 +11922,8 @@ class AdminApi {
       // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
       // refused, read only (`mgmt-api/agent_decisions_api.ts`).
       ...loadAgentDecisionsApi().ROUTES,
-      // DIRECTORY → STANDING APPROVAL (#3028). Enable is the
-      // security-administrator check inside the handler, and a realm
-      // administrator is refused there
-      // (`mgmt-api/agent_standing_api.ts`).
+      // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
+      // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
       // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
       // holds on them, and the workload-evidence link

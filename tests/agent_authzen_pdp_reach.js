@@ -65,7 +65,7 @@ function noHost(t, k) {
   log.debug('Leaving noHost().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   log.debug('Leaving run().');

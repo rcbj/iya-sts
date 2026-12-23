@@ -253,7 +253,9 @@ function waiting(id) {
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
     relationshipId: 'rel-' + id, sessionId: 'session-' + id,
-    subject: 'uid=alice', approval: 'webauthn', paymentId: 'pay-' + id,
+    subject: 'uid=alice', approval: 'webauthn', transactionId: 'pay-' + id,
+    operation: 'act-' + id, resource: 'res-' + id,
+    details: [{ name: 'note', value: '<i>' + id + '</i>' }],
     payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
     scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
     answeredBy: '', at: '2026-12-23T10:00:00Z',
@@ -274,6 +276,13 @@ function lists(t) {
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];
+        }, offer: function () {
+          return null;
+        } };
+      },
+      standing: function () {
+        return { listFor: function () {
+          return [];
         } };
       }
     }));
@@ -302,15 +311,43 @@ function lists(t) {
     html1.indexOf('data-id="task-bob"') < 0,
     '1b. approval tasks draw twenty rows, and not the next page',
     JSON.stringify(page1 && page1.paging));
-  ['pay-task-0', 'rel-task-0', 'session-task-0', 'https://bank.example',
+  ['pay-task-0', 'act-task-0', 'res-task-0', 'rel-task-0',
+   'session-task-0', 'https://bank.example',
    'urn:uuid:44444444-4444-4444-8444-444444444444', 'LOW', 'uid=alice']
     .forEach(function (text) {
       t.check(html1.indexOf(text) >= 0, '1b. a task shows ' + text);
     });
+  const plain = Object.assign({}, waiting('task-x'));
+  ['payee', 'amount', 'currency'].forEach(function (name) {
+    delete plain[name];
+  });
+  const other = draw('/portal/agent-approvals', { kind: 'tasks',
+    rows: [plain], paging: page1.paging }, {});
+  t.check(other.indexOf('act-task-x') >= 0 &&
+    other.indexOf('res-task-x') >= 0 &&
+    other.indexOf('data-field="payee"') < 0 &&
+    other.indexOf('data-field="amount"') < 0,
+  '1b. an action that is no payment is drawn with no payment line');
+  t.check(other.indexOf('data-detail="note">&lt;i&gt;task-x') >= 0,
+    '1b. and its details as they were sent, escaped', other.slice(0, 1500));
   t.check(html1.indexOf('<b>Acme') < 0, '1b. and escapes what an agent sent');
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');
+  // What the runtime hands the page when its read was refused or failed.
+  ['/portal/agent-approvals', '/portal/agent-notifications'].forEach(
+    function (path) {
+      [{ ok: false, errors: ['No.'] }, {}, null].forEach(function (view) {
+        const unread = draw(path, view, {});
+        t.check(unread.indexOf('portalAgents.approvals.unread') >= 0 &&
+          unread.indexOf('portalAgents.approvals.empty') < 0,
+        '1b. ' + path + ' given ' + JSON.stringify(view) + ' says that it ' +
+          'could not be read, never that nothing waits', unread);
+      });
+    });
+  t.check(draw('/portal/agent-approvals', { kind: 'tasks', rows: [] }, {})
+    .indexOf('portalAgents.approvals.empty') >= 0,
+  '1b. a list that was read and is empty says so');
   const page2 = call(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });

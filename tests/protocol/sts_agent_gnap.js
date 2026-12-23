@@ -20,7 +20,8 @@
 // 4. The token is rotated while the delegation lives and not once it is
 //    revoked, and nothing more is derived.
 // 5. A suspended credential starts no grant.
-// 6. A delegation that requires an approval is refused.
+// 6. A delegation that requires an approval is refused where no
+//    transaction is named.
 // 7. A user assertion with no interaction (RFC 9635 section 2.4) is honoured
 //    for the web application, and not once that is an agent's client. The
 //    person is not asked on the page either, until they delegate, and what
@@ -401,10 +402,10 @@ async function test() {
     approval: 'ciba' });
   // A token of its own: `held` stays in the session it was derived in.
   const fresh = (await chain.approvedGrant(G, cast)).value;
-  await kit.refusedAs(G.base, 'STS-AGENT-0353', function () {
+  await kit.refusedAs(G.base, 'STS-AGENT-0490', function () {
     return deriving(G, cast, fresh);
   }, denied);
-  job.check('6. a derivation cannot stand in for a required approval',
+  job.check('6. a derivation that names no transaction gets no approval',
     function () {});
   await kit.admin(G.base, '/agent-delegations/revoke', { id: asking.id });
 
