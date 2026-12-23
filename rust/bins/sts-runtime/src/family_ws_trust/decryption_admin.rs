@@ -26,7 +26,7 @@ use sts_pki::path::entry::name_lines;
 use sts_pki::x509::keys::pem_to_der;
 use sts_pki::x509::read::Certificate;
 use sts_registers::applications::write::How;
-use sts_registers::applications::Marked;
+use sts_registers::applications::{ApplicationRegistry, Marked};
 use sts_ws_trust::decryption_key::{
     common_name_for, Actor, CertificateFacts, Desk, IssueRequest, IssuedPair,
     KeyAudit, KeyEvent, KeyIssuer, KeyRegistry, KeySource, NewKeyPair,
@@ -303,42 +303,51 @@ fn summary(pem: &str) -> Json {
     })
 }
 
+/// `state(row)`: what an application's entry holds, for its own page and
+/// for the answer to an act. Never the private key.
+#[tracing::instrument(level = "debug", skip(apps))]
+pub(crate) fn state_of(
+    apps: &ApplicationRegistry,
+    ca_available: bool,
+    identifier: &str,
+) -> Json {
+    let row = apps.get(identifier).unwrap_or(Json::Null);
+    // Asked of the entry: a view withholds the private key.
+    let fields: Fields = apps.load(identifier).record.fields;
+    let certificate = first(&fields, CERTIFICATE);
+    let key = first(&fields, PRIVATE_KEY);
+    let chain = first(&fields, CHAIN);
+    let chain = split_pem_certificates(&chain);
+    let declared = row["allowedProtocols"].as_array();
+    json!({
+        "held": !certificate.is_empty(),
+        "wstrustDeclared":
+            declared.is_some_and(|p| p.contains(&json!("wstrust"))),
+        "source": first(&fields, SOURCE),
+        "certificate": match certificate.as_str() {
+            "" => Json::Null,
+            pem => summary(pem),
+        },
+        "certificatePem": certificate,
+        "chain": chain.iter().map(|p| summary(p)).collect::<Vec<_>>(),
+        "privateKeyHeld": !key.is_empty(),
+        "sealedAtRest": key.starts_with("sealed:"),
+        // The realm's own CA is made at its first use.
+        "caAvailable": ca_available,
+        "keyAlgorithms": KEY_ALGS,
+        "defaultKeyAlg": DEFAULT_KEY_ALG,
+        "commonName": common_name_for(identifier),
+        "attributes": {
+            "certificate": CERTIFICATE, "chain": CHAIN,
+            "privateKey": PRIVATE_KEY, "source": SOURCE,
+        },
+    })
+}
+
 impl WsTrust {
-    /// `state(row)`.
     fn decryption_state(&self, identifier: &str) -> Json {
-        let row = self.apps().get(identifier).unwrap_or(Json::Null);
-        // Asked of the entry: a view withholds the private key.
-        let fields: Fields = self.apps().load(identifier).record.fields;
-        let certificate = first(&fields, CERTIFICATE);
-        let key = first(&fields, PRIVATE_KEY);
-        let chain = first(&fields, CHAIN);
-        let chain = split_pem_certificates(&chain);
-        let declared = row["allowedProtocols"].as_array();
         let ca = self.keys.authority.get();
-        json!({
-            "held": !certificate.is_empty(),
-            "wstrustDeclared":
-                declared.is_some_and(|p| p.contains(&json!("wstrust"))),
-            "source": first(&fields, SOURCE),
-            "certificate": match certificate.as_str() {
-                "" => Json::Null,
-                pem => summary(pem),
-            },
-            "certificatePem": certificate,
-            "chain": chain.iter().map(|p| summary(p)).collect::<Vec<_>>(),
-            "privateKeyHeld": !key.is_empty(),
-            "sealedAtRest": key.starts_with("sealed:"),
-            // The realm's own CA is made at its first use.
-            "caAvailable":
-                ca.is_some_and(|ca| ca.has_root()),
-            "keyAlgorithms": KEY_ALGS,
-            "defaultKeyAlg": DEFAULT_KEY_ALG,
-            "commonName": common_name_for(identifier),
-            "attributes": {
-                "certificate": CERTIFICATE, "chain": CHAIN,
-                "privateKey": PRIVATE_KEY, "source": SOURCE,
-            },
-        })
+        state_of(self.apps(), ca.is_some_and(|ca| ca.has_root()), identifier)
     }
 
     /// The three acts; `None` for any other.

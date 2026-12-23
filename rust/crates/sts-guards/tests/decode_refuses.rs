@@ -49,18 +49,6 @@ const PLACES: &[(&str, &str)] = &[
         "node's own reading; what it is given was cleaned above",
     ),
     (
-        "crates/sts-crypto/src/xmldsig.rs|verify_query_string",
-        "a signature's value: no signature is empty",
-    ),
-    (
-        "crates/sts-crypto/src/xmldsig.rs|verify_xml_signature",
-        "a signature's value: no signature is empty",
-    ),
-    (
-        "crates/sts-crypto/src/xmldsig/wssec.rs|engine_verify",
-        "a signature's value: no signature is empty",
-    ),
-    (
         "crates/sts-enroll/src/core/credentials.rs|entry_of_credential_id",
         "an id that does not read names no entry",
     ),

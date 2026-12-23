@@ -1847,6 +1847,40 @@ pub fn generate_kem_key_pair(
     alg_name: &str,
     kid: Option<&str>,
 ) -> CryptoResult<(Json, Json)> {
+    kem_key_pair(alg_name, kid, |kem| kem.generate_key_pair())
+}
+
+/// The key pair that `ikm` makes for an ML-KEM or HPKE alg, the same at
+/// every node that holds it (`deriveJweKemKeyPair()`). An `ikm` shorter than
+/// a security level's worth is refused: whoever could guess it has the key.
+#[tracing::instrument(level = "debug", skip(ikm))]
+pub fn derive_kem_key_pair(
+    alg_name: &str,
+    ikm: &[u8],
+    kid: Option<&str>,
+) -> CryptoResult<(Json, Json)> {
+    if ikm.len() < 32 {
+        return Err(err(
+            "deriveJweKemKeyPair: a key pair is derived from at least 32 \
+             bytes",
+        ));
+    }
+    kem_key_pair(alg_name, kid, |kem| kem.derive_key_pair(ikm))
+}
+
+/// Whether an alg takes such a pair (`describeJweKemAlg()`).
+// Hot path: asked of each refresh token.
+pub fn is_kem_alg(alg_name: &str) -> bool {
+    alg(alg_name).is_some_and(|alg| {
+        matches!(alg.kind, AlgKind::MlKem { .. } | AlgKind::Hpke { .. })
+    })
+}
+
+fn kem_key_pair(
+    alg_name: &str,
+    kid: Option<&str>,
+    made: impl FnOnce(&hpke::Kem) -> CryptoResult<hpke::KeyPair>,
+) -> CryptoResult<(Json, Json)> {
     let alg = alg(alg_name).ok_or_else(|| {
         err(format!(
             "generateJweKemKeyPair: \"{}\" is not an ML-KEM or HPKE JWE \
@@ -1878,7 +1912,7 @@ pub fn generate_kem_key_pair(
             )))
         }
     };
-    let (sk, pk) = hpke::kem(kem_id)?.generate_key_pair()?;
+    let (sk, pk) = made(&hpke::kem(kem_id)?)?;
     let mut public = Map::new();
     let private_member = match key_type {
         "AKP" => {

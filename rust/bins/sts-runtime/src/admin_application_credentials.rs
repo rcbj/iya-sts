@@ -6,9 +6,6 @@
 //! secrets by id and expiry, the managed key pair of each assertion
 //! profile, and the message-signing certificates. Never a secret, and never
 //! a private key: whether one is held is all that is said.
-//!
-//! Absent rather than empty, because this runtime does not read it yet:
-//! `wstrustDecryption`.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -318,6 +315,12 @@ pub(super) fn state(
         "caAvailable": ca_available,
         "oauthDeclared": speaks("oauth2") || speaks("oidc"),
         "sources": KEY_SOURCES,
+        "wstrustDecryption":
+            crate::family_ws_trust::decryption_admin::state_of(
+                apps,
+                ca_available,
+                row["identifier"].as_str().unwrap_or_default(),
+            ),
     });
     if let Some(enroll) = enroll {
         let holder = row["identifier"].as_str().unwrap_or_default();

@@ -256,6 +256,32 @@ impl UserInfo {
             || self.tokens.mode.enforces_oauth_security_bcp()
     }
 
+    /// `stepUpChallenged()`, RFC 9470 section 3: the challenge where the
+    /// authentication behind the token is not what this realm's resource
+    /// server asks for, under the scheme the token was presented with.
+    fn step_up(
+        &self,
+        scheme: &str,
+        claims: &Json,
+        r#where: &str,
+    ) -> Option<Answer> {
+        let need =
+            crate::step_up::own_resource_requirement(&self.tokens.settings);
+        let now = self.tokens.clock.now_s();
+        let (code, why) = crate::step_up::token_refusal(&need, claims, now)?;
+        tracing::info!(
+            "RFC 9470: {} challenged a token for client \"{}\": {why}",
+            r#where,
+            claims["client_id"].as_str().unwrap_or_default()
+        );
+        let mut a =
+            vci_error(code, 401, "insufficient_user_authentication", &why);
+        let header = crate::step_up::challenge_header(scheme, &need, &why);
+        // A header is ASCII; the description's dash is not.
+        a.set("WWW-Authenticate", &header.replace('\u{2014}', "-"));
+        Some(a)
+    }
+
     /// `presentedAccessToken(req, res, where, { formBody: true })`: the
     /// token, or the answer that refused it.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -432,13 +458,18 @@ impl UserInfo {
             .await
         {
             Ok(bound) => {
+                if let Some(challenged) =
+                    self.step_up(&scheme, &bound.claims, r#where)
+                {
+                    return Err(challenged);
+                }
                 return Ok(PresentedToken {
                     access_token: token,
                     claims: bound.claims,
                     scheme,
                     jkt: bound.jkt,
                     verified,
-                })
+                });
             }
             Err(Unproved::Scheme) => return Err(sent_as_bearer()),
             Err(Unproved::Proof(f)) => f,

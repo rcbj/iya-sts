@@ -229,9 +229,7 @@ impl AuthorizationServers {
     /// most once an hour. Answers whether there is a marker.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn asked_after_its_end(&self, id: &str) -> bool {
-        let Some(mut marker) =
-            self.profiles.get(id).filter(|row| is_marker(row))
-        else {
+        let Some(mut marker) = self.profiles.get(id).filter(is_marker) else {
             return false;
         };
         let now = self.now();

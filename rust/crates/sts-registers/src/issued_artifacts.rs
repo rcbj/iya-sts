@@ -70,12 +70,19 @@ impl IssuedArtifacts {
         let rows = StoreSpec {
             merge: Merge::Own,
             independent: Some(Reason::new(
-                "an artifact listed was made, whatever became of the \
-                 request: Node keeps the row too",
+                "the ROWS: an artifact listed was made, whatever became of \
+                 the request; Node keeps the row too",
             )),
             ..StoreSpec::persisted(ROWS)
         };
-        let marks = StoreSpec::persisted(MARKS);
+        let marks = StoreSpec {
+            independent: Some(Reason::new(
+                "the MARKS: a revoked artifact stays revoked. The act that \
+                 fails is often the one that revokes, and undone it would \
+                 bring a cancelled token back",
+            )),
+            ..StoreSpec::persisted(MARKS)
+        };
         Arc::new(IssuedArtifacts {
             rows: RealmVec::new(lifecycle, handles, rows, 0),
             marks: RealmMap::new(lifecycle, handles, marks),

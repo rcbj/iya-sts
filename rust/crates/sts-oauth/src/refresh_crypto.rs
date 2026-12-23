@@ -6,7 +6,8 @@
 //! JWE (`cty: JWT`), under the realm's `refreshTokenEncKeys` — the set's
 //! secret through HKDF for the symmetric algorithms
 //! (`iya-sts refresh token v1|<alg>|<enc>`), its RSA or EC key for the
-//! asymmetric ones. `oauth2.refreshTokenEncryptionAlg` and `…Enc` choose,
+//! asymmetric ones, and for an ML-KEM or HPKE one a pair derived from the
+//! secret (`kemKeyFor()`). `oauth2.refreshTokenEncryptionAlg` and `…Enc` choose,
 //! A256KW and A256GCM by default, and a value this service does not
 //! implement falls back to them, as Node's `configured()` does.
 //!
@@ -14,8 +15,8 @@
 //! unencrypted JWT (`STS-OAUTH-0237`), anything else not a JWE, a `kid`
 //! that is not this realm's, a ciphertext that does not open
 //! (`STS-OAUTH-0238`), and a plaintext that is not a nested JWT
-//! (`STS-OAUTH-0239`). The KEM algorithms (`kemKeyFor()`) and the retired
-//! key sets of a rotation are not read here yet.
+//! (`STS-OAUTH-0239`). The retired key sets of a rotation are not read here
+//! yet.
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
@@ -43,7 +44,9 @@ fn refused(code: ErrorCode, message: &str) -> Refused {
 
 /// `kindOf(alg)`.
 fn kind_of(alg: &str) -> &'static str {
-    if alg.starts_with("RSA-OAEP") {
+    if sts_crypto::jwe::is_kem_alg(alg) {
+        "kem"
+    } else if alg.starts_with("RSA-OAEP") {
         "rsa"
     } else if alg.starts_with("ECDH-ES") {
         "ec"
@@ -126,9 +129,31 @@ impl RefreshKeys<'_> {
     fn secret_kid(&self) -> String {
         crate::js::string_of(self.0.get("secretKid"))
     }
-    fn kid_for(&self, kind: &str) -> String {
+    /// `kemKeyFor(keys, alg)`: `(public JWK, private JWK)`. Nothing new is
+    /// stored: every node that holds the secret derives the same pair.
+    fn kem_pair(&self, alg: &str) -> Result<(Json, Json), Refused> {
+        let failed = |e: sts_crypto::error::CryptoError| {
+            refused(codes::STS_OAUTH_0240, &e.to_string())
+        };
+        let ikm = sts_crypto::secrets::hkdf_sha256(
+            &self.secret()?,
+            format!("iya-sts refresh token kem v1|{alg}").as_bytes(),
+            64,
+        )
+        .map_err(failed)?;
+        let kid = self.kid_for("kem", alg);
+        sts_crypto::jwe::derive_kem_key_pair(alg, &ikm, Some(&kid))
+            .map_err(failed)
+    }
+    fn kid_for(&self, kind: &str, alg: &str) -> String {
         if kind == "secret" {
             return self.secret_kid();
+        }
+        if kind == "kem" {
+            let named = alg
+                .to_lowercase()
+                .replace(|c: char| !c.is_ascii_alphanumeric(), "");
+            return format!("{}.{named}", self.secret_kid());
         }
         crate::js::string_of(
             self.0.pointer(&format!("/{}/publicJwk/kid", kind)),
@@ -174,6 +199,9 @@ pub fn seal(
         kid_jwk = serde_json::json!({ "kid": keys.secret_kid() });
         options.secret = Some(&secret);
         options.jwk = Some(&kid_jwk);
+    } else if kind == "kem" {
+        (kid_jwk, _) = keys.kem_pair(alg)?;
+        options.jwk = Some(&kid_jwk);
     } else {
         options.jwk = keys.0.pointer(&format!("/{}/publicJwk", kind));
     }
@@ -216,7 +244,7 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
     let enc = crate::js::string_of(header.get("enc"));
     let keys = RefreshKeys(keys);
     let kind = kind_of(&alg);
-    let expected = keys.kid_for(kind);
+    let expected = keys.kid_for(kind, &alg);
     if crate::js::string_of(header.get("kid")) != expected {
         return Err(refused(
             codes::STS_OAUTH_0238,
@@ -233,6 +261,7 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
     };
     let secret;
     let private;
+    let derived;
     let mut options = DecryptOptions {
         expected_kid: Some(&expected),
         ..DecryptOptions::default()
@@ -243,6 +272,9 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
             .and_then(|key| symmetric_key(&key, &alg, &enc))
             .map_err(|_| undecryptable())?;
         options.secret = Some(&secret);
+    } else if kind == "kem" {
+        (_, derived) = keys.kem_pair(&alg).map_err(|_| undecryptable())?;
+        options.private_jwk = Some(&derived);
     } else {
         let pem = crate::js::string_of(
             keys.0.pointer(&format!("/{}/privateKeyPem", kind)),
@@ -290,5 +322,22 @@ mod tests {
         }
         let held = json!({ "secret": "c2VjcmV0" });
         assert_eq!(RefreshKeys(&held).secret().ok().unwrap(), b"secret");
+    }
+
+    /// Sealed at one node and opened at another, which holds the secret and
+    /// no pair, and by no other realm.
+    #[test]
+    fn a_kem_seals_to_the_pair_the_secret_makes() {
+        let ours = json!({ "secret": "c2VjcmV0", "secretKid": "k-one" });
+        let other = json!({ "secret": "b3RoZXI=", "secretKid": "k-one" });
+        for alg in ["ML-KEM-768", "ML-KEM-1024+A256KW", "HPKE-10-KE"] {
+            let sealed = seal("a.b.c", &ours, alg, "A256GCM").unwrap();
+            let header = crate::js::segment_json(&sealed, 0).unwrap();
+            assert_eq!(header["alg"], alg);
+            assert!(header["kid"].as_str().unwrap().starts_with("k-one."));
+            assert_eq!(open(&sealed, &ours).unwrap(), "a.b.c", "{alg}");
+            let code = open(&sealed, &other).unwrap_err().code;
+            assert_eq!(code, codes::STS_OAUTH_0238, "{alg}");
+        }
     }
 }

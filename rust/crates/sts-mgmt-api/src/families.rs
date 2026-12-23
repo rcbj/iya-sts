@@ -118,6 +118,8 @@ pub fn family_of(path: &str) -> &'static str {
         one if one.starts_with("pki/trust/") => {
             return "signer-truststore";
         }
+        // What the console's pane posts, the form's helpers among them.
+        one if one.starts_with("console/pki/") => return "pki",
         "tls/trust" => return "client-truststore",
         one if one.starts_with("tls/trust/") => {
             return "client-truststore";

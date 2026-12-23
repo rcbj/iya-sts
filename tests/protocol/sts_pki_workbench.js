@@ -837,7 +837,41 @@ async function theApiMirrorsThePane(object) {
           assert.ok(left.some(function (one) { return one.id === object.id; }),
             "the CA went with it");
         });
+  await aFullStoreRefuses(after.body.workbench.objects.length,
+    Object.assign({}, applied.body.draft, { pki_issuer: object.id,
+      pki_key_alg: "ec-p256", pki_dn_cn: LEAF_CN, pki_save_keys: "1" }));
   log.debug("Leaving theApiMirrorsThePane().");
+}
+
+// `pki.maxStoredObjects`: a store that is full refuses the next object, and
+// takes it once the setting is what it was.
+async function aFullStoreRefuses(held, form) {
+  log.debug("Entering aFullStoreRefuses(). " + held);
+  const setting = function (action, body) {
+    log.debug("Entering setting(). " + action);
+    log.debug("Leaving setting().");
+    return postJson(base + "/admin-api/realms/" + action,
+      Object.assign({ id: REALM, key: "pki.maxStoredObjects" }, body));
+  };
+  const issue = function () {
+    log.debug("Entering issue().");
+    log.debug("Leaving issue().");
+    return postJson(api("/pki/issue-certificate"), form);
+  };
+  const set = await setting("set", { value: String(held) });
+  const refused = await issue();
+  await setting("unset", {});
+  const taken = await issue();
+  check("a store holding pki.maxStoredObjects refuses the next certificate, " +
+        "and takes it once the setting is put back", function () {
+    assert.strictEqual(set.status, HttpStatus.OK, set.text.slice(0, 200));
+    assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
+                       refused.text.slice(0, 200));
+    assert.ok(/pki\.maxStoredObjects/.test(refused.text),
+              refused.text.slice(0, 300));
+    assert.strictEqual(taken.status, HttpStatus.OK, taken.text.slice(0, 200));
+  });
+  log.debug("Leaving aFullStoreRefuses().");
 }
 
 // 8. THE HIERARCHY AND THE STORE ARE TWO THINGS IN ONE REALM, and the two

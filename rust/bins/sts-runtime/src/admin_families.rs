@@ -330,8 +330,48 @@ impl AdminFamilies {
         realm::current_id()
     }
 
+    /// A page draws this realm's branch and the ones that belong to none
+    /// (`scopeVisible()`), and an act may name no other. Refused rather than
+    /// turned to this realm's own: whoever named `acme` meant `acme`.
+    fn foreign_scope(body: &Json) -> Option<Answered> {
+        use sts_pki::authority::catalog;
+        let scope = Self::scope_from(body);
+        let here = realm::current_id();
+        if scope == here
+            || [catalog::PROCESS_SCOPE, catalog::SERVICE_SCOPE]
+                .contains(&scope.as_str())
+        {
+            return None;
+        }
+        let page = if here.is_empty() { "default" } else { &here };
+        Some(refused(
+            codes::STS_PKI_0112,
+            vec![format!(
+                "That action names the \"{scope}\" branch, and this page is \
+                 the \"{page}\" realm's. A realm's certificate authority is \
+                 edited in that realm: switch to it with the realm switcher \
+                 and try again. The Root and the process branch are the \
+                 exception and may be edited from any realm, because they \
+                 belong to none."
+            )],
+        ))
+    }
+
     fn pki(&self, a: &Authority, asked: &Asked<'_>) -> Option<Answered> {
         let body = asked.body;
+        // `SCOPED_ACTIONS`.
+        if matches!(
+            asked.operation_id,
+            "buildPkiScope"
+                | "reissuePkiUseCase"
+                | "recertifyPkiUseCase"
+                | "revokePkiCertificate"
+                | "releasePkiCertificateHold"
+        ) {
+            if let Some(refusal) = Self::foreign_scope(body) {
+                return Some(refusal);
+            }
+        }
         match asked.operation_id {
             act @ ("issuePkiKeyPair"
             | "revokePkiKeyPair"

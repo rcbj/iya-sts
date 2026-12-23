@@ -325,7 +325,7 @@ impl KeyDoors {
         };
         if !stored.ok() {
             let reason = match stored.reason() {
-                none if none.is_empty() => "refused".to_string(),
+                "" => "refused".to_string(),
                 reason => reason.to_string(),
             };
             return coded(

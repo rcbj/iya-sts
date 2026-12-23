@@ -988,6 +988,29 @@ impl TokenEndpoint {
                 }
             }
         }
+        // FAPI (#139): every access token is bound to a key the request
+        // showed, asked before any grant is spent.
+        let fapi = crate::sender_constraints::fapi_refusal(
+            &self.settings,
+            &crate::sender_constraints::Proved {
+                grant: &grant,
+                dpop_jkt: &dpop_jkt,
+                certificate: ask.peer.is_some(),
+                certificate_verified: ask
+                    .peer
+                    .as_ref()
+                    .is_some_and(|p| p.verified),
+                mtls_available: self
+                    .settings
+                    .value_of("global.https")
+                    .as_bool(),
+                client_id: &client.client_id,
+            },
+            &observed.method,
+        );
+        if let Some(r) = fapi {
+            return self.refusal(r.code, 400, r.error, &r.description);
+        }
         if let Some((code, description)) =
             crate::oauth21::token_client_authentication_refusal(
                 oauth21,
@@ -1571,6 +1594,7 @@ impl TokenEndpoint {
             settings: self.settings.clone(),
             clients: self.clients.clone(),
             offers: self.offers.clone(),
+            servers: self.servers.clone(),
         }
     }
 

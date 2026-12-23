@@ -137,26 +137,18 @@ pub trait Hooks: Send + Sync {
     /// A delivery has ended, `sent` or `dead`: its audit row.
     fn finished(
         &self,
-        _row: &Json,
-        _state: &str,
-        _code: Option<ErrorCode>,
-        _why: &str,
-    ) {
-        tracing::debug!("deliveries: this kind records no ending.");
-    }
+        row: &Json,
+        state: &str,
+        code: Option<ErrorCode>,
+        why: &str,
+    );
     /// Before an operator's retry: fields to refresh, or why it would fail
     /// the same way.
-    fn on_retry(&self, _row: &Json) -> Result<Json, String> {
-        Ok(json!({}))
-    }
+    fn on_retry(&self, row: &Json) -> Result<Json, String>;
     /// Members of the row the console is shown beside the queue's own.
-    fn view(&self, _row: &Json) -> Json {
-        json!({})
-    }
+    fn view(&self, row: &Json) -> Json;
     /// What a search looks at beside the queue's own.
-    fn search_text(&self, _row: &Json) -> String {
-        String::new()
-    }
+    fn search_text(&self, row: &Json) -> String;
     /// The kind's own part of the sweep of the ambient realm.
     fn sweep_realm(&self) -> Json {
         json!({})

@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -72,6 +72,8 @@ struct World {
     answers: Mutex<VecDeque<Posted>>,
     sent: Mutex<Vec<String>>,
     ended: Mutex<Vec<(String, Option<ErrorCode>)>>,
+    /// The other end took the request and has not answered.
+    unanswered: AtomicBool,
 }
 
 impl World {
@@ -130,6 +132,9 @@ impl Door for Out {
             tokio::task::yield_now().await;
             let body = String::from_utf8_lossy(&request.body).to_string();
             self.0.sent.lock().unwrap().push(format!("{url} {body}"));
+            while self.0.unanswered.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
             let mut answers = self.0.answers.lock().unwrap();
             if answers.len() > 1 {
                 answers.pop_front().unwrap()
@@ -152,13 +157,30 @@ impl Hooks for Out {
         row: &'a Json,
     ) -> BoxFuture<'a, Result<Prepared, Unprepared>> {
         Box::pin(async move {
+            // As a Logout Token: made once, and kept on the row.
+            let jti = match row["jti"].as_str() {
+                Some(kept) => kept.to_string(),
+                None => {
+                    let n = self.0.ids.fetch_add(1, Ordering::SeqCst);
+                    format!("jti-{n}")
+                }
+            };
             Ok(Prepared {
                 content_type: "application/json",
-                body: row["body"].to_string().into_bytes(),
+                body: format!("{} {jti}", row["body"]).into_bytes(),
                 headers: Vec::new(),
-                patch: json!({}),
+                patch: json!({ "jti": jti }),
             })
         })
+    }
+    fn on_retry(&self, _: &Json) -> Result<Json, String> {
+        Ok(json!({}))
+    }
+    fn view(&self, _: &Json) -> Json {
+        json!({})
+    }
+    fn search_text(&self, _: &Json) -> String {
+        String::new()
     }
     fn finished(
         &self,
@@ -393,4 +415,69 @@ async fn the_sweep_takes_up_what_a_process_left() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["id"], late);
     assert_eq!(rows[0]["errorCode"], codes::STS_OAUTH_0718.as_str());
+}
+
+/// A process that stopped after it sent and before it recorded what came of
+/// it: the next sweep, on another node, sends the same thing again.
+#[tokio::test]
+async fn what_a_dead_process_sent_is_sent_again_the_same() {
+    let b = Bench::new();
+    let (one, two) = (b.node("a"), b.node("b"));
+    let id = one.queue(&ping()).unwrap()["id"].clone();
+    let id = id.as_str().unwrap();
+    b.world.unanswered.store(true, Ordering::SeqCst);
+    tokio::select! {
+        biased;
+        came = one.attempt(id) => panic!("it was answered: {came:?}"),
+        () = settled() => {}
+    }
+    // The process is gone: its attempt was dropped where it waited.
+    assert_eq!(b.world.sent(), 1);
+    b.world.unanswered.store(false, Ordering::SeqCst);
+    two.sweep(&run()).await;
+    assert_eq!(b.world.sent(), 1, "the lease stands");
+    b.world.later(3_600_000);
+    two.sweep(&run()).await;
+    let sent = b.world.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1], "with its jti");
+    assert_eq!(*b.world.ended.lock().unwrap(), [("sent".into(), None)]);
+}
+
+/// An outcome that comes back after another node took the attempt over is
+/// not recorded: the row is that node's.
+#[tokio::test]
+async fn an_outcome_whose_fence_is_gone_is_not_recorded() {
+    let b = Bench::new();
+    let (one, two) = (b.node("a"), b.node("b"));
+    let id = one.queue(&ping()).unwrap()["id"].clone();
+    let id = id.as_str().unwrap().to_string();
+    // The late one was accepted, the second is told to try again.
+    b.answers(&[Ok(503), Ok(204)]);
+    b.world.unanswered.store(true, Ordering::SeqCst);
+    let late = tokio::spawn({
+        let (one, id) = (one.clone(), id.clone());
+        async move { one.attempt(&id).await }
+    });
+    settled().await;
+    assert_eq!(b.world.sent(), 1);
+    b.world.later(3_600_000);
+    // The other end answers the second first.
+    let hold = b.world.clone();
+    let taken = tokio::spawn({
+        let (two, id) = (two.clone(), id.clone());
+        async move { two.attempt(&id).await }
+    });
+    settled().await;
+    assert_eq!(hold.sent(), 2);
+    let fence = b.rows.get(&id).unwrap()["fenceAt"].clone();
+    hold.unanswered.store(false, Ordering::SeqCst);
+    let (late, taken) = (late.await.unwrap(), taken.await.unwrap());
+    assert_eq!(late, Attempted::Elsewhere);
+    assert_ne!(taken, Attempted::Elsewhere);
+    // One outcome, the second node's, whichever answer it got.
+    if let Some(row) = b.rows.get(&id) {
+        assert_eq!((&row["fenceAt"], &row["attempts"]), (&fence, &json!(1)));
+        assert_eq!(row["holder"], "b");
+    }
 }

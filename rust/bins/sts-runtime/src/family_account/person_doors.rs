@@ -119,7 +119,7 @@ impl Account {
         }
         row["detail"]["username"] = json!(who);
         row["detail"]["via"] = json!("api");
-        self.audit(&row);
+        self.shared.deps.audit.audit(&row);
     }
 
     fn begin_for(&self, asked: &Asked<'_>, who: &str) -> Answered {

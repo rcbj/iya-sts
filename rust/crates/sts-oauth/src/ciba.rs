@@ -402,20 +402,22 @@ impl CibaRequests {
     ) -> Result<Json, Unanswered> {
         let found = self.answerable(id, username)?;
         let client = crate::js::string_of(found.get("clientId"));
-        if found["mode"] != "poll" && self.notices.get().is_none() {
+        if found["mode"] != "poll" {
             // Before the claim: the client would wait for a notification
             // that is never sent.
-            tracing::error!(
-                "{}ciba: an answer to a {} request from \"{client}\" was \
+            self.notices.get().ok_or_else(|| {
+                tracing::error!(
+                    "{}ciba: an answer to a {} request from \"{client}\" was \
                  refused: nothing here delivers its notification.",
-                sts_core::log::tag(codes::STS_OAUTH_1033),
-                crate::js::string_of(found.get("mode")),
-            );
-            return Err(Unanswered {
-                code: Some(codes::STS_OAUTH_1033),
-                answered: false,
-                why: "the answer could not be recorded; try again.".into(),
-            });
+                    sts_core::log::tag(codes::STS_OAUTH_1033),
+                    crate::js::string_of(found.get("mode")),
+                );
+                Unanswered {
+                    code: Some(codes::STS_OAUTH_1033),
+                    answered: false,
+                    why: "the answer could not be recorded; try again.".into(),
+                }
+            })?;
         }
         Answering {
             scope: ANSWER_SCOPE,

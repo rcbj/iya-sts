@@ -478,6 +478,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/tls/trust/:action"
         | "/admin-api/pki/trust/:action"
         | "/admin-api/console/certificates/:action"
+        | "/admin-api/console/pki/:action"
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"

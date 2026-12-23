@@ -97,6 +97,7 @@ mod live_copy;
 mod oauth;
 mod outbound;
 mod pki;
+mod request_uris;
 mod saml;
 mod sightings;
 #[cfg(test)]
