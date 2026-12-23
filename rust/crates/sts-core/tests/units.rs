@@ -40,11 +40,10 @@ struct World {
 }
 
 fn world(on: bool) -> World {
-    let config = if on {
-        json!({"persistence": {"atomicUnits": true}})
-    } else {
-        json!({})
-    };
+    world_of(json!({ "persistence": { "atomicUnits": on } }))
+}
+
+fn world_of(config: Json) -> World {
     let settings = Arc::new(Settings::new(config, HashMap::new()));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
         SettingsEnvironment::new(settings.clone(), Vec::new()),
@@ -129,6 +128,8 @@ impl Committer for Flaky {
 #[tokio::test]
 async fn off_unless_somebody_sets_it() {
     // The row's own default is true, which is Node's.
+    let shipped = cfg!(feature = "units-on");
+    assert_eq!(world_of(json!({})).units.on(), shipped);
     assert!(!world(false).units.on());
     assert!(world(true).units.on());
 }
@@ -858,16 +859,18 @@ async fn an_operation_dropped_anywhere_is_whole_or_nothing() {
         .await;
         drop(op);
         // What was dropped while it committed finishes on its own.
-        let mut kept = one.len();
+        // Both stores as of one moment: it may be publishing now.
+        let both = || w.units.view(|| (one.len(), two.len()));
+        let (mut kept, mut beside) = both();
         for _ in 0..200 {
             tokio::time::sleep(Duration::from_millis(1)).await;
-            kept = one.len();
+            (kept, beside) = both();
             if opened.load(Ordering::SeqCst) == if kept > 0 { 5 } else { 0 } {
                 break;
             }
         }
         assert!(kept == 0 || kept == 6, "{polls} polls left {kept} rows");
-        assert_eq!(two.len(), kept, "{polls} polls");
+        assert_eq!(beside, kept, "{polls} polls");
         assert_eq!(
             opened.load(Ordering::SeqCst),
             if kept > 0 { 5 } else { 0 },

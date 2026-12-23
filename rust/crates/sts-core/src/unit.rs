@@ -550,10 +550,13 @@ impl Units {
     /// every door is converted.
     // Hot path (every request asks): no span.
     pub fn on(&self) -> bool {
-        !matches!(
+        if matches!(
             self.settings.source_named(SWITCH),
             Source::Default | Source::Defaults
-        ) && self.settings.value_of(SWITCH).as_bool()
+        ) {
+            return cfg!(feature = "units-on");
+        }
+        self.settings.value_of(SWITCH).as_bool()
     }
 
     /// Several keys read as of one moment: nothing is published while `f`
