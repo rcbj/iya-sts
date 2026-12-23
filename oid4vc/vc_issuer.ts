@@ -101,6 +101,7 @@ import pki = require('../common/pki');
 // instead.
 import stats = require('../common/admin_stats');
 import vcConfigs = require('./vc_configs');
+import VcAgent = require('./vc_agent');
 // Which JWS algorithms are offered, signed with and accepted, and the wallet
 // compatibility mode (#657).
 import VcAlgorithms = require('./vc_algorithms');
@@ -192,6 +193,8 @@ interface VcIssuerDeps {
   vciAuthorizationServer: typeof vcConfigs.vciAuthorizationServer;
   vciBatchSize: typeof vcConfigs.vciBatchSize;
   VCI_CONFIGS: typeof vcConfigs.VCI_CONFIGS;
+  // The agent register's two credentials (#3028).
+  vcAgent: VcAgent;
   VCI_CONFIG_ID: typeof vcConfigs.VCI_CONFIG_ID;
   VCI_JWT_CONFIG_ID: typeof vcConfigs.VCI_JWT_CONFIG_ID;
   VCI_JWT_SCOPE: typeof vcConfigs.VCI_JWT_SCOPE;
@@ -247,16 +250,6 @@ interface VcIssuerDeps {
   loadOauth2: () => { signPublishedDocument: (...args: any[]) => any;
                       signPublishedDocumentAsync:
                         (...args: any[]) => Promise<any> };
-}
-
-// The configuration has no declared field list at these readers.
-interface UntypedConfiguration {
-  type?: unknown;
-  vct?: unknown;
-  types?: unknown;
-  agentDn?: unknown;
-  agentId?: unknown;
-  agent?: unknown;
 }
 
 // c_nonce values this issuer has handed out and not yet seen used. A nonce is
@@ -470,25 +463,6 @@ const lastCredentialRequestStore = realms.map({
 const NOTIFICATION_EVENTS = ['credential_accepted', 'credential_failure',
                              'credential_deleted'];
 
-// Agent and delegation credentials (#3028, section 20). The type names
-// are exact: a longer name that merely contains one of them is not one.
-// The sentences are the ones agent_delegations.ts and agent_projection.ts
-// already use for a party that was not named and for an empty
-// relationship. They are copied because those modules do not export
-// them. A credential of either type confers no authority.
-const AGENT_CREDENTIAL = 'AgentCredential';
-const DELEGATION_CREDENTIAL = 'DelegationCredential';
-const AGENT_PARTY_CODE = 'STS-AGENT-0081';
-const AGENT_RELATIONSHIP_CODE = 'STS-AGENT-0106';
-const AGENT_NAME_SENTENCE =
-  'Name the delegator, the delegate, and the sponsor.';
-const AGENT_PARTY_SENTENCE =
-  'That party is not a person, a group, an application, or an agent.';
-const AGENT_EMPTY_SENTENCE =
-  'The intersection of the request and the relationship is empty.';
-const AGENT_UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * The OpenID4VCI credential issuer: its metadata, the nonce, credential,
  * deferred and notification endpoints, proof and key attestation checks,
@@ -575,6 +549,7 @@ class VcIssuer {
       vciAuthorizationServer: vcConfigs.vciAuthorizationServer,
       vciBatchSize: vcConfigs.vciBatchSize,
       VCI_CONFIGS: vcConfigs.VCI_CONFIGS,
+      vcAgent: new VcAgent(VcAgent.defaultDeps()),
       VCI_CONFIG_ID: vcConfigs.VCI_CONFIG_ID,
       VCI_JWT_CONFIG_ID: vcConfigs.VCI_JWT_CONFIG_ID,
       VCI_JWT_SCOPE: vcConfigs.VCI_JWT_SCOPE,
@@ -979,6 +954,31 @@ class VcIssuer {
       }],
       claims: mdocIssue.claimPaths()
     };
+    // AN AGENT'S CREDENTIAL AND A DELEGATION'S (#3028), where offered.
+    vciConfigIds().forEach((id) => {
+      const kind = this.deps.vcAgent.kindOf(id);
+      if (!kind) {
+        return;
+      }
+      meta.credential_configurations_supported[id] = {
+        format: 'dc+sd-jwt',
+        scope: VCI_CONFIGS[id].scope,
+        vct: VcAgent.vctOf(kind),
+        cryptographic_binding_methods_supported: ['jwk'],
+        credential_signing_alg_values_supported:
+          this.deps.vciSigningAlgsFor(id),
+        proof_types_supported: this.proofTypesSupported(
+          VcAlgorithms.offered(stsCrypto.JWS_ASYMMETRIC_ALGS)),
+        display: [{
+          name: kind === 'agent' ? 'Agent Credential'
+            : 'Delegation Credential',
+          locale: 'en-US',
+          background_color: '#37474f',
+          text_color: '#FFFFFF'
+        }],
+        claims: VcAgent.metadataClaims(kind)
+      };
+    });
     meta.issuer_did = stsDid(req);
     vciConfigIds().forEach((id) => {
       const entry = meta.credential_configurations_supported[id];
@@ -1848,7 +1848,7 @@ class VcIssuer {
 
   private async buildSdJwtVc(subjectClaims, holderJwk, credentialIssuer,
                              issuerDid, status, signingAlg?: string,
-                             holderKid?: string) {
+                             holderKid?: string, about?: any) {
     const { log, logArtifact, b64u, certificateHeaderForAsync, stsCrypto,
             VCI_VCT } = this.deps;
     // An extension, not the spec: draft-ietf-oauth-sd-jwt-vc defines no
@@ -1867,8 +1867,10 @@ class VcIssuer {
     // Everything the holder can choose to disclose, one Disclosure each. sub is
     // not among them: it stays a plain claim, so the credential always says who
     // it is about.
+    // Nor is what an agent's credential always says (#3028).
+    const visible: string[] = ['sub'].concat((about && about.visible) || []);
     const disclosures = Object.keys(subjectClaims)
-      .filter((name) => { return name !== 'sub'; })
+      .filter((name) => { return visible.indexOf(name) < 0; })
       .map((name) => {
         return this.makeDisclosure(name, subjectClaims[name]);
       });
@@ -1906,6 +1908,20 @@ class VcIssuer {
     // clear: a verifier has to find it without a Disclosure.
     if (status && status.status) {
       payload.status = status.status;
+    }
+    if (about) {
+      // AN AGENT'S CREDENTIAL (#3028): its own type, and an end no later
+      // than the agent's or the delegation's.
+      payload.vct = about.vct;
+      visible.forEach(function (name) {
+        if (subjectClaims[name] !== undefined) {
+          payload[name] = subjectClaims[name];
+        }
+      });
+      if (about.notAfterMs) {
+        payload.exp = Math.min(payload.exp,
+                               Math.floor(about.notAfterMs / 1000));
+      }
     }
     logArtifact('SD-JWT VC', 'before signing',
                 { header: { alg: signer.alg, typ: 'dc+sd-jwt',
@@ -2449,573 +2465,6 @@ class VcIssuer {
     return t.preferred_username || t.sub || 'mock-holder';
   }
 
-  /**
-   * The exact type name when `value` is `AgentCredential` or
-   * `DelegationCredential`, as a string or as one element of an array.
-   * A name that only contains one of those words is not one.
-   *
-   * @param value - a type, a vct, or a list of them
-   * @returns the type name, or ''
-   */
-  static credentialTypeName(value: unknown): string {
-    helpers.log.debug("Entering VcIssuer.credentialTypeName().");
-    const texts: string[] = [];
-    if (typeof value === 'string') {
-      texts.push(value);
-    } else if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        if (typeof value[i] === 'string') {
-          texts.push(value[i]);
-        }
-      }
-    }
-    let found = '';
-    for (let j = 0; j < texts.length; j++) {
-      const text = texts[j].trim();
-      if (text === AGENT_CREDENTIAL || text === DELEGATION_CREDENTIAL) {
-        found = text;
-        break;
-      }
-    }
-    helpers.log.debug("Leaving VcIssuer.credentialTypeName().");
-    return found;
-  }
-
-  /**
-   * Whether this issuance is an agent credential or a delegation
-   * credential. The configuration id, the request, the subject claims
-   * and the stored configuration are asked, in that order. Any other
-   * type is left on today's path.
-   *
-   * @param configId - the configuration's id
-   * @param subjectClaims - the subject claims
-   * @param configuration - the request, when the caller passed one
-   * @returns the type name, or ''
-   */
-  private agentCredentialType(configId, subjectClaims, configuration): string {
-    const { log, VCI_CONFIGS } = this.deps;
-    log.debug("Entering VcIssuer.agentCredentialType().");
-    // The object was only proved to be an object.
-    const claims: UntypedConfiguration =
-      subjectClaims && typeof subjectClaims === 'object' ?
-        subjectClaims as UntypedConfiguration : {};
-    const asked: UntypedConfiguration =
-      configuration && typeof configuration === 'object' ?
-        configuration as UntypedConfiguration : {};
-    const stored: UntypedConfiguration =
-      (VCI_CONFIGS[String(configId || '')] || {}) as UntypedConfiguration;
-    const candidates = [configId, asked.type, asked.vct, claims.type,
-      claims.types, claims.vct, stored.type, stored.vct];
-    let found = '';
-    for (let i = 0; i < candidates.length; i++) {
-      const name = VcIssuer.credentialTypeName(candidates[i]);
-      if (name) {
-        found = name;
-        break;
-      }
-    }
-    log.debug("Leaving VcIssuer.agentCredentialType().");
-    return found;
-  }
-
-  /**
-   * The agent the configuration itself names: an agent DN, an agent
-   * id, or `urn:uuid:` of that id. The OAuth client id is not read.
-   * A subject claim is not read. The first text wins.
-   *
-   * @param configId - the configuration's id
-   * @param configuration - the request, when the caller passed one
-   * @returns the text, or ''
-   */
-  private configuredAgentText(configId, configuration): string {
-    const { log, VCI_CONFIGS } = this.deps;
-    log.debug("Entering VcIssuer.configuredAgentText().");
-    // The object was only proved to be an object.
-    const asked: UntypedConfiguration =
-      configuration && typeof configuration === 'object' ?
-        configuration as UntypedConfiguration : {};
-    const stored: UntypedConfiguration =
-      (VCI_CONFIGS[String(configId || '')] || {}) as UntypedConfiguration;
-    const fields = [asked.agentDn, asked.agentId, asked.agent,
-      stored.agentDn, stored.agentId, stored.agent];
-    let text = '';
-    for (let i = 0; i < fields.length; i++) {
-      const field = fields[i];
-      if (typeof field === 'string' && field.trim()) {
-        text = field.trim();
-        break;
-      }
-    }
-    log.debug("Leaving VcIssuer.configuredAgentText().");
-    return text;
-  }
-
-  /**
-   * The configured agent, when the text is an agent id or a DN whose
-   * immediate parent RDN is exactly `ou=agents`. A client id, a bare
-   * username, and a DN under any other OU — including a later
-   * `ou=agents` — are not one.
-   *
-   * @param text - the configuration's text
-   * @param parties - `AgentDelegations`, for `party()`
-   * @returns `{ uuid, identity }`, or null
-   */
-  private namedAgent(text, parties): { uuid: string,
-      identity: string } | null {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.namedAgent().");
-    const name = typeof text === 'string' ? text.trim() : '';
-    if (!name) {
-      log.debug("Leaving VcIssuer.namedAgent(). Empty.");
-      return null;
-    }
-    if (AGENT_UUID.test(name) && name.indexOf('=') < 0) {
-      const id = name.toLowerCase();
-      const bare = { uuid: id, identity: 'agent:' + id };
-      log.debug("Leaving VcIssuer.namedAgent(). An id.");
-      return bare;
-    }
-    const party = parties.party(name);
-    if (!party || party.kind !== 'agent') {
-      log.debug("Leaving VcIssuer.namedAgent(). Not an agent.");
-      return null;
-    }
-    const identity = String(party.identity || '');
-    const rest = identity.indexOf('agent:') === 0 ?
-      identity.slice('agent:'.length) : '';
-    const uuid = AGENT_UUID.test(rest) && rest.indexOf(',') < 0 ?
-      rest.toLowerCase() : '';
-    if (!uuid) {
-      log.debug("Leaving VcIssuer.namedAgent(). No id.");
-      return null;
-    }
-    const named = { uuid: uuid, identity: 'agent:' + uuid };
-    log.debug("Leaving VcIssuer.namedAgent().");
-    return named;
-  }
-
-  /**
-   * The caller an access token this endpoint already verified names,
-   * as the configuration `buildCredentialFor` reads. The subject is
-   * that token's `sub`, and only when a directory read finds the
-   * entry. A client id, `urn:sts:client:`, a username and
-   * `preferred_username` are not read, and nothing here says the
-   * entry is an administrator. Null when the token was not verified
-   * or the entry cannot be read.
-   *
-   * @param presented - what `presentedIssuerToken()` accepted
-   * @returns `{ caller }` for that entry, or null
-   */
-  private issuanceCallerFromToken(presented): any {
-    const { log, stats } = this.deps;
-    log.debug("Entering VcIssuer.issuanceCallerFromToken().");
-    const token = presented && typeof presented === 'object' &&
-      !Array.isArray(presented) ? presented : null;
-    const claims = token && token.claims &&
-      typeof token.claims === 'object' &&
-      !Array.isArray(token.claims) ? token.claims : null;
-    if (!token || token.verified !== true || !claims) {
-      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-        "Not verified.");
-      return null;
-    }
-    if (claims.jti && stats.isRevoked(claims.jti)) {
-      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-        "Disowned.");
-      return null;
-    }
-    const sub = typeof claims.sub === 'string' ? claims.sub.trim() : '';
-    if (!sub || sub.toLowerCase().indexOf('urn:sts:client:') === 0 ||
-        !/^urn:uuid:/i.test(sub)) {
-      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-        "Not an entry subject.");
-      return null;
-    }
-    try {
-      const ldap = require('../ldap/ldap_server');
-      const entry = ldap.entryByUuid(sub);
-      if (!entry || !entry.dn) {
-        log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-          "No entry.");
-        return null;
-      }
-      const uuid = String(ldap.entryUuidOf(entry) || '');
-      const dn = String(entry.dn || '');
-      const name = String(ldap.personNameOf(entry) || '');
-      if (!uuid || !dn) {
-        log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-          "The entry has no subject.");
-        return null;
-      }
-      const caller: any = {
-        name: name,
-        sub: 'urn:uuid:' + uuid,
-        dn: dn,
-        administrator: false
-      };
-      // An application entry is that entry. It is not an agent, and
-      // its client id was not what selected it.
-      const apps = ldap.normalizeDn(ldap.applicationsDn());
-      const normalized = ldap.normalizeDn(dn);
-      if (apps && normalized !== apps &&
-          normalized.endsWith(',' + apps)) {
-        caller.kind = 'application';
-      }
-      log.debug("Leaving VcIssuer.issuanceCallerFromToken().");
-      return { caller: caller };
-    } catch (e) {
-      // The entry could not be read. The request's own subject is
-      // not the caller on the strength of the token text.
-      log.debug("Caught in VcIssuer.issuanceCallerFromToken(): " +
-        ((e && e.message) || e));
-      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
-        "The directory read failed.");
-      return null;
-    }
-  }
-
-  /**
-   * The caller the request names. A string is that person's name and
-   * is not an administrator. Whitespace is nobody.
-   *
-   * @param configuration - the request, when the caller passed one
-   * @returns the caller, or null
-   */
-  private issuanceCaller(configuration): any {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.issuanceCaller().");
-    if (!configuration || typeof configuration !== 'object') {
-      log.debug("Leaving VcIssuer.issuanceCaller(). None.");
-      return null;
-    }
-    const raw = configuration.caller;
-    if (typeof raw === 'string') {
-      const name = raw.trim();
-      if (!name) {
-        log.debug("Leaving VcIssuer.issuanceCaller(). Blank.");
-        return null;
-      }
-      log.debug("Leaving VcIssuer.issuanceCaller(). A name.");
-      return { name: name };
-    }
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      log.debug("Leaving VcIssuer.issuanceCaller(). None.");
-      return null;
-    }
-    log.debug("Leaving VcIssuer.issuanceCaller().");
-    return raw;
-  }
-
-  /**
-   * The caller's name, subject and DN. `clientId` is not one of them:
-   * an OAuth client id is not the agent.
-   *
-   * @param caller - the caller record
-   * @returns the texts that were named
-   */
-  private callerNames(caller): string[] {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.callerNames().");
-    const names: string[] = [];
-    if (!caller || typeof caller !== 'object') {
-      log.debug("Leaving VcIssuer.callerNames(). None.");
-      return names;
-    }
-    const fields = [caller.name, caller.sub, caller.dn];
-    for (let i = 0; i < fields.length; i++) {
-      if (typeof fields[i] === 'string' && fields[i].trim()) {
-        names.push(fields[i].trim());
-      }
-    }
-    log.debug("Leaving VcIssuer.callerNames().");
-    return names;
-  }
-
-  /**
-   * The identity of a directory entry whose immediate parent RDN is
-   * exactly `ou=agents`. A `urn:uuid:`, a bare id, a client id and a
-   * DN under any other OU are not that entry.
-   *
-   * @param text - one caller field
-   * @param parties - `AgentDelegations`, for `party()`
-   * @returns the identity, or ''
-   */
-  private directoryAgentIdentity(text, parties): string {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.directoryAgentIdentity().");
-    if (typeof text !== 'string') {
-      log.debug("Leaving VcIssuer.directoryAgentIdentity(). Not text.");
-      return '';
-    }
-    const name = text.trim();
-    if (!name || name.indexOf('=') < 0 || name.indexOf(',') < 0) {
-      log.debug("Leaving VcIssuer.directoryAgentIdentity(). Not a DN.");
-      return '';
-    }
-    const party = parties.party(name);
-    if (!party || party.kind !== 'agent') {
-      log.debug("Leaving VcIssuer.directoryAgentIdentity(). No.");
-      return '';
-    }
-    const identity = String(party.identity || '');
-    log.debug("Leaving VcIssuer.directoryAgentIdentity().");
-    return identity;
-  }
-
-  /**
-   * Whether the caller is that agent. `kind === 'application'` is not
-   * an agent, and is not resolved to the entry to become one. An
-   * agent DN is compared by identity. A client id is not.
-   *
-   * @param caller - the caller record
-   * @param identity - the configured agent's identity
-   * @param parties - `AgentDelegations`, for `party()`
-   * @returns whether the caller is that entry
-   */
-  private callerIsThisAgent(caller, identity, parties): boolean {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.callerIsThisAgent().");
-    if (!caller || caller.kind === 'application' || !identity) {
-      log.debug("Leaving VcIssuer.callerIsThisAgent(). No.");
-      return false;
-    }
-    const names = this.callerNames(caller);
-    let yes = false;
-    for (let i = 0; i < names.length; i++) {
-      if (this.directoryAgentIdentity(names[i], parties) === identity) {
-        yes = true;
-        break;
-      }
-    }
-    log.debug("Leaving VcIssuer.callerIsThisAgent(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Whether the caller is the agent's stored owner. The owner is a
-   * person, a group or an application. An agent DN is not the owner
-   * of another agent, including when the stored owner is one. A bare
-   * username and a client id are not resolved to a DN.
-   *
-   * @param caller - the caller record
-   * @param ownerDn - the stored owner
-   * @param parties - `AgentDelegations`, for `party()`
-   * @returns whether the caller is that owner
-   */
-  private callerIsOwner(caller, ownerDn, parties): boolean {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.callerIsOwner().");
-    const owner = typeof ownerDn === 'string' ? parties.party(ownerDn) : null;
-    if (!owner || owner.kind === 'agent') {
-      log.debug("Leaving VcIssuer.callerIsOwner(). No owner.");
-      return false;
-    }
-    const names = this.callerNames(caller);
-    let yes = false;
-    for (let i = 0; i < names.length; i++) {
-      if (this.directoryAgentIdentity(names[i], parties)) {
-        continue;
-      }
-      const party = parties.party(names[i]);
-      if (party && party.identity === owner.identity) {
-        yes = true;
-        break;
-      }
-    }
-    log.debug("Leaving VcIssuer.callerIsOwner(). " + yes);
-    return yes;
-  }
-
-  /**
-   * The agent entry the configuration named, read by its id. Anything
-   * that is not that id is not looked up: a client id must not be
-   * resolved to an entry to gain authority.
-   *
-   * @param uuid - the agent id
-   * @returns the register's view, or null
-   */
-  private heldAgent(uuid: string): any {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.heldAgent().");
-    if (!uuid || !AGENT_UUID.test(uuid)) {
-      log.debug("Leaving VcIssuer.heldAgent(). Not an id.");
-      return null;
-    }
-    try {
-      const agents = require('../common/agents');
-      const listed = agents.list({ agent: uuid });
-      const view = listed && listed.kind === 'one' ? listed.agent : null;
-      if (!view || String(view.id || '').toLowerCase() !==
-          uuid.toLowerCase()) {
-        log.debug("Leaving VcIssuer.heldAgent(). None.");
-        return null;
-      }
-      log.debug("Leaving VcIssuer.heldAgent(). Found.");
-      return view;
-    } catch (e) {
-      // The entry could not be read. The caller is not treated as
-      // the agent or the owner on the strength of the request.
-      log.debug("Caught in VcIssuer.heldAgent(): " +
-        ((e && e.message) || e));
-      log.debug("Leaving VcIssuer.heldAgent(). Threw.");
-      return null;
-    }
-  }
-
-  /**
-   * A refusal the credential endpoint can record. The code is marked
-   * and is not a JSON field. The sentence is the body.
-   *
-   * @param code - `STS-AGENT-0081` or `STS-AGENT-0106`
-   * @param sentence - the sentence the other module already uses
-   * @returns the refusal
-   */
-  private agentRefusal(code: string, sentence: string): any {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering VcIssuer.agentRefusal().");
-    const out: any = { ok: false, errors: [sentence] };
-    Object.defineProperty(out, 'code', {
-      value: code, writable: true, configurable: true, enumerable: false
-    });
-    Object.defineProperty(out, 'message', {
-      value: sentence, writable: true, configurable: true,
-      enumerable: false
-    });
-    Object.defineProperty(out, 'credentialRequestDenied', {
-      value: true, writable: true, configurable: true, enumerable: false
-    });
-    codes.mark(out, code);
-    // error-code: none — the caller's code, tagged here
-    log.error(codes.tag(code) + 'oid4vc: ' + sentence);
-    log.debug("Leaving VcIssuer.agentRefusal().");
-    return out;
-  }
-
-  /**
-   * Whether this caller may be issued the credential. The caller is
-   * that agent, its stored owner, or an administrator. Development
-   * mode is not consulted. A missing caller is a refusal.
-   *
-   * @param configId - the configuration's id
-   * @param configuration - the request
-   * @param agentType - `AgentCredential` or `DelegationCredential`
-   * @returns `{ ok: true }`, or `{ ok: false, refused }`
-   */
-  private decideAgentIssuance(configId, configuration, agentType) {
-    const { log } = this.deps;
-    log.debug("Entering VcIssuer.decideAgentIssuance(). " + agentType);
-    let parties;
-    try {
-      const loaded = require('../common/agent_delegations');
-      parties = loaded.AgentDelegations;
-    } catch (e) {
-      // Without the relationship module the credential cannot be
-      // checked, and an unchecked agent credential is not issued.
-      log.debug("Caught in VcIssuer.decideAgentIssuance(): " +
-        ((e && e.message) || e));
-      const refused = this.agentRefusal(AGENT_RELATIONSHIP_CODE,
-        AGENT_EMPTY_SENTENCE);
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). No module.");
-      return { ok: false, refused: refused };
-    }
-    const named = this.namedAgent(
-      this.configuredAgentText(configId, configuration), parties);
-    if (!named) {
-      const refused = this.agentRefusal(AGENT_PARTY_CODE,
-        AGENT_NAME_SENTENCE);
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). No agent.");
-      return { ok: false, refused: refused };
-    }
-    const caller = this.issuanceCaller(configuration);
-    const names = this.callerNames(caller);
-    const admin = !!(caller && caller.administrator === true);
-    if (names.length === 0 && !admin) {
-      const refused = this.agentRefusal(AGENT_PARTY_CODE,
-        AGENT_NAME_SENTENCE);
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). No caller.");
-      return { ok: false, refused: refused };
-    }
-    if (admin) {
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). " +
-        "Administrator.");
-      return { ok: true };
-    }
-    const view = this.heldAgent(named.uuid);
-    const entryIdentity = view ?
-      ('agent:' + String(view.id || '').toLowerCase()) : '';
-    const dnIdentity = view ?
-      this.directoryAgentIdentity(view.dn, parties) : '';
-    const same = !!view && (entryIdentity === named.identity ||
-      dnIdentity === named.identity);
-    if (same &&
-        this.callerIsThisAgent(caller, named.identity, parties)) {
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). The agent.");
-      return { ok: true };
-    }
-    if (same && this.callerIsOwner(caller, view.owner, parties)) {
-      log.debug("Leaving VcIssuer.decideAgentIssuance(). The owner.");
-      return { ok: true };
-    }
-    let party = false;
-    for (let i = 0; i < names.length; i++) {
-      if (parties.party(names[i])) {
-        party = true;
-        break;
-      }
-    }
-    const code = party ? AGENT_RELATIONSHIP_CODE : AGENT_PARTY_CODE;
-    const sentence = party ? AGENT_EMPTY_SENTENCE : AGENT_PARTY_SENTENCE;
-    const refused = this.agentRefusal(code, sentence);
-    log.debug("Leaving VcIssuer.decideAgentIssuance(). Refused.");
-    return { ok: false, refused: refused };
-  }
-
-  /**
-   * Re-reads the live delegation for a presented agent or delegation
-   * credential. Scope, audience and status inside the credential are
-   * not the relationship. Any other credential is not asked.
-   *
-   * @param presented - the presented credential
-   * @returns `{ ok, authority }`, or a refusal
-   */
-  presentCredential(presented) {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering VcIssuer.presentCredential().");
-    const body = presented && typeof presented === 'object' ? presented : {};
-    const agentType = this.agentCredentialType(body.configId, body, body);
-    if (!agentType) {
-      log.debug("Leaving VcIssuer.presentCredential(). Not those types.");
-      return { ok: true, authority: false };
-    }
-    let lived;
-    try {
-      const delegations = require('../common/agent_delegations');
-      lived = delegations.live(body.delegator, body.delegate);
-    } catch (e) {
-      // A presentation that cannot be re-read is not accepted on
-      // the strength of the credential's own claims.
-      log.debug("Caught in VcIssuer.presentCredential(): " +
-        ((e && e.message) || e));
-      const refused = this.agentRefusal(AGENT_RELATIONSHIP_CODE,
-        AGENT_EMPTY_SENTENCE);
-      log.debug("Leaving VcIssuer.presentCredential(). Threw.");
-      return refused;
-    }
-    if (lived && lived.ok === true) {
-      log.debug("Leaving VcIssuer.presentCredential().");
-      return { ok: true, authority: false };
-    }
-    const errors = lived && lived.errors;
-    const sentence = errors && errors[0] ? String(errors[0]) :
-      AGENT_EMPTY_SENTENCE;
-    const marked = codes.codeOf(lived);
-    const code = marked === AGENT_PARTY_CODE ? AGENT_PARTY_CODE :
-      AGENT_RELATIONSHIP_CODE;
-    const refused = this.agentRefusal(code, sentence);
-    log.debug("Leaving VcIssuer.presentCredential(). Refused.");
-    return refused;
-  }
-
   // `person` is the subject a VERIFIED, undisowned access token named (see
   // signInSubjectOf()), or ''. It files the credential under that person on
   // the issued register, which an ldp_vc's own subject — a did:jwk — cannot.
@@ -3035,42 +2484,27 @@ class VcIssuer {
    *   configured one; one the configuration does not allow is refused
    * @param holderKid - the DID URL the credential is bound to, for a
    *   configuration bound to the person's DID (#693); '' binds to the key
-   * @param configuration - for an agent or delegation credential, the
-   *   agent the configuration names and the caller; absent otherwise
-   * @returns `{ credential, disclosures, payload, ... }`, or, for an
-   *   agent or delegation credential, `{ ok, authority, credential }`
-   *   with no token and no scope
+   * @param agentRequest - for an agent's or a delegation's credential, what
+   *   `VcAgent.requestOf()` read off the request; the claims are then the
+   *   register's and `subjectClaims` is not used
+   * @returns `{ credential, disclosures, payload, ... }`
    */
   async buildCredentialFor(configId, subjectClaims, holderJwk,
                            credentialIssuer, issuerDid,
                            holderName, person?: string,
                            signingAlg?: string, holderKid?: string,
-                           configuration?: any) {
+                           agentRequest?: any) {
     const { log, stats, vciFormatOf, vcStatus, vciSigningAlgsFor } = this.deps;
     log.debug("Entering VcIssuer.buildCredentialFor(). configId=" + configId);
-    // AN AGENT OR DELEGATION CREDENTIAL (#3028) is admitted here, before
-    // a status index is taken, because this is the one function both
-    // credential endpoints and every format already meet. Development
-    // mode does not skip it: a missing caller is a refusal in either
-    // mode. The holder name and the sign-in subject are not the caller.
-    // The credential confers no authority and is not a token, so a
-    // caller who may receive one is answered before anything is signed.
-    const agentType = this.agentCredentialType(configId, subjectClaims,
-      configuration);
-    if (agentType) {
-      const decision = this.decideAgentIssuance(configId, configuration,
-        agentType);
-      if (decision.ok !== true) {
-        log.debug("Leaving VcIssuer.buildCredentialFor(). Refused.");
-        throw decision.refused;
-      }
-      const issued = {
-        ok: true,
-        authority: false,
-        credential: { type: [agentType] }
-      };
-      log.debug("Leaving VcIssuer.buildCredentialFor(). No token.");
-      return issued;
+    // AN AGENT'S OR A DELEGATION'S CREDENTIAL (#3028, `vc_agent.ts`) is
+    // decided here, before a status index is taken, because both credential
+    // endpoints meet here. A person's claims are not used for one.
+    const agentKind = this.deps.vcAgent.kindOf(configId);
+    const about = agentKind
+      ? this.deps.vcAgent.issue(agentKind, agentRequest) : null;
+    if (about) {
+      subjectClaims = about.claims;
+      person = '';
     }
     const format = vciFormatOf(configId);
     // THE ALGORITHM AN OFFER CHOSE (2026-10-16) is checked again here, at
@@ -3145,6 +2579,7 @@ class VcIssuer {
     // VALID once it had. `attach()` raises it to what was signed.
     const status = await vcStatus.allocate({
       base: credentialIssuer, format: format, configId: configId,
+      about: about ? about.about : '',
       expiresAt: this.statusExpiryFor(format) });
     let built;
     switch (format) {
@@ -3165,7 +2600,7 @@ class VcIssuer {
       default:
         built = await this.buildSdJwtVc(subjectClaims, holderJwk,
                                         credentialIssuer, issuerDid, status,
-                                        jwsAlg, holderKid || '');
+                                        jwsAlg, holderKid || '', about);
         break;
     }
     // Counted here, at the one point all three formats meet. The expiry is read
@@ -3268,7 +2703,10 @@ class VcIssuer {
   private signInSubjectOf(presented: any): string {
     const { log, stats, vcIssued, VCI_CONFIGS } = this.deps;
     log.debug("Entering VcIssuer.signInSubjectOf().");
-    const scopes = Object.keys(VCI_CONFIGS).map(function (id) {
+    // Not an agent's credential's scope (#3028), which signs nobody in.
+    const scopes = Object.keys(VCI_CONFIGS).filter(function (id) {
+      return !VCI_CONFIGS[id].agent;
+    }).map(function (id) {
       return VCI_CONFIGS[id].scope;
     });
     const claims = presented && presented.claims;
@@ -3592,7 +3030,9 @@ class VcIssuer {
       'openid_credential entry for it. Ask for that scope, or for that ' +
       'configuration in authorization_details, when the token is ' +
       'requested (OpenID4VCI section 8.2).';
-    if (mode.issuesUnauthorizedCredentialConfigurations()) {
+    // Never for an agent's credential (#3028), in any mode.
+    if (mode.issuesUnauthorizedCredentialConfigurations() &&
+        !this.deps.vcAgent.kindOf(configId)) {
       log.info('oid4vci: issuing "' + configId + '" on a token that does ' +
                'not authorize it, as development does; product mode ' +
                'refuses it (STS-VC-0188).');
@@ -4409,7 +3849,7 @@ class VcIssuer {
   registerRoutes(app: RouteApp): void {
     const { log, logArtifact, baseUrlOf, b64u, randomId, bbsKeyPair, vciError,
             stsCrypto, config, bbs2023, dpop, errorCodes, vciBatchSize,
-            VCI_CONFIGS, VCI_CONFIG_ID, configIdOfIdentifier, vciConfigIds,
+            VCI_CONFIG_ID, configIdOfIdentifier, vciConfigIds,
             vciFormatOf, issuerDidFor, deferredIntervalS, deferredReadyMs,
             deferredAccessTokens, deferredTransactions, offerTtlMs, vciNonces,
             notificationIds }
@@ -4643,7 +4083,7 @@ class VcIssuer {
             'credential_configuration_id MUST NOT be used (OID4VCI section ' +
             '8.2).');
         }
-        if (!VCI_CONFIGS[configId]) {
+        if (vciConfigIds().indexOf(configId) < 0) {
           errorCodes.mark(res, 'STS-VC-0013');
           // OpenID4VCI 1.0 section 8.3.1.2's name for it; the drafts'
           // unsupported_credential_type is gone from the final text (#187).
@@ -4851,11 +4291,10 @@ class VcIssuer {
         }
       }
       const holderJwk = holderJwks[0];
-      // THE CALLER (#3028) is the directory entry this verified token
-      // names. The holder name and the sign-in subject are not it. A
-      // token this realm did not verify, or an entry that cannot be
-      // read, is no caller, and the raw token is not kept.
-      const issuanceCaller = this.issuanceCallerFromToken(presented);
+      // WHO ASKS FOR WHICH AGENT'S CREDENTIAL (#3028), read off the token now
+      // and decided when it is built. The token is not kept.
+      const agentRequest = this.deps.vcAgent.kindOf(requestedConfigId)
+        ? this.deps.vcAgent.requestOf(presented, body) : null;
 
       // A deferred issuance (OID4VCI section 8.3 / Appendix H.3): the issuer
       // cannot produce the credential yet, so it answers 202 with a
@@ -4880,10 +4319,11 @@ class VcIssuer {
           attestations: attestations,
           // WHOM these credentials may sign in (#38), decided NOW against
           // the token that made the request — see signInSubjectOf().
-          signInSubject: this.signInSubjectOf(presented),
-          // The caller object, not the token and not signInSubject.
-          // Collection passes this object back. No `accessToken`.
-          caller: issuanceCaller ? issuanceCaller.caller : null,
+          // Nobody, for an agent's credential.
+          signInSubject: agentRequest ? '' : this.signInSubjectOf(presented),
+          // Decided again at collection. The collecting token is not the
+          // caller. No `accessToken`.
+          agentRequest: agentRequest,
           // The format was chosen in the request that was deferred, not in the
           // one that collects it — the wallet asked for a credential, and
           // postponing the answer must not change which credential it gets.
@@ -4921,7 +4361,8 @@ class VcIssuer {
       // One credential per key the wallet proved possession of.
       const claims = this.subjectClaimsFrom(accessToken, requestedConfigId);
       const issuerId = this.vciMetadata(req).credential_issuer;
-      const signInSubject = this.signInSubjectOf(presented);
+      const signInSubject = agentRequest ? ''
+        : this.signInSubjectOf(presented);
       const signingAlg = this.deps.tokenSigningAlg(accessToken);
       let issued;
       try {
@@ -4932,7 +4373,7 @@ class VcIssuer {
                                          this.holderNameFrom(accessToken),
                                          signInSubject, signingAlg,
                                          bindKids[i] || '',
-                                         issuanceCaller);
+                                         agentRequest);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
@@ -4978,8 +4419,6 @@ class VcIssuer {
       };
       logArtifact('OID4VCI Credential Response', 'as returned', response);
       this.sendCredentialResponse(res, HttpStatus.OK, response, encryption);
-      // An agent credential has no disclosure list. The other formats
-      // keep an array, empty when the format discloses nothing.
       const disclosureCount = issued[0] && issued[0].disclosures ?
         issued[0].disclosures.length : 0;
       log.debug("Leaving the OID4VCI credential endpoint. Issued " +
@@ -5081,14 +4520,6 @@ class VcIssuer {
       // The format the DEFERRED request asked for, not a fresh choice: see the
       // note where it was recorded.
       const deferredConfigId = record.configId || VCI_CONFIG_ID;
-      // The caller stored when the issuance was deferred. The token
-      // that collects it is not the caller, and neither is
-      // signInSubject. A record with no caller object passes none.
-      let storedCaller = null;
-      if (record.caller && typeof record.caller === 'object' &&
-          !Array.isArray(record.caller)) {
-        storedCaller = { caller: record.caller };
-      }
       let issued;
       try {
         issued = await Promise.all(holderKeys.map((jwk, i) => {
@@ -5099,7 +4530,7 @@ class VcIssuer {
                                          String(record.signInSubject || ''),
                                          String(record.signingAlg || ''),
                                          deferredKids[i] || '',
-                                         storedCaller);
+                                         record.agentRequest || null);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI deferred credential endpoint: " +
@@ -5344,12 +4775,6 @@ export = {
   // that has not yet caught up looks like.
   spendProofNonces: slot.forward('spendProofNonces'),
   buildCredentialFor: slot.forward('buildCredentialFor'),
-  // The caller a verified access token names (#3028). Private on the
-  // class; the credential tests call it with a token fixture.
-  issuanceCallerFromToken: (slot as unknown as {
-    forward(key: string): (presented: unknown) => any
-  }).forward('issuanceCallerFromToken'),
-  presentCredential: slot.forward('presentCredential'),
   verifyKeyAttestation: slot.forward('verifyKeyAttestation'),
   subjectClaimsFrom: slot.forward('subjectClaimsFrom'),
   vciNonces: vciNonces,

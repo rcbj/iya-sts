@@ -261,6 +261,24 @@ function childMain() {
         }), 'C10. an owner the access policy refuses changes nothing',
       r.status + JSON.stringify(asked));
 
+      // And a policy that permits everybody opens nothing by itself.
+      gate.check = function () {
+        return { allowed: true };
+      };
+      const open = [];
+      for (const v of verbs) {
+        r = await other(v[0], v[1], v[2]);
+        open.push(r.status);
+      }
+      r = await owner('POST', '/Agents', resource());
+      open.push(r.status);
+      gate.check = check;
+      note(open.join() === '403,403,403,403,403,403' && count() === 1 &&
+        register(id).displayName === 'Tour guide' &&
+        register(id).lifecycle === 'active',
+      'C11. a policy that permits everybody opens nothing by itself',
+      open.join());
+
       // An agent whose id begins this one's: exact, not a prefix.
       r = await owner('GET', '/Agents/' + id.slice(0, 20));
       note(r.status === 403, 'C9. a part of the id is not the agent',
@@ -322,6 +340,12 @@ function childMain() {
         claims: { iss: 'i', sts_agent: 'urn:uuid:' + id } },
       body({ displayName: 'Mine' }), id) === 'STS-AGENT-0004',
       'D3. nor does an administrator\'s token that the agent acts for');
+      note(actAs({ principal: client, isClient: true },
+        body({ displayName: 'Mine' }), id) === 'STS-AGENT-0004' &&
+        actAs({ principal: 'asr-admin', sub: 'x', clientId: client },
+          body({ displayName: 'Mine' }), id) === 'STS-AGENT-0004',
+      'D6. nor its client by another credential, nor an administrator\'s ' +
+        'token issued to it');
       note(JSON.stringify(register(id)) === before, 'D4. nothing changed');
       note(actAs(plain, body({ displayName: 'Provisioned' }), id) === '' &&
         register(id).displayName === 'Provisioned',
@@ -465,6 +489,22 @@ function childMain() {
         register(second).lifecycle === 'revoked' &&
         register(second).displayName === 'Second',
       'H6. a revoked agent does not become active, and nothing is stored',
+      r.status + r.text);
+
+      // Expired by its date alone: the register would still take a name.
+      r = await admin('POST', '/Agents', resource({ active: true,
+        displayName: 'Third', [EXT]: { expiresAt:
+          new Date(Date.now() + 1500).toISOString() } }));
+      const third = r.json.id;
+      await new Promise(function (done) {
+        setTimeout(done, 1700);
+      });
+      r = await admin('PATCH', '/Agents/' + third, patch([
+        { op: 'replace', path: 'displayName', value: 'Back' },
+        { op: 'replace', path: 'active', value: true }]));
+      note(r.status === 400 && r.json.scimType === 'mutability' &&
+        register(third).displayName === 'Third',
+      'H7. nor does one past its expiry, and nothing is stored',
       r.status + r.text);
     });
     server.close();

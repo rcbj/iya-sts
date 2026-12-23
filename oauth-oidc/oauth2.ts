@@ -7985,11 +7985,11 @@ class OAuth2Server {
    * @returns `{ entry }`, or a refusal carrying STS-OAUTH-0153
    */
   vciAuthorizationDetail(d: Json): Json {
-    const { log, VCI_CONFIGS, VCI_CONFIG_ID, errorCodes } = this.deps;
+    const { log, VCI_CONFIG_ID, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering OAuth2Server.vciAuthorizationDetail().");
     const configId = d.credential_configuration_id;
-    if (configId && !VCI_CONFIGS[configId]) {
+    if (configId && vcConfigs.vciConfigIds().indexOf(configId) < 0) {
       log.debug("Leaving OAuth2Server.vciAuthorizationDetail(). Unknown " +
                 "configuration: " +
                 configId);

@@ -47,6 +47,8 @@ interface VciConfig {
   scope: string;
   issuerDid?: boolean;
   basedOn?: string;
+  // One of `vc_agent.ts`'s two (#3028): `agent` or `delegation`.
+  agent?: string;
 }
 
 interface VcConfigsDeps {
@@ -159,6 +161,15 @@ const VCI_MDOC_CONFIG_ID = 'IdentityCredentialMdoc';
 const VCI_MDOC_SCOPE = 'identity_credential_mdoc';
 VCI_CONFIGS[VCI_MDOC_CONFIG_ID] =
   { format: 'mso_mdoc', scope: VCI_MDOC_SCOPE };
+
+// An agent's credential and a delegation's (#3028, `vc_agent.ts`), offered
+// where `oid4vci.agentCredentials` is on: `vciConfigIds()` leaves them out
+// otherwise. No `basedOn`: they say other things than a person's credential.
+VCI_CONFIGS.AgentCredential =
+  { format: 'dc+sd-jwt', scope: 'agent_credential', agent: 'agent' };
+VCI_CONFIGS.DelegationCredential =
+  { format: 'dc+sd-jwt', scope: 'delegation_credential',
+    agent: 'delegation' };
 
 /**
  * Every credential this issuer offers, by `credential_configuration_id`: the
@@ -315,10 +326,28 @@ class VcConfigs {
    * @returns the ids
    */
   vciConfigIds(): string[] {
-    const { log } = this.deps;
+    const { log, config } = this.deps;
     log.debug("Entering VcConfigs.vciConfigIds().");
+    const agents = config.value('oid4vci.agentCredentials') === true;
     log.debug("Leaving VcConfigs.vciConfigIds().");
-    return Object.keys(VCI_CONFIGS);
+    return Object.keys(VCI_CONFIGS).filter(function (id: string): boolean {
+      return agents || !VCI_CONFIGS[id].agent;
+    });
+  }
+
+  /**
+   * Which of the agent register's two credentials a configuration issues
+   * (#3028), whether or not this realm offers it.
+   *
+   * @param configId - the configuration's id
+   * @returns `agent`, `delegation`, or '' for a person's credential
+   */
+  vciAgentKindOf(configId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering VcConfigs.vciAgentKindOf().");
+    const c = VCI_CONFIGS[configId];
+    log.debug("Leaving VcConfigs.vciAgentKindOf().");
+    return (c && c.agent) || '';
   }
 
   /**
@@ -374,8 +403,9 @@ class VcConfigs {
     // An mdoc is bound to the COSE key in the Mobile Security Object
     // (#1862). Naming the configuration in oid4vci.didHolderBinding
     // does not replace that with a DID.
-    if (c && c.format === 'mso_mdoc') {
-      log.debug("Leaving VcConfigs.vciHolderBindingOf(). key (mdoc).");
+    // Nor is an agent's credential bound to a person's DID (#3028).
+    if (c && (c.format === 'mso_mdoc' || c.agent)) {
+      log.debug("Leaving VcConfigs.vciHolderBindingOf(). key.");
       return HOLDER_BINDING_KEY;
     }
     const named = [].concat(config.value('oid4vci.didHolderBinding') || [])
@@ -560,6 +590,7 @@ export = {
   VC_CONTEXT: VcConfigs.VC_CONTEXT,
   VCI_CONFIGS: VcConfigs.VCI_CONFIGS,
   vciConfigIds: slot.forward('vciConfigIds'),
+  vciAgentKindOf: slot.forward('vciAgentKindOf'),
   vciFormatOf: slot.forward('vciFormatOf'),
   vciUsesIssuerDid: slot.forward('vciUsesIssuerDid'),
   vciSigningAlgsFor: slot.forward('vciSigningAlgsFor'),

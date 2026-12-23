@@ -6,11 +6,11 @@
 // File: oid4vc_agent_presentation.js
 //
 // ===========================================================================
-// OID4VP PRESENTATION OF AN AGENT OR DELEGATION CREDENTIAL (#3028).
-// The verifier re-reads the stored relationship only after the issuer
-// signature has verified, and only when the type is exactly one of
-// those two names. Any other credential keeps the checks it had.
-// A credential confers no authority.
+// A PRESENTED AGENT OR DELEGATION CREDENTIAL (#3028) IS WORTH WHAT THE
+// REGISTER SAYS NOW. The verifier asks it only after the issuer's signature
+// has verified, and only for the two types this service issues. What the
+// credential says of itself, its status included, does not make it live, and
+// a yes grants nothing. Any other type keeps the checks it had.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -18,8 +18,10 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const helpers = require('../common/helpers');
 const stsCrypto = require('../common/crypto');
+const ldap = require('../ldap/ldap_server');
+const agents = require('../common/agents');
 const delegations = require('../common/agent_delegations');
-const issuer = require('../oid4vc/vc_issuer');
+const VcAgent = require('../oid4vc/vc_agent');
 const verifier = require('../oid4vc/vc_verifier');
 
 const log = require('bunyan').createLogger({
@@ -30,11 +32,6 @@ const log = require('bunyan').createLogger({
 const IDENTITY = 'urn:iya:sts:sd-jwt-vc:identity';
 const CLIENT = 'urn:sts:client:payroll-app';
 const NONCE = 'presentation-nonce-1';
-const DELEGATOR = 'uid=ada,ou=people,dc=example,dc=test';
-const DELEGATE = 'uid=agent-one,ou=agents,dc=example,dc=test';
-const EMPTY = 'The intersection of the request and the relationship ' +
-  'is empty.';
-const DIRECTION = 'There is no delegation in that direction.';
 const STORED = 'Stored relationship';
 const SIGNATURE = 'Issuer signature';
 
@@ -111,16 +108,6 @@ function present(visible, hidden, holder) {
   }, holder.privateKey);
   const out = withoutKb + kb;
   log.debug('Leaving present().');
-  return out;
-}
-
-function parties() {
-  log.debug('Entering parties().');
-  const out = [
-    { name: 'delegator', value: DELEGATOR },
-    { name: 'delegate', value: DELEGATE }
-  ];
-  log.debug('Leaving parties().');
   return out;
 }
 
@@ -221,198 +208,95 @@ function noCode(result) {
 
 async function run(t) {
   log.debug('Entering run().');
-  const originalLive = delegations.live;
-  const originalPresent = issuer.presentCredential;
-  const calls = [];
-  const answer = { ok: true, sentence: DIRECTION, throwing: false };
-  function stubLive(delegator, delegate) {
-    log.debug('Entering stubLive().');
-    calls.push([delegator, delegate]);
-    if (answer.throwing) {
-      log.debug('Leaving stubLive().');
-      throw new Error('the store could not be read');
-    }
-    const out = answer.ok ? { ok: true } :
-      { ok: false, errors: [answer.sentence] };
-    log.debug('Leaving stubLive().');
-    return out;
-  }
-  delegations.live = stubLive;
+  const stamp = process.pid + nodeCrypto.randomBytes(3).toString('hex');
+  const dnOf = function (name) {
+    return ldap.createUser(name + stamp, { invent: false }).dn;
+  };
+  const owner = dnOf('vcp-owner-');
+  const delegator = dnOf('vcp-delegator-');
+  const make = function () {
+    const made = agents.act('create', { owner: owner, sponsor: delegator,
+      purpose: 'presented' }, 'the-admin');
+    agents.act('activate', { id: made.agent.id }, 'the-admin');
+    return made.agent;
+  };
+  const agent = make();
+  const another = make();
+  const granted = delegations.grant({ delegator: delegator,
+    delegate: agent.dn, sponsor: owner, scopes: ['a.read'],
+    heldScopes: ['a.read'], audiences: ['https://a.example'],
+    expiresAt: '2099-01-01T00:00:00.000Z' });
+  t.check(granted.ok === true, 'precondition: a delegation to the agent',
+    JSON.stringify(granted));
+  const id = granted.relationship.id;
   const holder = holderKey();
-  try {
-    const human = present({ vct: IDENTITY }, [], holder);
-    const humanResult = await verify(human, IDENTITY);
-    t.check(calls.length === 0 && countNamed(humanResult, STORED) === 0 &&
-      checkNamed(humanResult, SIGNATURE) &&
-      checkNamed(humanResult, SIGNATURE).ok === true &&
-      humanResult.ok === true,
-      'an identity credential does not re-read a delegation',
-      failedText(humanResult));
-    const notAgent = await verify(present({ vct: 'NotAgentCredential' },
-      parties(), holder), 'NotAgentCredential');
-    t.check(calls.length === 0 && countNamed(notAgent, STORED) === 0 &&
-      notAgent.ok === true,
-      'NotAgentCredential is not an agent credential',
-      failedText(notAgent));
-    const contains = await verify(present({
-      vct: 'AgentCredentialExtra'
-    }, parties(), holder), 'AgentCredentialExtra');
-    t.check(calls.length === 0 && countNamed(contains, STORED) === 0 &&
-      contains.ok === true,
-      'a name that only contains AgentCredential is not one',
-      failedText(contains));
-    const ish = await verify(present({
-      vct: IDENTITY, type: 'DelegationCredentialish'
-    }, parties(), holder), IDENTITY);
-    t.check(calls.length === 0 && countNamed(ish, STORED) === 0 &&
-      ish.ok === true,
-      'a longer delegation name is not a delegation credential',
-      failedText(ish));
+  const aboutAgent = { vct: VcAgent.AGENT_VCT, sub: 'urn:uuid:' + agent.id };
+  const aboutBoth = { vct: VcAgent.DELEGATION_VCT,
+    sub: 'urn:uuid:' + agent.id, delegation_id: 'urn:uuid:' + id };
+  const ask = async function (visible, hidden, change) {
+    const made = present(visible, hidden || [], holder);
+    return verify(change ? change(made) : made, visible.vct);
+  };
+  const live = function (result, what) {
+    const stored = checkNamed(result, STORED);
+    t.check(result.ok === true && stored && stored.ok === true &&
+      countNamed(result, STORED) === 1 && noCode(result), what,
+    failedText(result) + JSON.stringify(stored));
+  };
+  const refused = function (result, what) {
+    const stored = checkNamed(result, STORED);
+    t.check(result.ok === false && stored && stored.ok === false &&
+      othersOk(result) && noCode(result), what,
+    failedText(result) + JSON.stringify(stored));
+  };
 
-    answer.ok = true;
-    answer.throwing = false;
-    const agent = await verify(present({ vct: 'AgentCredential' },
-      parties(), holder), 'AgentCredential');
-    const agentHop = calls[calls.length - 1];
-    const agentRel = checkNamed(agent, STORED);
-    t.check(calls.length === 1 && agentHop && agentHop.length === 2 &&
-      agentHop[0] === DELEGATOR && agentHop[1] === DELEGATE &&
-      agentHop[0] !== CLIENT && agentHop[1] !== CLIENT &&
-      agent.disclosed.indexOf('delegator') >= 0 &&
-      agent.disclosed.indexOf('delegate') >= 0 &&
-      agentRel && agentRel.ok === true &&
-      countNamed(agent, STORED) === 1 && othersOk(agent) &&
-      agent.ok === true && agent.authority !== true &&
-      String(agentRel.detail).indexOf('STS-') < 0 &&
-      String(agentRel.detail).indexOf('token') < 0,
-      'a live AgentCredential re-reads the disclosed parties',
-      JSON.stringify(agentHop) + ' ' + failedText(agent));
-    const delegation = await verify(present({
-      vct: 'DelegationCredential'
-    }, parties(), holder), 'DelegationCredential');
-    const delegationHop = calls[calls.length - 1];
-    const delegationRel = checkNamed(delegation, STORED);
-    t.check(calls.length === 2 && delegationHop &&
-      delegationHop[0] === DELEGATOR &&
-      delegationHop[1] === DELEGATE &&
-      delegationRel && delegationRel.ok === true &&
-      delegation.ok === true && delegation.authority !== true,
-      'a live DelegationCredential re-reads the same way',
-      JSON.stringify(delegationHop) + ' ' + failedText(delegation));
-    const byTypes = await verify(present({
-      vct: IDENTITY,
-      types: ['VerifiableCredential', 'AgentCredential'],
-      delegator: DELEGATOR,
-      delegate: DELEGATE
-    }, [], holder), IDENTITY);
-    const typesHop = calls[calls.length - 1];
-    t.check(calls.length === 3 && typesHop &&
-      typesHop[0] === DELEGATOR && typesHop[1] === DELEGATE &&
-      checkNamed(byTypes, STORED) &&
-      checkNamed(byTypes, STORED).ok === true && byTypes.ok === true,
-      'the types list selects AgentCredential when vct does not',
-      JSON.stringify(typesHop) + ' ' + failedText(byTypes));
-    const byType = await verify(present({
-      vct: IDENTITY, type: 'DelegationCredential',
-      delegator: DELEGATOR, delegate: DELEGATE
-    }, [], holder), IDENTITY);
-    const typeHop = calls[calls.length - 1];
-    t.check(calls.length === 4 && typeHop &&
-      typeHop[0] === DELEGATOR && typeHop[1] === DELEGATE &&
-      checkNamed(byType, STORED) &&
-      checkNamed(byType, STORED).ok === true,
-      'the type claim selects DelegationCredential when vct does not',
-      JSON.stringify(typeHop) + ' ' + failedText(byType));
-    const beforeBare = calls.length;
-    const bare = await verify(present({ vct: 'AgentCredential' }, [],
-      holder), 'AgentCredential');
-    const bareHop = calls[calls.length - 1];
-    t.check(calls.length === beforeBare + 1 && bareHop &&
-      bareHop.length === 2 && bareHop[0] === undefined &&
-      bareHop[1] === undefined && bareHop[0] !== CLIENT &&
-      checkNamed(bare, STORED) && checkNamed(bare, STORED).ok === true,
-      'absent parties are passed absent, not invented',
-      JSON.stringify(bareHop));
-
-    answer.ok = false;
-    answer.sentence = DIRECTION;
-    answer.throwing = false;
-    const beforeRefused = calls.length;
-    const refused = await verify(present({ vct: 'AgentCredential' },
-      parties(), holder), 'AgentCredential');
-    const refusedRel = checkNamed(refused, STORED);
-    t.check(calls.length === beforeRefused + 1 && othersOk(refused) &&
-      refused.ok === false && refusedRel && refusedRel.ok === false &&
-      refusedRel.detail === DIRECTION && noCode(refused),
-      'a refused relationship is not a verified presentation',
-      failedText(refused) + ' ' + JSON.stringify(refusedRel));
-    answer.throwing = true;
-    const thrown = await verify(present({ vct: 'DelegationCredential' },
-      parties(), holder), 'DelegationCredential');
-    const thrownRel = checkNamed(thrown, STORED);
-    t.check(thrown.ok === false && thrownRel && thrownRel.ok === false &&
-      thrownRel.detail === EMPTY &&
-      String(thrownRel.detail).indexOf('store could not') < 0 &&
-      noCode(thrown),
-      'a live() throw is the empty-intersection sentence',
-      JSON.stringify(thrownRel) + ' ' + failedText(thrown));
-    answer.throwing = false;
-    answer.ok = true;
-    function throwingPresent() {
-      log.debug('Entering throwingPresent().');
-      log.debug('Leaving throwingPresent().');
-      throw new Error('the store could not be read');
-    }
-    issuer.presentCredential = throwingPresent;
-    let blew = false;
-    let blown = null;
-    try {
-      blown = await verify(present({ vct: 'AgentCredential' },
-        parties(), holder), 'AgentCredential');
-    } catch (e) {
-      // The verifier must turn the throw into a failed check. A throw
-      // that escapes is the control failing.
-      log.debug('Caught in run(): ' + ((e && e.message) || e));
-      blew = true;
-    } finally {
-      issuer.presentCredential = originalPresent;
-    }
-    const blownRel = checkNamed(blown, STORED);
-    t.check(blew === false && blown && blown.ok === false &&
-      blownRel && blownRel.ok === false && blownRel.detail === EMPTY &&
-      String(blownRel.detail).indexOf('store could not') < 0 &&
-      noCode(blown),
-      'a throw from presentCredential does not accept the presentation',
-      blew ? 'threw' : JSON.stringify(blownRel));
-
-    const beforeForged = calls.length;
-    const forged = await verify(badSignature(present({
-      vct: 'AgentCredential'
-    }, parties(), holder)), 'AgentCredential');
-    const forgedSig = checkNamed(forged, SIGNATURE);
-    t.check(calls.length === beforeForged &&
-      countNamed(forged, STORED) === 0 && forgedSig &&
-      forgedSig.ok === false && forged.ok === false &&
-      forged.vct === 'AgentCredential',
-      'a bad issuer signature does not re-read the relationship',
-      'calls ' + (calls.length - beforeForged) + ' ' +
-      failedText(forged));
-    const beforeShort = calls.length;
-    const short = await verify(tooFew(present({ vct: 'AgentCredential' },
-      parties(), holder)), 'AgentCredential');
-    t.check(calls.length === beforeShort &&
-      countNamed(short, STORED) === 0 && short.ok === false,
-      'too few parts do not re-read the relationship',
-      'calls ' + (calls.length - beforeShort));
-  } finally {
-    delegations.live = originalLive;
-    issuer.presentCredential = originalPresent;
+  for (const vct of [IDENTITY, VcAgent.AGENT_VCT + ':more',
+    'AgentCredential']) {
+    const plain = await ask({ vct: vct, sub: 'urn:uuid:' + agent.id });
+    t.check(plain.ok === true && countNamed(plain, STORED) === 0,
+      vct + ' is not asked about in the register', failedText(plain));
   }
+  live(await ask(aboutAgent), 'a live agent\'s credential');
+  live(await ask(aboutBoth), 'a live delegation\'s credential');
+  refused(await ask(Object.assign({}, aboutAgent,
+    { sub: 'urn:uuid:' + agent.id.slice(0, 35) })),
+  'a part of an agent\'s id is no agent');
+  refused(await ask(Object.assign({}, aboutAgent, { sub: agent.dn })),
+    'nor is its distinguished name');
+  refused(await ask(Object.assign({}, aboutBoth,
+    { sub: 'urn:uuid:' + another.id })),
+  'a delegation to another agent is not this one\'s');
+  refused(await ask({ vct: VcAgent.DELEGATION_VCT, sub: aboutAgent.sub }),
+    'a delegation that is not named is refused');
+  refused(await ask({ vct: VcAgent.DELEGATION_VCT, sub: aboutAgent.sub },
+    [{ name: 'delegation_id', value: aboutBoth.delegation_id }]),
+  'nor is it read from a disclosure');
+
+  delegations.suspend(id);
+  refused(await ask(aboutBoth), 'a suspended delegation');
+  live(await ask(aboutAgent), 'the agent itself is still live');
+  delegations.resume(id);
+  live(await ask(aboutBoth), 'a resumed delegation');
+  agents.act('suspend', { id: agent.id }, 'the-admin');
+  refused(await ask(aboutAgent), 'a suspended agent');
+  refused(await ask(aboutBoth), 'and the delegation to it');
+  agents.act('revoke', { id: agent.id }, 'the-admin');
+  refused(await ask(aboutAgent), 'a revoked agent');
+
+  const forged = await ask(aboutAgent, [], badSignature);
+  const signature = checkNamed(forged, SIGNATURE);
+  t.check(forged.ok === false && signature && signature.ok === false &&
+    countNamed(forged, STORED) === 0,
+  'a bad issuer signature does not reach the register', failedText(forged));
+  const short = await ask(aboutAgent, [], tooFew);
+  t.check(short.ok === false && countNamed(short, STORED) === 0,
+    'nor do too few parts', failedText(short));
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'oid4vc_agent_presentation',
-  describe: 'OID4VP re-reads a stored agent delegation (#3028)',
+  describe: 'a presented agent or delegation credential is read against the ' +
+    'agent register again (#3028)',
   run: run
 };
