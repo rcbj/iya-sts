@@ -7306,7 +7306,8 @@ class AdminApi {
           log.debug("Entering the management API configuration action " +
                     "endpoint.");
           const body = parseBody(req);
-          const result = adminActions.configAction(self.withAction(req, body));
+          const result = adminActions.configAction(
+            self.withAction(req, body), self.settingsKeptFrom(req));
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0038');
           }
@@ -12726,6 +12727,70 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // WHAT A `reset-all` KEEPS (#3175). Its body names no setting, so
+  // `realmTokenRefusal()` has none to refuse: the caller's own realm decides
+  // here, as the act runs. An approved act's replay carries its requester's
+  // realm (`replayHeld()`), so it is held to the same.
+  // ---------------------------------------------------------------------------
+  /**
+   * Returns the test for a setting this request's caller may not change.
+   *
+   * @param req - the request, past the gate
+   * @returns the test for a realm's own caller, or undefined for the service's
+   */
+  settingsKeptFrom(req): ((key: string) => boolean) | undefined {
+    const { log, adminScope, realms } = this.deps;
+    log.debug("Entering AdminApi.settingsKeptFrom().");
+    const realm = String((req.adminApiCaller || {}).realm || '');
+    if (!realm || realm === realms.DEFAULT_ID) {
+      log.debug("Leaving AdminApi.settingsKeptFrom(). The service's caller.");
+      return undefined;
+    }
+    log.debug("Leaving AdminApi.settingsKeptFrom(). A realm's caller.");
+    return function (key: string): boolean {
+      return adminScope.settingIsServiceOnly(key);
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // AN OWNER'S QUESTION ABOUT AN AGENT OR AN AGENT HOST (#3028).
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks the access-control policy whether somebody with an owner's token
+   * may do one thing to one agent, or to the holds on one agent host.
+   *
+   * @param owned - what `ownedOperationOf()` read off the request
+   * @param effective - the subject and the roles the decision is made on
+   * @param claims - the verified claims
+   * @param tokenRealm - the realm that issued the token
+   * @returns the answer, in the access gate's shape
+   */
+  agentOwnerDecision(owned: any, effective: any, claims: any,
+      tokenRealm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentOwnerDecision().");
+    const administration = require('../common/agent_administration');
+    const { AgentAdministration } = administration;
+    const application = effective.subject.kind === 'application';
+    const caller = administration.describe({
+      name: effective.subject.name,
+      kind: application ? 'application' : 'person',
+      sub: claims.sub, clientId: claims.client_id, realm: tokenRealm,
+      parties: AgentAdministration.partiesOf(claims),
+      delegated: AgentAdministration.delegated(claims),
+      standing: AgentAdministration.standingOf(effective.roles, application)
+    });
+    const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
+    const facts = administration.objectFacts(caller, kind, owned.id);
+    const refused = administration.decide({ kind: kind, id: owned.id,
+      act: owned.action, caller: caller, relations: facts.relations,
+      state: facts.state });
+    log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
+    return { allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+             why: refused ? refused.errors.join(' ') : '', policy: null };
+  }
+
+  // ---------------------------------------------------------------------------
   // A WRITE ONLY A SECURITY ADMINISTRATOR MAY MAKE (#645): asked of
   // `common/security_operations.ts` with the console operation this request
   // mirrors and what it reads of the realm the request is about. Null for a
@@ -12798,15 +12863,17 @@ class AdminApi {
         log.debug("Leaving groupValues().");
         return rbac.groupValues(group, attribute, realm);
       },
-      settingOverridden: function (key) {
-        log.debug("Entering settingOverridden().");
-        log.debug("Leaving settingOverridden().");
-        return ['realm', 'override'].indexOf(config.sourceOf(key)) >= 0;
-      },
       fieldsCoveredBy: function (given) {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      // A named realm's `reset-all` clears that realm's values only.
+      resetAllClears: function (setting) {
+        log.debug("Entering resetAllClears().");
+        log.debug("Leaving resetAllClears().");
+        return config.sourceOf(setting) ===
+          (realm === realms.DEFAULT_ID ? 'override' : 'realm');
       }
     });
     log.debug("Leaving AdminApi.securityChangeOf(). " +
@@ -14240,7 +14307,14 @@ class AdminApi {
           requiredRole: req.method === 'GET' ? 'OWNER_READ' : 'OWNER_WRITE',
           person: String(effective.subject.name || '')
         } : null;
-        const policy = accessGate.check({
+        // AN AGENT AND AN AGENT HOST HAVE RULES OF THEIR OWN (#3028): who
+        // the caller is to it, and whether its owner can still act, are
+        // facts of the question, and the policy says what each is worth.
+        const agentQuestion = !!owned &&
+          (owned.kind === 'agent' || owned.kind === 'agent-host');
+        const policy = agentQuestion
+          ? self.agentOwnerDecision(owned, effective, claims, tokenRealm)
+          : accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
           action: req.method === 'GET' || readingPost
             ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,

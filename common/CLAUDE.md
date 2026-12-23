@@ -89,6 +89,7 @@ more than one family needs it, not because it felt general.
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
 | `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
+| `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
 | `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
@@ -14849,6 +14850,20 @@ One record per physical token (a YubiKey, a smart card) per realm, keyed by
 as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
+* **One person per device, in product (#3168)**: `sharedRefusal()` judges by
+  the credentials their holders still have (`stillHeld()`), never by the
+  record's `holder`. **Only a removed passkey leaves the record by itself**,
+  so each kind's retirer answers `holds(credential, username)`, and a new kind
+  owes one: without it a device of that kind can never be handed on. What
+  cannot be read counts as held, **and most readers answer a failed read as
+  "none"** (`keysOf()`, `enrolledOf()`), so `stillHeld()` first asks that the
+  holder can be found by name. A device handed on keeps the former keys as
+  `formerKeys`, which a loss report blocks. **A new
+  door that records a credential calls it through `underDevice()`**, which
+  holds the serial's claim until the write has committed, takes back what it
+  wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
+  first where it issues something. `recordAttested()` asks again, so a door
+  that forgets is refused on one node and only the race is open.
 * **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
   its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
   the sign-in snapshot, the SSH PIV match) answers only for the
@@ -14917,7 +14932,11 @@ this directory has to know beside it:
   (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
   moves only once a page's blocks are committed, since they are in the global
   tier and it in the cell's, and each block carries its loss's own instant, so
-  a pass made again changes nothing an administrator has done since. A
+  a pass made again changes nothing an administrator has done since. **The
+  same job then lists the devices several people held, in a second pass with a
+  cursor of its own (`shared`, #3168)**: a build between #3161 and #3168 had
+  finished the first pass knowing no shared devices, so hanging the index on
+  that one would have left them out for good. A
   person's reports block at most twenty passkeys with no serial a year
   (`mayBlockSerialless()`), since anybody can make those in software; past
   that the passkey is only removed.

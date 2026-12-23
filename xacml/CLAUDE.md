@@ -4025,10 +4025,8 @@ an owner only by this rule.
 * the action (`urn:sts:xacml:admin-action`, on the ACTION) is on the list for
   the kind (`urn:sts:xacml:object-kind`) — a parameter per kind:
   `ownerRoleActions`, `ownerGroupActions`, `ownerServiceAccountActions`,
-  `ownerApplicationActions`, `ownerAgentActions` (#3028; an agent's owners
-  AND its operators, and `common/agents.ts` refuses an operator the owner,
-  the sponsor and the operators), `ownerAgentHostActions` (#3028; an agent
-  host's owners and operators, for the holds on it alone);
+  `ownerApplicationActions`, `ownerAgentActions` and `ownerAgentHostActions`
+  (#3028) are read by the rules about agents, below, and not by this one;
 * `all-of-any` over `urn:sts:xacml:object-attribute` and
   `ownerApplicationAttributes`: every attribute an application act writes is
   one an owner may write (vacuous for an act that writes none);
@@ -4484,6 +4482,39 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## THE RULES ABOUT ADMINISTERING AN AGENT (#3028, 2026-12-23)
+
+rcbj: every authorization decision about agents is the embedded PDP's.
+`agent_admin_rules.ts` holds the rules, in the `access-control` template;
+`common/agent_administration.ts` gathers the facts and is the only caller.
+
+**One Permit rule, and one Deny rule per reason.** The Permit's condition is
+"no reason below holds", so the two cannot disagree; the Deny rules change no
+decision under deny-unless-permit, and exist because each carries a REASON
+word in its advice. `agent_administration.ts`'s `REFUSALS` turns the word into
+the code and the sentence. **A new refusal is a reason here, a row there, and
+a row in `tests/agent_admin_policy.js` 1**, which fails on a reason nothing
+reaches. No code goes in the policy.
+
+**A fact that was not sent is an empty bag, and no rule reads an empty bag as
+a relation.** So a rule must be written over the fact that PERMITS
+(`state('sponsor-stands')`), or, where it is one that refuses, over a fact the
+gatherer always sends (the caller's kind).
+
+**A stored policy from before the rules is not enough.** Its first rule would
+permit what they refuse, so the built-in document is evaluated beside it and
+both have to permit (`XacmlAccessPep.decide()`, `AgentAdminRules.heldBy()`).
+One that holds the rules decides alone, or an administrator could not change
+them. Upgrading the stored document was the alternative: it would rewrite an
+administrator's policy without asking. Every other question is still one
+evaluation.
+
+**Only a plain Permit permits.** The access gate allows when enforcement is
+off, and in development when it faults; `decide()` reads that as no decision
+and refuses (`STS-AGENT-0518`). `RECOVERY` there is what an administrator may
+still do, each of which only takes something from an agent: add nothing to it
+that gives.
 
 ## THE TWO AGENT POLICIES (#3028, 2026-12-23)
 

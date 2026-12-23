@@ -30,6 +30,7 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
+const administration = require('../common/agent_administration');
 const agents = require('../common/agents');
 const audit = require('../common/audit');
 const mail = require('../common/mail');
@@ -62,6 +63,14 @@ function person(tag) {
     mail: name + '@example.test' } });
   log.debug('Leaving person().');
   return { name: name, dn: String((made && made.dn) || '') };
+}
+
+// The person signed in to the portal, as its door describes them.
+function asked(who, more) {
+  log.debug('Entering asked().');
+  log.debug('Leaving asked().');
+  return administration.fromPortal(Object.assign({ username: who.name },
+    more || {}));
 }
 
 // An agent with one SPIFFE credential.
@@ -102,7 +111,7 @@ function submit(link, who, agent, over, using) {
   log.debug('Entering submit().');
   log.debug('Leaving submit().');
   return (using || links).submit(Object.assign({ token: link.token,
-    actorDn: who.dn, actor: who.name, credential: agent.credential,
+    caller: asked(who), credential: agent.credential,
     text: 'evidence ' + nodeCrypto.randomBytes(8).toString('hex'),
     expiresAt: new Date(Date.now() + DAY).toISOString() }, over || {}));
 }
@@ -192,7 +201,7 @@ async function relating(t, owner) {
     [member, 'owner', teams], [officer, 'administrator', agent]];
   for (const [who, role, about] of roles) {
     const link = offer(about, who);
-    const seen = links.look({ token: link.token, actorDn: who.dn });
+    const seen = links.look({ token: link.token, caller: asked(who) });
     t.check(link.out.ok === true && seen.ok === true && seen.role === role,
       '2. ' + who.name.split('-')[1] + ' is mailed one, as ' + role,
       JSON.stringify([link.out, seen]));
@@ -204,7 +213,7 @@ async function relating(t, owner) {
   rbac.revoke(officer.name, 'write', { via: 'test', actor: ADMIN });
   for (const [who, link] of [[operator, mailedOperator],
     [officer, mailedOfficer]]) {
-    refused(t, links.look({ token: link.token, actorDn: who.dn }),
+    refused(t, links.look({ token: link.token, caller: asked(who) }),
       'STS-AGENT-0532', '2. ' + who.name.split('-')[1] +
       ' who is that no longer is shown nothing');
     refused(t, await submit(link, who, agent), 'STS-AGENT-0532',
@@ -220,16 +229,21 @@ async function recording(t, owner) {
   const agent = agentOf(owner, []);
   const other = person('other');
   const link = offer(agent, owner);
-  const seen = links.look({ token: link.token, actorDn: owner.dn });
+  const seen = links.look({ token: link.token, caller: asked(owner) });
   t.check(seen.ok === true && seen.agent === agent.id &&
     seen.name === agent.name && seen.credentials.length === 1 &&
     seen.credentials[0].id === agent.credential,
   '3. the page says which agent and which credentials',
   JSON.stringify(seen));
-  refused(t, links.look({ token: link.token, actorDn: other.dn }),
+  refused(t, links.look({ token: link.token, caller: asked(other) }),
     'STS-AGENT-0270', '4. to the person it was sent to');
-  refused(t, links.look({ token: link.token, actorDn: '' }),
+  refused(t, links.look({ token: link.token, caller: asked({ name: '' }) }),
     'STS-AGENT-0270', '4. and not to nobody');
+  refused(t, links.look({ token: link.token }),
+    'STS-AGENT-0270', '4. nor to a caller no door described');
+  refused(t, await submit(link, owner, agent, { caller: asked(owner,
+    { claims: { act: { sub: 'somebody' } } }) }), 'STS-AGENT-0521',
+  '4. nor to a token somebody else acts with');
   refused(t, await submit(link, other, agent), 'STS-AGENT-0270',
     '4. somebody else holding the link records nothing');
   refused(t, await submit({ token: '' }, owner, agent), 'STS-AGENT-0267',
@@ -282,7 +296,7 @@ async function keeping(t, owner) {
   } });
   const link = offer(agent, owner);
   ahead = 15 * 60 * 1000 + 1000;
-  refused(t, clock.look({ token: link.token, actorDn: owner.dn }),
+  refused(t, clock.look({ token: link.token, caller: asked(owner) }),
     'STS-AGENT-0269', '5. a link past fifteen minutes is not drawn');
   refused(t, await submit(link, owner, agent, {}, clock),
     'STS-AGENT-0269', '5. and records nothing');

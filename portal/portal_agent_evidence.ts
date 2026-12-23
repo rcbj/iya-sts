@@ -13,8 +13,8 @@
 //
 // THE LINK SIGNS NOBODY IN, which is why these operations are `person` and
 // not `link`: the token says which request this is, and the access token says
-// who is answering. `common/agent_evidence_mail.ts` compares the two and
-// makes every other decision. The GET spends nothing.
+// who is answering. Whether that person may is the access-control policy's,
+// which `common/agent_evidence_mail.ts` asks. The GET spends nothing.
 //
 // The token arrives in `X-Link-Token`, from the address's fragment, and goes
 // back into the page's own form, as an address verification's does.
@@ -24,6 +24,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import HttpStatus = require('../common/http_status');
+import PortalAgentDoor = require('./portal_agent_door');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -39,7 +40,8 @@ const UNCONFIRMED = 'The workload-evidence link could not be ' +
 const NO_LINK = 'This page is opened from the link in the message.';
 
 // Who asked, rather than what was asked.
-const NOT_THIS_PERSON = ['STS-AGENT-0270', 'STS-AGENT-0532'];
+const NOT_THIS_PERSON = ['STS-AGENT-0071', 'STS-AGENT-0270',
+  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0521', 'STS-AGENT-0532'];
 
 // The claim, or the register, could not answer.
 const NOT_NOW = [UNCONFIRMED_CODE, 'STS-AGENT-0006'];
@@ -47,7 +49,7 @@ const NOT_NOW = [UNCONFIRMED_CODE, 'STS-AGENT-0006'];
 interface EvidenceDeps {
   log: { debug(message: string): void; error(message: string): void };
   links: () => Json;
-  agents: () => Json;
+  who: (caller: AccountCaller | null) => Json;
   errorCodes: { codeOf(target: object): string; tag(code: string): string };
 }
 
@@ -58,7 +60,7 @@ class PortalAgentEvidence {
   /**
    * Builds the module over the link and the register.
    *
-   * @param deps - the link module, the register, the codes and the logger
+   * @param deps - the link module, who asks, the codes and the logger
    */
   constructor(private readonly deps: EvidenceDeps) {
     deps.log.debug("Entering PortalAgentEvidence.constructor().");
@@ -77,26 +79,9 @@ class PortalAgentEvidence {
     return {
       log: helpers.log,
       links: (): Json => require('../common/agent_evidence_mail'),
-      agents: (): Json => require('../common/agents'),
+      who: (caller): Json => PortalAgentDoor.who(caller),
       errorCodes: require('../common/error_codes')
     };
-  }
-
-  /**
-   * The signed-in person's distinguished name, or '', which is nobody's
-   * link.
-   *
-   * @param caller - the gate's caller
-   * @returns the distinguished name
-   */
-  private dnOf(caller: AccountCaller | null): string {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentEvidence.dnOf().");
-    const username = String((caller && caller.username) || '');
-    const found = username ? this.deps.agents().person(username) : null;
-    const dn = found && found.kind === 'person' ? String(found.dn) : '';
-    log.debug("Leaving PortalAgentEvidence.dnOf(). " + !!dn);
-    return dn;
   }
 
   /**
@@ -170,7 +155,7 @@ class PortalAgentEvidence {
         refused: NO_LINK });
     }
     const seen = this.deps.links().look({ token: token,
-      actorDn: this.dnOf(caller) });
+      caller: this.deps.who(caller) });
     if (!seen || seen.ok !== true) {
       log.debug("Leaving PortalAgentEvidence.look(). Refused.");
       return this.refused(ctx, res, seen);
@@ -207,8 +192,7 @@ class PortalAgentEvidence {
       text: body.text,
       expiresAt: new Date(Date.now() + body.expiresInDays * DAY_MS)
         .toISOString(),
-      actorDn: this.dnOf(caller),
-      actor: username
+      caller: this.deps.who(caller)
     });
     if (!done || done.ok !== true) {
       log.debug("Leaving PortalAgentEvidence.submit(). Refused.");

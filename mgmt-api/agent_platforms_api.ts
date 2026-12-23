@@ -16,9 +16,10 @@
 //
 // EVERY WRITE IS A SECURITY ADMINISTRATOR'S. The gate in front of this table
 // asks for `admin:security` and for the role (`common/security_operations.ts`,
-// `admin_api_spec.ts`), and the handler asks the gate's answer again, so a
-// row that lost its classification refuses instead of opening. A request
-// with no token at all is development's open API, as everywhere here.
+// `admin_api_spec.ts`), and the handler asks the access-control policy
+// (`agent_door.ts`), so a row that lost its classification refuses instead
+// of opening. A request with no token at all is development's open API, as
+// everywhere here.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -26,6 +27,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import ApiRows = require('../common/api_rows');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -33,6 +35,8 @@ interface AgentPlatformsApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   // The register, lazily: requiring it here would build it before the
   // composition root installs one.
   loadPlatforms(): Json;
@@ -41,13 +45,10 @@ interface AgentPlatformsApiDeps {
 const BASE = '/admin-api/agent-platforms';
 const ACTIONS = ['register', 'update', 'suspend', 'resume', 'remove'];
 
-const SECURITY_CODE = 'STS-AGENT-0611';
 const STORE_CODE = 'STS-AGENT-0606';
 const MISSING_CODE = 'STS-AGENT-0607';
 const UNREADABLE = 'The platform register could not be read.';
 const NO_SUCH = 'No such registration.';
-const NEEDS_SECURITY = 'Only a Security Administrator may change which ' +
-  'platforms this realm believes.';
 
 /**
  * The platform registrations on `/admin-api` (#3028).
@@ -76,6 +77,7 @@ class AgentPlatformsApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadPlatforms: function (): Json {
         return require('../common/agent_platforms');
       }
@@ -176,18 +178,16 @@ class AgentPlatformsApi {
         handler: function (req, res): void {
           log.debug("Entering the management API platform action.");
           const action = String((req.params && req.params.action) || '');
-          const caller: Json = res.locals && res.locals.apiCaller;
-          if (caller && Array.isArray(caller.scopes) &&
-              caller.scopes.indexOf('admin:security') < 0) {
-            self.sendRefusal(res, SECURITY_CODE, [NEEDS_SECURITY],
-              HttpStatus.FORBIDDEN);
-            log.debug("Leaving the management API platform action. Not a " +
-              "Security Administrator.");
+          const body = parseBody(req) || {};
+          const caller = self.deps.door.admit(req, res, {
+            kind: 'agent-platform', id: String(body.id || ''), act: action,
+            refusedAs: 'agent.administration.refused' });
+          if (!caller) {
+            log.debug("Leaving the agent platforms action. Not admitted.");
             return;
           }
           const result = self.deps.loadPlatforms().act(action,
-            parseBody(req) || {}, String((caller &&
-              (caller.name || caller.clientId)) || ''));
+            body, caller);
           if (!result || result.ok !== true) {
             const code = codes.codeOf(result) || STORE_CODE;
             self.sendRefusal(res, code,

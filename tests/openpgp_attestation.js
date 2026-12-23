@@ -33,6 +33,7 @@
 const openpgp = require('openpgp');
 const config = require('../common/config');
 const ldap = require('../ldap/ldap_server');
+const mode = require('../common/mode');
 const pki = require('../common/pki');
 const stsCrypto = require('../common/crypto');
 const keys = require('../common/openpgp_keys');
@@ -623,6 +624,75 @@ async function checkPages(t, dev) {
   log.debug("Leaving checkPages().");
 }
 
+// Product's rule, stood in for: product mode asks other things of this
+// process as well.
+async function checkOthers(t, dev) {
+  log.debug("Entering checkOthers().");
+  t.log.info('=== 11. a device somebody else holds (#3168) ===');
+  const asked = mode.refusesSharedHardware;
+  mode.refusesSharedHardware = function () {
+    return true;
+  };
+  try {
+    for (const name of [CAROL, BEN]) {
+      await keys.removeKey(name, { actor: name, via: 'test' });
+    }
+    const serial = kit.serial();
+    const attested = async function (made) {
+      log.debug("Entering attested().");
+      const pem = await kit.bundle(dev, made.publicKey, { serial: serial });
+      log.debug("Leaving attested().");
+      return pem;
+    };
+    const hers = await keyFor(CAROL);
+    const first = await register(CAROL, hers, await attested(hers));
+    const his = await keyFor(BEN);
+    const pem = await attested(his);
+    t.check(first.ok && code(await register(BEN, his, pem)) ===
+            'STS-HWTOKEN-0026' && !(await keyOf(BEN)),
+            '11a. A KEY ON HER DEVICE IS REFUSED TO HIM, and nothing is ' +
+            'written', JSON.stringify(first.errors));
+    const plain = await register(BEN, his, '');
+    const later = await keys.attest(BEN, pem, { actor: BEN, via: 'test' });
+    t.check(plain.ok && code(later) === 'STS-HWTOKEN-0026' &&
+            (await keyOf(BEN)).attested === null &&
+            openPgpOn(serial).length === 1,
+            '11b. nor is an attestation of it sent later taken',
+            JSON.stringify([plain.errors, later.errors]));
+    const busy = await tokens.underDevice({ username: CAROL,
+      vendor: 'yubico', serial: String(serial) }, function () {
+      return register(BEN, his, pem);
+    });
+    t.equal(code(busy), 'STS-HWTOKEN-0027', '11c. nor while something else ' +
+            'is being registered on that device');
+    await keys.removeKey(CAROL, { actor: CAROL, via: 'test' });
+    const handed = await keys.attest(BEN, pem, { actor: BEN, via: 'test' });
+    const record = tokens.byKey('yubico/' + serial);
+    t.check(handed.ok && record.holder === BEN && !record.shared,
+            '11d. HER KEY REMOVED, the device is his',
+            JSON.stringify([handed.errors, record]));
+    for (const name of [CAROL, BEN]) {
+      await keys.removeKey(name, { actor: name, via: 'test' });
+    }
+    const other = kit.serial();
+    const made = [await keyFor(CAROL), await keyFor(BEN)];
+    const pems = [];
+    for (const one of made) {
+      pems.push(await kit.bundle(dev, one.publicKey, { serial: other }));
+    }
+    const both = await Promise.all([register(CAROL, made[0], pems[0]),
+                                    register(BEN, made[1], pems[1])]);
+    const held = [await keyOf(CAROL), await keyOf(BEN)].filter(Boolean);
+    t.equal([both.filter(function (one) {
+      return one.ok;
+    }).length, held.length, openPgpOn(other).length].join(' '), '1 1 1',
+            '11e. TWO PEOPLE AT ONCE: one key registered, on one entry');
+  } finally {
+    mode.refusesSharedHardware = asked;
+  }
+  log.debug("Leaving checkOthers().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   try {
@@ -642,6 +712,7 @@ async function run(t) {
     await checkRace(t, dev);
     await checkKept(t, dev);
     await checkPages(t, dev);
+    await checkOthers(t, dev);
   } finally {
     SETTINGS.forEach(function (k) {
       config.clearOverride(k);
@@ -655,6 +726,7 @@ module.exports = {
   name: 'openpgp_attestation',
   describe: '#3148: a YubiKey\'s attestation of an OpenPGP key: every kind ' +
             'of key, each refusal, a part, one sent later, the device lost ' +
-            'and found, the race with a report, and the pages',
+            'and found, the race with a report, the pages, and a device ' +
+            'somebody else holds',
   run: run
 };

@@ -1002,76 +1002,18 @@ class OpenPgpKeys {
     }
     OpenPgpKeys.dropChallenge(holder, held);
     const d = key.description;
-    // THE ENTRY AS IT IS NOW, after the waits above: what a refusal puts back
-    // and what is kept beside the new key. Read earlier, it would restore a
-    // key that was removed, or its device reported, in between.
-    const prior = this.person(p.username);
-    if (!prior) {
-      log.debug("Leaving OpenPgpKeys.register(). Gone.");
-      return refused(this.refuse('STS-OPENPGP-0013', 'There is no person "' +
-        p.username + '" in this realm.'));
+    // On its device alone, where one person may hold it (#3168).
+    const placed: Json = await this.onDevice(p, attested.facts, () => {
+      return this.place(p, key, { facts: attested.facts, provenBy: provenBy,
+        users: matching, at: at, actor: actor, via: via });
+    });
+    if (!placed.ok) {
+      log.debug("Leaving OpenPgpKeys.register(). Not placed.");
+      return refused(placed);
     }
-    // Asked again in the turn that writes, so a report heard since, or a
-    // register that cannot be read, refuses with nothing written.
-    const refusedNow = deviceBlocks.refusalFor(Object.assign({
-      keys: blocks.openpgpKeys(OpenPgpKeys.fingerprintsOf(d)) },
-      attested.facts ? { vendor: attested.facts.vendor,
-                         serial: attested.facts.serial } : {}));
-    if (refusedNow) {
-      log.debug("Leaving OpenPgpKeys.register(). Blocked since.");
-      return refused(refusedNow);
-    }
+    const prior = placed.prior;
+    const info = placed.info;
     const before = prior.fingerprint;
-    const info = {
-      fingerprint: d.fingerprint, version: d.version,
-      algorithm: OpenPgpKeys.algorithmText(d.primary),
-      signing: d.signing ? OpenPgpKeys.algorithmText(d.signing) : '',
-      encryption: d.encryption ? OpenPgpKeys.algorithmText(d.encryption)
-                               : '',
-      encryptionFingerprint: d.encryption ? d.encryption.fingerprint : '',
-      userIds: matching.map(function (u: Json) {
-        return String(u.text);
-      }),
-      // Every address a valid user id of the key names: what the key may be
-      // used for (`keyNames()`), so mail and the Web Key Directory never
-      // use it for an address it does not belong to.
-      addresses: key.description.users.filter(function (u: Json) {
-        return u.valid && u.email;
-      }).map(function (u: Json) {
-        return String(u.email).trim().toLowerCase();
-      }).filter(function (a: string, i: number, all: string[]) {
-        return all.indexOf(a) === i;
-      }),
-      created: d.created, expiresAt: d.expiresAt,
-      registeredAt: new Date(at).toISOString(), registeredBy: actor,
-      via: via,
-      // The person's publication choice survives a new key; it is theirs.
-      wkd: !!(prior.info && prior.info.wkd),
-      provenBy: provenBy,
-      // Only a verified attestation says more (header).
-      ...OpenPgpKeys.hardwareInfo(attested.facts)
-    };
-    const written = this.write(p, ATTRIBUTES.key, [key.armored]) &&
-      this.write(p, ATTRIBUTES.fingerprint, [d.fingerprint]) &&
-      this.write(p, ATTRIBUTES.info, [JSON.stringify(info)]);
-    if (!written) {
-      log.debug("Leaving OpenPgpKeys.register(). Not written.");
-      return refused(this.refuse('STS-OPENPGP-0019', 'The key verified but ' +
-        'could not be written to ' + p.username + '\'s entry.'));
-    }
-    if (attested.facts) {
-      const recorded = this.recordDevice(p, key, attested.facts, actor, via);
-      if (!recorded.ok) {
-        const left = this.putBack(prior, d.fingerprint);
-        if (left) {
-          await this.unpublish(holder);
-          recorded.error = String(recorded.error || '') + ' ' + left;
-          recorded.errors = [recorded.error];
-        }
-        log.debug("Leaving OpenPgpKeys.register(). Not recorded.");
-        return refused(recorded);
-      }
-    }
     // THE CLASSICAL KEY KEPT BESIDE THE POST-QUANTUM ONE (#2009 P2, rcbj's
     // D3). Only where the caller asks (`keepClassicalDays`, the post-login
     // mail-encryption activity's `keepClassical`), the key replaced has a
@@ -1110,6 +1052,101 @@ class OpenPgpKeys {
              choiceReset: choiceReset,
              postQuantum: OpenPgpKeys.encryptionIsPq(info),
              classicalKeptUntil: keptUntil };
+  }
+
+  // The part of a registration that writes: the key onto the entry and its
+  // device's record, in one turn, and the entry as it was when the record is
+  // refused. `how`: `facts`, `provenBy`, `users`, `at`, `actor` and `via`.
+  private async place(p: Json, key: Json, how: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OpenPgpKeys.place().");
+    const facts = how.facts;
+    const d = key.description;
+    // THE ENTRY AS IT IS NOW, after the waits above: what a refusal puts back
+    // and what is kept beside the new key. Read earlier, it would restore a
+    // key that was removed, or its device reported, in between.
+    const prior = this.person(p.username);
+    if (!prior) {
+      log.debug("Leaving OpenPgpKeys.place(). Gone.");
+      return this.refuse('STS-OPENPGP-0013', 'There is no person "' +
+        p.username + '" in this realm.');
+    }
+    // Asked again in the turn that writes, so a report heard since, or a
+    // register that cannot be read, refuses with nothing written.
+    const refusedNow = deviceBlocks.refusalFor(Object.assign({
+      keys: deviceBlocks.DeviceBlocks.openpgpKeys(
+        OpenPgpKeys.fingerprintsOf(d)) },
+      facts ? { vendor: facts.vendor, serial: facts.serial } : {}));
+    if (refusedNow) {
+      log.debug("Leaving OpenPgpKeys.place(). Blocked since.");
+      return refusedNow;
+    }
+    const info = {
+      fingerprint: d.fingerprint, version: d.version,
+      algorithm: OpenPgpKeys.algorithmText(d.primary),
+      signing: d.signing ? OpenPgpKeys.algorithmText(d.signing) : '',
+      encryption: d.encryption ? OpenPgpKeys.algorithmText(d.encryption)
+                               : '',
+      encryptionFingerprint: d.encryption ? d.encryption.fingerprint : '',
+      userIds: how.users.map(function (u: Json) {
+        return String(u.text);
+      }),
+      // Every address a valid user id of the key names: what the key may be
+      // used for (`keyNames()`), so mail and the Web Key Directory never
+      // use it for an address it does not belong to.
+      addresses: key.description.users.filter(function (u: Json) {
+        return u.valid && u.email;
+      }).map(function (u: Json) {
+        return String(u.email).trim().toLowerCase();
+      }).filter(function (a: string, i: number, all: string[]) {
+        return all.indexOf(a) === i;
+      }),
+      created: d.created, expiresAt: d.expiresAt,
+      registeredAt: new Date(how.at).toISOString(), registeredBy: how.actor,
+      via: how.via,
+      // The person's publication choice survives a new key; it is theirs.
+      wkd: !!(prior.info && prior.info.wkd),
+      provenBy: how.provenBy,
+      // Only a verified attestation says more (header).
+      ...OpenPgpKeys.hardwareInfo(facts)
+    };
+    const written = this.write(p, ATTRIBUTES.key, [key.armored]) &&
+      this.write(p, ATTRIBUTES.fingerprint, [d.fingerprint]) &&
+      this.write(p, ATTRIBUTES.info, [JSON.stringify(info)]);
+    if (!written) {
+      log.debug("Leaving OpenPgpKeys.place(). Not written.");
+      return this.refuse('STS-OPENPGP-0019', 'The key verified but ' +
+        'could not be written to ' + p.username + '\'s entry.');
+    }
+    if (facts) {
+      const recorded = this.recordDevice(p, key, facts, how.actor,
+                                         how.via);
+      if (!recorded.ok) {
+        const left = this.putBack(prior, d.fingerprint);
+        if (left) {
+          await this.unpublish(this.holderOf(p.username));
+          recorded.error = String(recorded.error || '') + ' ' + left;
+          recorded.errors = [recorded.error];
+        }
+        log.debug("Leaving OpenPgpKeys.place(). Not recorded.");
+        return recorded;
+      }
+    }
+    log.debug("Leaving OpenPgpKeys.place(). Written.");
+    return { ok: true, prior: prior, info: info };
+  }
+
+  // Runs `act` on the device that attested the key, alone and only where
+  // this person may hold it (#3168, `hardware_tokens.underDevice()`).
+  private async onDevice(p: Json, facts: Json, act: () => Json):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OpenPgpKeys.onDevice().");
+    const out = facts ? await hardwareTokens.underDevice({
+      username: p.username, vendor: facts.vendor, serial: facts.serial }, act)
+      : await act();
+    log.debug("Leaving OpenPgpKeys.onDevice().");
+    return out;
   }
 
   // THE SECOND SLOT (#2009 P2, rcbj's D3), written after the new key: the
@@ -1490,33 +1527,44 @@ class OpenPgpKeys {
       log.debug("Leaving OpenPgpKeys.attest(). The attestation.");
       return refused(attested);
     }
-    // Read again after the waits above: the key may have been replaced or
-    // removed since, and this is about the one that was attested.
-    const latest = this.person(p.username);
-    if (!latest || latest.fingerprint !== key.description.fingerprint) {
-      log.debug("Leaving OpenPgpKeys.attest(). Replaced.");
-      return refused(this.refuse('STS-OPENPGP-0051', 'The OpenPGP key was ' +
-        'changed while its attestation was read. Send the attestation of ' +
-        'the key registered now.'));
-    }
-    // THE RECORD FIRST HERE: the key is on the entry already, so a report
-    // that finds the record can remove it.
-    const recorded = this.recordDevice(latest, key, attested.facts, actor,
-                                       via);
-    if (!recorded.ok) {
-      log.debug("Leaving OpenPgpKeys.attest(). Not recorded.");
-      return refused(recorded);
-    }
-    // In the turn that compared the fingerprint, so this is that key's. A
-    // key registered on another node at this moment is told by the
-    // fingerprint in the information (`person()`).
-    const info = Object.assign({}, latest.info, { provenBy: provenBy },
-                               OpenPgpKeys.hardwareInfo(attested.facts));
-    if (!this.write(latest, ATTRIBUTES.info, [JSON.stringify(info)])) {
+    const done: Json = await this.onDevice(p, attested.facts, () => {
+      log.debug("Entering act().");
+      // Read again after the waits above: the key may have been replaced or
+      // removed since, and this is about the one that was attested.
+      const latest = this.person(p.username);
+      if (!latest || latest.fingerprint !== key.description.fingerprint) {
+        log.debug("Leaving act(). Replaced.");
+        return this.refuse('STS-OPENPGP-0051', 'The OpenPGP key was ' +
+          'changed while its attestation was read. Send the attestation of ' +
+          'the key registered now.');
+      }
+      // THE RECORD FIRST HERE: the key is on the entry already, so a report
+      // that finds the record can remove it.
+      const recorded = this.recordDevice(latest, key, attested.facts, actor,
+                                         via);
+      if (!recorded.ok) {
+        log.debug("Leaving act(). Not recorded.");
+        return recorded;
+      }
+      // In the turn that compared the fingerprint, so this is that key's. A
+      // key registered on another node at this moment is told by the
+      // fingerprint in the information (`person()`).
+      const info = Object.assign({}, latest.info, { provenBy: provenBy },
+                                 OpenPgpKeys.hardwareInfo(attested.facts));
+      if (!this.write(latest, ATTRIBUTES.info, [JSON.stringify(info)])) {
+        log.debug("Leaving act(). Not written.");
+        return this.refuse('STS-OPENPGP-0019', 'The attestation ' +
+          'verified but could not be written to ' + p.username + '\'s entry.');
+      }
+      log.debug("Leaving act(). Written.");
+      return { ok: true, latest: latest, info: info };
+    });
+    if (!done.ok) {
       log.debug("Leaving OpenPgpKeys.attest(). Not written.");
-      return refused(this.refuse('STS-OPENPGP-0019', 'The attestation ' +
-        'verified but could not be written to ' + p.username + '\'s entry.'));
+      return refused(done);
     }
+    const latest = done.latest;
+    const info = done.info;
     this.recordAudit('openpgp.key-attested', actor, p.username,
       'the OpenPGP key ' + latest.fingerprint + ' of ' + p.username +
       ' was attested by YubiKey ' + attested.facts.serial,
@@ -2552,6 +2600,12 @@ class OpenPgpKeys {
         label: 'OpenPGP key',
         retire: function (token: Json, c: Json, ctx: Json): Promise<Json> {
           return self.retireLost(token, c, ctx);
+        },
+        holds: function (c: Json, username: string): boolean {
+          const p = self.person(username);
+          return !!p && [p.fingerprint, String((p.classicalInfo || {})
+            .fingerprint || '').toLowerCase()].indexOf(
+              String(c.ref).toLowerCase()) >= 0;
         }
       }) === true;
     log.debug("Leaving OpenPgpKeys.installRetirer(). " + ok);

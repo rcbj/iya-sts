@@ -53,6 +53,9 @@
   "attestWorkload": "Record an attestation",
   "state": "{state, select, pending {pending} active {active} suspended {suspended} restricted {restricted} expired {expired} revoked {revoked} terminated {terminated} other {{state}}}",
   "credentialState": "{state, select, active {active} inactive {inactive} suspended {suspended} expired {expired} revoked {revoked} other {{state}}}",
+  "approvalPolicy": "Standing approval policy",
+  "approvalPolicyHelp": "The name of an enabled entry on the <a href=\"/admin/xacml/policies\">Policies page of XACML</a>. Empty is <code>agent-approval</code>.",
+  "setApprovalPolicy": "Use this policy",
   "yes": "yes",
   "no": "no"
 }

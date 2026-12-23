@@ -863,8 +863,7 @@ class AgentPlatformGrant {
     log.debug("Entering AgentPlatformGrant.make().");
     const agents = require('../common/agents');
     const name = 'urn:sts:agent-platform:' + platform.id;
-    const actor = { name: name, kind: 'platform', sub: platform.id,
-                    clientId: '', administrator: true };
+    const actor = { name: name, platform: platform.id };
     const label = typeof claims.nickname === 'string' && claims.nickname
       ? claims.nickname : claims.sub;
     const created = agents.act('create', { owner: platform.sponsor,

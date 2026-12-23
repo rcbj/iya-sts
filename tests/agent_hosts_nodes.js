@@ -135,13 +135,16 @@ async function holdCases(t, node, hostId) {
   log.debug("Entering holdCases().");
   const holds = require('../common/agent_holds');
   const Holds = holds.constructor;
+  const alice = require('../ldap/ldap_server').createUser('alice', { invent: false,
+    attributes: { cn: 'alice', givenName: 'Alice', sn: 'Holds',
+      mail: 'alice@example.test' } }).dn;
   const list = [{ id: hostId }];
-  const quiet = { notify: function () {},
+  const quiet = { person: String, notify: function () {},
                   signals: { emit: function () {} } };
   const mine = new Holds(quiet);
-  const asked = { userId: ALICE, hostId: hostId, hosts: list };
+  const asked = { userId: alice, hostId: hostId, hosts: list };
   const passes = function () {
-    return holds.check({ agentId: 'agent-1', userId: ALICE, hostId: hostId,
+    return holds.check({ agentId: 'agent-1', userId: alice, hostId: hostId,
                          hosts: list }).ok;
   };
   const placed = mine.place(asked, 'root');

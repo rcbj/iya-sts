@@ -302,6 +302,15 @@ async function registered() {
       claims.sts_origin.sub === 'worker-7',
     got.text.slice(0, 300) + ' ' + JSON.stringify(claims));
   });
+  const passed = await portal({
+    grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+    subject_token: got.json.access_token,
+    subject_token_type: exchanges.TYPE + 'access_token' });
+  job.check('6. an ordinary client exchanges that token for nothing',
+    function () {
+      assert.ok(refused('invalid_request')(passed),
+        passed.status + ' ' + passed.text.slice(0, 300));
+    });
   await kit.refusedAs(BASE, 'STS-AGENT-0618', function () {
     return send(spent);
   }, refused('invalid_grant'));
@@ -339,7 +348,7 @@ async function main() {
   await undeclared();
   await exchanged();
   await registered();
-  assert.ok(job.checks >= 32, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 33, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

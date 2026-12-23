@@ -2428,7 +2428,7 @@ Scope: `admin:write`.
 
 **Shorten a standing approval (#3028)**
 
-Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
+Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
 
 **Mirrors** `POST /admin/agent-standing/schedule` on the admin console.
 
@@ -4174,7 +4174,7 @@ Scope: `admin:write`.
 
 **Name an agent's approval policy (#3028)**
 
-Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. A name the realm holds no policy of is refused. The name confers no authority.
+Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. The name is that of an enabled entry of `ou=policies`, made with the `agent-approval` template; one the realm does not hold is refused. An agent that names none has the entry `agent-approval`, and where the realm has no such entry nothing may be repeated. The name confers no authority.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -4192,7 +4192,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `id` | string | yes | The agent. |
-| `policy` | string | yes | The name of an agent approval policy this realm holds. Empty or `default` is the realm's default. |
+| `policy` | string | yes | The name of an enabled XACML policy of this realm. Empty or `default` is the entry `agent-approval`. |
 
 **200**: The agent names it.
 
@@ -5717,7 +5717,7 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `q` | query | string |  | A serial, matched exactly, or a username for that person's tokens; empty for every token. |
-| `status` | query | one of empty, `active`, `lost` |  | `active` or `lost`; empty for both. |
+| `status` | query | one of empty, `active`, `lost`, `shared` |  | `active` or `lost`, or `shared` for the devices more than one person has a credential on (#3168); empty for every token. |
 | `page` | query | integer |  | Which page; a page past the end answers the last one. |
 | `per` | query | integer |  | Rows per page, 50 by default and at most 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
@@ -5792,6 +5792,7 @@ Scope: `admin:read`.
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes |  |
+| `tokens[].shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].unblockReason` | string | yes | The reason they gave, or empty. |
 | `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
@@ -6470,6 +6471,7 @@ Scope: `admin:write`.
 | `token.model` | string | yes |  |
 | `token.registeredAt` | string | yes |  |
 | `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |
 | `token.unblockReason` | string | yes | The reason they gave, or empty. |
 | `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
@@ -7075,6 +7077,7 @@ Scope: `admin:write`.
 | `token.model` | string | yes |  |
 | `token.registeredAt` | string | yes |  |
 | `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |
 | `token.unblockReason` | string | yes | The reason they gave, or empty. |
 | `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |

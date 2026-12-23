@@ -121,6 +121,14 @@ const BUILT = {
     via: { call: 'this.record', arg: 1 },
     except: ["'agent.standing.' + state"],
     values: ['agent.standing.ended', 'agent.standing.revoked'] },
+  // ---- mgmt-api/agent_door.ts: a refused agent operation, under the name
+  // its module passes as `refusedAs`.
+  'mgmt-api/agent_door.ts|asked.refusedAs': {
+    values: ['agent.administration.refused',
+             'agent.hold.administration.refused',
+             'agent.host.administration.refused',
+             'agent.session.administration.refused',
+             'delegation.administration.refused'] },
   // ---- common/agents.ts: the register's one audit helper, `recorded()`.
   'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core

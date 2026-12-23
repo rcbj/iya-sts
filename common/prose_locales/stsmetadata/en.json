@@ -639,7 +639,7 @@
   "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": "ends one standing approval for good",
   "stsmetadata.endpoints./admin-api/agent-standing/restore.what": "NON-SPEC (#3028). After a review. A revoked one stays revoked. Mirrors POST /admin/agent-standing/restore.",
   "stsmetadata.endpoints./admin-api/agent-standing/restore.effect": "puts back one that ended on an error or on risk",
-  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": "NON-SPEC (#3028). Only where the agent approval policy lets an administrator choose, and never longer than the person approved. Mirrors POST /admin/agent-standing/schedule.",
+  "stsmetadata.endpoints./admin-api/agent-standing/schedule.what": "NON-SPEC (#3028). Only where the agent-approval policy lets an administrator choose, and never longer than the person approved. Mirrors POST /admin/agent-standing/schedule.",
   "stsmetadata.endpoints./admin-api/agent-standing/schedule.effect": "gives one fewer days or fewer runs",
   "stsmetadata.endpoints./admin-api/agent-hosts.what": "NON-SPEC (#3028). The hosts this realm's agents run on and their session counters. ?host= is one host. Mirrors GET /admin/agent-hosts.",
   "stsmetadata.endpoints./admin-api/agent-hosts/create.what": "NON-SPEC (#3028). An administrator names the owners and operators, each a person or a group in the directory. Mirrors POST /admin/agent-hosts/create.",

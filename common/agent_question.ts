@@ -104,10 +104,20 @@ interface AgentFacts {
   approvalKind: string;
   // The one operation on the one resource the approval is of, or null.
   approvedFor: Approved | null;
+  // The schedule or the run of a standing approval, or null.
+  repeat: Repeat | null;
   // The status of the credential the agent is known by at this door, where
   // the door named one, and whether a platform may have an agent made.
   credential?: string;
   firstUse?: boolean;
+}
+
+/** What is asked of a standing approval (`AGENT_ATTRIBUTE.REPEAT_*`). */
+interface Repeat {
+  days: number;
+  runs: number;
+  chosenBy: string;
+  newError: boolean;
 }
 
 /** What somebody approved. */
@@ -149,6 +159,8 @@ interface Asking {
   // What was approved, once it was. The boundary compares it with what is
   // asked, so an approval of one action is none of another.
   approval?: Approved | null;
+  // The schedule or the run, for `let-repeat` and `repeat`.
+  repeat?: Repeat | null;
 }
 
 type Gathered = { ok: true, facts: AgentFacts } |
@@ -559,7 +571,7 @@ class AgentQuestion {
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
-      allowedSemantics: [],
+      allowedSemantics: [], repeat: asking.repeat || null,
       credential: asking.credential, firstUse: asking.firstUse,
       chain: [], holders: [], parties: [], standing: [] };
     let out: Gathered;

@@ -164,16 +164,12 @@ async function refusals() {
       assert.ok(bare.status === HttpStatus.BAD_REQUEST &&
         bare.json.error === 'access_denied', bare.text.slice(0, 300));
     });
-  const rows = await kit.call('GET', BASE +
-    '/admin-api/agent-delegations?delegate=' + encodeURIComponent(alone.urn));
-  job.check('3. and an agent nobody delegated to gets nothing, and no ' +
-    'delegation', function () {
-    assert.strictEqual(rows.status, HttpStatus.OK);
-    assert.ok((rows.json.relationships || rows.json.rows || []).every(
-      function (one) {
-        return String(one.delegate).indexOf(alone.id) < 0;
-      }), rows.text.slice(0, 400));
-  });
+  // Had the first one made a delegation, the second would be issued on it.
+  await kit.refusedAs(BASE, 'STS-AGENT-0398', function () {
+    return redeem({ client_id: alone.client }, {}, alone.client);
+  }, refused('access_denied'));
+  job.check('3. and an agent nobody delegated to gets nothing, the second ' +
+    'time too', function () {});
   log.debug('Leaving refusals().');
 }
 

@@ -7923,7 +7923,7 @@ const ENDPOINTS: EndpointEntry[] = [
   { path: '/admin-api/agent-standing/schedule', group: 'Management API',
     name: 'Shorten a standing approval', specs: ['openapi'],
     effect: 'gives one fewer days or fewer runs',
-    what: 'NON-SPEC (#3028). Only where the agent approval policy lets an ' +
+    what: 'NON-SPEC (#3028). Only where the agent-approval policy lets an ' +
           'administrator choose, and never longer than the person ' +
           'approved. Mirrors POST /admin/agent-standing/schedule.' },
   { path: '/admin-api/agent-hosts', group: 'Management API',

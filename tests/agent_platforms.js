@@ -86,6 +86,13 @@ function childMain() {
             Object.assign({}, good, { sponsor: sponsor })));
       }
 
+      const accounts = require('../common/account_state');
+      const alice = 'alice-' + w.stamp;
+      w.must(accounts.setDisabled(alice, true), 'the sponsor is disabled');
+      refused('3. a sponsor who cannot sign in is refused',
+        'STS-AGENT-0610', act('register', good));
+      w.must(accounts.setDisabled(alice, false), 'and enabled');
+
       // --- 1. What it is.
       const made = act('register', good);
       const p = made.platform || {};

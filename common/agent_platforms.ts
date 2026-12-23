@@ -20,10 +20,10 @@
 //
 // A SECURITY ADMINISTRATOR MAKES IT, by every door: the management API's gate
 // and the LDAP socket ask for the role (`common/security_operations.ts`,
-// `ldap_server.js` `securityNeedOf()`). This module trusts its caller for
-// that and nothing else.
+// `ldap_server.js` `securityNeedOf()`), and the management API asks the
+// access-control policy (`mgmt-api/agent_door.ts`), which decides it.
 //
-// THE SPONSOR IS A PERSON. The agents of a `wag` registration act for them,
+// THE SPONSOR IS A PERSON, which is that policy's rule too. The agents of a `wag` registration act for them,
 // each on a delegation from them. A group holds no scope of its own
 // (`delegator_authority.ts`), so a delegation from one would allow nothing.
 //
@@ -70,7 +70,6 @@ const STORE_CODE = 'STS-AGENT-0606';
 const MISSING_CODE = 'STS-AGENT-0607';
 const TAKEN_CODE = 'STS-AGENT-0608';
 const FULL_CODE = 'STS-AGENT-0609';
-const SPONSOR_CODE = 'STS-AGENT-0610';
 const ACTION_CODE = 'STS-AGENT-0612';
 
 const UNREADABLE = 'The platform register could not be read.';
@@ -108,6 +107,8 @@ interface PlatformDeps {
   relationship(id: string): Json;
   keysProblem(spec: Json): string;
   audit(event: Json): void;
+  administration(): Json;
+  stands(dn: string): boolean;
 }
 
 /**
@@ -162,6 +163,14 @@ class AgentPlatforms {
       },
       audit: function (event: Json): void {
         require('./audit').audit(event);
+      },
+      administration: function (): Json {
+        return require('./agent_administration');
+      },
+      stands: function (dn: string): boolean {
+        const { AgentDelegations } = require('./agent_delegations');
+        return require('./delegator_authority')
+          .standing(AgentDelegations.party(dn)) === 'enabled';
       }
     };
   }
@@ -356,15 +365,16 @@ class AgentPlatforms {
    *
    * @param action - register, update, suspend, resume or remove
    * @param body - the fields, and the `id` of every act but a register
-   * @param actor - who acts, by name
+   * @param actor - the caller a door described, or this service's own name
+   *   for itself
    * @returns `{ ok: true, platform }` or a refusal
    */
-  act(action: string, body: Json, actor: string): Json {
+  act(action: string, body: Json, actor: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.act(). " + action);
     let out: Json;
     try {
-      out = this.perform(action, body || {}, String(actor || ''));
+      out = this.perform(action, body || {}, this.callerOf(actor));
     } catch (e) {
       log.debug("Caught in AgentPlatforms.act(): " +
         ((e && (e as Error).message) || e));
@@ -374,9 +384,50 @@ class AgentPlatforms {
     return out;
   }
 
-  private perform(action: string, body: Json, actor: string): Json {
+  /**
+   * The caller an act was given. A name alone is this service itself.
+   *
+   * @param actor - a caller the door described, or a name
+   * @returns the caller
+   */
+  private callerOf(actor: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatforms.callerOf().");
+    const out = actor && Array.isArray(actor.standing) ? actor
+      : this.deps.administration().describe({ name: String(actor || ''),
+        kind: 'person', standing: ['internal'] });
+    log.debug("Leaving AgentPlatforms.callerOf().");
+    return out;
+  }
+
+  /**
+   * Asks the access-control policy whether this sponsor may answer for the
+   * platform. It is told what the name is, and whether the person can still
+   * sign in.
+   *
+   * @param caller - who acts
+   * @param p - the registration
+   * @param action - the act
+   * @returns the refusal, or null
+   */
+  private unanswered(caller: Json, p: Platform, action: string): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatforms.unanswered(). " + action);
+    const administration = this.deps.administration();
+    const who = p.sponsor ? this.deps.person(p.sponsor)
+      : { kind: 'none', dn: '' };
+    const out = administration.decide({ kind: 'agent-platform', id: p.id,
+      act: action, aspect: 'answer-for-platform', caller: caller,
+      state: ['sponsor-' + who.kind].concat(
+        who.dn && this.deps.stands(who.dn) ? ['sponsor-stands'] : []) });
+    log.debug("Leaving AgentPlatforms.unanswered(). " + !!out);
+    return out;
+  }
+
+  private perform(action: string, body: Json, caller: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentPlatforms.perform().");
+    const actor = String(caller.name || '');
     if (ACTIONS.indexOf(action) < 0) {
       log.debug("Leaving AgentPlatforms.perform(). Unknown.");
       return this.refuse(ACTION_CODE, 'The actions are: ' +
@@ -412,6 +463,14 @@ class AgentPlatforms {
     } else {
       next = Object.assign({}, held,
         { status: action === 'resume' ? 'active' : 'suspended' });
+    }
+    if (next.profile === 'wag' && action !== 'remove' &&
+        action !== 'suspend') {
+      const unanswered = this.unanswered(caller, next, action);
+      if (unanswered) {
+        log.debug("Leaving AgentPlatforms.perform(). Sponsor.");
+        return unanswered;
+      }
     }
     const stored = action === 'remove'
       ? this.deps.store('deleteAgentPlatformEntry', [id])
@@ -607,14 +666,8 @@ class AgentPlatforms {
       return this.refuse(FIELD_CODE, ...problems);
     }
     if (p.profile === 'wag') {
-      const who = p.sponsor ? this.deps.person(p.sponsor)
-        : { kind: 'none', dn: '' };
-      if (who.kind !== 'person') {
-        log.debug("Leaving AgentPlatforms.problem(). Sponsor.");
-        return this.refuse(SPONSOR_CODE, 'A person of this realm must ' +
-          'answer for a platform: name one as its sponsor.');
-      }
-      p.sponsor = who.dn;
+      p.sponsor = (p.sponsor && this.deps.person(p.sponsor).dn) ||
+        p.sponsor;
     }
     log.debug("Leaving AgentPlatforms.problem(). None.");
     return null;
