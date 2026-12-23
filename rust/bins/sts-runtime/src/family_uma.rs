@@ -46,6 +46,7 @@ use crate::family::{Family, Opened, Shared};
 
 mod claims;
 mod console;
+mod evaluation;
 mod grant;
 mod owner;
 mod pat;
