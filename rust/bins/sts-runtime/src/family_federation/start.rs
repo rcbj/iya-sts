@@ -14,6 +14,7 @@ use sts_crypto::{b64, random, secrets};
 use sts_federation::record::Record;
 use sts_federation::relying::asks;
 use sts_federation::relying::consumer;
+use sts_federation::relying::fapi::{self, Profile, ProofKey};
 use sts_federation::relying::flow::{self, Flow, Started};
 use sts_federation::relying::{Refused, Said};
 use sts_federation::secrets::client_secret;
@@ -34,29 +35,20 @@ const FLOW_COOKIE: &str = "sts_fed_flow_";
 pub(super) fn not_served(record: &Record) -> &'static str {
     const ADAPTERS: [(&str, &str); 1] =
         [("atproto-oauth", "the AT Protocol's OAuth profile")];
-    let set = |name: &str| !record.trimmed(name).is_empty();
     if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
         return "";
     }
     if !matches!(record.protocol(), "oidc" | "oauth2") {
         return "a partner of this protocol";
     }
-    if set("fedFapi") {
-        return "a FAPI profile";
+    if Profile::of(record) == Some(Profile::Advanced) {
+        return "FAPI 1.0 Advanced";
     }
     if record.text("fedTokenAuth") == "private_key_jwt" {
         return "private_key_jwt";
     }
     if record.registers() {
         return "dynamic client registration";
-    }
-    if record.protocol() == "oidc"
-        && matches!(record.text("fedRequestObject"), "request" | "request_uri")
-    {
-        return "a signed request object";
-    }
-    if record.text("fedResponseMode") == "jwt" {
-        return "a response in a JWT";
     }
     ADAPTERS
         .iter()
@@ -86,6 +78,17 @@ pub(super) fn served(record: &Record) -> Result<(), Box<Refused>> {
         said("refusals.federation.what.relationshipNotUsable"),
         format!("It asks for {what}, which this service does not do yet."),
     ))
+}
+
+// `needsDiscovery()`: where a request is pushed to is nowhere to be read.
+fn no_push(
+    what: &'static str,
+    why: &'static str,
+    profile: Profile,
+) -> Box<Refused> {
+    let named = vec![("profile", json!(profile.id()))];
+    let why = Said::Message(why, named);
+    Refused::new(502, codes::STS_FED_0243, said(what), why)
 }
 
 fn said(key: &'static str) -> Said {
@@ -230,6 +233,14 @@ impl Turn<'_> {
     // A flow of a relationship that may start one, begun.
     fn send(&mut self, mut record: Record, mut flow: Flow) -> Step<Response> {
         self.bind(&mut flow)?;
+        let two = Profile::of(&record).filter(|p| p.is_two());
+        if let Some(profile) = two.filter(|_| !record.discovers()) {
+            return Err(no_push(
+                "refusals.federation.what.fapiNeedsDiscovery",
+                "refusals.federation.fapiNeedsDiscovery",
+                profile,
+            ));
+        }
         if record.discovers() {
             let dial = Dial {
                 deps: self.deps(),
@@ -241,6 +252,20 @@ impl Turn<'_> {
             })?;
             overlay(&mut record, &found);
             flow.discovered = Some(found);
+        }
+        if let Some(profile) = two {
+            if record.trimmed("fedParUrl").is_empty() {
+                return Err(no_push(
+                    "refusals.federation.what.noParEndpoint",
+                    "refusals.federation.noParEndpoint",
+                    profile,
+                ));
+            }
+            let kept = record.clone();
+            let key = self.with_vault(move |_| {
+                ProofKey::make(&fapi::proof_algorithm(&kept))
+            })?;
+            flow.fapi_key = Some(key.map_err(failed)?);
         }
         let saml2 = record.protocol() == "saml2";
         if saml2 {
@@ -278,9 +303,14 @@ impl Turn<'_> {
         if !to.is_empty() {
             return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
         }
-        let mut asked = asks::authorization(base, &record, flow, handle, nonce);
+        let shaped = fapi::shaped(&record);
+        let mut asked = asks::authorization(base, &shaped, flow, handle, nonce);
+        self.add_request_object(&record, &mut asked)?;
         asks::finish_authorization(&record, &mut asked);
-        let to = asked.after(record.text("fedSsoUrl"));
+        let to = match two {
+            Some(_) => self.pushed(&record, &started, &asked)?,
+            None => asked.after(record.text("fedSsoUrl")),
+        };
         Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
     }
 
@@ -372,12 +402,12 @@ mod tests {
         };
         assert_eq!(of(json!({})), Ok(()));
         assert_eq!(of(json!({ "fedProvider": "tiktok" })), Ok(()));
+        assert_eq!(of(json!({ "fedFapi": "2-security" })), Ok(()));
+        assert_eq!(of(json!({ "fedRequestObject": "request" })), Ok(()));
         for more in [
             json!({ "fedProtocol": "another" }),
-            json!({ "fedFapi": "2-security" }),
+            json!({ "fedFapi": "1-advanced" }),
             json!({ "fedTokenAuth": "private_key_jwt" }),
-            json!({ "fedRequestObject": "request" }),
-            json!({ "fedResponseMode": "jwt" }),
             json!({ "fedProvider": "bluesky" }),
         ] {
             assert_eq!(of(more.clone()), Err(501), "{more}");

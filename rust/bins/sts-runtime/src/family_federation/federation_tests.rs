@@ -25,6 +25,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::stack::Stack;
 
 mod consumer_tests;
+mod fapi_tests;
 mod saml_tests;
 
 const FED: &str = "partner";
@@ -38,6 +39,7 @@ struct Partner {
     userinfo: Mutex<Json>,
     keys: Mutex<Json>,
     redeemed: AtomicUsize,
+    fapi: fapi_tests::Seen,
     /// The last token request, as it was sent.
     asked: Mutex<(String, String)>,
 }
@@ -205,6 +207,7 @@ impl Run {
             .route("/userinfo", get(userinfo))
             .route("/openid", post(openid))
             .route("/packed", get(packed))
+            .merge(fapi_tests::routes())
             .with_state(partner.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let peer = format!("http://{}", listener.local_addr().unwrap());
@@ -649,8 +652,8 @@ async fn what_is_not_served_sends_nobody_anywhere() {
     let index = browser.ask(&run, "GET", "/federation").await;
     assert_eq!(index.status, 200, "{}", index.text);
     for more in [
+        json!({ "fedFapi": "1-advanced" }),
         json!({ "fedFapi": "2-security" }),
-        json!({ "fedRequestObject": "request" }),
         json!({ "fedTokenAuth": "private_key_jwt" }),
         json!({ "fedTrustAnchor": "https://anchor.example" }),
         json!({ "fedProtocol": "saml2" }),

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sts_crypto::{b64, random, secrets, CryptoResult};
 
+use super::fapi::ProofKey;
 use super::sign_in::SignIn;
 use crate::record::Record;
 
@@ -60,6 +61,16 @@ pub struct Flow {
     /// The endpoints the partner's discovery document named at the start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discovered: Option<Json>,
+    /// What a FAPI 2.0 sign-in binds its access token to, and the nonce the
+    /// partner last asked its proofs to carry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fapi_key: Option<ProofKey>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fapi_nonce: String,
+    /// A request object (`kind` is `request-object`), for the partner to
+    /// fetch.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub jwt: String,
     /// Who is linking or registering through the portal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect: Option<Json>,

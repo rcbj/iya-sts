@@ -94,6 +94,17 @@ impl Arrived {
         sts_http::cors::percent_decode_strict(last).unwrap_or_default()
     }
 
+    /// The two segments after an endpoint's path, decoded.
+    // A hot path: no span.
+    pub fn last_two_segments(&self) -> (String, String) {
+        let path = self.path.strip_suffix('/').unwrap_or(&self.path);
+        let mut all = path.rsplit('/').map(|one| {
+            sts_http::cors::percent_decode_strict(one).unwrap_or_default()
+        });
+        let last = all.next().unwrap_or_default();
+        (all.next().unwrap_or_default(), last)
+    }
+
     /// `ProtocolRepeats.merged()`: the address's values, and the body's
     /// over them.
     // A hot path: no span.

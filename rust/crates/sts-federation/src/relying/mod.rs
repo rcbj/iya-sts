@@ -9,6 +9,7 @@
 //! | [`flow`] | a sign-in in flight, and one held between two steps |
 //! | [`asks`] | the request that starts a sign-in |
 //! | [`jwt`] | `verifyForeignJwt()`, `familyAlgorithms()` |
+//! | [`fapi`] | `fapi_client.ts`, and a request object |
 //! | [`id_token`] | `verifyIdToken()` |
 //! | [`oauth`] | the answer's parameters, the token response, a plain OAuth 2.0 token |
 //! | [`sign_in`] | what every protocol ends in |
@@ -19,6 +20,7 @@ pub mod asks;
 pub mod assertion;
 pub mod consumer;
 pub mod encryption;
+pub mod fapi;
 pub mod flow;
 pub mod id_token;
 pub mod jwt;

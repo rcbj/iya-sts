@@ -19,6 +19,7 @@ use sts_federation::record::Record;
 use sts_federation::relying::asks;
 use sts_federation::relying::consumer;
 use sts_federation::relying::encryption::decrypt_jwe;
+use sts_federation::relying::fapi::{self, Profile};
 use sts_federation::relying::flow::Flow;
 use sts_federation::relying::id_token::{self, Beside, Keys};
 use sts_federation::relying::jwt::{Expected, Rules as JwtRules, Verified};
@@ -30,6 +31,7 @@ use sts_registers::js;
 use sts_trust::checks::Ask as TrustAsk;
 
 use super::dial::{Dial, Fetched};
+use super::fapi::no_proof;
 use super::ports::{relationship, Keys as Vault, Rules};
 use super::start::{cleared, overlay, served};
 use super::stores::NotTaken;
@@ -102,7 +104,10 @@ impl Turn<'_> {
         if self.awaits_fragment(&record) {
             return Ok(self.pages().fragment(&record));
         }
-        let params = self.arrived.params();
+        let mut params = self.arrived.params();
+        if Profile::of(&record).is_some_and(Profile::signs_answers) {
+            params = self.signed_answer(&record, &params)?;
+        }
         if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
             return self.assertion(&record, &params);
         }
@@ -175,6 +180,8 @@ impl Turn<'_> {
                 overlay(&mut record, found);
             }
         }
+        let record = fapi::shaped(&record);
+        fapi::names_its_issuer(&record, params)?;
         oauth::issuer_parameter(&record, params)?;
         let front = oauth::front(&record, params)?;
         let answered = if record.protocol() == "oidc" {
@@ -193,7 +200,8 @@ impl Turn<'_> {
     }
 
     // The realm's rules for a partner's signature, now.
-    fn jwt_rules(&self) -> JwtRules {
+    // A hot path: no span.
+    pub fn jwt_rules(&self) -> JwtRules {
         let settings = &self.deps().settings;
         let number = |key: &str| settings.value_of(key).as_int();
         use sts_oauth::dpop::ProofContext as _;
@@ -216,7 +224,8 @@ impl Turn<'_> {
 
     // Whether a key is one this realm signs with: a partner that is this
     // service itself is held to the RFC's floor.
-    fn own_key(
+    // A hot path: no span.
+    pub fn own_key(
         &self,
     ) -> impl Fn(&sts_crypto::keys::JwsKey) -> bool + Send + 'static {
         let store = self.deps().persistence.clone();
@@ -350,7 +359,12 @@ impl Turn<'_> {
     }
 
     // `redeemCode()`: the token response.
-    fn redeem(&self, record: &Record, flow: &Flow, code: &str) -> Step<Sent> {
+    fn redeem(
+        &self,
+        record: &Record,
+        flow: &mut Flow,
+        code: &str,
+    ) -> Step<Sent> {
         let vault = Vault(self.deps());
         let secret = if providers::adapts(record, "apple-client-secret") {
             let key = client_signing_key(&vault, record);
@@ -369,11 +383,15 @@ impl Turn<'_> {
             code,
             &secret,
         );
-        let answer = self.dial().token(record, &asked);
-        match answer.document() {
-            Some(Json::Object(tokens)) => Ok(tokens.clone()),
-            _ => Err(not_redeemed(&answer)),
-        }
+        let answer = match Profile::of(record) {
+            Some(_) => self.fapi_token(record, flow, &asked.form),
+            None => self.dial().token(record, &asked),
+        };
+        let Some(Json::Object(tokens)) = answer.document() else {
+            return Err(not_redeemed(&answer));
+        };
+        fapi::is_bound(record, tokens)?;
+        Ok(tokens.clone())
     }
 
     // `redeemCode()` and `finishOidc()`, or the front channel's own token.
@@ -384,6 +402,14 @@ impl Turn<'_> {
         front: &Front,
         params: &Sent,
     ) -> Step<Answered> {
+        let mut flow = flow.clone();
+        let flow = &mut flow;
+        // FAPI 1.0 Advanced reads the ID Token as a signature over the
+        // answer, its state too.
+        let state = match Profile::of(record) {
+            Some(Profile::Advanced) => oauth::sent(params, "state"),
+            _ => "",
+        };
         let first = match front.id_token.as_str() {
             "" => None,
             token => {
@@ -391,7 +417,7 @@ impl Turn<'_> {
                     front: true,
                     code: front.code.clone(),
                     access_token: front.access_token.clone(),
-                    state: String::new(),
+                    state: state.to_string(),
                 };
                 Some(self.id_token(record, flow, token, beside)?)
             }
@@ -421,13 +447,14 @@ impl Turn<'_> {
             back
         };
         let form = consumer::form_source(record, params);
-        self.person_of(record, verified, &token, &access_token, form)
+        self.person_of(record, flow, verified, &token, &access_token, form)
     }
 
     // `completeOidc()`.
     fn person_of(
         &self,
         record: &Record,
+        flow: &Flow,
         verified: Verified,
         token: &str,
         access_token: &str,
@@ -440,7 +467,7 @@ impl Turn<'_> {
             && record.asks_userinfo();
         let mut userinfo = None;
         if asks {
-            userinfo = self.userinfo(record, access_token);
+            userinfo = self.userinfo(record, flow, access_token);
         }
         if let Some(said) = &userinfo {
             oauth::userinfo_is_theirs(claims, said)?;
@@ -505,8 +532,16 @@ impl Turn<'_> {
     }
 
     // The partner's UserInfo, which a sign-in stands without.
-    fn userinfo(&self, record: &Record, access_token: &str) -> Option<Json> {
-        let asked = self.dial().profile(record, "fedUserinfoUrl", access_token);
+    fn userinfo(
+        &self,
+        record: &Record,
+        flow: &Flow,
+        access_token: &str,
+    ) -> Option<Json> {
+        let asked = match Profile::of(record) {
+            Some(_) => self.fapi_profile(record, flow, access_token),
+            None => self.dial().profile(record, "fedUserinfoUrl", access_token),
+        };
         let said = match asked.document() {
             Some(said @ Json::Object(_)) => Some(said.clone()),
             _ if asked.ok => self.signed_userinfo(record, &asked.text),
@@ -601,7 +636,7 @@ impl Turn<'_> {
         flow: &Flow,
         front: &Front,
     ) -> Step<Answered> {
-        let tokens = self.redeem(record, flow, &front.code)?;
+        let tokens = self.redeem(record, &mut flow.clone(), &front.code)?;
         tracing::warn!(
             "federation: {} is a plain OAuth 2.0 relationship, so this \
              sign-in rests on an ACCESS TOKEN rather than on an ID Token. An \
@@ -827,6 +862,18 @@ fn unsigned() -> Box<Refused> {
 }
 
 fn not_redeemed(answer: &Fetched) -> Box<Refused> {
+    match answer.code {
+        Some(codes::STS_FED_0247) => return no_proof(answer.why.clone()),
+        Some(code @ codes::STS_FED_0245) => {
+            return Refused::new(
+                500,
+                code,
+                "The FAPI request could not be signed",
+                answer.why.clone(),
+            )
+        }
+        _ => {}
+    }
     let (error, description) = answer.partner_error();
     let mut out = Refused::new(
         502,

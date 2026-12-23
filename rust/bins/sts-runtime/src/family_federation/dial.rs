@@ -39,12 +39,21 @@ pub(super) struct Fetched {
     pub url: String,
     pub code: Option<ErrorCode>,
     pub why: String,
+    /// The DPoP nonce it gave, and its challenge.
+    pub nonce: String,
+    pub challenge: String,
 }
 
 use std::io::Read as _;
 
 impl Fetched {
-    fn failed(url: &str, code: ErrorCode, why: impl Into<String>) -> Fetched {
+    /// A request that was not sent, or not answered.
+    // A hot path: no span.
+    pub fn failed(
+        url: &str,
+        code: ErrorCode,
+        why: impl Into<String>,
+    ) -> Fetched {
         Fetched {
             url: url.to_string(),
             code: Some(code),
@@ -80,6 +89,8 @@ impl Fetched {
 struct With {
     form: Option<String>,
     authorization: Option<String>,
+    /// A DPoP proof.
+    proof: Option<String>,
 }
 
 /// The way out, for one request's work.
@@ -107,6 +118,9 @@ impl Dial<'_> {
         };
         if let Some(value) = with.authorization {
             headers.push(("authorization", value));
+        }
+        if let Some(value) = with.proof {
+            headers.push(("dpop", value));
         }
         let ask = Ask {
             family: &FEDERATION,
@@ -147,6 +161,7 @@ impl Dial<'_> {
         let with = With {
             form: Some(asked.form.encoded()),
             authorization,
+            ..With::default()
         };
         self.fetch(record, "fedTokenUrl", with)
     }
@@ -159,6 +174,39 @@ impl Dial<'_> {
             ..With::default()
         };
         self.fetch(record, name, with)
+    }
+
+    /// A form posted with a DPoP proof.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bound(
+        &self,
+        name: &str,
+        url: &str,
+        form: &Parameters,
+        proof: String,
+    ) -> Fetched {
+        let with = With {
+            form: Some(form.encoded()),
+            proof: Some(proof),
+            ..With::default()
+        };
+        self.dial(name, url, with)
+    }
+
+    /// The profile, asked for with a token bound to a DPoP key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bound_profile(
+        &self,
+        record: &Record,
+        token: &str,
+        proof: String,
+    ) -> Fetched {
+        let with = With {
+            authorization: Some(format!("DPoP {token}")),
+            proof: Some(proof),
+            ..With::default()
+        };
+        self.fetch(record, "fedUserinfoUrl", with)
     }
 
     /// `queryTokenProfile()`: a profile whose address carries the access
@@ -400,6 +448,8 @@ fn read(url: &str, answer: &Answer) -> Fetched {
         text: String::from_utf8_lossy(body).into_owned(),
         url: url.to_string(),
         json,
+        nonce: answer.header("dpop-nonce").to_string(),
+        challenge: answer.header("www-authenticate").to_string(),
         ..Fetched::default()
     };
     if !ok {

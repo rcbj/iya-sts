@@ -127,6 +127,19 @@ impl Stores {
         Ok(())
     }
 
+    /// `rememberFapi(handle, ..)`: the nonce a partner gave, with the
+    /// sign-in it is for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_nonce(&self, handle: &str, nonce: &str) {
+        let Ok(key) = credential_digest(handle) else {
+            return;
+        };
+        if let Some(mut row) = self.contexts.get(&key) {
+            row["fapiNonce"] = nonce.into();
+            self.contexts.set(&key, row);
+        }
+    }
+
     /// `heldContext(handle)`: a sign-in in flight, left there.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn held(&self, handle: &str) -> Option<Flow> {

@@ -6,14 +6,13 @@
 //! are the realm's stores, the partner on the wire, the person and their
 //! session.
 //!
-//! What is here signs somebody in through an OpenID Connect or a plain
-//! OAuth 2.0 partner. **WHAT IS NOT HERE REFUSES**, before a browser is sent
+//! What is here signs somebody in through an OpenID Connect, a FAPI 2.0, a
+//! plain OAuth 2.0, a SAML 2.0, a SAML 1.1 or a WS-Federation partner.
+//! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * SAML 2.0, SAML 1.1, WS-Federation and WS-Trust partners;
-//! * a FAPI profile, a request object, private_key_jwt, a registration at
-//!   the partner, a response in a JWT, and the providers whose protocol is
-//!   their own (`start::not_served()`);
+//! * FAPI 1.0 Advanced, a registration at the partner, and the AT Protocol
+//!   (`start::not_served()`);
 //! * a relationship under a trust anchor: OpenID Federation is not there to
 //!   resolve a chain;
 //! * a sign-in whose risk has to be decided on: there is no risk engine;
@@ -22,6 +21,7 @@
 mod answer;
 mod consumer_answer;
 mod dial;
+mod fapi;
 mod finish;
 mod pages;
 mod ports;
@@ -386,6 +386,13 @@ impl Family for Federation {
                 get(at(|turn| turn.acs()))
                     .post(at(|turn| turn.acs()))
                     .fallback(none),
+            )
+            .route(
+                &format!(
+                    "{}/{{id}}/{{handle}}",
+                    surface::path("requestObject")
+                ),
+                get(at(|turn| turn.request_object())).fallback(none),
             )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
             .route(
