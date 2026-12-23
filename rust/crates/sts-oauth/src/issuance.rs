@@ -105,6 +105,10 @@ pub trait IssuanceGate: Send + Sync {
         application: &str,
         grant: &str,
     ) -> Result<(), Refused>;
+    /// `authn.roleChoiceOwed(session, application)`: whether single sign-on
+    /// has to send the person to sign in again first, the application
+    /// requiring a dynamic role this session chose nothing for.
+    fn role_choice_owed(&self, session: &Json, application: &str) -> bool;
 }
 
 /// `NO_ROLE_SELECTION_GRANTS`, without the two that have no person to

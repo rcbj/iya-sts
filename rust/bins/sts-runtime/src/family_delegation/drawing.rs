@@ -86,6 +86,7 @@ pub struct Drawn {
 // Hot paths, all the helpers below (each word of a picture): no span.
 
 /// Node's `round()`: a coordinate to a tenth, as JavaScript writes it.
+// A hot path (each coordinate): no span.
 pub fn round(n: f64) -> f64 {
     (n * 10.0 + 0.5).floor() / 10.0 + 0.0
 }
@@ -405,30 +406,6 @@ pub fn hex_path(x: f64, y: f64, w: f64, h: f64) -> String {
         round(y),
         round(x + w),
         round(x)
-    )
-}
-
-/// `edgeSample()`: a line as the key shows it.
-// A hot path: no span.
-pub fn edge_sample(colour: &str, dash: &str) -> String {
-    let stroke = 1.8;
-    let tail = TAIL_R / 10.0 * TAIL_SIZE * stroke;
-    let head = 7.0 * stroke;
-    let to = round(58.0 - head);
-    let dash = match dash {
-        "" => String::new(),
-        dash => format!(" stroke-dasharray=\"{dash}\""),
-    };
-    format!(
-        "<circle cx=\"{}\" cy=\"20\" r=\"{}\" fill=\"{colour}\"/><path \
-         d=\"M{} 20H{to}\" stroke=\"{colour}\" stroke-width=\"{stroke}\" \
-         fill=\"none\"{dash}/><path d=\"M{to} {}L58 20L{to} {}z\" \
-         fill=\"{colour}\"/>",
-        round(4.0 + tail),
-        round(tail),
-        round(4.0 + tail * 2.0),
-        round(20.0 - head / 2.0),
-        round(20.0 + head / 2.0)
     )
 }
 

@@ -467,29 +467,14 @@ impl SubjectPorts for World {
             "amr": release.amr, "acr": release.acr,
             "session_id": release.session, "grant": "gnap",
             "set_id": release.grant,
+            "session_authenticated": release.session.is_some(),
         });
         let tokens = &deps.oauth.tokens;
         let minted = match &tokens.id_tokens {
             Some(all) => all.id_token(&release.base, &issuing).await,
             None => None,
         };
-        let signed = minted.ok_or("the ID Token could not be made")?;
-        let own = super::tokens::own_jws(deps, &signed, None)?;
-        tokens.register.record_jwt(
-            &realm::current_id(),
-            &Json::Object(own.claims),
-            &signed,
-            &sts_oauth::minted::IssuedUnder {
-                kind: "id_token".to_string(),
-                grant: "gnap".to_string(),
-                session_id: release.session.clone().unwrap_or_default(),
-                session_authenticated: release.session.is_some(),
-                set_id: release.grant.clone(),
-                ..Default::default()
-            },
-            chrono::Utc::now().timestamp_millis(),
-        );
-        Ok(signed)
+        minted.ok_or_else(|| "the ID Token could not be made".to_string())
     }
     // Refused: SAML's assertions are not issued through here yet, and
     // `saml2` is not among the formats offered.

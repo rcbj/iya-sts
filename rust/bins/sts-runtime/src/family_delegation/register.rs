@@ -17,7 +17,6 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
@@ -39,11 +38,12 @@ const MAX_TOKEN_ROWS: usize = 250;
 /// The box this service itself is.
 pub const STS: &str = " sts";
 
-// Hot paths, all three (a member of a row): no span.
+// A hot path (each member of a row): no span.
 pub(super) fn text<'a>(row: &'a Json, key: &str) -> &'a str {
     row[key].as_str().unwrap_or("")
 }
 
+// A hot path (each member of a row): no span.
 pub(super) fn number(row: &Json, key: &str) -> i64 {
     row[key].as_i64().unwrap_or(0)
 }
@@ -53,6 +53,7 @@ fn issued(row: &Json) -> bool {
 }
 
 /// Adds `value` to a list of texts that holds it once.
+// A hot path (each member of a row): no span.
 pub(super) fn once(list: &mut Json, value: &str) {
     if let Some(l) = list.as_array_mut() {
         if !l.iter().any(|v| v == value) {
@@ -61,11 +62,13 @@ pub(super) fn once(list: &mut Json, value: &str) {
     }
 }
 
+// A hot path (each member of a row): no span.
 pub(super) fn bump(row: &mut Json, key: &str) {
     row[key] = json!(number(row, key) + 1);
 }
 
 /// Widens `firstAt` and `lastAt` to take in an act.
+// A hot path (each member of a row): no span.
 pub(super) fn seen_at(row: &mut Json, at: i64) {
     let first = number(row, "firstAt");
     row["firstAt"] = json!(if first == 0 { at } else { first.min(at) });
@@ -908,12 +911,9 @@ pub fn graph(
 }
 
 /// The latest first, then by key (`byActivity()`).
-// A comparator: no span.
+// A hot path (a comparator): no span.
 pub fn by_activity(a: &Json, b: &Json) -> Ordering {
     number(b, "lastAt")
         .cmp(&number(a, "lastAt"))
         .then_with(|| locale_compare(text(a, "key"), text(b, "key")))
 }
-
-/// The acts of a request, shared by its views.
-pub type Shown = Arc<Acts>;

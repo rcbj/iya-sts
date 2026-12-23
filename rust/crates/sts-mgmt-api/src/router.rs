@@ -153,7 +153,6 @@ fn base_of(services: &Services, headers: &HeaderMap, over_tls: bool) -> String {
     format!("{}://{}", scheme, host)
 }
 
-/// `sendJson()` and the model's check: the response, marked.
 /// Whether a picture's operation was asked for the picture alone.
 fn is_drawing(query: &Query, answered: &Answered) -> bool {
     query.get("format").and_then(Json::as_str) == Some("svg")
@@ -167,7 +166,7 @@ fn drawing(body: &Json) -> Response {
     let mut response = Response::new(Body::from(svg));
     let h = response.headers_mut();
     for (name, value) in [
-        (header::CONTENT_TYPE, "image/svg+xml"),
+        (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
         (header::CACHE_CONTROL, "no-store"),
         (header::VARY, "Accept-Language"),
     ] {
@@ -176,6 +175,7 @@ fn drawing(body: &Json) -> Response {
     response
 }
 
+/// `sendJson()` and the model's check: the response, marked.
 fn send(
     method: &Method,
     path: &str,
@@ -1033,6 +1033,7 @@ fn run(
                 setup: Some(&s),
             };
             match services.families.answer(&asked) {
+                Some(a) if is_drawing(query, &a) => return drawing(&a.body),
                 Some(a) => a,
                 None => {
                     tracing::info!(

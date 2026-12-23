@@ -28,10 +28,6 @@ const VERIFIES: &[(&str, &str)] = &[
          from an authenticated requester (the token exchange's case)",
     ),
     (
-        "bins/sts-runtime/src/family_gnap/service.rs|id_token",
-        "the ID Token GNAP has just made, to record it",
-    ),
-    (
         "bins/sts-runtime/src/family_gnap/service.rs|verify_own_id_token",
         "an ID Token a client presents as an assertion",
     ),

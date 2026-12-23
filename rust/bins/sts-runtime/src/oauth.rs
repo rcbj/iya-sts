@@ -1083,7 +1083,7 @@ impl OAuthStack {
                     },
                 )),
             ),
-            register,
+            register: register.clone(),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
@@ -1092,6 +1092,7 @@ impl OAuthStack {
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 custom: Some(parts.custom.clone()),
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),

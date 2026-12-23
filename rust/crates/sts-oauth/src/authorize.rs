@@ -2288,10 +2288,32 @@ impl AuthorizationEndpoint {
             return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0567, "login_required",
                 "The id_token_hint names a different person from the one signed in here, and prompt=none forbids asking them to sign in (OIDC Core section 3.1.2.1).").await;
         }
+        let prompt_none = prompt.iter().any(|p| p == "none");
+        // A REQUIRED DYNAMIC ROLE THE SESSION CHOSE NOTHING FOR (#1072):
+        // single sign-on carries no new choice, so the person signs in
+        // again, where the role step is drawn; prompt=none cannot ask.
+        let role_owed = !prompt.iter().any(|p| p == "login")
+            && session.as_ref().is_some_and(|held| {
+                self.issuance.role_choice_owed(held, &client_id)
+            });
+        if role_owed && prompt_none {
+            return self
+                .fail(
+                    ask,
+                    &q,
+                    session.is_some(),
+                    codes::STS_XACML_0333,
+                    "interaction_required",
+                    "This application needs the person to choose a role when \
+                     they sign in, and prompt=none forbids asking (OIDC Core \
+                     section 3.1.2.6).",
+                )
+                .await;
+        }
         let force =
             prompt.iter().any(|p| p == "login" || p == "select_account")
-                || hint_mismatch;
-        let prompt_none = prompt.iter().any(|p| p == "none");
+                || hint_mismatch
+                || role_owed;
         // RFC 9470 (`step_up.ts`): acr_values, max_age and an essential acr
         // claims request — or the client's registered defaults — asked of
         // the session. Unmet with prompt=none, or again after the sign-in
@@ -2986,6 +3008,7 @@ impl AuthorizationEndpoint {
                 },
                 &client_id,
                 "authorization_code",
+                &session_id,
             );
             if narrowed.get("emptied") == Some(&Json::Bool(true)) {
                 return back(
