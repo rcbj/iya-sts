@@ -40,6 +40,7 @@ use indexmap::{IndexMap, IndexSet};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::realm::DEFAULT_ID;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
@@ -51,7 +52,7 @@ use crate::committer::{Committer, Fate, Poison};
 use crate::driver::{Driver, StoreError, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
 use crate::sealed_settings::SealedSettings;
-use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
+use crate::shadow::{EntryLookup, Looked, Shadow, Snapshot, Walk};
 
 pub use crate::live_directory::{MemoryDirectory, WriteOver, WrittenOver};
 
@@ -405,8 +406,10 @@ impl Persistence {
         me
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
+        let order = holding(Rank::Persistence);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     // What a unit's commit (`unit_commit.rs`) reads and does here; each is
@@ -462,8 +465,10 @@ impl Persistence {
     }
 
     // Hot path: no span.
-    pub(crate) fn shadow(&self) -> std::sync::MutexGuard<'_, Shadow> {
-        self.shadow.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn shadow(&self) -> Placed<std::sync::MutexGuard<'_, Shadow>> {
+        let order = holding(Rank::Shadow);
+        let held = self.shadow.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     pub fn mode(&self) -> StoreMode {
@@ -902,20 +907,30 @@ impl Persistence {
                 .iter()
                 .map(|r| r.id.clone())
                 .collect();
-            let live = marks.wanted.is_none().then(|| self.live_snapshot());
-            let shadow = self.shadow();
-            marks.diff = Some(match (&live, &marks.wanted) {
-                (Some(live), _) => {
-                    shadow.diff(&Walk::Full(live), &marks.removals)
+            // THE ENTRIES BEFORE THE SHADOW'S LOCK. A write tells the
+            // journal under the directory's, so whoever asked the directory
+            // with the shadow locked took the two in the other order. The
+            // flush's turn is held: nobody changes the shadow in between.
+            marks.diff = Some(match &marks.wanted {
+                None => {
+                    let live = self.live_snapshot();
+                    self.shadow().diff(&Walk::Full(&live), &marks.removals)
                 }
-                (None, wanted) => shadow.diff(
-                    &Walk::Keys {
+                Some(wanted) => {
+                    let mut lookup = Looked::default();
+                    for realm in &realms {
+                        for key in wanted {
+                            let entry = self.directory.entry_at(realm, key);
+                            lookup.note(realm, key, entry);
+                        }
+                    }
+                    let keys = Walk::Keys {
                         realms: &realms,
-                        wanted: wanted.as_deref().unwrap_or(&[]),
-                        lookup: self.directory.as_ref(),
-                    },
-                    &marks.removals,
-                ),
+                        wanted,
+                        lookup: &lookup,
+                    };
+                    self.shadow().diff(&keys, &marks.removals)
+                }
             });
         }
         // AFTER THE DIRECTORY IS READ, so a realm whose entries are in this

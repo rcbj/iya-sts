@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use indexmap::IndexMap;
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::unit::{self, Operation};
 use sts_directory::shared::Layers;
 use sts_directory::Directory;
@@ -119,6 +120,11 @@ pub fn place(tree: &mut Directory, at: &At, entry: Option<StoredEntry>) {
 }
 
 impl OwnRows {
+    fn layered(&self) -> Placed<MutexGuard<'_, Layered>> {
+        let order = holding(Rank::CopyLayers);
+        Placed::new(lock(&self.layered), order)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(touched: Arc<Touched>, written_back: bool) -> OwnRows {
         OwnRows {
@@ -159,7 +165,7 @@ impl OwnRows {
         if let Some(bases) = &self.bases {
             lock(bases).clear();
         }
-        let mut layered = lock(&self.layered);
+        let mut layered = self.layered();
         layered.laid.shown.clear();
         layered.laid.stale = false;
     }
@@ -182,7 +188,7 @@ impl OwnRows {
         } else {
             self.touched.take()
         };
-        let mut layered = lock(&self.layered);
+        let mut layered = self.layered();
         let laid = &mut layered.laid;
         if let Some(me) = &laid.whose {
             lock(&self.undone).retain_mut(|(whose, rows)| {
@@ -201,7 +207,7 @@ impl OwnRows {
     // A hot path (every refill), so it carries no span.
     /// The tree has these rows as they are committed again.
     pub fn refilled<'a>(&self, rows: impl Iterator<Item = &'a At>) {
-        let mut layered = lock(&self.layered);
+        let mut layered = self.layered();
         if !layered.laid.shown.is_empty() {
             let rows: HashSet<&At> = rows.collect();
             layered.laid.shown.retain(|at, _| !rows.contains(at));
@@ -211,7 +217,7 @@ impl OwnRows {
     // A hot path (every write), so it carries no span.
     /// The tree is about to have the caller's own row there.
     pub fn cover(&self, at: &At) {
-        let mut layered = lock(&self.layered);
+        let mut layered = self.layered();
         if layered.laid.whose.is_some() {
             let under = || self.base(at);
             let shown = &mut layered.laid.shown;
@@ -224,7 +230,7 @@ impl OwnRows {
     /// else sees them ([`OwnRows::cover`]ed, each): they go where the part
     /// of it that is running is rolled back.
     pub fn undone_unless_committed(&self, rows: Vec<At>) {
-        let Some(me) = lock(&self.layered).laid.whose.clone() else {
+        let Some(me) = self.layered().laid.whose.clone() else {
             return;
         };
         let undone = self.undone.clone();
@@ -239,7 +245,8 @@ impl OwnRows {
     /// committed in the tree the caller has.
     pub fn differs(&self, test: impl Fn(&str, &str) -> bool) -> bool {
         self.touched.any(&test)
-            || lock(&self.layered)
+            || self
+                .layered()
                 .laid
                 .shown
                 .keys()
@@ -302,7 +309,7 @@ impl Layers for OwnRows {
     // A hot path (every read of the copy), so it carries no span.
     fn enter(&self, tree: &mut Directory) {
         let who = unit::operation();
-        let mut layered = lock(&self.layered);
+        let mut layered = self.layered();
         if layered.laid.whose == who {
             return;
         }

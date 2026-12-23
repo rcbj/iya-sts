@@ -27,6 +27,7 @@ use indexmap::IndexMap;
 use sts_core::cells::{
     Cells, Kind, Opening, Place, Publication, Row, Settle, Settled, Staged,
 };
+use sts_core::order::{holding, Rank};
 use sts_core::unit;
 
 use crate::merge::{merge_entry, uuid_of, Outcome};
@@ -98,6 +99,7 @@ impl Log {
     /// it logged before it was made would copy the entry it replaced and
     /// believe its copy current from then on.
     fn wrote(&self, realm: &str, key: &str) {
+        let _order = holding(Rank::ChangeList);
         let mut log =
             self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         let n = self.changes.fetch_add(1, Ordering::SeqCst) + 1;
@@ -246,6 +248,7 @@ impl MemoryDirectory {
     /// far or a realm was replaced whole since. A hot path (asked before
     /// every request a copy is kept for), so it carries no span.
     pub fn changed_since(&self, seen: u64) -> Option<Vec<(String, String)>> {
+        let _order = holding(Rank::ChangeList);
         let log = self
             .log
             .newest

@@ -33,6 +33,7 @@ use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_store::{
     DeclaredHandle, Merge, MergeRow, Retain, StoreHandles,
@@ -295,8 +296,10 @@ impl Minted {
             .unwrap_or_default()
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> Placed<MutexGuard<'_, State>> {
+        let order = holding(Rank::Minted);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     /// Installs what a journalled write calls to ask for a flush.

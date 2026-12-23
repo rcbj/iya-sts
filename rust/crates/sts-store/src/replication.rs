@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::order::{holding, Placed, Rank};
 
 use crate::driver::{ChangeRow, Driver};
 
@@ -268,8 +269,10 @@ impl Replication {
         })
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> Placed<std::sync::MutexGuard<'_, State>> {
+        let order = holding(Rank::Replication);
+        let held = self.state.lock();
+        Placed::new(held.unwrap_or_else(PoisonError::into_inner), order)
     }
 
     /// The last sequence number every row up to which is applied.

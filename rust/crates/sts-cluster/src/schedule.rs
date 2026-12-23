@@ -409,6 +409,7 @@ pub fn run_id_for(job_id: &str, realm_id: &str, slot: i64) -> String {
 }
 
 /// Every registered job and the rules over them that need no leader.
+#[derive(Clone)]
 pub struct Schedules {
     jobs: IndexMap<String, JobSpec>,
     settings: Arc<dyn SchedulerSettings>,

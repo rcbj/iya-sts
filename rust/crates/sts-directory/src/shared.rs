@@ -12,7 +12,12 @@
 
 use std::sync::{Arc, LockResult, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use sts_core::order::{holding, Placed, Rank};
+
 use crate::Directory;
+
+/// The tree, held.
+pub type TreeGuard<'a> = Placed<MutexGuard<'a, Directory>>;
 
 /// What the tree is to show whoever just took its lock.
 pub trait Layers: Send + Sync {
@@ -49,11 +54,13 @@ impl SharedDirectory {
     ///
     /// # Errors
     /// As [`Mutex::lock`]: a holder panicked. The tree is in the error.
-    pub fn lock(&self) -> LockResult<MutexGuard<'_, Directory>> {
-        let (mut tree, poisoned) = match self.tree.lock() {
+    pub fn lock(&self) -> LockResult<TreeGuard<'_>> {
+        let order = holding(Rank::Tree);
+        let (tree, poisoned) = match self.tree.lock() {
             Ok(tree) => (tree, false),
             Err(e) => (e.into_inner(), true),
         };
+        let mut tree = Placed::new(tree, order);
         if let Some(layers) = self.layers.get() {
             layers.enter(&mut tree);
         }

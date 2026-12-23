@@ -327,7 +327,7 @@ impl LiveDir {
 
     /// The copy itself, held until the guard is dropped.
     // A hot path (every act that writes an entry takes it): no span.
-    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+    pub(crate) fn tree(&self) -> sts_directory::shared::TreeGuard<'_> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
