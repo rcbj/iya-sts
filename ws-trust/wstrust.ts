@@ -4761,7 +4761,13 @@ class WsTrust {
       if (agentId) {
         const hosts = require('../common/agent_hosts');
         const hostId = hosts.hostForClient(clientId);
+        require('../common/agent_metrics').asked({ agentId: agentId });
         if (hostId) {
+          // Only a requester whose credential this mode checks: elsewhere
+          // the name in it is only a name.
+          require('../common/agent_host_sessions').acting(clientId,
+            !!held.requesterMethod && this.deps.mode.verifiesCredentials(),
+            'wstrust');
           projected = agentExchange.evaluate(input, hostId);
         } else {
           projected = agentExchange.evaluate(input);
@@ -5661,6 +5667,7 @@ class WsTrust {
       const projected = this.projectDelegation(auth,
         String(audience || ''), tokenTypeReq);
       if (!projected.ok) {
+        require('../common/agent_metrics').answered(false, false);
         log.info('wstrust: the agent projection refused <wst:' +
           auth.delegation.element + '> by "' +
           String(auth.delegation.requester || '') + '" for "' +
@@ -6111,6 +6118,7 @@ class WsTrust {
       // unknown name leaves the slot empty, exactly as before.
       const requesterApplication = auth.delegation.requester
         ? applications.get(auth.delegation.requester) : null;
+      require('../common/agent_metrics').answered(true, false);
       delegation.record({
         protocol: 'WS-Trust',
         type: via === 'ActAs' ? 'wstrust-actas' : 'wstrust-onbehalfof',

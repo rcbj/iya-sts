@@ -677,7 +677,9 @@ class Agents {
       stsAgentSponsor: [held.sponsor],
       stsAgentLifecycle: [held.lifecycle],
       stsAgentLifecycleChange: [held.lifecycleChange],
-      stsAgentCreatedBy: [held.createdBy]
+      stsAgentCreatedBy: [held.createdBy],
+      // Whatever this register writes has been counted (`write()`).
+      stsAgentCounted: ['TRUE']
     };
     if (held.displayName) {
       attributes.stsAgentDisplayName = [held.displayName];
@@ -1377,12 +1379,15 @@ class Agents {
    * What one entry records, for the directory's index: a slot for each
    * credential reference and attestation digest, or `slots` null and the
    * raw text where the records cannot be parsed. It reads the entry given
-   * and nothing else, because the index keeps the answer.
+   * and nothing else, because the index keeps the answer. `until` is when
+   * the agent stops being present: 0 for one that has ended, and Infinity
+   * for one that does not expire.
    *
    * @param row - `{ dn, attributes }` from the directory
-   * @returns `{ slots }` or `{ slots: null, raw }`
+   * @returns `{ slots, until }` or `{ slots: null, raw, until }`
    */
-  recordedSlots(row: Json): { slots: string[] | null, raw?: string } {
+  recordedSlots(row: Json):
+      { slots: string[] | null, raw?: string, until?: number } {
     const { log } = this.deps;
     log.debug("Entering Agents.recordedSlots().");
     const held = this.heldOf(row || {});
@@ -1390,10 +1395,13 @@ class Agents {
       log.debug("Leaving Agents.recordedSlots(). Not an agent.");
       return { slots: [] };
     }
+    const until = ['expired', 'revoked', 'terminated']
+      .indexOf(held.lifecycle) >= 0 ? 0
+      : (Date.parse(held.expiresAt) || Infinity);
     const bundle = Agents.bundle(held.records);
     if (!bundle) {
       log.debug("Leaving Agents.recordedSlots(). Unreadable.");
-      return { slots: null, raw: held.records };
+      return { slots: null, raw: held.records, until: until };
     }
     const slots = bundle.credentials.map(function (cred: Cred): string {
       return Agents.slotOf(cred.kind, cred.ref);
@@ -1403,7 +1411,79 @@ class Agents {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
-    return { slots: slots };
+    return { slots: slots, until: until };
+  }
+
+  /**
+   * How many agents of this realm have not ended: neither revoked, nor
+   * terminated, nor past their expiry. The directory's index says it.
+   *
+   * @returns the count
+   */
+  presentCount(): number {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.presentCount().");
+    const n = Number(credentials.agentStore('presentAgentCount',
+      [(row: Json) => this.recordedSlots(row), Date.now()])) || 0;
+    log.debug("Leaving Agents.presentCount(). " + n);
+    return n;
+  }
+
+  /**
+   * The agent a name is, for the statistics: an id, a `urn:uuid:` or a
+   * distinguished name under `ou=agents` that the register holds. A person,
+   * a client id and any other workload are none.
+   *
+   * @param name - what a party was called
+   * @returns the id and whether the entry says it was counted, or null
+   */
+  counted(name: unknown): { id: string, counted: boolean } | null {
+    const { log, credentials, map } = this.deps;
+    log.debug("Entering Agents.counted().");
+    const text = String(name || '').trim();
+    const dn = /^cn=([^,]+),\s*ou=agents(,|$)/i.exec(text);
+    const id = (dn ? dn[1] : text.replace(/^urn:uuid:/i, '')).toLowerCase();
+    const row = /^[0-9a-z-]{1,128}$/.test(id)
+      ? credentials.agentStore('readAgentEntry', [id]) : null;
+    if (!row || !row.attributes) {
+      log.debug("Leaving Agents.counted(). No agent.");
+      return null;
+    }
+    log.debug("Leaving Agents.counted(). An agent.");
+    return { id: id,
+             counted: !!map.fieldOf('Agent', 'counted', row.attributes) };
+  }
+
+  /**
+   * Writes on an entry that it has been counted, for one an LDAP client
+   * added.
+   *
+   * @param id - the agent's id
+   */
+  markCounted(id: string): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.markCounted().");
+    const held = this.one(id);
+    if (held) {
+      this.write(held);
+    }
+    log.debug("Leaving Agents.markCounted(). " + !!held);
+  }
+
+  /**
+   * The one agent an OAuth client is a credential of, whatever the
+   * credential's state, for counting what that client was answered.
+   *
+   * @param clientId - the client a request named
+   * @returns the agent's id, or ''
+   */
+  holderOfClient(clientId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.holderOfClient().");
+    const holders = this.clientHolders(String(clientId || '').trim())
+      .holders;
+    log.debug("Leaving Agents.holderOfClient(). " + holders.length);
+    return holders.length === 1 ? holders[0].identifier : '';
   }
 
   /**
@@ -1643,8 +1723,13 @@ class Agents {
   write(held: Held): boolean {
     const { log, credentials } = this.deps;
     log.debug("Entering Agents.write(). " + held.identifier);
+    const before = this.counted(held.identifier);
     const ok = !!credentials.agentStore('writeAgentEntry',
       [held.identifier, Agents.attributesOf(held)]);
+    if (ok && before && !before.counted) {
+      // An entry an LDAP client added, changed here for the first time.
+      require('./agent_metrics').met(held.identifier);
+    }
     log.debug("Leaving Agents.write(). " + ok);
     return ok;
   }
@@ -2202,17 +2287,36 @@ class Agents {
   }
 
   /**
-   * A registration, a destruction or a departure from the live set.
-   * The directory write has already succeeded. This cut does not
-   * count it.
+   * A registration, a destruction or a departure from the live set, told
+   * to the statistics (`agent_metrics.ts`). The directory write has
+   * already succeeded. An agent may be ended again, and is counted at the
+   * first: its own history says which this is.
    *
-   * @param _id - the agent
+   * @param id - the agent
    * @param _form - the body
-   * @param _what - `registered`, `destroyed` or `left`
+   * @param what - `registered`, `destroyed` or `left`
    */
-  noted(_id: string, _form: Json, _what: string): void {
+  noted(id: string, _form: Json, what: string): void {
     const { log } = this.deps;
-    log.debug("Entering Agents.noted().");
+    log.debug("Entering Agents.noted(). " + what);
+    const metrics = require('./agent_metrics');
+    if (what === 'registered') {
+      metrics.registered(id);
+      log.debug("Leaving Agents.noted(). Registered.");
+      return;
+    }
+    const held = this.one(id);
+    const ends = Agents.historyOf(held ? held.lifecycleChange : '')
+      .map(function (one: Json): string {
+        return String(one.to || '');
+      });
+    const destroyed = ends.filter(function (to: string): boolean {
+      return to === 'revoked' || to === 'terminated';
+    }).length;
+    const ended = destroyed + ends.filter(function (to: string): boolean {
+      return to === 'expired';
+    }).length;
+    metrics.gone(id, what === 'destroyed' && destroyed === 1, ended === 1);
     log.debug("Leaving Agents.noted().");
   }
 
@@ -5009,6 +5113,10 @@ export = {
   ownership: slot.forward('ownership'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
+  counted: slot.forward('counted'),
+  markCounted: slot.forward('markCounted'),
+  presentCount: slot.forward('presentCount'),
+  holderOfClient: slot.forward('holderOfClient'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),

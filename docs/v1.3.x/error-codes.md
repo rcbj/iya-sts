@@ -5595,6 +5595,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
+| `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
+| `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
+| `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
 
 ## STS-HWTOKEN
 

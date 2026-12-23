@@ -33,6 +33,7 @@ interface RetentionDeps {
   sessions(): Json;
   exchanges(): Json;
   correlation(): Json;
+  hosts(): Json;
   notices(): Json;
 }
 
@@ -70,6 +71,9 @@ class AgentRetention {
       correlation: function (): Json {
         return require('./agent_correlation');
       },
+      hosts: function (): Json {
+        return require('./agent_hosts');
+      },
       notices: function (): Json {
         return require('./agent_notices');
       }
@@ -85,11 +89,14 @@ class AgentRetention {
     const { log } = this.deps;
     log.debug("Entering AgentRetention.sweep().");
     const sessions = this.deps.sessions().sweep();
+    const hosts = this.deps.hosts().sweep();
     const out = {
       sessionsEnded: sessions.ended,
       sessionsRemoved: sessions.removed,
       exchangesRemoved: this.deps.exchanges().sweep(),
       correlationsRemoved: this.deps.correlation().sweep().removed,
+      hostSessionsEnded: hosts.ended,
+      hostSessionsRemoved: hosts.removed,
       noticesRemoved: this.deps.notices().sweep()
     };
     log.debug("Leaving AgentRetention.sweep().");
