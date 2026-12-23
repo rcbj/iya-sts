@@ -1139,7 +1139,9 @@ impl Directory for People {
         _by: &Caller,
     ) -> Result<(), DeleteRefused> {
         let gone = self.remove(id, read, Create::Person(id), false)?;
-        self.end_everything(&Tree::person_name_of(&gone), "a SCIM DELETE");
+        let name = Tree::person_name_of(&gone);
+        self.end_everything(&name, "a SCIM DELETE");
+        self.shared.deps.oauth.gnap.forget_approver(&name);
         Ok(())
     }
 

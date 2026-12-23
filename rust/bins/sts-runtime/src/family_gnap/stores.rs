@@ -53,6 +53,10 @@ const ANSWER_WAIT: Duration = Duration::from_millis(2_000);
 const ANSWER_POLL: Duration = Duration::from_millis(50);
 /// The store of what each application did.
 pub const COUNTERS: &str = "gnap_monitor.counters";
+/// Who approved which application, by the application: names, the latest
+/// last.
+const APPROVERS: &str = "gnap.approvers";
+const APPROVERS_KEPT: usize = 5_000;
 /// The scope of a key proof's claim (Node's `spend('proof', …)`).
 const PROOF_SCOPE: &str = "gnap.proof";
 /// How much longer than its value a claim is held, for clocks that disagree.
@@ -84,6 +88,8 @@ pub struct Stores {
     replay: RealmMap<Json>,
     // One request at a time looks a signature up and records it.
     remembering: Mutex<()>,
+    approvers: RealmMap<Vec<String>>,
+    approving: Arc<Mutex<()>>,
     counters: RealmMap<Json>,
     counting: Mutex<()>,
     started_at: String,
@@ -152,6 +158,12 @@ impl Stores {
             tables,
             replay: RealmMap::new(lifecycle, handles, replay),
             remembering: Mutex::new(()),
+            approvers: RealmMap::new(
+                lifecycle,
+                handles,
+                StoreSpec::persisted(APPROVERS),
+            ),
+            approving: Arc::default(),
             counters: RealmMap::new(lifecycle, handles, counters),
             counting: Mutex::new(()),
             started_at: sts_core::time::iso_now(),
@@ -323,6 +335,51 @@ impl Stores {
             Claiming::Won(_) => Claimed::New,
             Claiming::Used => Claimed::Used,
             Claiming::Unavailable(_) => Claimed::Unavailable,
+        }
+    }
+
+    /// `noteApprover()`, once the approval is kept: a record of it that two
+    /// approvals write at once, and which must refuse neither.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn note_approver(&self, application: &str, username: &str) {
+        let name = username.to_lowercase();
+        if application.is_empty() || name.is_empty() {
+            return;
+        }
+        let (map, key) = (self.approvers.clone(), application.to_string());
+        let approving = self.approving.clone();
+        unit::after_commit(move || {
+            let _one = approving.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut all = map.get(&key).unwrap_or_default();
+            if all.contains(&name) {
+                return;
+            }
+            all.push(name);
+            let over = all.len().saturating_sub(APPROVERS_KEPT);
+            all.drain(..over);
+            map.set(&key, all);
+        });
+    }
+
+    // A hot path (every event of a scoped stream): no span.
+    pub fn has_approver(&self, application: &str, name: &str) -> bool {
+        self.approvers
+            .get(application)
+            .is_some_and(|all| all.iter().any(|one| one == name))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn forget_approver(&self, name: &str) {
+        let _one = self
+            .approving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for (application, mut all) in self.approvers.entries() {
+            let held = all.len();
+            all.retain(|one| one != name);
+            if all.len() < held {
+                self.approvers.set(&application, all);
+            }
         }
     }
 

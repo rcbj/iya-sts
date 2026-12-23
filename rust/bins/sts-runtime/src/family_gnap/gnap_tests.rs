@@ -627,6 +627,30 @@ impl Browser {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_type_that_cannot_be_declared_is_said_as_node_says_it() {
+    let on = Service::start(plain(false)).await;
+    on.guarded("").await;
+    let apps = on.manage(
+        "",
+        "applications/create",
+        json!({
+        "identifier": "files", "name": "files", "kind": "gnap-resource-server",
+        "protocols": ["gnap"], "fields": {
+            "gnapResourceServerUri": "https://files.gnap.test/" } }),
+    );
+    apps.await;
+    let url = format!("{}/admin-api/applications/set-access-type", on.base);
+    let kind = json!({ "application": "files", "type": "file",
+                       "maxLifetimeS": "x" });
+    let got = on.send(&Ask::json("POST", &url, &kind)).await;
+    assert_eq!(got.status, 400, "{}", got.text);
+    let said = "The access type was not saved: maxLifetimeS must be a whole \
+                number of seconds from 1 to 31536000.";
+    assert_eq!(got.json()["errors"], json!([said]));
+    on.stop().await;
+}
+
 /// The members a finish sends the browser back with.
 fn finished(at: &str) -> HashMap<String, String> {
     assert!(at.starts_with(FINISH), "{at}");
@@ -777,6 +801,14 @@ async fn what_one_realm_granted_is_nothing_in_another() {
     assert_eq!(gone.status, 204, "{}", gone.text);
     assert!(!on.active("", &here, &token).await);
 
+    for name in ["a%20b", "%ff", "%C3%A9", "a%2Fb"] {
+        let ask = Ask {
+            method: "OPTIONS".into(),
+            ..Ask::get(&format!("{}/{name}/gnap", on.base))
+        };
+        let got = on.send(&ask).await.status;
+        assert_eq!(got, 400, "{name}");
+    }
     let said = on
         .send(&Ask::get(&format!(
             "{}{acme}/.well-known/gnap-as-rs",
@@ -1151,6 +1183,128 @@ async fn a_shared_signals_endpoint_takes_a_gnap_token_and_its_proof() {
     let ask = client.ask("GET", &read, &Json::Null);
     on.send(&client.proved(ask, Some(&manages))).await.ok();
     over(on).await;
+}
+
+const CAEP: &str = "https://schemas.openid.net/secevent/caep/event-type/";
+
+impl Service {
+    /// A stream an application collects from, which asks for GNAP's events.
+    async fn stream_of(&self, application: &str) -> (String, String) {
+        let pair = format!("{application}:pw");
+        let credential = format!("Basic {}", STANDARD.encode(pair));
+        let kinds = ["session-revoked", "token-claims-change"];
+        let body = json!({
+            "delivery": { "method": "urn:ietf:rfc:8936" },
+            "events_requested": kinds.map(|kind| format!("{CAEP}{kind}")),
+        });
+        let url = format!("{}/ssf/stream", self.base);
+        let mut ask = Ask::json("POST", &url, &body);
+        ask.set("Authorization", &credential);
+        let made = self.send(&ask).await;
+        assert_eq!(made.status, 201, "{}", made.text);
+        let id = made.json()["stream_id"].as_str().unwrap().to_string();
+        // The application's own, and no person's of its name.
+        let held = self.stack.handles.handle_for("ssf_streams.streams");
+        let held = &held.unwrap().access;
+        let mut record = held.read("default", &id).unwrap();
+        record["createdBy"] = json!(application);
+        record.as_object_mut().unwrap().remove("ownerPerson");
+        held.restore("default", &id, record);
+        (id, credential)
+    }
+
+    /// What was sent there: each event's type and session.
+    async fn heard(&self, of: &(String, String)) -> Vec<(String, String)> {
+        let url = format!("{}/ssf/poll?stream_id={}", self.base, of.0);
+        let body = json!({ "returnImmediately": true, "maxEvents": 100 });
+        let mut ask = Ask::json("POST", &url, &body);
+        ask.set("Authorization", &of.1);
+        let said = self.send(&ask).await.ok();
+        let mut out = Vec::new();
+        for set in said["sets"].as_object().unwrap().values() {
+            let read = sts_crypto::jws::decode_jws(set.as_str().unwrap());
+            let claims = read.unwrap().payload;
+            let session = &claims["sub_id"]["session"]["id"];
+            let session = session.as_str().unwrap_or("").to_string();
+            for kind in claims["events"].as_object().unwrap().keys() {
+                let kind = kind.trim_start_matches(CAEP).to_string();
+                out.push((kind, session.clone()));
+            }
+        }
+        out.retain(|(_, session)| session.starts_with("gnap-"));
+        out
+    }
+}
+
+async fn an_ended_grant_is_told(atomic: bool) {
+    let on = Service::start(plain(atomic)).await;
+    let rs = on.guarded("").await;
+    let other = Client::new("httpsig");
+    let at = json!({ "gnapResourceServerUri": "https://other.gnap.test/" });
+    on.entry("", "other-rs", "gnap-resource-server", &other, at)
+        .await;
+    let client = Client::new("httpsig");
+    let finish = || json!({ "gnapFinishUri": [FINISH] });
+    on.entry("", "web", "gnap-client", &client, finish()).await;
+    let stranger = Client::new("httpsig");
+    on.entry("", "stranger", "gnap-client", &stranger, finish())
+        .await;
+    let web = on.stream_of("web").await;
+    let server = on.stream_of(&format!("rs-{}", rs.kid)).await;
+    let not_theirs = [
+        on.stream_of("stranger").await,
+        on.stream_of("other-rs").await,
+    ];
+
+    let finish = json!({ "method": "redirect", "uri": FINISH, "nonce": "n" });
+    let body = asking(&client, &["redirect"], Some(finish));
+    let ask = client.ask("POST", &on.grant(""), &body);
+    let pending = on.send(&client.proved(ask, None)).await.ok();
+    let owner = Browser::default();
+    let start = pending["interact"]["redirect"].as_str().unwrap();
+    let page = owner.approval(&on, "", start).await;
+    let yes = owner.answering(&on, &page, "allow").await;
+    let done = on.send(&yes).await.ok();
+    let back = finished(done["location"].as_str().unwrap());
+    let (uri, token) = continuing(&pending);
+    let with = json!({ "interact_ref": back["interact_ref"] });
+    let ask = client.ask("POST", &uri, &with);
+    let granted = on.send(&client.proved(ask, Some(&token))).await.ok();
+    assert!(on.heard(&web).await.is_empty());
+
+    // The client gives its token back, and then the grant.
+    let manage = &granted["access_token"]["manage"];
+    let token = manage["access_token"]["value"].as_str().unwrap();
+    let ask =
+        client.ask("DELETE", manage["uri"].as_str().unwrap(), &Json::Null);
+    let gone = on.send(&client.proved(ask, Some(token))).await;
+    assert_eq!(gone.status, 204, "{}", gone.text);
+    let (uri, token) = continuing(&granted);
+    let ask = client.ask("DELETE", &uri, &Json::Null);
+    let gone = on.send(&client.proved(ask, Some(&token))).await;
+    assert_eq!(gone.status, 204, "{}", gone.text);
+
+    // An event is sent after the answer that raised it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for of in [&web, &server] {
+        let mut heard = on.heard(of).await;
+        heard.sort_by(|a, b| b.1.cmp(&a.1));
+        let kinds: Vec<&str> = heard.iter().map(|one| &*one.0).collect();
+        assert_eq!(kinds, ["session-revoked"; 2], "{heard:?}");
+        assert!(heard[0].1.starts_with("gnap-token:"), "{heard:?}");
+        assert!(heard[1].1.starts_with("gnap-grant:"), "{heard:?}");
+    }
+    for of in &not_theirs {
+        assert!(on.heard(of).await.is_empty());
+    }
+    on.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_ended_grant_is_told_to_those_it_concerns_and_to_nobody_else() {
+    for atomic in [false, true] {
+        an_ended_grant_is_told(atomic).await;
+    }
 }
 
 // ---------------------------------------------------------------------------

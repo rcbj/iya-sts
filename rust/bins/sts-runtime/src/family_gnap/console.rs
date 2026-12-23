@@ -648,7 +648,8 @@ fn declared<'a>(
         return Err(refused(
             codes::STS_ADMIN_0529,
             "Which application? Send `application` with the identifier \
-             exactly as this registry holds it."
+             exactly as this registry holds it — the client_id, wtrealm, \
+             AppliesTo, entityID or service principal name."
                 .to_string(),
         ));
     }
@@ -685,9 +686,14 @@ fn set_type(world: &World, asked: &Asked<'_>) -> Result<Json, Answered> {
     let problem =
         authorization_details_attribute_problem(&of.register, DECLARED, &value);
     if let Some(problem) = problem {
+        // The register's sentence is about the attribute; this one is about
+        // the type.
+        let said = problem.message.trim_end_matches('.');
+        let said = said.strip_prefix(DECLARED).unwrap_or(said);
+        let said = said.trim_start_matches(": ");
         return Err(refused(
             codes::STS_REG_0294,
-            format!("The access type was not saved: {}.", problem.message),
+            format!("The access type was not saved: {said}."),
         ));
     }
     for old in &of.mine {

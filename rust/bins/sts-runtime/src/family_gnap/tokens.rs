@@ -118,6 +118,13 @@ pub fn material(world: &World, base: &str) -> Result<Json, String> {
         .map(|raw| json!(format!("ed25519/{}", hex(&raw))))
         .collect();
     let current = written.first().ok_or("no Ed25519 key is held")?;
+    // In the order Node writes the members in.
+    let mut jwk = serde_json::Map::new();
+    for name in ["use", "alg", "kty", "crv", "x", "kid"] {
+        if let Some(value) = keys[0].get(name) {
+            jwk.insert(name.to_string(), value.clone());
+        }
+    }
     Ok(json!({
         "jwt": {
             "jwks_uri": format!("{base}/oauth2/jwks"),
@@ -129,7 +136,7 @@ pub fn material(world: &World, base: &str) -> Result<Json, String> {
             "algorithm": "ed25519", "root_public_key": current,
             "revocation_endpoint":
                 format!("{base}{}", super::BISCUIT_REVOCATIONS),
-            "jwk": keys[0], "root_public_keys": written,
+            "jwk": jwk, "root_public_keys": written,
         },
         "macaroon": {
             "root_key": "per resource server; carried (sealed) on the \

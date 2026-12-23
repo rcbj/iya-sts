@@ -23,6 +23,7 @@ use sts_gnap::store::Grant;
 use sts_logout::ports::GnapPort;
 use sts_mgmt_api::request::Query;
 
+use super::signals::Transmitter;
 use super::{console, mint_over, Door, Gnap};
 
 /// The person's page draws this many (`portal_gnap.ts`).
@@ -42,9 +43,12 @@ pub struct Carrying<'a> {
     pub peer: Option<&'a TlsPeer>,
 }
 
-/// The family, once it is declared.
+/// The family, once it is declared, and what sends its events.
 #[derive(Clone, Default)]
-pub struct Seam(Arc<OnceLock<Weak<Gnap>>>);
+pub struct Seam {
+    joined: Arc<OnceLock<Weak<Gnap>>>,
+    pub(super) transmitter: Arc<OnceLock<Transmitter>>,
+}
 
 // Who ends a grant from outside the protocol, and why.
 fn ending(how: &Json) -> Ending {
@@ -64,14 +68,14 @@ fn ending(how: &Json) -> Ending {
 impl Seam {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn join(&self, family: &Arc<Gnap>) {
-        if self.0.set(Arc::downgrade(family)).is_err() {
+        if self.joined.set(Arc::downgrade(family)).is_err() {
             tracing::debug!("gnap: the family was declared already.");
         }
     }
 
     // A hot path (every operation here): no span.
-    fn family(&self) -> Option<Arc<Gnap>> {
-        self.0.get()?.upgrade()
+    pub(super) fn family(&self) -> Option<Arc<Gnap>> {
+        self.joined.get()?.upgrade()
     }
 
     /// `gnap_rs.authenticate()` for another family's gate: the token is this

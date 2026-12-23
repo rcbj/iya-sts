@@ -44,7 +44,7 @@ use sts_gnap::rights::{
 };
 use sts_gnap::service::{
     Event, Finish, IssuanceRefused, Issued, Outcome, RightsPolicy, Seen,
-    Service, Settings,
+    Service, Settings, Signal,
 };
 use sts_gnap::store::{Claim, Claiming, StorePorts, Table};
 use sts_gnap::subject::{Person, Release, SamlRead, SubjectPorts};
@@ -954,6 +954,30 @@ impl World {
     }
 }
 
+impl World {
+    // Never an operation's failure: what is told of it is not what it did.
+    fn signalled(&self, signal: &Signal<'_>) {
+        if let Signal::Approver { client, username } = signal {
+            self.parts.stores.note_approver(client, username);
+            return;
+        }
+        let gnap = &self.parts.shared.deps.oauth.gnap;
+        let (Some(send), Some(family)) =
+            (gnap.transmitter.get(), gnap.family())
+        else {
+            tracing::debug!("gnap: nothing transmits an event here.");
+            return;
+        };
+        let event =
+            super::signals::event_of(signal, self.bases.first().cloned());
+        if let (true, Some(event), Some(runtime)) =
+            (self.on("gnap.caepEvents"), event, family.runtime.get())
+        {
+            send(runtime, event);
+        }
+    }
+}
+
 impl Service for World {
     #[tracing::instrument(level = "debug", skip_all)]
     fn settings(&self) -> Settings {
@@ -1334,10 +1358,7 @@ impl Service for World {
                 }
                 self.audit(said);
             }
-            // No Shared Signals transmitter is wired here.
-            Event::Signal(_) => {
-                tracing::debug!("gnap: a signal nobody transmits");
-            }
+            Event::Signal(signal) => self.signalled(&signal),
         }
     }
 }

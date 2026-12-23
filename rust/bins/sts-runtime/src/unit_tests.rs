@@ -727,11 +727,13 @@ async fn every_declared_store_does_what_it_declares() {
             );
             continue;
         }
-        // Rows of this shape: a count, or a record.
+        // Rows of this shape: a count, a record, or a list of names.
         let row = |n: i64| {
             let record = json!({ "n": n, "when": n, "updatedAt": n });
             let presented = json!({ "chain": [], "until": n });
-            let kinds = [record, presented, json!(n), json!(n.to_string())];
+            let names = json!([n.to_string()]);
+            let kinds =
+                [record, presented, json!(n), json!(n.to_string()), names];
             let typed = crate::family_oid4vc::example_row(&h.handle, n);
             typed.into_iter().chain(kinds).find(|v| {
                 h.access.write(REALM, "probe", Some(v.clone())).is_ok()

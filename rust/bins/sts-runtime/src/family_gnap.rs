@@ -69,6 +69,7 @@ mod gnap_tests;
 mod pages;
 mod seam;
 mod service;
+pub(crate) mod signals;
 mod stores;
 mod tokens;
 
@@ -241,23 +242,21 @@ impl Call<'_> {
 
     // The authorization server the path names, or the answer that ends it.
     fn server(&self, name: &str) -> Result<String, Response> {
-        let bad = || {
-            error(
-                400,
-                "invalid_request",
-                "as is not the name of an authorization server.",
-                codes::STS_GNAP_0162,
-            )
+        let bad = |said: &str| {
+            error(400, "invalid_request", said, codes::STS_GNAP_0162)
         };
-        let name =
-            sts_http::cors::percent_decode_strict(name).ok_or_else(bad)?;
+        const SPELLED: &str = "the params parameter \"as\" is not \
+            acceptable: must be printable ASCII with no spaces.";
+        let name = sts_http::cors::percent_decode_strict(name)
+            .filter(|name| name.bytes().all(|b| (0x21..=0x7e).contains(&b)))
+            .ok_or_else(|| bad(SPELLED))?;
         if RESERVED.contains(&name.as_str())
             || RESERVED_TOO.contains(&name.as_str())
         {
             return Err(self.nowhere());
         }
         if !sts_oauth::jwt_access_token::is_server_id(&name) {
-            return Err(bad());
+            return Err(bad("as is not the name of an authorization server."));
         }
         let servers = &self.world.parts.shared.deps.oauth.servers;
         servers.ensure(&name, true, true);
