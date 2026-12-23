@@ -498,16 +498,15 @@ class AgentEvidenceMail {
       logger.debug("Leaving AgentEvidenceMail.open(). Refused.");
       return out;
     }
-    // Whether the caller is the person it was sent to, and whether that
-    // person is still anything to the agent, are one question.
+    // Whether the caller is the person it was sent to (`offer()` takes no
+    // group), and whether that person is still anything to the agent, are
+    // one question.
     const role = this.roleOf(row.addresseeDn, row.agentId);
     const caller = this.callerOf(record.caller, 'none');
-    // The person themselves, and no group they are in.
-    const own = { ...caller, keys: caller.dn ? caller.keys.slice(0, 1) : [] };
     const barred = this.barred(caller, row.agentId, act,
       ['answer-link', 'address'], {
         addressee: role ? [role] : [],
-        relations: this.deps.administration().relations(own,
+        relations: this.deps.administration().relations(caller,
           { addressee: [row.addresseeDn] }),
         codes: { addressee: [AgentEvidenceMail.CODE_NO_LONGER, NO_LONGER] }
       });

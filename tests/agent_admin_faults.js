@@ -382,9 +382,7 @@ async function directory(t, mode) {
 // What an agent's entry says that gives nobody anything. An attribute that is
 // not here has to be `@protectedField` in its model.
 const DESCRIPTIVE = ['stsagentdisplayname', 'stsagentpurpose', 'description',
-                     'stsagentcapability',
-                     // Read by the statistics alone (`agent_metrics.ts`).
-                     'stsagentcounted'];
+                     'stsagentcapability'];
 
 function model(t) {
   log.debug('Entering model().');

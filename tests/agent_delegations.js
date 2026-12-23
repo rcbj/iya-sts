@@ -72,6 +72,7 @@ const PARTY = 'That party is not a person, a group, an application, ' +
   'or an agent.';
 const SPONSOR_SENTENCE = 'The sponsor is not a person, a group, or ' +
   'an application.';
+const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const DIRECTION = 'There is no delegation in that direction.';
 const ALREADY = 'There is already a delegation in that direction.';
 const NOT_LIVE = 'That delegation is not live.';
@@ -89,6 +90,7 @@ const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 
 const MISSING_CODE = 'STS-AGENT-0081';
+const DELEGATE_CODE = 'STS-AGENT-0717';
 const DIRECTION_CODE = 'STS-AGENT-0072';
 const WIDEN_CODE = 'STS-AGENT-0073';
 const DEPTH_CODE = 'STS-AGENT-0074';
@@ -286,7 +288,7 @@ function oneWay(t) {
   expect(t, backHop, DIRECTION_CODE, DIRECTION,
     '1. directHop refuses the reverse direction');
   expect(t, grant(eng, { delegator: AGENT_A, delegate: PERSON }),
-    DIRECTION_CODE, DIRECTION,
+    DELEGATE_CODE, DELEGATE,
     '1. nor may one be granted that way, or be told of the other');
   const grouped = grant(eng, { delegator: GROUP, delegate: AGENT_B });
   const app = grant(eng, { delegator: APP, delegate: AGENT_C });

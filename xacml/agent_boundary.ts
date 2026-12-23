@@ -158,6 +158,10 @@ const REASON = NS + 'reason';
 const BY_VALUE: string[] = ['not-held', 'uncovered'];
 const OUTSIDE = NS + 'outside';
 
+// The never rule says it the other way about: the values that are on no never
+// list, since a policy can only name what begins with none of a list.
+const CLEAR = NS + 'clear';
+
 /** The approvals a delegation may ask for, weakest first. */
 const APPROVALS = Object.freeze(['none', 'ciba', 'webauthn']);
 
@@ -447,7 +451,11 @@ class AgentBoundary {
                    BY_VALUE.indexOf(one[0]) < 0 ? [] : [{
                      attributeId: OUTSIDE, category: null, issuer: null,
                      expression: AgentBoundary.outside(FACT.ASKED,
-                                                       FACT.PASSED) }]) }],
+                                                       FACT.PASSED) }]).concat(
+                   one[0] !== 'never' ? [] : [{
+                     attributeId: CLEAR, category: null, issuer: null,
+                     expression: AgentBoundary.outside(FACT.WANTED,
+                       FACT.FORBIDDEN) }]) }],
                advice: [] };
     });
     rules.push({ id: id + ':rule:delegated', effect: model.EFFECT.PERMIT,
@@ -479,5 +487,6 @@ export = {
   OBLIGATION: OBLIGATION,
   REASON: REASON,
   OUTSIDE: OUTSIDE,
+  CLEAR: CLEAR,
   build: (): Json => AgentBoundary.build()
 };

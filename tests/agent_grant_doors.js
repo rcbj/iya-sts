@@ -892,7 +892,9 @@ async function run(t) {
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal',
-        STS_LOG_LEVEL: 'fatal', AGD_ROOT: ROOT, AGD_OUT: out }),
+        STS_LOG_LEVEL: 'fatal', AGD_ROOT: ROOT, AGD_OUT: out,
+        STS_AGENTS_OPERATION_CLASSES:
+          process.env.STS_AGENTS_OPERATION_CLASSES }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT
     });
   let findings = null;

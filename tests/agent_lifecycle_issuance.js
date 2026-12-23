@@ -31,7 +31,7 @@
 
 delete process.env.CONFIG_FILE;
 // The operations the agents here run with nobody asked (`agent_class_rule.ts`).
-process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read,life.read=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -420,6 +420,6 @@ module.exports = {
   name: 'agent_lifecycle_issuance',
   describe: 'An agent that is expired, suspended or ended is issued ' +
     'nothing, and neither is one below it (#3028)',
-  run: require('./tools/operation_classes').during('read=read',
+  run: require('./tools/operation_classes').during('read=read,life.read=read',
     run)
 };

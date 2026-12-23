@@ -2885,11 +2885,12 @@ grant form reads on each request; `/admin-api` has no such bound.
 ## `portal_agent_evidence.ts`: the page a mailed link opens (#3028, 2026-12-23)
 
 `/portal/agent-evidence` is where a person answers a workload-evidence link
-(`common/agent_evidence_mail.ts` decides everything about it).
+(`common/agent_evidence_mail.ts` gathers the facts and asks).
 
 * **It is a `person` page with a link's token**, the only one. The link says
-  which request this is and the access token says who is answering; the two
-  are compared. So the operation and the page each carry `linkToken: true`,
+  which request this is and the access token says who is answering, and
+  whether they may is the access-control policy's (`agent-evidence`, `read`
+  and `submit`, asked with the relation `addressee`). So the operation and the page each carry `linkToken: true`,
   and the runtime sends the fragment's token as `X-Link-Token` to such a page
   and to no other: an undeclared header is refused.
 * **It is not in the column**, so it has no `portalPages` setting.

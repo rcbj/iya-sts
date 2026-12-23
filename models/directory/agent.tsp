@@ -210,7 +210,7 @@ model Agent {
   })
   stsAgentDrill?: DirectoryJson;
 
-  @protectedField(#{why: "It decides which credentials are the agent."})
+  @protectedField(#{why: "It decides whether the statistics count the agent."})
   @attr(#{
     kind: "single",
     what: "TRUE once this service has counted the agent in its statistics, so that it is counted once. Every entry this service writes carries it; one an LDAP client added gets it when the agent is first used."

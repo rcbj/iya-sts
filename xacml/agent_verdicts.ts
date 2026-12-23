@@ -567,10 +567,17 @@ class AgentVerdicts {
     if (answer.decision === model.DECISION.DENY) {
       const reason = String((said && (said.lexical !== undefined
         ? said.lexical : said.value)) || '');
+      const listed = function (id: string): string[] {
+        return found ? found.assignments.filter((one: Json) =>
+          one.attributeId === id).map((one: Json) => String(one.value)) : [];
+      };
+      // The never rule names what is clear of the list. Whatever it does not
+      // name is refused, so an answer that names nothing refuses it all.
+      const clear = new Set(listed(boundary.CLEAR));
       out = { reason: reason,
-        outside: new Set(found ? found.assignments.filter((one: Json) =>
-          one.attributeId === boundary.OUTSIDE).map((one: Json) =>
-          String(one.value)) : []),
+        outside: new Set(reason === 'never'
+          ? AgentVerdicts.wanted(questions).filter((one) => !clear.has(one))
+          : listed(boundary.OUTSIDE)),
         why: 'the delegation boundary denied it: ' +
           (reason || 'it gave no reason') };
     } else if (answer.decision !== model.DECISION.PERMIT ||
@@ -667,7 +674,8 @@ class AgentVerdicts {
     while (got) {
       const { reason, why, outside } = got;
       const named = kept.filter((one) =>
-        AgentVerdicts.askedOf(one, facts).some((text) => outside.has(text)));
+        AgentVerdicts.askedOf(one, facts).concat(AgentVerdicts.wanted([one]))
+          .some((text) => outside.has(text)));
       // Nothing named, or nothing this service asked: all of it is refused.
       const gone = new Set(named.length ? named : kept);
       gone.forEach((one) => refused.set(one, { reason: reason, why: why,
@@ -715,7 +723,7 @@ class AgentVerdicts {
             [{ operation: facts.approvedFor.operation,
                resource: facts.approvedFor.resource }]) : [] }));
         if (!said.permit) {
-          out.dropped.push({ question: one, reason: said.reason,
+          out.dropped.push({ question: one, reason: said.reason || 'policy',
                              code: said.code, why: said.why });
         }
         return said.permit;

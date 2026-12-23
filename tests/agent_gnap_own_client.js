@@ -35,7 +35,8 @@
 
 delete process.env.CONFIG_FILE;
 // The operations the agents here run with nobody asked (`agent_class_rule.ts`).
-process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+process.env.STS_AGENTS_OPERATION_CLASSES =
+  'read=read,stay.b=read,pay.read=read';
 
 const { GnapGrants } = require('../gnap/gnap_grants');
 const agents = require('../common/agents');
@@ -490,6 +491,6 @@ module.exports = {
   name: 'agent_gnap_own_client',
   describe: 'An agent that authenticates as its own GNAP client ' +
     'still needs a live relationship (#3028)',
-  run: require('./tools/operation_classes').during('read=read',
+  run: require('./tools/operation_classes').during('read=read,stay.b=read,pay.read=read',
     run)
 };

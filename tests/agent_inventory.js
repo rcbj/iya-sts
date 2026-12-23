@@ -20,7 +20,6 @@
 
 process.env.STS_LOG_LEVEL = process.env.STS_LOG_LEVEL || 'fatal';
 
-const errorCodes = require('../common/error_codes');
 const register = require('../common/agents');
 const inventory = require('../common/agent_inventory');
 const administration = require('../common/agent_administration');
@@ -84,7 +83,8 @@ async function run(t) {
   t.equal(row.reach.map((one) => one.id).join(), 'd1,d2',
     '1. every live delegation, and not a suspended or a stopped one');
   t.equal(row.reach[0].operations.join(),
-    'file=reversible,sign=unclassified', '1. with each operation\'s class');
+    'file=reversible+unclassified,sign=unclassified',
+    '1. with each operation\'s class, and that the realm gave it none');
   t.check(row.runsAs.join() === 'oauth-client filer' &&
     row.hosts.join() === 'cellar (h1)' &&
     row.lastSession === '2026-12-02T00:00:00.000Z',
@@ -145,7 +145,7 @@ async function run(t) {
     '1. and each live delegation as a row');
     const job = { source: 'agents', owner: 'olga', ownerRealm: '' };
     const who = { subject: 'rita', username: 'rita', kind: 'user', realm: '' };
-    t.equal(errorCodes.codeOf(AgentRows.resultRefusal(job, who)),
+    t.equal(AgentRows.resultRefusal(job, who).code,
       'STS-AGENT-0733', '4. a finished report is not given to another reader');
     t.check(AgentRows.resultRefusal(job, Object.assign({}, who,
       { subject: 'olga' })) === null &&

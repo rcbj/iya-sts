@@ -52,7 +52,11 @@ function detail(operation, resource) {
 // A token exchange's code, or '' for a token.
 async function code(w, over) {
   log.debug('Entering code().');
-  const got = await world.exchange(w, over);
+  const oauth2 = require('../oauth-oidc/oauth2');
+  // As the token endpoint asks: what a detail may ride on is judged after.
+  const got = new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps())
+    .withoutStrayTransaction(await world.exchange(w, over),
+      over && over.details);
   log.debug('Leaving code().');
   return got.refused ? got.code : '';
 }
