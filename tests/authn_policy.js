@@ -307,7 +307,7 @@ function kinds(t) {
       return k.id;
     }).join(',') ===
               'password,authn,serviceAccount,passkey,locale,attributes,' +
-              'postLogin,agentApproval' &&
+              'postLogin' &&
             !!view.password &&
             !!view.authn && !!view.serviceAccount &&
             Array.isArray(view.password.doors) && !!view.password.generator,
