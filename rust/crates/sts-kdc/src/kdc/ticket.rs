@@ -42,6 +42,7 @@ pub mod option {
 pub mod flag {
     pub const FORWARDABLE: u32 = 1;
     pub const FORWARDED: u32 = 2;
+    pub const INVALID: u32 = 7;
     pub const RENEWABLE: u32 = 8;
     pub const INITIAL: u32 = 9;
     pub const PRE_AUTHENT: u32 = 10;
@@ -50,6 +51,23 @@ pub mod flag {
     pub const OK_AS_DELEGATE: u32 = 13;
     pub const ENC_PA_REP: u32 = 15;
     pub const ANONYMOUS: u32 = 16;
+}
+
+/// Why a presented ticket may not be used yet (RFC 4120 section 3.2.3,
+/// `KRB_AP_ERR_TKT_NYV`), put after "the ticket": its start, which is its
+/// authtime where it names none, is further ahead than the skew allows, or
+/// it carries the INVALID flag. Every ticket somebody presents is asked.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn not_yet_valid(
+    ticket: &EncTicketPart,
+    now_ms: i64,
+    skew_ms: i64,
+) -> Option<&'static str> {
+    if ticket.flags.contains(&flag::INVALID) {
+        return Some("carries the INVALID flag");
+    }
+    let start = ms_of(ticket.starttime.unwrap_or(ticket.authtime));
+    (start > now_ms.saturating_add(skew_ms)).then_some("is not yet valid")
 }
 
 /// The most a ticket's encoded claims may be (`PAC_CLAIMS_MAX_BYTES`).
@@ -522,5 +540,46 @@ impl Kdc<'_> {
                 rodc_identifier: None,
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sts_kerberos::messages::EncryptionKey;
+
+    use super::*;
+
+    #[test]
+    fn a_ticket_is_used_from_its_start_on() {
+        const NOW: i64 = 1_800_000_000_000;
+        const SKEW: i64 = 300_000;
+        let at = |after: i64| krb_time(NOW + after);
+        let ticket =
+            |start: Option<i64>, auth: i64, flags: &[u32]| EncTicketPart {
+                flags: flags.to_vec(),
+                key: EncryptionKey::new(18, vec![0; 32]),
+                crealm: "EXAMPLE.COM".to_string(),
+                cname: PrincipalName::new(1, &["alice"]),
+                transited: None,
+                authtime: at(auth),
+                starttime: start.map(at),
+                endtime: at(3_600_000),
+                renew_till: None,
+                caddr: None,
+                authorization_data: None,
+            };
+        let early = Some("is not yet valid");
+        let invalid = Some("carries the INVALID flag");
+        for (name, ticket, said) in [
+            ("ordinary", ticket(Some(-1000), -1000, &[10]), None),
+            ("inside", ticket(Some(SKEW), -1000, &[]), None),
+            ("beyond", ticket(Some(SKEW + 1000), -1000, &[]), early),
+            ("no start", ticket(None, SKEW, &[]), None),
+            ("no start, beyond", ticket(None, SKEW + 1000, &[]), early),
+            ("its start counts", ticket(Some(0), SKEW + 1000, &[]), None),
+            ("INVALID", ticket(Some(-1000), -1000, &[7]), invalid),
+        ] {
+            assert_eq!(not_yet_valid(&ticket, NOW, SKEW), said, "{name}");
+        }
     }
 }

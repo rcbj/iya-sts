@@ -17542,6 +17542,11 @@
    "spec": "RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm"
   },
   {
+   "code": "STS-KRB-0279",
+   "summary": "A Kerberos ticket was presented before its start time, or carries the INVALID flag.",
+   "spec": "RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33)"
+  },
+  {
    "code": "STS-LDAP-0001",
    "summary": "An LDAP simple bind presented the reserved password this service refuses in every protocol.",
    "spec": "LDAP invalidCredentials (49)"

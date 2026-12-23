@@ -112,6 +112,10 @@ const JOBS: &[(&str, &str)] = &[
         "a page of entries at a time, each a unit of its own",
     ),
     (
+        "bins/sts-runtime/src/family_kerberos.rs|grace_job",
+        "one row for a realm, written once under a claim",
+    ),
+    (
         "bins/sts-runtime/src/main.rs|register_renew_job",
         "certificates of this process, in no store",
     ),
@@ -176,6 +180,14 @@ const JOBS: &[(&str, &str)] = &[
 /// `file|function`, once for each connection made outwards, and why it may
 /// be made there.
 const OUTBOUND: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/family_kerberos/sockets.rs|listen",
+        "the KDC's own listener, which only answers",
+    ),
+    (
+        "bins/sts-runtime/src/outbound/mod.rs|dial",
+        "the caller says what it does there, and a change is held back",
+    ),
     (
         "crates/sts-audit/src/export/transport.rs|open",
         "the export job, of rows in the log already",

@@ -1050,6 +1050,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
             registry: registry.clone(),
@@ -1064,12 +1065,15 @@ impl Stack {
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
             sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
             serial: admin_stack.serial.clone(),
-        });
+            caches: caches.clone(),
+            clustered,
+        })?;
         for job in families.jobs() {
             scheduler.register(job)?;
         }
@@ -1201,6 +1205,12 @@ impl Stack {
             .await
             .map_err(|e| e.to_string())?;
         self.trust.certificates_of(authority.clone());
+        self.families.opened(&crate::family::Opened {
+            pki: authority.clone(),
+            barrier: self.barrier.clone(),
+            gate: self.gate.clone(),
+            load: self.load.clone(),
+        });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
         }
@@ -1327,6 +1337,7 @@ impl Stack {
     /// store.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
+        self.families.stop();
         self.scheduler.stop();
         // Before the last flush: a request in flight, and the work it has on
         // a crypto thread, may still write.

@@ -47,6 +47,7 @@ fn ask(url: &str) -> Ask<'_> {
         identity: None,
         exemption: Exemption::default(),
         signed_artifact: false,
+        effect: Effect::Asks,
     }
 }
 
@@ -147,6 +148,48 @@ async fn secure(
 }
 
 const PLAIN: (&str, &str) = ("federation.outboundAllowHttp", "true");
+
+/// A rollback could not take it back: what changes something at the other
+/// party does not leave from inside a unit, and a question does.
+#[tokio::test]
+async fn a_write_is_not_sent_from_inside_a_unit() {
+    let on = [PLAIN, ("persistence.atomicUnits", "true")];
+    let (stack, door) = door(&on);
+    let (port, served, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/echo?token=a");
+    let with = |method: Method, effect: Effect| Ask {
+        method,
+        effect,
+        ..ask(&url)
+    };
+    let write = || door.send(with(Method::POST, Effect::Changes));
+    let there = Destination {
+        host: "127.0.0.1".into(),
+        port,
+        address: None,
+        path: None,
+        tls: None,
+    };
+    let work = async {
+        // Whatever the caller says of a DELETE, it is no question.
+        let called = door.send(with(Method::DELETE, Effect::Asks)).await;
+        let opened = door.connect(&there, Effect::Changes).await;
+        for held in [write().await.err(), called.err(), opened.err()] {
+            let held = held.unwrap();
+            assert_eq!(held.how, How::InUnit);
+            assert_eq!(held.code, Some(codes::STS_STORE_0212));
+        }
+        assert_eq!(served.load(Ordering::SeqCst), 0, "it was sent");
+        door.send(ask(&url)).await.unwrap();
+        door.send(with(Method::POST, Effect::Asks)).await.unwrap();
+        door.connect(&there, Effect::Asks).await.unwrap();
+        assert_eq!(served.load(Ordering::SeqCst), 2);
+        sts_core::unit::outside(write()).await.unwrap().unwrap();
+    };
+    stack.units.run("a test", work, |()| true).await;
+    assert_eq!(served.load(Ordering::SeqCst), 3);
+    write().await.unwrap();
+}
 
 #[tokio::test]
 async fn a_request_goes_out_as_it_was_asked_and_a_redirect_comes_back() {
@@ -269,7 +312,8 @@ async fn a_server_is_who_was_asked_for_or_nothing_is_sent() {
     let anchors = vec![own.cert_pem.clone()];
     let (port, served, _tasks) = secure(&own).await;
     for host in ["localhost", "LOCALHOST", "127.0.0.1"] {
-        let opened = door.connect(&to(host, port, &anchors)).await;
+        let opened =
+            door.connect(&to(host, port, &anchors), Effect::Asks).await;
         assert!(opened.is_ok(), "{host}: {:?}", opened.err());
     }
     for (host, anchors) in [
@@ -281,7 +325,10 @@ async fn a_server_is_who_was_asked_for_or_nothing_is_sent() {
             &vec![certificate("localhost", &[]).cert_pem.clone()],
         ),
     ] {
-        let refused = door.connect(&to(host, port, anchors)).await.err();
+        let refused = door
+            .connect(&to(host, port, anchors), Effect::Asks)
+            .await
+            .err();
         assert_eq!(refused.unwrap().how, How::Peer, "{host}");
     }
     assert_eq!(served.load(Ordering::SeqCst), 0);
@@ -328,8 +375,8 @@ async fn a_connection_waits_for_a_place_and_gives_it_back() {
         tls: None,
         ..to("127.0.0.1", port, &[])
     };
-    let first = door.connect(&there).await.unwrap();
-    let mut second = pin!(door.connect(&there));
+    let first = door.connect(&there, Effect::Asks).await.unwrap();
+    let mut second = pin!(door.connect(&there, Effect::Asks));
     assert!(timeout(Duration::from_millis(200), second.as_mut())
         .await
         .is_err());
