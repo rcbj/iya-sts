@@ -1367,6 +1367,44 @@ async fn an_operation_that_is_not_kept_uses_nothing_up() {
 
 // ---------------------------------------------------------------------------
 // Two nodes.
+/// Who approved an application is forgotten with the person SCIM deletes, in
+/// their realm, and nobody else is: somebody made again under the name
+/// approved nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_person_approved_nothing() {
+    for atomic in [false, true] {
+        for (prefix, realm) in [("", "default"), ("/realm/acme", "acme")] {
+            let on = Service::start(plain(atomic)).await;
+            let handle = on.stack.handles.handle_for("gnap.approvers").unwrap();
+            let approvers = |realm: &str| handle.access.read(realm, "app");
+            let all = json!(["ann", "bea"]);
+            for one in ["default", "acme"] {
+                handle.access.write(one, "app", Some(all.clone())).unwrap();
+            }
+            let users = format!("{}{prefix}/scim/v2/Users", on.base);
+            let scim = |method: &str, url: &str, body: &Json| {
+                let mut ask = Ask::json(method, url, body);
+                let basic = STANDARD.encode("admin:password!");
+                ask.headers
+                    .push(("authorization".into(), format!("Basic {basic}")));
+                ask
+            };
+            let body = json!({ "userName": "Ann", "schemas":
+                ["urn:ietf:params:scim:schemas:core:2.0:User"] });
+            let made = on.send(&scim("POST", &users, &body)).await;
+            assert_eq!(made.status, 201, "{}", made.text);
+            let one =
+                format!("{users}/{}", made.json()["id"].as_str().unwrap());
+            let gone = on.send(&scim("DELETE", &one, &Json::Null)).await;
+            assert_eq!(gone.status, 204, "{}", gone.text);
+            assert_eq!(approvers(realm), Some(json!(["bea"])));
+            let other = if realm == "acme" { "default" } else { "acme" };
+            assert_eq!(approvers(other), Some(all));
+            on.stop().await;
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 /// One client's requests at two nodes of one cluster at the same time, on
