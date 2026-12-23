@@ -73,6 +73,23 @@ impl sts_oauth::token_endpoint::People for Dora {
     }
 }
 
+/// The registers, for a token about dora used at one resource.
+struct Staff;
+impl sts_oauth::configured_claims::ConfiguredClaims for Staff {
+    fn jwt_claims(
+        &self,
+        set: &str,
+        about: &sts_oauth::configured_claims::ClaimContext,
+    ) -> Map<String, Json> {
+        assert_eq!((set, &*about.username), ("userinfo", "dora"));
+        assert_eq!(about.audience, ["https://sts.example/resource"]);
+        json!({ "roles": ["staff"], "sub": "somebody", "scope": "all" })
+            .as_object()
+            .unwrap()
+            .clone()
+    }
+}
+
 struct NoSessions;
 impl sts_oauth::token_endpoint::GrantSessions for NoSessions {
     fn ended(&self, _: &str) -> String {
@@ -292,6 +309,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         passwords: None,
         used: None,
         records: None,
+        configured: None,
         requested: None,
         delegation: None,
         acts: None,
@@ -337,6 +355,17 @@ async fn userinfo_refuses_the_token_of_a_person_who_was_deleted() {
     );
     // A subject no directory entry is named by is not a deleted person.
     assert_eq!(endpoint.answer(&ask("sts-user-x")).await.status, 200);
+    // What the registers say of the person is under the protocol's own.
+    let mut told = userinfo(&w, Arc::new(Dora::default()));
+    let tokens = Arc::get_mut(&mut told.tokens).unwrap();
+    tokens.configured = Some(Arc::new(Staff));
+    let body = told.answer(&ask(DORA)).await;
+    let sts_oauth::answer::Body::Raw(body) = body.body else {
+        panic!("no document: {body:?}")
+    };
+    let body: Json = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["roles"], json!(["staff"]), "{body}");
+    assert_eq!(body["sub"], DORA);
     // Development answers under the token's name, as Node does.
     let w = world(json!({}));
     let people = Arc::new(Dora::default());

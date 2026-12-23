@@ -18,9 +18,9 @@
 //!   not here, which is what the enrollment core asks of it anyway ("an
 //!   empty roster grants nothing here").
 //! * The issuance gate is the runtime's, over the policies every issuer
-//!   asks; the signals are [`crate::ports::Quiet`] until their family is in
-//!   the runtime; the audit rows go to the audit log
-//!   the HTTP layer writes its call log to ([`RingAudit`]).
+//!   asks; the signals go to the runtime's one listener ([`ToldOf`]); the
+//!   audit rows go to the audit log the HTTP layer writes its call log to
+//!   ([`RingAudit`]).
 //!
 //! [`EnrollStack::declare`] declares the stores before the store opens;
 //! [`EnrollStack::router`] builds the three families once the certificate
@@ -48,8 +48,10 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::acme::store::AcmeStore;
 use crate::acme::Acme;
+use crate::assertion_keys::AssertionKeys;
 use crate::core::{Core, CoreDeps};
 use crate::est::{Est, EstStore};
+use crate::holder_lock::{HolderLock, Stored};
 use crate::ports::{
     Application, Applications, Entries, EntryRead, PasswordVerdict, Passwords,
     Quiet, Roles, Roster,
@@ -229,6 +231,22 @@ impl Entries for DirectoryEntries {
                     _ => None,
                 }
             })
+            .filter(|(id, _)| !id.is_empty())
+            .collect()
+    }
+
+    // One walk, for the page that lists them.
+    fn people_holding(&self, names: &[&str]) -> Vec<(String, EntryRead)> {
+        let (realm, base) = self.realm();
+        let users = format!(",ou=users,{}", base).to_lowercase();
+        self.directory
+            .realm_entries(&realm)
+            .into_iter()
+            .filter(|(key, e)| {
+                key.ends_with(&users)
+                    && names.iter().any(|name| !first(e, name).is_empty())
+            })
+            .map(|(_, e)| (first(&e, "uid"), read_of(&e)))
             .filter(|(id, _)| !id.is_empty())
             .collect()
     }
@@ -488,6 +506,8 @@ pub struct RuntimeParts {
     pub persistence: Arc<Persistence>,
     pub credentials: Arc<Credentials>,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    /// Who hears of a changed credential.
+    pub signals: Arc<dyn cred_ports::AccountSignals>,
     pub http: Arc<sts_http::HttpLayer>,
     /// The threads passwords, keys and certificates are made on.
     pub crypto: Arc<CryptoPool>,
@@ -520,6 +540,43 @@ impl crate::ports::Audit for RingAudit {
     }
 }
 
+/// A certificate's or another enrolled credential's change, said to the one
+/// port every door says it to (`ssf/account_signals.ts`).
+pub struct ToldOf(pub Arc<dyn cred_ports::AccountSignals>);
+
+impl crate::ports::Signals for ToldOf {
+    /// `certificateChanged(change)`: a credential-change of type x509,
+    /// naming the certificate by its issuer and serial. The certificate
+    /// itself is not part of what is said.
+    fn certificate_changed(&self, event: &Json) {
+        let mut said = event.clone();
+        let Some(said) = said.as_object_mut() else {
+            return;
+        };
+        let pem = said.remove("pem").unwrap_or(Json::Null);
+        let read = sts_crypto::wss_keys::certificate_names(
+            pem.as_str().unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        said.insert("credentialType".into(), json!("x509"));
+        for (name, own) in [("x509Issuer", read.0), ("x509Serial", read.1)] {
+            let given = said.get(name).and_then(Json::as_str);
+            if given.is_none_or(str::is_empty) {
+                said.insert(name.into(), json!(own));
+            }
+        }
+        self.credential_changed(&Json::Object(said.clone()));
+    }
+    fn credential_changed(&self, event: &Json) {
+        self.0.credential_changed(event);
+    }
+    fn credential_compromised(&self, event: &Json) {
+        if !self.0.credential_compromised(event) {
+            tracing::debug!("enrollment: nobody hears of a compromise");
+        }
+    }
+}
+
 /// The three families' stores, declared before the store opens.
 pub struct EnrollStack {
     pub acme: AcmeStore,
@@ -540,6 +597,25 @@ pub struct Families {
     /// What the three have done (`enrollment_monitor.ts`), for the monitor
     /// views; the same instance the core records through.
     pub monitor: Arc<crate::monitor::EnrollmentMonitor>,
+    /// The key pairs people sign assertions about themselves with.
+    pub assertion_keys: AssertionKeys,
+}
+
+/// The holder lock's store: this node's writes, and the others'.
+struct HolderStore(Arc<Persistence>);
+
+impl Stored for HolderStore {
+    fn catch_up(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            // None where there is no store to share with anybody.
+            if self.0.sync_now().await.is_none() {
+                tracing::debug!("holder lock: nothing to catch up with.");
+            }
+        })
+    }
+    fn commit(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(self.0.settle_writes())
+    }
 }
 
 impl EnrollStack {
@@ -574,7 +650,6 @@ impl EnrollStack {
             settings: parts.settings.clone(),
             mode: parts.mode.clone(),
         });
-        let quiet = Arc::new(Quiet);
         let monitor = Arc::new(
             self.monitor
                 .clone()
@@ -609,7 +684,7 @@ impl EnrollStack {
             gate: parts.gate.clone(),
             fields: parts.fields.clone(),
             audit: Arc::new(RingAudit(parts.http.audit_log())),
-            signals: quiet.clone(),
+            signals: Arc::new(ToldOf(parts.signals.clone())),
             monitor: monitor.clone(),
             keystore,
             claims: parts.claims.clone(),
@@ -618,7 +693,19 @@ impl EnrollStack {
                 Arc::new(MemoryBuckets::default()),
             )),
         });
+        let assertion_keys = AssertionKeys {
+            entries: core.d.entries.clone(),
+            authority: core.d.authority.clone(),
+            settings: core.d.settings.clone(),
+            keystore: core.d.keystore.clone(),
+            signals: core.d.signals.clone(),
+            lock: HolderLock {
+                claims: core.d.claims.clone(),
+                stored: Arc::new(HolderStore(parts.persistence.clone())),
+            },
+        };
         Arc::new(Families {
+            assertion_keys,
             acme: Acme::new(core.clone(), self.acme.clone()),
             est: Est::new(core.clone(), self.est.clone()),
             scep: Scep::new(core.clone(), self.scep.clone()),
