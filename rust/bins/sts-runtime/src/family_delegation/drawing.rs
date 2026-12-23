@@ -408,30 +408,6 @@ pub fn hex_path(x: f64, y: f64, w: f64, h: f64) -> String {
     )
 }
 
-/// `edgeSample()`: a line as the key shows it.
-// A hot path: no span.
-pub fn edge_sample(colour: &str, dash: &str) -> String {
-    let stroke = 1.8;
-    let tail = TAIL_R / 10.0 * TAIL_SIZE * stroke;
-    let head = 7.0 * stroke;
-    let to = round(58.0 - head);
-    let dash = match dash {
-        "" => String::new(),
-        dash => format!(" stroke-dasharray=\"{dash}\""),
-    };
-    format!(
-        "<circle cx=\"{}\" cy=\"20\" r=\"{}\" fill=\"{colour}\"/><path \
-         d=\"M{} 20H{to}\" stroke=\"{colour}\" stroke-width=\"{stroke}\" \
-         fill=\"none\"{dash}/><path d=\"M{to} {}L58 20L{to} {}z\" \
-         fill=\"{colour}\"/>",
-        round(4.0 + tail),
-        round(tail),
-        round(4.0 + tail * 2.0),
-        round(20.0 - head / 2.0),
-        round(20.0 + head / 2.0)
-    )
-}
-
 /// `edgeLook()`: a line's colour, dash and weight.
 fn line_look(edge: &Json) -> (&'static str, &'static str, f64) {
     let gap = if edge["skipped"].as_array().is_some_and(|s| !s.is_empty()) {

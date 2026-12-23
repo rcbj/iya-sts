@@ -17,7 +17,6 @@
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
@@ -914,6 +913,3 @@ pub fn by_activity(a: &Json, b: &Json) -> Ordering {
         .cmp(&number(a, "lastAt"))
         .then_with(|| locale_compare(text(a, "key"), text(b, "key")))
 }
-
-/// The acts of a request, shared by its views.
-pub type Shown = Arc<Acts>;

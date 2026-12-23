@@ -102,14 +102,14 @@ impl Delegation {
         }))
     }
 
-    fn realm(&self) -> Realm {
+    fn realm(&self, base: &str) -> Realm {
         let id = realm::current_id();
         let registry = &self.shared.deps.registry;
         let name = registry.get(&id).map(|r| r.name.clone());
         Realm {
             name: name.unwrap_or_else(|| id.clone()),
             is_default: id == realm::DEFAULT_ID,
-            issuer: crate::saml::issuer_of(&self.shared.deps.settings, ""),
+            issuer: crate::saml::issuer_of(&self.shared.deps.settings, base),
             id,
         }
     }
@@ -141,7 +141,7 @@ impl Family for Delegation {
             q: asked.query,
             links: query_one(asked.query, "format") != "svg",
             names: Names::new(apps, &*self.acts.identity_key, kerberos_realm),
-            realm: self.realm(),
+            realm: self.realm(asked.base),
             acts: Acts::read(&self.acts, &self.shared.deps.persistence),
             looking: Looking {
                 door: &self.shared.door,
