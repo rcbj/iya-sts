@@ -53,6 +53,8 @@ interface Wanted extends Asking {
   priorSessionId?: string;
   // The door settles an approval next, where the delegation asks for one.
   settles?: boolean;
+  // Told the policies' refusal, where a protocol has more than one error.
+  onRefusal?: (verdict: Verdict) => void;
 }
 
 interface IssuanceDeps {
@@ -223,6 +225,9 @@ class AgentIssuance {
     }
     if (!verdict.ok) {
       this.record(about, verdict, action, '');
+      if (wanted.onRefusal) {
+        wanted.onRefusal(verdict);
+      }
       log.debug("Leaving AgentIssuance.issue(). Refused.");
       return this.deps.verdicts.refusal(verdict,
         (verdict.refused as Json).reason === 'uncovered' ? EMPTY : undefined);

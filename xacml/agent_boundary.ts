@@ -105,6 +105,10 @@ const FACT = Object.freeze({
   ATTESTATION: NS + 'attestation',
   ATTESTATION_REQUIRED: NS + 'attestation-required',
   COMPROMISED: NS + 'compromised',
+  // The status of the credential an outside platform's agent is known by.
+  CREDENTIAL: NS + 'credential-status',
+  // Whether a platform's registration lets a first use make an agent.
+  FIRST_USE: NS + 'first-use',
   // "<agent> <delegation> <audience>" of the session and of the question.
   SESSION_FOR: NS + 'session-for',
   SESSION_ASKED: NS + 'session-asked',
@@ -123,6 +127,9 @@ const ACTION = Object.freeze({
   RUN: 'run',
   DELEGATE: 'delegate',
   REDELEGATE: 'redelegate',
+  // A platform names an agent nobody has registered: may one be made, with
+  // the delegation proposed for it.
+  FIRST_USE: 'first-use',
   // The doors'.
   OPEN_SESSION: 'open-session',
   ISSUE: 'issue',
@@ -258,15 +265,16 @@ class AgentBoundary {
     const parties = A.env(FACT.PARTY);
     return [
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
-        'with client credentials, on no delegation.', A.both([
+        'with client credentials, or for a credential about itself, on no ' +
+        'delegation.', A.both([
         A.doing(HOSTED.concat([ACTION.USE])),
         A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                    B.value(TYPE.STRING, 'delegation'))),
         A.not(A.both([
           same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                B.value(TYPE.STRING, 'itself')),
-          same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
-               B.value(TYPE.STRING, 'client_credentials'))]))])],
+          A.within(A.env(AGENT.GRANT), A.words(['client_credentials',
+                                                'agent-credential']))]))])],
       // Before the direction, which would refuse some of the same chains.
       ['not-person', 'An identity assertion is about a person, who let the ' +
         'agent act.', when([ACTION.ISSUE], chain(A.both([
@@ -299,6 +307,9 @@ class AgentBoundary {
           A.bag(FACT.LINK_START, TYPE.DATETIME)])]))],
       ['depth', 'A link leaves room for each link below it.', chain(A.any([
         A.below(FACT.LINK_DEPTH, '1'), A.below(FACT.DEPTH_MARGIN, '0')]))],
+      ['first-use-off', 'An agent is made at its first use only where the ' +
+        'platform\'s registration says so.', when([ACTION.FIRST_USE],
+        A.not(A.one(FACT.FIRST_USE, TYPE.BOOLEAN, 'boolean')))],
       ['named', 'A link names whom its agent may let act.', chain(
         A.not(A.within(A.bag(FACT.LINK_TO), A.bag(FACT.LINK_NAMES))))],
       ['approval-unknown', 'Every link asks for an approval this service ' +
@@ -307,8 +318,8 @@ class AgentBoundary {
       // A link nobody could say this of is not in the second bag.
       ['no-operations', 'Every link lists the operations its agent may ' +
         'carry out. One that lists none gets no token, approved or not.',
-        when([ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.USE],
-          chain(A.not(A.within(A.env(FACT.LINK),
+        when([ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.USE,
+          ACTION.FIRST_USE], chain(A.not(A.within(A.env(FACT.LINK),
                                A.bag(FACT.LISTS_OPERATIONS)))))],
       ['widened', 'A link lists, asks for and lasts no more than its parent.',
         chain(A.any([A.below(FACT.MARGIN, '0'),
@@ -354,6 +365,9 @@ class AgentBoundary {
       ['lifecycle', 'Every agent of the chain is active or restricted.', when(
         RUNS, A.not(A.within(A.env(FACT.LIFECYCLES),
                              A.words(['active', 'restricted']))))],
+      ['credential', 'The credential a platform knows the agent by is ' +
+        'active.', when(HOSTED,
+        A.not(A.within(A.bag(FACT.CREDENTIAL), A.words(['active']))))],
       ['sponsor', 'Whoever answers for a delegation, and for the agent, is ' +
         'an enabled entry of this realm.',
         A.not(A.within(A.env(FACT.SPONSORS), A.words(['enabled'])))],

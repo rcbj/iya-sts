@@ -277,6 +277,8 @@ import ScimRealmSchema = require('./scim_realm_schema');
 // authenticated, and by the User ingress before a person is written. A
 // library that registers nothing; `scim_cells.ts` argues every operation.
 import scimCells = require('./scim_cells');
+// The Agent resource over the agent register (#3028).
+import ScimAgents = require('./scim_agents');
 import realms = require('../common/realms');
 // THE SECURITY ADMINISTRATOR'S ROLE (#645): who holds it, a person on the
 // roster or an application that is a member of SECURITY_ADMIN.
@@ -345,6 +347,8 @@ interface ScimDeps {
   adminConsole: { setScimReader?: Fn };
   // The realm's custom attributes and required attributes (#699).
   realmSchema: ScimRealmSchema;
+  // The Agent resource (#3028).
+  agentResource: ScimAgents;
 }
 
 // An express request as this module reads it, with the two members the gate
@@ -510,6 +514,8 @@ const ENDPOINT_WHAT = Object.freeze({
   userReplace: 'Replace.',
   userModify: 'Modify (section 3.5.2), path grammar and all.',
   userDelete: 'Delete.',
+  agents: 'Agents (scim.agents, off by default): the agent register, ' +
+    'through the acts of /admin-api/agents and for whoever may make them.',
   groups: 'Groups, whose members are resolved from member, uniqueMember and ' +
     'memberUid alike.',
   search: 'A query across BOTH resource types at once.',
@@ -703,7 +709,8 @@ class Scim {
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
       adminConsole: adminConsole,
-      realmSchema: new ScimRealmSchema(ScimRealmSchema.defaultDeps(SCIMMY))
+      realmSchema: new ScimRealmSchema(ScimRealmSchema.defaultDeps(SCIMMY)),
+      agentResource: new ScimAgents(ScimAgents.defaultDeps(SCIMMY))
     };
   }
 
@@ -2743,8 +2750,20 @@ class Scim {
         return this.scimmyAttribute(one, false);
       });
       if (!schema.resource && !schema.shipped) {
-        byUrn[schema.id] = new SCIMMY.Types.SchemaDefinition(schema.name,
+        const made = new SCIMMY.Types.SchemaDefinition(schema.name,
           schema.id, schema.description, own);
+        if (schema.register && !schema.extension) {
+          // A resource type of this service's own (#3028): its common
+          // attributes are the model's, as a core schema's are, without the
+          // externalId its register has no place for.
+          made.attributes.splice(0, made.attributes.length,
+            ...scimMap.COMMON.filter(function (one: any) {
+              return one.name !== 'externalId';
+            }).map((one: any) => {
+              return this.scimmyAttribute(one, true);
+            }), ...own);
+        }
+        byUrn[schema.id] = made;
         return;
       }
       // A shipped schema's class, by the name the model gives it; the build
@@ -3531,6 +3550,15 @@ class Scim {
         this.auditScim('group.delete', resource.id, {}, (ctx || {}).req);
         log.debug("Leaving the SCIM Group degress handler.");
       });
+    // THE AGENT RESOURCE (#3028), whose handlers are `scim_agents.ts`'s:
+    // the register's acts, and no directory write of this file's.
+    this.deps.agentResource.declare(schemas[ScimAgents.SCHEMA],
+      schemas[ScimAgents.EXTENSION], {
+        base: (req: ScimRequest): string => {
+          return this.deps.baseUrlOf(req) + BASE;
+        },
+        applyFilter: this.applyFilter.bind(this)
+      });
     log.debug("Leaving Scim.declareResources().");
   }
 
@@ -3717,7 +3745,10 @@ class Scim {
       // create cannot race. `ldap/directory_create_claims.ts` argues it.
       // -----------------------------------------------------------------------
       const given = (body && typeof body === 'object') ? body : {};
-      const held = await directory.claimCreate(type === 'User'
+      // An agent's id is made here and is nobody's name to race for (#3028).
+      const held = type === 'Agent'
+        ? { ok: true, settle: () => undefined }
+        : await directory.claimCreate(type === 'User'
         ? { username: given.userName } : { group: given.displayName });
       if (!held.ok && held.reason === 'name') {
         // 400 invalidValue: the name cannot be stored, and a retry will not
@@ -3971,6 +4002,8 @@ class Scim {
           what: ENDPOINT_WHAT.userDelete },
         { method: '(the same seven)', path: BASE + '/Groups',
           what: ENDPOINT_WHAT.groups },
+        { method: '(the same seven)', path: BASE + '/Agents',
+          what: ENDPOINT_WHAT.agents },
         { method: 'POST', path: BASE + '/.search',
           what: ENDPOINT_WHAT.search },
         { method: 'POST', path: BASE + '/Bulk',
@@ -4114,8 +4147,8 @@ class Scim {
         // one of its attributes (#699).
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      HttpStatus.OK, this.deps.realmSchema
-                        .publishResourceTypes(list));
+                      HttpStatus.OK, this.deps.agentResource.published(
+                        this.deps.realmSchema.publishResourceTypes(list)));
       }));
 
     app.get(BASE + '/ResourceTypes/:id', this.handle(
@@ -4125,8 +4158,8 @@ class Scim {
             String(req.params.id)).read();
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'ResourceType' },
-                      HttpStatus.OK, this.deps.realmSchema
-                        .publishResourceTypes(one));
+                      HttpStatus.OK, this.deps.agentResource.published(
+                        this.deps.realmSchema.publishResourceTypes(one)));
       }));
 
     app.get(BASE + '/Schemas', this.handle(
@@ -4140,7 +4173,8 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'Schema' },
                         HttpStatus.OK,
-                      this.deps.realmSchema.publishSchemas(list));
+                      this.deps.agentResource.published(
+                        this.deps.realmSchema.publishSchemas(list)));
       }));
 
     app.get(BASE + '/Schemas/:id', this.handle(
@@ -4151,7 +4185,8 @@ class Scim {
         this.sendScim(req, res,
                       { operation: 'discovery', resourceType: 'Schema' },
                         HttpStatus.OK,
-                      this.deps.realmSchema.publishSchemas(one));
+                      this.deps.agentResource.published(
+                        this.deps.realmSchema.publishSchemas(one)));
       }));
 
     app.get(BASE + '/Me', this.handle(
@@ -4359,7 +4394,10 @@ class Scim {
 
     [{ type: 'User', endpoint: '/Users', Resource: SCIMMY.Resources.User },
      { type: 'Group', endpoint: '/Groups',
-       Resource: SCIMMY.Resources.Group }].forEach((row) => {
+       Resource: SCIMMY.Resources.Group },
+     // The agent register (#3028), 501 while `scim.agents` is off.
+     { type: 'Agent', endpoint: '/Agents',
+       Resource: this.deps.agentResource.resource() }].forEach((row) => {
       const path = BASE + row.endpoint;
       // `need` is the whole of the access control policy at this layer: reading
       // needs the read scope and everything else needs the write scope, and the
@@ -4434,7 +4472,10 @@ class Scim {
           }
         });
         const list = await new SCIMMY.Messages.SearchRequest(request)
-          .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group], { req: req });
+          .apply([SCIMMY.Resources.User, SCIMMY.Resources.Group]
+            // Agents only for a caller who may list them (#3028).
+            .concat(this.deps.agentResource.mayList(req)
+              ? [this.deps.agentResource.resource()] : []), { req: req });
         this.sendScim(req, res, { operation: 'search', resourceType: 'User' },
                       HttpStatus.OK, list);
       }));
@@ -4478,7 +4519,8 @@ class Scim {
           (Array.isArray(body && body.Operations) ? body.Operations.length
             : 0) + ' operation(s)');
         const result = await directory.inPersonBatch(() => {
-          return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group],
+          return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group,
+                             this.deps.agentResource.resource()],
                             { req: req });
         }, { door: 'a SCIM Bulk' });
         // 200 rather than a status derived from the operations inside: RFC 7644

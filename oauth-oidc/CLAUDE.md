@@ -6994,10 +6994,49 @@ asked before any branch (`agentClientRefusal()`, and again in
 `cibaPushTokens()`, which issue or answer without the token endpoint's gate).
 The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 `requested_token_type` was sent: it alone reads the session, the act chain
-and the approval. The RFC 7523 and 7522 grants ask `applyAgentGrant()`, where
-the agent whose credential the client is counts as a party, so an assertion
-about a person is not that person's delegation. A new grant that names a
-person asks one of the two.
+and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
+that names a person asks one of the two.
+
+**An assertion reaches an agent only as the kind its header declares**
+(`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
+exchange and UMA's `claim_token` are about people: `barred()` refuses one
+that names a local agent, wherever it names it, and one an agent's own client
+presents. `assertion_grant.js`'s `verify()` refuses a declared WAG or ID-JAG
+before any key is chosen, because the keys it would choose are an
+application's or a certificate's. Whoever adds a door that takes another
+issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
+(development) asks it too.
+
+**A platform's assertion is valid in code and permitted by policy**
+(`agent_platform_grant.ts`). It is verified against its registration's own
+keys and spent; then `common/agent_issuance.ts` asks the policies. The registration's
+limits and the assertion's own are `limits`, holders of the same coverage
+question as each link of the delegation, so no subset is computed there. A
+check of authority added to that file is a bug. `tests/workload_grant.js`,
+`tests/identity_assertion_grant.js`.
+
+**A Transaction Token (#3028, section 22) goes through neither of the two**,
+because it is no access token and names nobody new.
+`transaction_token.ts` takes the request in `tokenGrant()` before
+any subject token is read, and refuses it, or answers it, alone. What holds it
+apart:
+
+* **Its kind is refused by the verifier.** `helpers.verifyOwnJws()` and
+  `verifyOwnCompactJws()` refuse `txntoken+jwt` unless the caller asks for it,
+  and refuse everything else when it does, so a new door is closed without
+  knowing the type. The doors that read a token some other way ask
+  `helpers.isTransactionToken()`: `dpop.ts`, `client_auth.js`,
+  `assertion_grant.js`, `verifyIdTokenHint()` and WS-Trust's `readOwnJwt()`.
+* **`tctx` is read from the registers**, never from the subject token's word
+  alone, and the caller's own is under `requested`.
+* **Who may have one is asked of the policy engine twice** (rcbj, 2026-12-23):
+  `xacml/transaction_token_policy.ts` for every client, and
+  `xacml/agent_verdicts.ts`, with the door `txn`, where an agent acts. A new
+  condition is a rule in one of the two and never an `if` here.
+* **A replacement asks it all again**, before and after it claims its number
+  (`txn#n`, `cluster_claims.ts`): two processes cannot both be the eighth.
+* **The token is recorded nowhere**: not in the register of issued tokens,
+  not in the log, and the audit row has its `txn`.
 
 **The transaction to approve is the request's `authorization_details`, never
 a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
@@ -7048,9 +7087,8 @@ application may have one name, and until then each door looked the name up
 among people, so an application's own token was served on its namesake's
 delegation and never on its own. `TokenParty.of()` reads the kind off the
 claims, `dnOf()` looks the name up among that kind only, and `named()` is for
-a SAML assertion, which says no kind: a name two parties have is neither. Of
-an RFC 7523 assertion the subject alone is a delegator, not its issuer or its
-`act`. **Never look a delegator up by a bare name.**
+a SAML assertion, which says no kind: a name two parties have is neither.
+**Never look a delegator up by a bare name.**
 
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up

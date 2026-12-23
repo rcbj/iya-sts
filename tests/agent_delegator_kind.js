@@ -20,8 +20,6 @@
 //    gets the agent a token that names the relationship.
 // 4. A SAML assertion says a name and no kind. A name two parties have is
 //    neither, and a name one party has is that party.
-// 5. The grants that take an assertion read its subject, and nothing else
-//    it says, as the delegator.
 // ===========================================================================
 
 const fs = require('fs');
@@ -104,22 +102,14 @@ function childMain() {
       server.listen(0, '127.0.0.1', r);
     });
     port = server.address().port;
-    const TOKEN = 'http://127.0.0.1:' + port + '/oauth2/token';
     const stamp = Date.now().toString(36);
     const SHARED = 'adk-shared-' + stamp;
     const PERSON = 'adk-person-' + stamp;
     const ALONE = 'adk-alone-' + stamp;
-    const ISSUER = 'adk-issuer-' + stamp;
     const AUDIENCE = 'https://api.example/adk-' + stamp;
     const READ = 'adk.read';
     const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
-    const BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
     const TYPE = 'urn:ietf:params:oauth:token-type:';
-    const pair = nodeCrypto.generateKeyPairSync('rsa',
-                                                { modulusLength: 3072 });
-    const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
-      { kid: 'adk-' + stamp, alg: 'RS256', use: 'sig' });
-
     const personOf = function (name) {
       return ldap.createUser(name, { invent: false, attributes: {
         cn: name, givenName: 'A', sn: 'Kind',
@@ -133,7 +123,7 @@ function childMain() {
           oauthTokenEndpointAuthMethod: 'client_secret_post',
           oauthRedirectUri: ['https://client.example/' + id],
           oauthAllowedScope: [READ],
-          oauthGrantType: [EXCHANGE, BEARER, 'client_credentials',
+          oauthGrantType: [EXCHANGE, 'client_credentials',
             'authorization_code', 'refresh_token']
         }, extra || {}) });
       note(made.ok === true, 'fixture: the application ' + id,
@@ -151,13 +141,6 @@ function childMain() {
         oauthClientId: ['adk-tool-' + stamp], oauthAudience: [AUDIENCE],
         oauthAllowedScope: [READ], wstrustJwtScope: [READ],
         wstrustAppliesTo: [AUDIENCE] } });
-    // An assertion issuer whose own name a person here has.
-    const issuerPerson = personOf(ISSUER);
-    applications.createApplication({ identifier: 'adk-iss-' + stamp,
-      protocols: ['oauth2'], fields: {
-        oauthClientId: ['adk-iss-' + stamp],
-        oauthJwks: JSON.stringify({ keys: [jwk] }),
-        oauthAssertionIssuer: ISSUER } });
     note(sharedPerson && sharedClient && sharedPerson !== sharedClient,
       'fixture: a person and an application of one name',
       sharedPerson + ' ' + sharedClient);
@@ -213,10 +196,10 @@ function childMain() {
         'fixture: the own token of the application ' + name, brief(got));
       return got.json.access_token;
     };
-    const exchange = function (agent, subject, asked) {
+    const exchange = function (agent, subject) {
       return as(agent.client, { grant_type: EXCHANGE,
         subject_token: subject, subject_token_type: TYPE + 'access_token',
-        requested_token_type: TYPE + (asked || 'access_token'),
+        requested_token_type: TYPE + 'access_token',
         resource: AUDIENCE, scope: READ });
     };
     const bst = function (jwt) {
@@ -289,11 +272,6 @@ function childMain() {
       first, SHARED, 'person', hers);
     await expect('1. and the application\'s of that name is refused',
       first, SHARED, 'application', '');
-    for (const asked of ['wag', 'id-jag']) {
-      const got = await exchange(first, await clientToken(SHARED), asked);
-      note(got.status === HttpStatus.BAD_REQUEST && !got.json.access_token,
-        '1. nor is it a ' + asked, brief(got));
-    }
 
     // --- 2. The application delegates.
     const second = agentOf('second');
@@ -326,32 +304,6 @@ function childMain() {
     note((issuedBy(one) || {}).relationshipId === theirs,
       '4. and one that names one person is theirs',
       one.status + ' ' + one.text.slice(-500));
-
-    // --- 5. An assertion's subject, and not its issuer or its act.
-    const fifth = agentOf('fifth');
-    delegate(issuerPerson, fifth);
-    const now = Math.floor(Date.now() / 1000);
-    const head = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT',
-      kid: jwk.kid })).toString('base64url');
-    const assertion = function (claims) {
-      const signed = head + '.' + Buffer.from(JSON.stringify(Object.assign({
-        iss: ISSUER, sub: PERSON, aud: TOKEN, iat: now, exp: now + 120,
-        scope: READ, jti: nodeCrypto.randomUUID() }, claims)))
-        .toString('base64url');
-      return signed + '.' + nodeCrypto.sign('sha256', Buffer.from(signed),
-        pair.privateKey).toString('base64url');
-    };
-    const bearer = function (claims) {
-      return as(fifth.client, { grant_type: BEARER, resource: AUDIENCE,
-        scope: READ, assertion: assertion(claims) });
-    };
-    const aside = await bearer({ act: { sub: ISSUER } });
-    note(aside.status === HttpStatus.BAD_REQUEST && !aside.json.access_token,
-      '5. a delegation from whoever is named as the issuer or the actor is ' +
-      'not the subject\'s', brief(aside));
-    const right = await bearer({ sub: ISSUER });
-    note(right.status === HttpStatus.OK, '5. and is, when they are the ' +
-      'subject', brief(right));
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
@@ -386,7 +338,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 50,
+  if (t.check(Array.isArray(findings) && findings.length >= 45,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

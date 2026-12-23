@@ -136,6 +136,12 @@ const RULES = Object.freeze({
   'no-operations': [A.USE, (f) => {
     f.chain[1].operationsListed = false;
   }, '0420'],
+  'first-use-off': [A.FIRST_USE, (f) => {
+    f.firstUse = false;
+  }, '0625'],
+  'credential': [A.ISSUE, (f) => {
+    f.credential = 'inactive';
+  }, '0626'],
   'sponsor': [A.ISSUE, (f) => {
     f.sponsors = ['enabled', 'disabled'];
   }, '0419'],

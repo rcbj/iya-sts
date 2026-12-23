@@ -94,6 +94,7 @@ import fedBlocks = require('../federation/federation_blocks');
 // The shapes of what this realm sends to and receives from a partner
 // (#1579): a leaf.
 import SsfModel = require('./ssf_model');
+import ssfEvents = require('./ssf_events');
 import HttpStatus = require('../common/http_status');
 import writeScope = require('../persistence/write_scope');
 import remoteIntents = require('../persistence/remote_intents');
@@ -106,6 +107,7 @@ type Res = import('express').Response;
  * The scheduler job that polls every relationship with a poll stream,
  * `ssf.foreign-poll`.
  */
+const AGENT_COMPROMISED = ssfEvents.AGENT_RUNTIME_COMPROMISED;
 const POLL_JOB = 'ssf.foreign-poll';
 const PUSH = 'urn:ietf:rfc:8935';
 const POLL = 'urn:ietf:rfc:8936';
@@ -247,6 +249,7 @@ interface TransmittersDeps {
   authn: () => Json;
   accountState: () => Json;
   devices: () => Json;
+  agents: () => Json;
   ownStreams: () => Json;
   applications: () => Json;
 }
@@ -324,6 +327,9 @@ class SsfTransmitters {
       },
       accountState: function (): Json {
         return require('../common/account_state');
+      },
+      agents: function (): Json {
+        return require('../common/agents');
       },
       devices: function (): Json {
         return require('../common/devices');
@@ -2340,6 +2346,10 @@ class SsfTransmitters {
       : uri.indexOf(SSF_PREFIX) === 0 ? 'ssf' : '';
     const short = uri.replace(/^.*\//, '');
     const out: Json[] = [];
+    if (uri === AGENT_COMPROMISED) {
+      log.debug("Leaving SsfTransmitters.actOn(). An agent.");
+      return [this.agentCompromised(record, subject)];
+    }
     if (family === 'ssf') {
       const state = this.stateOf(record.fedId);
       if (short === 'verification' && body.state &&
@@ -2474,6 +2484,58 @@ class SsfTransmitters {
     }
     log.debug("Leaving SsfTransmitters.actOn(). " + out.length);
     return out;
+  }
+
+  // THE ONE EVENT OF THIS SERVICE'S OWN IT ACTS ON (#3028): a partner says an
+  // agent of this realm runs somewhere that is compromised. The caller has
+  // verified the SET and that this relationship is one whose signals are
+  // taken; what follows is the signal-response policy's, and a development
+  // realm only observes it, as with every other reaction.
+  private agentCompromised(record: Json, subject: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SsfTransmitters.agentCompromised().");
+    const federation = this.deps.federation();
+    const pep = this.deps.signalPep();
+    const event = AGENT_COMPROMISED.slice(ssfEvents.STS_PREFIX.length);
+    const from = 'federation:' + record.fedId;
+    const reaction = pep.RESPONSE.SUSPEND_AGENT;
+    const decided: Json = pep.decide({ event: event, family: 'sts',
+      surface: from, level: '',
+      kind: federation.signsIn(record) ? 'sign-in' : 'signals-only' });
+    if ((decided.reactions || []).indexOf(reaction) < 0) {
+      log.debug("Leaving SsfTransmitters.agentCompromised(). Not permitted.");
+      return { event: event, reaction: '', done: false,
+               why: 'the signal-response policy permits no reaction' };
+    }
+    if (this.deps.mode.observesSignalsOnly()) {
+      log.debug("Leaving SsfTransmitters.agentCompromised(). Observed.");
+      return { event: event, reaction: reaction, observed: true,
+               done: false };
+    }
+    const named = subject && subject.format === 'complex' ? subject.agent
+                                                          : subject;
+    const id = named && named.format === 'uri' ? String(named.uri || '') : '';
+    let result: Json;
+    try {
+      result = this.deps.agents().compromised(id, { actor: from });
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.agentCompromised(): " +
+                ((e && e.message) || e));
+      result = { ok: false, errors: [String((e && e.message) || e)] };
+    }
+    if (!result || result.ok !== true) {
+      const why = ((result && result.errors) || []).join(' ');
+      log.warn(errorCodes.tag('STS-AGENT-0564') + 'ssf: ' + from +
+               ' reported an agent compromised and it was not suspended: ' +
+               why);
+      log.debug("Leaving SsfTransmitters.agentCompromised(). Not done.");
+      return { event: event, reaction: reaction, done: false, why: why };
+    }
+    log.debug("Leaving SsfTransmitters.agentCompromised(). " +
+              result.suspended);
+    return Object.assign({ event: event, reaction: reaction,
+                           done: result.suspended === true },
+      result.suspended ? {} : { why: 'the agent was stopped already' });
   }
 
   // The ids of the sessions this relationship started for the person — the

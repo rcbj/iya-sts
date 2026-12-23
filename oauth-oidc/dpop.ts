@@ -1410,6 +1410,17 @@ class Dpop {
     }
     const scheme = match[1].toLowerCase();
     const accessToken = match[2];
+    // NEVER A TRANSACTION TOKEN, IN EVERY MODE (#3028;
+    // draft-ietf-oauth-transaction-tokens-11 section 13.12), and before the
+    // unverified read below, which would take one for a foreign token.
+    if (helpers.isTransactionToken(accessToken)) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      errorCodes.mark(res, 'STS-AGENT-0657');
+      vciError(res, 401, 'invalid_token',
+               'A Transaction Token is not an access token.');
+      log.debug("Leaving Dpop.presentedAccessToken(). A Transaction Token.");
+      return null;
+    }
 
     // What the token says about its own binding. Verified where possible: an
     // unverified token could have a cnf its holder wrote.

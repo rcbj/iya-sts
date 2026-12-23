@@ -352,7 +352,9 @@ class AgentsPage {
       return '<tr><td><code>' + esc(cred.id) + '</code></td><td>' +
         esc(cred.kind) + '</td><td><code>' + (cred.issuer === null ||
           cred.issuer === undefined ? esc(cred.ref) :
-          esc(cred.issuer) + '</code><br><code>' + esc(cred.subject)) +
+          esc(cred.issuer) + (cred.tenant ? '</code> <code>' +
+            esc(cred.tenant) : '') + '</code><br><code>' +
+          esc(cred.subject)) +
         '</code></td><td>' + t.html('consoleAgents.credentialState',
           { state: String(cred.status || '') }) + '</td><td>' +
         AgentsPage.yesNo(t, cred.usable) + '</td><td>' +
@@ -407,7 +409,7 @@ class AgentsPage {
   }
 
   /**
-   * The two fields that name an outside platform's workload.
+   * The fields that name an outside platform's workload.
    *
    * @param t - the translator
    * @param prefix - the start of the fields' element ids
@@ -417,7 +419,9 @@ class AgentsPage {
     return AgentsPage.textRow(prefix + '-issuer', 'issuer',
       t.html('consoleAgents.issuer'), '', 1024) +
       AgentsPage.textRow(prefix + '-subject', 'subject',
-        t.html('consoleAgents.subject'), '', 1024);
+        t.html('consoleAgents.subject'), '', 1024) +
+      AgentsPage.textRow(prefix + '-tenant', 'tenant',
+        t.html('consoleAgents.tenant'), '', 1024);
   }
 
   /**

@@ -30,6 +30,7 @@
   "credentials": "Autentiseringsuppgifter",
   "attestations": "Attesteringar",
   "kind": "Typ",
+  "tenant": "Klientorganisation (endast arbetslast)",
   "ref": "Referens",
   "status": "Status",
   "usable": "Användbar",

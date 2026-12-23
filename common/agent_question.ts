@@ -106,6 +106,10 @@ interface AgentFacts {
   approvedFor: Approved | null;
   // The schedule or the run of a standing approval, or null.
   repeat: Repeat | null;
+  // The status of the credential the agent is known by at this door, where
+  // the door named one, and whether a platform may have an agent made.
+  credential?: string;
+  firstUse?: boolean;
 }
 
 /** What is asked of a standing approval (`AGENT_ATTRIBUTE.REPEAT_*`). */
@@ -145,6 +149,13 @@ interface Asking {
   // What the request does that a delegation has to allow by name:
   // `impersonation`.
   semantics?: string[];
+  // Who else limits what is asked, beside the delegation: a platform's
+  // registration, and the assertion it signed.
+  limits?: Holder[];
+  // The status of the agent's credential the door found it by, and whether
+  // the registration lets a first use make an agent.
+  credential?: string;
+  firstUse?: boolean;
   // What was approved, once it was. The boundary compares it with what is
   // asked, so an approval of one action is none of another.
   approval?: Approved | null;
@@ -403,7 +414,8 @@ class AgentQuestion {
       asking.clientIds.map(forClient) : null);
     const refs = credentials.filter((one) => one.kind === 'oauth-client' &&
       one.status === 'active').map((one) => String(one.ref));
-    const own = ids(refs.map(forClient));
+    const own = ids(refs.map(forClient)
+      .concat(this.platformHosts(credentials)));
     // A door that names the host has said which of them the client is on. An
     // empty list names none: the client may be on two.
     const every = refs.concat(ids(asking.hostIds || []).length ? [] :
@@ -429,6 +441,18 @@ class AgentQuestion {
       }
     }
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+  }
+
+  // Where an outside platform runs the agent: the host its registration names.
+  private platformHosts(credentials: Json[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.platformHosts().");
+    const known = credentials.filter((one) =>
+      one.kind === 'workload' && one.status === 'active');
+    const out = known.length ? known.map((one) => String(
+      require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
+    log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
+    return out;
   }
 
   // Which agents the client's names belong to, and whether the credential
@@ -549,10 +573,12 @@ class AgentQuestion {
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
       allowedSemantics: [], repeat: asking.repeat || null,
+      credential: asking.credential, firstUse: asking.firstUse,
       chain: [], holders: [], parties: [], standing: [] };
     let out: Gathered;
     try {
       this.read(asking, facts);
+      facts.holders = (facts.holders || []).concat(asking.limits || []);
       out = { ok: true, facts: facts as AgentFacts };
     } catch (e) {
       log.debug("Caught in AgentQuestion.gather(): " +
