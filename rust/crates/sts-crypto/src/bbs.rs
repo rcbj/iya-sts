@@ -78,6 +78,14 @@ pub fn generate_key_pair() -> CryptoResult<BbsKeyPair> {
     })
 }
 
+/// `bbsKidOf()`: what names a key, in a DID document and in a proof.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn kid_of(public: &[u8]) -> String {
+    let digest =
+        crate::b64::encode(&crate::jws_alg::Hash::Sha256.digest(public));
+    format!("bbs-{}", &digest[..22])
+}
+
 /// The public half of a secret key.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn public_key_of(secret: &[u8]) -> CryptoResult<Vec<u8>> {
