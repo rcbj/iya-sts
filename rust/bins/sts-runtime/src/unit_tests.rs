@@ -61,9 +61,11 @@ pub(crate) async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        // The sweep of sessions is a test's to run, not the schedule's.
+        // The sweep of sessions is a test's to run, not the schedule's,
+        // which runs every job once as it starts.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "authn": { "sessionSweepS": 3600 },
+                "scheduler": { "disabledJobs":
+                               sts_authn::job::SESSION_EXPIRY_JOB },
                 "threads": threads }),
         HashMap::new(),
     );
