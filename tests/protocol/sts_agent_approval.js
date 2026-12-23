@@ -168,7 +168,7 @@ async function approvedAgent(w, name, terms) {
   const made = await w.agent(name, true);
   const given = Object.assign({ scopes: [exchangeKit.SCOPE],
     heldScopes: [exchangeKit.SCOPE], audiences: [w.audience],
-    approval: 'ciba' }, terms || {});
+    operations: ['pay'], approval: 'ciba' }, terms || {});
   const sponsor = given.sponsor || w.dn;
   delete given.sponsor;
   made.delegation = (await kit.delegate(BASE, w.dn, made.urn, sponsor,
