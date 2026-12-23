@@ -85,6 +85,9 @@ pub fn family_of(path: &str) -> &'static str {
         "ownership" => "ownership",
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
+        "policies" => "policies",
+        "sessions" => "sessions",
+        "logout" => "logout",
         _ => "",
     }
 }
