@@ -126,6 +126,19 @@ what it produced. The table is on
 
 What each video page's videos were made with.
 
+### Introducing Iya-STS, in five minutes {#introduction-video}
+
+[Introducing Iya-STS, in five minutes](introduction-video.md)
+
+| Step | Tool |
+|---|---|
+| Footage | Cut from the other videos' recordings, made on Iya-STS 1.2.0 in product mode. Nothing was recorded for this one |
+| YubiKey | A real YubiKey, with its PIN and touch given by a person at the browser's own prompt |
+| Cutting and encoding | FFmpeg: each clip is cut at its shot, fitted to the new narration and given a new caption. H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the scripts |
+
 ### Post-quantum TLS on the HTTPS listeners {#https-listeners-video}
 
 [Post-quantum TLS on the HTTPS listeners](https-listeners-video.md)
