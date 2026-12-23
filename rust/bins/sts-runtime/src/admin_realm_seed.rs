@@ -438,7 +438,7 @@ impl RealmBuilder {
             with.base = if resource { &api_base } else { &base };
             let mut filled = spec_of(spec, &with)?;
             if realm_id == realm::DEFAULT_ID {
-                self.from_settings(&mut filled);
+                self.fill_from_settings(&mut filled);
             }
             out.push(filled);
         }
@@ -450,7 +450,7 @@ impl RealmBuilder {
     // which is the default realm's alone (2026-09-14, #32): one secret
     // opening every realm's management API would be one credential for every
     // realm.
-    fn from_settings(&self, spec: &mut Json) {
+    fn fill_from_settings(&self, spec: &mut Json) {
         if spec["identifier"] == "sts-management-api" {
             let set = self.settings.value_of("adminApi.audience");
             let pinned = json!(set.as_str().trim());
@@ -589,12 +589,15 @@ mod tests {
             };
             assert!(spec_of(&spec, &with).is_err());
             let secrets = ClusterSecrets::default();
-            for name in ["csrf", "bootstrap-name"] {
-                assert!(secrets.text(name).is_err(), "{name}");
-            }
             let (mode, settings) = started("product");
-            let name = super::super::bootstrap::bootstrap_name;
-            assert!(name(&settings, &mode, &secrets).is_err());
+            let named = std::panic::AssertUnwindSafe(|| {
+                super::super::bootstrap::bootstrap_name(
+                    &settings, &mode, &secrets,
+                )
+            });
+            // It is refused, or the start it is part of stops.
+            let named = std::panic::catch_unwind(named);
+            assert!(!matches!(named, Ok(Ok(_))));
             for one in ["development", "product"] {
                 let (_, settings) = started(one);
                 assert!(crate::stack::Stack::build(settings).is_err());

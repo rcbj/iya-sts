@@ -227,6 +227,7 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
         .first
         .seeder
         .give_password("default", &name, "Another-Password-1!", false)
+        .unwrap()
         .unwrap();
     second.persistence.flush().await.unwrap();
     second.stop().await;

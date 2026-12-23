@@ -317,7 +317,7 @@ impl FirstStart {
         if password.is_empty() {
             return Err("the generated password was empty".to_string());
         }
-        let set = seeder.give_password(id, &name, &password, given);
+        let set = seeder.give_password(id, &name, &password, given)?;
         if let Err(why) = set {
             tracing::error!(
                 "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
@@ -464,7 +464,9 @@ impl FirstStart {
 impl Seeder {
     /// A password for the bootstrap administrator: `given` by the operator
     /// (as itself, held to the policy, or as a hash, stored as it stands)
-    /// or generated. Whether it must be changed is as it was.
+    /// or generated. Whether it must be changed is as it was. The inner
+    /// answer is a password that was refused; the outer `Err` is one that
+    /// could not be worked on at all, where Node's throws.
     #[tracing::instrument(level = "debug", skip(self, password))]
     pub(super) fn give_password(
         &self,
@@ -472,16 +474,16 @@ impl Seeder {
         name: &str,
         password: &str,
         given: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Result<(), String>, String> {
         if given && sts_crypto::secrets::is_hashed_secret(password) {
             let wrote = self
                 .credentials
                 .directory()
                 .map(|d| d.write_password(name, password, Some(&[])));
             return match wrote {
-                Some(Ok(true)) => Ok(()),
+                Some(Ok(true)) => Ok(Ok(())),
                 Some(Err(e)) => Err(e.to_string()),
-                _ => Err(format!("The hash was not stored for {name}.")),
+                _ => Ok(Err(format!("The hash was not stored for {name}."))),
             };
         }
         let reset = self.dir.with(|t| {
@@ -496,12 +498,12 @@ impl Seeder {
             &json!({ "generated": !given }),
         )?;
         if set.value["ok"] != Json::Bool(true) {
-            return Err(set.value["errors"].to_string());
+            return Ok(Err(set.value["errors"].to_string()));
         }
         if reset {
             self.write_flag(id, name, "pwdReset", "TRUE");
         }
-        Ok(())
+        Ok(Ok(()))
     }
 
     /// `reportClosedConsole()`: a console nobody can enter, said once at the

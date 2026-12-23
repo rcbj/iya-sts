@@ -216,20 +216,9 @@ pub struct ErrorPage {
     pub version: String,
 }
 
-/// A fresh incident ID: 64 random bits as hex, or empty when no random
-/// value could be drawn (the page then says none was recorded).
+/// A fresh incident ID: 64 random bits as hex.
 pub fn incident_id() -> String {
-    let mut bytes = [0u8; 8];
-    match openssl::rand::rand_bytes(&mut bytes) {
-        Ok(()) => bytes.iter().map(|b| format!("{:02x}", b)).collect(),
-        Err(error) => {
-            tracing::debug!(
-                "xacml-pep: proxy: no incident ID could be drawn: {}",
-                error
-            );
-            String::new()
-        }
-    }
+    crate::credential::log_mark(8)
 }
 
 /// The time an error page prints: `toISOString()`'s shape, as the

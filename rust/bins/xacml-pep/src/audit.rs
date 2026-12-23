@@ -50,7 +50,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::time::iso_now;
 
-use crate::credential::{random_hex, Resource};
+use crate::credential::{log_mark, Resource};
 use crate::options::Options;
 use crate::pdp_client::{Answer, Body, PdpClient};
 
@@ -164,14 +164,9 @@ fn worth_logging(count: u64) -> bool {
 
 impl Audit {
     pub fn new(options: &Options) -> Audit {
-        let instance = random_hex(16).unwrap_or_else(|| {
-            // Not random, but still apart from every earlier start, which
-            // is all the service's mark needs of it.
-            format!(
-                "{:032x}",
-                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
-            )
-        });
+        // All the service's mark needs of it is that it is apart from every
+        // earlier start.
+        let instance = log_mark(16);
         Audit {
             options: options.clone(),
             instance,

@@ -167,19 +167,6 @@ fn base64_std(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Random bytes for a declared secret, as text.
-fn fresh(declared: &Declared) -> Result<String, String> {
-    match sts_crypto::random::random_bytes(declared.bytes) {
-        Ok(bytes) => Ok(base64_std(&bytes)),
-        Err(e) => Err(format!(
-            "{}cluster secrets: the \"{}\" secret could not be made: {}",
-            tag(codes::STS_CLUSTER_0017),
-            declared.name,
-            e
-        )),
-    }
-}
-
 /// The value in force of a stored secret: Node rotates some of them (#2220)
 /// and then stores an envelope, `{ "v": 2, "current": … }`, where the bare
 /// value was.
@@ -217,30 +204,28 @@ impl ClusterSecrets {
 
     /// `processValue(name)`: the environment's, or random bytes made for
     /// this process (and remembered as made here).
-    ///
-    /// `Err` where there are none to be had: a secret with nothing in it is
-    /// everybody's.
-    fn process_value(
-        &self,
-        declared: &'static Declared,
-    ) -> Result<Held, String> {
+    fn process_value(&self, declared: &'static Declared) -> Held {
+        let fresh = || {
+            base64_std(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(declared.bytes),
+            ))
+        };
         let held = match self.env_value(declared) {
             Some(text) => Held {
                 text,
                 source: "environment",
             },
             None => {
-                let text = if declared.name == BOOTSTRAP_NAME {
-                    self.text("csrf")?
-                } else {
-                    fresh(declared)?
-                };
                 self.generated_here
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(declared.name);
                 Held {
-                    text,
+                    text: if declared.name == BOOTSTRAP_NAME {
+                        self.text("csrf").unwrap_or_else(|_| fresh())
+                    } else {
+                        fresh()
+                    },
                     source: "process",
                 }
             }
@@ -249,7 +234,7 @@ impl ClusterSecrets {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(declared.name, held.clone());
-        Ok(held)
+        held
     }
 
     /// `text(name)`: the secret's text, synchronously — the shared value
@@ -272,7 +257,7 @@ impl ClusterSecrets {
         {
             return Ok(held.text.clone());
         }
-        Ok(self.process_value(declared)?.text)
+        Ok(self.process_value(declared).text)
     }
 
     /// `describe()`: where each secret's value came from, never the value.
@@ -303,7 +288,7 @@ impl ClusterSecrets {
     /// The bootstrap administrator's name is the exception where a
     /// key-encryption key outlives the process (`ldif`): made anew at every
     /// start it seeded another administrator at every start.
-    fn seed_process_values(&self, keys: &DataKeys) -> Result<(), String> {
+    fn seed_process_values(&self, keys: &DataKeys) {
         let named = Self::declared(BOOTSTRAP_NAME)
             .filter(|d| self.env_value(d).is_none())
             .and_then(|_| keys.keyed_digest(BOOTSTRAP_NAME, ""));
@@ -321,10 +306,9 @@ impl ClusterSecrets {
                 .unwrap_or_else(PoisonError::into_inner)
                 .contains_key(declared.name);
             if !has {
-                self.process_value(declared)?;
+                self.process_value(declared);
             }
         }
-        Ok(())
     }
 
     fn mark_started(&self) {
@@ -343,7 +327,7 @@ impl ClusterSecrets {
         active_active: bool,
     ) -> Result<Json, String> {
         let Some(driver) = driver.filter(|d| d.shares_secrets()) else {
-            self.seed_process_values(keys)?;
+            self.seed_process_values(keys);
             self.mark_started();
             return Ok(json!({ "shared": false }));
         };
@@ -359,7 +343,7 @@ impl ClusterSecrets {
                     tag(codes::STS_CLUSTER_0017)
                 ));
             }
-            self.seed_process_values(keys)?;
+            self.seed_process_values(keys);
             self.mark_started();
             return Ok(json!({ "shared": false }));
         }
@@ -371,7 +355,7 @@ impl ClusterSecrets {
                 .unwrap_or_else(PoisonError::into_inner)
                 .contains(declared.name);
             if self.env_value(declared).is_some() && !mine {
-                self.process_value(declared)?;
+                self.process_value(declared);
                 continue;
             }
             names.push(declared.name);
@@ -382,7 +366,10 @@ impl ClusterSecrets {
             let offer = if declared.name == BOOTSTRAP_NAME {
                 self.text("csrf")?
             } else {
-                fresh(declared)?
+                base64_std(
+                    &sts_crypto::random::random_bytes(declared.bytes)
+                        .map_err(|e| e.to_string())?,
+                )
             };
             // Sealed under the DEFAULT realm's DEK: Node's `start()` runs
             // with no realm entered.

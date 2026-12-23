@@ -173,9 +173,9 @@ impl CibaRequests {
         } else {
             self.setting("oauth2.cibaDefaultExpiryS").min(max_expiry)
         } as i64;
-        let id = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(32).unwrap_or_default(),
-        );
+        let id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(32),
+        ));
         let mode = text("mode");
         let now = (self.now_ms)();
         let mut record = serde_json::Map::new();

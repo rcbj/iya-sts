@@ -551,13 +551,7 @@ pub fn compose(message: &OutMessage, base_boundary: &str) -> Vec<u8> {
 /// hex, through `sts_crypto`.
 #[tracing::instrument(level = "debug")]
 pub fn base_boundary() -> String {
-    match sts_crypto::random::random_bytes(8) {
-        Ok(bytes) => bytes.iter().map(|b| format!("{:02x}", b)).collect(),
-        Err(e) => {
-            // A boundary only has to be absent from the body; the
-            // message id is unique and serves when randomness is not.
-            tracing::debug!("no random boundary: {}", e);
-            "0000000000000000".to_string()
-        }
-    }
+    let bytes =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(8));
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }

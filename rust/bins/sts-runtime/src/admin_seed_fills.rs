@@ -59,6 +59,7 @@ fn missing(record: &Record, name: &str, wanted: Vec<String>) -> Vec<String> {
 
 impl RealmBuilder {
     /// `pinnedSecretOf('sts-api-client')`, in the default realm.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn pinned_secret(&self) -> String {
         self.settings
             .value_of("adminApi.clientSecret")
@@ -116,6 +117,7 @@ impl RealmBuilder {
         }));
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn fill_api_permissions(&self) {
         for (identifier, wanted) in rows("permissions") {
             let Some(mut record) = self.seeded(&identifier) else {
@@ -153,6 +155,7 @@ impl RealmBuilder {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn fill_client_grants(&self) {
         let (grant, consent) =
             ("oauthDelegatedPermission", "oauthGlobalConsent");
@@ -195,6 +198,7 @@ impl RealmBuilder {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn fill_retired_client_flags(&self) {
         for (identifier, flags) in rows("retiredFlags") {
             let Some(mut record) = self.seeded(&identifier) else {
@@ -228,6 +232,7 @@ impl RealmBuilder {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn fill_static_surface_response_modes(&self) {
         let modes = texts(&TABLE["fills"]["responseModes"]);
         for identifier in texts(&TABLE["fills"]["staticSurfaces"]) {
@@ -266,6 +271,7 @@ impl RealmBuilder {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn retire_debugger_api_application(&self) {
         let by_startup =
             |r: &Record| first_of(&r.fields, "appRegisteredBy") == "startup";
@@ -320,6 +326,7 @@ impl RealmBuilder {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn adopt_pinned_secret(&self) {
         let pinned = self.pinned_secret();
         if pinned.is_empty() {

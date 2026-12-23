@@ -172,9 +172,12 @@ fn app(id: &str) -> String {
     format!("cn={id},ou=applications,")
 }
 
+/// An entry, and the attribute of it that is set; none deletes the entry.
+type Edit<'a> = (&'a str, Option<(&'a str, &'a [&'a str])>);
+
 /// Somebody changes entries: `None` deletes one, and an attribute with no
 /// values goes.
-async fn edited(stack: &Stack, edits: &[(&str, Option<(&str, &[&str])>)]) {
+async fn edited(stack: &Stack, edits: &[Edit<'_>]) {
     let dir = &stack.admin.dir;
     // One at a time, as a request is: the service's jobs run beside it.
     let _one = stack.admin.serial.lock().await;

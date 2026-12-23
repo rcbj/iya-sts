@@ -291,7 +291,7 @@ pub struct CryptoUuids;
 
 impl UuidSource for CryptoUuids {
     fn random_uuid(&self) -> String {
-        sts_crypto::random::random_uuid().unwrap_or_default()
+        sts_crypto::random::or_stop(sts_crypto::random::random_uuid())
     }
 }
 

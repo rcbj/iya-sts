@@ -784,9 +784,9 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
 
 /// The random identifiers Node's `randomId()` mints: base64url.
 fn random_id(n: usize) -> String {
-    sts_crypto::b64::encode(
-        &sts_crypto::random::random_bytes(n).unwrap_or_default(),
-    )
+    sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+        sts_crypto::random::random_bytes(n),
+    ))
 }
 
 impl OAuthStack {
@@ -997,6 +997,11 @@ impl OAuthStack {
                     directory: Arc::new(ClaimEntries(
                         parts.directory_ports.clone(),
                     )),
+                    catalogue: Arc::new(
+                        sts_oauth::requested_claims::EntryRows(Arc::new(
+                            ClaimEntries(parts.directory_ports.clone()),
+                        )),
+                    ),
                     settings: settings.clone(),
                     invents: {
                         let mode = mode.clone();
