@@ -35,10 +35,12 @@
 // the caller passes. The innermost act is not read as that id, and
 // a chain that names the agent does not become authority.
 //
-// A human token is not a credential at the tool. OnBehalfOf is
-// impersonation, so a relationship that does not say so is refused.
-// A workload grant issues the intersection of the requested scope
-// and the relationship, not the scope that was asked for.
+// A human token is not a credential at the tool. Each tool names
+// its own audience. A token for another audience is refused.
+// OnBehalfOf is impersonation, so a relationship that does not say
+// so is refused. A workload grant issues the intersection of the
+// requested scope and the relationship, not the scope that was
+// asked for.
 //
 // `delegate` is `urn:uuid:` of the agent id, or a distinguished name
 // whose parent RDN is exactly `ou=agents`. A name under any other OU,
@@ -943,13 +945,25 @@ class AgentProjection {
   }
 
   /**
-   * Accepts a token at a tool, except a human one.
+   * Accepts a token at a tool, except a human one, and only for
+   * the audience that tool names.
    *
    * `presentedKind` of `human` is the human's token. It is not a
-   * credential the tool may take. Any other kind is not that token.
+   * credential the tool may take, even when the audience matches
+   * and even when it does not. Any other kind is not that token.
+   * A tool that names no audience still accepts it. A tool that
+   * names one reads `audience`, and reads `aud` only when
+   * `audience` is not a property of the argument, even when
+   * `audience` is blank. A string is compared after trim, exactly,
+   * and is not folded. An array matches when one trimmed element
+   * is that audience; a non-string is ignored. No audience string
+   * is missing. A different audience is refused. A match is
+   * acceptance at the tool, not a grant.
    *
-   * @param input - `presentedKind`
-   * @returns a refusal for a human token, otherwise `{ ok: true }`
+   * @param input - `presentedKind`, `toolAudience`, and `audience`
+   *   or `aud`
+   * @returns a refusal for a human token or the wrong audience,
+   *   otherwise `{ ok: true }`
    */
   toolAccept(input: unknown): Allowed | Refused {
     const { log } = this.deps;
@@ -959,6 +973,59 @@ class AgentProjection {
     if (kind === 'human') {
       const refused = this.refuse('STS-AGENT-0111', HUMAN);
       log.debug("Leaving AgentProjection.toolAccept(). Human.");
+      return refused;
+    }
+    const toolAudience = body ? this.text(body.toolAudience) : '';
+    if (!toolAudience) {
+      const out: Allowed = { ok: true };
+      log.debug("Leaving AgentProjection.toolAccept(). " +
+        "No tool audience.");
+      return out;
+    }
+    // `audience` wins even when it is blank or wrong. `aud` is
+    // read only when that property is not on the argument.
+    let present = false;
+    let raw: unknown = '';
+    if (body) {
+      if (Object.prototype.hasOwnProperty.call(body, 'audience')) {
+        raw = body.audience;
+        present = true;
+      } else if (Object.prototype.hasOwnProperty.call(body, 'aud')) {
+        raw = body.aud;
+        present = true;
+      }
+    }
+    let named = false;
+    let matched = false;
+    if (present && typeof raw === 'string') {
+      const audience = this.text(raw);
+      if (audience) {
+        named = true;
+        matched = audience === toolAudience;
+      }
+    } else if (present && Array.isArray(raw)) {
+      let i = 0;
+      while (i < raw.length) {
+        const item = this.text(raw[i]);
+        if (item) {
+          named = true;
+          if (item === toolAudience) {
+            matched = true;
+          }
+        }
+        i += 1;
+      }
+    }
+    if (!named) {
+      const refused = this.refuse('STS-AGENT-0109', NAME_AUDIENCE);
+      log.debug("Leaving AgentProjection.toolAccept(). " +
+        "No audience.");
+      return refused;
+    }
+    if (!matched) {
+      const refused = this.refuse('STS-AGENT-0109', WRONG_AUDIENCE);
+      log.debug("Leaving AgentProjection.toolAccept(). " +
+        "Wrong audience.");
       return refused;
     }
     const out: Allowed = { ok: true };

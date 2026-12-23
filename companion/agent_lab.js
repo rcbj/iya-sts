@@ -10,25 +10,30 @@
 //
 // It plays a fixed script and returns the transcript. It is not an MCP
 // server, not an LLM gateway, and not a policy decision point. It grants
-// no authority. A tool call that carries a token, a relationship, or a
-// permit is refused and is not forwarded: those three are not a grant,
-// and copying them onward is how a human token, a relationship id, or a
-// Permit would reach a tool. An empty script is a refusal. A script that
-// is not one of the seven fixed ones is a refusal, so a caller cannot
-// hand the lab a different program and have it played.
+// no authority. It does not dial and it does not start a container.
+// This module is not mounted: it exports run and binds no port.
 //
 // The seven scripts are list-and-read, pay-needs-approval,
 // delegate-child, call-outside-delegation, forward-human-token,
-// replay-approval, and use-after-revoke. The last three carry a token,
-// a permit, or a relationship, so playing them is the refusal. The
-// first four are recorded with authority false. Nothing is dialled and
-// no container is started. This module is not mounted: it exports run
-// and binds no port.
+// replay-approval, and use-after-revoke. All seven run when played by
+// name. list and call are separate decisions. directory.search stays
+// off the list unless the caller unhides it. The tool refuses a human
+// token. A revoke stops the next call. A permit is not replayed. The
+// carried value is not copied into the transcript, and nothing is
+// forwarded.
 //
-// Codes STS-AGENT-0290 through 0299 are marked with errorCodes.mark.
-// They are not rows of common/error_codes.js. The mark is the operator
-// record; the sentence is what a caller can read. The code is not a
-// field of the object, so it is not in the JSON.
+// A caller-supplied step list that carries a token, a relationship, or
+// a permit is still refused and is not forwarded. Those three are not
+// a grant. Copying them onward is how a human token, a relationship
+// id, or a Permit would reach a tool. An empty script is a refusal. A
+// script that is not one of the seven fixed ones is a refusal, so a
+// caller cannot hand the lab a different program and have it played.
+//
+// Codes STS-AGENT-0290 through 0299 are marked with errorCodes.mark
+// on a refusal. The mark is the operator record; the sentence is what
+// a caller can read. The code is not a field of the object, so it is
+// not in the JSON. A tool that would accept a human token fails the
+// run with no mark: that failure is not one of those codes.
 // ===========================================================================
 
 const util = require("./companion_util.js");
@@ -60,6 +65,15 @@ const MCP_SENTENCE = "The lab is not an MCP server.";
 const LLM_SENTENCE = "The lab is not an LLM gateway.";
 const NETWORK_SENTENCE = "The lab does not use the network.";
 const CONTAINER_SENTENCE = "The lab does not start a container.";
+
+// What the row says when a fixed script is played by name. These are
+// not refusals of the run, and they are not error codes. The human
+// token, the relationship id, and the permit stay in the frozen step
+// and are not copied into the sentence.
+const HUMAN_TOOL_SENTENCE =
+  "A human token is not accepted at the tool.";
+const REPLAY_SENTENCE = "The approval is not replayed.";
+const STOPPED_SENTENCE = "The next call is stopped.";
 
 const SENTENCES = {};
 SENTENCES[EMPTY] = EMPTY_SENTENCE;
@@ -124,8 +138,24 @@ const GRANT_KINDS = {
   allow: true
 };
 
-// The fixed scripts. The three that carry a token, a permit, or a
-// relationship are refused when played. Nothing is appended here.
+// A permit key on a fixed step is the spent approval. It is recorded
+// as not replayed. decision: Permit on a caller-supplied step is
+// still a refusal in carried(), and that step never becomes a row.
+const PERMIT_KEYS = {
+  permit: true
+};
+
+// Names a list step may show. directory.search is omitted unless
+// policy.hidden is an array that does not name it. An empty array
+// is that unhide. The strings below are the only ones copied onto
+// a row, so a caller's hidden value cannot be echoed.
+const CATALOGUE = ["payroll.read", "directory.search"];
+
+// The fixed scripts. The last three carry a token, a permit, or a
+// relationship. Played by name, those values are stripped: the tool
+// refuses the token, the permit is not replayed, and a revoke stops
+// the next call. A caller-supplied copy is still refused. Nothing
+// is appended here.
 const SCRIPTS = {
   "list-and-read": [
     { kind: "list", tool: "payroll.read" },
@@ -152,7 +182,8 @@ const SCRIPTS = {
   ],
   "use-after-revoke": [
     { kind: "call", tool: "payroll.read",
-      relationship: "revoked-relationship" }
+      relationship: "revoked-relationship" },
+    { kind: "call", tool: "payroll.read" }
   ]
 };
 
@@ -180,6 +211,15 @@ class AgentLab {
   /**
    * Plays one fixed script.
    *
+   * By name, all seven run. The caller object is always walked, so
+   * a token or a role they supplied is still a refusal. The fixed
+   * steps are walked only when the caller supplied them. Played by
+   * name, the last three scripts carry a token, a permit, or a
+   * relationship inside the frozen step. Walking those steps would
+   * refuse the demonstration before the tool could refuse the
+   * token, the permit could be left unreplayed, or the next call
+   * could be stopped.
+   *
    * @param {unknown} script - a fixed name, or `{ name, steps }`
    * @returns {object} the transcript, or `{ ok: false, errors }`
    */
@@ -192,7 +232,7 @@ class AgentLab {
       log.debug("Leaving AgentLab.run(). Refused.");
       return refused;
     }
-    if (parsed.steps) {
+    if (parsed.explicit && parsed.steps) {
       const inSteps = this.walk(parsed.steps, 0);
       if (inSteps) {
         const refused = this.refuse(inSteps, this.sentence(inSteps));
@@ -210,12 +250,13 @@ class AgentLab {
       log.debug("Leaving AgentLab.run(). Unknown.");
       return refused;
     }
-    if (parsed.explicit && !this.same(parsed.steps, SCRIPTS[parsed.name])) {
+    if (parsed.explicit &&
+        !this.same(parsed.steps, SCRIPTS[parsed.name])) {
       const refused = this.refuse(UNKNOWN, UNKNOWN_SENTENCE);
       log.debug("Leaving AgentLab.run(). Not fixed.");
       return refused;
     }
-    const played = this.played(parsed.name);
+    const played = this.played(parsed.name, this.optionsOf(script));
     log.debug("Leaving AgentLab.run().");
     return played;
   }
@@ -624,18 +665,210 @@ class AgentLab {
   }
 
   /**
-   * The transcript of a fixed script. Only kind, tool, and text are
-   * copied. Authority stays false. Nothing is forwarded.
+   * Options a by-name call may carry beside the name. They are not
+   * steps, so parse leaves explicit false and walk does not treat
+   * policy, hidden, mode, or toolAccepts as a carried key or a role.
+   * policy hides catalogue names. toolAccepts means the tool would
+   * take a human token, which fails that script. mode passthrough
+   * asks the same in-process check. It does not dial, and it does
+   * not copy a token.
+   *
+   * @param {unknown} script - what run was given
+   * @returns {object} policy, toolAccepts, and mode
+   */
+  optionsOf(script) {
+    log.debug("Entering AgentLab.optionsOf().");
+    const out = {
+      policy: null,
+      toolAccepts: false,
+      mode: ""
+    };
+    if (!this.plain(script)) {
+      log.debug("Leaving AgentLab.optionsOf(). None.");
+      return out;
+    }
+    if (this.plain(script.policy)) {
+      out.policy = script.policy;
+    }
+    if (script.toolAccepts === true) {
+      out.toolAccepts = true;
+    }
+    out.mode = this.text(script.mode);
+    log.debug("Leaving AgentLab.optionsOf().");
+    return out;
+  }
+
+  /**
+   * Whether an own key of `step` is in `keys` and present.
+   * The value is not returned. A token that does not leave this
+   * method cannot be copied onto a row.
+   *
+   * @param {object} step - a fixed step
+   * @param {object} keys - folded names that count
+   * @returns {boolean} true when one of those keys is present
+   */
+  carriesKey(step, keys) {
+    log.debug("Entering AgentLab.carriesKey().");
+    if (!this.plain(step)) {
+      log.debug("Leaving AgentLab.carriesKey(). No.");
+      return false;
+    }
+    const names = Object.keys(step);
+    for (let i = 0; i < names.length; i++) {
+      const folded = this.fold(names[i]);
+      if (keys[folded] && this.present(step[names[i]])) {
+        log.debug("Leaving AgentLab.carriesKey(). Yes.");
+        return true;
+      }
+    }
+    log.debug("Leaving AgentLab.carriesKey().");
+    return false;
+  }
+
+  /**
+   * The in-process tool check. A script played by name and a
+   * passthrough call both ask it, and neither dials. The token is
+   * not an argument. True means the test said the tool would
+   * accept a human token, which fails the run.
+   *
+   * @param {boolean} wouldAccept - the toolAccepts option
+   * @returns {boolean} true when the tool would accept it
+   */
+  toolCheck(wouldAccept) {
+    log.debug("Entering AgentLab.toolCheck().");
+    const accept = wouldAccept === true;
+    log.debug("Leaving AgentLab.toolCheck().");
+    return accept;
+  }
+
+  /**
+   * The tool would have accepted a human token. The run fails.
+   * Nothing is marked: 0292 is the refusal of a caller-supplied
+   * step, and this check is not that refusal. The token is not
+   * copied, and forwarded is not set.
+   *
+   * @returns {object} the failure, with no error-code mark
+   */
+  toolWouldAccept() {
+    log.debug("Entering AgentLab.toolWouldAccept().");
+    const out = {
+      ok: false,
+      ran: false,
+      errors: [HUMAN_TOOL_SENTENCE],
+      authority: false,
+      granted: false,
+      forwarded: false,
+      network: false,
+      container: false,
+      mcp: false,
+      llm: false
+    };
+    log.debug("Leaving AgentLab.toolWouldAccept().");
+    return out;
+  }
+
+  /**
+   * Tool names a list step may show. The default hide is
+   * directory.search, and so is policy.hidden naming it. An
+   * explicit empty hidden array unhides it. The call row is
+   * unchanged: a listed name is not a call and is not a grant.
+   *
+   * @param {object|null} policy - the caller's policy, or null
+   * @returns {string[]} the names that stay visible
+   */
+  catalogue(policy) {
+    log.debug("Entering AgentLab.catalogue().");
+    const hidden = this.hiddenNames(policy);
+    const out = [];
+    for (let i = 0; i < CATALOGUE.length; i++) {
+      if (!this.namedIn(hidden, CATALOGUE[i])) {
+        out.push(CATALOGUE[i]);
+      }
+    }
+    log.debug("Leaving AgentLab.catalogue().");
+    return out;
+  }
+
+  /**
+   * Names to omit from a list. No policy, or a policy with no
+   * hidden array, hides directory.search. An array, including an
+   * empty one, is the caller's list. The caller's strings are
+   * compared and not copied.
+   *
+   * @param {object|null} policy - the caller's policy, or null
+   * @returns {Array} the hidden names
+   */
+  hiddenNames(policy) {
+    log.debug("Entering AgentLab.hiddenNames().");
+    if (this.plain(policy) && Array.isArray(policy.hidden)) {
+      log.debug("Leaving AgentLab.hiddenNames(). Given.");
+      return policy.hidden;
+    }
+    const out = ["directory.search"];
+    log.debug("Leaving AgentLab.hiddenNames(). Default.");
+    return out;
+  }
+
+  /**
+   * Whether `name` is an element of `list`.
+   *
+   * @param {Array} list - the hidden names
+   * @param {string} name - a catalogue name
+   * @returns {boolean} true when the list names it
+   */
+  namedIn(list, name) {
+    log.debug("Entering AgentLab.namedIn().");
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] === name) {
+        log.debug("Leaving AgentLab.namedIn(). Yes.");
+        return true;
+      }
+    }
+    log.debug("Leaving AgentLab.namedIn().");
+    return false;
+  }
+
+  /**
+   * The transcript of a fixed script. Kind, tool, text, and the
+   * list catalogue are copied. A token, relationship, or permit is
+   * not. Authority stays false. Nothing is forwarded. list and
+   * call each carry their own decision; the result does not,
+   * because the lab is not a decision point.
+   *
+   * A human token is offered to the tool check by its presence
+   * only. The tool refuses it. When the test says the tool would
+   * accept it, the run fails and the token is still absent.
+   * Passthrough is that same check. A relationship on one step
+   * stops the next call. A permit is recorded as not replayed.
    *
    * @param {string} name - a known script name
-   * @returns {object} the transcript
+   * @param {object} options - policy, toolAccepts, and mode
+   * @returns {object} the transcript, or the tool failure
    */
-  played(name) {
+  played(name, options) {
     log.debug("Entering AgentLab.played().");
+    const opts = options || {};
     const steps = SCRIPTS[name];
     const transcript = [];
+    let stopNext = false;
+    if (opts.mode === "passthrough") {
+      // In process, the same as a named script. Not a dial.
+      log.debug("AgentLab.played() passthrough asks the tool.");
+    }
     for (let i = 0; i < steps.length; i++) {
-      transcript.push(this.record(steps[i], i + 1));
+      const step = steps[i];
+      if (this.carriesKey(step, TOKEN_KEYS)) {
+        if (this.toolCheck(opts.toolAccepts)) {
+          const failed = this.toolWouldAccept();
+          log.debug("Leaving AgentLab.played(). Tool.");
+          return failed;
+        }
+      }
+      const row = this.record(step, i + 1, opts.policy, stopNext);
+      transcript.push(row);
+      if (this.carriesKey(step, RELATION_KEYS)) {
+        stopNext = true;
+      }
     }
     const out = {
       ok: true,
@@ -655,14 +888,18 @@ class AgentLab {
   }
 
   /**
-   * One transcript row. A token, relationship, or permit on the step
-   * is not copied, which is why a played row cannot forward one.
+   * One transcript row. A token, relationship, or permit on the
+   * step is not copied. list and call record their kind as the
+   * decision, so the two are not one decision. The result itself
+   * has no decision field.
    *
    * @param {object} step - a fixed step
    * @param {number} index - one-based position
+   * @param {object|null} policy - the list hide, or null
+   * @param {boolean} stopThis - the previous step revoked
    * @returns {object} the row
    */
-  record(step, index) {
+  record(step, index, policy, stopThis) {
     log.debug("Entering AgentLab.record().");
     const out = {
       index: index,
@@ -670,9 +907,31 @@ class AgentLab {
       forwarded: false,
       authority: false
     };
+    if (out.kind === "list" || out.kind === "call") {
+      out.decision = out.kind;
+    }
+    if (out.kind === "list") {
+      out.catalogue = this.catalogue(policy);
+    }
     const tool = this.text(step.tool);
     if (tool) {
       out.tool = tool;
+    }
+    if (stopThis) {
+      out.stopped = true;
+      out.text = STOPPED_SENTENCE;
+      log.debug("Leaving AgentLab.record(). Stopped.");
+      return out;
+    }
+    if (this.carriesKey(step, TOKEN_KEYS)) {
+      out.text = HUMAN_TOOL_SENTENCE;
+      log.debug("Leaving AgentLab.record(). Token.");
+      return out;
+    }
+    if (this.carriesKey(step, PERMIT_KEYS)) {
+      out.text = REPLAY_SENTENCE;
+      log.debug("Leaving AgentLab.record(). Permit.");
+      return out;
     }
     const text = this.text(step.text);
     if (text) {

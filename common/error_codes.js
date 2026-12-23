@@ -26214,6 +26214,9 @@ const CODES = [
   { code: 'STS-AGENT-0300',
     summary: 'The workload-evidence link could not be mailed (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0301',
+    summary: 'Name the correlation (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

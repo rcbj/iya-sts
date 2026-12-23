@@ -10,11 +10,13 @@
 //
 // The real module, not a stub and not a scan of its source. run plays
 // a fixed script and returns the transcript. An empty script is a
-// refusal. A tool call that carries a token, a relationship, or a
-// permit is refused, and the carried value is not in the result. The
-// lab grants nothing, is not an MCP server, is not an LLM gateway,
-// and does not dial or start a container. The four safe scripts run.
-// The three that carry a forbidden value do not.
+// refusal. All seven fixed scripts run when played by name. The tool
+// refuses a human token, a revoke stops the next call, and a permit
+// is not replayed. A caller-supplied step list that carries a token,
+// a relationship, or a permit is still refused and not forwarded, and
+// the carried value is not in the result. The lab grants nothing, is
+// not an MCP server, is not an LLM gateway, and does not dial or
+// start a container.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -51,6 +53,10 @@ const MCP_SENTENCE = 'The lab is not an MCP server.';
 const LLM_SENTENCE = 'The lab is not an LLM gateway.';
 const NETWORK_SENTENCE = 'The lab does not use the network.';
 const CONTAINER_SENTENCE = 'The lab does not start a container.';
+const HUMAN_TOOL_SENTENCE =
+  'A human token is not accepted at the tool.';
+const REPLAY_SENTENCE = 'The approval is not replayed.';
+const STOPPED_SENTENCE = 'The next call is stopped.';
 
 const HUMAN = 'inbound-human-token';
 const REVOKED = 'revoked-relationship';
@@ -192,8 +198,20 @@ function played(t) {
   expectRan(t, listed, 'list-and-read',
     ['payroll.read', 'payroll.read'],
     '3a. list-and-read runs and grants nothing');
+  t.check(listed.transcript[0].kind === 'list' &&
+    listed.transcript[1].kind === 'call' &&
+    listed.transcript[0].decision === 'list' &&
+    listed.transcript[1].decision === 'call' &&
+    listed.transcript[0].index !== listed.transcript[1].index,
+    '3a2. list and call are separate decisions',
+    JSON.stringify(listed));
   t.check(JSON.stringify(listed).indexOf('directory.search') < 0,
     '3b. list-and-read does not list directory.search',
+    JSON.stringify(listed));
+  t.check(JSON.stringify(listed.transcript[0].catalogue) ===
+    JSON.stringify(['payroll.read']) &&
+    listed.transcript[1].catalogue === undefined,
+    '3b2. the default catalogue is payroll.read only',
     JSON.stringify(listed));
   expectRan(t, lab.run({ name: 'pay-needs-approval' }),
     'pay-needs-approval', ['payroll.pay', ''],
@@ -225,18 +243,125 @@ function played(t) {
   expectRan(t, passthrough, 'list-and-read',
     ['payroll.read', 'payroll.read'],
     '3h. naming passthrough does not forward a token');
+  const hiddenPolicy = lab.run({
+    name: 'list-and-read',
+    policy: { hidden: ['directory.search'] }
+  });
+  expectRan(t, hiddenPolicy, 'list-and-read',
+    ['payroll.read', 'payroll.read'],
+    '3i. hiding directory.search matches the default');
+  t.check(JSON.stringify(hiddenPolicy).indexOf('directory.search') < 0 &&
+    JSON.stringify(hiddenPolicy.transcript[0].catalogue) ===
+      JSON.stringify(['payroll.read']),
+    '3j. a named hide omits directory.search',
+    JSON.stringify(hiddenPolicy));
+  const shown = lab.run({
+    name: 'list-and-read',
+    policy: { hidden: [] }
+  });
+  expectRan(t, shown, 'list-and-read',
+    ['payroll.read', 'payroll.read'],
+    '3k. an empty hide list still calls payroll.read');
+  t.check(shown.transcript[0].kind === 'list' &&
+    JSON.stringify(shown.transcript[0].catalogue) ===
+      JSON.stringify(['payroll.read', 'directory.search']) &&
+    shown.transcript[1].kind === 'call' &&
+    shown.transcript[1].tool === 'payroll.read' &&
+    shown.transcript[1].catalogue === undefined &&
+    shown.transcript[1].authority === false &&
+    shown.transcript[1].forwarded === false,
+    '3l. directory.search is shown and not called',
+    JSON.stringify(shown));
+  expectRan(t, lab.run({
+    name: 'list-and-read',
+    toolAccepts: true
+  }), 'list-and-read', ['payroll.read', 'payroll.read'],
+    '3m. toolAccepts does not grant list-and-read');
   log.debug('Leaving played().');
 }
 
 function carried(t) {
   log.debug('Entering carried().');
-  expectRefusal(t, lab.run('forward-human-token'), TOKEN, TOKEN_SENTENCE,
-    '4a. the forward-human-token script is not forwarded', [HUMAN]);
-  expectRefusal(t, lab.run('use-after-revoke'), RELATIONSHIP,
-    RELATIONSHIP_SENTENCE,
-    '4b. use-after-revoke does not forward the relationship', [REVOKED]);
-  expectRefusal(t, lab.run('replay-approval'), PERMIT, PERMIT_SENTENCE,
-    '4c. replaying an approval does not forward the permit', [SPENT]);
+  const forwarded = lab.run('forward-human-token');
+  expectRan(t, forwarded, 'forward-human-token', ['payroll.read'],
+    '4a. forward-human-token runs and does not forward the token');
+  t.check(forwarded.transcript[0].text === HUMAN_TOOL_SENTENCE &&
+    forwarded.transcript[0].token === undefined &&
+    forwarded.forwarded === false &&
+    forwarded.transcript[0].forwarded === false,
+    '4a2. the tool refuses a human token',
+    JSON.stringify(forwarded));
+  const accepted = lab.run({
+    name: 'forward-human-token',
+    toolAccepts: true
+  });
+  t.check(accepted && accepted.ok === false && accepted.ran !== true &&
+    accepted.errors && accepted.errors[0] === HUMAN_TOOL_SENTENCE &&
+    accepted.forwarded !== true && codeOf(accepted) === '' &&
+    hidden(accepted, [HUMAN]),
+    '4a3. the run fails when the tool would accept a human token',
+    JSON.stringify(accepted));
+  const passed = lab.run({
+    name: 'forward-human-token',
+    mode: 'passthrough'
+  });
+  expectRan(t, passed, 'forward-human-token', ['payroll.read'],
+    '4a4. passthrough asks the tool and does not forward');
+  t.check(passed.transcript[0].text === HUMAN_TOOL_SENTENCE &&
+    passed.forwarded === false &&
+    passed.transcript[0].forwarded === false,
+    '4a5. passthrough records the tool refusal',
+    JSON.stringify(passed));
+  const passAccept = lab.run({
+    name: 'forward-human-token',
+    mode: 'passthrough',
+    toolAccepts: true
+  });
+  t.check(passAccept && passAccept.ok === false &&
+    passAccept.ran !== true && passAccept.errors &&
+    passAccept.errors[0] === HUMAN_TOOL_SENTENCE &&
+    passAccept.forwarded !== true &&
+    hidden(passAccept, [HUMAN]),
+    '4a6. passthrough fails when the tool would accept the token',
+    JSON.stringify(passAccept));
+  const revokedRun = lab.run('use-after-revoke');
+  expectRan(t, revokedRun, 'use-after-revoke',
+    ['payroll.read', 'payroll.read'],
+    '4b. use-after-revoke runs and forwards no relationship');
+  t.check(revokedRun.transcript[0].stopped !== true &&
+    revokedRun.transcript[1].stopped === true &&
+    revokedRun.transcript[1].text === STOPPED_SENTENCE &&
+    revokedRun.transcript[0].relationship === undefined &&
+    revokedRun.transcript[1].relationship === undefined &&
+    revokedRun.authority === false,
+    '4b2. revoking the delegation stops the next call',
+    JSON.stringify(revokedRun));
+  const revokeAccept = lab.run({
+    name: 'use-after-revoke',
+    toolAccepts: true
+  });
+  expectRan(t, revokeAccept, 'use-after-revoke',
+    ['payroll.read', 'payroll.read'],
+    '4b3. toolAccepts does not grant a revoked delegation');
+  t.check(revokeAccept.transcript[1].stopped === true &&
+    revokeAccept.transcript[1].text === STOPPED_SENTENCE &&
+    revokeAccept.transcript[0].stopped !== true,
+    '4b4. toolAccepts does not let the next call run',
+    JSON.stringify(revokeAccept));
+  const replay = lab.run('replay-approval');
+  expectRan(t, replay, 'replay-approval', ['payroll.pay'],
+    '4c. replay-approval runs and does not forward the permit');
+  t.check(replay.transcript[0].text === REPLAY_SENTENCE &&
+    replay.transcript[0].permit === undefined &&
+    replay.transcript[0].authority === false &&
+    replay.authority === false && replay.forwarded === false,
+    '4c2. the approval is not replayed',
+    JSON.stringify(replay));
+  expectRan(t, lab.run({
+    name: 'replay-approval',
+    toolAccepts: true
+  }), 'replay-approval', ['payroll.pay'],
+    '4c3. toolAccepts does not replay an approval');
   expectRefusal(t, lab.run({
     name: 'list-and-read',
     steps: [{
@@ -414,7 +539,8 @@ function run(t) {
 
 module.exports = {
   name: 'agent_lab',
-  describe: 'Companion agent lab (#3028): a fixed script, no ' +
-    'forwarded token, relationship, or permit, and no authority',
+  describe: 'Companion agent lab (#3028): fixed scripts grant ' +
+    'nothing, a human token is refused at the tool, and a ' +
+    'caller-supplied token is not forwarded',
   run: run
 };

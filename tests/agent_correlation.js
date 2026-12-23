@@ -1,0 +1,470 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_correlation.js
+//
+// ===========================================================================
+// AGENT CORRELATION (#3028, section 11), in process.
+//
+// One id returns the facts the caller supplied. A missing, blank or
+// unknown id is refused without the code in the JSON. Tokens in a
+// tool call are redacted and a name is not. Mutating the answer does
+// not change the next retrieve. The cap drops the oldest. A second
+// instance does not see the first. A replacement drops a field that
+// held a token. Authority is not a fact. The store source does not
+// name the audit module.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const fs = require('fs');
+const path = require('path');
+const correlation = require('../common/agent_correlation');
+const errorCodes = require('../common/error_codes');
+
+const log = require('bunyan').createLogger({
+  name: 'agent_correlation',
+  level: process.env.LOG_LEVEL || 'info'
+});
+
+const SENTENCE = 'Name the correlation.';
+const CODE = 'STS-AGENT-0301';
+const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturevalue';
+const OPAQUE = 'inbound-human-token-value';
+const DOTTED = 'aaaaaaaa.bbbbbbbb.cccccccc';
+const HOST = 'payroll.example.com';
+const URN = 'urn:uuid:11111111-2222-4333-8444-555555555551';
+const BARE_UUID = '11111111-2222-4333-8444-555555555552';
+const ID = 'corr-alice-correlation-id';
+const URL = 'https://tool.example/call?access_token=short&scope=read';
+const REDACTED_URL = 'https://tool.example/call?access_token=' +
+  '[redacted]&scope=read';
+
+function codeOf(result) {
+  log.debug('Entering codeOf().');
+  const code = errorCodes.codeOf(result);
+  log.debug('Leaving codeOf().');
+  return code;
+}
+
+function fresh(max) {
+  log.debug('Entering fresh().');
+  const store = new correlation.constructor(max);
+  log.debug('Leaving fresh().');
+  return store;
+}
+
+function refused(result) {
+  log.debug('Entering refused().');
+  const errors = result && result.errors;
+  const text = JSON.stringify(result);
+  const yes = codeOf(result) === CODE && result &&
+    result.ok === false && errors && errors.length === 1 &&
+    errors[0] === SENTENCE && text.indexOf(CODE) < 0;
+  log.debug('Leaving refused().');
+  return yes;
+}
+
+function owns(record, key) {
+  log.debug('Entering owns().');
+  const yes = !!record &&
+    Object.prototype.hasOwnProperty.call(record, key);
+  log.debug('Leaving owns().');
+  return yes;
+}
+
+function sentence() {
+  log.debug('Entering sentence().');
+  const text = [
+    'Bearer', OPAQUE, JWT, URL, DOTTED, 'alice', ID,
+    'payroll.read', HOST, 'Access_Token=short',
+    'The next call is stopped.'
+  ].join(' ');
+  log.debug('Leaving sentence().');
+  return text;
+}
+
+function expectedSentence() {
+  log.debug('Entering expectedSentence().');
+  const text = [
+    'Bearer', '[redacted]', '[redacted]', REDACTED_URL,
+    '[redacted]', 'alice', ID, 'payroll.read', HOST,
+    'Access_Token=short', 'The next call is stopped.'
+  ].join(' ');
+  log.debug('Leaving expectedSentence().');
+  return text;
+}
+
+function supplied(t) {
+  log.debug('Entering supplied().');
+  const store = fresh();
+  const chain = ['person-1', 'agent-1'];
+  const approval = { id: 'approval-1' };
+  const signals = { name: 'session-revoked' };
+  const issuances = ['issue-1'];
+  const input = {
+    correlationId: '  corr-3028  ',
+    person: 'alice',
+    agent: 'agent-1',
+    workload: 'workload-1',
+    sponsor: 'sponsor-1',
+    chain: chain,
+    policyRevision: 'rev-3',
+    approval: approval,
+    issuances: issuances,
+    toolCall: 'payroll.read',
+    signals: signals,
+    authority: true,
+    token: OPAQUE
+  };
+  const ack = store.record(input);
+  chain.push('mutated-input');
+  approval.id = 'changed-input';
+  signals.name = 'changed-input';
+  issuances.push('mutated-input');
+  input.person = 'eve';
+  const got = store.retrieve('corr-3028');
+  const record = got && got.record;
+  const ackKeys = ack ? Object.keys(ack).sort() : [];
+  t.check(ack && ack.ok === true && ack.id === 'corr-3028' &&
+    ackKeys.length === 2 && ackKeys[0] === 'id' &&
+    ackKeys[1] === 'ok' && ack.authority !== true &&
+    ack.token === undefined && ack.scopes === undefined &&
+    JSON.stringify(ack).indexOf(OPAQUE) < 0 &&
+    got && got.ok === true && got.id === 'corr-3028' &&
+    record && record.person === 'alice' &&
+    record.agent === 'agent-1' &&
+    record.workload === 'workload-1' &&
+    record.sponsor === 'sponsor-1' &&
+    JSON.stringify(record.chain) ===
+      JSON.stringify(['person-1', 'agent-1']) &&
+    record.policyRevision === 'rev-3' &&
+    record.approval && record.approval.id === 'approval-1' &&
+    JSON.stringify(record.issuances) ===
+      JSON.stringify(['issue-1']) &&
+    record.toolCall === 'payroll.read' &&
+    record.signals && record.signals.name === 'session-revoked' &&
+    owns(record, 'authority') === false &&
+    owns(record, 'token') === false,
+    '1. one id returns the supplied facts and not the caller object',
+    JSON.stringify({ ack: ack, got: got }));
+  const odd = 'odd !@#';
+  const padded = store.record({
+    correlationId: '  ' + odd + '  ',
+    person: 'alice'
+  });
+  const direct = store.retrieve(odd);
+  const spaced = store.retrieve('  ' + odd + '  ');
+  t.check(padded && padded.ok === true && padded.id === odd &&
+    direct && direct.ok === true && direct.id === odd &&
+    direct.record && direct.record.person === 'alice' &&
+    spaced && spaced.ok === true && spaced.id === odd,
+    '1b. a trimmed id is returned unchanged, odd characters ' +
+      'included',
+    JSON.stringify({ padded: padded, direct: direct,
+      spaced: spaced }));
+  log.debug('Leaving supplied().');
+}
+
+function missing(t) {
+  log.debug('Entering missing().');
+  const store = fresh();
+  const results = [
+    store.record(undefined),
+    store.record(null),
+    store.record('corr'),
+    store.record([]),
+    store.record({}),
+    store.record({ correlationId: '' }),
+    store.record({ correlationId: '   ' }),
+    store.record({ correlationId: '\n\t' }),
+    store.record({ correlationId: 12 }),
+    store.retrieve(undefined),
+    store.retrieve(null),
+    store.retrieve(''),
+    store.retrieve('   '),
+    store.retrieve('\t')
+  ];
+  let ok = results.length > 0;
+  for (let i = 0; i < results.length; i += 1) {
+    if (!refused(results[i])) {
+      ok = false;
+    }
+  }
+  t.check(ok,
+    '2. a missing or blank id is refused without the code',
+    JSON.stringify(results));
+  log.debug('Leaving missing().');
+}
+
+function unknown(t) {
+  log.debug('Entering unknown().');
+  const store = fresh();
+  const ack = store.record({
+    correlationId: 'known',
+    person: 'alice'
+  });
+  const got = store.retrieve('unknown');
+  t.check(ack && ack.ok === true && refused(got),
+    '3. an unknown id is the same refusal',
+    JSON.stringify(got));
+  log.debug('Leaving unknown().');
+}
+
+function redacted(t) {
+  log.debug('Entering redacted().');
+  const store = fresh();
+  const call = sentence();
+  const ack = store.record({
+    correlationId: '  ' + ID + '  ',
+    person: 'alice',
+    agent: 'agent-1',
+    workload: HOST,
+    sponsor: 'sponsor-1',
+    chain: [URN, BARE_UUID, HOST],
+    policyRevision: 'rev-9',
+    approval: { note: 'The next call is stopped.' },
+    issuances: ['issue-1', 'saw ' + OPAQUE],
+    toolCall: call,
+    signals: {
+      note: 'payroll.read',
+      bearer: 'Bearer ' + OPAQUE,
+      query: 'prefix access_token=ab'
+    }
+  });
+  const got = store.retrieve(ID);
+  const record = got && got.record;
+  const text = JSON.stringify(got);
+  const callOk = record && record.toolCall === expectedSentence();
+  t.check(JWT.length >= 20 && OPAQUE.length >= 20 &&
+    DOTTED.length >= 20 && HOST.length === 19 &&
+    ID.length >= 20 &&
+    ack && ack.ok === true && ack.id === ID &&
+    JSON.stringify(ack).indexOf(OPAQUE) < 0 &&
+    JSON.stringify(ack).indexOf(JWT) < 0 &&
+    got && got.ok === true && got.id === ID &&
+    record && record.person === 'alice' &&
+    record.agent === 'agent-1' && record.workload === HOST &&
+    record.sponsor === 'sponsor-1' &&
+    record.chain && record.chain[0] === URN &&
+    record.chain[1] === BARE_UUID && record.chain[2] === HOST &&
+    record.policyRevision === 'rev-9' &&
+    record.approval &&
+    record.approval.note === 'The next call is stopped.' &&
+    record.issuances && record.issuances[0] === 'issue-1' &&
+    record.issuances[1] === 'saw [redacted]' &&
+    callOk === true &&
+    record.signals && record.signals.note === 'payroll.read' &&
+    record.signals.bearer === 'Bearer [redacted]' &&
+    record.signals.query === 'prefix access_token=[redacted]' &&
+    text.indexOf(OPAQUE) < 0 && text.indexOf(JWT) < 0 &&
+    text.indexOf(DOTTED) < 0 &&
+    text.indexOf('access_token=short') < 0 &&
+    text.indexOf('access_token=ab') < 0 &&
+    text.indexOf('scope=read') >= 0 &&
+    text.indexOf('payroll.read') >= 0,
+    '4. a tool call redacts tokens and keeps the name and the id',
+    JSON.stringify({ ack: ack, got: got, want: expectedSentence() }));
+  log.debug('Leaving redacted().');
+}
+
+function mutated(t) {
+  log.debug('Entering mutated().');
+  const store = fresh();
+  store.record({
+    correlationId: 'corr-mut',
+    person: 'alice',
+    chain: ['one'],
+    approval: { note: 'The next call is stopped.' },
+    signals: { name: 'payroll.read' }
+  });
+  const first = store.retrieve('corr-mut');
+  if (first && first.ok === true && first.record) {
+    first.record.person = 'eve';
+    first.id = 'nope';
+    if (Array.isArray(first.record.chain)) {
+      first.record.chain.push('two');
+    }
+    if (first.record.approval) {
+      first.record.approval.note = 'changed';
+    }
+    if (first.record.signals) {
+      first.record.signals.name = 'other';
+    }
+  }
+  const second = store.retrieve('corr-mut');
+  const record = second && second.record;
+  t.check(second && second.ok === true && second.id === 'corr-mut' &&
+    record && record.person === 'alice' &&
+    JSON.stringify(record.chain) === JSON.stringify(['one']) &&
+    record.approval &&
+    record.approval.note === 'The next call is stopped.' &&
+    record.signals && record.signals.name === 'payroll.read',
+    '5. mutating the retrieved record does not change the next ' +
+      'retrieve',
+    JSON.stringify({ first: first, second: second }));
+  log.debug('Leaving mutated().');
+}
+
+function capped(t) {
+  log.debug('Entering capped().');
+  const store = fresh(3);
+  const first = store.record({ correlationId: 'a', person: 'a' });
+  const second = store.record({ correlationId: 'b', person: 'b' });
+  const third = store.record({ correlationId: 'c', person: 'c' });
+  const again = store.record({ correlationId: 'b', person: 'b2' });
+  const stillA = store.retrieve('a');
+  const stillB = store.retrieve('b');
+  const stillC = store.retrieve('c');
+  const fourth = store.record({ correlationId: 'd', person: 'd' });
+  const gone = store.retrieve('a');
+  const keptB = store.retrieve('b');
+  const keptC = store.retrieve('c');
+  const keptD = store.retrieve('d');
+  t.check(first && first.ok === true && second && second.ok === true &&
+    third && third.ok === true && again && again.ok === true &&
+    fourth && fourth.ok === true &&
+    stillA && stillA.ok === true && stillA.record &&
+    stillA.record.person === 'a' &&
+    stillB && stillB.ok === true && stillB.record &&
+    stillB.record.person === 'b2' &&
+    stillC && stillC.ok === true && stillC.record &&
+    stillC.record.person === 'c' &&
+    refused(gone) &&
+    keptB && keptB.ok === true && keptB.record &&
+    keptB.record.person === 'b2' &&
+    keptC && keptC.ok === true && keptC.record &&
+    keptC.record.person === 'c' &&
+    keptD && keptD.ok === true && keptD.record &&
+    keptD.record.person === 'd',
+    '6. with a cap of 3 the fourth id drops the oldest',
+    JSON.stringify({
+      stillA: stillA,
+      stillB: stillB,
+      gone: gone,
+      keptB: keptB,
+      keptC: keptC,
+      keptD: keptD
+    }));
+  log.debug('Leaving capped().');
+}
+
+function separate(t) {
+  log.debug('Entering separate().');
+  const first = fresh();
+  const second = fresh();
+  const ack = first.record({
+    correlationId: 'only-first',
+    person: 'alice'
+  });
+  const hidden = second.retrieve('only-first');
+  const seen = first.retrieve('only-first');
+  t.check(typeof correlation.record === 'function' &&
+    ack && ack.ok === true && refused(hidden) &&
+    seen && seen.ok === true && seen.record &&
+    seen.record.person === 'alice',
+    '7. a second instance does not see the first',
+    JSON.stringify({ hidden: hidden, seen: seen }));
+  log.debug('Leaving separate().');
+}
+
+function replaced(t) {
+  log.debug('Entering replaced().');
+  const store = fresh();
+  const id = 'corr-replace';
+  const first = store.record({
+    correlationId: id,
+    person: 'alice',
+    issuances: 'issued ' + OPAQUE
+  });
+  const mid = store.retrieve(id);
+  const second = store.record({
+    correlationId: id,
+    person: 'alice'
+  });
+  const got = store.retrieve(id);
+  const text = JSON.stringify(got);
+  t.check(first && first.ok === true && second && second.ok === true &&
+    mid && mid.ok === true && mid.record &&
+    mid.record.issuances === 'issued [redacted]' &&
+    got && got.ok === true && got.record &&
+    got.record.person === 'alice' &&
+    owns(got.record, 'issuances') === false &&
+    text.indexOf(OPAQUE) < 0 && text.indexOf('[redacted]') < 0,
+    '8. a replacement drops an issuances string that held a token',
+    JSON.stringify({ mid: mid, got: got }));
+  log.debug('Leaving replaced().');
+}
+
+function noAuthority(t) {
+  log.debug('Entering noAuthority().');
+  const store = fresh();
+  const ack = store.record({
+    correlationId: 'corr-auth',
+    person: 'alice',
+    authority: true,
+    token: OPAQUE,
+    scopes: ['payroll.read']
+  });
+  const got = store.retrieve('corr-auth');
+  const ackText = JSON.stringify(ack);
+  const record = got && got.record;
+  t.check(ack && ack.ok === true && ack.authority !== true &&
+    ack.scopes === undefined && ack.token === undefined &&
+    ackText.indexOf(OPAQUE) < 0 &&
+    ackText.indexOf('authority') < 0 &&
+    got && got.ok === true && record &&
+    record.person === 'alice' && record.authority !== true &&
+    owns(record, 'authority') === false &&
+    owns(record, 'token') === false &&
+    owns(record, 'scopes') === false &&
+    JSON.stringify(record).indexOf(OPAQUE) < 0,
+    '9. authority and a token field are not stored',
+    JSON.stringify({ ack: ack, got: got }));
+  log.debug('Leaving noAuthority().');
+}
+
+function sourceSays(t) {
+  log.debug('Entering sourceSays().');
+  const file = path.join(__dirname, '..', 'common',
+    'agent_correlation.ts');
+  const text = fs.readFileSync(file, 'utf8');
+  t.check(text.indexOf('audit.js') < 0,
+    '10. the store source does not name audit.js',
+    JSON.stringify({ found: text.indexOf('audit.js') }));
+  log.debug('Leaving sourceSays().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  t.log.info('=== 1. one id returns the supplied facts ===');
+  supplied(t);
+  t.log.info('=== 2. a missing id is refused ===');
+  missing(t);
+  t.log.info('=== 3. an unknown id is refused ===');
+  unknown(t);
+  t.log.info('=== 4. tokens in a tool call are redacted ===');
+  redacted(t);
+  t.log.info('=== 5. a mutated answer is not the store ===');
+  mutated(t);
+  t.log.info('=== 6. the cap drops the oldest ===');
+  capped(t);
+  t.log.info('=== 7. instances do not share rows ===');
+  separate(t);
+  t.log.info('=== 8. replacement drops a token field ===');
+  replaced(t);
+  t.log.info('=== 9. authority is not a fact ===');
+  noAuthority(t);
+  t.log.info('=== 10. the store does not name audit.js ===');
+  sourceSays(t);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_correlation',
+  describe: 'Agent correlation record (#3028): one id, ' +
+    'redacted tokens, bounded',
+  run: run
+};
