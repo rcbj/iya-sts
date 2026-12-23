@@ -22,7 +22,9 @@
 //   * IT NEVER NAMES A LOCAL AGENT. An agent from outside is an issuer AND a
 //     subject (`Agents.pairRef()`); an identifier this realm assigned means
 //     nothing in another issuer's mouth, wherever the assertion puts it.
-//   * AN AGENT'S OWN CLIENT NEVER PRESENTS ONE. What an agent may do for a
+//   * AN AGENT'S OWN CLIENT NEVER PRESENTS ONE: the policies are asked, and
+//     their boundary lets an agent act for nobody by client credentials
+//     only. What an agent may do for a
 //     person who signed in elsewhere is an ID-JAG's, whose subject is not
 //     matched to a local person by name.
 //
@@ -111,6 +113,20 @@ class AgentAssertion {
     return out;
   }
 
+  // Whether the policies let an agent's client present somebody else's
+  // assertion. No delegation is behind one, so the boundary's `undelegated`
+  // rule is the one that says no.
+  private static permitted(agentId: string, clientId: string): boolean {
+    log.debug("Entering AgentAssertion.permitted().");
+    const verdicts = require('../xacml/agent_verdicts');
+    const out = verdicts.ask({ action: verdicts.ACTION.ISSUE,
+      about: require('../common/agent_question').gather({ agentId: agentId,
+        clientIds: [clientId], door: 'oauth',
+        grant: 'urn:ietf:params:oauth:grant-type:jwt-bearer' }) });
+    log.debug("Leaving AgentAssertion.permitted(). " + out.ok);
+    return out.ok === true;
+  }
+
   /**
    * Why an assertion of neither kind may not be used, or null.
    *
@@ -137,7 +153,9 @@ class AgentAssertion {
         out = { code: 'STS-AGENT-0601', sentence: NAMES_AGENT };
       } else if (input.clientId) {
         const owner = agents.agentForOauthClient(String(input.clientId));
-        if (!owner || owner.ok !== true || owner.agentId) {
+        if (!owner || owner.ok !== true || (owner.agentId &&
+            !AgentAssertion.permitted(String(owner.agentId),
+                                      String(input.clientId)))) {
           out = { code: 'STS-AGENT-0602', sentence: AGENT_CLIENT };
         }
       }
