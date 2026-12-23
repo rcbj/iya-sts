@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use indexmap::IndexSet;
 use serde_json::{json, Value as Json};
-use sts_core::errors::{known, ErrorCode};
+use sts_core::errors::{codes, known, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -1061,19 +1061,14 @@ impl sts_saml::sp_signature::PinnedDoor for Trust {
             named: true,
             ..Ask::default()
         };
-        let verdict =
-            self.door.pinned(purpose, &cert_pem.into(), &ask).map_err(
-                |fault| (sts_core::errors::codes::STS_PKI_0238, fault.why),
-            )?;
+        let verdict = self
+            .door
+            .pinned(purpose, &cert_pem.into(), &ask)
+            .map_err(|fault| (codes::STS_PKI_0238, fault.why))?;
         if verdict.ok {
             return Ok(());
         }
-        Err((
-            verdict
-                .code
-                .unwrap_or(sts_core::errors::codes::STS_PKI_0238),
-            verdict.why,
-        ))
+        Err((verdict.code.unwrap_or(codes::STS_PKI_0238), verdict.why))
     }
 }
 
@@ -1084,39 +1079,35 @@ impl sts_enroll::ports::CertificateFields for Trust {
         der: &[u8],
         scep: bool,
     ) -> Result<(), CertificateRefused> {
-        self.enrolment(
-            der,
-            &Ask {
-                variant: if scep { "scep" } else { "" }.to_string(),
-                ..Ask::default()
-            },
-        )
+        let ask = Ask {
+            variant: if scep { "scep" } else { "" }.to_string(),
+            ..Ask::default()
+        };
+        let verdict = self.door.realm_leaf(
+            "enrollment-credential",
+            None,
+            &der.into(),
+            &[],
+            &ask,
+        );
+        if verdict.ok {
+            return Ok(());
+        }
+        let code = verdict.code.unwrap_or(codes::STS_PKI_0238);
+        Err((code, verdict.why))
     }
 
     fn signer(&self, der: &[u8]) -> Result<(), CertificateRefused> {
-        self.enrolment(
-            der,
-            &Ask {
-                variant: "scep".to_string(),
-                may_be_ca: true,
-                ..Ask::default()
-            },
-        )
-    }
-}
-
-impl Trust {
-    fn enrolment(
-        &self,
-        der: &[u8],
-        ask: &Ask,
-    ) -> Result<(), CertificateRefused> {
-        let held = self.door.fields("enrollment-credential", &der.into(), ask);
+        let ask = Ask {
+            variant: "scep".to_string(),
+            may_be_ca: true,
+            ..Ask::default()
+        };
+        let held = self.door.fields("enrollment-credential", &der.into(), &ask);
         if held.ok {
             return Ok(());
         }
-        let code = held.code.unwrap_or(sts_core::errors::codes::STS_PKI_0238);
-        Err((code, held.why))
+        Err((held.code.unwrap_or(codes::STS_PKI_0238), held.why))
     }
 }
 

@@ -210,6 +210,7 @@ fn create_micros(people: usize) -> u128 {
     let writer = PersonWriter {
         dir: dir.clone(),
         mode: mode.clone(),
+        selected: super::register_tests::default_selected(),
     };
     let ports = DirectoryPorts {
         index: sts_directory::LiveIndex::new(live.clone()),

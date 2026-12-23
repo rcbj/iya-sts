@@ -34,7 +34,7 @@ use crate::stack::Stack;
 
 const REALM: &str = "default";
 const HOST: &str = "sts.example";
-const DOORS: [&str; 3] = ["sign-in", "token", "act"];
+const DOORS: [&str; 4] = ["sign-in", "token", "act", "scim"];
 const LOCK: &str = "pwdaccountlockedtime";
 
 struct World {
@@ -226,14 +226,33 @@ impl World {
         sign_jws(claims.as_object().unwrap(), &key, &options).unwrap()
     }
 
-    /// An act of the management API: bob's account is locked.
-    async fn act(&self, token: &str) -> Answer {
-        let body = json!({ "user": "bob" }).to_string();
+    /// An act of the management API: somebody's account is locked.
+    async fn act(&self, token: &str, whose: &str) -> Answer {
+        let body = json!({ "user": whose }).to_string();
         let ask = Request::post("/admin-api/users/disable")
             .header("host", HOST)
             .header("content-type", "application/json")
             .header("content-length", body.len())
             .header("authorization", format!("Bearer {token}"));
+        self.send(ask.body(Body::from(body)).unwrap()).await
+    }
+
+    /// The same act over SCIM, by HTTP Basic, which signs the caller in and
+    /// so writes to the caller's entry itself.
+    async fn scim(&self, name: &str) -> Answer {
+        let body = json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            "Operations": [
+                { "op": "replace", "path": "active", "value": false }
+            ],
+        });
+        let body = body.to_string();
+        let who = sts_crypto::b64::encode(format!("{name}:any").as_bytes());
+        let ask = Request::patch(format!("/scim/v2/Users/{}", uuid_of("bob")))
+            .header("host", HOST)
+            .header("content-type", "application/scim+json")
+            .header("content-length", body.len())
+            .header("authorization", format!("Basic {who}"));
         self.send(ask.body(Body::from(body)).unwrap()).await
     }
 
@@ -319,7 +338,8 @@ async fn a_lock_is_seen_over_what_the_operation_wrote_itself() {
                 match door {
                     "sign-in" => w.sign_in("ann").await,
                     "token" => w.token("ann").await,
-                    _ => w.act(&bearer).await,
+                    "act" => w.act(&bearer, "bob").await,
+                    _ => w.scim("ann").await,
                 }
             };
             let change = if stops { lock } else { no_lock };
@@ -356,7 +376,8 @@ async fn nothing_is_kept_of_who_was_locked_before_the_end() {
                 match door {
                     "sign-in" => w.sign_in("ann").await,
                     "token" => w.token("ann").await,
-                    _ => w.act(&bearer).await,
+                    "act" => w.act(&bearer, "bob").await,
+                    _ => w.scim("ann").await,
                 }
             };
             let nothing = async {};
@@ -365,7 +386,7 @@ async fn nothing_is_kept_of_who_was_locked_before_the_end() {
             assert_eq!(said.status, 200, "units {atomic}, {door}: {said:?}");
             assert_eq!(kept, !atomic, "units {atomic}, {door}");
             assert!(locked(&w, "ann"));
-            if door == "act" {
+            if ["act", "scim"].contains(&door) {
                 assert_eq!(locked(&w, "bob"), !atomic);
             }
             if door == "sign-in" {
@@ -394,12 +415,13 @@ async fn nothing_is_kept_of_who_lost_the_role_before_the_end() {
         let bearer = w.admin_token("ann").await;
         let group = w.stack.settings.value_of("admin.writeGroup");
         let group = format!("cn={},ou=groups", group.as_str());
-        let (kept, said, ()) =
-            w.one(w.act(&bearer), &group, no_role, async {}).await;
+        let (kept, said, ()) = w
+            .one(w.act(&bearer, "bob"), &group, no_role, async {})
+            .await;
         assert_eq!(said.status, 200, "units {atomic}: {said:?}");
         assert_eq!(kept, !atomic);
-        // It was the role that let her in.
-        let said = w.act(&bearer).await;
+        // It was the role that let the caller in.
+        let said = w.act(&bearer, "bob").await;
         assert_eq!(said.status, 403, "units {atomic}: {said:?}");
         assert_eq!(locked(&w, "bob"), !atomic);
         w.stack.stop().await;
@@ -413,11 +435,16 @@ async fn an_operation_is_not_refused_over_anything_else() {
     let w = world(true).await;
     let bearer = w.admin_token("ann").await;
     let (kept, said, ()) = w
-        .one(w.act(&bearer), "uid=ann,ou=users", no_lock, async {})
+        .one(w.act(&bearer, "bob"), "uid=ann,ou=users", no_lock, async {})
         .await;
     assert_eq!((kept, said.status), (true, 200));
     assert!(locked(&w, "bob"));
     let ann = w.entry("uid=ann,ou=users");
     assert_eq!(ann.first("title"), Some("Dr"));
+    let own = w.act(&bearer, "ann");
+    let (kept, said, ()) =
+        w.one(own, "uid=bob,ou=users", no_lock, async {}).await;
+    assert_eq!((kept, said.status), (true, 200), "{said:?}");
+    assert!(locked(&w, "ann"));
     w.stack.stop().await;
 }

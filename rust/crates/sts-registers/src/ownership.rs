@@ -257,8 +257,8 @@ impl Ownership {
         json!({
             "found": found, "kind": kind, "name": shown, "dn": dn,
             "owners": owners, "protected": !reasons.is_empty(),
-            "marked": reasons.iter().any(|r| r == MARKED),
             "reasons": reasons,
+            "marked": reasons.iter().any(|r| r == MARKED),
         })
     }
 

@@ -91,6 +91,17 @@ pub struct Writing<'a> {
     pub derived_name: bool,
 }
 
+/// Whether what allowed a write allows it still. **Asked in the act that
+/// writes, before it writes**: a caller loses a role between the look and
+/// the write as an entry changes between them, and two Security
+/// Administrators who delete or lock each other must not both succeed. A
+/// caller whose own account was disabled since is refused whatever it
+/// writes. Where it
+/// answers false nothing is written, and the store answers `Changed`; the
+/// service knows its own refusal. It reads the directory, so it is asked
+/// with no lock of the directory held.
+pub type Still<'a> = &'a dyn Fn() -> bool;
+
 /// A member of a group, as the group's entry names it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Member {
@@ -164,6 +175,7 @@ pub trait Directory: Send + Sync {
     fn create_person(
         &self,
         person: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated>;
     /// Runs one write, however many steps it has: where it answers false,
     /// nothing of it stays, if the directory can take it back whole. One
@@ -182,13 +194,14 @@ pub trait Directory: Send + Sync {
         read: &Entry,
         attributes: &Attributes,
         writing: Writing<'_>,
+        still: Still<'_>,
     ) -> Result<(), WriteRefused>;
     /// Deletes a person; `read` is what was looked at, where there was one.
     fn delete_person(
         &self,
         id: &str,
         read: Option<&Entry>,
-        by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused>;
 
     /// A group by SCIM id, or by DN.
@@ -206,12 +219,13 @@ pub trait Directory: Send + Sync {
         read: Option<&Entry>,
         attributes: &Attributes,
         by: &Caller,
+        still: Still<'_>,
     ) -> Result<bool, WriteRefused>;
     fn delete_group(
         &self,
         id: &str,
         read: Option<&Entry>,
-        by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused>;
 
     /// `resourceIdOfDn()`: the id of what is at a DN, or the DN.
@@ -285,6 +299,8 @@ pub trait Authority: Send + Sync {
     fn holds_security(&self, user_name: &str) -> Result<bool, String>;
     /// Whether an application is a member of the role.
     fn application_holds_security(&self, name: &str) -> Result<bool, String>;
+    /// Whether a person's account is disabled (`accountState.isDisabled()`).
+    fn is_disabled(&self, user_name: &str) -> Result<bool, String>;
     /// Whether a person administers anything in this realm.
     fn administers(&self, user_name: &str) -> Result<bool, String>;
     /// Whether a group of this name or DN confers a role.

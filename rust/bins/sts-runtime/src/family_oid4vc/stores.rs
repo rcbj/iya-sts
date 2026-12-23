@@ -45,10 +45,41 @@ pub struct Selection {
     pub selection: Vec<String>,
 }
 
+/// The realm's selection, which the directory reads too: a new person is
+/// given the values it asks for. The one store of it, made once.
+#[derive(Clone)]
+pub struct SelectedClaims(RealmMap<Selection>);
+
+impl SelectedClaims {
+    /// One row a realm, under the empty key an object of Node's has.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+    ) -> SelectedClaims {
+        let spec = StoreSpec::persisted("vc_claims.state");
+        SelectedClaims(RealmMap::new(lifecycle, handles, spec))
+    }
+
+    /// What this realm's credentials assert.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn names(&self) -> Vec<String> {
+        let held = self.0.get("").map(|one| one.selection);
+        held.unwrap_or_else(default_selection)
+    }
+
+    /// Selects these, in a test.
+    #[cfg(test)]
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn choose(&self, names: &[&str]) {
+        let selection = names.iter().map(|n| n.to_string()).collect();
+        self.0.set("", Selection { selection });
+    }
+}
+
 pub struct Stores {
     settings: Arc<Settings>,
-    /// One row a realm, under the empty key an object of Node's has.
-    pub selection: RealmMap<Selection>,
+    pub selection: SelectedClaims,
     /// What this realm's Verifier asks for, under the empty key too.
     pub asking: RealmMap<Asking>,
     offers: RealmMap<OfferRecord>,
@@ -130,13 +161,13 @@ impl Stores {
     /// What this realm's credentials assert.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn selected(&self) -> Vec<String> {
-        let held = self.selection.get("").map(|one| one.selection);
-        held.unwrap_or_else(default_selection)
+        self.selection.names()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         settings: Arc<Settings>,
+        selection: SelectedClaims,
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
     ) -> Stores {
@@ -150,11 +181,7 @@ impl Stores {
         };
         Stores {
             settings,
-            selection: RealmMap::new(
-                lifecycle,
-                handles,
-                StoreSpec::persisted("vc_claims.state"),
-            ),
+            selection,
             asking: RealmMap::new(
                 lifecycle,
                 handles,

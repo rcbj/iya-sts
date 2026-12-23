@@ -124,7 +124,7 @@ impl Register {
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree.clone()),
             env,
-            Arc::new(crate::solo::AuditedEffects(audit)),
+            crate::solo::AuditedEffects::new(audit),
         ));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),

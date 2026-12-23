@@ -25,6 +25,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::key_certification::Certifier;
 use axum::extract::Request as AxumRequest;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value as Json;
@@ -38,6 +39,7 @@ use sts_crypto::xmldsig::{self, XmlPolicy};
 use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{self, MetadataInputs, Published};
 use sts_saml::signing_failure::SigningFailure;
+use sts_store::key_sets::published_in;
 use sts_store::persistence::Persistence;
 use sts_threads::crypto::CryptoPool;
 
@@ -85,6 +87,7 @@ pub struct SamlStack {
     /// The threads a document is signed on: `XmlSigner` signs where it is
     /// called, so the caller is there.
     crypto: Arc<CryptoPool>,
+    certifier: Arc<Certifier>,
 }
 
 /// `settingList()`: an array, or a comma-separated string.
@@ -181,6 +184,7 @@ impl SamlStack {
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
         crypto: Arc<CryptoPool>,
+        certifier: Arc<Certifier>,
     ) -> Arc<SamlStack> {
         let spec = |handle: &str| StoreSpec {
             retain: Retain::Age,
@@ -203,6 +207,7 @@ impl SamlStack {
             ),
             back_channel: OnceLock::new(),
             crypto,
+            certifier,
         })
     }
 
@@ -220,15 +225,16 @@ impl SamlStack {
     /// certificate its hierarchy issued over it where there is one.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn signer(&self) -> Option<(XmlSigner, Vec<Published>)> {
-        let sets = self.persistence.key_sets()?;
         let realm = sts_core::realm::current_id();
-        let set = sets.open(&realm)?;
+        let set = self.persistence.key_sets()?.open(&realm)?;
         let xml = set.blob.get("xmlKey")?;
         let private_key_pem = xml.get("privateKeyPem")?.as_str()?.to_string();
         let self_b64 = xml.get("certB64")?.as_str()?.to_string();
         let kid = sts_store::key_sets::kid_of(&self_b64);
-        let (cert_b64, chain) = sets
-            .published_certificate_for(&realm, "xml", "RS256", &kid)
+        let (cert_b64, chain) = self
+            .certifier
+            .row(&realm)
+            .and_then(|row| published_in(&row, "xml", "RS256", &kid))
             .unwrap_or((self_b64, Vec::new()));
         let root = self.back_channel.get().and_then(|f| f().2);
         let chain_pem: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
@@ -393,6 +399,12 @@ impl SamlStack {
             &prefix,
         );
         let issuer = issuer_of(&self.settings, &base);
+        // The keys the document publishes, made and certified; one that
+        // cannot be is refused where the document is signed.
+        let realm = sts_core::realm::current_id();
+        if let Err(e) = self.certifier.set(&realm, false).await {
+            tracing::warn!("saml2: the realm's key set: {}", e);
+        }
         let me = self.clone();
         let made = self
             .crypto

@@ -95,6 +95,7 @@ pub struct Seeder {
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     pub secrets: Arc<ClusterSecrets>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl Seeder {
@@ -252,8 +253,10 @@ impl Seeder {
         // In product nobody's password is accepted unchecked: a generated
         // one, handed back ONCE, and changed at the first sign-in.
         let password = realm::run_sync(one, || {
-            let generated =
-                sts_crypto::random::random_token(Some(192)).unwrap_or_default();
+            let generated = self
+                .credentials
+                .generate_password(&seeded.username)
+                .unwrap_or_default();
             match self.credentials.set_password(
                 &seeded.username,
                 &generated,
@@ -350,6 +353,7 @@ impl Seeder {
             let writer = super::PersonWriter {
                 dir: self.dir.clone(),
                 mode: self.mode.clone(),
+                selected: self.selected.clone(),
             };
             let made = writer.create_user(
                 &name,

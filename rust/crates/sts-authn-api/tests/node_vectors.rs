@@ -38,9 +38,20 @@ use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 
 struct Built {
+    said: Arc<Said>,
     stack: SignInStack,
     shells: SignInShells,
     directory: Arc<MemoryDirectory>,
+}
+
+/// What was said to Shared Signals of a credential.
+#[derive(Default)]
+struct Said(std::sync::Mutex<Vec<Json>>);
+
+impl sts_credentials::ports::AccountSignals for Said {
+    fn credential_changed(&self, facts: &Json) {
+        self.0.lock().unwrap().push(facts.clone());
+    }
 }
 
 fn build(version: &str) -> Built {
@@ -65,6 +76,7 @@ fn build(version: &str) -> Built {
         lifecycle.clone(),
         directory.clone(),
     );
+    let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
@@ -77,6 +89,7 @@ fn build(version: &str) -> Built {
         persistence,
         records: None,
         audit: None,
+        signals: said.clone(),
         version: version.to_string(),
     });
     let surfaces = sts_http::surfaces::SurfaceHost::build(
@@ -90,6 +103,7 @@ fn build(version: &str) -> Built {
         shells: Arc::new(ShellsSource(surfaces)),
     };
     Built {
+        said,
         stack,
         shells,
         directory,
@@ -763,6 +777,16 @@ async fn rust_answers_every_step_as_node_did() {
                 method,
                 request["path"].as_str().unwrap_or("")
             );
+            // What the step said of a credential, to Shared Signals.
+            let said = std::mem::take(&mut *built.said.0.lock().unwrap());
+            if json!(said) != step["signals"] {
+                failures.push(format!(
+                    "{}: signals\n  rust {}\n  node {}",
+                    what,
+                    json!(said),
+                    step["signals"]
+                ));
+            }
             let node_status = step["status"].as_u64().unwrap_or(0) as u16;
             if status != node_status {
                 failures.push(format!(

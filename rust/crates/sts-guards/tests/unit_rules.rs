@@ -252,10 +252,6 @@ const TAKEN_BEFORE_A_CLAIM: &[(&str, &str)] = &[
         "a code that has expired, which nobody can redeem",
     ),
     (
-        "crates/sts-oauth/src/token_endpoint.rs|spend_held_code",
-        "in a savepoint, which a lost claim rolls back",
-    ),
-    (
         "crates/sts-spiffe/src/attest/join_token.rs|attest",
         "a token that has expired, which attests nobody",
     ),

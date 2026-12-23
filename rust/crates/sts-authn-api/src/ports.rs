@@ -21,10 +21,11 @@
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;
 use sts_core::sentence::Sentence;
+use sts_credentials::ports::AccountSignals;
 
 /// The questions the screen asks that are neither the session's nor a
 /// credential's.
-pub trait SignInFacts: Send + Sync {
+pub trait SignInFacts: AccountSignals {
     /// `config.value(key)`, in the ambient realm.
     fn setting(&self, key: &str) -> Json;
     /// A `common/mode.js` predicate, by its name there
@@ -91,9 +92,6 @@ pub trait SignInFacts: Send + Sync {
     fn realms_active(&self) -> bool {
         false
     }
-    /// `accountSignals.credentialChanged(facts)` (#145): a CAEP
-    /// credential-change, which the SSF slice delivers.
-    fn credential_changed(&self, _facts: &Json) {}
 }
 
 /// `common/post_login.ts`'s progress rows (#1096): what a post-login step

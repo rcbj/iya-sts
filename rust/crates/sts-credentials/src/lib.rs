@@ -35,6 +35,7 @@
 
 pub mod app_passwords;
 pub mod backup_codes;
+pub mod common_passwords;
 pub mod credentials;
 pub mod decoy;
 pub mod evidence;

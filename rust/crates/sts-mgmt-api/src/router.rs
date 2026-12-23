@@ -593,7 +593,9 @@ fn express_404(method: &Method, path: &str) -> Response {
     response
 }
 
-fn setup<'a>(services: &'a Services, realm: &'a str) -> Setup<'a> {
+/// The setup operations of a realm.
+#[tracing::instrument(level = "debug", skip(services))]
+pub fn setup<'a>(services: &'a Services, realm: &'a str) -> Setup<'a> {
     Setup {
         settings: &services.settings,
         mode: &services.mode,
@@ -683,6 +685,27 @@ fn unknown_action(
                 setup: None,
             };
             match services.families.answer(&asked) {
+                Some(a) => a,
+                None => return express_404(method, &path),
+            }
+        }
+        Some(Handler::View) => {
+            let s = setup(services, &realm_id);
+            let root = base_of(services, headers, false);
+            let realm_base =
+                format!("{}{}", root, services.registry.current_prefix());
+            let asked = crate::families::Asked {
+                operation_id: "",
+                family: crate::families::family_of(&path),
+                path: &path,
+                action,
+                query,
+                body,
+                caller: None,
+                base: &realm_base,
+                setup: Some(&s),
+            };
+            match s.ports.view(&asked) {
                 Some(a) => a,
                 None => return express_404(method, &path),
             }

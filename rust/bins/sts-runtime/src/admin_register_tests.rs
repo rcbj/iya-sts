@@ -33,6 +33,21 @@ impl DirectoryAuthority for Everyone {
     }
 }
 
+/// A realm whose claim selection nobody changed.
+#[tracing::instrument(level = "debug")]
+pub(super) fn default_selected() -> crate::family_oid4vc::SelectedClaims {
+    let (dir, _) = roster();
+    let lifecycle = sts_core::realm_lifecycle::RealmLifecycle::new(
+        dir.copy.registry.clone(),
+        dir.settings.clone(),
+        Mode::shared(dir.settings.clone()),
+    );
+    crate::family_oid4vc::SelectedClaims::new(
+        &lifecycle,
+        &sts_core::realm_store::StoreHandles::new(),
+    )
+}
+
 struct Rows(Mutex<Vec<Json>>);
 
 impl rp::Audit for Rows {
@@ -109,6 +124,7 @@ fn registers() -> (Arc<LiveDir>, Registers, Arc<Rows>) {
         roles,
         applications: apps,
         audit: rows.clone(),
+        forgetters: Default::default(),
     };
     (dir, registers, rows)
 }
@@ -246,6 +262,7 @@ fn a_full_directory_takes_nobody() {
     let writer = PersonWriter {
         dir: dir.clone(),
         mode,
+        selected: default_selected(),
     };
     let made = writer.create_user("rae", &json!({}));
     assert_eq!(made.value["ok"], json!(true), "{:?}", made.value);
@@ -258,6 +275,36 @@ fn a_full_directory_takes_nobody() {
     // Somebody already here is said to be here, not turned away as full.
     let clash = writer.create_user("rae", &json!({}));
     assert_eq!(clash.code, Some(codes::STS_LDAP_0005));
+}
+
+#[test]
+fn a_new_person_is_given_the_claims_the_realm_selected() {
+    let settings = capped(100);
+    let base =
+        realm::base_dn_of_domain(settings.value_of("global.domain").as_str());
+    let rows = vec![
+        entry(base.clone(), &[]),
+        entry(format!("ou=users,{base}"), &[]),
+    ];
+    let (dir, mode) = directory(settings, rows);
+    dir.reload();
+    let writer = PersonWriter {
+        dir: dir.clone(),
+        mode,
+        selected: default_selected(),
+    };
+    let made = |name: &str| {
+        let done = writer.create_user(name, &json!({}));
+        assert!(done.code.is_none(), "{:?}", done.value);
+        dir.with(|t| {
+            let entry = t.get(0, &person(&base, name)).unwrap();
+            ["schacdateofbirth", "departmentnumber"]
+                .map(|one| !entry.values(one).is_empty())
+        })
+    };
+    assert_eq!(made("rae"), [true, false]);
+    writer.selected.choose(&["departmentNumber"]);
+    assert_eq!(made("sol"), [false, true]);
 }
 
 #[test]
@@ -296,6 +343,7 @@ fn an_invented_person_has_an_address() {
         registry: dir.copy.registry.clone(),
         settings,
         mode,
+        selected: default_selected(),
         inner: None,
     };
     let signs_in = |name: &str| {

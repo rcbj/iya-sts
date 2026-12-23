@@ -59,11 +59,15 @@ async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
 }
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
-    let settings = Settings::new(
-        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "threads": threads }),
-        HashMap::new(),
-    );
+    stack_of(atomic, json!({ "threads": threads })).await
+}
+
+async fn stack_of(atomic: bool, more: Json) -> (Arc<Stack>, Arc<Failing>) {
+    let mut set = json!({
+        "persistence": { "mode": "memory", "atomicUnits": atomic } });
+    let more = more.as_object().cloned().unwrap_or_default();
+    set.as_object_mut().unwrap().extend(more);
+    let settings = Settings::new(set, HashMap::new());
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
     let store = Arc::new(Failing {
@@ -229,6 +233,31 @@ async fn a_code_presented_by_many_at_once_is_redeemed_once() {
         assert_eq!(statuses, [200, 400, 400, 400], "round {round}");
     }
     stack.stop().await;
+}
+
+/// Claimed first, and only the winner writes. A loser that took the code's
+/// row away could be stored before the winner, whose own commit was then
+/// undone: the code was spent and nobody had a token for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_that_another_node_holds_is_left_to_it() {
+    for atomic in [false, true] {
+        let (stack, _) = stack(atomic).await;
+        let code = "held-elsewhere";
+        a_code(&stack, code);
+        let tokens = &stack.oauth.tokens;
+        let realm = sts_core::realm::current_id();
+        tokens
+            .claims
+            .claim("oauth.code", code, &realm, 60_000.0)
+            .await
+            .unwrap();
+        let (status, _) = redeem(&stack, code).await;
+        assert_eq!(status, 400, "atomicUnits {atomic}");
+        let key = sts_crypto::secrets::credential_digest(code).unwrap();
+        assert!(tokens.grants.codes.has(&key), "atomicUnits {atomic}");
+        assert!(!tokens.grants.redeemed.has(&key), "atomicUnits {atomic}");
+        stack.stop().await;
+    }
 }
 
 /// THE CODE'S TOKENS COULD NOT BE SIGNED: the crypto threads refused, after
@@ -574,6 +603,10 @@ async fn first_sign_ins_at_once_make_one_person() {
         registry: stack.registry.clone(),
         settings: stack.settings.clone(),
         mode: stack.mode.clone(),
+        selected: crate::family_oid4vc::SelectedClaims::new(
+            &stack.lifecycle,
+            &sts_core::realm_store::StoreHandles::new(),
+        ),
         inner: None,
     });
     for round in 0..40 {
@@ -618,7 +651,9 @@ async fn first_sign_ins_at_once_make_one_person() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_session_sweep_ends_what_is_over_in_every_realm() {
-    let (stack, store) = stack(true).await;
+    // The scheduler's own sweep is off, or it takes one of the sessions.
+    let own = json!({ "authn": { "sessionSweepS": 0 } });
+    let (stack, store) = stack_of(true, own).await;
     stack
         .lifecycle
         .create("acme", "", "", "", &serde_json::Map::new(), false)

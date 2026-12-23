@@ -122,7 +122,7 @@ fn presented_for(q: &Question<'_>, method: &str) -> Presented {
 
 /// `observeClientAuthentication()`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn observe_client_authentication(
+pub async fn observe_client_authentication(
     auth: &ClientAuth,
     q: &Question<'_>,
     memo: &Verified,
@@ -183,7 +183,8 @@ pub fn observe_client_authentication(
             ..Observation::default()
         };
     }
-    match auth.verify(&presented_for(q, &method), registered, memo) {
+    let presented = presented_for(q, &method);
+    match auth.verify(&presented, registered, memo).await {
         Ok(accepted) => Observation {
             authenticated: true,
             method: method.clone(),
@@ -229,7 +230,7 @@ fn declared_text(registered: &Json, method: &str) -> String {
 /// declares a confidential method and holds its credential must
 /// authenticate. `Ok(method)`, the empty string where nothing was asked.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn check_client_authentication(
+pub async fn check_client_authentication(
     mode: BcpMode,
     auth: &ClientAuth,
     q: &Question<'_>,
@@ -254,7 +255,8 @@ pub fn check_client_authentication(
         );
         return Ok(String::new());
     }
-    match auth.verify(&presented_for(q, &method), registered, memo) {
+    let presented = presented_for(q, &method);
+    match auth.verify(&presented, registered, memo).await {
         Ok(_) => Ok(method),
         Err(refused) => Err(CheckRefusal {
             code: refused.code,

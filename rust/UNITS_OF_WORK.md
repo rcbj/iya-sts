@@ -244,7 +244,7 @@ seen once its change arrives.
   first, and the winner, still signing, is refused for a row that moved: of 32
   requests with one nonce nobody got a credential. The loser writes nothing.
   Where a row has to be written before the claim is asked, both are in a
-  savepoint that a lost claim rolls back (`spend_held_code()`). Where the
+  savepoint that a lost claim rolls back. Where the
   claim could not be asked, the row is left alone too: who holds it is not
   known. Two things enforce it. `StoreSpec::spent_by` names the claim that
   spends a store's rows, and a unit that deletes one without having won that

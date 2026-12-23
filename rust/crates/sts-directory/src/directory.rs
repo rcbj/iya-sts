@@ -114,7 +114,7 @@ const ALWAYS_PROTECTED_OPERATIONAL: &[&str] = &[
     VERSION_ATTRIBUTE,
 ];
 
-const GROUP_CLASSES: &[&str] = &[
+pub(crate) const GROUP_CLASSES: &[&str] = &[
     "groupofnames",
     "groupofuniquenames",
     "posixgroup",
@@ -3036,6 +3036,14 @@ Administrator of the realm"
                     "",
                     "an LDAP delete",
                 );
+            }
+            let application = stored.first("appidentifier").unwrap_or("");
+            if !application.is_empty() {
+                self.tell(Told::Gone {
+                    realm: self.realms[r].id.clone(),
+                    kind: "applications",
+                    name: application.to_string(),
+                });
             }
             self.forget_group_memberships(r, &dn, "an LDAP delete");
         }

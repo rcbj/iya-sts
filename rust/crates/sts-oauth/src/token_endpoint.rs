@@ -775,7 +775,9 @@ impl TokenEndpoint {
             &self.auth,
             &q,
             &memo,
-        ) {
+        )
+        .await
+        {
             // `countSecretFailure()`: a failure whose increment took the
             // bucket PAST the limit is answered with the lockout.
             if let (Some(l), Some((what, id))) = (&self.limits, &secret_key) {
@@ -910,7 +912,7 @@ impl TokenEndpoint {
             }
         }
         let observed =
-            bcp::observe_client_authentication(&self.auth, &q, &memo);
+            bcp::observe_client_authentication(&self.auth, &q, &memo).await;
         // THE SECRET RATE LIMIT'S LAST HALF (`settleSecretSuccess()`): a
         // success clears this client's bucket at this address, the address
         // bucket left alone — and a verified secret past the limit is
@@ -1045,7 +1047,7 @@ impl TokenEndpoint {
     /// confidential client must authenticate. `(authenticated, method)`,
     /// or the refusal (401).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn authenticate_push(
+    pub async fn authenticate_push(
         &self,
         base: &str,
         authorization: &str,
@@ -1101,12 +1103,14 @@ impl TokenEndpoint {
             &self.auth,
             &q,
             &memo,
-        ) {
+        )
+        .await
+        {
             let a = self.refusal(r.code, r.status, &r.error, &r.description);
             return Err(self.with_basic_challenge(a, client.basic));
         }
         let observed =
-            bcp::observe_client_authentication(&self.auth, &q, &memo);
+            bcp::observe_client_authentication(&self.auth, &q, &memo).await;
         // Nothing is issued here, so the bound tokens wait for the token
         // endpoint.
         if let Some(r) = crate::mtls::declared_refusal(
@@ -1520,6 +1524,27 @@ impl TokenEndpoint {
                 claim: None,
             };
         };
+        // CLAIMED FIRST, AND ONLY THE WINNER WRITES. A loser that took the
+        // code's row away before it asked could be stored before the winner,
+        // whose own commit then found the row changed and was undone: the
+        // code was spent and nobody had anything for it.
+        let claim = self
+            .claims
+            .claim(
+                "oauth.code",
+                &code,
+                &sts_core::realm::current_id(),
+                self.code_claim_ttl_ms(&record),
+            )
+            .await;
+        let Ok(won) = &claim else {
+            return Spent {
+                code,
+                record: Some(record),
+                claim: Some(claim),
+            };
+        };
+        release_unless_committed(&self.claims, won);
         self.grants.codes.delete(key);
         if !self.grants.redeemed.has(key) {
             self.make_room_for_redemption();
@@ -1534,18 +1559,6 @@ impl TokenEndpoint {
                     "fingerprint": null, "jtis": null,
                 }),
             );
-        }
-        let claim = self
-            .claims
-            .claim(
-                "oauth.code",
-                &code,
-                &sts_core::realm::current_id(),
-                self.code_claim_ttl_ms(&record),
-            )
-            .await;
-        if let Ok(claim) = &claim {
-            release_unless_committed(&self.claims, claim);
         }
         Spent {
             code,
@@ -1726,28 +1739,6 @@ impl TokenEndpoint {
                     sts_core::log::tag(codes::STS_OAUTH_0518), family, why);
                 false
             }
-        }
-    }
-
-    /// `clusterClaims.isClaimed()`: asked as a claim taken and given back
-    /// at once — the trait answers claims, and a claim that is held is the
-    /// answer.
-    async fn is_claimed(
-        &self,
-        scope: &str,
-        value: &str,
-    ) -> Result<bool, String> {
-        match self
-            .claims
-            .claim(scope, value, &sts_core::realm::current_id(), 1000.0)
-            .await
-        {
-            Ok(c) => {
-                self.claims.release(&c.handle).await;
-                Ok(false)
-            }
-            Err(sts_cluster::scheduler::ClaimRefused::Held) => Ok(true),
-            Err(sts_cluster::scheduler::ClaimRefused::Store(why)) => Err(why),
         }
     }
 
@@ -2334,7 +2325,12 @@ impl TokenEndpoint {
                 .unwrap_or_else(|| s(claims.get(crate::grants::FAMILY_CLAIM)));
             if !family.is_empty() {
                 match self
-                    .is_claimed("oauth.refresh-family-revoked", &family)
+                    .claims
+                    .is_claimed(
+                        "oauth.refresh-family-revoked",
+                        &family,
+                        &sts_core::realm::current_id(),
+                    )
                     .await
                 {
                     Err(why) => {
@@ -2372,7 +2368,7 @@ impl TokenEndpoint {
                 )
                 .await
             {
-                Ok(_) => {}
+                Ok(claim) => release_unless_committed(&self.claims, &claim),
                 Err(sts_cluster::scheduler::ClaimRefused::Held) => {
                     let (members, _) = self.grants.members_of(&family, &jti);
                     tracing::warn!("RFC 9700 section 2.2.2: refresh token {} was redeemed by another request at the same moment, on this node or another. Revoking family {} by id and the {} member(s) known here — a refresh token redeemed twice means the chain has been copied.", jti, if family.is_empty() { "(unknown)" } else { &family }, members.len());

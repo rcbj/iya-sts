@@ -510,8 +510,15 @@ impl SignIn {
                 self.facts.credential_changed(&json!({
                     "username": username,
                     "credentialType": key_credential_type(key),
+                    "fido2Aaguid": sts_credentials::evidence::aaguid_string(
+                        &text(key.get("aaguid"))),
+                    "friendlyName": text(key.get("label")),
                     "changeType": "update", "initiatingEntity": "policy",
-                    "via": "sign-in" }));
+                    "via": "sign-in",
+                    "reasonAdmin": format!("A passkey of {username} no longer \
+                        meets this realm's attestation rules: {why}"),
+                    "reasonUser": "One of your passkeys no longer meets this \
+                        service's rules and cannot sign you in." }));
             }
         }
         Some((code, why.into()))
@@ -1901,7 +1908,8 @@ impl SignIn {
                     "credentialType": key_credential_type(&record),
                     "fido2Aaguid": sts_credentials::evidence::aaguid_string(
                         &text(record.get("aaguid"))),
-                    "friendlyName": "", "changeType": "create",
+                    "friendlyName": text(record.get("label")),
+                    "changeType": "create",
                     "initiatingEntity": "user", "via": "sign-in",
                     "reasonAdmin": format!("{username} registered a security \
                         key while signing in."),
