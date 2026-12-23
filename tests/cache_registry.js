@@ -80,7 +80,7 @@ const OWNERS = {
   '../common/revocation_status': ['revocation.crl', 'revocation.ocsp',
     'revocation.ca-certificates', 'revocation.failures',
     'revocation.parsed-tiers', 'revocation.pem-files',
-    'revocation.presented-chains'],
+    'revocation.presented-chains', 'tls.verified-tickets'],
   '../common/jose_kid': ['jose.kid-thumbprint-uris'],
   '../common/jose_certificate_header': ['jose.x5c-key-match',
     'jose.x5c-chain-under-root'],

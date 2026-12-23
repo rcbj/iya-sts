@@ -1519,6 +1519,22 @@
     "en": "f016ce1d11af0c30",
     "text": "Ibinabahagi sa bawat node at nire-replicate: ang session lifetime ng listener (tls.sessionTimeoutS), na kasinghaba ng buhay ng isang ticket."
   },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Mga na-verify na ticket ng client certificate, para sa mga ipinagpatuloy na session"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Ang mga session ticket na inilabas ng mga buong TLS handshake na ang client certificate chain ay pumasa sa mga chain guard at sa mga path rule, bawat listener, bawat isa ay may mga uri ng pagsusuri na pinasa nito (#3105). Nananatiling verified ang certificate ng isang ipinagpatuloy na session kapag narito lamang ang ticket nito; walang isinusulat para sa tinanggihang handshake, kaya ang nawalang row ay makakapagbaba lamang. Naka-key sa mga digest lamang: walang ticket id o session secret na itinatago."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "Ipinatutupad: 262144 row bawat realm, kasama ang mga row mula sa ibang node; kinakalimutan dito ang row na hawak ng prosesong ito na pinakamaagang mag-e-expire para magkaroon ng puwang, na nagpapawalang-verify lamang sa pagpapatuloy mula rito. Kung wala itong maaaring kalimutan (naghihintay pa sa store ang bawat row), ipinapadala ang bagong ticket nang hindi naitatala."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Isinusulat nang isang beses at ini-replicate: ang haba ng session ng listener at isang minuto mula sa buong handshake, na siyang tagal na maaaring iharap ang ticket nito."
+  },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",
     "text": "Mga VC-API credential na may status"

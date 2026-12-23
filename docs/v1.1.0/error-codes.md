@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5794** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5796** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -77,7 +77,7 @@ is an ordinary outcome.
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 87
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 65
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 69
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 178
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 142
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
@@ -4040,7 +4040,7 @@ Raised from: tls/.
 | `STS-TLS-0055` | GET /tls/sign-in started no session for a verified client certificate from an outside certificate authority that is stored in userCertificate on more than one entry of the realm, so it names nobody (#1061). | HTTP 200, session.started false |
 | `STS-TLS-0056` | A stored client-truststore anchor is one the admission rule now refuses. It is kept, reported as unadmittable on /admin/tls/trust and logged once at restore; an operator removes it (#1360). | none (logged) |
 | `STS-TLS-0057` | A block of tls.trustAnchorsFile is one the admission rule refuses under paranoid PKI mode, and was left out of the truststore (#1360). | none (logged) |
-| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted: under paranoid PKI mode its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs (#1360); in any mode, its full handshake was demoted by a chain guard, for a signature over a 224-bit hash (STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035); in product mode, no record of the chain guards' verdict on its full handshake reached this process within tls.resumedChainWaitMs (#3082). The next full handshake settles it. | none (logged): the certificate is treated as unverified |
+| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted: under paranoid PKI mode its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs (#1360); in any mode, the ticket it resumes is not in tls.verifiedTickets with every check its listener asks now (#3082, #3105): its full handshake was demoted by a chain guard, for a signature over a 224-bit hash (STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035), or broke a path rule (#201), or was not asked a check the listener asks now, or the ticket's row was lost or had not reached this process after a read barrier. The next full handshake settles it. | none (logged): the certificate is treated as unverified |
 | `STS-TLS-0059` | GET /tls/sign-in was asked for by a browser other than as a navigation typed by the person or sent from this origin, in product (ASVS 5.0.0 3.5.3). | HTTP 403 |
 | `STS-TLS-0060` | A certificate sign-in started no session because the person owes a second factor. | HTTP 200 |
 | `STS-TLS-0061` | A TLS listener already held its bound of connections that failed at the TLS layer, so another was closed at once rather than held for its alert to be read, and the TCP reset could discard the alert (tls/alert_close.ts, 2026-11-13). | none (logged): the connection closes with its alert sent |
@@ -4048,6 +4048,10 @@ Raised from: tls/.
 | `STS-TLS-0063` | A certificate this realm issued names its holder as a service account (urn:sts:sa:<name>, #1827), and in its realm that entry is not a service account, or there is none. The TLS client gate (tls_client_certificates.js identityOf()) refuses it as an identity at every door that asks it; each door refuses it under its own code for a certificate that is not an identity. | none (logged): the door's own refusal |
 | `STS-TLS-0104` | In product mode, a TLS client certificate chain OpenSSL verified carries a signature over SHA-224 or SHA3-224 (the leaf or any certificate above it but a self-issued anchor), a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). OpenSSL's default security level allows it at the handshake. The connection stays open and the certificate is treated as unverified on the main port, a custom listener, LDAPS and the debugger listener; it may still bind an RFC 8705 token. Development mode accepts it, and tls.acceptSha224ClientCertificates admits it (STS-TLS-0105). | none (logged and audited): the certificate is treated as unverified |
 | `STS-TLS-0105` | In product mode, a client certificate signed over SHA-224 or SHA3-224 was accepted, on a listener or by the SPIRE Server or Broker API, because tls.acceptSha224ClientCertificates is on (#3081). Logged once per certificate and process, naming its SHA-256 fingerprint: turn the setting off once the issuing CA signs with SHA-256 or better. | none (logged): the certificate is accepted |
+| `STS-TLS-0106` *(retired)* | The record of client-certificate handshakes that resumed sessions were held to (tls.handshakeVerdicts, #3105) was at its bound and held nothing but refusals. Retired 2026-12-21 before any release: that record was replaced by tls.verifiedTickets, which holds no refusal to keep | — |
+| `STS-TLS-0107` *(retired)* | What the chain guards or the path rules said of a client certificate on a full TLS handshake could not be recorded, and every resumption that found no record was refused. Retired 2026-12-21 before any release: under tls.verifiedTickets a lost row only demotes the sessions of its own ticket (STS-TLS-0108) | — |
+| `STS-TLS-0108` | A session ticket issued by a full TLS handshake whose client certificate chain passed the chain guards and the path rules could not be recorded in tls.verifiedTickets (#3105): the write failed, or the store was full with every row it could forget still waiting to be written to the persistence store (said once until there is room again). The connection is answered as judged; a session resumed from that ticket is treated as unverified (STS-TLS-0058) until the client makes a full handshake again. | none (logged): the ticket is sent unrecorded |
+| `STS-TLS-0109` | A verified TLS 1.3 session ticket on a listener sharing the cluster's ticket key was sent before its row in tls.verifiedTickets had been committed, because the store did not answer in time (#3105). A session resumed from it on another node before the row arrives there is treated as unverified (STS-TLS-0058); look at the persistence store's health. | none (logged): the ticket is sent |
 
 ## STS-VC
 

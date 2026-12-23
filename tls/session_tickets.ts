@@ -260,6 +260,25 @@ class SessionTickets {
     return key;
   }
 
+  /**
+   * Says whether a listener seals its tickets under the shared key now, so
+   * that a session resumed on it may have been made on another node (#3105,
+   * third review). An untracked listener (a custom listener; the main port
+   * with `tls.mainPortSharedTickets` off) and a tracked one with no shared
+   * key (outside active-active) resume only sessions this process made.
+   *
+   * @param server - a `tls.Server` or `https.Server`
+   * @returns true when the shared key is applied to it
+   */
+  sharesKey(server: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering SessionTickets.sharesKey().");
+    const entry = server ? this.tracked.get(server) : undefined;
+    const shared = !!(entry && entry.applied);
+    log.debug("Leaving SessionTickets.sharesKey(). " + shared);
+    return shared;
+  }
+
   // Applies the shared key (or, where there is none any more, a fresh random
   // one) to one listener. HOT PATH, for current()'s reason.
   private applyTo(server: Json, entry: Tracked): void {
@@ -461,6 +480,7 @@ export = {
   ROTATE_JOB: ROTATE_JOB,
   KEY_BYTES: KEY_BYTES,
   track: slot.forward('track'),
+  sharesKey: slot.forward('sharesKey'),
   current: slot.forward('current'),
   rotate: slot.forward('rotate'),
   offReason: slot.forward('offReason'),
