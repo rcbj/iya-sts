@@ -342,6 +342,16 @@ async fn on_two_nodes(kind: &str, database: Database, units: bool) {
 
     // One challenge answered many times at both nodes at once registers one
     // device.
+    // Another test of this database may have been first to name the
+    // portal's address, and this service's is pinned, so never learnt. A
+    // refusal says that it is there already, which is as good.
+    let address = json!({
+        "application": "sts-user-portal", "attribute": "oauthRedirectUri",
+        "value": "http://sts.example/portal/callback",
+    });
+    let path = "/admin-api/applications/add".to_string();
+    let (_, said) = one.admin_act(path, address).await;
+    tracing::debug!("the portal's address: {said}");
     let here = Browser::portal(&one, "default", &who).await;
     let there = here.at_node(&two);
     let (code, asked) = here
