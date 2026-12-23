@@ -79,7 +79,7 @@ const LONGEST_S = 300;
 const SHORTEST_S = 10;
 const LIMIT = 8;
 const AT_ONCE = 12;
-const CHECKS = 100;
+const CHECKS = 102;
 
 const job = kit.counter(log);
 
@@ -658,11 +658,12 @@ async function doors(w, agent) {
     assert.strictEqual(known.active, true);
   });
 
-  const assertion = function (said) {
-    return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams({
-      grant_type: 'client_credentials', client_id: keyed,
-      client_assertion: said, client_assertion_type:
-        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' }));
+  const assertion = function (said, path, form) {
+    return kit.call('POST', BASE + (path || '/oauth2/token'),
+      new URLSearchParams(Object.assign({ client_id: keyed,
+        client_assertion: said, client_assertion_type:
+          'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' },
+      form || { grant_type: 'client_credentials' })));
   };
   // This realm's own names a person, so it names two clients.
   await refused('7. it is no client assertion', 'STS-OAUTH-0677',
@@ -678,6 +679,20 @@ async function doors(w, agent) {
     'STS-AGENT-0657', 'invalid_client', function () {
       return assertion(mineToo('txntoken+jwt'));
     });
+  await refused('7. nor at the pushed authorization request endpoint',
+    'STS-AGENT-0657', 'invalid_client', function () {
+      return assertion(mineToo('txntoken+jwt'), '/oauth2/par',
+                       { response_type: 'code' });
+    });
+  const about = { token: agent.token };
+  const asked = [
+    await assertion(mineToo('txntoken+jwt'), '/oauth2/introspect', about),
+    await assertion(mineToo('JWT'), '/oauth2/introspect', about)];
+  job.check('7. nor at introspection, where the ordinary one is', function () {
+    assert.deepStrictEqual(asked.map(function (one) {
+      return one.status;
+    }), [HttpStatus.UNAUTHORIZED, HttpStatus.OK], asked[1].text);
+  });
   const plain = await assertion(mineToo('JWT'));
   job.check('7. which is good without that type', function () {
     assert.ok(plain.json.access_token, plain.status + ' ' + plain.text);
