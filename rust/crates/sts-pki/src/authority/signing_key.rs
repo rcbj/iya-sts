@@ -121,6 +121,9 @@ pub struct SigningKeySpec {
     pub key_alg: Option<String>,
     /// `pki.leafLifetimeDays` where it is not above zero.
     pub days: i64,
+    /// The subject's own key, of `key_alg`, whose private half was never
+    /// here. A key pair is made where there is none.
+    pub public_key_pem: Option<String>,
 }
 
 /// A key pair issued, its private half in the caller's hands alone.
@@ -556,8 +559,10 @@ impl Authority {
                 format!("The certificate could not be issued: {why}"),
             )
         };
-        let (private_pem, public_pem) =
-            key.generate().map_err(|e| refused(e.to_string()))?;
+        let (private_pem, public_pem) = match &spec.public_key_pem {
+            Some(own) => (String::new(), own.clone()),
+            None => key.generate().map_err(|e| refused(e.to_string()))?,
+        };
         let common_name = if spec.common_name.is_empty() {
             &spec.identifier
         } else {
