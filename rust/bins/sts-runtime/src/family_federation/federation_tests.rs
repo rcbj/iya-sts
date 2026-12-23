@@ -24,6 +24,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
+mod client_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
@@ -38,6 +39,8 @@ const THEIRS: &str = "theirs";
 struct Partner {
     tokens: Mutex<HashMap<String, Json>>,
     userinfo: Mutex<Json>,
+    /// A profile in a JWT.
+    signed: Mutex<String>,
     keys: Mutex<Json>,
     redeemed: AtomicUsize,
     fapi: fapi_tests::Seen,
@@ -202,7 +205,11 @@ impl Run {
         let userinfo = |State(p): State<Arc<Partner>>| async move {
             Body(p.userinfo.lock().unwrap().clone())
         };
+        let signed = |State(p): State<Arc<Partner>>| async move {
+            p.signed.lock().unwrap().clone()
+        };
         let theirs = axum::Router::new()
+            .route("/signed", get(signed))
             .route("/token", post(token))
             .route("/jwks", get(keys))
             .route("/userinfo", get(userinfo))

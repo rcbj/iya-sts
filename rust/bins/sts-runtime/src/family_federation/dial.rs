@@ -33,6 +33,8 @@ use crate::outbound::{Answer, Ask, Effect, How, Identity, Unanswered};
 #[derive(Debug, Clone, Default)]
 pub(super) struct Fetched {
     pub ok: bool,
+    /// 0 where nothing answered.
+    pub status: u16,
     /// `Null` where the answer was not JSON.
     pub json: Json,
     /// What it answered, JSON or not.
@@ -89,6 +91,10 @@ impl Fetched {
 #[derive(Default)]
 struct With {
     form: Option<String>,
+    /// A JSON document, which changes something there.
+    registers: Option<String>,
+    /// What is accepted, where it is not JSON.
+    accept: Option<&'static str>,
     authorization: Option<String>,
     /// A DPoP proof.
     proof: Option<String>,
@@ -111,14 +117,24 @@ impl Dial<'_> {
     fn dial(&self, name: &str, url: &str, with: With) -> Fetched {
         let timeout = self.number("federation.outboundTimeoutMs");
         let cap = self.number("federation.maxResponseBytes");
-        let mut headers = vec![("accept", "application/json".to_string())];
-        let method = if with.form.is_some() {
-            let kind = "application/x-www-form-urlencoded".to_string();
-            headers.push(("content-type", kind));
-            Method::POST
-        } else {
-            Method::GET
+        let accept = with.accept.unwrap_or("application/json");
+        let mut headers = vec![("accept", accept.to_string())];
+        let kind = match (&with.form, &with.registers) {
+            (Some(_), _) => "application/x-www-form-urlencoded",
+            (None, Some(_)) => "application/json",
+            (None, None) => "",
         };
+        let method = if kind.is_empty() {
+            Method::GET
+        } else {
+            headers.push(("content-type", kind.to_string()));
+            Method::POST
+        };
+        let effect = match with.registers {
+            Some(_) => Effect::Changes,
+            None => Effect::Asks,
+        };
+        let body = with.form.or(with.registers);
         if let Some(value) = with.authorization {
             headers.push(("authorization", value));
         }
@@ -130,7 +146,7 @@ impl Dial<'_> {
             url,
             method,
             headers,
-            body: with.form.unwrap_or_default().into_bytes(),
+            body: body.unwrap_or_default().into_bytes(),
             agent: "federation",
             timeout: Duration::from_millis(
                 u64::try_from(timeout).unwrap_or(0).max(1),
@@ -140,7 +156,7 @@ impl Dial<'_> {
             identity: with.identity,
             exemption: Exemption::default(),
             signed_artifact: false,
-            effect: Effect::Asks,
+            effect,
         };
         match self.rt.block_on(self.deps.trust.outbound.send(ask)) {
             Ok(answer) => read(url, &answer),
@@ -274,14 +290,41 @@ impl Dial<'_> {
         out
     }
 
-    /// `discovered(record)`: the endpoints the partner's document names, as
-    /// the attributes of the relationship they stand in for.
+    /// What a host says of an identifier (RFC 7033).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn web_finger(&self, url: &str) -> Fetched {
+        let with = With {
+            accept: Some("application/jrd+json, application/json"),
+            ..With::default()
+        };
+        let mut out = self.dial("the WebFinger host", url, with);
+        out.url = url.split('?').next().unwrap_or("").to_string();
+        out
+    }
+
+    /// A client registered (RFC 7591 section 3.1). In no unit of work.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn register(&self, url: &str, metadata: &Json) -> Fetched {
+        let with = With {
+            registers: Some(metadata.to_string()),
+            ..With::default()
+        };
+        self.dial("fedRegistrationUrl", url, with)
+    }
+
+    /// `discovered(record, issuer)`: the endpoints the partner's document names, as
+    /// the attributes of the relationship they stand in for. `issuer` is one
+    /// that was found within the partner's own, or ''.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn discovered(
         &self,
         record: &Record,
+        issuer: &str,
     ) -> Result<Json, (ErrorCode, String)> {
-        let peer = record.trimmed("fedPeer");
+        let peer = match issuer {
+            "" => record.trimmed("fedPeer"),
+            found => found,
+        };
         let url = format!(
             "{}/.well-known/openid-configuration",
             peer.trim_end_matches('/')
@@ -337,14 +380,18 @@ impl Dial<'_> {
             Some(alias) if mutual && !alias.is_empty() => alias.to_string(),
             _ => named(name),
         };
-        Ok(json!({
+        let mut out = json!({
             "fedSsoUrl": named("authorization_endpoint"),
             "fedTokenUrl": endpoint("token_endpoint"),
             "fedUserinfoUrl": endpoint("userinfo_endpoint"),
             "fedJwksUri": named("jwks_uri"),
             "fedRegistrationUrl": named("registration_endpoint"),
             "fedParUrl": endpoint("pushed_authorization_request_endpoint"),
-        }))
+        });
+        if !issuer.is_empty() {
+            out["fedPeer"] = issuer.into();
+        }
+        Ok(out)
     }
 
     /// `keysFor(record)`: the partner's keys. The relationship's own where
@@ -489,6 +536,7 @@ fn read(url: &str, answer: &Answer) -> Fetched {
     let ok = StatusCode::from_u16(status).is_ok_and(|s| s.is_success());
     let mut out = Fetched {
         ok,
+        status,
         text: String::from_utf8_lossy(body).into_owned(),
         url: url.to_string(),
         json,

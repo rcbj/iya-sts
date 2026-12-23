@@ -14,7 +14,13 @@ use crate::listener::{build_context, TlsListener};
 
 impl Run {
     /// An act of an administrator's, in this realm.
-    fn acts(&self, realm: &str, action: &str, body: Json) -> Answered {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn acts(
+        &self,
+        realm: &str,
+        action: &str,
+        body: Json,
+    ) -> Answered {
         let query = Default::default();
         let asked = Asked {
             operation_id: "",
@@ -33,7 +39,8 @@ impl Run {
     }
 
     /// One run of a job of the family's, in the default realm.
-    async fn works(&self, id: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn works(&self, id: &str) -> Json {
         let jobs = self.stack.families.jobs();
         let job = jobs.into_iter().find(|one| one.id == id).unwrap();
         let run = job.run.unwrap();
@@ -95,6 +102,28 @@ async fn encrypted_tokens(units: bool) {
     let done = browser.ask(&run, "GET", &run.back("", &sent, "c")).await;
     assert_eq!(done.status, 303, "{}", done.text);
     assert!(done.session().is_some());
+
+    // UserInfo may come the same way.
+    run.relationship(
+        "default",
+        json!({
+            "fedEncryptionKey": run.rows("fedEncryptionKey").iter()
+                .map(Json::to_string).collect::<Vec<_>>(),
+            "fedUserinfoUrl": format!("{}/signed", run.peer),
+            "fedAttributeMap": ["phone_number=telephoneNumber"],
+        }),
+    );
+    let mut browser = Browser::default();
+    let sent = run.begun(&mut browser, "").await;
+    let token = run.id_token(&sent, &json!({})).await;
+    let more = json!({ "phone_number": "+15550100" });
+    *run.partner.signed.lock().unwrap() =
+        encrypted(&run.id_token(&sent, &more).await, &old, "A256GCM");
+    run.code("c", json!({ "id_token": token, "access_token": "a" }));
+    let done = browser.ask(&run, "GET", &run.back("", &sent, "c")).await;
+    assert_eq!(done.status, 303, "{}", done.text);
+    let ann = &run.linked("default")[0];
+    assert_eq!(ann.attributes["telephonenumber"], ["+15550100"]);
 
     // One that is encrypted and not signed, to an algorithm that is not the
     // relationship's, to another key, or changed on its way.
@@ -261,9 +290,10 @@ fn doors(partner: Arc<Partner>) -> axum::Router {
         .with_state(partner)
 }
 
-/// Serves them over TLS that asks for a certificate.
-async fn presented_to(
-    partner: Arc<Partner>,
+/// Serves over TLS that asks for a certificate.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn over_tls(
+    router: axum::Router,
 ) -> (u16, tokio::task::JoinHandle<()>) {
     let own = sts_pki::listener::bootstrap(
         &sts_pki::listener::ListenerIdentity {
@@ -285,7 +315,7 @@ async fn presented_to(
     let tcp = listener.bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let serving = tokio::spawn(async move {
-        listener.serve(tcp, doors(partner)).await;
+        listener.serve(tcp, router).await;
     });
     (port, serving)
 }
@@ -293,7 +323,7 @@ async fn presented_to(
 async fn fapi_one(units: bool, by: &str) {
     let more = json!({ "federation": { "outboundSkipTlsVerification": true } });
     let run = Run::start(units, more).await;
-    let (port, serving) = presented_to(run.partner.clone()).await;
+    let (port, serving) = over_tls(doors(run.partner.clone())).await;
     let at = |path: &str| format!("https://127.0.0.1:{port}{path}");
     run.relationship(
         "default",

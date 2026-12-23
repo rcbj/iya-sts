@@ -15,6 +15,7 @@ use super::{bag_rows, Refused};
 use crate::links::Asserted;
 use crate::map::Incoming;
 use crate::record::Record;
+use crate::relying::client::Refresh;
 use crate::subject::{Decision, How};
 use crate::surface;
 
@@ -64,6 +65,9 @@ pub struct SignIn {
     /// The person has already stepped up here for this answer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stepped_up: bool,
+    /// The partner's refresh token, for the session to hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partner_refresh: Option<Refresh>,
     /// When the partner authenticated them, in seconds; 0 for unsaid.
     pub authenticated_at: f64,
 }

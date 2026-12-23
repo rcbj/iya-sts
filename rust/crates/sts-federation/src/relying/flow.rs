@@ -67,6 +67,9 @@ pub struct Flow {
     pub fapi_key: Option<ProofKey>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fapi_nonce: String,
+    /// The issuer a person's identifier led to (`kind` is `webfinger`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub issuer: String,
     /// A request object (`kind` is `request-object`), for the partner to
     /// fetch.
     #[serde(skip_serializing_if = "String::is_empty")]

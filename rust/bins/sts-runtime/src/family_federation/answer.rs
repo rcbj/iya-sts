@@ -44,6 +44,12 @@ struct Answered {
     by: Signer,
 }
 
+/// The same, and the DPoP nonce its UserInfo gave.
+struct Person {
+    answered: Answered,
+    nonce: String,
+}
+
 impl Turn<'_> {
     // The partner's keys and endpoints are asked for through this.
     // A hot path: no span.
@@ -82,6 +88,25 @@ impl Turn<'_> {
         };
         self.record = Some(record.clone());
         asks::may_answer(&Rules(self.deps()), &record)?;
+        self.once_each()?;
+        served(&record)?;
+        if self.awaits_fragment(&record) {
+            return Ok(self.pages().fragment(&record));
+        }
+        let mut params = self.arrived.params();
+        if Profile::of(&record).is_some_and(Profile::signs_answers) {
+            params = self.signed_answer(&record, &params)?;
+        }
+        if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
+            return self.assertion(&record, &params);
+        }
+        self.release_cookie(oauth::sent(&params, "state"));
+        self.oauth_answer(record, &params)
+    }
+
+    /// `refusedRepeat()`: each parameter has one value.
+    // A hot path: no span.
+    pub fn once_each(&self) -> Step<()> {
         let refuses = self
             .deps()
             .mode
@@ -100,19 +125,7 @@ impl Turn<'_> {
                 ),
             ));
         }
-        served(&record)?;
-        if self.awaits_fragment(&record) {
-            return Ok(self.pages().fragment(&record));
-        }
-        let mut params = self.arrived.params();
-        if Profile::of(&record).is_some_and(Profile::signs_answers) {
-            params = self.signed_answer(&record, &params)?;
-        }
-        if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
-            return self.assertion(&record, &params);
-        }
-        self.release_cookie(oauth::sent(&params, "state"));
-        self.oauth_answer(record, &params)
+        Ok(())
     }
 
     // `awaitsFragment()`: the browser is here, and what it brought is after
@@ -300,8 +313,9 @@ impl Turn<'_> {
         })?
     }
 
-    // `openIdToken()`: the signed token inside an encrypted one.
-    fn opened(&self, record: &Record, token: &str) -> Step<String> {
+    /// `openIdToken()`: the signed token inside an encrypted one.
+    // A hot path: no span.
+    pub fn opened(&self, record: &Record, token: &str) -> Step<String> {
         let (record, token) = (record.clone(), token.to_string());
         let inner = self.with_vault(move |vault| {
             decrypt_jwe(vault, &record, &token, now_ms_f64())
@@ -358,6 +372,22 @@ impl Turn<'_> {
         })
     }
 
+    /// The secret this service shows a token endpoint: the partner's, or
+    /// one it signs for a partner that has it so. '' for none.
+    // A hot path: no span.
+    pub fn shared_secret(&self, record: &Record) -> Step<String> {
+        let vault = Vault(self.deps());
+        if !providers::adapts(record, "apple-client-secret") {
+            return Ok(client_secret(&vault, record));
+        }
+        let key = client_signing_key(&vault, record);
+        let now = (now_ms_f64() / 1000.0).floor() as i64;
+        let made = consumer::apple_client_secret(record, &key, now);
+        made.ok()
+            .filter(|made| !made.is_empty())
+            .ok_or_else(unsigned)
+    }
+
     // `redeemCode()`: the token response.
     fn redeem(
         &self,
@@ -365,17 +395,7 @@ impl Turn<'_> {
         flow: &mut Flow,
         code: &str,
     ) -> Step<Sent> {
-        let vault = Vault(self.deps());
-        let secret = if providers::adapts(record, "apple-client-secret") {
-            let key = client_signing_key(&vault, record);
-            let now = (now_ms_f64() / 1000.0).floor() as i64;
-            let made = consumer::apple_client_secret(record, &key, now);
-            made.ok()
-                .filter(|made| !made.is_empty())
-                .ok_or_else(unsigned)?
-        } else {
-            client_secret(&vault, record)
-        };
+        let secret = self.shared_secret(record)?;
         let asked = oauth::token_request(
             &self.arrived.base,
             record,
@@ -424,6 +444,7 @@ impl Turn<'_> {
         };
         let mut access_token = front.access_token.clone();
         let mut token = front.id_token.clone();
+        let mut held = None;
         let verified = if front.code.is_empty() {
             first.ok_or_else(|| oauth::no_id_token(record, &Map::default()))?
         } else {
@@ -444,10 +465,23 @@ impl Turn<'_> {
             if let Some(first) = &first {
                 id_token::same_person(&first.claims, &back.claims)?;
             }
+            held = self.refresh_of(record, flow, &tokens, &back.claims);
             back
         };
         let form = consumer::form_source(record, params);
-        self.person_of(record, flow, verified, &token, &access_token, form)
+        let mut done = self.person_of(
+            record,
+            flow,
+            verified,
+            &token,
+            &access_token,
+            form,
+        )?;
+        if let Some(held) = &mut held {
+            held.dpop_resource_nonce = done.nonce;
+        }
+        done.answered.result.partner_refresh = held;
+        Ok(done.answered)
     }
 
     // `completeOidc()`.
@@ -459,15 +493,17 @@ impl Turn<'_> {
         token: &str,
         access_token: &str,
         form: Option<Json>,
-    ) -> Step<Answered> {
+    ) -> Step<Person> {
         let claims = &verified.claims;
         let mut bag = oauth::id_token_bag(claims);
         let asks = !access_token.is_empty()
             && !record.trimmed("fedUserinfoUrl").is_empty()
             && record.asks_userinfo();
-        let mut userinfo = None;
+        let (mut userinfo, mut nonce) = (None, String::new());
         if asks {
-            userinfo = self.userinfo(record, flow, access_token);
+            let said = self.userinfo(record, flow, access_token);
+            (userinfo, nonce) =
+                said.map_or((None, nonce), |(said, given)| (Some(said), given));
         }
         if let Some(said) = &userinfo {
             oauth::userinfo_is_theirs(claims, said)?;
@@ -515,7 +551,7 @@ impl Turn<'_> {
             issuer => issuer,
         };
         let ends = !record.trimmed("fedEndSessionUrl").is_empty();
-        Ok(Answered {
+        let answered = Answered {
             result: SignIn {
                 subject: read.subject,
                 issuer,
@@ -528,27 +564,24 @@ impl Turn<'_> {
                 ..SignIn::default()
             },
             by: Signer::Jwk { jwk: verified.jwk },
-        })
+        };
+        Ok(Person { answered, nonce })
     }
 
-    // The partner's UserInfo, which a sign-in stands without.
+    // The partner's UserInfo, which a sign-in stands without, and the DPoP
+    // nonce that came with it.
     fn userinfo(
         &self,
         record: &Record,
         flow: &Flow,
         access_token: &str,
-    ) -> Option<Json> {
+    ) -> Option<(Json, String)> {
         let asked = match Profile::of(record) {
             Some(_) => self.fapi_profile(record, flow, access_token),
             None => self.dial().profile(record, "fedUserinfoUrl", access_token),
         };
-        let said = match asked.document() {
-            Some(said @ Json::Object(_)) => Some(said.clone()),
-            _ if asked.ok => self.signed_userinfo(record, &asked.text),
-            _ => None,
-        };
-        if said.is_some() {
-            return said;
+        if let Some(said) = self.userinfo_claims(record, &asked) {
+            return Some((said, asked.nonce));
         }
         let why = if asked.ok {
             "its answer is neither JSON nor a JWT that verifies against the \
@@ -578,10 +611,27 @@ impl Turn<'_> {
         None
     }
 
-    // `userinfoClaims()`, of a signed answer (OpenID Connect Core section
-    // 5.3.2).
+    /// `userinfoClaims()`: JSON, or a JWT that verifies.
+    // A hot path: no span.
+    pub fn userinfo_claims(
+        &self,
+        record: &Record,
+        asked: &Fetched,
+    ) -> Option<Json> {
+        match asked.document() {
+            Some(said @ Json::Object(_)) => Some(said.clone()),
+            _ if asked.ok => self.signed_userinfo(record, &asked.text),
+            _ => None,
+        }
+    }
+
+    // One that is signed, and may be encrypted to the relationship's key
+    // (OpenID Connect Core section 5.3.2).
     fn signed_userinfo(&self, record: &Record, text: &str) -> Option<Json> {
-        let token = text.trim().to_string();
+        let mut token = text.trim().to_string();
+        if token.split('.').count() == 5 {
+            token = self.opened(record, &token).ok()?;
+        }
         if token.split('.').count() != 3 {
             return None;
         }

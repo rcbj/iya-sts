@@ -16,7 +16,11 @@ type Work = fn(&Arc<Federation>, &Handle) -> Json;
 
 const MINUTE_MS: f64 = 60_000.0;
 
-fn off(fed: &Arc<Federation>) -> OffCheck {
+// Why a job has nothing to do in a realm, or ''.
+fn off(
+    fed: &Arc<Federation>,
+    idle: fn(&Federation) -> &'static str,
+) -> OffCheck {
     let fed = Arc::downgrade(fed);
     Arc::new(move |id: &str| {
         let Some(fed) = fed.upgrade() else {
@@ -25,8 +29,12 @@ fn off(fed: &Arc<Federation>) -> OffCheck {
         let registry = &fed.shared.deps.registry;
         let one = registry.get(id).unwrap_or_else(realm::current);
         Ok(realm::run_sync(one, || {
-            let on = fed.enabled();
-            if on { "" } else { "federation.enabled is off" }.to_string()
+            if fed.enabled() {
+                idle(&fed)
+            } else {
+                "federation.enabled is off"
+            }
+            .to_string()
         }))
     })
 }
@@ -44,7 +52,7 @@ fn job(
     let every = Schedule::Every(Arc::new(move || every_ms));
     let mut one = JobSpec::new(id, title, describe, owner, every);
     one.scope = Scope::Realm;
-    one.off = Some(off(fed));
+    one.off = Some(off(fed, |_| ""));
     let fed = Arc::downgrade(fed);
     one.run = Some(Arc::new(move |_| {
         let fed = fed.clone();
@@ -97,5 +105,28 @@ pub(super) fn all(fed: &Arc<Federation>) -> Vec<JobSpec> {
                 json!({ "issued": issued, "failed": failed })
             },
         ),
+        {
+            let mut one = job(
+                fed,
+                "federation.partner-refresh",
+                "Federated sessions' partner refresh",
+                "For an OpenID Connect relationship with fedRefreshTokens \
+                 on: refreshes the partner's tokens of each session that \
+                 holds one when it is due, checks the new ID Token and \
+                 UserInfo still name the person, and ends the session when \
+                 the partner refuses or the answer does not (#930).",
+                "federation/federation_sp.ts",
+                15_000.0,
+                |fed, rt| fed.refresh_due(rt),
+            );
+            one.off = Some(off(fed, |fed| {
+                if fed.stores.refreshes().is_empty() {
+                    "no session in this realm holds a partner's refresh token"
+                } else {
+                    ""
+                }
+            }));
+            one
+        },
     ]
 }

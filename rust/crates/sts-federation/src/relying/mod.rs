@@ -8,6 +8,7 @@
 //! |---|---|
 //! | [`flow`] | a sign-in in flight, and one held between two steps |
 //! | [`asks`] | the request that starts a sign-in |
+//! | [`client`] | WebFinger, dynamic registration, a held refresh token |
 //! | [`jwt`] | `verifyForeignJwt()`, `familyAlgorithms()` |
 //! | [`fapi`] | `fapi_client.ts`, and a request object |
 //! | [`id_token`] | `verifyIdToken()` |
@@ -19,6 +20,7 @@
 
 pub mod asks;
 pub mod assertion;
+pub mod client;
 pub mod consumer;
 pub mod encryption;
 pub mod fapi;

@@ -278,6 +278,16 @@ pub fn token_request(
     if !resource.is_empty() {
         form.set("resource", resource);
     }
+    authenticated(record, form, secret)
+}
+
+/// A token request, with who asks: a shared secret where there is one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn authenticated(
+    record: &Record,
+    mut form: Parameters,
+    secret: &str,
+) -> TokenRequest {
     let client = record.text("fedClientId");
     let mut basic = None;
     if providers::adapts(record, "tiktok-client-key") {

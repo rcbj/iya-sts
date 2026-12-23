@@ -69,6 +69,22 @@ impl Arrived {
         }
     }
 
+    /// The request of work that is nobody's: a job's.
+    // A hot path: no span.
+    pub fn nobody() -> Arrived {
+        Arrived {
+            method: Method::GET,
+            headers: HeaderMap::new(),
+            path: String::new(),
+            raw_query: String::new(),
+            query: Vec::new(),
+            form: Vec::new(),
+            base: String::new(),
+            prefix: String::new(),
+            address: String::new(),
+        }
+    }
+
     /// A header's bytes as Node reads them, one character each.
     // A hot path: no span.
     pub fn header(&self, name: &str) -> String {

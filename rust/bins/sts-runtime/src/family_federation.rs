@@ -11,8 +11,7 @@
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * a registration at the partner, and the AT Protocol
-//!   (`start::not_served()`);
+//! * the AT Protocol (`start::not_served()`);
 //! * a relationship under a trust anchor: OpenID Federation is not there to
 //!   resolve a chain;
 //! * a sign-in whose risk has to be decided on: there is no risk engine;
@@ -20,6 +19,7 @@
 
 mod admin;
 mod answer;
+mod client;
 mod consumer_answer;
 mod dial;
 mod fapi;
@@ -28,6 +28,7 @@ mod jobs;
 mod keys;
 mod pages;
 mod ports;
+mod refresh;
 mod saml_answer;
 mod start;
 mod stores;
@@ -87,6 +88,8 @@ pub struct Federation {
     begin: PendingSignIns,
     /// The realms' certificate authority, once it has started.
     pki: OnceLock<Arc<Authority>>,
+    /// Said when a relationship was registered at its partner.
+    registered: tokio::sync::Notify,
     me: Weak<Federation>,
 }
 
@@ -103,6 +106,24 @@ struct Turn<'a> {
     named: String,
     /// The page is this service's own, and is drawn by its surface.
     surface: bool,
+}
+
+impl<'a> Turn<'a> {
+    fn begun(
+        fed: &'a Arc<Federation>,
+        rt: &'a Handle,
+        arrived: Arrived,
+    ) -> Turn<'a> {
+        Turn {
+            fed,
+            rt,
+            arrived,
+            out: authn::Response::default(),
+            record: None,
+            named: String::new(),
+            surface: false,
+        }
+    }
 }
 
 impl Turn<'_> {
@@ -222,6 +243,7 @@ impl Federation {
         let stores = Stores::declare(deps);
         Arc::new_cyclic(|me| Federation {
             me: me.clone(),
+            registered: tokio::sync::Notify::new(),
             stores,
             begin,
             pki: OnceLock::new(),
@@ -336,15 +358,7 @@ impl Federation {
         let address = arrived.address.clone();
         let (me, rt) = (self.clone(), Handle::current());
         let done = self.shared.waiting(address, move || {
-            let mut turn = Turn {
-                fed: &me,
-                rt: &rt,
-                arrived,
-                out: authn::Response::default(),
-                record: None,
-                named: String::new(),
-                surface: false,
-            };
+            let mut turn = Turn::begun(&me, &rt, arrived);
             let mut response = match work(&mut turn) {
                 Ok(response) => response,
                 Err(no) => turn.refused(&no),
@@ -429,6 +443,18 @@ impl Family for Federation {
                 get(at(|turn| turn.metadata())).fallback(none),
             )
             .route(&one("jwks"), get(at(|turn| turn.jwks())).fallback(none))
+            .route(
+                &one("webfinger"),
+                get(at(|turn| turn.webfinger()))
+                    .post(at(|turn| turn.webfinger()))
+                    .fallback(none),
+            )
+            .route(
+                &one("initiateLogin"),
+                get(at(|turn| turn.initiate_login()))
+                    .post(at(|turn| turn.initiate_login()))
+                    .fallback(none),
+            )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
             .route(
                 surface::path("fragmentScript"),

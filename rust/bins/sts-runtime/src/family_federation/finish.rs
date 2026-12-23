@@ -17,6 +17,7 @@ use sts_crypto::{b64, random, secrets};
 use sts_directory::funnel;
 use sts_federation::map::{map_incoming, Incoming};
 use sts_federation::record::Record;
+use sts_federation::relying::client::Held;
 use sts_federation::relying::flow::{self, Flow};
 use sts_federation::relying::sign_in::{self, SignIn};
 use sts_federation::relying::{bag_rows, Refused, Said};
@@ -537,6 +538,10 @@ impl Turn<'_> {
         if let Some(session) = started {
             let sid = session["id"].as_str().unwrap_or("");
             sessions.backdate_authentication(sid, result.authenticated_at);
+            if let Some(one) = &result.partner_refresh {
+                let held = Held::of(record, sid, one, now_ms_f64());
+                self.fed.stores.hold_refresh(&held);
+            }
             return Ok(session);
         }
         let refused = detail

@@ -182,9 +182,18 @@ fn shown(record: &Record) -> Json {
 }
 
 impl Federation {
-    // One act of the register's, and its rows once it is written.
     fn registered<T>(
         &self,
+        work: impl Fn(&Register<'_>) -> Result<T, register::Refused>,
+    ) -> Result<T, (ErrorCode, Vec<String>)> {
+        self.registered_in(Turns::Held, work)
+    }
+
+    /// One act of the register's, and its rows once it is written.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn registered_in<T>(
+        &self,
+        turns: Turns,
         work: impl Fn(&Register<'_>) -> Result<T, register::Refused>,
     ) -> Result<T, (ErrorCode, Vec<String>)> {
         let shared = &self.shared;
@@ -193,7 +202,7 @@ impl Federation {
         let vault = Keys(deps);
         let mut rows = Kept::default();
         let done = shared.door.act_in(
-            Turns::Held,
+            turns,
             |dir| {
                 rows = Kept::default();
                 let tree = Held { shared, dir };
@@ -392,6 +401,8 @@ impl Federation {
             "enable",
             "disable",
             "rotate-key",
+            "check-partner",
+            "register-partner",
             "delete",
         ];
         if asked.family != "federation" || !served.contains(&asked.action) {
@@ -402,7 +413,7 @@ impl Federation {
             .ok()?;
         let acted = tokio::task::block_in_place(|| {
             self.shared.door.refresh();
-            self.acted(&rt, asked.action, asked.body)
+            self.acted(&rt, asked)
         });
         Some(match acted {
             Ok(body) => Answered {
@@ -418,12 +429,8 @@ impl Federation {
         })
     }
 
-    fn acted(
-        self: &Arc<Self>,
-        rt: &Handle,
-        action: &str,
-        body: &Json,
-    ) -> Acted {
+    fn acted(self: &Arc<Self>, rt: &Handle, asked: &Asked<'_>) -> Acted {
+        let (action, body) = (asked.action, asked.body);
         let said = |name: &str| js::or_empty(body.get(name));
         let id = said("id");
         let id = js::trim(&id);
@@ -444,6 +451,20 @@ impl Federation {
             "enable" => self.set(rt, id, "fedEnabled", "TRUE", How::Set),
             "disable" => self.set(rt, id, "fedEnabled", "FALSE", How::Set),
             "rotate-key" => self.rotate(rt, id),
+            "check-partner" | "register-partner" => {
+                let Some(record) = relationship(&self.shared, id) else {
+                    return refused(
+                        codes::STS_ADMIN_0575,
+                        format!("There is no relationship called \"{id}\"."),
+                    );
+                };
+                if action == "check-partner" {
+                    self.check_partner(rt, &record)
+                } else {
+                    self.register_partner(rt, asked.base, &record)
+                }
+                .map_err(|no| (no.code, vec![no.why]))
+            }
             _ => {
                 let gone = self.registered(|register| register.remove(id))?;
                 Ok(json!({ "ok": true, "message": gone.message }))

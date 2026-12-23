@@ -20,7 +20,7 @@ use sts_federation::relying::{Refused, Said};
 use sts_federation::secrets::client_secret;
 use sts_federation::{providers, surface};
 
-use super::dial::Dial;
+use super::client::{unusable, Initiated};
 use super::ports::{relationship, Keys, Rules};
 use super::wire::Arrived;
 use super::{failed, Step, Turn};
@@ -45,9 +45,6 @@ pub(super) fn not_served(record: &Record) -> &'static str {
         && record.text("fedTokenAuth") == "private_key_jwt"
     {
         return "private_key_jwt";
-    }
-    if record.registers() {
-        return "dynamic client registration";
     }
     ADAPTERS
         .iter()
@@ -180,6 +177,12 @@ impl Turn<'_> {
     /// `loginEndpoint()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn login(&mut self) -> Step<Response> {
+        self.login_as(None)
+    }
+
+    /// The same, for a sign-in the partner may have started.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn login_as(&mut self, started: Option<Initiated>) -> Step<Response> {
         self.surface = true;
         if !self.fed.enabled() {
             return Ok(self.not_here(json!({ "kind": "off" })));
@@ -196,11 +199,15 @@ impl Turn<'_> {
         asks::may_start(&Rules(self.deps()), &record)?;
         served(&record)?;
         let mut flow = Flow::begin(&record).map_err(failed)?;
-        let to = match self.arrived.asked("returnTo") {
-            "" => self.arrived.asked("return_to"),
-            to => to,
+        let to = match (&started, self.arrived.asked("returnTo")) {
+            (Some(started), _) => started.return_to.as_str(),
+            (None, "") => self.arrived.asked("return_to"),
+            (None, to) => to,
         };
         flow.return_to = flow::return_to(to);
+        if let Some(started) = &started {
+            flow.login_hint = started.login_hint.clone();
+        }
         let step = match self.arrived.asked("authn") {
             "" => self.arrived.step(),
             step => step.to_string(),
@@ -241,14 +248,21 @@ impl Turn<'_> {
             ));
         }
         if record.discovers() {
-            let dial = Dial {
-                deps: self.deps(),
-                rt: self.rt,
-            };
-            let found = dial.discovered(&record).map_err(|(code, why)| {
-                let what = "refusals.federation.what.opConfigurationUnusable";
-                Refused::new(502, code, said(what), why)
-            })?;
+            let issuer = self.found_issuer(&record);
+            let found = self
+                .dial()
+                .discovered(&record, &issuer)
+                .map_err(|(code, why)| unusable(code, why))?;
+            if record.registers() {
+                let base = &self.arrived.base;
+                let done = self
+                    .fed
+                    .ensure_registered(self.rt, base, &record, &found, None);
+                record = done.map_err(|no| {
+                    let what = "refusals.federation.what.notRegistered";
+                    Refused::new(502, no.code, said(what), no.why)
+                })?;
+            }
             overlay(&mut record, &found);
             flow.discovered = Some(found);
         }

@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::{release_unless_committed, ClaimRefused, Claims};
 use sts_core::errors::codes;
 use sts_core::log::tag;
@@ -20,6 +20,7 @@ use sts_core::settings::Settings;
 use sts_core::time::now_ms_f64;
 use sts_crypto::secrets::credential_digest;
 use sts_federation::map::Unmapped;
+use sts_federation::relying::client::{Held, Registered};
 use sts_federation::relying::flow::{Flow, Started};
 use sts_federation::unmapped;
 use tokio::runtime::Handle;
@@ -32,6 +33,8 @@ const CONTEXTS: &str = "federation_sp.contexts";
 pub(super) struct Stores {
     contexts: RealmMap<Json>,
     unmapped: RealmMap<Json>,
+    registrations: RealmMap<Json>,
+    refreshes: RealmMap<Json>,
     settings: Arc<Settings>,
     claims: Arc<dyn Claims>,
 }
@@ -58,6 +61,15 @@ fn flow_of(row: &Json) -> Option<Flow> {
     }
 }
 
+// A row of another shape is none, and is said.
+fn row_of<T: serde::de::DeserializeOwned>(row: Json) -> Option<T> {
+    serde_json::from_value(row)
+        .inspect_err(|e| {
+            tracing::warn!("federation: a row could not be read: {e}");
+        })
+        .ok()
+}
+
 impl Stores {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn declare(deps: &FamilyDeps) -> Stores {
@@ -78,6 +90,16 @@ impl Stores {
         Stores {
             contexts: RealmMap::new(&deps.lifecycle, &deps.handles, contexts),
             unmapped: RealmMap::new(&deps.lifecycle, &deps.handles, unmapped),
+            registrations: RealmMap::new(
+                &deps.lifecycle,
+                &deps.handles,
+                StoreSpec::persisted("federation_sp.registrations"),
+            ),
+            refreshes: RealmMap::new(
+                &deps.lifecycle,
+                &deps.handles,
+                StoreSpec::persisted("federation_sp.partnerRefresh"),
+            ),
             settings: deps.settings.clone(),
             claims: deps.claims.clone(),
         }
@@ -177,6 +199,34 @@ impl Stores {
         release_unless_committed(&self.claims, &claim);
         self.contexts.delete(&key);
         flow_of(&row).ok_or(NotTaken::Unknown)
+    }
+
+    /// What a relationship was last registered as.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn registered(&self, id: &str) -> Option<Registered> {
+        row_of(self.registrations.get(id)?)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self, row))]
+    pub fn note_registered(&self, id: &str, row: &Registered) {
+        self.registrations.set(id, json!(row));
+    }
+
+    /// The partners' refresh tokens held for this realm's sessions.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refreshes(&self) -> Vec<Held> {
+        let all = self.refreshes.entries().into_iter();
+        all.filter_map(|(_, row)| row_of(row)).collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn hold_refresh(&self, held: &Held) {
+        self.refreshes.set(&held.session_id, json!(held));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn drop_refresh(&self, session: &str) {
+        self.refreshes.delete(session);
     }
 
     /// `recordUnmapped(id, unmapped)`.
