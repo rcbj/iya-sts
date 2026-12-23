@@ -1,25 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! THE CERTIFICATES A WS-TRUST REQUESTER SIGNS ITS MESSAGES WITH (#521):
-//! `common/tls_client_certificates.js` with `purpose: 'message-signing'`.
-//! An administrator issues one to a person or to an application, under the
-//! realm's `message-signing` Issuing CA; it signs and does nothing else (no
-//! extended key usage), and its `urn:sts:` name is what a signature maps
-//! back to the holder.
+//! THE CERTIFICATES A PERSON OR AN APPLICATION HOLDS
+//! (`common/tls_client_certificates.js`), each for one [`Purpose`]:
 //!
-//! **THE PRIVATE KEY IS HANDED OVER ONCE, IN FILES UNDER A PASSWORD THE
-//! CALLER CHOSE, AND NOT STORED.** Neither it nor the password is logged.
+//! * `message-signing` (#521), what a WS-Trust requester signs with: it
+//!   signs and does nothing else, so it has no extended key usage;
+//! * `tls-client`, who somebody is at a handshake.
+//!
+//! Each comes from its own Issuing CA of the realm, and a leaf of one is
+//! nobody at the other's doors. Its `urn:sts:` name is what maps it back to
+//! the holder.
+//!
+//! **THE PRIVATE KEY IS HANDED OVER ONCE AND NOT STORED**: in files under a
+//! password the caller chose, or, to the person who asked for it on the
+//! portal, as it is (#671). Neither it nor the password is logged.
 //!
 //! What a holder holds is read from the authority's register at each
 //! question. Node keeps an index of it beside the register; the register is
 //! one row read whole here either way.
 //!
-//! NOT PORTED: the TLS client certificates of the same Node module, which
-//! are an identity at a handshake. And the marker of an issuance whose
-//! process stopped after it certified: with `persistence.atomicUnits` the
-//! certificate is one commit, and without it one that was made and never
-//! handed over stays on the register, where it is listed and can be revoked.
+//! NOT PORTED: a certificate named after its holder's directory entry
+//! (`directorySubject`), and the expiry reminder's note of one. And the
+//! marker of an issuance whose process stopped after it certified: with
+//! `persistence.atomicUnits` the certificate is one commit, and without it
+//! one that was made and never handed over stays on the register, where it
+//! is listed and can be revoked.
 
 use std::sync::Arc;
 
@@ -34,22 +40,22 @@ use sts_pki::authority::hierarchy::{ms_of, CertifySpec, Refusal};
 use sts_pki::authority::merge::normal_serial;
 use sts_pki::authority::Authority;
 
-use crate::assertion_keys::REVOCATION_REASONS;
+use crate::assertion_keys::{By, REVOCATION_REASONS};
 use crate::holder_lock::{Held, Holder, HolderLock, LockRefused};
 use crate::ports::{Entries, Signals};
 
-const USE_CASE: &str = "message-signing";
-const NOUN: &str = "message-signing certificate";
-const LABEL: &str = "Message-signing certificate";
-const SETTING: &str = "pki.messageSigningCertificateMax";
 /// `PKCS12_PASSWORD_MIN`.
 pub const PASSWORD_MIN: usize = 8;
 /// How the register's note of a replaced certificate begins: it left the
 /// holder's count in the act that issued the next.
 const REPLACED: &str = "replaced in the act that issued serial ";
 
-/// `MESSAGE_SIGNING_KEY_ALGS`.
-const KEY_ALGS: [&str; 9] = [
+/// `KEY_ALGS`: what a browser and every TLS stack present.
+const TLS_KEY_ALGS: [&str; 4] = ["rsa-2048", "rsa-3072", "ec-p256", "ec-p384"];
+
+/// `MESSAGE_SIGNING_KEY_ALGS`: no browser's, so the post-quantum signatures
+/// XML Signature names are among them.
+const MESSAGE_SIGNING_KEY_ALGS: [&str; 9] = [
     "rsa-2048",
     "rsa-3072",
     "ec-p256",
@@ -60,6 +66,49 @@ const KEY_ALGS: [&str; 9] = [
     "mldsa65-ecdsa-p384-sha512",
     "mldsa87-ecdsa-p384-sha512",
 ];
+
+/// `PURPOSES`: what a certificate is for.
+#[derive(Debug)]
+pub struct Purpose {
+    /// Its Issuing CA, and the end of its files' names.
+    pub use_case: &'static str,
+    pub noun: &'static str,
+    label: &'static str,
+    profile: &'static str,
+    client_auth: bool,
+    key_algs: &'static [&'static str],
+    /// A person's cap and an application's, in every pair here.
+    most: [&'static str; 2],
+    cap: [ErrorCode; 2],
+    not_held: [ErrorCode; 2],
+}
+
+pub static MESSAGE_SIGNING: Purpose = Purpose {
+    use_case: "message-signing",
+    noun: "message-signing certificate",
+    label: "Message-signing certificate",
+    profile: "digital-signature",
+    client_auth: false,
+    key_algs: &MESSAGE_SIGNING_KEY_ALGS,
+    most: ["pki.messageSigningCertificateMax"; 2],
+    cap: [codes::STS_PKI_0220; 2],
+    not_held: [codes::STS_PKI_0221; 2],
+};
+
+pub static TLS_CLIENT: Purpose = Purpose {
+    use_case: "tls-client",
+    noun: "TLS client certificate",
+    label: "TLS client certificate",
+    profile: "tls-client",
+    client_auth: true,
+    key_algs: &TLS_KEY_ALGS,
+    most: [
+        "pki.personTlsClientCertificateMax",
+        "pki.applicationTlsClientCertificateMax",
+    ],
+    cap: [codes::STS_PKI_0170, codes::STS_PKI_0180],
+    not_held: [codes::STS_PKI_0171, codes::STS_PKI_0181],
+};
 
 /// Who a certificate is issued to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +123,13 @@ impl Kind {
         match self {
             Kind::Person => "person",
             Kind::Application => "application",
+        }
+    }
+
+    fn of<T: Copy>(self, pair: &[T; 2]) -> T {
+        match self {
+            Kind::Person => pair[0],
+            Kind::Application => pair[1],
         }
     }
 }
@@ -119,6 +175,11 @@ pub struct Asked {
     pub days: i64,
     /// Serials of this holder's, revoked in the act that issues this one.
     pub replaces: Vec<String>,
+    /// A person's own address, which a certificate picker shows.
+    pub email: String,
+    /// `{ name, value }` of the subject after its common name: where the
+    /// holder's entry is.
+    pub names: Vec<Json>,
 }
 
 /// A certificate issued, the private key in the caller's hands alone.
@@ -131,6 +192,7 @@ pub struct Issued {
     pub replaced: Vec<String>,
     /// One that should have been revoked with this and is still valid.
     pub not_replaced: Vec<String>,
+    purpose: &'static Purpose,
     holder: String,
     private_key_pem: String,
 }
@@ -144,17 +206,54 @@ impl std::fmt::Debug for Issued {
     }
 }
 
+impl Issued {
+    /// The leaf, then its issuers.
+    fn certificates(&self) -> Vec<String> {
+        let mut out = vec![text(&self.record, "certificatePem")];
+        let above = self.record["chainPem"].as_array().into_iter().flatten();
+        out.extend(above.filter_map(Json::as_str).map(str::to_string));
+        out
+    }
+}
+
+/// The two files the portal hands a person.
+pub struct PemFiles {
+    pub key_name: String,
+    pub key: String,
+    pub chain_name: String,
+    pub chain: String,
+}
+
+fn pem_chain(certificates: &[String]) -> String {
+    certificates
+        .iter()
+        .map(|one| format!("{}\n", one.trim()))
+        .collect()
+}
+
+/// `/^[^\s@]+@[^\s@]+$/`.
+fn is_address(text: &str) -> bool {
+    let text = text.trim();
+    text.split_once('@').is_some_and(|(name, host)| {
+        !name.is_empty()
+            && !host.is_empty()
+            && !host.contains('@')
+            && !text.contains(char::is_whitespace)
+    })
+}
+
 /// A certificate revoked.
 #[derive(Debug, Clone)]
 pub struct Revoked {
-    /// The row [`MessageSigning::list`] answered.
+    /// The row [`HolderCertificates::list`] answered.
     pub certificate: Json,
     pub reason: String,
     pub entry: Json,
     pub already: bool,
 }
 
-pub struct MessageSigning {
+pub struct HolderCertificates {
+    pub purpose: &'static Purpose,
     pub entries: Arc<dyn Entries>,
     pub authority: Arc<Authority>,
     pub settings: Arc<Settings>,
@@ -207,8 +306,8 @@ pub fn password_problem(
 }
 
 /// `fileStem()`.
-fn file_stem(holder: &str, label: &str) -> String {
-    let named = if label.is_empty() || label == LABEL {
+fn file_stem(purpose: &Purpose, holder: &str, label: &str) -> String {
+    let named = if label.is_empty() || label == purpose.label {
         holder.to_string()
     } else {
         format!("{holder}-{label}")
@@ -223,17 +322,17 @@ fn file_stem(holder: &str, label: &str) -> String {
     }
     let out = out.trim_matches('-');
     let out = if out.is_empty() { "client" } else { out };
-    format!("{out}-{USE_CASE}")
+    format!("{out}-{}", purpose.use_case)
 }
 
-impl MessageSigning {
-    /// `rsaFloorFor()`: the strictest floor an RSA key signing XML meets
-    /// here, and the setting it is.
+impl HolderCertificates {
+    /// `rsaFloorFor()`: the strictest floor an RSA key meets here where it
+    /// is used, and the setting it is. What signs a message signs XML.
     fn rsa_floor(&self) -> (&'static str, i64) {
         let bits = |name: &str| self.settings.value_of(name).as_int();
         let peer = bits("keys.peerRsaMinBits").max(2048);
         let xml = bits("saml.xmlSignatureMinRsaBits");
-        if xml > peer {
+        if !self.purpose.client_auth && xml > peer {
             ("saml.xmlSignatureMinRsaBits", xml)
         } else {
             ("keys.peerRsaMinBits", peer)
@@ -248,7 +347,12 @@ impl MessageSigning {
             catalog::key_alg(id)
                 .is_none_or(|k| k.kind != "rsa" || i64::from(k.bits) >= floor)
         };
-        KEY_ALGS.into_iter().filter(admits).collect()
+        self.purpose
+            .key_algs
+            .iter()
+            .copied()
+            .filter(admits)
+            .collect()
     }
 
     /// `defaultKeyAlgFor()`: the smallest RSA key admitted.
@@ -265,8 +369,9 @@ impl MessageSigning {
 
     /// `maxPerHolder()`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn max(&self) -> usize {
-        let most = self.settings.value_of(SETTING).as_int();
+    pub fn max(&self, kind: Kind) -> usize {
+        let most = kind.of(&self.purpose.most);
+        let most = self.settings.value_of(most).as_int();
         usize::try_from(most).unwrap_or(0)
     }
 
@@ -313,13 +418,13 @@ impl MessageSigning {
                 }
         };
         self.authority
-            .certificates_for(&scope, USE_CASE)
+            .certificates_for(&scope, self.purpose.use_case)
             .iter()
             .filter(|one| theirs(one))
             .map(|one| {
                 let listed = self.authority.is_revoked(
                     &scope,
-                    USE_CASE,
+                    self.purpose.use_case,
                     &text(one, "serialHex"),
                 );
                 let expired = ms_of(&text(one, "notAfter"))
@@ -360,7 +465,7 @@ impl MessageSigning {
             "implicitName": self.implicit_name(kind, holder),
             "certificates": held,
             "active": active,
-            "max": self.max(),
+            "max": self.max(kind),
             "keyAlgorithms": self.key_algorithms(),
             "defaultKeyAlg": self.default_key_alg(),
             "revocationReasons": REVOCATION_REASONS,
@@ -381,7 +486,7 @@ impl MessageSigning {
             .map(|one| normal_serial(&text(one, "serialHex")))
             .filter(|serial| {
                 self.authority
-                    .is_revoked(&scope, USE_CASE, serial)
+                    .is_revoked(&scope, self.purpose.use_case, serial)
                     .is_none_or(|e| !text(&e, "note").starts_with(REPLACED))
             })
             .collect()
@@ -393,14 +498,16 @@ impl MessageSigning {
             .key_alg
             .as_deref()
             .unwrap_or_else(|| self.default_key_alg());
-        let known = catalog::key_alg(id).filter(|_| KEY_ALGS.contains(&id));
+        let known = catalog::key_alg(id)
+            .filter(|_| self.purpose.key_algs.contains(&id));
         let Some(key) = known else {
             return Err(Refused::new(
                 codes::STS_PKI_0169,
                 format!(
-                    "\"{id}\" is not a key algorithm a {NOUN} is issued \
-                     with here. It may be {}.",
-                    KEY_ALGS.join(", ")
+                    "\"{id}\" is not a key algorithm a {} is issued with \
+                     here. It may be {}.",
+                    self.purpose.noun,
+                    self.purpose.key_algs.join(", ")
                 ),
             ));
         };
@@ -409,10 +516,11 @@ impl MessageSigning {
             return Err(Refused::new(
                 codes::STS_PKI_0329,
                 format!(
-                    "A {id} {NOUN} is not issued: this realm refuses an RSA \
+                    "A {id} {} is not issued: this realm refuses an RSA \
                      key under {bits} bits ({name}) wherever such a \
                      certificate is used, so every use of it would be \
                      refused. Choose {}, or lower {name} for this realm.",
+                    self.purpose.noun,
                     self.key_algorithms().join(", ")
                 ),
             ));
@@ -428,7 +536,7 @@ impl MessageSigning {
         kind: Kind,
         holder: &str,
         asked: &Asked,
-        via: &str,
+        by: By<'_>,
     ) -> Result<Issued, Refused> {
         let printable = !holder.chars().any(|c| (c as u32) < 0x20);
         if holder.is_empty() || holder.len() > 256 || !printable {
@@ -444,20 +552,21 @@ impl MessageSigning {
         }
         let of = Holder {
             kind: "tls",
-            purpose: USE_CASE,
+            purpose: self.purpose.use_case,
             holder_kind: kind.id(),
             name: holder,
-            noun: NOUN,
+            noun: self.purpose.noun,
         };
         self.lock
             .with(of, |lock| async move {
-                self.issue_held(kind, holder, asked, &key, via, &lock)
+                self.issue_held(kind, holder, asked, &key, by, &lock)
             })
             .await?
     }
 
     /// The serials to replace, each of which must be a live one of theirs.
     fn replacing(
+        &self,
         kind: Kind,
         asked: &Asked,
         held: &[Json],
@@ -473,9 +582,10 @@ impl MessageSigning {
                 return Err(Refused::new(
                     codes::STS_PKI_0320,
                     format!(
-                        "\"{}\" is not a valid {NOUN} of this {}'s, so it \
+                        "\"{}\" is not a valid {} of this {}'s, so it \
                          cannot be replaced. Nothing was issued.",
                         serial.chars().take(80).collect::<String>(),
+                        self.purpose.noun,
                         kind.id()
                     ),
                 ));
@@ -493,24 +603,34 @@ impl MessageSigning {
         holder: &str,
         asked: &Asked,
         key: &KeyAlg,
-        via: &str,
+        by: By<'_>,
         lock: &Held,
     ) -> Result<Issued, Refused> {
         let held = self.list(kind, holder);
-        let replaces = Self::replacing(kind, asked, &held)?;
+        let replaces = self.replacing(kind, asked, &held)?;
         let mut counted = self.counting(&held);
         counted.retain(|serial| !replaces.contains(serial));
-        if counted.len() >= self.max() {
-            return Err(Refused::new(
-                codes::STS_PKI_0220,
+        if counted.len() >= self.max(kind) {
+            let (purpose, count) = (self.purpose, counted.len());
+            // A person issues their own of these, on the portal.
+            let theirs = kind == Kind::Person && purpose.client_auth;
+            let mut why = if theirs {
                 format!(
-                    "The {} \"{holder}\" already holds {} {NOUN}(s) that \
-                     have not expired, which is {SETTING}. A revoked \
-                     certificate counts until it expires.",
+                    "You already hold {count} TLS client certificate(s) that \
+                     have not expired, which is the most this service issues \
+                     to one person."
+                )
+            } else {
+                format!(
+                    "The {} \"{holder}\" already holds {count} {}(s) that \
+                     have not expired, which is {}.",
                     kind.id(),
-                    counted.len()
-                ),
-            ));
+                    purpose.noun,
+                    kind.of(&purpose.most)
+                )
+            };
+            why.push_str(" A revoked certificate counts until it expires.");
+            return Err(Refused::new(kind.of(&purpose.cap), why));
         }
         let scope = realm::current_id();
         self.authority.ensure_scope(&scope)?;
@@ -530,13 +650,31 @@ impl MessageSigning {
             Kind::Application => None,
         };
         let label = if asked.label.is_empty() {
-            LABEL
+            self.purpose.label
         } else {
             &asked.label
         };
+        let mut names = vec![json!({ "kind": "uri", "value": implicit_name })];
+        if kind == Kind::Person && is_address(&asked.email) {
+            let email = asked.email.trim();
+            names.push(json!({ "kind": "email", "value": email }));
+        }
+        let mut extensions = json!({ "subjectAltName": {
+            "present": true, "critical": false, "names": names } });
+        // One that the key can do and no other: a strict peer refuses a
+        // usage its key cannot perform.
+        let mut usage = vec!["digitalSignature".to_string()];
+        if self.purpose.client_auth {
+            extensions["extKeyUsage"] = json!({
+                "present": true, "critical": false,
+                "usages": ["clientAuth"] });
+            if key.kind == "rsa" {
+                usage.push("keyEncipherment".into());
+            }
+        }
         let record = self.authority.certify(
             &scope,
-            USE_CASE,
+            self.purpose.use_case,
             &CertifySpec {
                 slot: format!("{}:{holder}:{drawn}", kind.id()),
                 label: Some(label.to_string()),
@@ -544,11 +682,10 @@ impl MessageSigning {
                 public_key_pem: public_pem,
                 key_alg: key.id.clone(),
                 days: Some(asked.days),
-                profile: Some("digital-signature".into()),
-                key_usage: Some(vec!["digitalSignature".into()]),
-                extensions: Some(json!({ "subjectAltName": {
-                    "present": true, "critical": false,
-                    "names": [{ "kind": "uri", "value": implicit_name }] } })),
+                profile: Some(self.purpose.profile.into()),
+                key_usage: Some(usage),
+                extensions: Some(extensions),
+                names: asked.names.clone(),
                 holder_subject: subject.filter(|s| !s.is_empty()),
                 ..CertifySpec::default()
             },
@@ -573,24 +710,33 @@ impl MessageSigning {
                 .iter()
                 .find(|o| normal_serial(&text(o, "serialHex")) == old);
             if let Some(was) = was {
-                self.tell_revoked(kind, holder, was, "cessationOfOperation");
+                self.tell_revoked(
+                    kind,
+                    holder,
+                    was,
+                    "cessationOfOperation",
+                    by,
+                );
             }
             replaced.push(old);
         }
         tracing::info!(
-            "{USE_CASE}: a {} {NOUN} was issued to the {} {holder} in \
+            "{}: a {} {} was issued to the {} {holder} in \
              \"{scope}\", serial {serial}, expires {}. The private key was \
              handed to the caller and is not kept.",
+            self.purpose.use_case,
             key.label,
+            self.purpose.noun,
             kind.id(),
             text(&record, "notAfter")
         );
-        self.tell_issued(kind, holder, &record, label, via);
+        self.tell_issued(kind, holder, &record, label, by);
         Ok(Issued {
             record,
             implicit_name,
             replaced,
             not_replaced,
+            purpose: self.purpose,
             holder: holder.to_string(),
             private_key_pem: private_pem,
         })
@@ -602,25 +748,26 @@ impl MessageSigning {
         holder: &str,
         record: &Json,
         label: &str,
-        via: &str,
+        by: By<'_>,
     ) {
+        let noun = self.purpose.noun;
         let (to, user) = match kind {
             Kind::Application => (
                 format!("the application {holder}"),
-                format!("A {NOUN} was issued to this application."),
+                format!("A {noun} was issued to this application."),
             ),
             Kind::Person => {
-                (holder.to_string(), format!("You were issued a {NOUN}."))
+                (holder.to_string(), format!("You were issued a {noun}."))
             }
         };
         self.signals.certificate_changed(&json!({
             kind_member(kind): holder,
-            "initiatingEntity": "admin",
-            "via": via,
+            "initiatingEntity": by.initiating,
+            "via": by.via,
             "pem": record["certificatePem"],
             "changeType": "create",
             "friendlyName": label,
-            "reasonAdmin": format!("A {NOUN} was issued to {to}."),
+            "reasonAdmin": format!("A {noun} was issued to {to}."),
             "reasonUser": user,
         }));
     }
@@ -630,15 +777,16 @@ impl MessageSigning {
     fn take_back(&self, scope: &str, serial: &str, note: &str) -> bool {
         let done = self.authority.revoke(
             scope,
-            USE_CASE,
+            self.purpose.use_case,
             serial,
             Some("cessationOfOperation"),
             "",
             note,
         );
         if let Err(e) = &done {
+            let (what, noun) = (self.purpose.use_case, self.purpose.noun);
             tracing::error!(
-                "{}{USE_CASE}: the revocation of the {NOUN} serial {serial} \
+                "{}{what}: the revocation of the {noun} serial {serial} \
                  ({note}) could not be made: {}. It is still valid: revoke \
                  it.",
                 tag(codes::STS_PKI_0325),
@@ -656,6 +804,7 @@ impl MessageSigning {
         holder: &str,
         serial: &str,
         reason: &str,
+        by: By<'_>,
     ) -> Result<Revoked, Refused> {
         let wanted = normal_serial(serial);
         let mine = self
@@ -663,14 +812,19 @@ impl MessageSigning {
             .into_iter()
             .find(|one| normal_serial(&text(one, "serialHex")) == wanted);
         let Some(mine) = mine else {
-            return Err(Refused::new(
-                codes::STS_PKI_0221,
+            let theirs = kind == Kind::Person && self.purpose.client_auth;
+            let why = if theirs {
+                "You hold no TLS client certificate with that serial number."
+                    .to_string()
+            } else {
                 format!(
-                    "The {} \"{holder}\" holds no {NOUN} with that serial \
+                    "The {} \"{holder}\" holds no {} with that serial \
                      number.",
-                    kind.id()
-                ),
-            ));
+                    kind.id(),
+                    self.purpose.noun
+                )
+            };
+            return Err(Refused::new(kind.of(&self.purpose.not_held), why));
         };
         let reason = REVOCATION_REASONS
             .into_iter()
@@ -682,13 +836,17 @@ impl MessageSigning {
         };
         let done = self.authority.revoke(
             &realm::current_id(),
-            USE_CASE,
+            self.purpose.use_case,
             &text(&mine, "serialHex"),
             Some(reason),
             &text(&mine, "subject"),
-            &format!("revoked for {whose} by an administrator"),
+            &if by.initiating == "user" {
+                format!("revoked by {holder} on the user portal")
+            } else {
+                format!("revoked for {whose} by an administrator")
+            },
         )?;
-        self.tell_revoked(kind, holder, &mine, reason);
+        self.tell_revoked(kind, holder, &mine, reason, by);
         Ok(Revoked {
             certificate: mine,
             reason: reason.to_string(),
@@ -699,40 +857,52 @@ impl MessageSigning {
 
     /// `revokeRecord()`'s signals: the holder's credential changed, and was
     /// compromised where that is why.
-    fn tell_revoked(&self, kind: Kind, holder: &str, one: &Json, why: &str) {
-        let (whose, of, via) = match kind {
-            Kind::Application => (
-                format!("the application {holder}"),
-                "this application",
-                "/admin/applications",
-            ),
-            Kind::Person => (holder.to_string(), "yours", "/admin/users"),
+    fn tell_revoked(
+        &self,
+        kind: Kind,
+        holder: &str,
+        one: &Json,
+        why: &str,
+        by: By<'_>,
+    ) {
+        let noun = self.purpose.noun;
+        let whose = match kind {
+            Kind::Application => format!("the application {holder}"),
+            Kind::Person => holder.to_string(),
+        };
+        let user = match kind {
+            Kind::Person if by.initiating == "user" => {
+                format!("You revoked a {noun}")
+            }
+            Kind::Person => format!("A {noun} of yours was revoked"),
+            Kind::Application => {
+                format!("A {noun} of this application was revoked")
+            }
         };
         self.signals.certificate_changed(&json!({
             kind_member(kind): holder,
-            "initiatingEntity": "admin",
-            "via": via,
+            "initiatingEntity": by.initiating,
+            "via": by.via,
             "pem": one["certificatePem"],
             "x509Serial": one["serialHex"],
             "changeType": "revoke",
             "friendlyName": one["label"],
-            "reasonAdmin": format!("A {NOUN} of {whose} was revoked ({why})."),
-            "reasonUser": format!("A {NOUN} of {of} was revoked."),
+            "reasonAdmin": format!("A {noun} of {whose} was revoked ({why})."),
+            "reasonUser": format!("{user}."),
         }));
         if why == "keyCompromise" {
             self.signals.credential_compromised(&json!({
                 kind_member(kind): holder,
-                "initiatingEntity": "admin",
-                "via": via,
+                "initiatingEntity": by.initiating,
+                "via": by.via,
                 "credentialType": "x509",
                 "reasonAdmin": format!(
-                    "A {NOUN} of {whose} (serial {}) was revoked because its \
+                    "A {noun} of {whose} (serial {}) was revoked because its \
                      key was compromised.",
                     text(one, "serialHex")
                 ),
                 "reasonUser": format!(
-                    "A {NOUN} of {of} was revoked because somebody else may \
-                     have its key."
+                    "{user} because somebody else may have its key."
                 ),
             }));
         }
@@ -743,21 +913,10 @@ impl MessageSigning {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn files(issued: &Issued, password: &str) -> Result<Json, Refused> {
         let label = text(&issued.record, "label");
-        let stem = file_stem(&issued.holder, &label);
+        let stem = file_stem(issued.purpose, &issued.holder, &label);
         let friendly = format!("{} ({label})", issued.holder);
-        let mut certificates = vec![text(&issued.record, "certificatePem")];
-        certificates.extend(
-            issued.record["chainPem"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Json::as_str)
-                .map(str::to_string),
-        );
-        let chain: String = certificates
-            .iter()
-            .map(|one| format!("{}\n", one.trim()))
-            .collect();
+        let certificates = issued.certificates();
+        let chain = pem_chain(&certificates);
         let made = || -> Result<(String, String), String> {
             let der = |pem: &String| {
                 sts_pki::x509::keys::pem_to_der(pem).map_err(|e| e.to_string())
@@ -792,6 +951,20 @@ impl MessageSigning {
             "chain": { "name": format!("{stem}-chain.pem"),
                        "mime": "application/x-pem-file", "text": chain },
         }))
+    }
+
+    /// `pemFiles()`: the key as it is and the chain, for the person who
+    /// asked for it on the portal (#671).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn pem_files(issued: &Issued) -> PemFiles {
+        let label = text(&issued.record, "label");
+        let stem = file_stem(issued.purpose, &issued.holder, &label);
+        PemFiles {
+            key_name: format!("{stem}-key.pem"),
+            key: format!("{}\n", issued.private_key_pem.trim()),
+            chain_name: format!("{stem}-chain.pem"),
+            chain: pem_chain(&issued.certificates()),
+        }
     }
 
     /// A certificate whose files could not be made is no use to anybody:

@@ -158,6 +158,14 @@ impl std::fmt::Debug for SigningKey {
     }
 }
 
+/// `stripPem()`.
+fn stripped(pem: &str) -> String {
+    pem.lines()
+        .filter(|line| !line.starts_with("-----"))
+        .map(str::trim)
+        .collect()
+}
+
 /// `jwsAlgFor()`: the JWS `alg` a key signs with. The CURVE decides an
 /// ECDSA one and the certificate's digest an RSA one; a post-quantum key
 /// has the one JOSE names for it, or none.
@@ -192,6 +200,38 @@ fn jws_alg_for(key: &KeyAlg, signature: &algorithms::SigAlg) -> Option<String> {
         }
         // An RSA key certified by an authority of another family.
         _ => Some("RS256".into()),
+    }
+}
+
+/// A key algorithm somebody is offered.
+#[derive(Debug, Clone)]
+pub struct KeyChoice {
+    pub id: String,
+    pub label: String,
+    /// A name for the page to draw in its reader's language.
+    pub family: &'static str,
+}
+
+/// `signingKeyFamily()`; `None` for what cannot sign.
+fn signing_family(key: &KeyAlg) -> Option<&'static str> {
+    if key.kind != "pqc" {
+        return Some("classical");
+    }
+    if !key.signs() {
+        return None;
+    }
+    let mut parts = key.id.split('-');
+    match parts.next()? {
+        "ml" => return Some("ml-dsa"),
+        "slh" => return Some("slh-dsa"),
+        _ => {}
+    }
+    // `mldsa65-ecdsa-p384-sha512`: the traditional half comes second.
+    match parts.next()? {
+        "ecdsa" => Some("composite-ecdsa"),
+        "ed25519" | "ed448" => Some("composite-eddsa"),
+        other if other.starts_with("rsa") => Some("composite-rsa"),
+        _ => None,
     }
 }
 
@@ -238,6 +278,51 @@ impl Authority {
              be refused. Choose rsa-{bits} or larger, or an EC key.",
             key.id
         ))
+    }
+
+    /// `signingKeyAlgorithms()` with `signingKeyFamily()`: what a signing
+    /// key pair of one purpose may be issued with in this realm, and what
+    /// kind of thing each is.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn signing_key_choices(&self, purpose: &str) -> Vec<KeyChoice> {
+        catalog::key_alg_ids()
+            .iter()
+            .filter_map(|id| catalog::key_alg(id))
+            .filter(|key| self.signing_key_floor(purpose, key).is_none())
+            .filter_map(|key| {
+                let family = signing_family(&key)?;
+                Some(KeyChoice {
+                    id: key.id,
+                    label: key.label,
+                    family,
+                })
+            })
+            .collect()
+    }
+
+    /// `leafNameFacts()`: the organisation, and the country where there is
+    /// one, as the end of a leaf's subject.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn leaf_name_facts(&self, scope: &str) -> Vec<Json> {
+        let row = self.raw_row_for(scope).unwrap_or(Json::Null);
+        let organisation = match str_of(&row, "organisation") {
+            "" => catalog::DEFAULT_ORGANISATION,
+            one => one,
+        };
+        let mut out = vec![json!({ "name": "O", "value": organisation })];
+        if !str_of(&row, "country").is_empty() {
+            out.push(json!({ "name": "C", "value": row["country"] }));
+        }
+        out
+    }
+
+    /// `defaultSigningKeyAlg()` of the ambient realm; '' with no authority.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn default_signing_key(&self, purpose: &str) -> String {
+        let scope = sts_core::realm::current_id();
+        self.raw_row_for(&scope).map_or_else(String::new, |chain| {
+            self.default_signing_key_alg(purpose, str_of(&chain, "keyAlg"))
+        })
     }
 
     /// `defaultSigningKeyAlg()`: the Issuing CA's own algorithm, raised to
@@ -545,12 +630,7 @@ impl Authority {
         public["x5c"] = self
             .chain_through_root(&issued.pem, &chain_pem, &[], false)
             .iter()
-            .map(|pem| {
-                pem.lines()
-                    .filter(|line| !line.starts_with("-----"))
-                    .map(str::trim)
-                    .collect::<String>()
-            })
+            .map(|pem| stripped(pem))
             .collect();
         public["x5t#S256"] = json!(certificate_thumbprint);
         let not_after = time::iso(&not_after);
@@ -596,6 +676,95 @@ impl Authority {
             private_key_pem: private_pem,
             jwks: json!({ "keys": [public] }),
             certificate_thumbprint,
+        })
+    }
+
+    /// The record of a key pair whose private half its holder keeps: an
+    /// uploaded certificate, in the shape an issued one has, so that both
+    /// are written and taken off alike. `kind` is `application` or `person`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn uploaded_key(
+        &self,
+        purpose: &str,
+        kind: &str,
+        certificate_pem: &str,
+        chain_pem: Vec<String>,
+    ) -> Result<SigningKey, Refusal> {
+        let unread = |why: &str| {
+            Refusal::new(
+                codes::STS_PKI_0143,
+                format!("The certificate could not be read: {why}."),
+            )
+        };
+        let found = |table: &'static [(&str, &str, &str)], id: &str| {
+            table.iter().find(|one| one.0 == id).copied()
+        };
+        let (purpose, purpose_label, _) =
+            found(&PURPOSES, purpose).ok_or_else(|| unread("no profile"))?;
+        let (_, _, prefix) =
+            found(&SUBJECT_KINDS, kind).ok_or_else(|| unread("no holder"))?;
+        let der =
+            pem_to_der(certificate_pem).map_err(|e| unread(&e.to_string()))?;
+        let facts = crate::fields::certificate_facts(&der)
+            .map_err(|e| unread(&e.to_string()))?;
+        let cert = crate::x509::read::Certificate::from_der(&der)
+            .map_err(|e| unread(&e.to_string()))?;
+        let jws_alg = match (facts.key_alg.as_str(), facts.curve.as_str()) {
+            ("ec", "prime256v1") => "ES256",
+            ("ec", "secp384r1") => "ES384",
+            ("ec", "secp521r1") => "ES512",
+            ("ec", "secp256k1") => "ES256K",
+            ("ed25519", _) => "EdDSA",
+            // An RSA key signs any of several, and none is guessed.
+            _ => "",
+        };
+        let thumbprint = sts_crypto::b64::encode(&openssl::sha::sha256(&der));
+        let mut kid = String::new();
+        let mut keys = Vec::new();
+        // An XML signature's key need not have a JOSE form.
+        if let Ok(mut jwk) = sts_crypto::keys::jwk_of_spki(&cert.spki) {
+            let print = sts_crypto::keys::jwk_thumbprint(&jwk)
+                .ok_or_else(|| unread("no thumbprint for its key"))?;
+            kid = format!("{prefix}{}", &print[..16]);
+            jwk["kid"] = json!(kid);
+            jwk["use"] = json!("sig");
+            if !jws_alg.is_empty() {
+                jwk["alg"] = json!(jws_alg);
+            }
+            jwk["x5c"] = self
+                .chain_through_root(certificate_pem, &chain_pem, &[], false)
+                .iter()
+                .map(|pem| stripped(pem))
+                .collect();
+            jwk["x5t#S256"] = json!(thumbprint);
+            keys.push(jwk);
+        } else if purpose == "jwt" {
+            return Err(unread("its key has no JSON Web Key form"));
+        }
+        let mut key_alg = facts.key_alg.clone();
+        if facts.key_bits > 0 && key_alg.starts_with("rsa") {
+            key_alg = format!("{key_alg}-{}", facts.key_bits);
+        }
+        if !facts.curve.is_empty() {
+            key_alg = format!("{key_alg}-{}", facts.curve);
+        }
+        Ok(SigningKey {
+            purpose,
+            purpose_label,
+            // Its list, where it has one, is its own issuer's.
+            use_case: String::new(),
+            kid,
+            key_alg,
+            jws_alg: jws_alg.to_string(),
+            serial_hex: facts.serial_hex.to_lowercase(),
+            subject: crate::path::entry::one_line_name(&cert.subject_der),
+            not_before: time::iso(&cert.not_before),
+            not_after: time::iso(&cert.not_after),
+            certificate_pem: certificate_pem.to_string(),
+            chain_pem,
+            private_key_pem: String::new(),
+            jwks: json!({ "keys": keys }),
+            certificate_thumbprint: thumbprint,
         })
     }
 

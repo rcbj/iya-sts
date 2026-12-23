@@ -5342,6 +5342,7 @@ dependencies = [
 name = "sts-directory"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -5936,7 +5937,9 @@ dependencies = [
  "hyper-util",
  "indexmap 2.14.2",
  "jsonschema",
+ "mysql_async",
  "openssl",
+ "postgres-openssl",
  "prost",
  "prost-types",
  "rustix",
@@ -5981,6 +5984,7 @@ dependencies = [
  "sts-xml",
  "tokio",
  "tokio-openssl",
+ "tokio-postgres",
  "tonic",
  "tower",
  "tracing",
