@@ -5643,6 +5643,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-oidfed"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-pdp"
 version = "0.1.0"
 dependencies = [

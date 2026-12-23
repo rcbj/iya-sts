@@ -65,6 +65,7 @@ members = [
   "crates/sts-ws-federation",
   "crates/sts-gnap",
   "crates/sts-ssf",
+  "crates/sts-oidfed",
   "crates/sts-enroll",
   "crates/sts-trust",
   "crates/sts-model-pep",
@@ -117,6 +118,7 @@ sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-gnap = { path = "crates/sts-gnap" }
 sts-ssf = { path = "crates/sts-ssf" }
+sts-oidfed = { path = "crates/sts-oidfed" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-trust = { path = "crates/sts-trust" }
 sts-model-pep = { path = "crates/sts-model-pep" }
