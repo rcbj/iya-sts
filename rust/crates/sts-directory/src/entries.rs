@@ -87,9 +87,13 @@ pub enum Field {
     /// certificate by (`wssCertificateHandles()`, Node's
     /// `byDecryptionKey`).
     DecryptionKey,
+    /// A name a person signs assertions under (`stsAssertionIssuer`,
+    /// `stsSamlAssertionIssuer`), as written, behind the prefix of its
+    /// profile ([`ASSERTION_ISSUERS`]).
+    AssertionIssuer,
 }
 
-const FIELDS: usize = 18;
+const FIELDS: usize = 19;
 
 /// The attribute [`Field::DecryptionKey`] files.
 const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
@@ -103,6 +107,12 @@ const POLICY_REFERENCES: [&str; 7] = [
     "stsattributepolicy",
     "stspostloginpolicy",
     "stsserviceaccountpolicy",
+];
+
+/// The attributes [`Field::AssertionIssuer`] files.
+const ASSERTION_ISSUERS: [(&str, &str); 2] = [
+    ("stsassertionissuer", "jwt:"),
+    ("stssamlassertionissuer", "saml:"),
 ];
 
 /// The attributes [`Field::Owner`] files.
@@ -319,6 +329,11 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for dn in above(&key).filter(|dn| dn.starts_with("ou=")) {
         if !dn.starts_with("ou=users,") && !dn.starts_with("ou=groups,") {
             put(Field::Container, dn.to_string());
+        }
+    }
+    for (a, prefix) in ASSERTION_ISSUERS {
+        for v in entry.values(a) {
+            put(Field::AssertionIssuer, format!("{prefix}{v}"));
         }
     }
     for (a, prefix) in ROLE_MEMBERS {

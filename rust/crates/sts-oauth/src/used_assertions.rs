@@ -363,7 +363,7 @@ impl UsedAssertions {
         let now = (self.now_ms)();
         let realm = sts_core::realm::current_id();
         let reservation = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
+            &sts_crypto::random::or_stop(sts_crypto::random::random_bytes(12)),
         );
         let row = Row {
             realm: realm.clone(),
@@ -534,7 +534,7 @@ impl UsedAssertions {
         let arrival = arrival();
         if let Some(found) = arrival
             .as_ref()
-            .and_then(|a| a.take(&ask.issuer, &ask.identifier))
+            .and_then(|a| a.take(&ask.format, &ask.issuer, &ask.identifier))
         {
             return found;
         }
@@ -546,6 +546,8 @@ impl UsedAssertions {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(Reserved {
+                    format: ask.format,
+                    used_as: ask.use_,
                     issuer: ask.issuer,
                     identifier: ask.identifier,
                     answer: answer.clone(),
@@ -575,6 +577,9 @@ impl UsedAssertions {
 /// One document claimed on arrival: what it was claimed as and the answer.
 #[derive(Clone, Debug)]
 pub struct Reserved {
+    pub format: String,
+    /// What it was claimed as.
+    pub used_as: String,
     pub issuer: String,
     pub identifier: String,
     pub answer: Result<Handle, NotClaimed>,
@@ -596,17 +601,28 @@ tokio::task_local! {
 
 impl Arrival {
     /// The answer for a document the verifier is about to accept, marked
-    /// accepted; `None` where nothing was claimed for it on arrival.
+    /// accepted; `None` where nothing was claimed for it on arrival. One
+    /// accepted already is a replay: a request may not present a document
+    /// as its client's credential and as its grant.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn take(
         &self,
+        format: &str,
         issuer: &str,
         identifier: &str,
     ) -> Option<Result<Handle, NotClaimed>> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let one = held
-            .iter_mut()
-            .find(|r| r.issuer == issuer && r.identifier == identifier)?;
+        let one = held.iter_mut().find(|r| {
+            r.format == format
+                && r.issuer == issuer
+                && r.identifier == identifier
+        })?;
+        if one.accepted {
+            return Some(Err(NotClaimed::Replay(json!({
+                "format": one.format, "use": one.used_as,
+                "state": "reserved",
+            }))));
+        }
         one.accepted = true;
         Some(one.answer.clone())
     }
@@ -690,13 +706,13 @@ impl crate::client_auth::AssertionHistory for SharedAssertionHistory {
         use crate::client_auth::Spent;
         Box::pin(async move {
             let ask = ClaimAsk {
-                format: "jwt".into(),
-                use_: "client-authentication".into(),
+                format: claim.format.into(),
+                use_: claim.used_as.into(),
                 issuer: claim.issuer.clone(),
                 identifier: claim.identifier.clone(),
                 expires_at: claim.expires_at,
                 client_id: claim.client_id.clone(),
-                subject: claim.client_id.clone(),
+                subject: claim.subject.clone(),
                 reserve: false,
             };
             match self.0.accept(ask).await {
@@ -778,6 +794,8 @@ pub async fn reserve_for_token(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(Reserved {
+            format: "jwt".into(),
+            used_as: "client-authentication".into(),
             issuer: client,
             identifier: jti,
             answer,
@@ -837,6 +855,8 @@ pub async fn reserve_request_object(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(Reserved {
+            format: "jwt".into(),
+            used_as: "request-object".into(),
             issuer: client,
             identifier: jti,
             answer,

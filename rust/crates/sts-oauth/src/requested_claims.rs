@@ -26,13 +26,13 @@
 //! `value` and `values` are checked and reported, not honoured, on an
 //! ordinary claim.
 //!
-//! NOT PORTED, and how this answers meanwhile: the claim names with a
-//! language tag (`name#ja`), the custom attributes a realm declares, the
-//! `also` claims (`address.country_code`), and the values Node INVENTS
-//! where a realm invents claim values and the entry holds none — each is
-//! simply not answered; the federation release policy
-//! (`stats.applyClaimRelease()`), which federation's slice owns; the
-//! Claims Providers (#147).
+//! THE CATALOGUE IS ASKED THROUGH A PORT ([`Catalogue`]): the running
+//! service's knows the attributes a realm declares, a name's language tag
+//! and the values a development realm invents. [`EntryRows`], the person's
+//! entry through the fixed rows alone, is what a crate test uses.
+//!
+//! NOT HERE: the federation release policy (`stats.applyClaimRelease()`),
+//! which the caller applies, and the Claims Providers (#147).
 
 use std::sync::Arc;
 
@@ -49,7 +49,7 @@ pub const MAX_REQUESTED_CLAIMS: usize = 64;
 
 /// `PERSONA_CLAIMS`: what the person object answers that the catalogue
 /// does not.
-const PERSONA_CLAIMS: [&str; 6] = [
+pub const PERSONA_CLAIMS: [&str; 6] = [
     "name",
     "given_name",
     "family_name",
@@ -68,9 +68,46 @@ fn type_word(v: &Json) -> String {
     }
 }
 
+/// What the claim catalogue makes of the names a request asks for
+/// (`claimAttributes.requestedClaimsFor()`).
+#[derive(Debug, Default)]
+pub struct Produced {
+    pub claims: Map<String, Json>,
+    /// `{ requested, claim, ldap, value, source }`, one for each value.
+    pub report: Vec<Json>,
+    pub unknown: Vec<String>,
+    pub entry_found: bool,
+}
+
+/// The claim catalogue of the ambient realm.
+pub trait Catalogue: Send + Sync {
+    fn requested(&self, username: &str, names: &[String]) -> Produced;
+}
+
+/// A claims request as it was read: the part acted on, and the members
+/// section 5.5 does not define.
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub request: Option<Json>,
+    pub ignored: Vec<String>,
+}
+
+/// What a claims request is answered (`requestedClaimsOf()`).
+#[derive(Debug, Default)]
+pub struct Answered {
+    pub claims: Map<String, Json>,
+    pub report: Vec<Json>,
+    pub unknown: Vec<String>,
+    pub missing_essential: Vec<String>,
+    pub mismatched: Vec<String>,
+    pub entry_found: bool,
+}
+
 /// The claims request, parsed and answered.
 pub struct RequestedClaims {
+    /// Where the recorded verifications are read.
     pub directory: Arc<dyn ClaimDirectory>,
+    pub catalogue: Arc<dyn Catalogue>,
     pub settings: Arc<Settings>,
     /// `mode.inventsClaimValues()`, for Identity Assurance's demo
     /// verification.
@@ -134,14 +171,22 @@ impl RequestedClaims {
         })
     }
 
-    /// `parseClaimsRequest(raw)`: `Ok(None)` for no request (or one
-    /// naming no member this service acts on), `Ok(Some(parsed))`, or the
-    /// sentence refusing it.
+    /// [`Self::parse_naming`], without the members that were ignored.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn parse(&self, raw: Option<&Json>) -> Result<Option<Json>, String> {
+        self.parse_naming(raw).map(|parsed| parsed.request)
+    }
+
+    /// `parseClaimsRequest(raw)`: no request (or one naming
+    /// no member this service acts on), the request, or the sentence
+    /// refusing it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn parse_naming(&self, raw: Option<&Json>) -> Result<Parsed, String> {
         let parsed = match raw {
-            None | Some(Json::Null) => return Ok(None),
-            Some(Json::String(t)) if t.is_empty() => return Ok(None),
+            None | Some(Json::Null) => return Ok(Parsed::default()),
+            Some(Json::String(t)) if t.is_empty() => {
+                return Ok(Parsed::default())
+            }
             Some(Json::String(t)) => match serde_json::from_str::<Json>(t) {
                 Ok(v) => v,
                 Err(e) => {
@@ -231,11 +276,8 @@ impl RequestedClaims {
                 ignored.join(", ")
             );
         }
-        Ok(if out.is_empty() {
-            None
-        } else {
-            Some(Json::Object(out))
-        })
+        let request = (!out.is_empty()).then_some(Json::Object(out));
+        Ok(Parsed { request, ignored })
     }
 
     /// `requestedClaimNames(request, member)`.
@@ -270,73 +312,7 @@ impl RequestedClaims {
         }
     }
 
-    /// `claimAttributes.requestedClaimsFor(username, names)`: the claims
-    /// the catalogue produces from the entry, and the names it cannot.
-    fn catalogue(
-        &self,
-        username: &str,
-        names: &[String],
-    ) -> (Map<String, Json>, Vec<String>) {
-        let mut claims = Map::new();
-        let mut unknown = Vec::new();
-        for name in names {
-            let flat: Vec<&(&[&str], &str)> = ROWS
-                .iter()
-                .filter(|(path, attr)| {
-                    !attr.is_empty() && path.join(".") == *name
-                })
-                .collect();
-            let grouped: Vec<&(&[&str], &str)> = ROWS
-                .iter()
-                .filter(|(path, attr)| {
-                    !attr.is_empty() && path.len() > 1 && path[0] == name
-                })
-                .collect();
-            if let Some((path, attr)) = flat.first() {
-                match first_value(self.directory.as_ref(), username, attr) {
-                    Some(v) => {
-                        let v = json!(to_claim(attr, v));
-                        if path.len() > 1 {
-                            let node = claims
-                                .entry(path[0].to_string())
-                                .or_insert_with(|| json!({}));
-                            if let Json::Object(m) = node {
-                                m.insert(path[1].to_string(), v);
-                            }
-                        } else {
-                            claims.insert(name.clone(), v);
-                        }
-                    }
-                    None => unknown.push(name.clone()),
-                }
-                continue;
-            }
-            if !grouped.is_empty() {
-                let mut object = Map::new();
-                for (path, attr) in grouped {
-                    if let Some(v) =
-                        first_value(self.directory.as_ref(), username, attr)
-                    {
-                        object.insert(
-                            path[1].to_string(),
-                            json!(to_claim(attr, v)),
-                        );
-                    }
-                }
-                if object.is_empty() {
-                    unknown.push(name.clone());
-                } else {
-                    claims.insert(name.clone(), Json::Object(object));
-                }
-                continue;
-            }
-            unknown.push(name.clone());
-        }
-        (claims, unknown)
-    }
-
-    /// `requestedClaimsOf(request, member, username, user)`: the claims
-    /// to merge into the answer, `verified_claims` among them.
+    /// The claims of [`Self::answered`].
     #[tracing::instrument(level = "debug", skip(self, request, user))]
     pub fn answer(
         &self,
@@ -345,63 +321,194 @@ impl RequestedClaims {
         username: &str,
         user: &Json,
     ) -> Map<String, Json> {
+        self.answered(request, member, username, user).claims
+    }
+
+    /// `requestedClaimsOf(request, member, username, user)`: the claims
+    /// to merge into the answer, `verified_claims` among them, and what of
+    /// the request could not be met.
+    #[tracing::instrument(level = "debug", skip(self, request, user))]
+    pub fn answered(
+        &self,
+        request: Option<&Json>,
+        member: &str,
+        username: &str,
+        user: &Json,
+    ) -> Answered {
         let names: Vec<String> = Self::names(request, member)
             .into_iter()
             .filter(|n| n != "verified_claims")
             .collect();
-        let mut out = Map::new();
-        if let Some(asked) = request
-            .and_then(|r| r.get(member))
+        let asked = request.and_then(|r| r.get(member));
+        let verified = asked
             .and_then(|m| m.get("verified_claims"))
-        {
-            let elements: Vec<Json> = match asked {
-                Json::Array(a) => a.clone(),
-                other => vec![other.clone()],
+            .and_then(|spec| self.verified(username, spec));
+        let mut out = Answered::default();
+        if !names.is_empty() {
+            let built = self.catalogue.requested(username, &names);
+            out.claims = built.claims;
+            out.report = built.report;
+            out.entry_found = built.entry_found;
+            for name in built.unknown {
+                let of_the_person = user.get(&name).filter(|v| {
+                    PERSONA_CLAIMS.contains(&name.as_str()) && !v.is_null()
+                });
+                let Some(value) = of_the_person else {
+                    out.unknown.push(name);
+                    continue;
+                };
+                out.report.push(json!({ "requested": name, "claim": name,
+                    "ldap": "", "value": value,
+                    "source": "the sign-in" }));
+                out.claims.insert(name, value.clone());
+            }
+        }
+        if let Some(value) = verified {
+            out.claims.insert("verified_claims".into(), value);
+        }
+        for name in &names {
+            let spec = asked.and_then(|m| m.get(name)).unwrap_or(&Json::Null);
+            note_unmet(&mut out, name, spec);
+        }
+        report_unmet(&out, member, username);
+        out
+    }
+
+    fn verified(&self, username: &str, asked: &Json) -> Option<Json> {
+        let elements: Vec<Json> = match asked {
+            Json::Array(a) => a.clone(),
+            other => vec![other.clone()],
+        };
+        let (value, _) = crate::identity_assurance::respond(
+            self,
+            username,
+            &elements,
+            asked.as_array().is_some_and(|a| a.len() > 1),
+            (self.invents)(),
+            (self.now_ms)(),
+        );
+        value
+    }
+}
+
+/// What one name's specification asked that is not so.
+fn note_unmet(out: &mut Answered, name: &str, spec: &Json) {
+    if out.unknown.iter().any(|one| one == name) {
+        if spec["essential"] == json!(true) {
+            out.missing_essential.push(name.to_string());
+        }
+        return;
+    }
+    let held = out
+        .report
+        .iter()
+        .find(|row| row["requested"] == json!(name))
+        .map_or("undefined".to_string(), |row| as_string(&row["value"]));
+    if let Some(value) = spec.get("value").map(as_string) {
+        if value != held {
+            out.mismatched.push(format!(
+                "{name} (asked for \"{value}\", holds \"{held}\")"
+            ));
+        }
+    }
+    if let Some(values) = spec.get("values").and_then(Json::as_array) {
+        let values: Vec<String> = values.iter().map(as_string).collect();
+        if !values.contains(&held) {
+            out.mismatched.push(format!(
+                "{name} (asked for one of \"{}\", holds \"{held}\")",
+                values.join("\", \"")
+            ));
+        }
+    }
+}
+
+fn report_unmet(out: &Answered, member: &str, username: &str) {
+    if !out.unknown.is_empty() {
+        tracing::info!(
+            "oauth2: the {} claims request named {} that nothing here \
+             produces for {}; not refused (OpenID Connect Core section \
+             5.5.1).",
+            member,
+            out.unknown.join(", "),
+            username
+        );
+    }
+    if !out.missing_essential.is_empty() {
+        tracing::warn!(
+            "oauth2: a claims request marked {} ESSENTIAL in the {member} \
+             and this service cannot produce it; still not an error \
+             (section 5.5.1).",
+            out.missing_essential.join(", ")
+        );
+    }
+    if !out.mismatched.is_empty() {
+        tracing::warn!(
+            "oauth2: a claims request asked for particular values of {} \
+             claim(s) in the {member} and others are held. The values held \
+             are what is returned.",
+            out.mismatched.len()
+        );
+    }
+}
+
+/// `String(value)`.
+fn as_string(value: &Json) -> String {
+    sts_registers::js::string(value)
+}
+
+/// The fixed rows of the catalogue over a person's entry, and nothing else.
+pub struct EntryRows(pub Arc<dyn ClaimDirectory>);
+
+impl EntryRows {
+    fn value(&self, username: &str, attr: &str) -> Option<Json> {
+        first_value(self.0.as_ref(), username, attr)
+            .map(|v| json!(to_claim(attr, v)))
+    }
+}
+
+impl Catalogue for EntryRows {
+    fn requested(&self, username: &str, names: &[String]) -> Produced {
+        let mut out = Produced::default();
+        for name in names {
+            let of = |is: &dyn Fn(&[&str]) -> bool| -> Vec<(&[&str], &str)> {
+                ROWS.iter()
+                    .filter(|(path, attr)| !attr.is_empty() && is(path))
+                    .map(|(path, attr)| (*path, *attr))
+                    .collect()
             };
-            let as_array = asked.as_array().is_some_and(|a| a.len() > 1);
-            let (value, _) = crate::identity_assurance::respond(
-                self,
-                username,
-                &elements,
-                as_array,
-                (self.invents)(),
-                (self.now_ms)(),
-            );
-            if let Some(v) = value {
-                out.insert("verified_claims".into(), v);
+            let mut rows = of(&|path| path.join(".") == *name);
+            rows.truncate(1);
+            if rows.is_empty() {
+                rows = of(&|path| path.len() > 1 && path[0] == name);
             }
-        }
-        if names.is_empty() {
-            return out;
-        }
-        let (built, unknown) = self.catalogue(username, &names);
-        let mut claims = built;
-        for (k, v) in out {
-            claims.insert(k, v);
-        }
-        let mut unresolved = Vec::new();
-        for name in unknown {
-            match user.get(&name) {
-                Some(v)
-                    if PERSONA_CLAIMS.contains(&name.as_str())
-                        && !v.is_null() =>
-                {
-                    claims.insert(name, v.clone());
+            let mut found = false;
+            for (path, attr) in rows {
+                let Some(value) = self.value(username, attr) else {
+                    continue;
+                };
+                found = true;
+                out.report.push(json!({ "requested": name,
+                    "claim": path.join("."), "ldap": attr, "value": value,
+                    "source": "directory" }));
+                let [top, rest @ ..] = path else { continue };
+                match rest.first() {
+                    None => {
+                        out.claims.insert(top.to_string(), value);
+                    }
+                    Some(member) => {
+                        let node = out
+                            .claims
+                            .entry(top.to_string())
+                            .or_insert_with(|| json!({}));
+                        node[*member] = value;
+                    }
                 }
-                _ => unresolved.push(name),
+            }
+            if !found {
+                out.unknown.push(name.clone());
             }
         }
-        if !unresolved.is_empty() {
-            tracing::info!(
-                "oauth2: the {} claims request named {} that nothing here \
-                 produces for {}; not refused (OpenID Connect Core section \
-                 5.5.1).",
-                member,
-                unresolved.join(", "),
-                username
-            );
-        }
-        claims
+        out
     }
 }
 
@@ -415,7 +522,7 @@ impl crate::identity_assurance::Verifications for RequestedClaims {
     }
 
     fn current(&self, username: &str, names: &[String]) -> Map<String, Json> {
-        self.catalogue(username, names).0
+        self.catalogue.requested(username, names).claims
     }
 }
 
@@ -439,6 +546,7 @@ mod tests {
     fn claims() -> RequestedClaims {
         RequestedClaims {
             directory: Arc::new(Entry),
+            catalogue: Arc::new(EntryRows(Arc::new(Entry))),
             settings: Arc::new(Settings::new(
                 Json::Null,
                 std::collections::HashMap::new(),
@@ -474,6 +582,26 @@ mod tests {
             Json::Object(out),
             json!({ "address": { "locality": "Testville", "country": "US" },
                     "given_name": "OIDC" })
+        );
+    }
+
+    #[test]
+    fn what_a_request_asks_and_is_not_so_is_reported() {
+        let c = claims();
+        let asked = json!({ "userinfo": {
+            "given_name": { "value": "Another" },
+            "birthdate": { "essential": true },
+            "family_name": { "values": ["alice", "bob"] },
+            "name": null } });
+        let out =
+            c.answered(Some(&asked), "userinfo", "alice", &json!({"name": 1}));
+        assert_eq!(out.claims["given_name"], "OIDC");
+        assert_eq!(out.claims["name"], 1);
+        assert_eq!(out.missing_essential, ["birthdate"]);
+        assert_eq!(out.unknown, ["birthdate"]);
+        assert_eq!(
+            out.mismatched,
+            ["given_name (asked for \"Another\", holds \"OIDC\")"]
         );
     }
 }

@@ -276,16 +276,10 @@ impl Clock for Here {
 }
 
 impl Random for Here {
-    // `helpers.randomId(n)`. No random bytes is no identifier: an empty one
-    // names no stream and no SET.
+    // `helpers.randomId(n)`.
     fn id(&self, bytes: usize) -> String {
-        match sts_crypto::random::random_bytes(bytes) {
-            Ok(bytes) => sts_crypto::b64::encode(&bytes),
-            Err(e) => {
-                tracing::error!("ssf: no random identifier: {e}");
-                String::new()
-            }
-        }
+        let drawn = sts_crypto::random::random_bytes(bytes);
+        sts_crypto::b64::encode(&sts_crypto::random::or_stop(drawn))
     }
 }
 

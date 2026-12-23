@@ -43,7 +43,8 @@ pub fn iso_at(now_ms: i64, offset_min: f64) -> String {
 /// `genId()`: `_` and 128 random bits in hex.
 #[tracing::instrument(level = "debug")]
 pub fn gen_id() -> String {
-    let bytes = sts_crypto::random::random_bytes(16).unwrap_or_default();
+    let bytes =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(16));
     let mut s = String::from("_");
     for b in bytes {
         s.push_str(&format!("{:02x}", b));

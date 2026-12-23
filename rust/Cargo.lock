@@ -5619,6 +5619,7 @@ dependencies = [
  "sts-registers",
  "sts-store",
  "sts-threads",
+ "sts-xml",
  "tokio",
  "tracing",
  "url",

@@ -252,9 +252,9 @@ pub fn csr_attrs(items: &[AttrOrOid]) -> Vec<u8> {
 pub fn multipart_mixed(parts: &[(&str, Vec<u8>)]) -> (String, Vec<u8>) {
     let boundary = format!(
         "est-{}",
-        sts_pki::der::hex(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default()
-        )
+        sts_pki::der::hex(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(12)
+        ))
     );
     let mut out = String::new();
     for (content_type, der) in parts {

@@ -572,7 +572,9 @@ impl TlsListener {
             Offered::Unreadable => format!(
                 "{}|?{}",
                 self.label,
-                sts_crypto::random::random_token(None).unwrap_or_default()
+                sts_crypto::random::or_stop(sts_crypto::random::random_token(
+                    None
+                ))
             ),
         };
         if let Err(e) = sts_crypto::pq::set_connection_session_id_context(

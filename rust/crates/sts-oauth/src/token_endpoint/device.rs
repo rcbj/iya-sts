@@ -339,7 +339,10 @@ impl TokenEndpoint {
             }
         }
         let name = self.clients.registered_client_name(&client_id);
-        let made = devices.create(&client_id, &name, &scope, &jkt);
+        let made = match devices.create(&client_id, &name, &scope, &jkt) {
+            Ok(made) => made,
+            Err(why) => return self.not_made("device code", &why),
+        };
         let verification = format!("{}/portal/device", ask.base);
         let user_code = s(made.get("userCode"));
         let (head, tail) = user_code.split_at(user_code.len().min(4));

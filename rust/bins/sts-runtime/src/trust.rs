@@ -1027,6 +1027,14 @@ impl Trust {
         }))
     }
 
+    /// Whether this realm's authority withdrew a certificate it issued: the
+    /// row of its revocation list.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn withdrawn_here(&self, ca: &str, serial: &str) -> Option<Json> {
+        self.authority
+            .revoked(&sts_core::realm::current_id(), ca, serial)
+    }
+
     /// The certificate authority, once it is made.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn certificates_of(&self, authority: Arc<Authority>) {

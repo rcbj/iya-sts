@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
-use sts_oauth::requested_claims::RequestedClaims;
+use sts_oauth::requested_claims::{EntryRows, RequestedClaims};
 use sts_oauth::userinfo::NoDirectory;
 
 fn vectors() -> Option<(PathBuf, Json)> {
@@ -106,6 +106,7 @@ fn nodes_folds_personas_claims_matches_and_negotiations() {
     out.insert("accepts".into(), Json::Array(accepts));
     let requested = RequestedClaims {
         directory: Arc::new(NoDirectory),
+        catalogue: Arc::new(EntryRows(Arc::new(NoDirectory))),
         settings: Arc::new(Settings::new(Json::Null, HashMap::new())),
         invents: Arc::new(|| false),
         now_ms: Arc::new(|| 0),

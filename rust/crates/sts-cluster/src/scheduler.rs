@@ -408,13 +408,8 @@ pub struct Scheduler {
 }
 
 fn random_id(bytes: usize) -> String {
-    match sts_crypto::random::random_bytes(bytes) {
-        Ok(buf) => URL_SAFE_NO_PAD.encode(buf),
-        Err(e) => {
-            tracing::error!("scheduler: no random bytes for an id: {}", e);
-            URL_SAFE_NO_PAD.encode(vec![0u8; bytes])
-        }
-    }
+    let drawn = sts_crypto::random::random_bytes(bytes);
+    URL_SAFE_NO_PAD.encode(sts_crypto::random::or_stop(drawn))
 }
 
 fn num(row: &Json, key: &str) -> f64 {

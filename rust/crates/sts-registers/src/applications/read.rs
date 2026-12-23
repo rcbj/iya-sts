@@ -402,6 +402,13 @@ impl ApplicationRegistry {
         found.into_iter().next()
     }
 
+    /// The first entry, in listing order, whose `attribute` holds a value
+    /// as written: who declares an issuer (`issuerEntry()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn declaring(&self, attribute: &str, value: &str) -> Option<Value> {
+        self.looked_up(attribute, value).into_iter().next()
+    }
+
     /// `forAppliesTo(appliesTo)`: the entry whose `wstrustAppliesTo`, then
     /// whose `samlEntityId`, is it — an entry named by the value itself
     /// left out — with `matchedAttribute`.

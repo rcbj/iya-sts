@@ -479,7 +479,8 @@ impl TokenEndpoint {
                 Answer::json(Json::Object(ack))
             }
             Err((code, error, description)) => {
-                self.refusal(code, 403, &error, &description)
+                let status = if error == "server_error" { 500 } else { 403 };
+                self.refusal(code, status, &error, &description)
             }
         }
     }
