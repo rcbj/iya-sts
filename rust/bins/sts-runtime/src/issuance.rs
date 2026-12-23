@@ -51,13 +51,8 @@ impl IssuanceGate for TokenIssuance {
         {
             asked["session"] = held;
         }
-        let Some(kind) = Kind::named(question.kind) else {
-            return Err(Refused::policy(format!(
-                "\"{}\" is nothing the issuance gate knows.",
-                question.kind
-            )));
-        };
-        let answer = self.policies.issuance(&realm::current_id(), kind, &asked);
+        let here = realm::current_id();
+        let answer = self.policies.issuance(&here, question.kind, &asked);
         if answer.allowed {
             return Ok(());
         }

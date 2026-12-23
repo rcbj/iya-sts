@@ -13,18 +13,11 @@ use sts_core::errors::{codes, ErrorCode};
 
 use crate::authorize::IssuanceSubject;
 
-/// The kinds of issuance the policy is asked about here
-/// (`gate.ISSUANCE`).
-pub mod kind {
-    pub const ACCESS_TOKEN: &str = "issue-access-token";
-    pub const REFRESH_TOKEN: &str = "issue-refresh-token";
-    pub const ID_TOKEN: &str = "issue-id-token";
-    pub const AUTHORIZATION_CODE: &str = "issue-authorization-code";
-}
+pub use sts_core::issuance::Kind;
 
 /// One question.
 pub struct Question<'a> {
-    pub kind: &'static str,
+    pub kind: Kind,
     pub application: &'a str,
     pub subject: &'a IssuanceSubject,
     /// What the request carries (#304).
@@ -155,9 +148,9 @@ pub fn check_tokens(
 ) -> Result<(), Refused> {
     let openid = asked.scope.split_whitespace().any(|w| w == "openid");
     let kinds = [
-        Some(kind::ACCESS_TOKEN),
-        with_refresh.then_some(kind::REFRESH_TOKEN),
-        openid.then_some(kind::ID_TOKEN),
+        Some(Kind::AccessToken),
+        with_refresh.then_some(Kind::RefreshToken),
+        openid.then_some(Kind::IdToken),
     ];
     for kind in kinds.into_iter().flatten() {
         gate.check(&Question { kind, ..*asked })?;

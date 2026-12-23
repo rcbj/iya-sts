@@ -3074,7 +3074,7 @@ impl AuthorizationEndpoint {
         // refused here; Node sends the person to sign in again, on a screen
         // that offers what is allowed, which this one does not yet do.
         if let Err(refused) = self.issuance.check(&crate::issuance::Question {
-            kind: crate::issuance::kind::AUTHORIZATION_CODE,
+            kind: crate::issuance::Kind::AuthorizationCode,
             application: &client_id,
             subject: &IssuanceSubject {
                 application: false,

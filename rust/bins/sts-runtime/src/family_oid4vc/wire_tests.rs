@@ -323,6 +323,27 @@ async fn a_wallet_is_issued_each_format_in_each_realm() {
     run.stop().await;
 }
 
+/// The key is certified before it signs. In Node that is the next turn's
+/// work, so no job that both run can ask for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_first_signature_of_a_new_realm_names_its_certificate() {
+    let quantum = json!({ "signedMetadataAlgorithm": "ML-DSA-44" });
+    for more in [json!({}), quantum] {
+        let run = start(json!({ "oauth2": more, "oid4vci": {
+            "signedMetadataCertificateHeader": "x5c" } }))
+        .await;
+        let at = "/.well-known/openid-credential-issuer";
+        let meta = run.get(&format!("{}{at}", run.base("acme"))).await;
+        let meta = meta.json();
+        let (header, _) = claims_of(meta["signed_metadata"].as_str().unwrap());
+        let wanted = more["signedMetadataAlgorithm"].as_str();
+        assert_eq!(header["alg"], wanted.unwrap_or("RS256"));
+        let chain = header["x5c"].as_array().map_or(0, Vec::len);
+        assert!(chain > 1, "{header}");
+        run.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_token_and_a_proof_are_held_to_the_rules_of_product_mode() {
     let run = start(json!({ "mode": "product" })).await;
