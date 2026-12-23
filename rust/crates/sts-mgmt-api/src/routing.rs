@@ -193,7 +193,23 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::ResetRiscAccount
         | Operation::ClearRiscAccounts
         | Operation::GetSignals
-        | Operation::ClearSignalsInbox => Some(Handler::Family),
+        | Operation::ClearSignalsInbox
+        | Operation::GetSpiffe
+        | Operation::RotateSpiffeAuthority
+        | Operation::SetSpiffeFederatedBundle
+        | Operation::RemoveSpiffeFederatedBundle
+        | Operation::GetSpiffeEntries
+        | Operation::CreateSpiffeEntry
+        | Operation::UpdateSpiffeEntry
+        | Operation::DeleteSpiffeEntry
+        | Operation::GetSpiffeBrokers
+        | Operation::SetSpiffeBroker
+        | Operation::RemoveSpiffeBroker
+        | Operation::GetSpiffeAgents
+        | Operation::BanSpiffeAgent
+        | Operation::UnbanSpiffeAgent
+        | Operation::DeleteSpiffeAgent
+        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -214,7 +230,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/ssf/:action"
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"
-        | "/admin-api/signals/:action" => Some(Handler::Family),
+        | "/admin-api/signals/:action"
+        | "/admin-api/spiffe/:action"
+        | "/admin-api/spiffe/entries/:action"
+        | "/admin-api/spiffe/brokers/:action"
+        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
         _ => None,
     }
 }

@@ -21,8 +21,12 @@ pub struct Asked<'a> {
     /// The operationId (`createAcmeEab`), or '' for an action nobody
     /// defined on the family's `:action` route.
     pub operation_id: &'a str,
-    /// The `:action` route's family: `pki`, `acme`, `est` or `scep`.
+    /// The `:action` route's family: `pki`, `acme`, `est`, `scep`, `scim`
+    /// or `spiffe`.
     pub family: &'a str,
+    /// The path, its realm's segment off: what tells a family's several
+    /// `:action` routes apart where `operation_id` is ''.
+    pub path: &'a str,
     /// The action the path names (`create-eab`), or '' for a read.
     pub action: &'a str,
     pub query: &'a Query,
@@ -71,6 +75,7 @@ pub fn family_of(path: &str) -> &'static str {
         "caep" => "caep",
         "risc" => "risc",
         "signals" => "signals",
+        "spiffe" => "spiffe",
         _ => "",
     }
 }

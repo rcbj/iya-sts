@@ -63,6 +63,7 @@ mod family_gate;
 mod family_kerberos;
 mod family_policy;
 mod family_scim;
+mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;

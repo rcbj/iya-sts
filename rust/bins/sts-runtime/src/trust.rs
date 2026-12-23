@@ -751,20 +751,36 @@ impl ClientTruststore for ClientAnchors {
     }
 }
 
-/// What no part of this runtime answers yet.
-struct NotYet;
+/// The SPIFFE family's bundles, once its authority is made. Until then no
+/// bundle is held, so a trust domain has no authority.
+#[derive(Default)]
+struct HeldBundles(OnceLock<Arc<dyn SpiffeBundles>>);
 
-impl SpiffeBundles for NotYet {
-    fn trust_domain(&self, _realm: &str) -> String {
-        String::new()
+impl SpiffeBundles for HeldBundles {
+    fn trust_domain(&self, realm: &str) -> String {
+        self.0
+            .get()
+            .map(|held| held.trust_domain(realm))
+            .unwrap_or_default()
     }
-    fn bundle(&self, _realm: &str, _trust_domain: &str) -> SpiffeBundle {
-        SpiffeBundle::default()
+
+    fn bundle(&self, realm: &str, trust_domain: &str) -> SpiffeBundle {
+        self.0
+            .get()
+            .map(|held| held.bundle(realm, trust_domain))
+            .unwrap_or_default()
     }
-    fn federated(&self, _realm: &str) -> Vec<String> {
-        Vec::new()
+
+    fn federated(&self, realm: &str) -> Vec<String> {
+        self.0
+            .get()
+            .map(|held| held.federated(realm))
+            .unwrap_or_default()
     }
 }
+
+/// What no part of this runtime answers yet.
+struct NotYet;
 
 impl HeldKeys for NotYet {
     fn holds_signing_key(&self, _pem: &str) -> bool {
@@ -810,6 +826,7 @@ pub struct Trust {
     pub truststores: Arc<Truststores>,
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
+    bundles: Arc<HeldBundles>,
     enrolled: OnceLock<Arc<sts_enroll::core::Core>>,
     registry: Arc<RealmRegistry>,
     mode: Arc<Mode>,
@@ -843,6 +860,7 @@ impl Trust {
         let roots = Arc::new(RootStore::default());
         let own = Arc::new(OwnAuthority::default());
         let client = Arc::new(ClientAnchors::default());
+        let bundles = Arc::new(HeldBundles::default());
         let not_yet = Arc::new(NotYet);
         let signers = Arc::new(SignerTruststore::new(
             rules.clone(),
@@ -856,7 +874,7 @@ impl Trust {
             own: own.clone(),
             signers,
             client: client.clone(),
-            spiffe: not_yet.clone(),
+            spiffe: bundles.clone(),
             system: roots.clone(),
             files: files.clone(),
         }));
@@ -938,6 +956,7 @@ impl Trust {
             truststores,
             authority: own,
             client,
+            bundles,
             enrolled: OnceLock::new(),
             registry: from.registry.clone(),
             mode: from.mode.clone(),
@@ -1012,6 +1031,14 @@ impl Trust {
     pub fn clients_of(&self, held: Arc<sts_tls::truststore::Truststore>) {
         if self.client.0.set(held).is_err() {
             tracing::debug!("trust: the client truststore was already given");
+        }
+    }
+
+    /// The SPIFFE bundles a `spiffe:` truststore is a view of.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bundles_of(&self, held: Arc<dyn SpiffeBundles>) {
+        if self.bundles.0.set(held).is_err() {
+            tracing::debug!("trust: the SPIFFE bundles were already given");
         }
     }
 
