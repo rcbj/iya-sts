@@ -40,7 +40,7 @@ migration step.
 | Built-in | `system` | Node's default store: the bundled Mozilla roots and `NODE_EXTRA_CA_CERTS`. The **System truststore** tab lists every certificate | by rebuilding the image or setting `NODE_EXTRA_CA_CERTS` |
 | Built-in | `service-root` | This service's own Root CA | never by hand |
 | Built-in | `fido-mds`, `fido-mds-signer` | The attestation roots the FIDO Metadata Service lists for an authenticator; the anchor of the Metadata Service BLOB | by the Metadata Service |
-| Built-in | `yubico-piv`, `device-vendors`, `cloud-attestation`, `k8s-in-cluster`, `mdoc-own-iaca` | Yubico's PIV roots, Google's and Apple's device attestation roots, Azure's IMDS roots, the Kubernetes service account CA, this realm's mdoc Issuing Authority CA | shipped with the image |
+| Built-in | `yubico-piv`, `yubico-openpgp`, `device-vendors`, `cloud-attestation`, `k8s-in-cluster`, `mdoc-own-iaca` | Yubico's PIV roots, Google's and Apple's device attestation roots, Azure's IMDS roots, the Kubernetes service account CA, this realm's mdoc Issuing Authority CA | shipped with the image |
 | View | `signers`, `client-certificates` | The two older stores | on their own pages |
 | Setting | `setting:<key>` | What an older anchor or CA setting names | by the setting |
 | SPIFFE bundle | `spiffe:<trust domain>` | A trust domain's whole bundle: its X.509 authorities **and** its JWT-SVID keys | through SPIFFE federation |
@@ -72,6 +72,7 @@ or setting. All 50 are listed below.
 | `fido-mds` | The attestation roots the FIDO Metadata Service lists for the authenticator being checked; empty until one is checked |
 | `fido-mds-signer` | GlobalSign Root CA - R3, the anchor of the FIDO Metadata Service BLOB |
 | `yubico-piv` | Yubico's PIV attestation roots and intermediates (2 and 5), shipped and pinned |
+| `yubico-openpgp` | Yubico's OpenPGP attestation roots and intermediates (2 and 5), shipped and pinned |
 | `device-vendors` | Google's Android Key Attestation and Apple's App Attest roots (3), shipped and pinned |
 | `cloud-attestation` | The Azure roots SPIRE embeds for its IMDS attestor (3, and 1 intermediate), shipped and pinned |
 | `k8s-in-cluster` | The Kubernetes service account CA, only when the service runs in a cluster; empty otherwise |
@@ -286,6 +287,7 @@ presented to this service.
 | `device-attestation-apple` | An Apple App Attest chain | realm | x509 | `setting:devices.appleAppAttestTrustAnchors`, `signers` | `device-vendors`, `signers` |
 | `device-attestation-tpm` | A TPM attestation key's certificate chain | realm | x509 | `setting:devices.tpmTrustAnchors`, `signers` |  |
 | `piv-attestation` | A YubiKey PIV key attestation | realm | x509 | `setting:piv.attestationAnchors` | `yubico-piv` |
+| `openpgp-attestation` | A YubiKey OpenPGP key attestation | realm | x509 | `setting:openpgp.attestationAnchors` | `yubico-openpgp` |
 | `piv-card` | An outside PIV or CAC card's issuing CA | realm | x509 | `setting:piv.externalIssuers` |  |
 | `vc-issuer` | A verifiable credential issuer's certificate | realm | x509 | `setting:oid4vp.trustedIssuerCertificates`, `signers` |  |
 | `vc-issuer-mdoc` | An mdoc Issuing Authority CA | realm | x509 | `setting:oid4vp.mdocTrustAnchors`, `mdoc-own-iaca`, `signers` |  |
