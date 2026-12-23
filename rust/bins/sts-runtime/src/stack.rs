@@ -999,8 +999,26 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        // THE CLAIM SETS, which a token is issued from and the console
+        // changes: the one declaration of both stores.
+        let claim_sets =
+            crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
+        let custom = Arc::new(crate::claim_sets::Issuing::over(
+            &crate::admin_api::RegisterParts {
+                claims: enroll_claims.clone(),
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                persistence: persistence.clone(),
+                live: directory.clone(),
+                audit: audit.clone(),
+                forgetters: forgetters.clone(),
+            },
+            claim_sets.clone(),
+        ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                custom,
                 claims: enroll_claims.clone(),
                 trust: trust.clone(),
                 caches: caches.clone(),
@@ -1015,6 +1033,7 @@ impl Stack {
                 sessions: signin.sessions.clone(),
                 footer: sts_http::footer::facts(&version_info),
                 pending: signin.signin.stores.pending.clone(),
+                profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
                 client_display: {
@@ -1061,6 +1080,9 @@ impl Stack {
         // before the store opens.
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                trust: trust.clone(),
+                claim_sets,
+                directory_ports: directory_ports.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),

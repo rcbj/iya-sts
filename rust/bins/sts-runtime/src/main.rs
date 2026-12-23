@@ -61,6 +61,7 @@ mod assertion_keys;
 #[cfg(test)]
 mod assertion_keys_tests;
 mod certificates;
+mod claim_sets;
 mod family;
 mod family_gate;
 mod family_kerberos;
