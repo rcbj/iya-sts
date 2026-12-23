@@ -48,6 +48,8 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
     "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
+    // A random value for each change, compared only for being different.
+    "bins/sts-runtime/src/family_oidfed.rs|overwrite",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -128,6 +130,23 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "the rotation of a realm's keys, in one unit",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "the same rotation, asked for by hand",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "a crawl asks every entity first, and writes what it found in one \
+         unit",
+    ),
+    (
+        "bins/sts-runtime/src/family_oidfed/jobs.rs|all",
+        "a unit for each registration that ended",
     ),
     (
         "bins/sts-runtime/src/family_saml/refresh.rs|job",
