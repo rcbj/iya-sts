@@ -3231,6 +3231,9 @@ const JOBS = [
     optIn: '444' },
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
+  // Who an RPT is issued to and what it is upgraded from. Its own realm.
+  { file: 'sts_uma_party.js', browser: false, local: true,
+    optIn: '444' },
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through

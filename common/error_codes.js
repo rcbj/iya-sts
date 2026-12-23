@@ -30395,6 +30395,25 @@ const CODES = [
       'permission tickets, PCTs, RPT records and pending approvals; a read ' +
       'still applies every deadline itself (#1168).',
     spec: 'none — the run is recorded as failed' },
+  { code: 'STS-UMA-0005',
+    summary: 'A resource owner\'s UMA document, resources or waiting ' +
+      'requests were not changed: another change to them was still being ' +
+      'made, on this node or another.',
+    spec: 'HTTP 409 on the account API, 400 on the management API, ' +
+      'temporarily_unavailable (HTTP 503) at the protection API and the ' +
+      'token endpoint; nothing is changed' },
+  { code: 'STS-UMA-0006',
+    summary: 'A resource owner\'s UMA document, resources or waiting ' +
+      'requests were not changed: the shared store could not be asked ' +
+      'whether another node was changing them.',
+    spec: 'HTTP 503 on the account API, 400 on the management API, ' +
+      'temporarily_unavailable (HTTP 503) at the protection API and the ' +
+      'token endpoint; nothing is changed' },
+  { code: 'STS-UMA-0007',
+    summary: 'A change to a resource owner\'s UMA document, resources or ' +
+      'waiting requests did not commit to the shared store; the owner\'s ' +
+      'lock is given back and the next change reads what the store holds.',
+    spec: 'none — logged' },
   // The protection API (Federated Authorization for UMA 2.0, sections 2–4).
   { code: 'STS-UMA-0100',
     summary: 'A UMA protection API request carried no protection API ' +
