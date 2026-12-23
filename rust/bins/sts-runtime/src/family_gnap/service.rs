@@ -274,13 +274,6 @@ impl World {
     }
 }
 
-// Without random bytes there is no identifier and no code, and one made up
-// could be guessed: the request ends here, answered as a server error.
-fn undrawn(why: &str) -> ! {
-    tracing::error!("gnap: the random source gave nothing: {why}");
-    std::panic::panic_any("no random bytes")
-}
-
 impl StorePorts for World {
     // These are the tables themselves, whose spans say what is done.
     fn row(&self, table: Table, key: &str) -> Option<Json> {
@@ -329,14 +322,13 @@ impl StorePorts for World {
         chrono::Utc::now().timestamp()
     }
     fn random_id(&self, bytes: usize) -> String {
-        match sts_crypto::random::random_bytes(bytes) {
-            Ok(drawn) => sts_crypto::b64::encode(&drawn),
-            Err(e) => undrawn(&e.to_string()),
-        }
+        let drawn = sts_crypto::random::random_bytes(bytes);
+        sts_crypto::b64::encode(&sts_crypto::random::or_stop(drawn))
     }
     fn random_code(&self, alphabet: &str, length: usize) -> String {
-        sts_crypto::random::random_string(alphabet, length)
-            .unwrap_or_else(|e| undrawn(&e.to_string()))
+        sts_crypto::random::or_stop(sts_crypto::random::random_string(
+            alphabet, length,
+        ))
     }
     // One cell: an identifier is as it was made.
     fn stamped(&self, id: String) -> String {

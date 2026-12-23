@@ -234,7 +234,7 @@ pub struct CertifySpec {
 
 /// Where the authority's settings come from.
 enum Configured {
-    Fixed(PkiConfig),
+    Fixed(Box<PkiConfig>),
     /// Read at each use, as Node's `config.value()` is: every `pki.*` row
     /// may be set on a realm, and changed while the service runs.
     Read(ReadConfig),
@@ -312,7 +312,7 @@ impl Authority {
     pub fn new(rows: Arc<dyn RowStore>, config: PkiConfig) -> Arc<Authority> {
         Arc::new(Authority {
             rows,
-            config: RwLock::new(Configured::Fixed(config)),
+            config: RwLock::new(Configured::Fixed(Box::new(config))),
             builds: Mutex::new(()),
             row: Mutex::new(()),
             crl_numbers: Mutex::new(BTreeMap::new()),
@@ -327,7 +327,7 @@ impl Authority {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
         {
-            Configured::Fixed(config) => return config.clone(),
+            Configured::Fixed(config) => return (**config).clone(),
             Configured::Read(read) => read.clone(),
         };
         read()
@@ -344,7 +344,7 @@ impl Authority {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_config(&self, config: PkiConfig) {
         *self.config.write().unwrap_or_else(PoisonError::into_inner) =
-            Configured::Fixed(config);
+            Configured::Fixed(Box::new(config));
     }
 
     /// Whether the hierarchy outlives the process.
