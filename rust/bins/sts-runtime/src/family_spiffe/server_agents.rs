@@ -123,6 +123,7 @@ impl Spiffe {
     }
 
     /// What proves a node or a workload, as this runtime has it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn evidence(&self) -> Result<Arc<Evidence>, String> {
         Ok(Arc::new(Evidence {
             trust: self.shared.deps.trust.clone(),

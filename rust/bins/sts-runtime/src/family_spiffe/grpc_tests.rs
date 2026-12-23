@@ -191,6 +191,7 @@ fn asking<T>(message: T) -> Request<T> {
     request
 }
 
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn from_broker<T>(message: T) -> Request<T> {
     let mut request = Request::new(message);
     let on = "true".parse().unwrap();
@@ -201,6 +202,7 @@ pub(super) fn from_broker<T>(message: T) -> Request<T> {
 /// A port nothing holds, given once in this process and from under the
 /// kernel's own range: one the kernel chose could be another test's by the
 /// time it is bound.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn free_port() -> u16 {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
