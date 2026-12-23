@@ -252,16 +252,26 @@ impl SignOn for sts_authn::Sessions {
     }
 }
 
+/// Whose token it is (`issuanceSubjectOf()`): a person, or the client itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IssuanceSubject {
+    pub application: bool,
+    pub name: String,
+    pub authenticated: bool,
+}
+
 /// The scopes a resource gates by role (`role_permissions.ts`, rule 3bq):
-/// `asksForGated(scope)`, and `narrowScope()`'s answer.
+/// `asksForGated(scope)`, `asksFor(scope, subject)`, and `narrowScope()`'s
+/// answer.
 pub trait GatedScopes: Send + Sync {
     fn asks_for_gated(&self, scope: &str) -> bool;
-    /// `{ scope, emptied, why }` for a person.
+    /// Whether the scope names anything this subject's roles decide.
+    fn asks_for(&self, scope: &str, subject: &IssuanceSubject) -> bool;
+    /// `{ scope, emptied, why }` for that subject.
     fn narrow(
         &self,
         scope: &str,
-        username: &str,
-        authenticated: bool,
+        subject: &IssuanceSubject,
         client_id: &str,
         grant: &str,
     ) -> Json;
@@ -288,7 +298,16 @@ impl GatedScopes for NoGatedScopes {
     fn asks_for_gated(&self, _scope: &str) -> bool {
         false
     }
-    fn narrow(&self, scope: &str, _: &str, _: bool, _: &str, _: &str) -> Json {
+    fn asks_for(&self, _scope: &str, _subject: &IssuanceSubject) -> bool {
+        false
+    }
+    fn narrow(
+        &self,
+        scope: &str,
+        _: &IssuanceSubject,
+        _: &str,
+        _: &str,
+    ) -> Json {
         json!({ "scope": scope, "emptied": false, "why": "" })
     }
 }
@@ -2700,8 +2719,11 @@ impl AuthorizationEndpoint {
         if self.gated.asks_for_gated(&scope) {
             let narrowed = self.gated.narrow(
                 &scope,
-                &username,
-                signed_in,
+                &IssuanceSubject {
+                    application: false,
+                    name: username.clone(),
+                    authenticated: signed_in,
+                },
                 &client_id,
                 "authorization_code",
             );
