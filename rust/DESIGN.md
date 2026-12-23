@@ -1198,3 +1198,9 @@ meets one asserts Rust's answer and names this section.
   V8's `Date.parse()` accepts.
 * **The wording of a parser's own error** differs. The refusal, its status and
   its code do not.
+
+### 11.4 Deliberate differences in what a register takes
+
+* **An application's certificate that is no certificate is refused**, 400 in
+  both modes, wherever one is given: at its creation, and at an add, a set or
+  an upload. In Node a creation keeps the text as it is.

@@ -1035,7 +1035,7 @@ impl RosterRoles {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn bootstrap_name(&self) -> String {
         let secrets = self.dir.persistence.cluster_secrets();
-        bootstrap::bootstrap_name(&self.settings, &self.mode.mode, &secrets)
+        bootstrap::known_name(&self.settings, &self.mode.mode, &secrets)
     }
 
     /// What keeps two removals of a realm's last Security Administrators
