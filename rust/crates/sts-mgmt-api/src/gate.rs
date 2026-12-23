@@ -90,7 +90,6 @@ pub struct Arrived<'a> {
     pub body: Option<&'a Json>,
     /// The connection's client certificate, DER.
     pub certificate: Option<&'a [u8]>,
-    pub certificate_verified: bool,
     pub mtls_available: bool,
     pub now: i64,
 }
@@ -1011,7 +1010,6 @@ impl Gate<'_> {
             bound_thumbprint: &bound_thumbprint,
             certificate: arrived.certificate.is_some(),
             certificate_matches: !bound_thumbprint.is_empty()
-                && arrived.certificate_verified
                 && arrived.certificate.map(certificate_thumbprint).as_deref()
                     == Some(bound_thumbprint.as_str()),
             mtls_available: arrived.mtls_available,

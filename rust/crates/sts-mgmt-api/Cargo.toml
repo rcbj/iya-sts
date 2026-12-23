@@ -22,6 +22,7 @@ sts-pdp.workspace = true
 sts-xacml.workspace = true
 sts-registers.workspace = true
 sts-http.workspace = true
+sts-tls.workspace = true
 chrono.workspace = true
 axum.workspace = true
 indexmap.workspace = true

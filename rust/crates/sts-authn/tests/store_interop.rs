@@ -5,7 +5,7 @@
 //! 2026-11-14: the Rust runtime upgrades a 1.x install in place, so a person
 //! signed in before the upgrade is signed in after it, and the reverse).
 //! Node's half is `tests/tools/session-interop.js`; both run against one
-//! PostgreSQL with `postgres/schema.sql` applied (`STS_TEST_DATABASE_URL`),
+//! store with its schema applied (`STS_TEST_DATABASE_URL`),
 //! sharing one durable key-encryption key in `STS_INTEROP_DIR`, which is
 //! never committed. In order:
 //!
@@ -22,6 +22,11 @@
 //!    was written recorded in `session-interop-rust.json`;
 //! 4. `session-interop.js read` — Node restores them and holds its own
 //!    doors to them.
+//!
+//! BOTH ENGINES: the URL's scheme picks the driver. In step 3
+//! `STS_INTEROP_UNITS=true` makes every sign-in and sign-out a unit of work
+//! that the unit committer stores (`persistence.atomicUnits`; #444, D17),
+//! where the flush stores them otherwise. Node must honour both alike.
 //!
 //! Each side also signs two people in in ONE browser with
 //! `authn.multipleAccounts` on (#561): the other side's set must open from
@@ -48,8 +53,12 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings as CoreSettings;
+use sts_core::unit::{Ended, Units};
+use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
+use sts_store::unit_commit::{Commits, UnitCommits};
+use sts_store::Driver;
 
 const PEOPLE: &[(&str, &str)] = &[
     ("dora", "0b6f6c1e-8c55-4b8a-9b2e-3d1f0d5c2a11"),
@@ -247,6 +256,27 @@ struct Proc {
     persistence: Arc<Persistence>,
     sessions: Arc<Sessions>,
     plain: Arc<Plain>,
+    units: Arc<Units>,
+}
+
+impl Proc {
+    /// One request's work, which is one unit where units are on.
+    async fn request<T>(&self, work: impl FnOnce() -> T) -> T {
+        match self.units.run("interop", async { work() }, |_| true).await {
+            Ended::Committed(out) => out,
+            Ended::RolledBack(_) => panic!("rolled back"),
+            Ended::Refused(_, why) => panic!("refused: {why}"),
+        }
+    }
+}
+
+fn mariadb(url: &str) -> bool {
+    url.starts_with("mariadb://") || url.starts_with("mysql://")
+}
+
+/// Whether what this side writes is written in units of work.
+fn atomic() -> bool {
+    std::env::var("STS_INTEROP_UNITS").is_ok_and(|v| v == "true")
 }
 
 fn proc(url: &str, dir: &std::path::Path, now: f64) -> Proc {
@@ -264,7 +294,7 @@ fn proc(url: &str, dir: &std::path::Path, now: f64) -> Proc {
     )))
     .collect();
     let settings = Arc::new(CoreSettings::new(
-        json!({"persistence": {"writeDelay": 0}}),
+        json!({"persistence": {"writeDelay": 0, "atomicUnits": atomic()}}),
         env,
     ));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
@@ -304,18 +334,28 @@ fn proc(url: &str, dir: &std::path::Path, now: f64) -> Proc {
         &lifecycle,
         &handles,
     ));
+    let (mode, driver): (_, Arc<dyn Driver>) = if mariadb(url) {
+        let driver = MariadbDriver::new(url, false, "", 4).unwrap();
+        (StoreMode::Mariadb, Arc::new(driver))
+    } else {
+        let driver = PostgresDriver::new(url, false, 4).unwrap();
+        (StoreMode::Postgres, Arc::new(driver))
+    };
+    let units = Units::new(settings.clone());
     let persistence = Persistence::new(
-        StoreMode::Postgres,
-        Some(Arc::new(PostgresDriver::new(url, false, 4).unwrap())),
+        mode,
+        Some(driver),
         settings,
         lifecycle,
         Arc::new(MemoryDirectory::default()),
     );
     persistence.attach_minted(handles);
+    units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
     Proc {
         persistence,
         sessions,
         plain,
+        units,
     }
 }
 
@@ -448,7 +488,7 @@ fn hold_browser(p: &Proc, b: &Value, failures: &mut Vec<String>) {
 
 /// One browser, two accounts (#561): dora and then emil, with
 /// `authn.multipleAccounts` on, so the second joins the first's set.
-fn two_accounts(p: &Proc) -> Value {
+async fn two_accounts(p: &Proc) -> Value {
     p.plain.multiple.store(true, Ordering::SeqCst);
     let mut held: Vec<(String, String)> = Vec::new();
     let mut sids = Vec::new();
@@ -470,16 +510,18 @@ fn two_accounts(p: &Proc) -> Value {
         .cloned()
         .unwrap();
         let s = p
-            .sessions
-            .start_session(
-                &mut response,
-                username,
-                &["pwd".to_string()],
-                "1",
-                "OAuth 2.0 / OIDC",
-                &mut d,
-                Some(&r),
-            )
+            .request(|| {
+                p.sessions.start_session(
+                    &mut response,
+                    username,
+                    &["pwd".to_string()],
+                    "1",
+                    "OAuth 2.0 / OIDC",
+                    &mut d,
+                    Some(&r),
+                )
+            })
+            .await
             .unwrap_or_else(|| panic!("{username} was refused: {d:?}"));
         sids.push(s["id"].clone());
         for line in &response.cookies {
@@ -500,7 +542,33 @@ fn two_accounts(p: &Proc) -> Value {
     json!({"cookie": cookie, "sids": sids})
 }
 
+const CLEARED: [&str; 4] = [
+    "sts_minted",
+    "sts_minted_index",
+    "sts_sessions",
+    "sts_changes",
+];
+
 async fn clear(url: &str) {
+    if mariadb(url) {
+        use mysql_async::prelude::Queryable;
+        let url = url.replacen("mariadb://", "mysql://", 1);
+        let tls = mysql_async::SslOpts::default()
+            .with_danger_accept_invalid_certs(true)
+            .with_danger_skip_domain_validation(true);
+        let opts = mysql_async::OptsBuilder::from_opts(
+            mysql_async::Opts::from_url(&url).unwrap(),
+        );
+        let mut conn =
+            mysql_async::Conn::new(opts.ssl_opts(tls)).await.unwrap();
+        for table in CLEARED {
+            conn.query_drop(format!("DELETE FROM {table}"))
+                .await
+                .unwrap();
+        }
+        conn.disconnect().await.unwrap();
+        return;
+    }
     let mut tls =
         openssl::ssl::SslConnector::builder(openssl::ssl::SslMethod::tls())
             .unwrap();
@@ -512,12 +580,7 @@ async fn clear(url: &str) {
     });
     let (client, conn) = tokio_postgres::connect(url, connector).await.unwrap();
     tokio::spawn(conn);
-    for table in [
-        "sts_minted",
-        "sts_minted_index",
-        "sts_sessions",
-        "sts_changes",
-    ] {
+    for table in CLEARED {
         client
             .execute(&format!("DELETE FROM {}", table), &[])
             .await
@@ -538,12 +601,12 @@ async fn rust_signs_in_for_node() {
     let now = sts_core::time::now_ms_f64().floor();
     let p = proc(&url, &dir, now);
     p.persistence.start().await.unwrap();
-    let start = |username: &str,
-                 amr: &[&str],
-                 acr: &str,
-                 via: &str,
-                 detail: Value,
-                 cookie: &str| {
+    let start = async |username: &str,
+                       amr: &[&str],
+                       acr: &str,
+                       via: &str,
+                       detail: Value,
+                       cookie: &str| {
         let mut response = Response::default();
         let mut d: Object = detail.as_object().cloned().unwrap();
         let amr: Vec<String> = amr.iter().map(|a| a.to_string()).collect();
@@ -557,16 +620,18 @@ async fn rust_signs_in_for_node() {
             ..Request::default()
         };
         let s = p
-            .sessions
-            .start_session(
-                &mut response,
-                username,
-                &amr,
-                acr,
-                via,
-                &mut d,
-                Some(&r),
-            )
+            .request(|| {
+                p.sessions.start_session(
+                    &mut response,
+                    username,
+                    &amr,
+                    acr,
+                    via,
+                    &mut d,
+                    Some(&r),
+                )
+            })
+            .await
             .unwrap_or_else(|| panic!("{username} was refused: {d:?}"));
         let line = response.cookies.first().cloned().unwrap_or_default();
         let value = line
@@ -591,7 +656,8 @@ async fn rust_signs_in_for_node() {
         "OAuth 2.0 / OIDC",
         json!({"application": "app-one", "credential": {"kind": "password"}}),
         "",
-    );
+    )
+    .await;
     *p.plain.now.lock().unwrap() = now + 30_000.0;
     let (up, c) = start(
         "dora",
@@ -600,7 +666,8 @@ async fn rust_signs_in_for_node() {
         "OAuth 2.0 / OIDC",
         json!({"application": "app-two", "credential": {"kind": "totp"}}),
         &c,
-    );
+    )
+    .await;
     assert_eq!(dora["id"], up["id"], "a step-up keeps the sid");
     let mut out = vec![json!({"name": "a password sign-in stepped up",
         "cookie": c, "sid": up["id"]})];
@@ -614,7 +681,8 @@ async fn rust_signs_in_for_node() {
             "backupEligible": false, "attestationTrusted": true,
             "algorithm": "ES256", "coseAlg": -7, "lane": "primary"}}),
         "",
-    );
+    )
+    .await;
     out.push(json!({"name": "a passkey sign-in", "cookie": c,
         "sid": fay["id"]}));
     let (gil, c) = start(
@@ -630,7 +698,8 @@ async fn rust_signs_in_for_node() {
                                   "sessionIndex": "idx-1"},
             "sessionNotOnOrAfter": now + 20.0 * 60.0 * 1000.0}),
         "",
-    );
+    )
+    .await;
     out.push(
         json!({"name": "a federated sign-in, bounded by its partner",
         "cookie": c, "sid": gil["id"]}),
@@ -642,12 +711,14 @@ async fn rust_signs_in_for_node() {
         "OAuth 2.0 / OIDC",
         json!({"application": "app-one", "credential": {"kind": "password"}}),
         "",
-    );
+    )
+    .await;
     let ended = gone["id"].as_str().unwrap().to_string();
-    p.sessions
-        .end_session_by_id(&ended, "the interop proof", "admin")
+    let why = "the interop proof";
+    p.request(|| p.sessions.end_session_by_id(&ended, why, "admin"))
+        .await
         .unwrap();
-    let mut browser = two_accounts(&p);
+    let mut browser = two_accounts(&p).await;
     p.persistence.flush().await.unwrap();
     let set_id = p
         .sessions

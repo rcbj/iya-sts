@@ -319,6 +319,22 @@ fn first_admission(fingerprint: &str) -> bool {
     true
 }
 
+/// `admit224BitClientSignature()`'s line: once per certificate and process.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn announce_admission(fingerprint: &str, hash: &str, at: &str) {
+    if first_admission(fingerprint) {
+        tracing::warn!(
+            "{}A client certificate signed over {}, a 224-bit hash, was accepted in product mode at {} \
+             because tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint {}). Turn the setting \
+             off once the issuing CA signs with SHA-256 or better. Said once per certificate and process.",
+            tag(codes::STS_TLS_0105),
+            hash,
+            at,
+            fingerprint
+        );
+    }
+}
+
 /// `authorizationError` for a demoted chain. A resumed session has the
 /// verdict and the leaf alone, so the link may not be nameable.
 fn weak_hash_error(chain: &[Vec<u8>]) -> String {
@@ -682,17 +698,7 @@ impl TlsListener {
                 .iter()
                 .map(|b| format!("{:02x}", b))
                 .collect();
-            if first_admission(&fingerprint) {
-                tracing::warn!(
-                    "{}A client certificate signed over {}, a 224-bit hash, was accepted in product mode at {} \
-                     because tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint {}). Turn the setting \
-                     off once the issuing CA signs with SHA-256 or better. Said once per certificate and process.",
-                    tag(codes::STS_TLS_0105),
-                    hash,
-                    self.label,
-                    fingerprint
-                );
-            }
+            announce_admission(&fingerprint, hash, &self.label);
         }
     }
 

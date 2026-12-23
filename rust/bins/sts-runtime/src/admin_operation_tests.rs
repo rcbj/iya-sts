@@ -54,6 +54,7 @@ fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let asked = Asked {
+        path: "",
         operation_id: id,
         family: "",
         action,

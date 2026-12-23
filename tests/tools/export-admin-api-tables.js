@@ -196,7 +196,8 @@ function familyViewTables() {
                      return this.headers[String(name).toLowerCase()];
                    } };
   out.protocolEndpoints = {};
-  ['getPki', 'getAcme', 'getEst', 'getScep'].forEach(function (id) {
+  ['getPki', 'getAcme', 'getEst', 'getScep', 'getVerifierRequest',
+   'getVerifications'].forEach(function (id) {
     const row = api.ROUTES.filter(function (one) {
       return one.operationId === id;
     })[0];

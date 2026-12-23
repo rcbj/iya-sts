@@ -221,6 +221,12 @@ impl LiveDir {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether the copy shows something of a realm that is not committed.
+    #[cfg(test)]
+    pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
+        self.copy.differs(|id, _| id == realm_id)
+    }
+
     /// Refills the registers' directory from the live one, before a
     /// request reads it.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -2762,6 +2768,9 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// Written by this service's own Shared Signals receivers
+    /// (`family_ssf`), and declared here.
+    pub(crate) announcements: RealmMap<Json>,
     /// What a start finds missing.
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
@@ -3011,7 +3020,7 @@ impl AdminStack {
                 roster,
                 persistence: parts.persistence.clone(),
                 catalogs: parts.catalogs.clone(),
-                announcements,
+                announcements: announcements.clone(),
             }),
             families: families.clone(),
             facts: ProcessFacts {
@@ -3060,6 +3069,7 @@ impl AdminStack {
             first,
             registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),
+            announcements,
         })
     }
 

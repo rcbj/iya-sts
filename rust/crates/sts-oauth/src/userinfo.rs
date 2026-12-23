@@ -388,7 +388,11 @@ impl UserInfo {
                 certificate: ask.peer_der.is_some(),
                 certificate_matches: !bound_thumbprint.is_empty()
                     && presented_thumbprint == bound_thumbprint,
-                mtls_available: false,
+                mtls_available: self
+                    .tokens
+                    .settings
+                    .value_of("global.https")
+                    .as_bool(),
                 client_bound:
                     crate::sender_constraints::dpop_bound_public_client(
                         &s(claims.get("client_id")),

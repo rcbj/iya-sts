@@ -40,6 +40,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::EntryExt;
 use sts_mgmt_api::setup::Seeded;
+use sts_oauth::authorize::IssuanceSubject;
 use sts_registers::port::{Audit as _, PersonWriter as _};
 use sts_store::cluster_secrets::{ClusterSecrets, BOOTSTRAP_NAME};
 use sts_store::persistence::LiveDirectory as _;
@@ -488,8 +489,8 @@ type Claimer = dyn Fn(&str, &[String], &str) + Send + Sync;
 /// the port the authorization endpoint asks, made before the admin API
 /// exists and handed its claim when it is built. THE SCOPES A RESOURCE
 /// GATES BY ROLE (rule 3bq, `role_permissions.ts`) are the admin API's
-/// role permissions, handed in the same way: until they are (and for a
-/// realm whose directory this process has not read), nothing is gated.
+/// role permissions, handed in the same way: until they are, no gated
+/// permission is granted to anybody.
 #[derive(Default)]
 pub struct ConsoleClaim {
     claim: std::sync::OnceLock<Box<Claimer>>,
@@ -521,35 +522,62 @@ impl ConsoleClaim {
     }
 }
 
+/// A scope without its gated permissions, where it names one: what is
+/// granted while no role can be asked about.
+fn ungated_part(scope: &str) -> Option<String> {
+    let native = sts_registers::role_permissions::RolePermissions::is_native;
+    let kept: Vec<&str> = scope
+        .split_whitespace()
+        .filter(|one| !native(one))
+        .collect();
+    (kept.len() < scope.split_whitespace().count()).then(|| kept.join(" "))
+}
+
+fn who_is(
+    subject: &IssuanceSubject,
+) -> sts_registers::role_permissions::Subject {
+    sts_registers::role_permissions::Subject {
+        application: subject.application,
+        name: subject.name.clone(),
+        authenticated: subject.authenticated,
+    }
+}
+
 impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
     // `rolePermissions.asksForGated(scope)`.
     fn asks_for_gated(&self, scope: &str) -> bool {
-        self.permissions.get().is_some_and(|g| {
-            (g.filled)();
-            g.permissions.asks_for_gated(scope)
-        })
+        let Some(g) = self.permissions.get() else {
+            return ungated_part(scope).is_some();
+        };
+        (g.filled)();
+        g.permissions.asks_for_gated(scope)
+    }
+    // `rolePermissions.asksFor(scope, subject)`.
+    fn asks_for(&self, scope: &str, subject: &IssuanceSubject) -> bool {
+        let Some(g) = self.permissions.get() else {
+            return ungated_part(scope).is_some();
+        };
+        (g.filled)();
+        g.permissions.asks_for(scope, &who_is(subject))
     }
     // `rolePermissions.narrowScope(scope, person, {clientId, grant})`.
     fn narrow(
         &self,
         scope: &str,
-        username: &str,
-        authenticated: bool,
+        subject: &IssuanceSubject,
         client_id: &str,
         grant: &str,
     ) -> Json {
         let Some(g) = self.permissions.get() else {
-            return json!({ "scope": scope, "emptied": false, "why": "" });
+            let kept = ungated_part(scope).unwrap_or(scope.to_string());
+            return json!({ "scope": kept, "emptied": kept.is_empty(),
+                "why": "the roles that authorize a gated permission cannot \
+                        be read" });
         };
         (g.filled)();
-        let who = sts_registers::role_permissions::Subject {
-            application: false,
-            name: username.to_string(),
-            authenticated,
-        };
         g.permissions.narrow_scope(
             scope,
-            &who,
+            &who_is(subject),
             &json!({ "clientId": client_id, "grant": grant }),
         )
     }
@@ -620,5 +648,28 @@ impl Seeder {
             realm_id
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ConsoleClaim;
+    use sts_oauth::authorize::{GatedScopes, IssuanceSubject};
+
+    #[test]
+    fn no_gated_permission_is_granted_while_no_role_can_be_asked_about() {
+        let gate = ConsoleClaim::default();
+        let who = IssuanceSubject {
+            application: true,
+            name: "a client".into(),
+            authenticated: true,
+        };
+        assert!(!gate.asks_for("openid profile", &who));
+        assert!(gate.asks_for("openid ssf.read", &who));
+        let some = gate.narrow("openid ssf.read", &who, "a client", "g");
+        assert_eq!(some["scope"], "openid");
+        assert_eq!(some["emptied"], false);
+        let none = gate.narrow("ssf.manage admin:write", &who, "c", "g");
+        assert_eq!(none["emptied"], true);
     }
 }

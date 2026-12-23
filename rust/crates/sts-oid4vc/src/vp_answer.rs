@@ -11,6 +11,9 @@
 //! up a sign-in that was answered well, and only it makes a [`SignedIn`].
 
 use async_trait::async_trait;
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
@@ -21,6 +24,7 @@ use sts_oauth::js::{encode_uri_component, node_segment_json, truthy};
 use crate::checks::Checks;
 use crate::configs::Format;
 use crate::credential_request::People;
+use crate::issued::{IssuedCredential, IssuedRow};
 use crate::js;
 use crate::mdoc::{MdocContext, MdocVerifier};
 use crate::offers::{key_of, random_id};
@@ -74,6 +78,18 @@ impl Admitted {
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn transaction(&self) -> &Transaction {
         &self.transaction
+    }
+
+    /// The ID Token of a self-issued answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn id_token(&self) -> String {
+        js::or_empty(self.body.get("id_token"))
+    }
+
+    /// What a wallet said of the error it refused with.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refused_because(&self) -> String {
+        js::or_empty(self.body.get("error_description"))
     }
 
     /// The error a wallet refused with.
@@ -906,27 +922,6 @@ pub fn one_holder(
     )
 }
 
-/// A credential this realm issued, as the register keeps it
-/// (`vc_issued.ts`).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct IssuedCredential {
-    /// The DID it was bound to, or empty.
-    pub holder_did: String,
-    pub key_storage: Vec<String>,
-    pub user_authentication: Vec<String>,
-    pub valid_from: String,
-    pub valid_until: String,
-}
-
-/// What the register holds for one credential, or one holder's key.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct IssuedRow {
-    pub subject: String,
-    /// The thumbprint of the holder's key.
-    pub jkt: String,
-    pub credentials: Vec<IssuedCredential>,
-}
-
 /// Why a credential signs nobody in any more.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disowned {
@@ -949,13 +944,37 @@ pub trait IssuedRegister: Send + Sync {
     ) -> Option<Disowned>;
 }
 
+/// An error code in a stored row.
+mod code_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use sts_core::errors::{known, ErrorCode};
+
+    // A hot path of one line: no span.
+    pub fn serialize<S: Serializer>(
+        code: &ErrorCode,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        to.serialize_str(code.as_str())
+    }
+
+    // A hot path of one line: no span.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<ErrorCode, D::Error> {
+        let text = String::deserialize(from)?;
+        known(&text).ok_or_else(|| serde::de::Error::custom("no such code"))
+    }
+}
+
 /// Why nobody is signed in: a sentence of the catalog, and what fills it.
 /// With no `key` the one parameter, `reason`, is the sentence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Refused {
+    #[serde(with = "code_text")]
     pub code: ErrorCode,
-    pub key: &'static str,
-    pub params: Vec<(&'static str, String)>,
+    pub key: Cow<'static, str>,
+    pub params: Vec<(Cow<'static, str>, String)>,
     pub reissue: bool,
 }
 
@@ -966,29 +985,31 @@ impl Refused {
         key: &'static str,
         params: Vec<(&'static str, String)>,
     ) -> Refused {
+        let params = params.into_iter();
         Refused {
             code,
-            key,
-            params,
+            key: Cow::Borrowed(key),
+            params: params.map(|(n, v)| (Cow::Borrowed(n), v)).collect(),
             reissue: false,
         }
     }
 }
 
 /// Whom an answer names, and how.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Person {
     pub username: String,
     pub subject: String,
-    pub amr: Vec<&'static str>,
-    pub acr: &'static str,
-    pub key_storage: &'static str,
+    pub amr: Vec<Cow<'static, str>>,
+    pub acr: Cow<'static, str>,
+    pub key_storage: Cow<'static, str>,
     pub format: String,
 }
 
 /// Whom a sign-in's answer signs in, or why nobody. Only an answer that
-/// verified names anybody.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// verified names anybody. It is read back from this service's own store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome(Result<Person, Refused>);
 
 impl Outcome {
@@ -1168,7 +1189,7 @@ const LEVELS: [&str; 5] = [
 /// says of the key.
 fn assurance(
     candidates: &[IssuedCredential],
-) -> (Vec<&'static str>, &'static str, &'static str) {
+) -> (Vec<Cow<'static, str>>, Cow<'static, str>, Cow<'static, str>) {
     let rank = |values: &[String]| {
         let ranks = values.iter().map(|value| {
             LEVELS.iter().position(|one| one == value).unwrap_or(0)
@@ -1180,20 +1201,21 @@ fn assurance(
     };
     let storage = weakest(&|one| rank(&one.key_storage));
     let user = weakest(&|one| rank(&one.user_authentication));
-    let mut amr = vec!["pop"];
+    let mut amr = vec![Cow::Borrowed("pop")];
     let hardware = storage >= 3;
     let two_factors = hardware && user >= 3;
     if hardware {
-        amr.push("hwk");
+        amr.push(Cow::Borrowed("hwk"));
     }
     if two_factors {
-        amr.push("mfa");
+        amr.push(Cow::Borrowed("mfa"));
     }
     let acr = if two_factors { "mfa" } else { "1" };
-    (amr, acr, LEVELS[storage])
+    (amr, Cow::Borrowed(acr), Cow::Borrowed(LEVELS[storage]))
 }
 
-/// `afterResponseUri()`: where the wallet sends the browser, for a sign-in.
+/// `afterResponseUri()`: where the wallet sends the browser: back to a
+/// sign-in, or to the page the request was started with.
 /// `hides_step_ids` is `mode.hidesStepIds()`.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn return_address(
@@ -1204,7 +1226,7 @@ pub fn return_address(
 ) -> String {
     let named = tx.sign_in.as_ref();
     let Some(one) = named.filter(|one| !one.complete_path.is_empty()) else {
-        return String::new();
+        return tx.completion_uri.clone();
     };
     let (page, asked) = match one.complete_path.split_once('?') {
         Some((page, asked)) => (page, format!("{}&", asked)),

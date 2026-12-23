@@ -185,7 +185,53 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScep
         | Operation::GetScepMonitor
         | Operation::GetScim
-        | Operation::GetScimMonitor => Some(Handler::Family),
+        | Operation::GetScimMonitor
+        | Operation::GetVerifierRequest
+        | Operation::SelectRequestedClaims
+        | Operation::AddRequestedClaim
+        | Operation::RemoveRequestedClaim
+        | Operation::ResetRequestedClaims
+        | Operation::SetRequestFormat
+        | Operation::StartVerification
+        | Operation::GetVerifications
+        | Operation::GetLastCredentialRequest
+        | Operation::GetCredentialNotification
+        | Operation::GetSsf
+        | Operation::GetSsfDeadLetters
+        | Operation::SetSsfStreamStatus
+        | Operation::TransmitSsfEvent
+        | Operation::DeleteSsfStream
+        | Operation::ReviveSsfStream
+        | Operation::VerifySsfStream
+        | Operation::ClearSsfDeadLetters
+        | Operation::GetCaep
+        | Operation::GetCaepSessions
+        | Operation::EmitCaepEvent
+        | Operation::ResetCaepSession
+        | Operation::ClearCaepSessions
+        | Operation::GetRisc
+        | Operation::GetRiscAccounts
+        | Operation::EmitRiscEvent
+        | Operation::ResetRiscAccount
+        | Operation::ClearRiscAccounts
+        | Operation::GetSignals
+        | Operation::ClearSignalsInbox
+        | Operation::GetSpiffe
+        | Operation::RotateSpiffeAuthority
+        | Operation::SetSpiffeFederatedBundle
+        | Operation::RemoveSpiffeFederatedBundle
+        | Operation::GetSpiffeEntries
+        | Operation::CreateSpiffeEntry
+        | Operation::UpdateSpiffeEntry
+        | Operation::DeleteSpiffeEntry
+        | Operation::GetSpiffeBrokers
+        | Operation::SetSpiffeBroker
+        | Operation::RemoveSpiffeBroker
+        | Operation::GetSpiffeAgents
+        | Operation::BanSpiffeAgent
+        | Operation::UnbanSpiffeAgent
+        | Operation::DeleteSpiffeAgent
+        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -207,7 +253,17 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
-        | "/admin-api/scep/:action" => Some(Handler::Family),
+        | "/admin-api/scep/:action"
+        | "/admin-api/verifier-request/:action"
+        | "/admin-api/verifications/:action"
+        | "/admin-api/ssf/:action"
+        | "/admin-api/caep/:action"
+        | "/admin-api/risc/:action"
+        | "/admin-api/signals/:action"
+        | "/admin-api/spiffe/:action"
+        | "/admin-api/spiffe/entries/:action"
+        | "/admin-api/spiffe/brokers/:action"
+        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
         _ => None,
     }
 }

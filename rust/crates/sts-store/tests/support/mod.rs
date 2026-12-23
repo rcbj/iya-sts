@@ -255,6 +255,8 @@ pub struct Process {
     pub directory: Arc<MemoryDirectory>,
     pub minted: RealmMap<Json>,
     pub units: Arc<Units>,
+    /// What a test declares a store of its own on, before the start.
+    pub handles: Arc<StoreHandles>,
 }
 
 pub fn kek_file() -> String {
@@ -285,9 +287,19 @@ pub fn process_with(
     driver: Option<Arc<dyn Driver>>,
     atomic: bool,
 ) -> Process {
+    process_over(mode, driver, atomic, &kek_file())
+}
+
+/// The same, over a key-encryption key in a file of the caller's.
+pub fn process_over(
+    mode: StoreMode,
+    driver: Option<Arc<dyn Driver>>,
+    atomic: bool,
+    kek: &str,
+) -> Process {
     let settings = Arc::new(Settings::new(
         json!({ "mode": "product",
-                "keys": { "kekFile": kek_file() },
+                "keys": { "kekFile": kek },
                 // The key-encryption key is this test's own file, which
                 // product refuses unless it is accepted by name.
                 "secrets": { "allowLocalSecrets": true },
@@ -314,7 +326,7 @@ pub fn process_with(
         lifecycle.clone(),
         directory.clone(),
     );
-    persistence.attach_minted(handles);
+    persistence.attach_minted(handles.clone());
     let units = Units::new(settings.clone());
     units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
     Process {
@@ -324,6 +336,7 @@ pub fn process_with(
         directory,
         minted,
         units,
+        handles,
     }
 }
 
