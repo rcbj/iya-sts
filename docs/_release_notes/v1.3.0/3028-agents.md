@@ -67,11 +67,10 @@ and anything outside its limits asks the person again.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
-agents of one person on one host, restore them, and offer a workload-evidence
-link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
-`/admin-api/agent-evidence`. A hold takes effect in every process and on
-every node as soon as it is answered, and is kept across a restart in
-product mode.
+agents of one person on one host and restore them through
+`/admin-api/agent-hosts` and `/admin-api/agent-holds`. A hold takes effect in
+every process and on every node as soon as it is answered, and is kept across
+a restart in product mode.
 
 A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
@@ -95,12 +94,23 @@ what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**An agent's owner or operator records workload evidence from a mailed link.**
+`POST /admin-api/agent-evidence/offer` mails a link to the address the
+directory holds. The person signs in to the portal at
+`/portal/agent-evidence` and writes the evidence, and the service stores its
+digest as `attestWorkload` does. The link works once, for fifteen minutes.
+
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. Introspection leaves out a scope the person has since lost.
 A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+An agent host's session opens when the host's own client authenticates, and
+the metrics page and `GET /admin-api/metrics` now count what agents do, for
+the realm and for each host session. **An operator of a host can no longer
+change its roles**, and a client id can belong to one host only.
 
 **What an agent may do is decided by an XACML policy of the realm**,
 `agent-authorization`, on top of its delegation. An AuthZEN question about an

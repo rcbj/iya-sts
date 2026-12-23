@@ -130,7 +130,7 @@ async function world(base, more) {
     const identifier = await client(name);
     const made = await kit.agent(base, username, identifier,
       name + ' ' + stamp);
-    await kit.host(base, dn, identifier);
+    made.host = (await kit.host(base, dn, identifier)).id;
     made.delegation = alone ? '' : (await delegation(made)).id;
     log.debug('Leaving agent().');
     return made;

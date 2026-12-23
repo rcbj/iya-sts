@@ -25,6 +25,7 @@ delete process.env.CONFIG_FILE;
 
 const verdicts = require('../xacml/agent_verdicts');
 const boundary = require('../xacml/agent_boundary');
+const functions = require('../xacml/xacml_functions');
 
 const log = require('bunyan').createLogger({ name: 'agent_authz',
   level: process.env.LOG_LEVEL || 'info' });
@@ -80,7 +81,7 @@ function facts(change) {
   return out;
 }
 
-function decider(answers) {
+function decider(answers, more) {
   log.debug('Entering decider().');
   const asked = [];
   const out = new verdicts.AgentVerdicts(Object.assign(
@@ -93,7 +94,7 @@ function decider(answers) {
         asked.push(Object.assign({ policy: loaded.name }, about));
         return Object.assign({ permit: true, code: '', why: 'yes',
           policy: POLICY }, (answers || {})[loaded.name] || {});
-      } } }));
+      } } }, more || {}));
   log.debug('Leaving decider().');
   return { asked: asked, ask: function (action, change, questions, more) {
     return out.ask({ action: action, policies: more,
@@ -228,7 +229,8 @@ function eachRule(t, d) {
   });
   t.equal(Object.keys(RULES).sort().join(), named.slice().sort().join(),
     '1. every rule of the boundary has a row here');
-  named.forEach(function (name) {
+  // By the rows and not by the policy: a rule that is gone is asked too.
+  Object.keys(RULES).forEach(function (name) {
     const row = RULES[name];
     const before = d.asked.length;
     refused(t, d.ask(row[0], row[1], row[3]), row[2], row[4] || name,
@@ -237,6 +239,93 @@ function eachRule(t, d) {
       'is not asked');
   });
   log.debug('Leaving eachRule().');
+}
+
+// The comparison, against the standard functions that say the same thing.
+function begun(t) {
+  log.debug('Entering begun().');
+  t.log.info('=== 1d. the comparison ===');
+  const F1 = 'urn:oasis:names:tc:xacml:1.0:function:';
+  const type = 'http://www.w3.org/2001/XMLSchema#string';
+  const bag = (values) => ({ type: type, values: values });
+  const definition = functions.lookup(functions.NOT_BEGUN);
+  const left = (asked, passed) => functions.invoke(definition,
+    [bag(asked), bag(passed)], {}).values;
+  // Every string of up to four of these, and every few of them as the second
+  // bag, so that a value begins another in every way there is.
+  const words = [''];
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i].length < 4) {
+      words.push(words[i] + 'a', words[i] + '/', words[i] + '\uD83D');
+    }
+  }
+  let wrong = '';
+  let seen = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    const passed = [words[i], words[(i * 7 + 3) % words.length],
+      words[(i * 31 + 11) % words.length]].slice(0, i % 4);
+    const slow = words.filter((one) => !passed.some((two) =>
+      one.lastIndexOf(two, 0) === 0));
+    const fast = left(words, passed);
+    seen += slow.length;
+    if (JSON.stringify(slow) !== JSON.stringify(fast)) {
+      wrong = JSON.stringify([passed, slow.length, fast.length]);
+    }
+  }
+  t.check(!wrong && seen > words.length, '1d. it names what nothing begins',
+          wrong || String(seen));
+  t.equal(functions.names().indexOf(functions.NOT_BEGUN), -1,
+    '1d. and no menu offers it');
+  t.check(functions.names().indexOf(F1 + 'string-subset') >= 0,
+    '1d. as it does the standard ones');
+  log.debug('Leaving begun().');
+}
+
+// One evaluation decides a request, and one more what is left of it.
+function counted(t) {
+  log.debug('Entering counted().');
+  let asked = 0;
+  const pdp = require('../xacml/xacml_pdp');
+  const d = decider({}, { pdp: () => ({ evaluate: function (a, b, c) {
+    asked += 1;
+    return pdp.evaluate(a, b, c);
+  } }) });
+  const many = Array.from({ length: 40 }, (_, i) => ({
+    resource: (i % 2 ? API : 'https://elsewhere.example') + '/' + i }));
+  const got = d.ask(A.USE, null, many);
+  t.equal(got.kept.length + ' ' + got.dropped.length, '20 20',
+    '2b. half of forty values are kept');
+  t.check(got.dropped.every((one) => one.reason === 'uncovered' &&
+    one.code === 'STS-AGENT-0395'), '2b. each refusal says why');
+  t.equal(asked, 2, '2b. with two evaluations');
+  asked = 0;
+  const held = d.ask(A.USE, (f) => {
+    f.holds = 1;
+  }, many);
+  t.equal(held.kept.length + ' ' + held.dropped.map((one) => one.reason)
+    .sort().filter((one, i, all) => all.indexOf(one) === i).join(),
+  '0 held,uncovered', '2b. a hold refuses the values that are covered');
+  t.equal(asked, 2, '2b. with two as well');
+  log.debug('Leaving counted().');
+}
+
+// What was approved is one thing, so a token without it is no token.
+function approvedWhole(t, d) {
+  log.debug('Entering approvedWhole().');
+  t.log.info('=== 1c. what was approved ===');
+  const ask = function (operation) {
+    return d.ask(A.ISSUE, function (f) {
+      f.approvalKind = 'ciba';
+      f.approval = 'approved';
+      f.approvedFor = { operation: operation, resource: API };
+    }, [{ scope: 'openid' }, { operation: operation, resource: API }]);
+  };
+  const yes = ask('read');
+  t.check(yes.ok === true && yes.kept.length === 2, '1c. an approved ' +
+    'operation the delegation covers is kept', JSON.stringify(yes));
+  refused(t, ask('shred'), '0106', 'uncovered',
+    '1c. one it does not cover leaves nothing, the scope included');
+  log.debug('Leaving approvedWhole().');
 }
 
 // An agent that acts for itself, which asks with client credentials.
@@ -344,6 +433,9 @@ function run(t) {
   const d = decider();
   eachRule(t, d);
   itself(t, d);
+  approvedWhole(t, d);
+  begun(t);
+  counted(t);
   values(t, d);
   needed(t, d);
   realm(t);

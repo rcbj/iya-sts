@@ -305,6 +305,7 @@
   "audit.actions.agent.operators.label": "An AI agent's operators changed",
   "audit.actions.agent.credential.label": "An AI agent's credential was issued, rotated or changed",
   "audit.actions.agent.attestation.label": "A workload attestation was recorded for an AI agent",
+  "audit.actions.agent.evidence.offered.label": "A workload-evidence link was mailed to a person",
   "audit.actions.agent.delegation.cascaded.label": "A delegation was suspended or revoked with its agent or its sponsor",
   "audit.actions.agent.workload.label": "An AI agent presented its workload identity",
   "audit.actions.agent.workload.refused.label": "A workload identity an AI agent presented was refused",

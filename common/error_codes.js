@@ -26221,12 +26221,14 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0261',
     summary: 'Name the workload-evidence digest (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0262',
     summary: 'Name the person the link is for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0263',
-    summary: 'The link goes to the owner, an operator, or (#3028).',
+    summary: 'A workload-evidence link was asked for somebody who is not ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0264',
     summary: 'The address is not taken from the request (#3028).',
@@ -26236,7 +26238,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0266',
     summary: 'That workload-evidence link has no token to reveal (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0267',
     summary: 'Name the link (#3028).',
     spec: '' },
@@ -26251,7 +26253,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0271',
     summary: 'Submit the evidence text (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0272',
     summary: 'That workload-evidence link was already used (#3028).',
     spec: '' },
@@ -26260,7 +26262,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0274',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0275',
     summary: 'Name the relationship (#3028).',
     spec: '' },
@@ -26337,7 +26339,7 @@ const CODES = [
   { code: 'STS-AGENT-0314',
     summary: 'A workload-evidence link named an agent this realm\'s ' +
       'register does not hold (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0330',
     summary: 'The delegation register could not be read, so a delegation ' +
       'was refused (#3028).',
@@ -26508,6 +26510,11 @@ const CODES = [
   { code: 'STS-AGENT-0420',
     summary: 'An agent was refused a token, a renewal or the use of a token ' +
       'because a delegation of its chain lists no operations (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0421',
+    summary: 'A delegation was refused, or an agent was refused on one, ' +
+      'because one of its lists has more than 64 values or a value longer ' +
+      'than 1024 characters (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
@@ -26751,6 +26758,35 @@ const CODES = [
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
       'an agent\'s approval policy (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0530',
+    summary: 'A workload-evidence offer carried the evidence, which only ' +
+      'the person it is sent to can say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0531',
+    summary: 'A workload-evidence link named an agent with no SPIFFE ' +
+      'credential that is not revoked (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0532',
+    summary: 'The person a workload-evidence link was sent to is no longer ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
+      spec: '' },
+  { code: 'STS-AGENT-0580',
+    summary: 'An agent host names an OAuth client another host already ' +
+      'has (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0581',
+    summary: 'An operator of an agent host asked to change its roles, which ' +
+      'its owners and an administrator may (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0582',
+    summary: 'An agent host\'s session was ended, and its refresh family ' +
+      'could not be marked revoked on every node (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0583',
+    summary: 'An agent host names an owner or an operator the directory ' +
+      'does not hold as a person or a group (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0640',
     summary: 'A Transaction Token was refused because the client had not ' +

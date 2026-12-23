@@ -2959,24 +2959,46 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.recordDerivation().");
   }
 
-  // Tokens and subject information for a grant whose decision is approved.
+  /**
+   * Releases a grant, and counts it for the agent it was about (#3028).
+   *
+   * @param req - the request
+   * @param grant - the approved grant
+   * @returns a promise of what `released()` answered
+   */
   private async release(req, grant) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.release().");
+    const metrics = require('../common/agent_metrics');
+    const caller = this.callerAgent(grant,
+      this.deps.applications.get(grant.client.identifier));
+    metrics.asked({ clientId: caller.name });
+    const answer = await this.released(req, grant);
+    if (answer.refused || (answer.body || answer).access_token) {
+      metrics.answered(!answer.refused, true);
+    }
+    log.debug("Leaving GnapGrants.release().");
+    return answer;
+  }
+
+  // Tokens and subject information for a grant whose decision is approved.
+  private async released(req, grant) {
     const { log, nowSec, config, errorCodes, audit, store, monitor } =
         this.deps;
-    log.debug("Entering GnapGrants.release(). grant=" + grant.id);
+    log.debug("Entering GnapGrants.released(). grant=" + grant.id);
     const stopped = this.agentRefusal(grant,
       this.deps.applications.get(grant.client.identifier),
       grant.agentClaims && Object.assign({ spends: grant.approval !==
         'derived' || grant.agentApproval === true }, grant.agentClaims));
     if (stopped) {
       const answer = await this.refuseAgent(req, grant, stopped);
-      log.debug("Leaving GnapGrants.release(). An agent was refused.");
+      log.debug("Leaving GnapGrants.released(). An agent was refused.");
       return { refused: answer };
     }
     const agentScopes = this.projectPerson(grant);
     if (agentScopes && agentScopes.refused) {
       const answer = await this.refuseAgent(req, grant, agentScopes.refused);
-      log.debug("Leaving GnapGrants.release(). No delegation.");
+      log.debug("Leaving GnapGrants.released(). No delegation.");
       return { refused: answer };
     }
     const out: Record<string, any> = {};
@@ -3048,7 +3070,7 @@ class GnapGrants {
     }
     const over = this.endedMeanwhile(grant);
     if (over) {
-      log.debug("Leaving GnapGrants.release(). Ended meanwhile.");
+      log.debug("Leaving GnapGrants.released(). Ended meanwhile.");
       return { refused: over };
     }
     grant.state = STATE.APPROVED;
@@ -3078,7 +3100,7 @@ class GnapGrants {
         tokens: out.access_token ? (Array.isArray(out.access_token) ?
                                     out.access_token.length : 1) : 0, subject:
         !!out.subject } });
-    log.debug("Leaving GnapGrants.release().");
+    log.debug("Leaving GnapGrants.released().");
     return out;
   }
 
@@ -3308,6 +3330,7 @@ class GnapGrants {
       if (!projected.ok) {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: ' + projected.why);
+        require('../common/agent_metrics').answered(false, true);
         log.debug("Leaving GnapGrants.deriveToken(). The agent " +
                   "projection refused it.");
         return this.refusal(projected.code, projected.why,
@@ -3318,6 +3341,7 @@ class GnapGrants {
       if (!issuedTokens.length) {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: the intersection is empty');
+        require('../common/agent_metrics').answered(false, true);
         log.debug("Leaving GnapGrants.deriveToken(). Nothing in the " +
                   "intersection.");
         return this.refusal('STS-AGENT-0106',
@@ -3505,10 +3529,16 @@ class GnapGrants {
     let hostId = '';
     if (agentId) {
       const hosts = require('../common/agent_hosts');
-      hostId = this.clientNames(grant, app).map(function (name) {
-        return hosts.hostForClient(name);
-      }).filter(Boolean)[0] || '';
+      const hostClient = this.clientNames(grant, app).filter(
+        function (name) {
+          return !!hosts.hostForClient(name);
+        })[0] || '';
+      hostId = hostClient ? hosts.hostForClient(hostClient) : '';
+      require('../common/agent_metrics').asked({ agentId: agentId });
       if (hostId) {
+        // The client proved its key, so its host is at work.
+        require('../common/agent_host_sessions').acting(hostClient, true,
+                                                        'gnap');
         projected = agentExchange.evaluate(input, hostId);
       } else {
         projected = agentExchange.evaluate(input);

@@ -90,6 +90,7 @@ more than one family needs it, not because it felt general.
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
+| `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. |
@@ -20154,6 +20155,22 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**Token requests of one agent write no row in common.** Each is a unit of
+work (#1590), so a write on a row another open one wrote waits for it, and
+two that wait for each other cost one a 503 (`STS-STORE-0195`), which
+exchanges at once for one agent did. **An event of a session's record is
+therefore a row of its own**, in the token's own unit: every token issued is in
+the record and no other is, up to the newest 1000 events of a session. It is
+not written after the commit, because a crash between the two would leave a
+token out. A session is opened outside the request that opens it, since the
+next request is issued in it while the first is still open; the binding of a
+subject token to its agent and the host's own session are written the same
+way. A standing
+approval's count, its end and the errors it has seen are `AgentStore.touch()`,
+and its used transactions are noted after the commit.
+`tests/agent_token_units.js` holds all of it; a new write on the token path
+that two requests of one agent share fails there.
+
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
 it asks or spends in the same call.** A transaction is any action: one
 operation (`actions`) on one resource (`identifier`), and a payment is the
@@ -20182,3 +20199,36 @@ of the subject token, and nobody was ever asked. Three rules follow:
 
 `agent_approvers.ts` reads who may answer from the register and the directory,
 at the ask and again at the answer. A stored name is only who was told.
+
+## `agent_metrics.ts` AND `agent_host_sessions.ts`: WHAT AGENTS DID (#3028, 2026-12-23)
+
+**They are `admin_stats.js`'s counters, not a second store of statistics**:
+that module requires this one at load and `snapshot()` answers its
+`report()`, so both metrics doors show it. Each process adds to its own row
+(`merge: 'own'`) and a reader adds them up; `peak` is the highest and not the
+sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
+
+1. **An act is counted where it is done**, with `record(counter, agent)`,
+   after its write. The name is looked up in the register, and one it does
+   not hold counts nothing, so a caller may pass every party of an act. Pass
+   `once` for an act two processes may both do to one thing, an ending or a
+   revocation: a cluster claim decides which of them counts.
+2. **`unique` keeps no set of ids.** The agent's entry says it was counted
+   (`stsAgentCounted`), written with the entry. An entry an LDAP client added
+   has no mark, and is counted at the first act that meets it.
+3. **`present` is the directory index's** (`presentAgentCount()`), so neither
+   a registration nor a page reads the register.
+4. **Which host session an act was in is a fact of the request**:
+   `stsAgentHostSession` on it, or the session `/admin-api`'s verified token
+   was issued in. The token endpoint learns the session only when it
+   answers, so what it does before waits (`later()`, `settle()`).
+5. **A session's id is worked out from its grant**, so two processes open
+   one. `issued()` is for a grant of the host's own and `acting()` for an
+   exchange, GNAP and WS-Trust; both take `authenticated` from the endpoint
+   that verified the credential, never from a request.
+6. **Whether a session is live is worked out at the read**
+   (`agent_hosts.ts`, `isLive()`), from its refresh token or its last use.
+   `agent_retention.ts` writes an ending down, and replaces the ids a session
+   met with their number an hour after it ended.
+7. **The caps keep the counts**: a session row dropped at a host's 5000 is
+   added to the host's `dropped`, which `unique` includes.

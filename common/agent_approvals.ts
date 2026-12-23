@@ -828,6 +828,7 @@ class AgentApprovals {
     store.put(key, row);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
       'An agent asked for the approval of one transaction.');
+    require('./agent_metrics').record('approvalsRequested', asked.agentId);
     this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
@@ -906,6 +907,7 @@ class AgentApprovals {
     }) as ApprovalRow;
     this.record(spent, 'agent.approval.spent', spent.agentId, 'success',
       'An approval was spent on one token.');
+    require('./agent_metrics').record('approvalsSpent', spent.agentId);
     log.debug("Leaving AgentApprovals.spend(). Spent.");
     return { ok: true, approvalId: spent.id };
   }

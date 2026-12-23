@@ -32,6 +32,8 @@
 
 delete process.env.CONFIG_FILE;
 
+// The delegation's person is read in the directory.
+require('../ldap/ldap_server');
 const oauth2 = require('../oauth-oidc/oauth2');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');

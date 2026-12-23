@@ -781,7 +781,7 @@ class AgentHostsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  end(req: Json, res: Json, next: Json): void {
+  async end(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.end().");
     try {
@@ -798,6 +798,8 @@ class AgentHostsApi {
       const result = this.deps.loadHosts().endSession(
         this.hostId(body), sessionId);
       if (result && result.ok === true) {
+        await require('../common/agent_host_sessions').released(
+          result.host.id, result.session.id);
         this.recorded(subject, 'session-ended', result);
       }
       this.answer(res, result, {

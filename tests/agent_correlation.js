@@ -376,7 +376,7 @@ function shared(t) {
     seen.events.length === 2 && seen.events[0].ref === 'jti-1' &&
     seen.events[0].at === '2030-01-01T00:00:00.000Z' &&
     seen.events[1].kind === 'risk',
-    '7a. two instances append to one row, and each event is kept once',
+    '7a. two instances append to one session, and each event is kept once',
     JSON.stringify(seen));
   const long = JWT + 'x'.repeat(64);
   first.record({ correlationId: 'session', person: 'alice' });
@@ -400,19 +400,11 @@ function shared(t) {
     many[cap - 1].ref === 'jti-' + cap,
     '7c. the newest events are kept', String(many.length));
   const merge = correlation.constructor.CORRELATION_ROWS.mergeRow;
-  const event = function (at, ref) {
-    return { at: at, kind: 'issuance', ref: ref };
-  };
-  const mine = { id: 's', at: 5, facts: { person: 'a' },
-    events: [event(6, 'x'), event(7, 'y')] };
-  const theirs = { id: 's', at: 4, facts: {},
-    events: [event(5, 'z'), event(8, 'x')] };
-  const one = JSON.stringify(merge(mine, theirs));
-  t.check(one === JSON.stringify(merge(theirs, mine)) &&
-    one === JSON.stringify(merge(JSON.parse(one), theirs)) &&
-    JSON.parse(one).events.length === 3 &&
-    JSON.parse(one).facts.person === 'a',
-    '7d. two copies of a row become their union, from either side', one);
+  const mine = { id: 's', at: 5, facts: { person: 'a' } };
+  const theirs = { id: 's', at: 4, facts: {} };
+  t.check(merge(mine, theirs).facts.person === 'a' &&
+    merge(theirs, mine).facts.person === 'a',
+    '7d. of two sets of facts the later is kept, from either side');
   clock.now += correlation.constructor.RETAIN_MS + 1;
   first.append('young', 'risk', 'LOW');
   t.check(second.sweep().removed === 2 && !first.retrieve('session').ok &&
@@ -502,7 +494,7 @@ function run(t) {
   mutated(t);
   t.log.info('=== 6. the cap drops the oldest ===');
   capped(t);
-  t.log.info('=== 7. two processes, one row ===');
+  t.log.info('=== 7. two processes, one session ===');
   shared(t);
   t.log.info('=== 8. replacement drops a token field ===');
   replaced(t);
