@@ -7372,6 +7372,10 @@ function gnapMtlsTrustProblem(attribute, value) {
  */
 const AUTHORIZATION_DETAILS_BUILT_IN = ['openid_credential',
                                         'agent_transaction'];
+/**
+ * The built-in type a realm advertises only while an agent could use it.
+ */
+const AGENT_DETAILS_TYPE = 'agent_transaction';
 
 // THE DEFINITION'S MEMBERS ARE THE MODEL'S (#1579): `models/gnap/gnap.tsp`'s
 // `AccessTypeDefinition`, each with its citation, in the order a refusal
@@ -21118,6 +21122,7 @@ module.exports = {
   // RFC 9396 — what an entry may say about authorization_details, and the
   // definition reader `oauth-oidc/authorization_details.ts` uses.
   AUTHORIZATION_DETAILS_BUILT_IN: AUTHORIZATION_DETAILS_BUILT_IN,
+  AGENT_DETAILS_TYPE: AGENT_DETAILS_TYPE,
   authorizationDetailsTypeOf: authorizationDetailsTypeOf,
   ACCESS_TYPE_INTERACTIONS: ACCESS_TYPE_INTERACTIONS,
   INTROSPECTION_RESERVED: INTROSPECTION_RESERVED,
