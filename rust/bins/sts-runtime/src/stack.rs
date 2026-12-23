@@ -62,6 +62,9 @@ use crate::threads::Threads;
 pub struct Stack {
     /// Who else holds something in a person's name, filled by its family.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// What a sign-out tells the partner a session came from through,
+    /// filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Who hears of a changed or compromised credential.
     pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
@@ -1111,6 +1114,8 @@ impl Stack {
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_federation =
+            Arc::new(sts_logout::wiring::FederationSlot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1123,6 +1128,7 @@ impl Stack {
                 http: http.clone(),
                 surfaces: surfaces.clone(),
                 saml2: logout_saml2.clone(),
+                federation: logout_federation.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1226,6 +1232,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            logout_federation: logout_federation.clone(),
             application_documents: documents,
             saml: saml.clone(),
             identities: identity_rows,
@@ -1263,6 +1270,7 @@ impl Stack {
         ))));
         Ok(Stack {
             forgetters,
+            logout_federation,
             signals,
             settings,
             mode,

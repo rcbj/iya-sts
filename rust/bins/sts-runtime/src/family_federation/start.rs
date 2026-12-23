@@ -295,7 +295,7 @@ impl Turn<'_> {
         } = &started;
         if atproto {
             let to = self.atproto_request(&record, &started)?;
-            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+            return Ok(self.leaves(StatusCode::FOUND, &to));
         }
         let base = &self.arrived.base;
         let now = sts_core::time::iso_now();
@@ -316,7 +316,7 @@ impl Turn<'_> {
             _ => String::new(),
         };
         if !to.is_empty() {
-            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+            return Ok(self.leaves(StatusCode::FOUND, &to));
         }
         let shaped = fapi::shaped(&record);
         let mut asked = asks::authorization(base, &shaped, flow, handle, nonce);
@@ -326,7 +326,7 @@ impl Turn<'_> {
             Some(_) => self.pushed(&record, &started, &asked)?,
             None => asked.after(record.text("fedSsoUrl")),
         };
-        Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
+        Ok(self.leaves(StatusCode::FOUND, &to))
     }
 
     /// `sendSaml2AuthnRequest()`: by a form where the relationship says so,
@@ -354,7 +354,7 @@ impl Turn<'_> {
             }
             let to = asks::redirect_binding(record, &xml, &started.handle)
                 .map_err(failed)?;
-            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+            return Ok(self.leaves(StatusCode::FOUND, &to));
         }
         let xml = if signs {
             let deps = self.deps();
@@ -374,6 +374,7 @@ impl Turn<'_> {
             &xml,
             &started.handle,
             &started.flow.application,
+            |t, form| self.held(t, record.text("fedSsoUrl"), form),
         ))
     }
 }

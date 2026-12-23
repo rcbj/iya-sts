@@ -31,6 +31,7 @@ mod fapi_tests;
 mod key_tests;
 mod people_tests;
 mod saml_tests;
+mod slo_tests;
 mod told_tests;
 mod two_tests;
 
@@ -475,6 +476,7 @@ async fn signs_in_and_once(units: bool) {
     assert_eq!(ann["mail"], ["ann@partner.example"]);
     assert_eq!(ann["federationrelationship"], [FED]);
     assert!(ann["federationlink"][0].ends_with(" s-1"));
+    assert_eq!(ann["stsprovisionedby"], [format!("federation:{FED}")]);
     assert_eq!(run.noted("fedAuthentications"), "1");
 
     // The answer is good for one sign-in, in the same browser too.
@@ -690,7 +692,6 @@ async fn what_is_not_served_sends_nobody_anywhere() {
     assert_eq!(index.status, 200, "{}", index.text);
     for more in [
         json!({ "fedFapi": "2-security" }),
-        json!({ "fedTokenAuth": "private_key_jwt" }),
         json!({ "fedTrustAnchor": "https://anchor.example" }),
         json!({ "fedProtocol": "saml2" }),
         json!({ "fedEnabled": "FALSE" }),
