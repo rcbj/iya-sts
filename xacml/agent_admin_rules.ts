@@ -96,7 +96,7 @@ const DEFAULTS = {
     'activateCredential, suspendCredential, revokeCredential, ' +
     'attestWorkload',
   host: 'read, place, restore, update',
-  operator: 'owner, sponsor, operators, owners',
+  operator: 'owner, sponsor, operators, owners, roles',
   credential: 'self, owner'
 };
 
@@ -115,8 +115,8 @@ const PARAMETERS = [
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
     help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
-          '`operators` of an agent, `owners` and `operators` of an agent ' +
-          'host. An operator is a person listed as one who is neither its ' +
+          '`operators` of an agent; `owners`, `operators` and `roles` of ' +
+          'an agent host. An operator is a person listed as one who is neither its ' +
           'owner nor an administrator.' },
   { name: 'agentCredentialRelations',
     label: 'Who is issued a credential about an agent',
@@ -257,8 +257,11 @@ class AgentAdminRules {
       and(kind('agent-accountability'), act('sign'), caller('person'),
         relation('accountable')),
       // An owner's read, with owner:read.
-      and(owners('owner-read'), steward, kind('agent', 'agent-hold'),
-        act('read')),
+      and(owners('owner-read'), steward, act('read'), or(
+        and(kind('agent'),
+          act(...listed('ownerAgentActions', DEFAULTS.agent))),
+        and(kind('agent-hold'),
+          act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       itself,
       and(credential, caller('person'), owners('owner-read'), or(never,
         ...receives('owner', owner),
@@ -357,6 +360,8 @@ class AgentAdminRules {
         and(operatorOnly, guards('owner', 'sponsor', 'owners'))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
+      ['operator-roles', 'An operator does not change what an agent host ' +
+        'may do.', and(operatorOnly, guards('roles'))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',

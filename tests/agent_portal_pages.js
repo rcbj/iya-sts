@@ -615,7 +615,7 @@ function rules(t) {
     '3j. an email is not authority, and a role name change is',
     JSON.stringify(mailed));
   const row = AUDITED[AUDITED.length - 1] || {};
-  t.check(row.action === 'agent.host.updated' && row.actor === 'alice' &&
+  t.check(row.action === 'agent.host.updated' && row.actor === 'alice-' + STAMP &&
     row.target === id, '3j. and it is audited', JSON.stringify(row));
   const nobody = call(post, opened.bag, person('alice'), {
     query: {}, body: { id: id, operators: ['nobody'] }
