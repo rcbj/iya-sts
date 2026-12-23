@@ -332,16 +332,14 @@ fn validator(key: String, schema: &Json) -> Option<Arc<jsonschema::Validator>> {
     if let Some(found) = cache.get(&key) {
         return found.clone();
     }
-    let mut root = Map::new();
-    root.insert("allOf".into(), Json::Array(vec![schema.clone()]));
-    root.insert(
-        "components".into(),
-        DOCUMENT.get("components").cloned().unwrap_or(json!({})),
+    let root = sts_core::model_schema::root_of(
+        schema,
+        DOCUMENT.get("components").unwrap_or(&Json::Null),
     );
     let built = jsonschema::options()
         .with_draft(jsonschema::Draft::Draft7)
         .should_validate_formats(true)
-        .build(&Json::Object(root))
+        .build(&root)
         .map(Arc::new)
         .map_err(|e| tracing::debug!("a model does not compile: {}", e))
         .ok();
