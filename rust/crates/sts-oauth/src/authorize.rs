@@ -149,6 +149,9 @@ pub trait SignOn: Send + Sync {
     fn account_choice_needed(&self, request: &Request) -> Option<Json>;
     /// `authn.noteAccountAmbiguous(req, via, why)`.
     fn note_account_ambiguous(&self, request: &Request, why: &str);
+    /// `takeLaunch(session, clientId)`: a launch of the client is spent on
+    /// the answer it is given.
+    fn take_launch(&self, _sid: &str, _client_id: &str) {}
     /// `authn.pendingTtlMs()` in seconds: how long a step-up sign-in may
     /// take, which widens `max_age` on its return.
     fn pending_ttl_s(&self) -> i64 {
@@ -207,6 +210,12 @@ impl SignOn for sts_authn::Sessions {
                 "first": first, "last": now as i64, "count": count + 1,
                 "iss": pick(&iss, "iss"), "sub": pick(&sub, "sub"),
             });
+        });
+    }
+
+    fn take_launch(&self, sid: &str, client_id: &str) {
+        self.note_session_changed(sid, |session| {
+            crate::launch::take(session, client_id);
         });
     }
 
@@ -509,6 +518,8 @@ pub struct AuthorizationEndpoint {
     pub sign_on: Arc<dyn SignOn>,
     pub hand_off: Arc<dyn SignInHandOff>,
     pub gated: Arc<dyn GatedScopes>,
+    /// Whether the code may be issued at all (`gate.check()`).
+    pub issuance: Arc<dyn crate::issuance::IssuanceGate>,
     /// The consent register and screen (`common/consent.ts`,
     /// `consent_screen.ts`); `None` asks nobody and records nothing, as
     /// `oauth2.consentRequired` off does.
@@ -2233,7 +2244,20 @@ impl AuthorizationEndpoint {
                     sts_core::settings::SettingValue::Bool(false)
                 )
             });
-        if !starts {
+        // Within the window of a launch it is that launch's answer, and
+        // `with_consent()` spends it (#713).
+        let launched = || {
+            crate::launch::is_fresh(
+                session.as_ref(),
+                &client_id,
+                (self.now_ms)() as i64 / 1000,
+                crate::grants::setting_number(
+                    &self.settings,
+                    "oauth2.launchWindowS",
+                ),
+            )
+        };
+        if !starts && !launched() {
             return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0959, "unauthorized_client", &format!(
                 "Client \"{}\" is signed in to only from this identity provider (OpenID Connect Core section 4), and this request did not follow a launch of it.",
                 client_id)).await;
@@ -2433,6 +2457,7 @@ impl AuthorizationEndpoint {
         let wants_consent =
             words(&s(q.get("prompt"))).iter().any(|p| p == "consent");
         let Some(screen) = self.consent.as_ref() else {
+            self.spend_launch(session, &client_id);
             return self.issue(ask, q, types, session).await;
         };
         let register = &screen.register;
@@ -2543,7 +2568,16 @@ impl AuthorizationEndpoint {
             .map(|r| s(r.get("scope")))
             .collect();
         register.note_applied(&username, &client_id, &applied);
+        self.spend_launch(session, &client_id);
         self.issue(ask, q, types, session).await
+    }
+
+    /// The launch of this client is spent, where the session holds one.
+    fn spend_launch(&self, session: &Json, client_id: &str) {
+        let held = session["launches"].get(client_id);
+        if held.is_some_and(|at| crate::js::truthy(Some(at))) {
+            self.sign_on.take_launch(&s(session.get("id")), client_id);
+        }
     }
 
     /// `authorizationReturnQuery(req, q)`: the request with `prompt`
@@ -2802,6 +2836,31 @@ impl AuthorizationEndpoint {
                 .await;
             }
             scope = s(narrowed.get("scope"));
+        }
+        // THE CODE IS WHAT IS ASKED ABOUT, whatever the response type is: a
+        // rule that decides the code flow decides the implicit one. A
+        // session whose sign-in mechanism the application does not allow is
+        // refused here; Node sends the person to sign in again, on a screen
+        // that offers what is allowed, which this one does not yet do.
+        if let Err(refused) = self.issuance.check(&crate::issuance::Question {
+            kind: crate::issuance::kind::AUTHORIZATION_CODE,
+            application: &client_id,
+            subject: &IssuanceSubject {
+                application: false,
+                name: username.clone(),
+                authenticated: signed_in,
+            },
+            scope: &scope,
+            grant: "authorization_code",
+            act: &Json::Null,
+            session_id: &session_id,
+        }) {
+            return back(
+                refused.authorization_code,
+                "access_denied",
+                &refused.why,
+            )
+            .await;
         }
         let plan = crate::token_endpoint::plan_for(
             self.clients.as_ref(),

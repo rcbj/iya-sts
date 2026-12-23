@@ -157,11 +157,39 @@ pub struct Shells {
     pub hides_step_ids: bool,
 }
 
+/// `BLANK_PAGE`: the front page of a realm that hides the product.
+const BLANK_PAGE: &str = "<!doctype html><html><head><meta \
+    charset=\"utf-8\"><title></title></head><body></body></html>";
+
+/// Where the documentation of this release is.
+pub const DOCS_URL: &str = "https://rcbj.github.io/iya-sts/v1.2.x/";
+
 const LOADING: &str = "<p class=\"sub\">Loading&hellip;</p>";
 
 impl Shells {
     fn prefix(&self) -> String {
         self.registry.current_prefix()
+    }
+
+    /// One message of a shell's `<noscript>`, in the request's language.
+    fn said(&self, request: &HeaderMap, key: &str, english: &str) -> String {
+        let t = self.surfaces.translator(request, "", "");
+        crate::shell::said(&t, &format!("browser.noscript.{key}"), english, &[])
+    }
+
+    /// The heading and the notice of the shells drawn as a card.
+    fn unscripted(
+        &self,
+        request: &HeaderMap,
+        page: &str,
+        title: &str,
+        english: &str,
+    ) -> String {
+        format!(
+            "<h1>{}</h1><div class=\"err\">{}</div>",
+            self.said(request, &format!("{page}.title"), title),
+            self.said(request, page, english)
+        )
     }
 
     /// The front door's shell (`Home.shellDocument()`).
@@ -172,7 +200,6 @@ impl Shells {
             ("data-sts-authn".to_string(), authn_at.to_string()),
         ];
         attributes.extend(self.surfaces.locale_attributes(request, "", ""));
-        let docs = "https://rcbj.github.io/iya-sts/";
         self.surfaces.document(
             request,
             &ShellSpec {
@@ -185,12 +212,20 @@ impl Shells {
                         .into(),
                 close: "</div></div>".into(),
                 noscript: format!(
-                "<div class=\"warn\">This front page is a script that runs in \
-                 your browser and draws itself from <code>/home-api</code>; \
-                 with scripts blocked there is nothing it can show. The \
-                 documentation is at <a href=\"{0}\">{0}</a>.</div>",
-                docs
-            ),
+                    "<div class=\"warn\">{} {} <a href=\"{2}\">{2}</a>.</div>",
+                    crate::shell::said(
+                        &self.surfaces.translator(request, "", ""),
+                        "browser.noscript.home",
+                        "This front page is a script that runs in your \
+                         browser and draws itself from <code>/home-api\
+                         </code>; with scripts blocked there is nothing it \
+                         can show.",
+                        &[("api", "/home-api")]
+                    ),
+                    self.said(request, "home.docs", "The documentation is at"),
+                    DOCS_URL
+                ),
+                leaving_notice: true,
                 loading: LOADING.into(),
                 footer: true,
                 ..ShellSpec::default()
@@ -229,11 +264,20 @@ impl Shells {
                 warn_fold(&esc_apos(why), "This console cannot sign in here")
             }),
             noscript: warn_fold(
-                "This console is a script that runs in your browser and draws \
-                 every page from <code>/admin-api</code>; with scripts blocked \
-                 there is nothing it can show.",
-                "Scripts are blocked",
+                &self.said(
+                    request,
+                    "console",
+                    "This console is a script that runs in your browser and \
+                     draws every page from <code>/admin-api</code>; with \
+                     scripts blocked there is nothing it can show.",
+                ),
+                &crate::error_page::text(
+                    &self.surfaces.translator(request, "", ""),
+                    "browser.noscript.console.title",
+                    &[],
+                ),
             ),
+            leaving_notice: true,
             loading: "<p class=\"lede\">Signing in&hellip;</p>".into(),
             apos: true,
             footer: true,
@@ -270,11 +314,17 @@ impl Shells {
                 };
                 format!("<div class=\"err\">{}</div>", crate::escape_html(why))
             }),
-            noscript: "<div class=\"err\">This portal is a script that runs in \
-                       your browser and draws every page from \
-                       <code>/account-api</code>; with scripts blocked there is \
-                       nothing it can show.</div>"
-                .into(),
+            noscript: format!(
+                "<div class=\"err\">{}</div>",
+                self.said(
+                    request,
+                    "portal",
+                    "This portal is a script that runs in your browser and \
+                     draws every page from <code>/account-api</code>; with \
+                     scripts blocked there is nothing it can show.",
+                )
+            ),
+            leaving_notice: true,
             loading: LOADING.into(),
             footer: true,
             ..ShellSpec::default()
@@ -312,8 +362,11 @@ impl Shells {
                     };
                     format!("<p class=\"err\">{}</p>", crate::escape_html(why))
                 }),
-                noscript: "<p class=\"err\">This page needs its script.</p>"
-                    .into(),
+                noscript: format!(
+                    "<p class=\"err\">{}</p>",
+                    self.said(request, "report", "This page needs its script.")
+                ),
+                leaving_notice: true,
                 loading: LOADING.into(),
                 footer: true,
                 ..ShellSpec::default()
@@ -356,12 +409,14 @@ impl Shells {
                 script: "/authn/signin.js".into(),
                 open: "<div class=\"card\">".into(),
                 close: "</div>".into(),
-                noscript:
-                    "<h1>Sign in</h1><div class=\"err\">This sign-in page is a \
-                       script that runs in your browser, and with scripts \
-                       blocked there is nothing it can show. Allow scripts for \
-                       this page to sign in.</div>"
-                        .into(),
+                noscript: self.unscripted(
+                request,
+                "signin",
+                "Sign in",
+                "This sign-in page is a script that runs in your browser, and \
+                 with scripts blocked there is nothing it can show. Allow \
+                 scripts for this page to sign in.",
+            ),
                 loading: LOADING.into(),
                 footer: true,
                 ..ShellSpec::default()
@@ -414,11 +469,14 @@ impl Shells {
             script: "/oauth2/consent.js".into(),
             open: "<div class=\"card consent\">".into(),
             close: "</div>".into(),
-            noscript: "<h1>Allow access?</h1><div class=\"err\">This consent page \
-                       is a script that runs in your browser, and with scripts \
-                       blocked there is nothing it can show. Allow scripts for \
-                       this page to answer it.</div>"
-                .into(),
+            noscript: self.unscripted(
+                request,
+                "consent",
+                "Allow access?",
+                "This consent page is a script that runs in your browser, and \
+                 with scripts blocked there is nothing it can show. Allow \
+                 scripts for this page to answer it.",
+            ),
             loading: LOADING.into(),
             footer: true,
             ..ShellSpec::default()
@@ -437,12 +495,15 @@ impl Shells {
             stylesheets: vec!["/logout/signout.css".into()],
             branded: Some(true),
             script: "/logout/signout.js".into(),
-            noscript: "<h1>Sign out</h1><div class=\"err\">This sign-out page is a \
-                       script that runs in your browser, and with scripts blocked \
-                       there is nothing it can show. Allow scripts for this page \
-                       to see what you are still signed into and to sign \
-                       out.</div>"
-                .into(),
+            noscript: self.unscripted(
+                request,
+                "signout",
+                "Sign out",
+                "This sign-out page is a script that runs in your browser, and \
+                 with scripts blocked there is nothing it can show. Allow \
+                 scripts for this page to see what you are still signed into \
+                 and to sign out.",
+            ),
             loading: LOADING.into(),
             footer: true,
             ..ShellSpec::default()
@@ -496,11 +557,14 @@ impl Shells {
             script: "/gnap/interaction.js".into(),
             open: "<div class=\"card gnap\">".into(),
             close: "</div>".into(),
-            noscript: "<h1>GNAP authorization</h1><div class=\"err\">This page is a \
-                       script that runs in your browser, and with scripts blocked \
-                       there is nothing it can show. Allow scripts for this page \
-                       to answer the application that sent you here.</div>"
-                .into(),
+            noscript: self.unscripted(
+                request,
+                "gnap",
+                "GNAP authorization",
+                "This page is a script that runs in your browser, and with \
+                 scripts blocked there is nothing it can show. Allow scripts \
+                 for this page to answer the application that sent you here.",
+            ),
             loading: LOADING.into(),
             footer: true,
             ..ShellSpec::default()
@@ -524,10 +588,14 @@ impl Shells {
             script: "/federation/pages.js".into(),
             open: "<div class=\"card wide\">".into(),
             close: "</div>".into(),
-            noscript: "<h1>Federation</h1><div class=\"err\">This page is a script \
-                       that runs in your browser, and with scripts blocked there \
-                       is nothing it can show. Allow scripts for this page.</div>"
-                .into(),
+            noscript: self.unscripted(
+                request,
+                "federation",
+                "Federation",
+                "This page is a script that runs in your browser, and with \
+                 scripts blocked there is nothing it can show. Allow scripts \
+                 for this page.",
+            ),
             loading: LOADING.into(),
             footer: true,
             ..ShellSpec::default()
@@ -556,13 +624,18 @@ impl Shells {
                 open: "<div class=\"card wide describe\">".into(),
                 close: "</div>".into(),
                 noscript: format!(
-                "<h1>{}</h1><div class=\"err\">This page is a script that runs \
-                 in your browser, and with scripts blocked there is nothing it \
-                 can show. Allow scripts for this page, or add \
-                 <code>?format=json</code> for the same description as \
-                 data.</div>",
-                crate::escape_html(title).replace("&#39;", "&apos;")
-            ),
+                    "<h1>{}</h1><div class=\"err\">{}</div>",
+                    crate::escape_html(title).replace("&#39;", "&apos;"),
+                    self.said(
+                        request,
+                        "description",
+                        "This page is a script that runs in your browser, and \
+                         with scripts blocked there is nothing it can show. \
+                         Allow scripts for this page, or add \
+                         <code>?format=json</code> for the same description \
+                         as data.",
+                    )
+                ),
                 loading: LOADING.into(),
                 footer: true,
                 ..ShellSpec::default()
@@ -693,7 +766,7 @@ impl Bundles {
 /// The static surfaces' host.
 pub struct SurfaceHost {
     shells: Shells,
-    assets: PublicAssets,
+    assets: Arc<PublicAssets>,
     branding: Arc<Branding>,
     bundles: Arc<Bundles>,
     gates: RwLock<Arc<dyn SurfaceGates>>,
@@ -765,6 +838,12 @@ impl SurfaceHost {
                 Arc::new(move || from.built(bundle).map(|f| f.raw)),
             );
         }
+        let assets = Arc::new(assets);
+        let checks = assets.clone();
+        shells.surfaces.scripts.register(
+            crate::shell::CHECK_PATH,
+            Arc::new(move || Some(checks.browser_check_bytes())),
+        );
         Arc::new(SurfaceHost {
             shells,
             assets,
@@ -789,10 +868,14 @@ impl SurfaceHost {
         let version = sts_core::version::load(&root.0);
         let branding = Branding::new(Some(settings.clone()));
         let surfaces = Arc::new(Surfaces {
-            settings: Some(settings),
+            settings: Some(settings.clone()),
             catalogs,
             version,
             branding,
+            rules: crate::footer::Rules {
+                settings,
+                mode: mode.clone(),
+            },
             locales: Arc::new(crate::shell::EnglishDefault),
             scripts: ScriptBytes::default(),
         });
@@ -957,6 +1040,21 @@ impl Routes for SurfaceHost {
             if m("/healthcheck").is_some() {
                 return Some(SurfaceHost::healthcheck());
             }
+            // A REALM THAT HIDES THE PRODUCT (#3010): a blank page, and
+            // the front door's other pieces are not there.
+            if self.shells.surfaces.rules.hides_product() {
+                if m("/").is_some() {
+                    let mut blank = crate::html(BLANK_PAGE);
+                    blank.headers_mut().insert(
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static("no-store"),
+                    );
+                    return Some(blank);
+                }
+                if m("/home.js").is_some() || m("/home.css").is_some() {
+                    return None;
+                }
+            }
             if m("/").is_some() {
                 let html = self.shells.home(ask.headers, "");
                 return Some(crate::shell::serve(
@@ -973,6 +1071,9 @@ impl Routes for SurfaceHost {
             }
             if m("/web/card.css").is_some() {
                 return Some(self.assets.card(ask.headers, ask.query));
+            }
+            if m(crate::shell::CHECK_PATH).is_some() {
+                return Some(self.assets.browser_check(ask.headers));
             }
             if m("/web/footer.css").is_some() {
                 return Some(self.assets.footer(ask.headers, ask.query));
@@ -1094,5 +1195,21 @@ impl Routes for SurfaceHost {
             }
         }
         None
+    }
+    /// GET and HEAD for a file or a page of the front door, and every method
+    /// a form could send for an application's document. Asked only of a
+    /// request nothing answered, and of a preflight.
+    fn methods(&self, ask: &Ask<'_>) -> Vec<&'static str> {
+        let with = |method: &Method| {
+            let one = Ask { method, ..*ask };
+            self.answer(&one).is_some()
+        };
+        if with(&Method::PUT) {
+            return vec!["GET", "POST", "PUT", "PATCH", "DELETE"];
+        }
+        if with(&Method::GET) {
+            return vec!["GET"];
+        }
+        Vec::new()
     }
 }

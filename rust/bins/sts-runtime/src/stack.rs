@@ -101,6 +101,8 @@ pub struct Stack {
     pub authn_routes: axum::Router,
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// What may be issued, to whom, for which application.
+    policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
@@ -906,6 +908,7 @@ impl Stack {
                     mode: mode.clone(),
                 }),
             ));
+        let identity_rows = identities.users();
         let refresh_settings = settings.clone();
         // What a realm's credentials assert, which a new person is given;
         // who else holds something in a person's name; and who hears of a
@@ -999,6 +1002,25 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
+            Arc::new(crate::family_kerberos::policy::World {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                lifecycle: lifecycle.clone(),
+                register: Arc::new(
+                    crate::family_kerberos::register::Register::new(
+                        settings.clone(),
+                        mode.clone(),
+                        registry.clone(),
+                        directory.clone(),
+                        persistence.clone(),
+                        audit.clone(),
+                    ),
+                ),
+                audit: audit.clone(),
+            }),
+            None,
+        ));
         // THE CLAIM SETS, which a token is issued from and the console
         // changes: the one declaration of both stores.
         let claim_sets =
@@ -1019,6 +1041,8 @@ impl Stack {
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
                 custom,
+                policies: policies.clone(),
+                index: index.clone(),
                 claims: enroll_claims.clone(),
                 trust: trust.clone(),
                 caches: caches.clone(),
@@ -1031,7 +1055,10 @@ impl Stack {
                 persistence: persistence.clone(),
                 live: directory.clone(),
                 sessions: signin.sessions.clone(),
-                footer: sts_http::footer::facts(&version_info),
+                footer: sts_http::footer::facts(
+                    &version_info,
+                    Some(surfaces.shells().surfaces.rules.clone()),
+                ),
                 pending: signin.signin.stores.pending.clone(),
                 profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
@@ -1095,7 +1122,6 @@ impl Stack {
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
                 webauthn: signin.signin.webauthn.clone(),
-                facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
@@ -1136,6 +1162,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            policies: policies.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1157,6 +1184,8 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            identities: identity_rows,
+            people: directory_ports.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
@@ -1223,6 +1252,7 @@ impl Stack {
             signin,
             authn_routes,
             oauth,
+            policies,
             enroll,
             claims: enroll_claims,
             pki: OnceLock::new(),
@@ -1296,14 +1326,10 @@ impl Stack {
         // second.
         let realms = self.registry.list();
         let authority = crate::pki::authority(
-            &self.settings,
-            &self.mode,
+            self.settings.clone(),
+            self.mode.clone(),
             self.persistence.key_sets(),
-            realms
-                .iter()
-                .filter(|r| !r.domain.is_empty())
-                .map(|r| (r.id.clone(), r.domain.clone()))
-                .collect(),
+            self.registry.clone(),
             self.trust.authorities_changed(),
             self.certifier.branches(),
         );
@@ -1417,6 +1443,9 @@ impl Stack {
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
                     fields: self.trust.clone(),
+                    gate: Arc::new(crate::issuance::CertificateIssuance {
+                        policies: self.policies.clone(),
+                    }),
                 },
                 authority.clone(),
             );
@@ -1511,7 +1540,7 @@ mod tests {
             .contains(&"scheduler.history".to_string()));
         let response = stack
             .router()
-            .oneshot(Request::get("/oauth2/token").body(Body::empty()).unwrap())
+            .oneshot(Request::get("/nope").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), 404);

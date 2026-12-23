@@ -13,6 +13,10 @@
 //! own text, kept beside this crate (`assets/`) and held to Node's bytes
 //! by the differential harness (`tests/tools/http-differential.js`).
 
+use std::sync::Arc;
+
+use sts_core::mode::Mode;
+use sts_core::settings::Settings;
 use sts_core::version::VersionInfo;
 
 use crate::express::escape_html as esc;
@@ -29,7 +33,7 @@ const LINKS: &[(&str, &str, &str)] = &[
     (
         "documentation",
         "Documentation",
-        "https://rcbj.github.io/iya-sts/",
+        "https://rcbj.github.io/iya-sts/v1.2.x/",
     ),
     (
         "contact",
@@ -56,12 +60,37 @@ fn english(key: &str) -> &'static str {
     }
 }
 
-/// The facts a footer draws that are not words.
-#[derive(Clone, Debug)]
+/// What decides, as a page is drawn and in the realm it is drawn in, what
+/// the page may say of the product.
+#[derive(Clone)]
+pub struct Rules {
+    pub settings: Arc<Settings>,
+    pub mode: Arc<Mode>,
+}
+
+impl Rules {
+    /// `branding.hideProduct` (#3010): nothing on the page names it.
+    // A hot path: every page; no span.
+    pub fn hides_product(&self) -> bool {
+        self.settings.value_of("branding.hideProduct").as_bool()
+    }
+
+    /// `mode.publishesBuildDetail()` (#2142).
+    // A hot path: every page; no span.
+    pub fn shows_build(&self) -> bool {
+        self.mode.publishes_build_detail()
+    }
+}
+
+/// The facts a footer draws that are not words. They are made once and
+/// drawn in every realm, so what a realm shows of them is `rules`'.
+#[derive(Clone)]
 pub struct Facts {
     pub version: String,
     pub build_info: String,
     pub year: String,
+    /// `None` shows everything.
+    pub rules: Option<Rules>,
 }
 
 /// `version.buildInfo()`: the build line for a footer's title.
@@ -98,10 +127,14 @@ pub fn build_info(v: &VersionInfo) -> String {
     )
 }
 
-/// `version.buildId()`: the build instant's digits and the commit, the key
-/// the catalogs' addresses are cached by.
+/// `version.buildKey()`: the image build's random key, which the catalogs'
+/// addresses are cached by. A build without one is told apart by its
+/// instant's digits and its commit (`buildId()`).
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn build_id(v: &VersionInfo) -> String {
+pub fn build_key(v: &VersionInfo) -> String {
+    if !v.key.is_empty() {
+        return v.key.clone();
+    }
     let at: String = v.built_at.chars().filter(char::is_ascii_digit).collect();
     let at = if at.is_empty() { "0".to_string() } else { at };
     if v.commit.is_empty() {
@@ -113,11 +146,12 @@ pub fn build_id(v: &VersionInfo) -> String {
 
 /// `PageFooter.facts()`.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn facts(v: &VersionInfo) -> Facts {
+pub fn facts(v: &VersionInfo, rules: Option<Rules>) -> Facts {
     Facts {
         version: v.version.clone(),
         build_info: build_info(v),
         year: chrono::Utc::now().format("%Y").to_string(),
+        rules,
     }
 }
 
@@ -147,9 +181,28 @@ fn word(
     out
 }
 
-/// `WebFooter.html()`: the `<footer>` element.
+/// `PageFooter.html()`: the `<footer>` element, or nothing at all where the
+/// realm leaves the product out.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn html(t: Option<&Translator<'_>>, facts: &Facts) -> String {
+    if facts.rules.as_ref().is_some_and(Rules::hides_product) {
+        return String::new();
+    }
+    let shown = facts.rules.as_ref().is_none_or(Rules::shows_build);
+    let (version, build_info) = if shown {
+        (facts.version.as_str(), facts.build_info.as_str())
+    } else {
+        ("", "")
+    };
+    let named = if version.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"sts-footer-version\" title=\"{}\">{}</div>",
+            esc(build_info),
+            esc(&word(t, "version", &[("version", version)]))
+        )
+    };
     let links: String = LINKS
         .iter()
         .map(|(key, _, href)| {
@@ -166,17 +219,15 @@ pub fn html(t: Option<&Translator<'_>>, facts: &Facts) -> String {
          data-sts-footer-build=\"{}\" data-sts-footer-year=\"{}\"><ul \
          class=\"sts-footer-links\" aria-label=\"{}\">{}</ul><ul \
          class=\"sts-footer-social\" aria-label=\"{}\">{}</ul><div \
-         class=\"sts-footer-copyright\">{}</div><div \
-         class=\"sts-footer-version\" title=\"{}\">{}</div></footer>",
-        esc(&facts.version),
-        esc(&facts.build_info),
+         class=\"sts-footer-copyright\">{}</div>{}</footer>",
+        esc(version),
+        esc(build_info),
         esc(&facts.year),
         esc(&word(t, "linksLabel", &[])),
         links,
         esc(&word(t, "socialLabel", &[])),
         SOCIAL_ITEMS,
         esc(&word(t, "copyright", &[("years", &years(&facts.year))])),
-        esc(&facts.build_info),
-        esc(&word(t, "version", &[("version", &facts.version)]))
+        named
     )
 }

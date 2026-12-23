@@ -546,6 +546,7 @@ async fn token_endpoint() {
                 claims: Arc::new(LocalClaims::default()),
                 dpop: dpop.clone(),
                 gated: Arc::new(sts_oauth::authorize::NoGatedScopes),
+                issuance: Arc::new(Issues),
                 people: Arc::new(NoPeople),
                 sessions: Arc::new(NoSessions),
                 limits: None,
@@ -558,6 +559,7 @@ async fn token_endpoint() {
                 acts: None,
                 devices: None,
                 ciba: None,
+                consents: None,
             };
             let form: Vec<(String, String)> = case["form"]
                 .as_object()
@@ -619,6 +621,14 @@ async fn token_endpoint() {
             }
             let got = json!({ "status": answer.status, "headers": got_headers,
                               "body": got_body, "token": got_token });
+            // The pre-authorized code grant is Node's; the list a refusal
+            // names holds it once the token endpoint answers it.
+            if let Some(said) = want_body["error_description"].as_str() {
+                want_body["error_description"] = json!(said.replace(
+                    "'urn:ietf:params:oauth:grant-type:pre-authorized_code',",
+                    "",
+                ));
+            }
             let want = json!({ "status": case["status"], "headers": want_headers,
                                "body": want_body, "token": want_token });
             if got != want {
@@ -688,5 +698,24 @@ async fn refresh_tokens_both_ways() {
                 .unwrap(),
         )
         .unwrap();
+    }
+}
+
+/// Everything may be issued: what these vectors are about is asked after.
+struct Issues;
+impl sts_oauth::issuance::IssuanceGate for Issues {
+    fn check(
+        &self,
+        _: &sts_oauth::issuance::Question<'_>,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+    fn role_to_choose(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
     }
 }

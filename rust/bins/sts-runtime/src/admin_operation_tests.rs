@@ -578,3 +578,41 @@ async fn an_application_has_a_policy_of_its_own_and_says_where_it_starts() {
     assert_eq!(of(&second).first("xacmlorphanedat"), None);
     stack.stop().await;
 }
+
+#[tokio::test]
+async fn an_owner_of_a_group_is_given_once_and_taken_once() {
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let people = stack.admin.services.setup_ports.people().unwrap();
+    let act = |action: &str, group: &str, owner: &str| {
+        let mut body = json!({ "action": action, "group": group });
+        if !owner.is_empty() {
+            body["owner"] = json!(owner);
+        }
+        let done = request(&stack, || people.groups(&body, ""));
+        (done.answer, done.code)
+    };
+    for name in ["crew", "leads"] {
+        assert_eq!(act("create", name, "").0["ok"], true, "{name}");
+    }
+    let (given, code) = act("add-owner", "crew", "leads");
+    assert_eq!(given["changed"], true, "{given} {code:?}");
+    assert_eq!(given["owners"][0]["kind"], "group", "{given}");
+    let dn = given["owner"].as_str().unwrap().to_string();
+    let (again, _) = act("add-owner", "crew", &dn);
+    assert_eq!(again["changed"], false, "{again}");
+    for (group, owner, code) in [
+        ("crew", "crew", codes::STS_LDAP_0136),
+        ("crew", "no-such-name", codes::STS_LDAP_0135),
+        ("crew", "", codes::STS_LDAP_0134),
+        ("no-such-group", "leads", codes::STS_LDAP_0050),
+    ] {
+        let (refused, why) = act("add-owner", group, owner);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(why, Some(code), "{refused}");
+    }
+    let (taken, code) = act("remove-owner", "crew", &dn);
+    assert_eq!(taken["owners"], json!([]), "{taken} {code:?}");
+    let (_, code) = act("remove-owner", "crew", &dn);
+    assert_eq!(code, Some(codes::STS_LDAP_0138));
+    stack.stop().await;
+}
