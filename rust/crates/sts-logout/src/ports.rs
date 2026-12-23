@@ -265,6 +265,9 @@ pub trait Krb5Port: Send + Sync {
     fn find(&self, names: &[String], realm: &str) -> Value;
     /// `signOut(names, realm)`: `{ name, realm, signedOutAt }`, or null.
     fn sign_out(&self, names: &[String], realm: &str) -> Value;
+    /// `clearSignOut(names, realm)`: the instant that was undone, or null.
+    /// Development's alone, which the caller holds.
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Value;
 }
 
 /// `ldap/ldap_server.js`: the bound connections, which may be another

@@ -50,7 +50,7 @@ use sts_directory::Directory;
 use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
 use sts_oauth::client_auth::{ClientAuth, SystemClock};
-use sts_oauth::clients::RegisterClients;
+use sts_oauth::clients::{Clients, RegisterClients};
 use sts_oauth::token_endpoint::Awaited;
 use sts_oauth::token_endpoint::{Signer, TokenAsk, TokenEndpoint};
 use sts_registers::applications::AppEnv;
@@ -73,8 +73,51 @@ impl sts_oauth::signin::MechanismPolicy for NamedPolicies {
     }
 }
 
+/// The front and the back channel, the back channel's queue declared before
+/// the store opens.
+fn logout_channels(
+    parts: &OAuthParts,
+    clients: &Arc<dyn Clients>,
+    signer: &Arc<dyn sts_oauth::token_endpoint::Signer>,
+    encryption: &sts_oauth::id_token_encryption::ClientEncryption,
+) -> Arc<sts_logout::channels::Channels> {
+    use sts_logout::backchannel::{BackChannel, LogoutTokens, KIND, STORE};
+    let queue = sts_deliveries::Deliveries::new(
+        KIND,
+        RealmMap::new(
+            &parts.lifecycle,
+            &parts.handles,
+            sts_deliveries::row::store(STORE),
+        ),
+        Arc::new(LogoutTokens {
+            settings: parts.settings.clone(),
+            clients: clients.clone(),
+            signer: signer.clone(),
+            encryption: encryption.clone(),
+            audit: parts.audit.clone(),
+            now_s: Arc::new(|| chrono::Utc::now().timestamp()),
+        }),
+        deliveries::ports(parts),
+    );
+    Arc::new(sts_logout::channels::Channels {
+        front: Arc::new(sts_logout::frontchannel::FrontChannel {
+            settings: parts.settings.clone(),
+            clients: clients.clone(),
+        }),
+        back: Arc::new(BackChannel {
+            settings: parts.settings.clone(),
+            clients: clients.clone(),
+            queue,
+            audit: parts.audit.clone(),
+            now_ms: Arc::new(sts_core::time::now_ms_f64),
+        }),
+    })
+}
+
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    /// This process's name on a row it is sending.
+    pub node_name: String,
     pub signals: crate::account_events::Signals,
     /// THE SERVICE'S claims, the ones every family is handed
     /// (`FamilyDeps.claims`): a code, a rotated refresh token, a proof's
@@ -122,6 +165,11 @@ pub struct OAuthParts {
     pub custom: Arc<crate::claim_sets::Issuing>,
 }
 
+#[path = "ciba_delivery.rs"]
+mod ciba_delivery;
+#[path = "deliveries.rs"]
+mod deliveries;
+
 /// The authorization server, built.
 pub struct OAuthStack {
     trust: Arc<crate::trust::Trust>,
@@ -151,6 +199,13 @@ pub struct OAuthStack {
     pub gnap: crate::family_gnap::Seam,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
+    /// CIBA's pings and pushes: their queue and its sweep.
+    pub ciba_delivery: ciba_delivery::CibaDelivery,
+    /// Who is told that a session ended.
+    pub channels: Arc<sts_logout::channels::Channels>,
+    /// `/oauth2/register`, and where it writes.
+    pub(crate) registration: sts_oauth::registration::ClientRegistration,
+    pub(crate) registrations: Arc<crate::client_registration::Writes>,
 }
 
 /// The person's entry for UserInfo's claims: the live directory's person
@@ -1039,6 +1094,52 @@ impl OAuthStack {
             ),
             now_ms: Arc::new(sts_core::time::now_ms_f64),
         });
+        let servers = AuthorizationServers::declare(
+            &parts.lifecycle,
+            &parts.handles,
+            settings.clone(),
+            Arc::new(sts_core::time::now_ms_f64),
+        );
+        // CIBA's requests, in Node's store (#131), and the queue their pings
+        // and pushes leave on.
+        let effects = crate::solo::AuditedEffects::new(
+            parts.audit.clone(),
+            parts.signals.clone(),
+            gnap.clone(),
+        );
+        // One store of what a client's own address published.
+        let client_keys: Arc<dyn sts_oauth::client_auth::AssertionKeys> =
+            Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
+                &crate::assertion_keys::Parts {
+                    settings: &settings,
+                    mode: &mode,
+                    persistence: &parts.persistence,
+                    trust: &parts.trust,
+                    crypto: &parts.crypto,
+                    applications: &apps,
+                    caches: &parts.caches,
+                },
+            ));
+        let encryption = sts_oauth::id_token_encryption::ClientEncryption {
+            mode: mode.clone(),
+            keys: client_keys.clone(),
+        };
+        let channels = logout_channels(&parts, &clients, &signer, &encryption);
+        let ciba = sts_oauth::ciba::CibaRequests::declare(
+            &parts.lifecycle,
+            &parts.handles,
+            settings.clone(),
+            parts.claims.clone(),
+            Arc::new(sts_core::time::now_ms_f64),
+            Arc::new(UserCodeOf(parts.directory_ports.clone())),
+            effects.clone(),
+        );
+        let ciba_delivery = ciba_delivery::CibaDelivery::declare(
+            &parts,
+            clients.clone(),
+            effects.clone(),
+            ciba.clone(),
+        );
         let tokens = Arc::new(TokenEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1052,17 +1153,7 @@ impl OAuthStack {
                             used.clone(),
                         ),
                     ),
-                    Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
-                        &crate::assertion_keys::Parts {
-                            settings: &settings,
-                            mode: &mode,
-                            persistence: &parts.persistence,
-                            trust: &parts.trust,
-                            crypto: &parts.crypto,
-                            applications: &apps,
-                            caches: &parts.caches,
-                        },
-                    )),
+                    client_keys.clone(),
                     Arc::new(SystemClock),
                 )
                 .with_issuers(Arc::new(
@@ -1084,6 +1175,7 @@ impl OAuthStack {
             crypto: parts.crypto.clone(),
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                encryption,
                 custom: Some(parts.custom.clone()),
                 settings: settings.clone(),
                 clients: clients.clone(),
@@ -1143,31 +1235,13 @@ impl OAuthStack {
                     Arc::new(sts_core::time::now_ms_f64),
                 ),
             ),
-            // CIBA's requests, in Node's store (#131): the grant is
-            // redeemed here, and a poll client's request answered here.
-            ciba: Some(sts_oauth::ciba::CibaRequests::declare(
-                &parts.lifecycle,
-                &parts.handles,
-                settings.clone(),
-                parts.claims.clone(),
-                Arc::new(sts_core::time::now_ms_f64),
-                Arc::new(UserCodeOf(parts.directory_ports.clone())),
-                crate::solo::AuditedEffects::new(
-                    parts.audit.clone(),
-                    parts.signals.clone(),
-                    gnap.clone(),
-                ),
-            )),
+            ciba: Some(ciba),
             consents: Some(consents.clone()),
             offers: Default::default(),
+            servers: Some(servers.clone()),
             sightings: Default::default(),
         });
-        let servers = AuthorizationServers::declare(
-            &parts.lifecycle,
-            &parts.handles,
-            settings.clone(),
-            Arc::new(sts_core::time::now_ms_f64),
-        );
+        ciba_delivery.mints_through(tokens.clone());
         let for_caps = (
             settings.clone(),
             mode.clone(),
@@ -1271,9 +1345,36 @@ impl OAuthStack {
             footer: parts.footer.clone(),
             // The incident ID the request's call-log row will carry.
             incident: Arc::new(sts_http::call_log::reserve_incident),
-            channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
+            channels: channels.clone(),
         });
+        let registrations =
+            Arc::new(crate::client_registration::Writes::default());
+        let registration = sts_oauth::registration::ClientRegistration {
+            settings: settings.clone(),
+            mode: mode.clone(),
+            applications: apps.clone(),
+            statements: sts_oauth::software_statement::SoftwareStatements {
+                settings: settings.clone(),
+                applications: apps.clone(),
+                auth: tokens.auth.clone(),
+                signer: signer.clone(),
+            },
+            encryption: sts_oauth::id_token_encryption::ClientEncryption {
+                mode: mode.clone(),
+                keys: client_keys.clone(),
+            },
+            keys: client_keys.clone(),
+            register: registrations.clone(),
+            documents: Arc::new(crate::client_registration::Fetched {
+                trust: parts.trust.clone(),
+                settings: settings.clone(),
+            }),
+            random_id: Arc::new(random_id),
+            now_s: Arc::new(|| chrono::Utc::now().timestamp()),
+        };
         Arc::new(OAuthStack {
+            registration,
+            registrations,
             trust: parts.trust,
             copy: crate::live_copy::LiveCopy::new(
                 settings.clone(),
@@ -1282,6 +1383,8 @@ impl OAuthStack {
                 directory.clone(),
             ),
             console_claim,
+            channels,
+            ciba_delivery,
             logout,
             pairwise,
             gnap,
@@ -1298,6 +1401,21 @@ impl OAuthStack {
             consent,
             userinfo,
         })
+    }
+
+    /// The outbound queues, as `/admin-api/deliveries` lists them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn outbound(
+        &self,
+    ) -> Vec<crate::admin_families::deliveries::OutboundKind> {
+        let logout = crate::admin_families::deliveries::OutboundKind {
+            id: "backchannel-logout",
+            title: "Back-Channel Logout Tokens",
+            page: "/admin/logout",
+            noun: sts_logout::backchannel::NOUN,
+            queue: self.channels.back.queue.clone(),
+        };
+        vec![logout, self.ciba_delivery.listed()]
     }
 
     /// The application register's directory, refilled from the live one:
@@ -1696,6 +1814,7 @@ impl OAuthStack {
             })
             .fallback(par_method_not_allowed),
         );
+        let routes = self.registration_routes(&h, routes);
         // `/docs`, `/policy`, `/tos`: the documents the metadata links to.
         let routes = routes.route(
             "/docs",
@@ -1732,7 +1851,8 @@ impl OAuthStack {
         )
     }
 
-    fn arrived(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn arrived(
         &self,
         http: &sts_http::HttpLayer,
         request: &AxumRequest,
@@ -2257,6 +2377,55 @@ impl OAuthStack {
             .into_response()
     }
 
+    /// `asMetadata()` outside a request (`asTruthRequest()`): what this
+    /// service says of the default authorization server, with that one's
+    /// own profile on it or not.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn own_document(&self, profiled: bool) -> Json {
+        let base = self.own_base();
+        let own = self.servers.fapi_of(named::DEFAULT_ID);
+        let built = named::inside_fapi(own, || {
+            sts_oauth::metadata::as_metadata(
+                &sts_oauth::metadata::MetadataInputs {
+                    settings: &self.settings,
+                    mode: &self.mode,
+                    base: &base,
+                    ui_locales: offered(&self.catalogs),
+                    grant_types: self.tokens.grant_types_supported(),
+                    details_types: self.tokens.rich().types_supported(),
+                    mtls_available: self
+                        .settings
+                        .value_of("global.https")
+                        .as_bool(),
+                    realm_base: &base,
+                },
+            )
+        });
+        if profiled {
+            self.servers
+                .capabilities_of(named::DEFAULT_ID, built, "oauth")
+        } else {
+            built
+        }
+    }
+
+    /// Where this service is reached, with no request to say so.
+    fn own_base(&self) -> String {
+        let pinned = self.settings.value_of("global.publicBaseUrl");
+        let pinned = pinned.as_str().trim().trim_end_matches('/').to_string();
+        let origin = if pinned.is_empty() {
+            let secure = self.settings.value_of("global.https").as_bool();
+            format!(
+                "{}://localhost:{}",
+                if secure { "https" } else { "http" },
+                self.settings.value_of("global.port").as_int()
+            )
+        } else {
+            pinned
+        };
+        format!("{origin}{}", self.registry.current_prefix())
+    }
+
     /// `issuerPathTarget(raw)`: `[realm/<id>][/<server>]` — a realm that
     /// exists, named only where no realm is entered yet, and at most one
     /// server segment of the profile id's shape; `None` names nothing.
@@ -2352,7 +2521,8 @@ impl OAuthStack {
     /// `forProfile(handler)`: a route under `/<as>/…` answered for that
     /// authorization server, created on first sight; a malformed name is
     /// refused `invalid_request` (`STS-OAUTH-0186`).
-    async fn for_profile<F, Fut>(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn for_profile<F, Fut>(
         self: Arc<Self>,
         server: String,
         handler: F,

@@ -175,6 +175,7 @@ impl Credentials for Facts<'_> {
             serial_hex: s(&identity["serialHex"]).into(),
             fingerprint: s(&identity["fingerprint"]).into(),
             stored: b(&identity["stored"]),
+            still_held: self.case["held"] != json!(false),
             why: s(&identity["why"]).into(),
         })
     }

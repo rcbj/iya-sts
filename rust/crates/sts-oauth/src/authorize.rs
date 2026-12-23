@@ -1988,6 +1988,7 @@ impl AuthorizationEndpoint {
             signer.as_ref(),
             fields,
             &registered,
+            crate::token_algorithms::response_default(&self.settings),
             &ask.base,
             client_id,
             ((self.now_ms)() / 1000.0).floor() as i64,

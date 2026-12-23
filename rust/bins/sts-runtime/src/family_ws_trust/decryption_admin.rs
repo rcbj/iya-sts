@@ -2,13 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! AN APPLICATION'S WS-TRUST DECRYPTION KEY PAIR on `/admin-api`
-//! (`ws-trust/ws_decryption_key.ts`): one uploaded, and one taken off.
-//! `sts_ws_trust::decryption_key` decides; this writes the entry, and says
-//! what the entry holds now. No answer carries the private key.
-//!
-//! ISSUING ONE IS NOT HERE: it needs the authority's encryption leaf
-//! (`pki.issueEncryptionKeyPair()`), which `sts-pki` does not make yet, so
-//! that operation still answers that it is not ported.
+//! (`ws-trust/ws_decryption_key.ts`): one issued by the realm's authority,
+//! one uploaded, and one taken off. `sts_ws_trust::decryption_key` decides;
+//! this writes the entry, and says what the entry holds now. No answer
+//! carries the private key.
 
 use std::sync::Mutex;
 
@@ -23,6 +20,7 @@ use sts_crypto::wss_keys::wss_thumbprint_sha1;
 use sts_directory::EntryExt as _;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
+use sts_pki::authority::signing_key::{EncryptionHolder, SigningKeySpec};
 use sts_pki::listener::split_pem_certificates;
 use sts_pki::path::entry::name_lines;
 use sts_pki::x509::keys::pem_to_der;
@@ -30,8 +28,9 @@ use sts_pki::x509::read::Certificate;
 use sts_registers::applications::write::How;
 use sts_registers::applications::Marked;
 use sts_ws_trust::decryption_key::{
-    common_name_for, Actor, CertificateFacts, Desk, KeyAudit, KeyEvent,
-    KeyRegistry, NewKeyPair, NotWritten, Refused, DEFAULT_KEY_ALG,
+    common_name_for, Actor, CertificateFacts, Desk, IssueRequest, IssuedPair,
+    KeyAudit, KeyEvent, KeyIssuer, KeyRegistry, KeySource, NewKeyPair,
+    NotWritten, Refused, DEFAULT_KEY_ALG,
 };
 
 use super::WsTrust;
@@ -220,6 +219,50 @@ impl KeyAudit for Entries<'_> {
     }
 }
 
+impl KeyIssuer for Entries<'_> {
+    fn issue(&self, asked: &IssueRequest) -> Result<IssuedPair, Vec<String>> {
+        let Some(authority) = self.0.keys.authority.get() else {
+            return Err(vec!["There is no certificate authority here.".into()]);
+        };
+        let made = authority.issue_encryption_key(
+            &realm::current_id(),
+            EncryptionHolder::Application,
+            &SigningKeySpec {
+                identifier: asked.application.clone(),
+                common_name: asked.common_name.clone(),
+                key_alg: Some(asked.key_alg.clone()),
+                days: asked.days.map_or(0, i64::from),
+                ..SigningKeySpec::default()
+            },
+        );
+        let key = made.map_err(|refusal| refusal.errors)?;
+        Ok(IssuedPair {
+            pair: NewKeyPair {
+                certificate_pem: key.certificate_pem,
+                chain_pem: key.chain_pem.concat(),
+                private_key_pem: key.private_key_pem,
+                source: KeySource::Issued,
+            },
+            key_alg: key.key_alg,
+            facts: CertificateFacts {
+                subject: key.subject,
+                serial_hex: key.serial_hex,
+            },
+            not_after: key.not_after,
+        })
+    }
+}
+
+/// `Math.floor(Number(body.days))`, where it is a number above zero.
+fn days_of(body: &Json) -> Option<u32> {
+    let days = match &body["days"] {
+        Json::String(text) => text.trim().parse::<f64>().ok(),
+        given => given.as_f64(),
+    };
+    days.filter(|days| days.is_finite() && *days >= 1.0)
+        .map(|days| days as u32)
+}
+
 /// `summary(pem)`.
 fn summary(pem: &str) -> Json {
     let read = pem_to_der(pem).map_err(|e| e.to_string()).and_then(|der| {
@@ -298,7 +341,7 @@ impl WsTrust {
         })
     }
 
-    /// The two acts; `None` for any other.
+    /// The three acts; `None` for any other.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn administer(&self, asked: &Asked<'_>) -> Option<Answered> {
         let body = asked.body;
@@ -316,6 +359,15 @@ impl WsTrust {
         tokio::task::block_in_place(|| {
             self.shared.door.refresh();
             let done = match asked.action {
+                "issue-wstrust-decryption-key" => desk
+                    .issue_request(
+                        &application,
+                        &said(body, "keyAlg"),
+                        days_of(body),
+                    )
+                    .and_then(|wanted| {
+                        desk.record_issued(&wanted, entries.issue(&wanted))
+                    }),
                 "upload-wstrust-decryption-key" => desk.upload(
                     &application,
                     &said(body, "certificate"),

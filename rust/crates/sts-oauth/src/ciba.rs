@@ -10,17 +10,17 @@
 //! endpoint (section 10.1), the one token response of an approval claimed
 //! across the cluster (`oauth.ciba`).
 //!
-//! NOT HERE, each Node's still, and what answers meanwhile:
-//! signed requests and FAPI-CIBA, and ping and push delivery on the shared
-//! outbound queue with its sweep job ([`CibaNotices`]): until something
-//! delivers them, an answer to a ping or push request is refused before it
-//! is claimed, so that Node can still give it. The rows are Node's shape
-//! both ways. Grant Management (#142)
+//! What an answered request sends its client is [`CibaNotices`]'
+//! (`ciba_notices.rs`, on the shared outbound queue). Where nothing delivers
+//! it, an answer to a ping or push request is refused before it is claimed.
+//!
+//! NOT HERE, each Node's still: signed requests and FAPI-CIBA. The rows are
+//! Node's shape both ways. Grant Management (#142)
 //! is not ported: a request carrying a grant plan is issued with the plan's
 //! scope, and the plan is not checked against, nor applied to, the grant
 //! register.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::release_unless_committed;
@@ -57,7 +57,13 @@ pub trait UserCodes: Send + Sync {
 pub trait CibaNotices: Send + Sync {
     /// `notifyAnswered(record)`: queued for delivery, and never an error to
     /// the person who answered.
-    fn answered<'a>(&'a self, record: &'a Json) -> Awaited<'a, ()>;
+    fn answered<'a>(
+        &'a self,
+        requests: &'a CibaRequests,
+        record: &'a Json,
+    ) -> Awaited<'a, ()>;
+    /// A push request nobody answered in time.
+    fn expired(&self, record: &Json);
 }
 
 /// The requests, and the claims.
@@ -69,8 +75,9 @@ pub struct CibaRequests {
     pub user_codes: Arc<dyn UserCodes>,
     /// The audit log and the account signals.
     pub effects: Arc<dyn AppEffects>,
-    /// `None` until the outbound queue delivers a ping or a push.
-    pub notices: Option<Arc<dyn CibaNotices>>,
+    /// What delivers a ping or a push. Set once, after the token endpoint
+    /// that mints what a push carries.
+    pub notices: OnceLock<Arc<dyn CibaNotices>>,
 }
 
 impl CibaRequests {
@@ -105,7 +112,7 @@ impl CibaRequests {
             now_ms,
             user_codes,
             effects,
-            notices: None,
+            notices: OnceLock::new(),
         })
     }
 
@@ -119,17 +126,67 @@ impl CibaRequests {
         crate::grants::setting_number(&self.settings, key)
     }
 
-    /// `expire(record)` for a request no notification is owed for; a push
-    /// request's expiry notification is Node's (see the module header).
+    /// `expire(record)`: a push client is told, a poll or ping client finds
+    /// out when it asks.
     fn expire(&self, record: &mut Json) {
         record["state"] = json!("expired");
         record["finishedAt"] = crate::js::number((self.now_ms)());
-        if record["mode"] != "push" {
-            if let Some(m) = record.as_object_mut() {
-                m.remove("authReqId");
+        if record["mode"] == "push" {
+            if let Some(notices) = self.notices.get() {
+                notices.expired(record);
             }
         }
+        if let Some(m) = record.as_object_mut() {
+            m.remove("authReqId");
+        }
         self.save(record);
+    }
+
+    /// The tokens of an approved push were minted, or could not be.
+    #[tracing::instrument(level = "debug", skip(self, record))]
+    pub fn pushed(&self, record: &Json, minted: bool) {
+        let mut record = record.clone();
+        record["state"] = json!(if minted { "redeemed" } else { "failed" });
+        record["redeemedAt"] = crate::js::number((self.now_ms)());
+        self.save(&record);
+    }
+
+    /// `forgetId(record)`: the `auth_req_id` leaves the row once nothing
+    /// here will send it again (#614).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn forget_id(&self, record: &Json) {
+        let key = crate::js::string_of(record.get("key"));
+        self.requests.update(&key, |row| {
+            if let Some(m) = row.as_object_mut() {
+                m.remove("authReqId");
+            }
+        });
+    }
+
+    /// `sweepRequests()`: in the ambient realm, requests nobody answered
+    /// expired, and what finished longer ago than an hour dropped.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sweep(&self) -> Json {
+        let now = (self.now_ms)();
+        let (mut expired, mut dropped) = (0, 0);
+        for (key, mut record) in self.requests.entries() {
+            if record["state"] == "pending" {
+                if num(record.get("expiresAt")) <= now {
+                    self.expire(&mut record);
+                    expired += 1;
+                }
+                continue;
+            }
+            let ended = ["finishedAt", "redeemedAt", "expiresAt"]
+                .into_iter()
+                .map(|member| num(record.get(member)))
+                .find(|at| *at > 0.0)
+                .unwrap_or(0.0);
+            if ended < now - RETENTION_MS && self.requests.delete(&key) {
+                dropped += 1;
+            }
+        }
+        json!({ "expired": expired, "dropped": dropped })
     }
 
     /// `pendingFor(username)`: every request still waiting for a person,
@@ -345,7 +402,7 @@ impl CibaRequests {
     ) -> Result<Json, Unanswered> {
         let found = self.answerable(id, username)?;
         let client = crate::js::string_of(found.get("clientId"));
-        if found["mode"] != "poll" && self.notices.is_none() {
+        if found["mode"] != "poll" && self.notices.get().is_none() {
             // Before the claim: the client would wait for a notification
             // that is never sent.
             tracing::error!(
@@ -402,8 +459,8 @@ impl CibaRequests {
             "detail": { "mode": record["mode"], "scope": record["scope"],
                         "bindingMessage": record["bindingMessage"] },
         }));
-        if let Some(notices) = &self.notices {
-            notices.answered(&record).await;
+        if let Some(notices) = self.notices.get() {
+            notices.answered(self, &record).await;
         }
         Ok(record)
     }

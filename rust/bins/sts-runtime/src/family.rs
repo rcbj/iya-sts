@@ -34,6 +34,15 @@ pub trait FamilyListener: Send + Sync {
     fn listen(&self, host: &str) -> Result<(), String>;
 }
 
+/// A certificate a family holds, for the catalogue of them all.
+pub struct HeldCertificate {
+    pub pem: String,
+    /// Where it appears, as the page says it.
+    pub label: String,
+    /// The page's name for its source.
+    pub at: &'static str,
+}
+
 /// One protocol family. Everything but its name has a default, so a family
 /// says only what it has.
 pub trait Family: Send + Sync {
@@ -66,6 +75,11 @@ pub trait Family: Send + Sync {
     /// that issues or that has a socket of its own is built over.
     fn opened(&self, services: &Opened) {
         let _ = services;
+    }
+
+    /// The certificates it signs or is verified with in the ambient realm.
+    fn certificates(&self) -> Vec<HeldCertificate> {
+        Vec::new()
     }
 
     /// The process is stopping: nothing more is accepted on its sockets.
@@ -135,6 +149,10 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// What was issued that is no JWT (`admin_stats.artifacts`).
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
+    pub logout_wallet: Arc<sts_logout::wiring::Oid4vcSlot>,
+    pub logout_kerberos: Arc<sts_logout::wiring::Krb5Slot>,
     /// Where a metadata document written on an application's page goes.
     pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
@@ -359,7 +377,7 @@ pub struct Shared {
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
     /// Filled by OpenID4VC, for the portal's own wallet page.
-    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
+    pub(crate) wallet: OnceLock<Arc<crate::family_oid4vc::wallet::Wallet>>,
 }
 
 impl Shared {
@@ -403,6 +421,7 @@ impl Shared {
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
         }
+        shared.deps.oauth.registrations.through(shared.clone());
         shared
     }
 
@@ -519,6 +538,11 @@ impl Families {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn opened(&self, services: &Opened) {
         self.0.iter().for_each(|f| f.opened(services));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn certificates(&self) -> Vec<HeldCertificate> {
+        self.0.iter().flat_map(|f| f.certificates()).collect()
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

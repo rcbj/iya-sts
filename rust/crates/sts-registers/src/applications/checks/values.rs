@@ -1271,7 +1271,7 @@ pub fn saml_certificate_problem(
     if !problem.is_empty() {
         return problem;
     }
-    let bytes = sts_crypto::b64::decode_loose(&der).unwrap_or_default();
+    let bytes = sts_crypto::b64::decode_as_node(&der);
     match reg
         .effects
         .certificate_registration_problem("saml-signer", &bytes)

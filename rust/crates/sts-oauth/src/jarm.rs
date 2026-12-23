@@ -31,9 +31,6 @@ use crate::token_endpoint::Signer;
 pub const MODES: [&str; 4] =
     ["jwt", "query.jwt", "fragment.jwt", "form_post.jwt"];
 
-/// `DEFAULT_SIGNING_ALG`.
-pub const DEFAULT_SIGNING_ALG: &str = "RS256";
-
 /// `isJarm(mode)`.
 #[tracing::instrument(level = "trace")]
 pub fn is_jarm(mode: &str) -> bool {
@@ -69,6 +66,7 @@ pub async fn respond(
     signer: &dyn Signer,
     fields: &[(String, String)],
     registered: &Json,
+    default_alg: &str,
     issuer: &str,
     client_id: &str,
     now_s: i64,
@@ -83,7 +81,7 @@ pub async fn respond(
     let sign_alg = {
         let asked = text("authorization_signed_response_alg");
         if asked.is_empty() {
-            DEFAULT_SIGNING_ALG.to_string()
+            default_alg.to_string()
         } else {
             asked
         }

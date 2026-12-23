@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_spiffe::authority::svid::{
     spiffe_id_from_csr, JwtSvid, SvidAsk, X509Svid,
@@ -54,6 +54,16 @@ enum Named {
 }
 
 impl Spiffe {
+    /// `recordSvid()`: an SVID in the register of what was issued. `until`
+    /// is in seconds, as an SVID states it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn record_svid(&self, kind: &str, mut row: Json, until: i64) {
+        row["expiresAt"] = json!(until.saturating_mul(1000));
+        let kind = format!("SVID ({kind})");
+        let key = self.shared.deps.artifacts.record(&kind, row);
+        tracing::debug!("spiffe: {kind} recorded as {key}.");
+    }
+
     /// `auditSvid()`.
     fn audit_svid(&self, summary: String, subject: &str) {
         self.audit.audit(&json!({
@@ -151,6 +161,10 @@ impl Spiffe {
         match self.sign(&entry.spiffe_id, params.csr, ask).await {
             Ok(svid) => {
                 self.note_issued(&entry.id).await?;
+                let row = json!({ "subject": entry.spiffe_id,
+                    "entryId": entry.id, "audience": "",
+                    "serial": svid.serial_hex, "hint": entry.hint });
+                self.record_svid("X.509", row, svid.expires_at);
                 Ok((ok_status(), Some(svid_to_proto(svid, entry.hint))))
             }
             // A thread was not to be had: no fault of this item.
@@ -204,6 +218,9 @@ async fn mint_x509(
         ..SvidAsk::default()
     };
     let svid = me.sign(&wanted, ask.csr, with).await?;
+    let row = json!({ "subject": wanted, "entryId": "", "audience": "",
+                      "serial": svid.serial_hex, "hint": "" });
+    me.record_svid("X.509", row, svid.expires_at);
     me.audit_svid(format!("An X509-SVID was minted for {wanted}"), &wanted);
     Ok(wire::MintX509svidResponse {
         svid: Some(svid_to_proto(svid, String::new())),
@@ -229,7 +246,11 @@ async fn mint_jwt(
         ttl: ask.ttl.into(),
         ..SvidAsk::default()
     };
+    let to = audiences.join(" ");
     let minted = me.mint(&id, audiences, with).await?;
+    let row = json!({ "subject": id, "entryId": "", "audience": to,
+                      "serial": "", "hint": "" });
+    me.record_svid("JWT", row, minted.expires_at);
     me.audit_svid(format!("A JWT-SVID was minted for {id}"), &id);
     Ok(wire::MintJwtsvidResponse {
         svid: Some(jwt_to_proto(&id, minted, String::new())),
@@ -263,7 +284,11 @@ async fn new_jwt(
         hint: entry.hint.clone(),
         ..SvidAsk::default()
     };
+    let to = audiences.join(" ");
     let minted = me.mint(&entry.spiffe_id, audiences, with).await?;
+    let row = json!({ "subject": entry.spiffe_id, "entryId": entry.id,
+                      "audience": to, "serial": "", "hint": entry.hint });
+    me.record_svid("JWT", row, minted.expires_at);
     me.note_issued(&entry.id).await?;
     me.audit_svid(
         format!("A JWT-SVID was issued from entry {}", entry.id),

@@ -54,7 +54,8 @@ pub struct Profile {
     pub private_key: &'static str,
 }
 
-const PROFILES: [Profile; 2] = [
+/// The two assertion profiles, in the pages' order.
+pub const PROFILES: [Profile; 2] = [
     Profile {
         id: "jwt",
         rfc: "RFC 7523",
@@ -328,7 +329,27 @@ impl AssertionKeys {
             .collect()
     }
 
+    /// `recordFor()`: one person's, whether or not they hold a key pair;
+    /// `None` for nobody's name.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn record_for(&self, username: &str) -> Option<Json> {
+        let entry = self.entries.read("person", username)?;
+        Some(self.record_of(username, &entry).0)
+    }
+
     fn holder(&self, username: &str, entry: &EntryRead) -> Option<Json> {
+        let (mut out, holds) = self.record_of(username, entry);
+        // The PKI page's rows say nothing of the cap.
+        for profile in PROFILES {
+            if let Some(row) = out[profile.id].as_object_mut() {
+                row.remove("atCap");
+            }
+        }
+        holds.then_some(out)
+    }
+
+    /// `recordOf()`, and whether anything is held or declared.
+    fn record_of(&self, username: &str, entry: &EntryRead) -> (Json, bool) {
         let mut out = json!({ "username": username });
         let mut holds = false;
         for profile in PROFILES {
@@ -341,7 +362,9 @@ impl AssertionKeys {
                 declared.clone()
             };
             let sealed = entry.values(profile.private_key);
+            let at_cap = Self::counting(&keys) >= self.max_per_person();
             out[profile.id] = json!({
+                "atCap": self.max_per_person() > 0 && at_cap,
                 "hasKeyPair": keys.iter().any(|k| k["state"] == "valid"),
                 "keys": keys.into_iter()
                     .map(|one| Self::published(one, &sealed))
@@ -351,7 +374,7 @@ impl AssertionKeys {
                 "declared": !declared.is_empty(),
             });
         }
-        holds.then_some(out)
+        (out, holds)
     }
 
     /// A row as the page reads it: whether an earlier version kept its

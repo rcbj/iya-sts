@@ -13,17 +13,17 @@
 //!   the audit row are the session core's, exactly as in Node;
 //! * the TOKENS are `sts-oauth`'s register where the runtime holds one
 //!   ([`TokensPort`]): listed by holder, revoked into the ONE revocation
-//!   set; the artifact register (assertions, tickets, SVIDs — the identity
-//!   register's slice) holds nothing here yet;
+//!   set; assertions, tickets, SVIDs and credentials are `sts-registers`'
+//!   `IssuedArtifacts`;
+//! * the front and the back CHANNEL are [`crate::channels`];
+//! * the authorization CODES are `sts-oauth`'s ([`crate::codes`]);
+//! * SAML 2.0, the wallet families and Kerberos fill a [`Slot`] each when
+//!   they are built, which is after the sign-out is;
 //! * every other family answers as Node answers where that family has
-//!   nothing configured ([`Unported`]): no relying party can be notified
-//!   (the front-channel targets and the Logout Tokens are the OAuth
-//!   slice's, part two; WS-Federation, SAML and federation are their
-//!   phases'), no code, no pre-authorized code, no wallet row, no GNAP or
-//!   OAuth grant, no PCT, no directory connection, and a KDC that knows
-//!   no principal. A family with nothing configured lists nothing, so the
-//!   page says what the runtime can see — and a row Node wrote for one of
-//!   them (an `oidcClients` member on a session) ends with its session.
+//!   nothing configured ([`Unported`]): nobody is notified through
+//!   WS-Federation or a federation partner;
+//!   and there is no grant of Grant Management's, no UMA token and no
+//!   directory connection, because this runtime makes none.
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -345,6 +345,8 @@ impl IdentityKeys {
 
 /// `common/admin_stats.js` over `sts-oauth`'s token register.
 pub struct TokensPort {
+    /// What was issued that is no JWT.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     pub keys: IdentityKeys,
     pub register: Option<Arc<sts_oauth::minted::TokenRegister>>,
     pub settings: Arc<Settings>,
@@ -373,6 +375,30 @@ impl TokensPort {
     }
 }
 
+impl TokensPort {
+    /// `holdingsOf()`'s artifacts: each under its subject and, where it was
+    /// issued for somebody its subject does not name, under them.
+    fn artifacts_into(&self, out: &mut Map<String, Value>) {
+        for row in self.artifacts.list() {
+            let named =
+                |member: &str| self.keys.key_of(&or_empty(row.get(member)));
+            let (subject, person) = (named("subject"), named("person"));
+            let mut whose = vec![subject];
+            if !person.is_empty() && person != whose[0] {
+                whose.push(person);
+            }
+            for key in whose {
+                let held = out.get_mut(&key);
+                if let Some(Value::Array(list)) =
+                    held.and_then(|h| h.get_mut("artifacts"))
+                {
+                    list.push(row.clone());
+                }
+            }
+        }
+    }
+}
+
 impl StatsPort for TokensPort {
     fn holder_key_of(&self, username: &Value, sub: &Value) -> String {
         self.keys
@@ -389,6 +415,7 @@ impl StatsPort for TokensPort {
             out.insert(k.clone(), json!({ "tokens": [], "artifacts": [] }));
         }
         let Some(register) = &self.register else {
+            self.artifacts_into(&mut out);
             return out;
         };
         // THE REGISTER'S ROWS, READ THROUGH ITS ONE WALK: `revoke_where()`
@@ -429,6 +456,7 @@ impl StatsPort for TokensPort {
                 }
             }
         }
+        self.artifacts_into(&mut out);
         out
     }
 
@@ -445,19 +473,18 @@ impl StatsPort for TokensPort {
         }
     }
 
-    // The artifact register (assertions, tickets, SVIDs, credentials) is
-    // the identity register's, not in this runtime: nothing is listed, so
-    // nothing is asked for by key.
-    fn artifact_by_key(&self, _key: &str) -> Option<Value> {
-        None
+    fn artifact_by_key(&self, key: &str) -> Option<Value> {
+        self.artifacts.by_key(key)
     }
 
-    fn revoke_artifact(&self, _record: &Value, _why: &str) -> bool {
-        false
+    fn revoke_artifact(&self, record: &Value, why: &str) -> bool {
+        self.artifacts.revoke(&or_empty(record.get("key")), why)
     }
 
-    fn issued_artifacts_of_kind(&self, _kind: &str) -> Vec<Value> {
-        Vec::new()
+    fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value> {
+        let mut rows = self.artifacts.list();
+        rows.retain(|row| row["kind"] == kind);
+        rows
     }
 }
 
@@ -533,65 +560,6 @@ impl FederationSloPort for Unported {
 
     fn render_partner_logouts(&self, _targets: &[Value]) -> String {
         String::new()
-    }
-}
-
-impl OAuth2Port for Unported {
-    fn outstanding_codes_for(&self, _key: &str) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn drop_code(&self, _code: &str) {}
-
-    // The default authorization server's issuer is the realm's base.
-    fn issuer_of(&self, base: &str) -> String {
-        base.to_string()
-    }
-}
-
-impl Oid4vcPort for Unported {
-    fn pre_authorized_codes(&self) -> Vec<(String, Value)> {
-        Vec::new()
-    }
-
-    fn delete_pre_authorized_code(&self, _digest: &str) {}
-
-    fn sign_ins_awaiting_collection(&self) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn withdraw_sign_in(&self, _state: &str, _why: &str) -> bool {
-        false
-    }
-
-    fn rows_for_subject(&self, _subject: &str) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn disown(&self, _key: &str, _why: &str) -> bool {
-        false
-    }
-}
-
-impl Krb5Port for Unported {
-    fn realm(&self) -> String {
-        self.settings.value_of("krb5.realm").as_str().to_string()
-    }
-
-    fn kerberos_realm_of(&self) -> Value {
-        json!({ "enabled": self.settings.value_of("krb5.enabled").as_bool() })
-    }
-
-    fn signed_out_at(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
-    }
-
-    fn find(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
-    }
-
-    fn sign_out(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
     }
 }
 
@@ -749,23 +717,123 @@ fn result_secret() -> Vec<u8> {
     sts_crypto::b64::encode(&bytes).into_bytes()
 }
 
-/// SAML 2.0's port, which its family fills once it is built: the sign-out is
-/// made before the families are. Until then nobody is told, as with a family
-/// that is not in this runtime.
-#[derive(Default)]
-pub struct Saml2Slot(OnceLock<Weak<dyn Saml2Port>>);
+/// A family's port, which it fills once it is built: the sign-out is made
+/// before the families are. Until then, and in a process without that family,
+/// nothing of its is listed and nobody is told.
+pub struct Slot<P: ?Sized>(OnceLock<Weak<P>>);
 
-impl Saml2Slot {
+impl<P: ?Sized> Default for Slot<P> {
+    fn default() -> Slot<P> {
+        Slot(OnceLock::new())
+    }
+}
+
+impl<P: ?Sized> Slot<P> {
     /// The family's port. The first one given stands.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn set(&self, port: &Arc<dyn Saml2Port>) {
+    pub fn set(&self, port: &Arc<P>) {
         if self.0.set(Arc::downgrade(port)).is_err() {
-            tracing::debug!("logout: SAML 2.0's port was already set.");
+            tracing::debug!("logout: that family's port was already set.");
         }
     }
 
-    fn port(&self) -> Option<Arc<dyn Saml2Port>> {
+    fn port(&self) -> Option<Arc<P>> {
         self.0.get()?.upgrade()
+    }
+}
+
+/// SAML 2.0's.
+pub type Saml2Slot = Slot<dyn Saml2Port>;
+
+/// The wallet families'.
+pub type Oid4vcSlot = Slot<dyn Oid4vcPort>;
+
+/// Kerberos's.
+pub type Krb5Slot = Slot<dyn Krb5Port>;
+
+/// The back channel, for the session core, which is made before the
+/// authorization server is.
+pub type BackSlot = Slot<dyn sts_authn::ports::Backchannel>;
+
+impl sts_authn::ports::Backchannel for BackSlot {
+    fn on_expiry(&self) -> bool {
+        self.port().is_some_and(|port| port.on_expiry())
+    }
+
+    fn plan(&self, session: &Value, opts: &Value) -> Value {
+        self.port()
+            .map_or_else(|| json!([]), |port| port.plan(session, opts))
+    }
+
+    fn dispatch(&self, planned: &Value) {
+        if let Some(port) = self.port() {
+            port.dispatch(planned);
+        }
+    }
+}
+
+impl Oid4vcPort for Oid4vcSlot {
+    fn pre_authorized_codes(&self) -> Vec<(String, Value)> {
+        let port = self.port();
+        port.map(|p| p.pre_authorized_codes()).unwrap_or_default()
+    }
+
+    fn delete_pre_authorized_code(&self, digest: &str) {
+        if let Some(port) = self.port() {
+            port.delete_pre_authorized_code(digest);
+        }
+    }
+
+    fn sign_ins_awaiting_collection(&self) -> Vec<Value> {
+        self.port()
+            .map(|p| p.sign_ins_awaiting_collection())
+            .unwrap_or_default()
+    }
+
+    fn withdraw_sign_in(&self, state: &str, why: &str) -> bool {
+        self.port().is_some_and(|p| p.withdraw_sign_in(state, why))
+    }
+
+    fn rows_for_subject(&self, subject: &str) -> Vec<Value> {
+        let port = self.port();
+        port.map(|p| p.rows_for_subject(subject))
+            .unwrap_or_default()
+    }
+
+    fn disown(&self, key: &str, why: &str) -> bool {
+        self.port().is_some_and(|p| p.disown(key, why))
+    }
+}
+
+impl Krb5Port for Krb5Slot {
+    fn realm(&self) -> String {
+        self.port().map(|p| p.realm()).unwrap_or_default()
+    }
+
+    fn kerberos_realm_of(&self) -> Value {
+        self.port().map_or_else(
+            || json!({ "enabled": false }),
+            |p| p.kerberos_realm_of(),
+        )
+    }
+
+    fn signed_out_at(&self, names: &[String], realm: &str) -> Value {
+        self.port()
+            .map_or(Value::Null, |p| p.signed_out_at(names, realm))
+    }
+
+    fn find(&self, names: &[String], realm: &str) -> Value {
+        self.port().map_or(Value::Null, |p| p.find(names, realm))
+    }
+
+    fn sign_out(&self, names: &[String], realm: &str) -> Value {
+        self.port()
+            .map_or(Value::Null, |p| p.sign_out(names, realm))
+    }
+
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Value {
+        self.port()
+            .map_or(Value::Null, |p| p.clear_sign_out(names, realm))
     }
 }
 
@@ -796,7 +864,14 @@ pub struct LogoutParts {
     pub pending: sts_core::realm_store::RealmMap<Value>,
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
+    /// How the relying parties of a session are told.
+    pub channels: Arc<crate::channels::Channels>,
     pub saml2: Arc<Saml2Slot>,
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
+    pub wallet: Arc<Oid4vcSlot>,
+    pub kerberos: Arc<Krb5Slot>,
+    /// The authorization codes.
+    pub grants: Arc<sts_oauth::grants::GrantStores>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -875,20 +950,27 @@ impl LogoutStack {
                 ),
             }),
             stats: Arc::new(TokensPort {
+                artifacts: parts.artifacts,
                 keys: IdentityKeys {
                     people: parts.people.clone(),
                 },
                 register: parts.tokens.clone(),
                 settings: parts.settings.clone(),
             }),
-            frontchannel: unported.clone(),
-            backchannel: unported.clone(),
+            frontchannel: parts.channels.front.clone(),
+            backchannel: parts.channels.back.clone(),
             wsfed: unported.clone(),
             saml2: parts.saml2,
             federation_slo: unported.clone(),
-            oauth2: unported.clone(),
-            oid4vc: unported.clone(),
-            krb5: unported.clone(),
+            oauth2: Arc::new(crate::codes::Codes {
+                grants: parts.grants,
+                keys: IdentityKeys {
+                    people: parts.people.clone(),
+                },
+                now_ms: Arc::new(now_ms),
+            }),
+            oid4vc: parts.wallet,
+            krb5: parts.kerberos,
             ldap: unported.clone(),
             gnap: parts.gnap.unwrap_or_else(|| unported.clone()),
             grants: unported.clone(),

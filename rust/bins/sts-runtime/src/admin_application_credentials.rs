@@ -112,7 +112,14 @@ fn certificate_summary(pem: &str) -> Json {
     })
 }
 
-fn summaries(pem: &str) -> Vec<Json> {
+/// `pki.PURPOSES`' label of one.
+// Hot path: one row of a table.
+pub(super) fn purpose_label(id: &str) -> &'static str {
+    PURPOSES.iter().find(|p| p.id == id).map_or("", |p| p.label)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn summaries(pem: &str) -> Vec<Json> {
     let all = split_pem_certificates(pem);
     all.iter().map(|one| certificate_summary(one)).collect()
 }

@@ -86,11 +86,14 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
         // `String(req.query.application || '').trim()`.
         let one = one.trim();
         let mut body = registry.application_detail_json(&q, one, base);
-        let held = registry
-            .get(one)
-            .and_then(|row| setup.ports.application_credentials(&row));
-        if let Some(held) = held {
-            body["credentials"] = held;
+        if let Some(row) = registry.get(one) {
+            let ports = &setup.ports;
+            if let Some(held) = ports.application_credentials(&row) {
+                body["credentials"] = held;
+            }
+            if let Some(held) = ports.application_software_statements(&row) {
+                body["softwareStatements"] = held;
+            }
         }
         body
     };

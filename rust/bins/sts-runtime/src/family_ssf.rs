@@ -42,6 +42,8 @@ mod send;
 mod stores;
 mod wire;
 
+pub(crate) use changes::names_in;
+
 #[cfg(test)]
 mod ssf_tests;
 

@@ -42,6 +42,9 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_crypto::algorithms::{Registry, Surface};
 use sts_crypto::jwe;
 
+mod registration;
+pub use registration::*;
+
 use super::Coded;
 use crate::applications::record::values_of;
 use crate::applications::{ApplicationRegistry, Fields};
@@ -1095,7 +1098,7 @@ pub fn pushed_authorization_attribute_problem(
 // ---------------------------------------------------------------------------
 
 // `certificateSubject.MEMBERS`: member, attribute, kind.
-const TLS_SUBJECT_MEMBERS: &[(&str, &str, &str)] = &[
+pub(crate) const TLS_SUBJECT_MEMBERS: &[(&str, &str, &str)] = &[
     (
         "tls_client_auth_subject_dn",
         "oauthTlsClientAuthSubjectDn",

@@ -190,7 +190,8 @@ impl Here {
 }
 
 // `certificateIdentifiers(pem)`: '' all three for what is no certificate.
-fn names_in(pem: &str) -> CertificateNames {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn names_in(pem: &str) -> CertificateNames {
     if pem.is_empty() {
         return CertificateNames::default();
     }

@@ -9,8 +9,11 @@
 //! never saw, one minted on another node at that instant, is refused at its
 //! first use, and a consent given again revives none.
 //!
-//! NOT HERE: withdrawing an application's GLOBAL consent, which is the
-//! management API's; one that Node withdrew is honoured.
+//! An application's GLOBAL consent is withdrawn for everybody but those who
+//! agreed to the scope themselves ([`TokenEndpoint::withdraw_global_consent`]);
+//! its entry is the caller's to write.
+
+use std::collections::HashMap;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -36,10 +39,42 @@ pub enum Withdrawing<'a> {
 /// What a withdrawal did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Withdrawn {
+    /// The person's name in the directory.
+    pub key: String,
     pub removed: usize,
     pub revoked: usize,
     pub at: String,
     pub message: String,
+}
+
+/// Whose tokens a withdrawal reaches.
+#[derive(Debug, Clone, Copy)]
+enum Whose<'a> {
+    Person(&'a str),
+    /// Everybody's who did not agree to one of the scopes themselves.
+    NobodysOwn,
+}
+
+/// `revokedSentence(count)`.
+fn revoked_sentence(revoked: usize) -> String {
+    let tokens = if revoked == 0 {
+        "No live token had been issued under it; ".to_string()
+    } else {
+        format!("{revoked} token(s) issued under it were revoked, ")
+    };
+    format!(
+        "{tokens}and every refresh token granted before now is refused at \
+         the token endpoint even if consent is given again."
+    )
+}
+
+/// `withdrawnStamp(ms)`: a GeneralizedTime with its milliseconds.
+fn withdrawn_stamp(now_ms: f64) -> String {
+    format!(
+        "{}.{:03}Z",
+        &ConsentRegister::generalized_time(now_ms)[..14],
+        now_ms as i64 % 1000
+    )
 }
 
 /// Why nothing was withdrawn.
@@ -229,11 +264,7 @@ impl ConsentRegister {
         gone: &[Agreed],
         now_ms: f64,
     ) -> (String, Result<bool, String>) {
-        let stamp = format!(
-            "{}.{:03}Z",
-            &Self::generalized_time(now_ms)[..14],
-            now_ms as i64 % 1000
-        );
+        let stamp = withdrawn_stamp(now_ms);
         let earlier: Vec<String> = self
             .withdrawals_of(key)
             .into_iter()
@@ -349,8 +380,9 @@ impl TokenEndpoint {
                 .filter(|g| g.client == client)
                 .map(|g| g.scope.as_str())
                 .collect();
-            revoked +=
-                self.revoke_issued_under(&key, client, &scopes, &via).await;
+            revoked += self
+                .revoke_issued_under(Whose::Person(&key), client, &scopes, &via)
+                .await;
         }
         if let Err(why) = removed {
             // The tokens are gone and the consent is not: said, because the
@@ -374,7 +406,12 @@ impl TokenEndpoint {
         );
         let subject = match what {
             Withdrawing::Scope { client, scope } => {
-                format!("\"{key}\" no longer consents {scope} for \"{client}\"")
+                format!(
+                    "\"{key}\" no longer consents <code>{scope}</code> for \
+                     \"{client}\". The next authorization request from that \
+                     application naming that scope draws the consent screen \
+                     again"
+                )
             }
             Withdrawing::Application(client) => format!(
                 "\"{key}\" no longer consents anything for \"{client}\" ({} \
@@ -382,24 +419,85 @@ impl TokenEndpoint {
                 held.len()
             ),
             Withdrawing::Everything => {
-                format!("{} consent(s) were removed from \"{key}\"", held.len())
+                format!(
+                    "{} consent(s) were removed from \"{key}\". Every \
+                     application that asks them for a scope now draws the \
+                     consent screen again — except for the scopes under \
+                     GLOBAL consent, which were never on their entry to \
+                     begin with",
+                    held.len()
+                )
             }
         };
-        let tokens = if revoked == 0 {
-            "No live token had been issued under it; ".to_string()
-        } else {
-            format!("{revoked} token(s) issued under it were revoked, ")
-        };
         Ok(Withdrawn {
+            key: key.clone(),
             removed: held.len(),
             revoked,
             at,
-            message: format!(
-                "{subject}. {tokens}and every refresh token granted before \
-                 now is refused at the token endpoint even if consent is \
-                 given again."
-            ),
+            message: format!("{subject}. {}", revoked_sentence(revoked)),
         })
+    }
+
+    /// `revokeGlobal()` once the value is off the application's entry:
+    /// `note` writes the instant beside it, and every token carrying the
+    /// scope is revoked, for everybody but those who agreed to it
+    /// themselves. This service's own surfaces are not spared: a session of
+    /// theirs ends at its next renewal, and the person is asked.
+    #[tracing::instrument(level = "debug", skip(self, note))]
+    pub async fn withdraw_global_consent(
+        &self,
+        client: &str,
+        scope: &str,
+        actor: &str,
+        note: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Withdrawn {
+        let at = withdrawn_stamp(self.clock.now_ms() as f64);
+        if !note(&at) {
+            tracing::error!(
+                "{}consent: the withdrawal of the global consent to \
+                 \"{scope}\" for \"{client}\" could not be written onto its \
+                 entry. Its tokens are revoked; adding it again before they \
+                 expire would let a refresh token the walk did not reach \
+                 renew.",
+                sts_core::log::tag(codes::STS_REG_0192)
+            );
+        }
+        let mut via = format!("the global consent to {scope} was withdrawn");
+        if !actor.is_empty() {
+            via.push_str(&format!(" by {actor}"));
+        }
+        let revoked = self
+            .revoke_issued_under(Whose::NobodysOwn, client, &[scope], &via)
+            .await;
+        tracing::info!(
+            "consent: \"{client}\" no longer consents \"{scope}\" for \
+             everybody; {revoked} token(s) issued under it were revoked."
+        );
+        let surface = if crate::consent::HOSTED.contains(&client) {
+            " <strong>This is one of this service's own surfaces</strong>: \
+             every session of it that held this scope through the override \
+             is ended at its next token renewal, and the person signs in \
+             again and is asked."
+        } else {
+            ""
+        };
+        Withdrawn {
+            key: String::new(),
+            removed: 1,
+            revoked,
+            message: format!(
+                "\"{client}\" no longer consents <code>{scope}</code> for \
+                 everybody. The next person to sign in asking for it is \
+                 PROMPTED — including anybody who was covered by this \
+                 override, because an override records nothing about the \
+                 people it covered. Somebody who agreed to it personally, \
+                 before or after, still has that on their entry and is not \
+                 asked. {} Tokens of people who agreed to it themselves \
+                 were left alone.{surface}",
+                revoked_sentence(revoked)
+            ),
+            at,
+        }
     }
 
     /// `holderKeyOf(username, sub)`: by the subject where it still names
@@ -416,18 +514,18 @@ impl TokenEndpoint {
         register.identity_key_of(if name.is_empty() { &sub } else { &name })
     }
 
-    /// `revokeIssuedUnder()` for one person: every access and refresh token
+    /// `revokeIssuedUnder()`: every access and refresh token
     /// of the client that carries one of the scopes, and with a refresh
     /// token everything of its grant. How many were newly revoked.
     async fn revoke_issued_under(
         &self,
-        key: &str,
+        whose: Whose<'_>,
         client: &str,
         scopes: &[&str],
         via: &str,
     ) -> usize {
         let (mut count, refreshes) =
-            self.revoke_carriers_of(key, client, scopes, via);
+            self.revoke_carriers_of(whose, client, scopes, via);
         let realm = sts_core::realm::current_id();
         let now = self.clock.now_ms();
         let with = format!("{via}, with the refresh token of its grant");
@@ -453,7 +551,7 @@ impl TokenEndpoint {
     /// or before.
     fn revoke_carriers_of(
         &self,
-        key: &str,
+        whose: Whose<'_>,
         client: &str,
         scopes: &[&str],
         via: &str,
@@ -467,6 +565,22 @@ impl TokenEndpoint {
         let realm = sts_core::realm::current_id();
         let now = self.clock.now_ms();
         let refreshes = std::cell::RefCell::new(Vec::new());
+        // Asked once for each holder, however many tokens they hold.
+        let agreed = std::cell::RefCell::new(HashMap::new());
+        let reached = |holder: String| match whose {
+            Whose::Person(key) => holder == key,
+            Whose::NobodysOwn if holder.is_empty() => false,
+            Whose::NobodysOwn => {
+                let own = |holder: &String| {
+                    register.consents_of(holder).iter().any(|one| {
+                        one.client == client
+                            && scopes.contains(&one.scope.as_str())
+                    })
+                };
+                let mut asked = agreed.borrow_mut();
+                !*asked.entry(holder).or_insert_with_key(own)
+            }
+        };
         let under = |record: &Json| {
             let kind = text(record, "kind");
             if !["access_token", "refresh_token"].contains(&kind.as_str())
@@ -480,7 +594,7 @@ impl TokenEndpoint {
                 carried = format!("{carried} {}", text(record, "audience"));
             }
             if !carried.split_whitespace().any(|one| scopes.contains(&one))
-                || self.holder_of(register, record) != key
+                || !reached(self.holder_of(register, record))
             {
                 return false;
             }

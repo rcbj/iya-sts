@@ -315,6 +315,10 @@ pub struct TokenEndpoint {
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
     /// Where the clients seen here are written; empty, nowhere.
+    /// The named authorization servers, whose tokens may be signed with an
+    /// algorithm of their own.
+    pub servers:
+        Option<Arc<crate::authorization_servers::AuthorizationServers>>,
     pub sightings: crate::sightings::SightingsSlot,
 }
 
@@ -406,7 +410,7 @@ pub fn client_from(
     let lower = authorization.to_ascii_lowercase();
     if lower.starts_with("basic ") || lower.starts_with("basic\t") {
         let raw = authorization[6..].trim();
-        let decoded = sts_crypto::b64::decode_loose(raw).unwrap_or_default();
+        let decoded = sts_crypto::b64::decode_as_node(raw);
         let text = String::from_utf8_lossy(&decoded).to_string();
         let (id, secret) = match text.find(':') {
             Some(i) => (decode_part(&text[..i]), decode_part(&text[i + 1..])),
@@ -549,13 +553,12 @@ impl TokenEndpoint {
         answer
     }
 
-    fn access_token_alg(&self) -> String {
-        let set = self.settings.value_of("oauth2.accessTokenSigningAlg");
-        let set = set.as_str();
-        if set.is_empty() || set == "default" {
-            "RS256".into()
-        } else {
-            set.to_string()
+    /// What this request's authorization server signs and seals with.
+    fn algorithms(&self) -> crate::token_algorithms::TokenAlgorithms<'_> {
+        crate::token_algorithms::TokenAlgorithms {
+            settings: &self.settings,
+            mode: &self.mode,
+            servers: self.servers.as_ref(),
         }
     }
 
@@ -2266,7 +2269,10 @@ impl TokenEndpoint {
         self.replay_or_refuse(key).await
     }
 
-    fn refresh_claims_of(&self, token: &str) -> Option<Json> {
+    /// `refreshTokenCrypto.claimsOfIssued()`: an encrypted refresh token's
+    /// claims, opened with this realm's keys. Its signature is not checked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh_claims_of(&self, token: &str) -> Option<Json> {
         if token.is_empty() {
             return None;
         }
@@ -3090,6 +3096,8 @@ impl TokenEndpoint {
                     "set_id": set_id, "access_token": access, "scope": scope,
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
+                    "ciba_auth_req_id": opts.ciba_auth_req_id,
+                    "refresh_token": body.get("refresh_token"),
                 });
                 if let Some(id) = ids.id_token(base, &issuing_facts).await {
                     body.insert("id_token".into(), json!(id));
@@ -3225,7 +3233,7 @@ impl TokenEndpoint {
         p.insert(crate::grants::FAMILY_CLAIM.into(), json!(family));
         let signed = self
             .signer
-            .sign(&p, "JWT", &self.access_token_alg())
+            .sign(&p, "JWT", &self.algorithms().refresh())
             .await
             .map_err(|e| {
                 tracing::error!(
@@ -3235,14 +3243,7 @@ impl TokenEndpoint {
                 );
                 self.refusal(codes::STS_OAUTH_0184, 500, "server_error", &e)
             })?;
-        let (alg, enc) = crate::refresh_crypto::configured(
-            self.settings
-                .value_of("oauth2.refreshTokenEncryptionAlg")
-                .as_str(),
-            self.settings
-                .value_of("oauth2.refreshTokenEncryptionEnc")
-                .as_str(),
-        );
+        let (alg, enc) = self.algorithms().refresh_encryption();
         let sealed = crate::refresh_crypto::seal(
             &signed,
             &self.signer.refresh_keys(),
@@ -3491,7 +3492,7 @@ impl TokenEndpoint {
             .sign(
                 &payload,
                 crate::jwt_access_token::TYP,
-                &self.access_token_alg(),
+                &self.algorithms().access(),
             )
             .await
             .map_err(|e| {
@@ -3720,6 +3721,8 @@ struct Mint {
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,
+    /// The CIBA request a PUSH answers, named in its ID Token.
+    ciba_auth_req_id: String,
     /// The scopes a Credential Offer names, kept for a wallet that names no
     /// client (#2169).
     offer_scopes: Vec<String>,

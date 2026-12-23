@@ -895,6 +895,26 @@ impl Stack {
             settings.clone(),
             revoked,
         );
+        // What this realm issues that is no JWT, and which of it is revoked.
+        let artifacts = {
+            let bytes = sts_crypto::random::random_bytes(4);
+            let bytes = sts_crypto::random::or_stop(bytes);
+            let hex: String =
+                bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let held = Arc::downgrade(&persistence);
+            sts_registers::issued_artifacts::IssuedArtifacts::declare(
+                &lifecycle,
+                &handles,
+                format!("{}-{hex}", std::process::id()),
+                Arc::new(move |handle: &str| {
+                    held.upgrade()
+                        .and_then(|p| p.minted())
+                        .map(|m| m.fan_in().remote_rows(handle, None, ""))
+                        .unwrap_or_default()
+                }),
+                Arc::new(|| sts_core::time::now_ms_f64() as i64),
+            )
+        };
         // THE IDENTITY REGISTER (`admin_stats.users`), declared before the
         // store opens and written by every sign-in the session core
         // records (`recordAuthentication()`): the token register's
@@ -949,6 +969,7 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let told = Arc::new(sts_logout::wiring::BackSlot::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -964,6 +985,7 @@ impl Stack {
                 audit: Some(audit.clone()),
                 signals: Arc::new(signals.clone()),
                 crypto: threads.crypto.clone(),
+                backchannel: Some(told.clone()),
             },
         );
         let who = Arc::new(crate::who::Who {
@@ -1056,6 +1078,7 @@ impl Stack {
         ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                node_name: node_name.clone(),
                 custom,
                 signals: signals.clone(),
                 policies: policies.clone(),
@@ -1110,7 +1133,12 @@ impl Stack {
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let back: Arc<dyn sts_authn::ports::Backchannel> =
+            oauth.channels.back.clone();
+        told.set(&back);
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_wallet = Arc::new(sts_logout::wiring::Oid4vcSlot::default());
+        let logout_kerberos = Arc::new(sts_logout::wiring::Krb5Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1122,7 +1150,12 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                channels: oauth.channels.clone(),
                 saml2: logout_saml2.clone(),
+                artifacts: artifacts.clone(),
+                wallet: logout_wallet.clone(),
+                kerberos: logout_kerberos.clone(),
+                grants: oauth.tokens.grants.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1134,6 +1167,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                artifacts: artifacts.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1225,6 +1259,9 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            artifacts,
+            logout_wallet,
+            logout_kerberos,
             application_documents: documents,
             saml: saml.clone(),
             identities: identity_rows,
@@ -1240,9 +1277,22 @@ impl Stack {
             scheduler.register(job)?;
         }
         admin_stack.families.set_protocols(families.clone());
+        scheduler.register(oauth.ciba_delivery.job())?;
+        scheduler.register(
+            oauth
+                .channels
+                .back
+                .queue
+                .sweep_job(sts_logout::backchannel::SWEEP),
+        )?;
+        admin_stack.families.set_signals(signals.clone());
+        admin_stack.families.set_outbound(oauth.outbound());
         admin_stack
             .families
             .set_directory(index.clone(), audit.clone());
+        admin_stack
+            .families
+            .set_oauth(oauth.clone(), enroll_claims.clone());
         let authn_routes = authn_routes.merge(families.routes());
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
@@ -1489,6 +1539,7 @@ impl Stack {
             self.admin.families.set_door(
                 self.trust.door.clone(),
                 self.trust.truststores.clone(),
+                self.trust.pins.clone(),
             );
             self.admin.families.install(
                 authority.clone(),

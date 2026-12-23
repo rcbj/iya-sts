@@ -47,6 +47,8 @@ pub use bootstrap::ConsoleClaim;
 mod claims;
 #[path = "admin_connection.rs"]
 mod connection;
+#[path = "admin_consents.rs"]
+mod consents;
 #[path = "admin_factors.rs"]
 mod factors;
 #[path = "admin_fga.rs"]
@@ -67,6 +69,8 @@ mod realm_seed;
 mod roles;
 #[path = "admin_sessions.rs"]
 mod sessions;
+#[path = "admin_tokens.rs"]
+mod tokens;
 #[path = "admin_views.rs"]
 mod views;
 
@@ -181,6 +185,8 @@ pub struct AdminParts {
     /// The identity register, written by every sign-in and read by the
     /// views (`admin_identity.rs`).
     pub identities: Arc<identity::IdentityRecords>,
+    /// What was issued that is no JWT.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
     /// The cluster's claims, which the console roster takes one of.
@@ -2253,6 +2259,7 @@ struct Setup {
     apps: Arc<ApplicationRegistry>,
     people: Arc<sts_registers::people::People>,
     tokens: Arc<sts_oauth::minted::TokenRegister>,
+    artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     sessions: Arc<sts_authn::Sessions>,
     dir: Arc<LiveDir>,
     started: std::time::Instant,
@@ -2314,7 +2321,7 @@ impl SetupPorts for Setup {
             "tokensHeld": held.0,
             "tokensHeldOnly": false,
             "tokensRevoked": held.1,
-            "artifactsHeld": 0,
+            "artifactsHeld": self.artifacts.held(),
             "signOnSessions": self.sessions_held(),
             "usersKnown": people,
             "usersAuthenticatedHere": 0,
@@ -2345,11 +2352,24 @@ impl SetupPorts for Setup {
         let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
         self.families.application_credentials(row, max)
     }
+    fn application_software_statements(&self, row: &Json) -> Option<Json> {
+        self.families.application_software_statements(row)
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
-        self.node.answer(asked).or_else(|| self.views.answer(asked))
+        let answered = self.node.answer(asked);
+        let mut answered = answered.or_else(|| self.views.answer(asked))?;
+        if asked.operation_id == "getUsers" && answered.body["known"] == true {
+            // The key pairs are the enrollment register's, which is made
+            // after the views are.
+            let key = answered.body["user"]["key"].as_str().unwrap_or("");
+            if let Some(held) = self.families.person_credentials(key) {
+                answered.body["credentials"] = held;
+            }
+        }
+        Some(answered)
     }
 }
 
@@ -2949,6 +2969,12 @@ impl AdminStack {
         let families =
             Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
+        crate::trust::pin_sources::of_registers(
+            &parts.trust.pins,
+            &settings,
+            &apps,
+            &dir,
+        );
         let services = Arc::new(Services {
             crypto: parts.threads.crypto.clone(),
             settings: settings.clone(),
@@ -3020,7 +3046,21 @@ impl AdminStack {
                         register: identity_register.clone(),
                         settings: settings.clone(),
                         mode: mode.clone(),
+                        back: parts.oauth.channels.back.clone(),
                         audit: parts.audit.clone(),
+                    },
+                    consents: consents::ConsoleConsents {
+                        apps: apps.clone(),
+                        dir: dir.clone(),
+                        endpoint: parts.oauth.tokens.clone(),
+                        audit: parts.audit.clone(),
+                    },
+                    issued: tokens::ConsoleTokens {
+                        register: register.clone(),
+                        artifacts: parts.artifacts.clone(),
+                        endpoint: parts.oauth.tokens.clone(),
+                        identities: identity_register.clone(),
+                        settings: settings.clone(),
                     },
                     policies: policies::ConsolePolicies {
                         dir: dir.clone(),
@@ -3049,6 +3089,7 @@ impl AdminStack {
                 apps,
                 people,
                 tokens: register,
+                artifacts: parts.artifacts.clone(),
                 sessions: parts.sessions.clone(),
                 dir: dir.clone(),
                 started: std::time::Instant::now(),

@@ -339,7 +339,8 @@ pub fn observed_return_addresses(fields: &Fields) -> Vec<ObservedRow> {
 }
 
 // `clearObservedMark(record, attribute, value)`.
-fn clear_observed_mark(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn clear_observed_mark(
     record: &mut Record,
     attribute: &str,
     value: &str,
@@ -709,6 +710,30 @@ impl ApplicationRegistry {
             }
         }
         changes.len()
+    }
+
+    /// `noteGlobalConsentWithdrawn()`: when a scope stopped being held for
+    /// everybody, in place of an earlier time. Whether it was written.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn note_global_consent_withdrawn(
+        &self,
+        identifier: &str,
+        scope: &str,
+        stamp: &str,
+    ) -> bool {
+        const NOTED: &str = "oauthGlobalConsentWithdrawn";
+        let mut loaded = self.load(identifier);
+        if !loaded.known || scope.is_empty() || stamp.is_empty() {
+            return false;
+        }
+        let record = &mut loaded.record;
+        let mut held = values_of(record.fields.get(NOTED));
+        held.retain(|one| {
+            one.split_once(' ').map_or(one.as_str(), |(_, of)| of) != scope
+        });
+        held.push(format!("{stamp} {scope}"));
+        record.fields.insert(NOTED.into(), list(held));
+        self.save(record, &How::default())
     }
 
     /// `setField(record, name, value)`: one attribute's value written onto
@@ -1145,7 +1170,7 @@ impl ApplicationRegistry {
         value: &str,
     ) -> Option<(String, ErrorCode)> {
         let b64 = values::saml_certificate_base64(value);
-        let der = sts_crypto::b64::decode_loose(&b64).unwrap_or_default();
+        let der = sts_crypto::b64::decode_as_node(&b64);
         self.effects.certificate_registration_problem(
             if attribute == "samlEncryptionCertificate" {
                 "encryption-recipient"

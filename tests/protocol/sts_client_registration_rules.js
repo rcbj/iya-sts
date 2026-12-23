@@ -361,6 +361,22 @@ async function statements() {
           assert.strictEqual(r.status, HttpStatus.CREATED, r.raw.slice(0, 300));
         });
 
+  // Two more JWTs that are something else: this realm's access token, and
+  // the assertion a client authenticates with.
+  refusals.length = 0;
+  const access = await refusedAs("this realm's own access token",
+                                 pw.body.access_token,
+                                 "invalid_software_statement");
+  await refusedAs("a client assertion", statementFrom({ iss: PUBLISHER,
+    sub: PUBLISHER, aud: R + "/oauth2/token", exp: now() + 300,
+    jti: "crs-assertion" }), "unapproved_software_statement");
+  check("S2c. this realm's own access token and a client's assertion " +
+        "register nothing", function () {
+          assert.deepStrictEqual(refusals, []);
+          assert.ok(/software-statement\+jwt/.test(
+            access.body.error_description), access.raw.slice(0, 300));
+        });
+
   await setting(SS, "oauth2.softwareStatementRequireTrustedIssuer", false);
   r = await register({ software_statement: statementFrom(
     { iss: "https://nobody.crs.example",

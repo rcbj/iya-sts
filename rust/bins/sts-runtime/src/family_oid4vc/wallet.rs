@@ -19,7 +19,7 @@ use sts_oid4vc::status::Statuses;
 use sts_oid4vc::VcResult;
 
 use super::now_ms;
-use super::ports::{ByStatus, NoArtifacts};
+use super::ports::{ByStatus, Issues};
 use super::stores::{Once, Stores};
 
 pub struct Wallet {
@@ -28,6 +28,7 @@ pub struct Wallet {
     pub(super) stores: Arc<Stores>,
     pub(super) once: Once,
     pub(super) algorithms: Algorithms,
+    pub(super) issues: Issues,
 }
 
 impl Wallet {
@@ -91,12 +92,15 @@ impl Wallet {
     /// The register of what was issued, for one reading or one change.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn issued<T>(&self, work: impl FnOnce(&Issued<'_>) -> T) -> T {
-        let withdrawn = ByStatus(Statuses {
-            settings: &*self.settings,
-            entries: &*self.stores,
-            artifacts: &NoArtifacts,
-            now_ms: now_ms(),
-        });
+        let withdrawn = ByStatus(
+            Statuses {
+                settings: &*self.settings,
+                entries: &*self.stores,
+                artifacts: &self.issues,
+                now_ms: now_ms(),
+            },
+            &self.issues.0,
+        );
         work(&Issued {
             store: &*self.stores,
             withdrawn: &withdrawn,

@@ -135,6 +135,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
+    /// The `softwareStatements` of an application's page, of its view; None
+    /// where the process does not say.
+    fn application_software_statements(&self, row: &Json) -> Option<Json> {
+        let _ = row;
+        None
+    }
     /// A read answered over what the runtime holds (`GET /admin-api/groups`
     /// and the views ported after it, #444 phase 5's `apis3` slice): the
     /// answer, or None where this process has nothing to answer it with,
@@ -188,6 +194,43 @@ fn str_of(body: &Json, key: &str) -> String {
     }
 }
 
+/// `overrideDurability()`: whether the store keeps what was just written
+/// in this realm.
+#[tracing::instrument(level = "debug", skip(facts))]
+pub fn override_durability(
+    facts: &ProcessFacts,
+    realm: &str,
+    keys: &[String],
+) -> String {
+    let realm_wide = if keys.is_empty() {
+        true
+    } else {
+        keys.iter().any(|k| !k.starts_with("realms."))
+    };
+    let in_realm = realm_wide && realm != crate::gate::DEFAULT_REALM;
+    let kept = if in_realm {
+        facts.persists_realms
+    } else {
+        facts.persists_appconfig
+    };
+    if kept {
+        return format!(
+            "It is written to the {} store{} and kept across restarts.",
+            facts.persistence_mode,
+            if in_realm {
+                format!(" with the \"{}\" realm", realm)
+            } else {
+                String::new()
+            }
+        );
+    }
+    format!(
+        "It is in memory and gone on restart; to keep it, put it in the appconfig file or its environment \
+         variable, or turn on a persistent store ({}).",
+        if in_realm { "persistence.realms" } else { "persistence.appconfig" }
+    )
+}
+
 /// `numberWord()`.
 fn number_word(n: usize) -> String {
     const WORDS: [&str; 21] = [
@@ -233,6 +276,17 @@ pub fn unknown_action(action: &str, known: &[String]) -> String {
 }
 
 /// `JSON.stringify(text(key))`, the message form of a described text.
+/// `TOKEN_LIFETIME_KEYS`: the settings `/admin/token-lifetimes` owns, in the
+/// order it draws them.
+pub const TOKEN_LIFETIMES: [&str; 6] = [
+    "oauth2.accessTokenTtlS",
+    "oauth2.idTokenTtlS",
+    "oauth2.refreshTokenTtlS",
+    "oauth2.refreshIdleSeconds",
+    "oauth2.revokeRefreshOnLogout",
+    "oauth2.clockSkewS",
+];
+
 fn text_field(described: &Json) -> String {
     described
         .get("text")
@@ -276,37 +330,6 @@ impl Setup<'_> {
 
     fn masked_setting(&self, key: &str) -> Json {
         mask_row(&self.view().describe_key(key))
-    }
-
-    /// `overrideDurability()`.
-    fn durability(&self, keys: &[String]) -> String {
-        let realm_wide = if keys.is_empty() {
-            true
-        } else {
-            keys.iter().any(|k| !k.starts_with("realms."))
-        };
-        let in_realm = realm_wide && !self.in_default();
-        let kept = if in_realm {
-            self.facts.persists_realms
-        } else {
-            self.facts.persists_appconfig
-        };
-        if kept {
-            return format!(
-                "It is written to the {} store{} and kept across restarts.",
-                self.facts.persistence_mode,
-                if in_realm {
-                    format!(" with the \"{}\" realm", self.realm)
-                } else {
-                    String::new()
-                }
-            );
-        }
-        format!(
-            "It is in memory and gone on restart; to keep it, put it in the appconfig file or its environment \
-             variable, or turn on a persistent store ({}).",
-            if in_realm { "persistence.realms" } else { "persistence.appconfig" }
-        )
     }
 
     /// `checkWrite()` and its code, without writing.
@@ -355,7 +378,7 @@ impl Setup<'_> {
                             "ok": true, "key": key, "setting": shown,
                             "message": format!(
                                 "{} is now \"{}\". It applies to the next token, assertion, ticket or search. {}",
-                                key, text_field(&shown), self.durability(std::slice::from_ref(&key)))
+                                key, text_field(&shown), override_durability(self.facts, self.realm, std::slice::from_ref(&key)))
                         }))
                     }
                 }
@@ -410,7 +433,7 @@ impl Setup<'_> {
                         "Nothing changed — every value posted was the one already in force.".to_string()
                     } else {
                         format!("{} setting(s) changed: {}. {}", changed.len(), changed.join(", "),
-                                self.durability(&changed))
+                                override_durability(self.facts, self.realm, &changed))
                     }
                 }))
             }
@@ -437,6 +460,154 @@ impl Setup<'_> {
                 )],
             ),
         }
+    }
+
+    /// `POST /admin-api/token-lifetimes/{action}` (`tokenLifetimesAction()`):
+    /// [`TOKEN_LIFETIMES`] and nothing else. A member that is not one of them
+    /// is refused by name, where `set-many` passes over it.
+    #[tracing::instrument(level = "debug", skip(self, body))]
+    pub fn lifetimes_action(&self, action: &str, body: &Json) -> Answered {
+        let owned = TOKEN_LIFETIMES.join(", ");
+        let refused = |code, why| Answered::refused(code, vec![why]);
+        match action {
+            "set" => {}
+            "defaults" => return self.lifetimes_back(),
+            other => {
+                return refused(
+                    codes::STS_ADMIN_0500,
+                    format!(
+                        "Unknown action \"{other}\". The two are: set, \
+                         defaults."
+                    ),
+                )
+            }
+        }
+        let mut posted = body.as_object().cloned().unwrap_or_default();
+        posted.retain(|name, _| {
+            !["action", "csrf_token", "back", "from"].contains(&name.as_str())
+        });
+        let unknown: Vec<&str> = posted
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !TOKEN_LIFETIMES.contains(name))
+            .collect();
+        if !unknown.is_empty() {
+            return refused(
+                codes::STS_ADMIN_0566,
+                format!(
+                    "This action sets only {owned}. It was also given: {}. \
+                     Every other setting is on /admin/config and POST \
+                     /admin-api/config/set.",
+                    unknown.join(", ")
+                ),
+            );
+        }
+        if posted.is_empty() {
+            return refused(
+                codes::STS_ADMIN_0565,
+                format!(
+                    "No lifetime was posted. Name at least one of {owned}."
+                ),
+            );
+        }
+        let mut answer = self.config_action("set-many", &Json::Object(posted));
+        if answer.status != 200 {
+            answer.code = Some(codes::STS_ADMIN_0564);
+            return answer;
+        }
+        let changed: Vec<String> = answer.body["changed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|key| key.as_str().map(str::to_string))
+            .collect();
+        let mut message = if changed.is_empty() {
+            "Nothing changed — every value posted was the one already in \
+             force."
+                .to_string()
+        } else {
+            let each: Vec<String> = changed
+                .iter()
+                .map(|key| {
+                    format!("{key} = {}s", self.settings.text_named(key))
+                })
+                .collect();
+            format!("{} setting(s) changed: {}.", each.len(), each.join(", "))
+        };
+        message.push_str(
+            " It applies to the NEXT token signed; nothing already issued is \
+             affected, because a lifetime is stamped into a token as its exp \
+             claim.",
+        );
+        if !changed.is_empty() {
+            message.push(' ');
+            message.push_str(&override_durability(
+                self.facts, self.realm, &changed,
+            ));
+        }
+        answer.body["message"] = Json::from(message);
+        answer
+    }
+
+    /// `defaults`: these settings only. One that is not overridden is passed
+    /// over: the act means "put these back".
+    fn lifetimes_back(&self) -> Answered {
+        let cleared: Vec<&str> = TOKEN_LIFETIMES
+            .into_iter()
+            .filter(|key| self.settings.reset_override(key).is_ok())
+            .collect();
+        let settings: Vec<Json> =
+            TOKEN_LIFETIMES.iter().map(|k| self.described(k)).collect();
+        let message = if cleared.is_empty() {
+            "None of the four was overridden here, so nothing changed — they \
+             are already coming from the environment or from one of the two \
+             appconfig files."
+                .to_string()
+        } else {
+            format!(
+                "{} override(s) cleared: {}. Each is back to its environment \
+                 or appconfig value.",
+                cleared.len(),
+                cleared.join(", ")
+            )
+        };
+        Answered::ok(serde_json::json!({
+            "ok": true, "cleared": cleared, "settings": settings,
+            "message": message,
+        }))
+    }
+
+    /// `withoutKeys(settingsBlockOf('/admin/token-lifetimes'), …)`: the rest
+    /// of the page's settings, so that none has two controls there.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn beside_lifetimes(&self) -> Json {
+        let mut block = self.page_settings("/admin/token-lifetimes");
+        let mut left: Vec<Json> = Vec::new();
+        if let Some(groups) = block["groups"].as_array_mut() {
+            for group in groups.iter_mut() {
+                if let Some(rows) = group["settings"].as_array_mut() {
+                    rows.retain(|row| {
+                        let key = row["key"].as_str().unwrap_or_default();
+                        !TOKEN_LIFETIMES.contains(&key)
+                    });
+                    left.extend(rows.iter().cloned());
+                }
+            }
+            groups.retain(|group| {
+                group["settings"].as_array().is_some_and(|r| !r.is_empty())
+            });
+        }
+        let on = |row: &&Json, member: &str| row[member] == true;
+        let editable = left.iter().filter(|r| on(r, "editable")).count();
+        let overridden: Vec<Json> = left
+            .iter()
+            .filter(|r| on(r, "overridden"))
+            .map(|r| r["key"].clone())
+            .collect();
+        block["settingCount"] = Json::from(left.len());
+        block["editableCount"] = Json::from(editable);
+        block["overridden"] = Json::from(overridden);
+        block
     }
 
     /// `clearAllOverrides()`: in a realm, the realm's only.

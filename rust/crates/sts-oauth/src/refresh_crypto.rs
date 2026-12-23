@@ -104,15 +104,24 @@ fn symmetric_key(
 pub struct RefreshKeys<'a>(pub &'a Json);
 
 impl RefreshKeys<'_> {
-    fn secret(&self) -> Vec<u8> {
-        self.0
-            .get("secret")
-            .and_then(Json::as_str)
-            .and_then(|s| {
-                use base64::Engine;
-                base64::engine::general_purpose::STANDARD.decode(s).ok()
-            })
-            .unwrap_or_default()
+    /// Refused where it does not read: a key derived from nothing is one
+    /// anybody can derive.
+    fn secret(&self) -> Result<Vec<u8>, Refused> {
+        use base64::Engine;
+        let held = self.0.get("secret").and_then(Json::as_str).unwrap_or("");
+        match base64::engine::general_purpose::STANDARD.decode(held) {
+            Ok(secret) if !secret.is_empty() => Ok(secret),
+            read => {
+                tracing::debug!(
+                    "Caught in secret(): {}",
+                    read.err().map_or("empty".into(), |e| e.to_string())
+                );
+                Err(refused(
+                    codes::STS_OAUTH_0240,
+                    "the realm's refresh-token secret does not read.",
+                ))
+            }
+        }
     }
     fn secret_kid(&self) -> String {
         crate::js::string_of(self.0.get("secretKid"))
@@ -161,7 +170,7 @@ pub fn seal(
         ..EncryptOptions::default()
     };
     if kind == "secret" {
-        secret = symmetric_key(&keys.secret(), alg, enc)?;
+        secret = symmetric_key(&keys.secret()?, alg, enc)?;
         kid_jwk = serde_json::json!({ "kid": keys.secret_kid() });
         options.secret = Some(&secret);
         options.jwk = Some(&kid_jwk);
@@ -229,7 +238,9 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
         ..DecryptOptions::default()
     };
     if kind == "secret" {
-        secret = symmetric_key(&keys.secret(), &alg, &enc)
+        secret = keys
+            .secret()
+            .and_then(|key| symmetric_key(&key, &alg, &enc))
             .map_err(|_| undecryptable())?;
         options.secret = Some(&secret);
     } else {
@@ -260,4 +271,24 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
 
 fn openssl_private(pem: &str) -> Option<sts_crypto::keys::PrivateKey> {
     sts_crypto::keys::private_key_from_pem(pem).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_secret_that_does_not_read_seals_nothing() {
+        for held in
+            [json!({}), json!({ "secret": "" }), json!({ "secret": "*" })]
+        {
+            let keys = RefreshKeys(&held);
+            assert!(keys.secret().is_err(), "{held}");
+        }
+        let held = json!({ "secret": "c2VjcmV0" });
+        assert_eq!(RefreshKeys(&held).secret().ok().unwrap(), b"secret");
+    }
 }
