@@ -47,8 +47,9 @@
 //! client secret made then expires, and every `@@RANDOM@@` is
 //! `randomId(24)`. NO RANDOM VALUE, NO REALM: where the source of them fails
 //! nothing is built, since a secret with nothing in it is everybody's. A
-//! hosted application's own listener (`helpers.rebaseTo()`, `listeners.applications`) is not
-//! ported in this runtime, so every address is on the base.
+//! hosted application's own listener (`helpers.rebaseTo()`,
+//! `listeners.applications`) is not ported in this runtime, so every address
+//! is on the base.
 //!
 //! What a realm's creation also sets off in Node and this runtime does not
 //! yet: the realm's certificate-authority branch (`pki.js`'s

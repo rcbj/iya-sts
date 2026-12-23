@@ -25,10 +25,10 @@
 //! **A NODE THAT FINDS THE CLAIM HELD** seeds nothing. Where the store gave
 //! it the realm it goes on, as in Node, and every request reads the directory
 //! anew, so what the winner puts back is served as it arrives. Where it was
-//! given NO realm, or a part of one, it waits for the claim: a Node process has seeded a
-//! directory of its own by then and serves that, and this one would serve a
-//! realm with no console and nobody in it. A winner that dies gives the
-//! claim up when it expires, and a waiting node does the step.
+//! given NO realm, or a part of one, it waits for the claim: a Node process
+//! has seeded a directory of its own by then and serves that, and this one
+//! would serve a realm with no console and nobody in it. A winner that dies
+//! gives the claim up when it expires, and a waiting node does the step.
 //!
 //! A store that cannot say who holds the claim runs nothing
 //! (`STS-AUTHN-0185`): a password another node may be replacing is not
