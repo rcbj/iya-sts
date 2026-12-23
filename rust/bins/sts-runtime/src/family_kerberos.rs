@@ -19,6 +19,8 @@
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
 mod basics;
+#[cfg(test)]
+mod kerberos_tests;
 mod keys;
 mod policy;
 mod principals;
@@ -26,8 +28,6 @@ mod realm;
 mod register;
 mod sockets;
 mod spnego;
-#[cfg(test)]
-mod tests;
 
 use std::collections::HashMap;
 use std::future::Future;

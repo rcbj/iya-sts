@@ -16,8 +16,10 @@
 //!
 //! The certificate is the connection's, handed in as DER by whatever
 //! accepted the connection (the resumed-session chain is that layer's
-//! business, `tls/CLAUDE.md`). The client-authentication half
-//! (`declaredRefusal()`) arrives with the token endpoint.
+//! business, `tls/CLAUDE.md`).
+//!
+//! And what a CLIENT declared ([`declared_refusal`], `declaredRefusal()`),
+//! which is held to in every mode.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -25,6 +27,7 @@ use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_crypto::jws_alg::Hash;
 
+use crate::bcp::Observation;
 use crate::jwt_access_token::Refusal;
 
 /// The confirmation member RFC 8705 section 3.1 defines.
@@ -97,4 +100,129 @@ pub fn check_binding(
             what, bound, presented
         ),
     })
+}
+
+/// `declaredRefusal()`: a certificate method, or certificate-bound tokens,
+/// that the client's own entry declares and this request does not meet.
+///
+/// NOT LEFT TO A MODE, where every other refusal is: the CLIENT asked for
+/// these, and one that declared `tls_client_auth` and was given a token
+/// without its certificate would be told its mutual TLS works when it does
+/// not. It is held to the method it USED: a client that may present a secret
+/// too, and did, is not refused here.
+///
+/// A token is not bound to a certificate by this endpoint yet, so a client
+/// that declared bound tokens is refused with a certificate as without one:
+/// an unbound token would be presented as if it were bound.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn declared_refusal(
+    registered: &Json,
+    observed: &Observation,
+    certificate: bool,
+) -> Option<Refusal> {
+    let yes =
+        |name: &str| registered.get(name).and_then(Json::as_bool) == Some(true);
+    if !yes("known") {
+        return None;
+    }
+    let method = if observed.method.is_empty() {
+        registered
+            .get("token_endpoint_auth_method")
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .trim()
+    } else {
+        observed.method.as_str()
+    };
+    if matches!(method, "tls_client_auth" | "self_signed_tls_client_auth")
+        && !observed.authenticated
+    {
+        return Some(Refusal {
+            error: "invalid_client",
+            code: observed.code.unwrap_or(codes::STS_OAUTH_0488),
+            description: format!(
+                "RFC 8705 section 2: this client's entry declares \
+                 token_endpoint_auth_method={}, so its TLS client \
+                 certificate is its credential, and it did not \
+                 authenticate: {}",
+                method,
+                if observed.why.is_empty() {
+                    "nothing was verified."
+                } else {
+                    &observed.why
+                }
+            ),
+        });
+    }
+    if !yes("tls_client_certificate_bound_access_tokens") {
+        return None;
+    }
+    let why = if certificate {
+        "this authorization server cannot bind a token to a certificate yet. \
+         It is refused"
+    } else {
+        "this request arrived on a connection with no client certificate, so \
+         there is nothing to bind a token to. It is refused"
+    };
+    Some(Refusal {
+        error: "invalid_request",
+        code: codes::STS_OAUTH_0487,
+        description: format!(
+            "RFC 8705 section 3.4: this client registered \
+             tls_client_certificate_bound_access_tokens=true, and {} rather \
+             than answered with an unbound token, which the client would \
+             present as if it were bound.",
+            why
+        ),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_client_is_held_to_the_certificate_it_declared() {
+        let code = |registered: Json, observed: &Observation, cert| {
+            declared_refusal(&registered, observed, cert).map(|r| r.code)
+        };
+        let entry = |method: &str, bound: bool| {
+            json!({ "known": true, "token_endpoint_auth_method": method,
+                    "tls_client_certificate_bound_access_tokens": bound })
+        };
+        let seen = |method: &str, authenticated: bool, code| Observation {
+            method: method.to_string(),
+            authenticated,
+            code,
+            ..Observation::default()
+        };
+        let wrong = seen("tls_client_auth", false, Some(codes::STS_OAUTH_0484));
+        assert_eq!(
+            code(entry("tls_client_auth", false), &wrong, true),
+            Some(codes::STS_OAUTH_0484)
+        );
+        // Nothing said of the method used: the one declared.
+        for method in ["tls_client_auth", "self_signed_tls_client_auth"] {
+            assert_eq!(
+                code(entry(method, false), &Observation::default(), true),
+                Some(codes::STS_OAUTH_0488)
+            );
+        }
+        let right = seen("tls_client_auth", true, None);
+        assert_eq!(code(entry("tls_client_auth", false), &right, true), None);
+        // The secret it used instead of the certificate it may present.
+        let secret = seen("client_secret_basic", false, None);
+        let both = entry("tls_client_auth", false);
+        assert_eq!(code(both, &secret, false), None);
+        for cert in [true, false] {
+            assert_eq!(
+                code(entry("tls_client_auth", true), &right, cert),
+                Some(codes::STS_OAUTH_0487)
+            );
+        }
+        assert_eq!(code(json!({ "known": false }), &wrong, false), None);
+    }
 }

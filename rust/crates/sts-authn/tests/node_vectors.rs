@@ -37,6 +37,7 @@ use sts_core::realm::RealmRegistry;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings as CoreSettings;
+use sts_core::unit::Units;
 
 fn vectors() -> Option<(Value, std::path::PathBuf)> {
     let dir = std::env::var("STS_CRYPTO_VECTORS").ok()?;
@@ -192,7 +193,17 @@ fn run(step: &Value, s: &Sessions) -> Got {
         }
         "startArrivalSession" => json!({"session": s.start_arrival_session(
             &request(&text("cookie")), &mut response, &text("via"))}),
-        "sweep" => json!({"ended": s.sweep_expired_sessions()}),
+        "sweep" => {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let units = Units::new(Arc::new(CoreSettings::new(
+                Value::Null,
+                HashMap::new(),
+            )));
+            let ended = rt.block_on(s.sweep_expired_sessions(&units));
+            json!({ "ended": ended.unwrap() })
+        }
         "noteSessionChanged" => {
             let now = step["now"].clone();
             let sid = text("sid");

@@ -474,3 +474,82 @@ async fn what_is_remembered_of_a_certificate_never_makes_it_trusted() {
     }
     stack.stop().await;
 }
+
+/// A listener names this service's own authorities, so a client holding only
+/// its leaf verifies, and follows them when a realm's are built.
+#[tokio::test]
+async fn the_listeners_name_the_authorities_a_client_may_hold_a_leaf_of() {
+    let stack = stack();
+    stack.start().await.unwrap();
+    let trust = &stack.trust;
+    let own = stack.pki.get().unwrap();
+    let before = trust.client_issuers();
+    let row = own.raw_row_for("default").unwrap();
+    for tier in [
+        &row["intermediate"],
+        &row["issuing"]["tls-client"],
+        &row["issuing"]["est"],
+    ] {
+        let pem = tier["certificatePem"].as_str().unwrap();
+        assert!(before.iter().any(|held| held == pem));
+    }
+    // Not an authority whose leaves are no client's.
+    let other = row["issuing"]["assertions"]["certificatePem"].as_str();
+    assert!(!before.iter().any(|held| Some(held.as_str()) == other));
+
+    let changed = trust.authorities_changed();
+    // What the start wrote is told of already.
+    tokio::time::timeout(Duration::from_secs(5), changed.notified())
+        .await
+        .unwrap();
+    stack
+        .lifecycle
+        .create("acme", "", "", "", &serde_json::Map::new(), false)
+        .unwrap();
+    own.ensure_scope("acme").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), changed.notified())
+        .await
+        .unwrap();
+    let after = trust.client_issuers();
+    assert!(after.len() > before.len());
+    assert_eq!(after[0], before[0], "the Root is first");
+    stack.stop().await;
+}
+
+/// The `tls-client` use case, assigned: what it names and nothing else.
+#[tokio::test]
+async fn an_assigned_client_truststore_is_the_one_the_listeners_use() {
+    let stack = stack();
+    stack.start().await.unwrap();
+    assert_eq!(stack.trust.assigned_client_ca(), Ok(None));
+    let dir = directory(&stack);
+    let anchor_of = |name: &str| {
+        bootstrap(
+            &ListenerIdentity {
+                hostnames: vec![name.into()],
+                ips: vec![],
+                organisation: "a test".into(),
+                rsa_bits: 2048,
+                self_signed_years: 1,
+            },
+            "rsa",
+        )
+        .unwrap()
+    };
+    let one = anchor_of("partner.example");
+    assert!(dir.put_store("default", &store("own")).unwrap());
+    let row = CertificateRow {
+        fingerprint: one.fingerprint256.replace(':', ""),
+        pem: one.cert_pem.clone(),
+        kind: "anchor".to_string(),
+        added_by: "a test".to_string(),
+    };
+    assert!(dir.put_cert("default", "own", &row).unwrap());
+    let held =
+        Assignments::from([("tls-client".to_string(), vec!["own".into()])]);
+    assert!(dir.write_assignments("default", &held).unwrap());
+    let got = stack.trust.assigned_client_ca().unwrap().unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].trim(), one.cert_pem.trim());
+    stack.stop().await;
+}

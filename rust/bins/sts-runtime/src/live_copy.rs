@@ -15,8 +15,7 @@
 //! than one request's: what a request's unit wrote into the live directory
 //! comes by the change log once it is stored, as another's does.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sts_core::realm::{self, RealmRegistry};
@@ -52,12 +51,13 @@ impl Touched {
 
 impl Touched {
     // A hot path, so it carries no span.
-    /// Whether the copy holds no write of its own.
-    pub fn is_empty(&self) -> bool {
+    /// Whether a test holds of any of the writes so far.
+    pub fn any(&self, test: &impl Fn(&str, &str) -> bool) -> bool {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
+            .iter()
+            .any(|(id, key)| test(id, key))
     }
 }
 
@@ -94,9 +94,9 @@ pub struct LiveCopy {
     /// back at the next refill. Apart from `touched`, which the request
     /// then running would take for its own writes.
     undone: Arc<Touched>,
-    /// Moves on when an uncommitted write is shown here, and when one is
-    /// taken out again: neither is in the live directory's log.
-    epoch: AtomicU64,
+    /// What the copy shows of an operation that is not committed yet, until
+    /// a refill has put it back as it is.
+    uncommitted: Mutex<HashSet<(String, String)>>,
 }
 
 impl LiveCopy {
@@ -118,7 +118,7 @@ impl LiveCopy {
             made_at: Mutex::new(None),
             bases: None,
             undone: Arc::new(Touched::default()),
-            epoch: AtomicU64::new(0),
+            uncommitted: Mutex::default(),
         }
     }
 
@@ -158,6 +158,21 @@ impl LiveCopy {
                 None => bases.remove(&at),
             };
         }
+    }
+
+    fn uncommitted(&self) -> MutexGuard<'_, HashSet<(String, String)>> {
+        self.uncommitted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // A hot path (every access decision), so it carries no span.
+    /// Whether any entry a test holds of, by realm and key, is not as it is
+    /// committed: written here and not yet taken back, or by an operation
+    /// that has not ended.
+    pub fn differs(&self, test: impl Fn(&str, &str) -> bool) -> bool {
+        self.touched.any(&test)
+            || self.uncommitted().iter().any(|(id, key)| test(id, key))
     }
 
     // A hot path (every access decision), so it carries no span.
@@ -224,9 +239,7 @@ impl LiveCopy {
             .filter(|(_, r)| *r == realms)
             .and_then(|(seen, _)| self.live.changed_since(*seen));
         let mut own = self.touched.take();
-        let mut undone = self.undone.take();
-        let undoes = !undone.is_empty();
-        own.append(&mut undone);
+        own.append(&mut self.undone.take());
         match changed {
             // What others wrote since — a password set, a sign-in's entry —
             // entry by entry, and what this copy wrote and nobody took back
@@ -244,6 +257,12 @@ impl LiveCopy {
                     }
                     self.set_base(id, key, held);
                 }
+                let mut shown = self.uncommitted();
+                if !shown.is_empty() {
+                    for one in changed.iter().chain(&own) {
+                        shown.remove(one);
+                    }
+                }
             }
             // The first copy, a realm made, removed or replaced whole, or a
             // log that no longer reaches back.
@@ -251,10 +270,8 @@ impl LiveCopy {
                 let fresh = self.fresh(&realms);
                 *self.tree.lock().unwrap_or_else(PoisonError::into_inner) =
                     fresh;
+                self.uncommitted().clear();
             }
-        }
-        if undoes {
-            self.epoch.fetch_add(1, Ordering::AcqRel);
         }
         if self.bases.is_some() {
             self.lay_over(&realms);
@@ -270,6 +287,9 @@ impl LiveCopy {
         let mut shown = Vec::new();
         for (id, _) in realms {
             for (key, entry) in self.live.own_changes(id) {
+                if self.shows(id, &key, entry.as_ref()) {
+                    continue;
+                }
                 let mut tree =
                     self.tree.lock().unwrap_or_else(PoisonError::into_inner);
                 match &entry {
@@ -284,11 +304,18 @@ impl LiveCopy {
         self.undone_unless_committed(shown);
     }
 
-    /// What is kept of this copy under one epoch is not kept under the
-    /// next.
-    // A hot path (every decision), so it carries no span.
-    pub fn epoch(&self) -> u64 {
-        self.epoch.load(Ordering::Acquire)
+    // Whether the copy was given this row already.
+    fn shows(
+        &self,
+        realm: &str,
+        key: &str,
+        entry: Option<&Arc<StoredEntry>>,
+    ) -> bool {
+        match (self.base(realm, key), entry) {
+            (Some(base), Some(entry)) => Arc::ptr_eq(&base, entry),
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     /// Has the next refill put these back as they are committed, where the
@@ -298,7 +325,7 @@ impl LiveCopy {
         if shown.is_empty() {
             return;
         }
-        self.epoch.fetch_add(1, Ordering::AcqRel);
+        self.uncommitted().extend(shown.iter().cloned());
         let undone = self.undone.clone();
         sts_core::unit::compensate(move || async move {
             undone.add(shown);

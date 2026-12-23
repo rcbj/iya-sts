@@ -111,7 +111,7 @@ impl PolicyDirectory for Policies {
             .0
             .container(realm, "policies")
             .ok_or_else(|| no_realm(realm))?;
-        Ok(Some(changed.to_string()))
+        Ok(changed.map(|n| n.to_string()))
     }
     fn write(&self, _: &str, _: &str, _: &Object) -> Asked<bool> {
         Ok(false)

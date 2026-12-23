@@ -1647,6 +1647,12 @@ impl Mail {
     /// `claimed-elsewhere`, `deferred`, `gone`).
     #[tracing::instrument(level = "debug", skip(self))]
     pub async fn attempt(&self, realm: &str, id: &str) -> String {
+        // Asked before the claim: a message handed over from inside an
+        // operation stays queued, and the delivery job sends it if that
+        // operation commits.
+        if sts_core::unit::held_back("a mail message").is_some() {
+            return "deferred".into();
+        }
         let Some(before) =
             self.live_row(realm, id).filter(|r| r.state == "pending")
         else {
