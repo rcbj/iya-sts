@@ -161,12 +161,17 @@ impl<V> Cells<V> {
         note();
     }
 
-    /// Replaces every row at once.
+    /// Replaces every row at once. The new rows are put together, and the
+    /// old ones let go, while nobody waits for the lock.
     pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
-        let mut rows =
-            self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        *rows = with.into_iter().collect();
-        note();
+        let mut with: Ordered<Arc<V>> = with.into_iter().collect();
+        {
+            let mut rows =
+                self.rows.write().unwrap_or_else(PoisonError::into_inner);
+            std::mem::swap(&mut *rows, &mut with);
+            note();
+        }
+        drop(with);
     }
 
     pub fn clear(&self) {

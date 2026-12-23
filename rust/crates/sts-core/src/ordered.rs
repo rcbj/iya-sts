@@ -178,4 +178,30 @@ mod tests {
             assert_eq!(ours.get(key), Some(row));
         }
     }
+
+    /// A removal costs what it costs among few rows, wherever the row is.
+    /// The first are taken, where a map that closes the gap moves the most.
+    #[test]
+    fn a_removal_costs_the_same_among_many_rows() {
+        const TAKEN: usize = 1_000;
+        let cost = |rows: usize| {
+            let mut ours: Ordered<usize> =
+                (0..rows).map(|n| (format!("k{n}"), n)).collect();
+            let first: Vec<String> =
+                (0..TAKEN).map(|n| format!("k{n}")).collect();
+            let from = std::time::Instant::now();
+            for key in &first {
+                assert!(ours.remove(key).is_some());
+            }
+            from.elapsed()
+        };
+        // The best of several, which a busy machine disturbs least.
+        let best = |rows| (0..5).map(|_| cost(rows)).min().unwrap_or_default();
+        let (few, many) = (best(2_000), best(200_000));
+        assert!(
+            many < few * 20,
+            "{TAKEN} removals took {few:?} among 2,000 rows and {many:?} \
+             among 200,000"
+        );
+    }
 }
