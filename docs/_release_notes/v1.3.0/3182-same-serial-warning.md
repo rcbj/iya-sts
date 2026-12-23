@@ -2,6 +2,7 @@
 title: "A warning when a lost device's serial number is also recorded under another maker"
 kind: added
 issue: 3182
+pr: 3198
 ---
 
 When a hardware device is reported lost or stolen and a record in use has the
