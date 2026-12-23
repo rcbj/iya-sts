@@ -114,9 +114,11 @@ pub(crate) struct Act<'a> {
 
 /// Why nothing was recorded.
 pub(crate) enum NotSettled<E> {
-    /// Another change to it is being made or undone. Nothing was sent.
-    Busy(String),
-    /// What was written before could not be stored. Nothing was sent.
+    /// Another change to it is being made or undone. Nothing was sent. The
+    /// words are this file's: what a store said is no part of an answer.
+    Busy(&'static str),
+    /// Whether one is could not be asked, or what was written before could
+    /// not be stored. Nothing was sent.
     NotSent(Refusal),
     /// The settle refused, and what was done is undone or owed.
     Refused(E),
@@ -129,6 +131,27 @@ pub(crate) enum NotSettled<E> {
 pub(crate) struct RemoteIntents {
     rows: RealmMap<Json>,
     kinds: RwLock<HashMap<&'static str, Arc<Kind>>>,
+}
+
+const BEING_CHANGED: &str = "another request is already making a change there";
+
+/// The store could not say whether somebody else is at it. What it said is
+/// logged, and the caller is told that much.
+fn unasked(lane: &str, why: &str) -> Refusal {
+    let code = codes::STS_CLUSTER_0013;
+    tracing::error!(
+        "{}persistence: whether another change is being made ({}) could not \
+         be asked, so nothing was sent: {why}",
+        tag(code),
+        lane.replace('\n', " ")
+    );
+    Refusal {
+        code,
+        ..Refusal::not_stored(
+            "Whether another change is being made there could not be asked \
+             just now, so nothing was sent. Try again shortly.",
+        )
+    }
 }
 
 fn text<'a>(row: &'a Json, name: &str) -> &'a str {
@@ -210,17 +233,15 @@ impl RemoteIntents {
         deps: &FamilyDeps,
         rt: &Handle,
         lane: &str,
-        work: impl FnOnce() -> Result<R, String>,
+        work: impl FnOnce() -> Result<R, &'static str>,
     ) -> Result<R, NotSettled<std::convert::Infallible>> {
         let here = realm::current_id();
         let asked = deps.claims.claim(CLAIM_SCOPE, lane, &here, LEASE_MS);
-        let claim = rt.block_on(asked).map_err(|no| {
-            NotSettled::Busy(match no {
-                ClaimRefused::Held => "another request is already making a \
-                                       change there"
-                    .to_string(),
-                ClaimRefused::Store(why) => why,
-            })
+        let claim = rt.block_on(asked).map_err(|no| match no {
+            ClaimRefused::Held => NotSettled::Busy(BEING_CHANGED),
+            ClaimRefused::Store(why) => {
+                NotSettled::NotSent(unasked(lane, &why))
+            }
         })?;
         let out = work().map_err(NotSettled::Busy);
         let out = out.and_then(|out| {
@@ -237,7 +258,7 @@ impl RemoteIntents {
         &self,
         deps: &FamilyDeps,
         act: &Act<'_>,
-    ) -> Result<(Json, Vec<Json>), String> {
+    ) -> Result<(Json, Vec<Json>), &'static str> {
         let now = now_ms_f64();
         let row = json!({
             "id": crate::oauth::random_id(12), "kind": act.kind,
@@ -250,9 +271,7 @@ impl RemoteIntents {
             .iter()
             .any(|one| !orphaned(one, now) || being_recovered(one, now))
         {
-            return Err(
-                "another request is already making a change there".into()
-            );
+            return Err(BEING_CHANGED);
         }
         for one in &mut older {
             self.mark(one);
@@ -286,8 +305,9 @@ impl RemoteIntents {
         let reserved = self.alone(deps, rt, &lane, || self.reserve(deps, act));
         let (mut row, older) = reserved.map_err(|no| match no {
             NotSettled::NotSent(no) => NotSettled::NotSent(no),
-            NotSettled::Busy(why) | NotSettled::NotStored(_, why) => {
-                NotSettled::Busy(why)
+            NotSettled::Busy(why) => NotSettled::Busy(why),
+            NotSettled::NotStored(code, why) => {
+                NotSettled::NotStored(code, why)
             }
             NotSettled::Refused(never) => match never {},
         })?;
@@ -317,7 +337,7 @@ impl RemoteIntents {
             Ok(None) => {
                 self.rows.delete(&id);
                 let why = "an earlier change there is still being undone";
-                return Err(NotSettled::Busy(why.to_string()));
+                return Err(NotSettled::Busy(why));
             }
             Err(no) => {
                 self.rows.delete(&id);
@@ -571,4 +591,18 @@ async fn run(shared: &Weak<Shared>) -> Result<Json, String> {
                 "busy": total.busy })
     });
     done.await.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_store_said_is_not_in_the_refusal() {
+        let no = unasked("lane\nop", "relation \"claims\" does not exist");
+        assert_eq!(no.code, codes::STS_CLUSTER_0013);
+        assert!(!no.permanent);
+        assert!(no.why.contains("could not be asked"), "{}", no.why);
+        assert!(!no.why.contains("relation"), "{}", no.why);
+    }
 }
