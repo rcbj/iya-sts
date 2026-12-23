@@ -15,8 +15,10 @@
 // cascade to credentials, delegations and sessions, its signals and its
 // audit rows are those. Nothing here writes an agent's entry.
 //
-// WHO MAY. The same people as at `/admin-api/agents`, decided from what they
-// hold NOW and never from the body:
+// WHO MAY IS THE EMBEDDED PDP'S DECISION, by the realm's access policy, which
+// `/admin-api/agents` asks too (`permits()`). This file states facts, read NOW
+// and never from the body, and nothing but a Permit lets a request on. With
+// the built-in policy that is:
 //   * an administrator: a person on the realm's roster with write, or an
 //     application that is a member of ADMIN_WRITE;
 //   * a steward: a person who owns or operates the agent named, directly or
@@ -25,9 +27,8 @@
 //     about the register, so holding it alone is refused, STS-AGENT-0670.
 // A read needs ADMIN_READ or ADMIN_WRITE, or that relationship for the one
 // agent asked about; a list is never a steward's (STS-AGENT-0671).
-// Whoever that is, the realm's access policy is asked too, the question
-// `/admin-api` asks of it, so what an administrator took out of the policy's
-// `ownerAgentActions` an owner cannot do here either.
+// What an administrator takes out of the policy's `ownerAgentActions` an owner
+// cannot do here either.
 // An AGENT is refused by the register itself (STS-AGENT-0004), the agent a
 // delegated token acts for included, so it changes neither itself nor its
 // own owner and sponsor whatever role its client holds.
@@ -57,7 +58,6 @@ import realms = require('../common/realms');
 import roles = require('../common/roles');
 import accessGate = require('../common/access_gate');
 import adminRbac = require('../admin-ui/admin_rbac');
-import ownership = require('../common/ownership');
 import directory = require('../ldap/ldap_server');
 import ProtectedFields = require('../common/protected_fields');
 import HttpStatus = require('../common/http_status');
@@ -77,7 +77,6 @@ interface ScimAgentsDeps {
                normalizeDn(dn: string): string;
                readPerson(dn: string): Json;
                readGroupEntry(dn: string): Json };
-  ownership: { owns(who: unknown, kind: string, name: unknown): boolean };
   // The register, asked for inside a request and not at this module's load.
   loadAgents(): Json;
 }
@@ -114,7 +113,7 @@ class ScimAgents {
 
   /**
    * @param deps - scimmy, the logger, settings, error codes, the audit log,
-   *   the directory, ownership and a loader of the register
+   *   the directory, the access gate and a loader of the register
    */
   constructor(private readonly deps: ScimAgentsDeps) {
     deps.log.debug("Entering ScimAgents.constructor().");
@@ -138,7 +137,6 @@ class ScimAgents {
       audit: audit,
       accessGate: accessGate,
       directory: directory as Json,
-      ownership: ownership,
       loadAgents: function (): Json {
         return require('../common/agents');
       }
@@ -218,46 +216,42 @@ class ScimAgents {
     return yes;
   }
 
-  // Whether the caller is a person who owns or operates this agent.
-  private relates(req: Json, id: string): boolean {
-    const { log, ownership: owners } = this.deps;
-    log.debug("Entering ScimAgents.relates().");
-    const decision = (req && req.scimAuth) || null;
-    const yes = !!decision && !decision.anonymous && !decision.isClient &&
-      !!decision.principal && !!id && id.length <= 128 &&
-      owners.owns(String(decision.principal), 'agent', id) === true;
-    log.debug("Leaving ScimAgents.relates(). " + yes);
-    return yes;
-  }
-
-  // THE ACCESS POLICY'S ANSWER, asked once the facts above say who this is:
-  // a policy that is switched off permits, and must open nothing by itself.
+  // WHETHER THIS CALLER MAY, WHICH THE EMBEDDED PDP DECIDES (rcbj,
+  // 2026-12-23) by the realm's access policy, as it does for `/admin-api`.
+  // What is passed are facts: the console role the caller holds now, and for
+  // a person the agent they name, whose owners and operators the PIP reads
+  // and compares by whole DN. Nothing but a Permit permits: a policy that is
+  // switched off, or does not load, opens nothing here.
   private permits(req: Json, action: string, id: string,
       admin: boolean): boolean {
     const { log, accessGate: gate } = this.deps;
     log.debug("Entering ScimAgents.permits(). " + action);
-    const decision = req.scimAuth;
+    const decision = (req && req.scimAuth) || {};
+    const name = decision.anonymous ? '' : String(decision.principal || '');
     const reading = action === 'read';
     const role = reading ? 'ADMIN_READ' : 'ADMIN_WRITE';
     // The role `owner:write` confers on an owner at `/admin-api`. The scope a
-    // SCIM request was admitted with stands for it here, and the policy still
-    // compares the agent's owners and the act.
+    // SCIM request was admitted with stands for it here.
     const owning = reading ? 'OWNER_READ' : 'OWNER_WRITE';
+    const person = !!name && !decision.isClient;
     const answer = gate.check({
       resource: gate.RESOURCE.MANAGEMENT_API,
       action: reading ? gate.ACTION.READ : gate.ACTION.WRITE,
       requiredRoles: [role],
       requiredAllRoles: [],
-      ownedObject: admin ? null : { kind: 'agent', id: id, action: action,
-        attributes: [], person: String(decision.principal),
-        requiredRole: owning },
-      subject: { name: String(decision.principal), authenticated: true,
+      ownedObject: person && id && id.length <= 128 ? { kind: 'agent',
+        id: id, action: action, attributes: [], person: name,
+        requiredRole: owning } : null,
+      subject: { name: name, authenticated: !!name, effective: true,
         kind: decision.isClient ? 'application' : 'user',
-        roles: [admin ? role : owning], sessionId: null },
-      context: { method: req.method, path: req.originalUrl || req.url }
+        roles: (admin ? [role] : []).concat(person ? [owning] : []),
+        sessionId: null },
+      context: { method: req && req.method,
+        path: req && (req.originalUrl || req.url) }
     });
-    log.debug("Leaving ScimAgents.permits(). " + answer.allowed);
-    return answer.allowed === true;
+    const yes = answer.allowed === true && answer.decision === 'Permit';
+    log.debug("Leaving ScimAgents.permits(). " + yes);
+    return yes;
   }
 
   /**
@@ -271,8 +265,8 @@ class ScimAgents {
   mayList(req: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimAgents.mayList().");
-    const yes = this.enabled() && this.administers(req, false) &&
-      this.permits(req, 'read', '', true);
+    const yes = this.enabled() &&
+      this.permits(req, 'read', '', this.administers(req, false));
     log.debug("Leaving ScimAgents.mayList(). " + yes);
     return yes;
   }
@@ -281,9 +275,7 @@ class ScimAgents {
   private readable(req: Json, id: string): void {
     const { log } = this.deps;
     log.debug("Entering ScimAgents.readable().");
-    const admin = this.administers(req, false);
-    if ((!admin && !this.relates(req, id)) ||
-        !this.permits(req, 'read', id, admin)) {
+    if (!this.permits(req, 'read', id, this.administers(req, false))) {
       log.debug("Leaving ScimAgents.readable(). Refused.");
       throw this.refusal('STS-AGENT-0671', HttpStatus.FORBIDDEN, null,
         'Reading agents needs ADMIN_READ, or the ownership of the one ' +
@@ -307,8 +299,7 @@ class ScimAgents {
     const decision = (req && req.scimAuth) || {};
     const name = decision.anonymous ? '' : String(decision.principal || '');
     const admin = this.administers(req, true);
-    if ((!admin && (action === 'create' || !this.relates(req, id))) ||
-        !this.permits(req, action, id, admin)) {
+    if (!this.permits(req, action, id, admin)) {
       const sentence = 'Changing an agent needs ADMIN_WRITE, or the ' +
         'ownership of that agent.';
       this.note(name, action, 'STS-AGENT-0670', sentence, id);

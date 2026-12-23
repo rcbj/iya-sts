@@ -115,11 +115,26 @@ async function realm(root, tag, scopes) {
     return kit.admin(base, '/config/set', { key: key, value: value });
   }
 
+  // What the realm's access policy leaves an agent's owner, or the built-in
+  // policy again for null.
+  async function ownersMay(actions) {
+    log.debug('Entering ownersMay(). ' + actions);
+    if (actions === null) {
+      await kit.admin(base, '/xacml/delete', { name: 'access-control' });
+    } else {
+      await kit.admin(base, '/xacml/create-from-template', {
+        name: 'access-control', template: 'access-control',
+        p_ownerAgentActions: actions });
+    }
+    log.debug('Leaving ownersMay().');
+  }
+
   await client('web', { oauthRedirectUri: [redirect],
     oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
   log.debug('Leaving realm().');
   return { id: id, base: base, client: client, person: person,
     personToken: personToken, clientToken: clientToken, set: set,
+    ownersMay: ownersMay,
     remove: remove };
 }
 

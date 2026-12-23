@@ -1384,6 +1384,9 @@ why it grants nothing. What a change elsewhere can break:
   configuration in development: `configurationRefusal()` and `callerOf()` are
   strict. The request's `agent_id` and `delegation_id` name the object, never
   the caller.
+* **An owner and an administrator are the embedded PDP's decision**
+  (`permits()`), by the realm's access policy, and nothing but a Permit
+  permits.
 * **A deferred row keeps the request and is decided again at collection.**
 * **The status is DERIVED.** `VcStatus.statusOf()` asks `standing()` for a row
   with `about`, so a suspension needs no write to the list. `counts()` reads

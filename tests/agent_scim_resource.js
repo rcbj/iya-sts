@@ -242,42 +242,46 @@ function childMain() {
         register(id).lifecycle === 'active',
       'C8. and activates it', r.status + r.text);
 
-      // The access policy's owner rule is asked, as /admin-api asks it.
-      const gate = require(ROOT + '/common/access_gate');
-      const check = gate.check;
-      const asked = [];
-      gate.check = function (question) {
-        asked.push(question.ownedObject);
-        return question.ownedObject ? { allowed: false }
-          : check(question);
+      // THE PDP DECIDES: only the realm's access policy changes here.
+      const store = require(ROOT + '/xacml/xacml_store');
+      const templates = require(ROOT + '/xacml/xacml_templates');
+      const xacmlXml = require(ROOT + '/xacml/xacml_xml');
+      const policy = function (answers, options) {
+        const built = templates.build('access-control', answers,
+          { name: 'access-control' });
+        return store.write('access-control',
+          xacmlXml.writePolicy(built.policy), options).ok === true;
       };
-      r = await owner('PATCH', '/Agents/' + id, patch([{ op: 'replace',
-        path: 'displayName', value: 'Against the policy' }]));
-      gate.check = check;
-      note(r.status === 403 && register(id).displayName === 'Tour guide' &&
-        asked.some(function (one) {
-          return one && one.kind === 'agent' && one.id === id &&
-            one.action === 'update' && one.person === 'asr-owner';
-        }), 'C10. an owner the access policy refuses changes nothing',
-      r.status + JSON.stringify(asked));
-
-      // And a policy that permits everybody opens nothing by itself.
-      gate.check = function () {
-        return { allowed: true };
-      };
-      const open = [];
-      for (const v of verbs) {
-        r = await other(v[0], v[1], v[2]);
-        open.push(r.status);
+      const rename = patch([{ op: 'replace', path: 'displayName',
+        value: 'Against the policy' }]);
+      const policies = [policy({ ownerAgentActions: 'read, suspend' })];
+      const narrowed = [(await owner('PATCH', '/Agents/' + id, rename)).status,
+        (await owner('GET', '/Agents/' + id)).status,
+        (await admin('GET', '/Agents/' + id)).status];
+      policies.push(policy({ ownerAgentActions: 'suspend' }));
+      narrowed.push((await owner('GET', '/Agents/' + id)).status);
+      note(policies.join() === 'true,true' &&
+        narrowed.join() === '403,200,200,403' &&
+        register(id).displayName === 'Tour guide',
+      'C10. what the policy takes from owners an owner cannot do',
+      policies.join() + narrowed.join());
+      policies.push(policy({}, { enabled: false }));
+      const open = [(await admin('GET', '/Agents')).status];
+      for (const v of verbs.slice(2)) {
+        open.push((await admin(v[0], v[1], v[2])).status);
+        open.push((await other(v[0], v[1], v[2])).status);
       }
-      r = await owner('POST', '/Agents', resource());
-      open.push(r.status);
-      gate.check = check;
-      note(open.join() === '403,403,403,403,403,403' && count() === 1 &&
-        register(id).displayName === 'Tour guide' &&
-        register(id).lifecycle === 'active',
-      'C11. a policy that permits everybody opens nothing by itself',
-      open.join());
+      open.push((await admin('POST', '/Agents', resource())).status);
+      store.remove('access-control');
+      config.setOverride('xacml.enforceAccess', 'false');
+      open.push((await other('PATCH', '/Agents/' + id, rename)).status);
+      config.setOverride('xacml.enforceAccess', 'true');
+      note(policies[2] === true && open.every(function (one) {
+        return one === 403;
+      }) && count() === 1 && register(id).displayName === 'Tour guide' &&
+        register(id).lifecycle === 'active' &&
+        (await admin('GET', '/Agents/' + id)).status === 200,
+      'C11. with no policy to say Permit nobody is let in', open.join());
 
       // An agent whose id begins this one's: exact, not a prefix.
       r = await owner('GET', '/Agents/' + id.slice(0, 20));

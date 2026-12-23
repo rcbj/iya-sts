@@ -326,23 +326,28 @@ class VcAgent {
     return yes;
   }
 
-  // The access policy's owner rule for reading this agent, as `/admin-api`
-  // asks it: an owner whom the policy lets read nothing is told nothing here.
-  private ownerReads(username: string, id: string): boolean {
+  // The access policy's answer for an administrator or an owner, whom the
+  // caller has established: the question `/admin-api` asks of this agent. No
+  // answer but a Permit permits, so a policy that is off opens nothing here.
+  private permits(caller: Caller, id: string, admin: boolean): boolean {
     const { log, accessGate: gate } = this.deps;
-    log.debug("Entering VcAgent.ownerReads().");
+    log.debug("Entering VcAgent.permits(). admin=" + admin);
     const answer = gate.check({
       resource: gate.RESOURCE.MANAGEMENT_API, action: gate.ACTION.READ,
-      requiredRoles: ['ADMIN_READ'], requiredAllRoles: [],
-      ownedObject: { kind: 'agent', id: id, action: 'read', attributes: [],
-        requiredRole: 'OWNER_READ', person: username },
+      requiredRoles: [admin ? 'ADMIN_WRITE' : 'ADMIN_READ'],
+      requiredAllRoles: [],
+      ownedObject: admin ? null : { kind: 'agent', id: id, action: 'read',
+        attributes: [], requiredRole: 'OWNER_READ', person: caller.name },
       // The issuer's own scope stands for `owner:read`.
-      subject: { name: username, authenticated: true,
-        roles: ['OWNER_READ'], sessionId: null },
+      subject: { name: caller.name, authenticated: true,
+        kind: caller.kind === 'application' ? 'application' : 'user',
+        effective: true, roles: [admin ? 'ADMIN_WRITE' : 'OWNER_READ'],
+        sessionId: null },
       context: { method: 'POST', path: '/oid4vci/credential' }
     });
-    log.debug("Leaving VcAgent.ownerReads(). " + answer.allowed);
-    return answer.allowed === true;
+    const yes = answer.allowed === true && answer.decision === 'Permit';
+    log.debug("Leaving VcAgent.permits(). " + yes);
+    return yes;
   }
 
   // Whether the caller is that agent, its owner, or an administrator.
@@ -357,12 +362,13 @@ class VcAgent {
       log.debug("Leaving VcAgent.mayHave(). Disabled.");
       return false;
     }
-    let yes = this.administers(caller);
-    if (!yes && caller.kind === 'person') {
+    const admin = this.administers(caller);
+    let yes = admin && this.permits(caller, String(view.id), true);
+    if (!admin && caller.kind === 'person') {
       const ownership = this.deps.ownership();
       yes = ownership.identityOf(caller.name).keys.indexOf(
         ownership.Ownership.dnKey(view.owner)) >= 0 &&
-        this.ownerReads(caller.name, String(view.id));
+        this.permits(caller, String(view.id), false);
     }
     log.debug("Leaving VcAgent.mayHave(). " + yes);
     return yes;

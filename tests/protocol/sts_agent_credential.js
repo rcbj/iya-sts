@@ -194,6 +194,14 @@ async function test() {
   }
   job.check('2. and not to a stranger, whatever the request says',
     function () {});
+  const ownerToken = await R.personToken(owner.username, both);
+  await R.ownersMay('suspend');
+  await kit.refusedAs(R.base, 'STS-AGENT-0675', function () {
+    return ask(ownerToken, 'AgentCredential', named);
+  }, denied);
+  await R.ownersMay(null);
+  job.check('2. nor to its owner where the access policy lets owners read ' +
+    'nothing', function () {});
   const delegated = got(await ask(itself, 'DelegationCredential',
     { delegation_id: relationship.id }), 'the delegation\'s delegate');
 

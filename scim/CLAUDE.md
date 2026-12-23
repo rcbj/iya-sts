@@ -418,10 +418,14 @@ lifecycle table and its audit rows (`protocol` SCIM, from the principal's door)
 are the ones `/admin-api/agents` has. It is why a `/Users` or `/Groups` write
 of an agent entry stays refused, the section above.
 
-* **`scim:write` is not the authorization.** The caller holds ADMIN_WRITE, or
-  is a person who owns or operates that agent, matched by exact DN; then the
-  access policy's owner rule is asked too (`permits()`). Only an administrator
-  creates or lists. The register refuses an agent whatever it holds.
+* **`scim:write` is not the authorization; the embedded PDP's answer is.**
+  `permits()` passes the console role the caller holds now and, for a person,
+  the agent they name, and the realm's access policy decides as it does for
+  `/admin-api`: ADMIN_WRITE, or an owner or operator by exact DN. Only an
+  administrator creates or lists. **Nothing but a Permit permits**, so with
+  `xacml.enforceAccess` off or the policy disabled `/Agents` refuses everybody,
+  administrators included: the console is where that is put right. The register
+  refuses an agent whatever it holds.
 * **DELETE terminates**, and a terminated agent is 404: the entry is the
   record of what the agent was.
 * **A PATCH acts on what it changed.** The library reads the resource, edits

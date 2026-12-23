@@ -12,7 +12,8 @@
 // 2. On: published, and an application holding ADMIN_WRITE registers an
 //    agent, which /admin-api/agents then shows.
 // 3. scim:write alone changes and reads nothing. The agent's owner changes
-//    that agent, and lists none.
+//    that agent, and lists none, and no more than the realm's access policy
+//    leaves an owner.
 // 4. The agent's own client is refused, holding ADMIN_WRITE, on itself and on
 //    its owner and sponsor.
 // 5. active suspends and resumes; DELETE terminates, and the agent is gone.
@@ -137,6 +138,17 @@ async function test() {
     assert.ok(forbidden(listed), listed.text.slice(0, 300));
     assert.ok(forbidden(strange), strange.text.slice(0, 300));
   });
+
+  await R.ownersMay('read, suspend');
+  const narrowed = await steward('PATCH', '/Agents/' + id,
+    patch('displayName', 'Against the policy'));
+  const still = await steward('GET', '/Agents/' + id);
+  await R.ownersMay(null);
+  job.check('3. what the access policy takes from owners, it cannot do',
+    function () {
+      assert.ok(forbidden(narrowed), narrowed.text.slice(0, 300));
+      assert.strictEqual(still.json.displayName, 'By its owner', still.text);
+    });
 
   await kit.admin(R.base, '/agents/issueCredential', { id: id,
     kind: 'oauth-client', ref: own });

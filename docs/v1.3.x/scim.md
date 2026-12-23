@@ -411,6 +411,10 @@ the same audit rows:
 * **an agent is always refused**, whatever role it holds and whoever it acts
   for.
 
+The realm's [access-control policy](xacml.md) decides, and only a Permit lets a
+request through. While that policy is disabled, or `xacml.enforceAccess` is
+off, `/Agents` refuses everybody with `403`.
+
 `agentUserName` is assigned and read-only. `externalId` is not kept, and is not
 in the published schema.
 

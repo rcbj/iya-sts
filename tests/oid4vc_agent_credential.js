@@ -31,7 +31,11 @@ const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const agents = require('../common/agents');
 const accountState = require('../common/account_state');
-const accessGate = require('../common/access_gate');
+const store = require('../xacml/xacml_store');
+const templates = require('../xacml/xacml_templates');
+const xacmlXml = require('../xacml/xacml_xml');
+// Requiring it gives the access gate its PDP.
+require('../xacml/xacml_access_pep');
 const delegations = require('../common/agent_delegations');
 const configs = require('../oid4vc/vc_configs');
 const issuer = require('../oid4vc/vc_issuer');
@@ -239,18 +243,36 @@ async function gates(t, w) {
   log.debug("Entering gates().");
   const owner = { sub: w.member.sub, client_id: 'vca-none' };
   const wanted = { agent_id: w.shared.id };
-  const check = accessGate.check;
-  accessGate.check = function (asked) {
-    return asked.ownedObject ? { allowed: false } : check(asked);
+  // THE PDP DECIDES: only the realm's access policy changes here.
+  const policy = function (answers, options) {
+    const built = templates.build('access-control', answers,
+      { name: 'access-control' });
+    return store.write('access-control',
+      xacmlXml.writePolicy(built.policy), options).ok === true;
   };
-  let policy;
+  const byAdmin = { sub: w.admin.sub, client_id: 'vca-none' };
+  let written;
+  let said;
   try {
-    policy = await issue('AgentCredential', owner, wanted);
+    written = [policy({ ownerAgentActions: 'suspend' })];
+    said = [await issue('AgentCredential', owner, wanted),
+      await issue('AgentCredential', byAdmin, wanted)];
+    written.push(policy({}, { enabled: false }));
+    said.push(await issue('AgentCredential', owner, wanted),
+      await issue('AgentCredential', byAdmin, wanted));
   } finally {
-    accessGate.check = check;
+    store.remove('access-control');
   }
-  t.check(policy.code === 'STS-AGENT-0675',
-    '2. not to an owner the access policy refuses', policy.code);
+  said.push(await issue('AgentCredential', owner, wanted));
+  const codes = said.map(function (one) {
+    return one.code || 'issued';
+  });
+  t.check(written.join() === 'true,true' && codes.slice(0, 2).join() ===
+    'STS-AGENT-0675,issued',
+  '2. not to an owner the access policy lets read nothing', codes.join());
+  t.check(codes.slice(2).join() === 'STS-AGENT-0675,STS-AGENT-0675,issued',
+    '2. to no owner and no administrator with no policy to say Permit',
+    codes.join());
   accountState.setDisabled(w.member.name, true, { actor: 'test' });
   const disabled = await issue('AgentCredential', owner, wanted);
   accountState.setDisabled(w.member.name, false, { actor: 'test' });
