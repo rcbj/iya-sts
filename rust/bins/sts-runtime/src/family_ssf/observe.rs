@@ -20,9 +20,9 @@ use sts_core::realm;
 use sts_core::unit;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
-use sts_ssf::events::{CAEP_PREFIX, RISC_PREFIX};
+use sts_ssf::events::{self, CAEP_PREFIX, RISC_PREFIX};
 use sts_ssf::ports::Random as _;
-use sts_ssf::register::{self, Payload, StoreError};
+use sts_ssf::register::{self, Payload, Reasons, StoreError};
 use sts_ssf::risc::{AccountDue, AccountNotice, ActContext, Risc};
 use sts_ssf::streams::StreamStore as _;
 use sts_ssf::subjects::describe_subject;
@@ -32,6 +32,7 @@ use tokio::runtime::Handle;
 use super::here::Here;
 use super::stores::Object;
 use super::Ssf;
+use crate::family_gnap::signals::ProtocolEvent;
 
 /// What an event came to.
 #[derive(Clone, Copy, Default)]
@@ -211,6 +212,70 @@ impl Here {
             return Ok(Emitted::default());
         }
         let event = self.event_of(&due.uri, &due.payload, Some(&due.subject));
+        Ok(self.send_all(rt, &to, &event))
+    }
+
+    // ---- another protocol's ----------------------------------------------
+
+    /// `emitProtocolEvent()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn protocol_event(
+        &self,
+        rt: &Handle,
+        protocol: &str,
+        said: &ProtocolEvent,
+    ) -> Result<Emitted, StoreError> {
+        let world = self.world();
+        let uri = format!("{CAEP_PREFIX}{}", said.kind);
+        let why = Reasons {
+            initiating_entity: said.entity.clone(),
+            admin: said.reason.clone(),
+            user: said.reason.clone(),
+            ..Reasons::default()
+        };
+        let payload = caep::build_payload(world, &uri, &said.values, &why);
+        let body = Json::Object(payload.body.clone());
+        let verdict = events::validate_event(&uri, &body);
+        if !verdict.errors.is_empty() {
+            tracing::warn!(
+                "{}ssf: a CAEP {} from {protocol} is not a valid event and \
+                 was not sent: {}",
+                tag(codes::STS_SSF_0074),
+                said.kind,
+                verdict.errors.join(" ")
+            );
+            return Ok(Emitted::default());
+        }
+        let mut subject = json!({ "format": "complex" });
+        let sub = match said.username.as_str() {
+            "" => String::new(),
+            name => world.people.subject_for_name(name),
+        };
+        if !sub.is_empty() {
+            subject["user"] = json!({
+                "format": "iss_sub",
+                "iss": self.issuer(said.base.as_deref()), "sub": sub,
+            });
+        }
+        subject["session"] = json!({ "format": "opaque", "id": said.session });
+        let to = self.takers(&uri, Some(&subject))?;
+        if to.is_empty() {
+            tracing::info!(
+                "ssf: a {} from {protocol} is due about {} and NO STREAM \
+                 takes it.",
+                said.kind,
+                describe_subject(&subject)
+            );
+            return Ok(Emitted::default());
+        }
+        self.audit(json!({
+            "action": "caep.event.emit", "protocol": "CAEP",
+            "channel": "http", "target": said.session,
+            "summary": format!(
+                "A CAEP {} was emitted for {protocol}", said.kind),
+            "detail": { "type": uri, "streams": to.len(), "via": protocol },
+        }));
+        let event = self.event_of(&uri, &payload, Some(&subject));
         Ok(self.send_all(rt, &to, &event))
     }
 
@@ -398,9 +463,41 @@ fn failed(why: &StoreError) {
     );
 }
 
-/// Installs it.
+// What GNAP says of itself, sent once its operation is kept.
+fn of_gnap(ssf: &Weak<Ssf>, runtime: &Handle, said: ProtocolEvent) {
+    let Some(ssf) = ssf.upgrade() else {
+        return;
+    };
+    let here = ssf.here("http");
+    if !here.on("ssf.enabled") {
+        return;
+    }
+    here.after(
+        runtime,
+        "an event of a grant is the receivers' and not the grant's",
+        |here| async move {
+            let me = here.clone();
+            let sent = here
+                .apart(move |rt| me.protocol_event(rt, "GNAP", &said))
+                .await;
+            if let Some(Err(e)) = sent {
+                tracing::error!(
+                    "{}ssf: a CAEP event from GNAP could not be delivered: \
+                     {e}",
+                    tag(codes::STS_SSF_0075)
+                );
+            }
+        },
+    );
+}
+
+/// Installs it, and what sends GNAP's events.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn watch(ssf: &Arc<Ssf>) {
+    let of = Arc::downgrade(ssf);
+    ssf.shared.deps.oauth.gnap.transmit_through(Box::new(
+        move |runtime, said| of_gnap(&of, runtime, said),
+    ));
     let sessions = &ssf.shared.deps.sessions;
     sessions.set_session_observer(Arc::new(Watching(Arc::downgrade(ssf))));
 }

@@ -123,7 +123,8 @@ impl Register {
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree.clone()),
             env,
-            Arc::new(crate::solo::AuditedEffects(audit)),
+            // This family writes no GNAP member of an application.
+            crate::solo::AuditedEffects::new(audit, Default::default()),
         ));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),

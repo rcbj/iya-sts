@@ -116,6 +116,10 @@ pub struct OAuthStack {
     pub console_claim: Arc<crate::admin_api::ConsoleClaim>,
     /// `/oauth2/logout` (RP-Initiated Logout 1.0).
     pub logout: Arc<sts_oauth::logout_endpoint::LogoutEndpoint>,
+    /// The subject each client is told (OpenID Connect Core section 8).
+    pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
+    /// What the rest of the service asks of GNAP, declared after it.
+    pub gnap: crate::family_gnap::Seam,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
 }
@@ -845,6 +849,7 @@ impl OAuthStack {
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
         let directory = Arc::new(Mutex::new(Directory::new(&root)));
+        let gnap = crate::family_gnap::Seam::default();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {
@@ -854,7 +859,7 @@ impl OAuthStack {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(crate::solo::AuditedEffects(parts.audit.clone())),
+            crate::solo::AuditedEffects::new(parts.audit.clone(), gnap.clone()),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =
@@ -1206,6 +1211,8 @@ impl OAuthStack {
             ),
             console_claim,
             logout,
+            pairwise,
+            gnap,
             used,
             settings,
             mode,

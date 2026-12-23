@@ -498,8 +498,33 @@ impl Reach for Here {
         Risc::new(self.world(), &mut rows).account_id_of(subject)
     }
     fn in_application_scope(&self, record: &Object, subject: &Json) -> bool {
-        app_sessions::scope(self.world(), self, self, record, Some(subject))
-            != Scope::Out
+        let scope = app_sessions::scope(
+            self.world(),
+            self,
+            self,
+            record,
+            Some(subject),
+        );
+        scope != Scope::Out && !self.gnap_refuses(record, subject)
+    }
+}
+
+impl Here {
+    // GNAP's subject scope, of a stream one of its applications owns: the
+    // person is found as this family finds the person of any subject.
+    fn gnap_refuses(&self, record: &Object, subject: &Json) -> bool {
+        let one = match subject["format"].as_str() {
+            Some("complex") => &subject["user"],
+            _ => subject,
+        };
+        let sub = one["sub"].as_str().or_else(|| one["uri"].as_str());
+        let mut person = People::name_for_subject(self, sub.unwrap_or(""));
+        if person.is_empty() && one.is_object() {
+            person = Reach::account_of(self, one);
+        }
+        let owner = record["createdBy"].as_str().unwrap_or("");
+        let gnap = &self.shared.deps.oauth.gnap;
+        gnap.stream_covers(owner, subject, &person) == Some(false)
     }
 }
 
@@ -527,16 +552,22 @@ impl SessionsHeld for Here {
         let found = self.shared.deps.sessions.session_by_id(id);
         Ok(found.map(|row| Self::held(id, row)))
     }
-    // GNAP's grants are not in this runtime: a GNAP session names no
-    // application, as in a Node process with no GNAP store.
     fn grant_client(
         &self,
-        _: GrantBy<'_>,
+        by: GrantBy<'_>,
     ) -> Result<Option<String>, StoreError> {
-        Ok(None)
+        let gnap = &self.shared.deps.oauth.gnap;
+        Ok(match by {
+            GrantBy::Id(id) => gnap.client_of(Some(id), ""),
+            GrantBy::TokenJti(jti) => gnap.client_of(None, jti),
+        })
     }
-    fn has_live_grant(&self, _: &str, _: &str) -> Result<bool, StoreError> {
-        Ok(false)
+    fn has_live_grant(
+        &self,
+        client: &str,
+        username: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(self.shared.deps.oauth.gnap.has_live_grant(client, username))
     }
     fn account_of(&self, subject: &Json) -> Result<String, StoreError> {
         Ok(Reach::account_of(self, subject))

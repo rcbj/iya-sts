@@ -338,6 +338,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            gnap: deps.oauth.gnap.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
@@ -424,7 +425,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
-        crate::family_oid4vc::Vc::family(shared),
+        crate::family_oid4vc::Vc::family(shared.clone()),
+        crate::family_gnap::Gnap::family(shared),
     ]))
 }
 

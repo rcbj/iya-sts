@@ -2404,9 +2404,16 @@ struct Account {
     credentials: Arc<sts_credentials::credentials::Credentials>,
     facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     catalogs: Arc<sts_http::i18n::Catalogs>,
+    gnap: crate::family_gnap::Seam,
 }
 
 impl sts_mgmt_api::account::AccountPorts for Account {
+    fn gnap_grants(&self, username: &str, page: i64) -> Option<Json> {
+        self.gnap.person_view(username, page)
+    }
+    fn revoke_gnap_grant(&self, username: &str, id: &str) -> Option<Json> {
+        self.gnap.revoke_own(username, id)
+    }
     fn name_for_subject(&self, sub: &str) -> String {
         self.dir
             .with(|t| t.name_for_subject(&realm::current_id(), sub))
@@ -2579,6 +2586,7 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub gnap: crate::family_gnap::Seam,
 }
 
 /// The registers over one copy of the live directory: the applications, the
@@ -2610,6 +2618,10 @@ impl Registers {
             parts.persistence.clone(),
             tree.clone(),
         );
+        let effects = crate::solo::AuditedEffects::new(
+            parts.audit.clone(),
+            parts.gnap.clone(),
+        );
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree),
             Arc::new(crate::oauth::SealingEnv {
@@ -2619,8 +2631,9 @@ impl Registers {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(crate::solo::AuditedEffects(parts.audit.clone())),
+            effects.clone(),
         ));
+        effects.of(&apps);
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
             Arc::new(sts_oauth::clients::RegisterClients {
@@ -2781,6 +2794,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            gnap: parts.oauth.gnap.clone(),
         });
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
@@ -2970,6 +2984,7 @@ impl AdminStack {
                     )),
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    gnap: parts.oauth.gnap.clone(),
                 }),
                 persistence: parts.persistence.clone(),
                 apps,
@@ -3018,6 +3033,7 @@ impl AdminStack {
         let account = Arc::new(sts_mgmt_api::account::AccountApi {
             services: services.clone(),
             ports: Arc::new(Account {
+                gnap: parts.oauth.gnap.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 dir: dir.clone(),

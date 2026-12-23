@@ -174,6 +174,12 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScepMonitor
         | Operation::GetScim
         | Operation::GetScimMonitor
+        | Operation::GetGnap
+        | Operation::GetGnapMonitor
+        | Operation::RevokeGnapGrant
+        | Operation::DeleteGnapResourceSet
+        | Operation::SetApplicationAccessType
+        | Operation::RemoveApplicationAccessType
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -247,6 +253,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
+        | "/admin-api/gnap/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
