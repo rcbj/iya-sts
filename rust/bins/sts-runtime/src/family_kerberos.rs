@@ -22,10 +22,10 @@ mod basics;
 #[cfg(test)]
 mod kerberos_tests;
 mod keys;
-mod policy;
+pub(crate) mod policy;
 mod principals;
 mod realm;
-mod register;
+pub(crate) mod register;
 mod sockets;
 mod spnego;
 
@@ -73,7 +73,7 @@ use self::basics::{
     Wait, WallClock,
 };
 use self::keys::{is_person_name, Keys};
-use self::policy::{Policies, RealmDelegation, World};
+use self::policy::{Policies, RealmDelegation};
 use self::principals::{Principals, RealmPrincipals};
 use self::realm::{Context, Contexts};
 use self::register::{Register, View};
@@ -131,14 +131,7 @@ impl KerberosFamily {
         if let Some(why) = contexts.startup_problem() {
             return Err(why);
         }
-        let register = Arc::new(Register::new(
-            parts.settings.clone(),
-            parts.mode.clone(),
-            parts.registry.clone(),
-            parts.live.clone(),
-            parts.persistence.clone(),
-            parts.audit.clone(),
-        ));
+        let register = parts.policies.register();
         let principals = Arc::new(Principals::declare(
             contexts,
             &parts.lifecycle,
@@ -160,16 +153,7 @@ impl KerberosFamily {
             said: Mutex::default(),
             making: Mutex::default(),
         });
-        let policies = Arc::new(Policies::new(
-            Arc::new(World {
-                settings: parts.settings.clone(),
-                mode: parts.mode.clone(),
-                lifecycle: parts.lifecycle.clone(),
-                register: register.clone(),
-                audit: parts.audit.clone(),
-            }),
-            None,
-        ));
+        let policies = parts.policies.clone();
         let windows = Arc::new(StoreWindows::new(&parts.persistence));
         let limiter = RateLimiter::new(
             Arc::new(sts_authn_api::wiring::Environment {
