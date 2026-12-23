@@ -136,6 +136,12 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
                 body["applicationRoles"] = roles.clone();
                 body["page"]["roles"] = roles;
             }
+            let points = setup.ports.application_points(&row);
+            for (name, value) in
+                points.iter().filter_map(Json::as_object).flatten()
+            {
+                body["page"][name] = value.clone();
+            }
             body["page"]["config"] = configuration(setup, &row);
             body["page"]["fga"] = json!(setup.ports.application_fga(one));
             if let Some(held) =

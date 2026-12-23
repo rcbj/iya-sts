@@ -99,6 +99,8 @@ pub struct Stack {
     /// The sign-on session, the credentials and `/authn-api` with the
     /// sign-in surface's shells (`8` and `8-api`, #444 phase 5).
     pub signin: sts_authn_api::wiring::SignInStack,
+    /// Sessions bound to a key their browser holds.
+    pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// `/authn-api`'s router and the authorization server's, put behind
     /// the HTTP layer.
     pub authn_routes: axum::Router,
@@ -1014,6 +1016,15 @@ impl Stack {
             });
         let signin_gate =
             Arc::new(crate::family_issuance::SignInGateSlot::default());
+        let binding = crate::family_device_bound::declare(
+            crate::family_device_bound::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                audit: audit.clone(),
+                persistence: persistence.clone(),
+            },
+        );
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -1030,6 +1041,7 @@ impl Stack {
                 devices: Some(Arc::new(crate::devices::Recogniser(
                     devices.clone(),
                 ))),
+                binding: Some(binding.clone()),
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
@@ -1088,8 +1100,9 @@ impl Stack {
         );
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
-                watch: watch.clone(),
+                passkeys: signin.profiles.clone(),
                 devices: devices.clone(),
+                watch: watch.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 lifecycle: lifecycle.clone(),
@@ -1144,6 +1157,7 @@ impl Stack {
                 signals: signals.clone(),
                 custom: custom.clone(),
                 gnap,
+                devices: devices.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1349,6 +1363,8 @@ impl Stack {
             selected,
             forgetters: forgetters.clone(),
             devices: devices.clone(),
+            binding: binding.clone(),
+            passkeys: signin.profiles.clone(),
             transactions: transactions.clone(),
         })?;
         for job in families.jobs() {
@@ -1414,6 +1430,7 @@ impl Stack {
             origin,
             cluster_mode: resolved,
             signin,
+            binding,
             authn_routes,
             oauth,
             policies,
@@ -1658,9 +1675,22 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
         };
-        let routes = routes.layer(axum::middleware::from_fn(
-            crate::threads::answer_the_refused,
-        ));
+        let offering = crate::family_device_bound::Offering {
+            binding: self.binding.clone(),
+            sessions: self.signin.sessions.clone(),
+            registry: self.registry.clone(),
+        };
+        let routes = routes
+            .layer(axum::middleware::from_fn(move |request, next| {
+                crate::family_device_bound::offer(
+                    offering.clone(),
+                    request,
+                    next,
+                )
+            }))
+            .layer(axum::middleware::from_fn(
+                crate::threads::answer_the_refused,
+            ));
         // OUTSIDE EVEN THAT, what became of an operation whose transaction
         // identifier was redeemed: its outcome is the answer as it leaves,
         // a unit that could not be committed included.

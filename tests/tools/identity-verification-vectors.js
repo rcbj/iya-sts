@@ -182,6 +182,59 @@ function heldLists() {
     }))];
 }
 
+// What a sign-in hands over (`recordAutomatic()`).
+function signIns() {
+  const own = { given_name: 'Dora', family_name: 'Other', nickname: 'Dodo',
+                groups: ['a'],
+                address: { country: 'US', locality: 'Testville' } };
+  const certificate = { issuer: 'CN=x', serial: '01',
+                        notBefore: '2026-01-02T03:04:05Z' };
+  const before = JSON.stringify(['wallet', 'certificate', 'admin']
+    .map(function (source, i) {
+      return { id: String(i), recorded: '2026-01-01T00:00:00.000Z',
+               source: source, by: 'b', verification: {
+                 trust_framework: 'eidas' }, claims: { email: 'x' } };
+    }));
+  const out = [];
+  ['', before].forEach(function (raw) {
+    [{ claims: own }, { claims: own, format: 'dc+sd-jwt' }, { claims: {} },
+     { claims: { groups: ['a'] } }, { claims: { email: 'other' } }]
+      .forEach(function (facts) {
+        out.push(['dora', raw, 'wallet', facts]);
+        out.push(['dora', raw, 'certificate',
+                  Object.assign({}, certificate, facts)]);
+      });
+  });
+  [{ issuer: '', serial: '' }, { issuer: 'é'.repeat(600) },
+   { serial: '9'.repeat(513) }, { notBefore: 'yesterday' },
+   { notBefore: null }].forEach(function (more) {
+    out.push(['dora', '', 'certificate',
+              Object.assign({ claims: own }, certificate, more)]);
+  });
+  out.push(['nobody', '', 'wallet', { claims: own }]);
+  return out;
+}
+
+// Lists with evidence, and the instants it is taken off at.
+function kept() {
+  const one = function (id, time, recorded, evidence) {
+    return { id: id, recorded: recorded, source: 'admin', by: 'a',
+             verification: { trust_framework: 'de_aml', time: time,
+                             evidence: evidence }, claims: { email: 'x' } };
+  };
+  const some = [{ type: 'vouch' }];
+  const day = '2026-01-02T00:00:00.000Z';
+  return ['', JSON.stringify([
+    one('a', '2026-03-04T05:06:07Z', day, some),
+    one('b', '2026-03-04T05:06:07.001Z', day, some),
+    one('c', '2026-03-04T06:06:07+01:00', day, some),
+    one('d', undefined, day, some), one('e', 'no time', day, some),
+    one('f', '2026-01-01T00:00:00Z', day, []),
+    one('g', '2026-01-01T00:00:00Z', day, undefined),
+    one('h', '2026-01-01T00:00:00Z', day, 'x')
+  ]), JSON.stringify([one('i', undefined, undefined, some)])];
+}
+
 async function build(ROOT) {
   const { IdentityAssurance } = require(path.join(ROOT,
     'common/identity_assurance'));
@@ -193,6 +246,9 @@ async function build(ROOT) {
         return NOW;
       },
       config: Object.assign({}, defaults.config, { value: function (key) {
+        if (key === 'oauth2.idaAutomaticVerifications') {
+          return true;
+        }
         return key === 'oauth2.idaTrustFrameworks'
           ? [' de_aml', 'nist_800_63a', 'urn:sts:demo', '', 'eidas', 'de_aml']
           : defaults.config.value(key);
@@ -275,7 +331,30 @@ async function build(ROOT) {
              level: IdentityAssurance.assuranceOf(state.of.list('dora')),
              releasable: state.of.releasable('dora'), removed: removed };
   });
-  return { now: NOW, frameworks: FRAMEWORKS, entry: ENTRY,
+  const automatic = signIns().map(function (one) {
+    const state = world(one[1]);
+    const done = state.of.recordAutomatic(one[0], one[2], one[3]);
+    return { who: one[0], raw: one[1], kind: one[2], facts: one[3],
+             skipped: done.skipped || '',
+             after: done.ok ? bare(state.raw) : null };
+  });
+  const { IdaEvidenceRetention } = require(path.join(ROOT,
+    'common/ida_evidence_retention'));
+  const retention = new IdaEvidenceRetention(
+    IdaEvidenceRetention.defaultDeps());
+  const expired = [];
+  kept().forEach(function (raw) {
+    [Date.parse('2026-03-04T05:06:07Z'), Date.parse('2026-01-01T00:00:00Z'),
+     NOW].forEach(function (cutoff) {
+      const state = world(raw);
+      const oldest = retention.oldestEvidence(state.of.list('dora'));
+      const done = state.of.expireEvidence('dora', cutoff);
+      expired.push({ raw: raw, cutoff: cutoff, oldest: oldest || null,
+                     removed: done.removed, records: done.records });
+    });
+  });
+  return { now: NOW, automatic: automatic, expired: expired,
+           frameworks: FRAMEWORKS, entry: ENTRY,
            invented: Object.keys(INVENTED), persona: INVENTED,
            trustFrameworks: world('').of.trustFrameworks(),
            records: records, lists: lists };

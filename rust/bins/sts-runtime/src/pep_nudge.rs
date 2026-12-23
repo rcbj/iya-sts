@@ -59,8 +59,6 @@ const RETIRED: [&str; 2] = [
     "xacml.pepNotifySkipTlsVerification",
 ];
 const CONVERGES: &str = ". The PEP converges on its next poll.";
-/// No pin can be made, so nothing is dialled.
-const UNREADABLE: &str = "this realm's pep-tls authority cannot be read";
 const PINNED: &str =
     "the PEP's certificate is refused: the certificate chains to this \
      service's Root but was not issued by this realm's Remote PEP listeners \
@@ -303,9 +301,11 @@ impl Nudger {
         let pem = |one: &Json| js::text(one.get("certificatePem"));
         let issuing = pem(&chain);
         let root = pem(&chain["root"]);
+        // An unread authority pins nobody: nothing is sent.
+        const UNREAD: &str = "the realm's pep-tls authority does not read";
         let pin = Pin {
-            root: thumbprint_of(&root).ok_or(UNREADABLE)?,
-            issuing: thumbprint_of(&issuing).ok_or(UNREADABLE)?,
+            root: thumbprint_of(&root).ok_or(UNREAD)?,
+            issuing: thumbprint_of(&issuing).ok_or(UNREAD)?,
             code: codes::STS_XACML_0260,
             why: PINNED,
         };

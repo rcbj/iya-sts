@@ -78,6 +78,7 @@ mod family;
 mod family_account;
 mod family_authzen;
 mod family_delegation;
+mod family_device_bound;
 mod family_devices;
 mod family_federation;
 mod family_gate;

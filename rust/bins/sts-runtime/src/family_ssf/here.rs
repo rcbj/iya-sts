@@ -16,7 +16,6 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::settings::{SettingValue, Source};
 use sts_crypto::algorithms::{Registry, Surface as Spelled};
-use sts_crypto::jws::{sign_jws, SignOptions};
 use sts_crypto::keys::JwsKey;
 use sts_crypto::signature_policy;
 use sts_directory::{Directory as Tree, EntryExt};
@@ -41,14 +40,22 @@ use super::send::Pushes;
 use super::stores::{object, Object, Stores};
 use crate::admin_api::RegSettings;
 use crate::family::Shared;
+use crate::family_oid4vc::keys::{HeaderUse, Keys};
 
 /// `DEVICE_LABEL` of `oauth-oidc/pairwise_subjects.ts`.
 const DEVICE_LABEL: &str = "oidc-pairwise-device-id";
+
+const SET_CERTIFICATE: HeaderUse =
+    HeaderUse::new("ssf.setCertificateHeader", "none", false);
+
+/// How a kid that is a thumbprint URI begins (`keys.kidFormat`).
+const THUMBPRINT_KID: &str = "urn:ietf:params:oauth:jwk-thumbprint:sha-256:";
 
 /// One operation, in the ambient realm.
 #[derive(Clone)]
 pub(super) struct Here {
     pub shared: Arc<Shared>,
+    pub keys: Arc<Keys>,
     pub stores: Arc<Stores>,
     pub pushes: Arc<Pushes>,
     pub partners: Arc<Partners>,
@@ -642,41 +649,53 @@ impl SetSigner for Here {
             }
         }
     }
-    // The certificate header a realm may choose for a SET (`ssf-set`) is
-    // not written: no signature of this runtime carries one.
+    // `signSet()`: with the certificate members the realm chose for a SET.
     fn sign<'a>(&'a self, claims: &'a Object, alg: &'a str) -> Signing<'a> {
         Box::pin(async move {
-            let sets = self.shared.deps.persistence.key_sets();
-            let Some(sets) = sets else {
-                return Err("the realm's keys are not open".to_string());
-            };
-            sets.open_or_make(&realm::current_id()).await?;
-            let set = self
-                .key_set()
-                .ok_or("the realm has no signing keys".to_string())?;
-            let curve = self.text("oauth2.eddsaCurve");
-            let (payload, alg) = (claims.clone(), alg.to_string());
-            let work = self.shared.deps.threads.crypto.run(move || {
-                let (key, kid) = set.signer_for(&alg, &curve)?;
-                let mut header = Object::new();
-                header.insert("typ".into(), json!(SET_TYPE));
-                let options = SignOptions {
-                    algorithm: Some(alg),
-                    header,
-                    keyid: Some(kid),
-                    ..Default::default()
-                };
-                sign_jws(&payload, &key, &options).map_err(|e| e.to_string())
-            });
-            work.await.map_err(|e| e.to_string())?
+            // Certified first, so the realm's first SET names its chain.
+            let quantum = sts_store::key_sets::is_pq_alg(alg);
+            let certifier = &self.shared.deps.certifier;
+            certifier.set(&realm::current_id(), quantum).await?;
+            let key = self.keys.realm_key(alg).await;
+            let key = key.map_err(|e| e.to_string())?;
+            // The chain is one address, whichever realm signed.
+            let base = self.own_base_url();
+            let prefix = self.shared.deps.registry.current_prefix();
+            let origin = base.strip_suffix(&prefix).unwrap_or(&base);
+            let mut header = Object::new();
+            header.insert("typ".into(), json!(SET_TYPE));
+            header.extend(self.keys.certificate_header(
+                SET_CERTIFICATE,
+                &key,
+                origin,
+            ));
+            let payload = Json::Object(claims.clone());
+            key.jws(header, &payload).await.map_err(|e| e.to_string())
         })
     }
 }
 
 impl OwnKeys for Here {
+    // `kidNamesKey()`: by the kid a key is published under, or by its own.
     fn key_for(&self, kid: &str, alg: &str) -> Option<JwsKey> {
         let now = Clock::now_ms(self) as f64;
         let curve = self.text("oauth2.eddsaCurve");
-        self.key_set()?.own_key_for(kid, alg, &curve, now)
+        let set = self.key_set()?;
+        let Some(print) = kid.strip_prefix(THUMBPRINT_KID) else {
+            return set.own_key_for(kid, alg, &curve, now);
+        };
+        let named = |key: &JwsKey| {
+            let jwk = key.public_jwk().ok().flatten();
+            let own = jwk.as_ref().and_then(sts_oauth::dpop::thumbprint);
+            own.is_some_and(|own| own == print)
+        };
+        let held = set.own_candidates_for(alg, &curve, now);
+        held.into_iter()
+            .map(|(_, key)| key)
+            .find(named)
+            .or_else(|| {
+                let (key, _) = set.signer_for(alg, &curve).ok()?;
+                named(&key).then_some(key)
+            })
     }
 }

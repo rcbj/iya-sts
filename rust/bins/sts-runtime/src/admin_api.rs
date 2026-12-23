@@ -63,6 +63,8 @@ pub(crate) mod groups;
 pub mod identity;
 #[path = "admin_owners.rs"]
 pub(crate) mod owners;
+#[path = "admin_person_sessions.rs"]
+mod person_sessions;
 #[path = "admin_policies.rs"]
 mod policies;
 #[path = "admin_realm_seed.rs"]
@@ -456,6 +458,7 @@ impl LiveDir {
         } else {
             self.copy.wrote(before, applied);
         }
+        // What follows a delete may come back to the tree.
         drop(tree);
         self.devices.follow_kept(owed);
         true
@@ -2496,6 +2499,16 @@ impl SetupPorts for Setup {
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
+    fn application_points(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        self.views
+            .xacml
+            .of_application(identifier)
+            .inspect_err(|e| {
+                tracing::warn!("an application's points are not read: {}", e.0)
+            })
+            .ok()
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
@@ -2845,13 +2858,15 @@ impl Registers {
                 keys.filter_map(|k| k.as_str().map(String::from)).collect(),
             )
         }));
-        // An application removed leaves no role that names it.
-        effects.told(&sts_registers::cascade::Registers {
+        // An application removed leaves no role and no remote point that names
+        // it.
+        let told = sts_registers::cascade::Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
             forgetters: parts.forgetters.clone(),
-        });
+        };
+        effects.told(&told, &dir);
         Registers {
             forgetters: parts.forgetters.clone(),
             dir,

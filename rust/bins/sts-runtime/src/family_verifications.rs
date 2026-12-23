@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
+use sts_cluster::schedule::JobSpec;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::settings::SettingValue;
 use sts_credentials::js::{string_or, trim};
@@ -29,9 +30,13 @@ use crate::account_events::Change;
 use crate::admin_api::LiveDir;
 use crate::family::{Family, Shared};
 
+pub(crate) mod retention;
+
 /// The family.
 pub struct Verifications {
     shared: Arc<Shared>,
+    /// When each person's oldest evidence was verified.
+    due: Arc<retention::Due>,
 }
 
 /// One write of a person's list, as it was made.
@@ -109,7 +114,9 @@ fn person(named: impl Fn(&str) -> String) -> String {
 impl Verifications {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
-        Arc::new(Verifications { shared })
+        let due = retention::Due::declare(&shared.deps);
+        shared.deps.signals.followed_by(due.clone());
+        Arc::new(Verifications { shared, due })
     }
 
     fn frameworks(&self) -> Vec<String> {
@@ -323,6 +330,10 @@ impl Verifications {
 impl Family for Verifications {
     fn name(&self) -> &'static str {
         "identity-verifications"
+    }
+
+    fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
+        vec![retention::job(&self)]
     }
 
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {

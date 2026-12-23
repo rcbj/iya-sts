@@ -117,6 +117,7 @@ impl Arrived {
         let request = authn::Request {
             cookie: self.header("cookie"),
             user_agent: self.header("user-agent"),
+            skipped: self.header("secure-session-skipped"),
             address: self.address.clone(),
             url: self.url(),
             ..authn::Request::default()
