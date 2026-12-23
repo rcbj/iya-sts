@@ -151,7 +151,7 @@ impl Definition {
 
     /// How many members the type maps itself.
     /// A hot path, so it carries no span (the logging rule's exemption).
-    pub const fn mapped(&self) -> usize {
+    pub fn mapped(&self) -> usize {
         self.rows.len()
     }
 
@@ -228,7 +228,8 @@ impl Definition {
 
     /// `request(detail, definition, trusted)`: the question, or why the
     /// detail cannot be put to a policy.
-    fn request(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn request(
         &self,
         asked: &Question<'_>,
     ) -> Result<Request, (ErrorCode, String)> {
