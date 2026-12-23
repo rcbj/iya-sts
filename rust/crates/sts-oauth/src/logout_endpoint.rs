@@ -1090,41 +1090,6 @@ impl LogoutEndpoint {
         )
     }
 
-    /// `oauthPages.signedOut.returnAuto`'s one plural (`{seconds, plural,
-    /// one {# second} other {# seconds}}`), English's cardinal rule.
-    fn seconds_sentence(t: &Translator<'_>, n: i64) -> String {
-        let raw = Self::html(t, "oauthPages.signedOut.returnAuto", &[]);
-        let Some(open) = raw.find("{seconds, plural,") else {
-            return raw.replace("{seconds}", &n.to_string());
-        };
-        let mut depth = 0;
-        let mut close = raw.len();
-        for (i, c) in raw[open..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        close = open + i;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let body = &raw[open + "{seconds, plural,".len()..close];
-        let pick = |name: &str| -> Option<String> {
-            let at = body.find(&format!("{} {{", name))?;
-            let rest = &body[at + name.len() + 2..];
-            let end = rest.find('}')?;
-            Some(rest[..end].replace('#', &n.to_string()))
-        };
-        let chosen = if n == 1 { pick("one") } else { None }
-            .or_else(|| pick("other"))
-            .unwrap_or_else(|| n.to_string());
-        format!("{}{}{}", &raw[..open], chosen, &raw[close + 1..])
-    }
-
     /// `logoutFinish(...)`: the front-channel page, the return, or a page
     /// saying it is done.
     #[allow(clippy::too_many_arguments)]
@@ -1225,7 +1190,11 @@ impl LogoutEndpoint {
                     esc(return_to),
                     esc(return_to),
                     if wait > 0 {
-                        Self::seconds_sentence(t, wait)
+                        Self::html(
+                            t,
+                            "oauthPages.signedOut.returnAuto",
+                            &[("seconds", &wait.to_string())],
+                        )
                     } else {
                         Self::html(t, "oauthPages.signedOut.returnLink", &[])
                     }

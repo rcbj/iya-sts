@@ -5,8 +5,8 @@
 //! `buildUserRowsResolved()` and `userDetail()`): who this service has seen,
 //! with the tokens issued in their name.
 //!
-//! NOT COUNTED: the artifacts (assertions, tickets, SVIDs), whose register
-//! this runtime does not have yet. A row says it holds none.
+//! and the assertions and tickets that name them. SVIDs and verifiable
+//! credentials are not in that register yet, so they are not counted.
 
 use indexmap::IndexMap;
 use serde_json::{json, Value as Json};
@@ -19,6 +19,7 @@ use super::views::IdentityRegister;
 pub(crate) struct UserRows<'a> {
     pub register: &'a IdentityRegister,
     pub settings: &'a Settings,
+    pub artifacts: &'a crate::artifacts::Artifacts,
 }
 
 /// `countedRows(counts, nameKey)`: one row per name, by count, highest
@@ -181,6 +182,24 @@ impl UserRows<'_> {
                 row["lastActivityAt"] = record["issuedAt"].clone();
             }
         }
+        // Every process's: a count from this one alone would leave out
+        // whoever another served.
+        for record in self.artifacts.every() {
+            let text = |k: &str| record[k].as_str().unwrap_or("");
+            let (key, _) = self.register.identity_of(text("subject"));
+            if key.is_empty() || !wanted(&key) {
+                continue;
+            }
+            let row = rows.entry(key).or_insert_with_key(|key| blank(key, key));
+            bump(&mut row["forms"], text("subject").trim());
+            let held = row["artifacts"].as_i64().unwrap_or(0);
+            row["artifacts"] = json!(held + 1);
+            bump(&mut row["artifactKinds"], text("kind"));
+            let at = |v: &Json| v.as_f64().unwrap_or(0.0);
+            if at(&record["issuedAt"]) > at(&row["lastActivityAt"]) {
+                row["lastActivityAt"] = record["issuedAt"].clone();
+            }
+        }
         rows.into_iter()
             .map(|(k, row)| (k, finished(row)))
             .collect()
@@ -214,6 +233,26 @@ impl UserRows<'_> {
                 record["state"] = json!(self.state(&record, now_ms));
                 record
             })
+            .collect();
+        let at = |v: &Json| v["issuedAt"].as_f64().unwrap_or(0.0);
+        held.sort_by(|a, b| at(b).total_cmp(&at(a)));
+        held
+    }
+
+    /// `holdingsOf([key])`'s artifacts: the assertions and tickets that name
+    /// an identity, as their subject or as its person, the newest first.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn artifacts_of(&self, key: &str) -> Vec<Json> {
+        let names = |name: &Json| {
+            let name = name.as_str().filter(|name| !name.is_empty());
+            name.is_some_and(|name| self.register.identity_of(name).0 == key)
+        };
+        let mut held: Vec<Json> = self
+            .artifacts
+            .every()
+            .into_iter()
+            .filter(|row| names(&row["subject"]) || names(&row["person"]))
+            .map(|row| self.artifacts.stated(row))
             .collect();
         let at = |v: &Json| v["issuedAt"].as_f64().unwrap_or(0.0);
         held.sort_by(|a, b| at(b).total_cmp(&at(a)));

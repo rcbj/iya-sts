@@ -10,8 +10,8 @@
 //! (`accountChoices.counts`), which nothing in this runtime keeps, so they
 //! are zero; the message to a person whose sessions an administrator ended,
 //! since the runtime sends no mail; the back-channel deliveries, whose list
-//! is empty; and `retry-backchannel`, `restore-token` and
-//! `restore-kerberos`, which are not registered.
+//! is empty; and `retry-backchannel` and `restore-token`, which are not
+//! registered.
 
 use std::sync::Arc;
 

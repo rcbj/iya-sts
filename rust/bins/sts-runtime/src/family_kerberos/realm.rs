@@ -95,7 +95,8 @@ pub struct Contexts {
     collisions: Mutex<HashSet<String>>,
 }
 
-fn whole(value: &SettingValue) -> i64 {
+/// A setting that is a number, or 0. A hot path: no span.
+pub(super) fn whole(value: &SettingValue) -> i64 {
     match value {
         SettingValue::Int(n) => *n,
         SettingValue::Text(t) => t.trim().parse().unwrap_or(0),

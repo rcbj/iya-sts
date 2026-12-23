@@ -47,6 +47,7 @@ pub mod prose;
 pub mod request;
 pub mod router;
 pub mod routing;
+pub mod saml_assertions;
 pub mod schema;
 pub mod security;
 pub mod setup;

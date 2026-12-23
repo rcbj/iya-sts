@@ -128,6 +128,7 @@ impl Family for Delegation {
         let rows = UserRows {
             register: &self.identities,
             settings: &self.shared.deps.settings,
+            artifacts: &self.shared.deps.artifacts,
         };
         let everybody = rows.all();
         let known: BTreeSet<String> = everybody

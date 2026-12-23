@@ -6822,6 +6822,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./wsfed-encryption-vectors.js')
                        .build(ROOT);
                    } },
+                 // A person's Kerberos keys from a password (#444):
+                 // tests/tools/krb5-person-keys-vectors.js.
+                 { file: 'krb5-person-keys-node.json',
+                   build: function () {
+                     return require('./krb5-person-keys-vectors.js')
+                       .build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.

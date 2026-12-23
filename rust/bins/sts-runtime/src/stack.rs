@@ -101,6 +101,8 @@ pub struct Stack {
     pub authn_routes: axum::Router,
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The protocol-independent sign-out.
+    pub logout: Arc<sts_logout::Logout>,
     /// What may be issued, to whom, for which application.
     pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
@@ -1119,6 +1121,12 @@ impl Stack {
         // page's operations behind `/authn-api/logout`.
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout_wsfed = Arc::new(sts_logout::wiring::WsFedSlot::default());
+        let logout_krb5 = Arc::new(sts_logout::wiring::Krb5Slot::default());
+        let artifacts = Arc::new(crate::artifacts::Artifacts::declare(
+            &lifecycle,
+            &handles,
+            persistence.clone(),
+        )?);
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1127,11 +1135,13 @@ impl Stack {
                 sessions: signin.sessions.clone(),
                 people: signin.people.clone(),
                 tokens: Some(tokens),
+                artifacts: Some(artifacts.clone()),
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
                 saml2: logout_saml2.clone(),
                 wsfed: logout_wsfed.clone(),
+                krb5: logout_krb5.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1167,6 +1177,7 @@ impl Stack {
                 )),
                 version: version_info,
                 logout: logout.logout.clone(),
+                artifacts: artifacts.clone(),
                 identities,
                 audit: audit.clone(),
                 threads: threads.clone(),
@@ -1230,11 +1241,15 @@ impl Stack {
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
+            passwords: signin.passwords.clone(),
+            scheduler: scheduler.clone(),
+            artifacts,
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
             logout_wsfed,
+            logout_krb5,
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),
@@ -1298,6 +1313,7 @@ impl Stack {
             signin,
             authn_routes,
             oauth,
+            logout: logout.logout.clone(),
             policies,
             enroll,
             claims: enroll_claims,

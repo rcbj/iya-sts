@@ -199,6 +199,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetClaimAttributes
         | Operation::SelectAllClaimAttributes
         | Operation::ClearClaimAttributes
+        | Operation::GetSamlAssertions
+        | Operation::SetSamlAssertions
+        | Operation::ResetSamlAssertions
+        | Operation::GetKerberosPacClaims
+        | Operation::AddKerberosPacClaim
+        | Operation::AddKerberosPacAttributeClaim
+        | Operation::RemoveKerberosPacClaim
+        | Operation::ClearKerberosPacClaims
+        | Operation::ReplaceKerberosPacClaims
+        | Operation::SetKerberosPacClaimAttributes
+        | Operation::SelectAllKerberosPacClaimAttributes
+        | Operation::ClearKerberosPacClaimAttributes
         | Operation::GetSamlAttributes
         | Operation::AddSamlAttribute
         | Operation::AddSamlDirectoryAttributeClaim
@@ -390,6 +402,25 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::ClearKerberosSignOut
+        | Operation::GetKerberosPrincipals
+        | Operation::CreateKerberosServicePrincipal
+        | Operation::RotateKerberosServicePrincipal
+        | Operation::DeleteKerberosServicePrincipal
+        | Operation::ClearKerberosPersonKeys
+        | Operation::DropKerberosServicePreviousKeys
+        | Operation::DropKerberosPersonPreviousKeys
+        | Operation::ResetKerberosPersonKeytab
+        | Operation::RotateKerberosKrbtgt
+        | Operation::RotateKerberosKrbtgtInvalidate
+        | Operation::GetKerberosTrusts
+        | Operation::AddKerberosTrust
+        | Operation::UpdateKerberosTrust
+        | Operation::EnableKerberosTrust
+        | Operation::DisableKerberosTrust
+        | Operation::RotateKerberosTrustKey
+        | Operation::RemoveKerberosTrust
+        | Operation::PairKerberosTrust
         | Operation::PopulateDirectory => Some(Handler::Family),
         not_yet_ported!() => None,
     }
@@ -413,6 +444,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/sessions/:action"
         | "/admin-api/logout/:action"
         | "/admin-api/saml-attributes/:action"
+        | "/admin-api/kerberos/claims/:action"
+        | "/admin-api/saml-assertions/:action"
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
@@ -431,6 +464,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/kerberos/principals/:action"
+        | "/admin-api/kerberos/trusts/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,

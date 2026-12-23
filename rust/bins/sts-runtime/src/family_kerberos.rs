@@ -13,26 +13,36 @@
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
 //! REFUSES: no risk is assessed, conditional access is not decided, no
-//! certificate is judged for S4U and PKINIT is not offered. The claim-mapping
-//! table's PAC rows are not read, and a ticket goes without them.
+//! certificate is judged for S4U and PKINIT is not offered.
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
+mod admin;
 pub(crate) mod basics;
 #[cfg(test)]
 mod kerberos_tests;
 mod keys;
+mod keytab;
+mod krbtgt;
+#[cfg(test)]
+mod person_key_tests;
+mod person_keys;
 pub(crate) mod policy;
 mod principals;
 mod realm;
 pub(crate) mod register;
+mod service_keys;
+mod sign_out;
 mod sockets;
 mod spnego;
 pub(crate) mod tokens;
+mod trust_record;
+mod trusts_admin;
 
+pub(crate) use admin::with_endpoints;
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 
 use axum::body::Bytes;
@@ -48,8 +58,8 @@ use sts_core::log::tag;
 use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_credentials::limits::RateLimiter;
-use sts_kdc::claims::ClaimSpec;
-use sts_kdc::kdc::events::{ActKind, KdcEvent};
+use sts_kdc::claims::{claim_type, ClaimInput, ClaimSpec};
+use sts_kdc::kdc::events::{ActKind, IssuedTicket, KdcEvent};
 use sts_kdc::kdc::ports::{
     Database, KdcFuture, KdcRecords, PacClaims, SecondFactor, Unusable,
 };
@@ -64,10 +74,13 @@ use sts_kdc::trusts::{StoredTrust, TrustRecords, Trusts};
 use sts_kerberos::crypto::Enctype;
 use sts_kerberos::kkdcp;
 use sts_kerberos::Krb5Result;
+use sts_mgmt_api::families::Asked as AskedOperation;
+use sts_mgmt_api::setup::Answered;
 use sts_oauth::delegation_acts::Act;
 use sts_store::windows::StoreWindows;
 use sts_threads::crypto::CryptoPool;
 
+use crate::claim_sets::{pac::PacClaim, Issuing};
 use crate::family::{Family, FamilyListener, Opened, Shared};
 
 use self::basics::{
@@ -99,6 +112,8 @@ pub enum Via {
 /// The Kerberos family.
 pub struct KerberosFamily {
     shared: Arc<Shared>,
+    /// For what outlives a call and must not keep the family.
+    itself: Weak<KerberosFamily>,
     /// The read barrier and the commit gate, once the store is open.
     opened: OnceLock<(Arc<ReadBarrier>, Arc<CommitGate>)>,
     /// What serves its two sockets.
@@ -106,6 +121,8 @@ pub struct KerberosFamily {
     register: Arc<Register>,
     principals: Arc<Principals>,
     keys: Arc<Keys>,
+    /// Where people's keys are derived, once the store is open.
+    lanes: OnceLock<Arc<person_keys::Lanes>>,
     policies: Arc<Policies>,
     grace: RealmMap<Json>,
     counted: S2kGrace,
@@ -174,13 +191,15 @@ impl KerberosFamily {
         };
         let spnego = spnego::Stores::declare(parts);
         let lifecycle = parts.lifecycle.clone();
-        let family = Arc::new(KerberosFamily {
+        let family = Arc::new_cyclic(|itself| KerberosFamily {
             shared,
+            itself: itself.clone(),
             opened: OnceLock::new(),
             serving: Mutex::default(),
             register,
             principals,
             keys,
+            lanes: OnceLock::new(),
             policies,
             grace,
             counted: S2kGrace::new(),
@@ -189,6 +208,9 @@ impl KerberosFamily {
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
+        let hearing = person_keys::Hearing(Arc::downgrade(&family));
+        family.shared.deps.passwords.fill(Arc::new(hearing));
+        sign_out::connect(&family);
         let watched = Arc::downgrade(&family);
         lifecycle.on_remove(Arc::new(move |id: &str| {
             if let Some(family) = watched.upgrade() {
@@ -586,7 +608,7 @@ impl KerberosFamily {
             people: &database,
             policy: self.policies.as_ref(),
             failures: &self.failures,
-            claims: &NoClaimRows,
+            claims: &TicketRows(&p.oauth.custom),
             records: &database,
             preauth: Some(&fast),
             pkinit: None,
@@ -682,7 +704,9 @@ impl Family for KerberosFamily {
     }
 
     fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
-        vec![self.grace_job()]
+        let mut jobs = self.rotation_jobs();
+        jobs.push(self.grace_job());
+        jobs
     }
 
     fn listeners(self: Arc<Self>) -> Vec<Arc<dyn FamilyListener>> {
@@ -694,6 +718,10 @@ impl Family for KerberosFamily {
         if self.opened.set(held).is_err() {
             tracing::debug!("krb5: the store was already opened.");
         }
+        let lanes = Arc::new(person_keys::Lanes::start(&self.itself));
+        if self.lanes.set(lanes).is_err() {
+            tracing::debug!("krb5: the lanes were already started.");
+        }
     }
 
     fn stop(&self) {
@@ -702,6 +730,14 @@ impl Family for KerberosFamily {
         for task in serving.drain(..) {
             task.abort();
         }
+    }
+
+    fn administers(&self, family: &str) -> bool {
+        family == "kerberos"
+    }
+
+    fn admin(&self, asked: &AskedOperation<'_>) -> Option<Answered> {
+        self.administer(asked)
     }
 }
 
@@ -817,19 +853,43 @@ pub(crate) async fn on_pool<T: Send + 'static>(
     }
 }
 
-/// The realm's claim-mapping rows are not evaluated in this runtime yet.
-struct NoClaimRows;
+/// The realm's claim rows for a ticket, and an application's.
+struct TicketRows<'a>(&'a Issuing);
 
-impl PacClaims for NoClaimRows {
-    fn person(&self, _username: &str) -> Result<Vec<ClaimSpec>, String> {
-        Err("the claim-mapping table is not read yet".to_string())
+// `codecClaimsOf()`.
+fn specs(claims: Vec<PacClaim>) -> Vec<ClaimSpec> {
+    let spec = |claim: PacClaim| ClaimSpec {
+        id: claim.id,
+        r#type: match claim.kind.as_str() {
+            "int64" => claim_type::INT64,
+            "uint64" => claim_type::UINT64,
+            "boolean" => claim_type::BOOLEAN,
+            _ => claim_type::STRING,
+        },
+        values: claim
+            .values
+            .into_iter()
+            .map(|value| match value {
+                Json::Bool(on) => ClaimInput::Bool(on),
+                Json::String(text) => ClaimInput::Text(text),
+                other => ClaimInput::Text(other.to_string()),
+            })
+            .collect(),
+    };
+    claims.into_iter().map(spec).collect()
+}
+
+impl PacClaims for TicketRows<'_> {
+    fn person(&self, username: &str) -> Result<Vec<ClaimSpec>, String> {
+        Ok(specs(self.0.ask(|r| r.pac_claims(username))))
     }
     fn application(
         &self,
-        _spn: &str,
-        _username: &str,
+        spn: &str,
+        username: &str,
     ) -> Result<Vec<ClaimSpec>, String> {
-        Err("the claim-mapping table is not read yet".to_string())
+        let own = self.0.ask(|r| r.application_pac_claims(spn, username));
+        Ok(specs(own))
     }
 }
 
@@ -1176,15 +1236,16 @@ impl KdcRecords for Asked {
                     },
                 }));
             }
-            // The ticket statistics and a person's last activity have no
-            // register in this runtime yet.
-            KdcEvent::Ticket(ticket) => tracing::info!(
-                "krb5: {} for {} to {} ({})",
-                ticket.kind,
-                ticket.client,
-                ticket.service,
-                ticket.etype
-            ),
+            KdcEvent::Ticket(ticket) => {
+                tracing::info!(
+                    "krb5: {} for {} to {} ({})",
+                    ticket.kind,
+                    ticket.client,
+                    ticket.service,
+                    ticket.etype
+                );
+                self.family.record_ticket(&ticket);
+            }
             KdcEvent::Delegation(record) => {
                 let act = match record.r#type {
                     ActKind::S4u2self => Act::Krb5S4u2self,
@@ -1252,6 +1313,22 @@ struct Grace {
 }
 
 impl KerberosFamily {
+    // `recordTicket()`: never the ticket.
+    fn record_ticket(&self, ticket: &IssuedTicket) {
+        let mut row = json!({
+            "subject": ticket.client, "realm": ticket.realm,
+            "service": ticket.service, "etype": ticket.etype,
+            "expiresAt": ticket.expires_at,
+        });
+        if !ticket.claim_set.is_empty() {
+            row["claimSet"] = json!(ticket.claim_set);
+            row["username"] = json!(ticket.username);
+            row["pacClaims"] = json!(ticket.pac_claims);
+        }
+        let kind = format!("Kerberos {}", ticket.kind);
+        self.shared.deps.artifacts.record(&kind, row);
+    }
+
     // `wantedIterations()`: the count a key made now gets. A cluster's
     // nodes must all read a raised count first, and this runtime does not
     // read their versions, so a cluster stays at the default.
@@ -1278,6 +1355,17 @@ impl KerberosFamily {
         };
         let had = had.unwrap_or_else(|| i64::from(found.default_iterations));
         had < self.wanted(found)
+    }
+
+    /// `infoBelowCount()`: whether any key was derived below the count
+    /// asked for. A hot path of the people's list, so it carries no span.
+    fn info_below_count(&self, info: &Json) -> bool {
+        let etypes = info["etypes"].as_array().into_iter().flatten();
+        !info["kvno"].is_null()
+            && etypes.filter_map(Json::as_i64).any(|etype| {
+                let had = &info["iterations"][etype.to_string()];
+                self.below_count(had.as_i64(), etype)
+            })
     }
 }
 
@@ -1313,16 +1401,7 @@ impl GraceRealm for Grace {
         Ok(infos
             .into_iter()
             .filter(|(_, info)| {
-                let info: Json =
-                    serde_json::from_str(info).unwrap_or(Json::Null);
-                let etypes = info["etypes"].as_array();
-                !info["kvno"].is_null()
-                    && etypes.into_iter().flatten().any(|etype| {
-                        etype.as_i64().is_some_and(|etype| {
-                            let had = &info["iterations"][etype.to_string()];
-                            self.family.below_count(had.as_i64(), etype)
-                        })
-                    })
+                self.family.info_below_count(&person_keys::info_of(info))
             })
             .map(|(name, _)| name)
             .collect())

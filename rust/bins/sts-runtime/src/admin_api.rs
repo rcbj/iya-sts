@@ -180,6 +180,8 @@ pub struct AdminParts {
     /// The protocol-independent sign-out (`logout/logout.ts`), which a
     /// disable ends everything the person holds through.
     pub logout: Arc<sts_logout::Logout>,
+    /// What was issued that is no JWT (`artifacts.rs`).
+    pub artifacts: Arc<crate::artifacts::Artifacts>,
     /// The identity register, written by every sign-in and read by the
     /// views (`admin_identity.rs`).
     pub identities: Arc<identity::IdentityRecords>,
@@ -2332,7 +2334,7 @@ impl SetupPorts for Setup {
             "tokensHeld": held.0,
             "tokensHeldOnly": false,
             "tokensRevoked": held.1,
-            "artifactsHeld": 0,
+            "artifactsHeld": self.views.artifacts.counts()["held"],
             "signOnSessions": self.sessions_held(),
             "usersKnown": people,
             "usersAuthenticatedHere": 0,
@@ -2839,6 +2841,7 @@ impl AdminStack {
             },
             resolver,
             people: parts.directory_ports.clone(),
+            settings: settings.clone(),
         };
         let console_roles = Arc::new(roles::ConsoleRoles::new(
             &settings,
@@ -3071,6 +3074,7 @@ impl AdminStack {
                     register: identity_register,
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    artifacts: parts.artifacts.clone(),
                     gnap: parts.oauth.gnap.clone(),
                 }),
                 persistence: parts.persistence.clone(),

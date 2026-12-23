@@ -278,8 +278,8 @@ impl Setup<'_> {
         mask_row(&self.view().describe_key(key))
     }
 
-    /// `overrideDurability()`.
-    fn durability(&self, keys: &[String]) -> String {
+    /// `overrideDurability()`. A hot path (every act), so no span.
+    pub(crate) fn durability(&self, keys: &[String]) -> String {
         let realm_wide = if keys.is_empty() {
             true
         } else {
@@ -309,8 +309,9 @@ impl Setup<'_> {
         )
     }
 
-    /// `checkWrite()` and its code, without writing.
-    fn check_write(
+    /// `checkWrite()` and its code, without writing. A hot path (every value
+    /// posted), so it carries no span.
+    pub(crate) fn check_write(
         &self,
         key: &str,
         raw: &Json,

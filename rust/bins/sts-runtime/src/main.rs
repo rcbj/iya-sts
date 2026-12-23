@@ -59,6 +59,7 @@ mod admin_api;
 mod admin_families;
 mod admin_node;
 mod application_documents;
+mod artifacts;
 mod assertion_issuers;
 mod assertion_keys;
 #[cfg(test)]

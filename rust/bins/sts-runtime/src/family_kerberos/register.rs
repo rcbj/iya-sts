@@ -75,8 +75,11 @@ pub enum Via {
 /// A person's Kerberos half (`readPerson()`).
 #[derive(Debug, Clone, Default)]
 pub struct PersonEntry {
+    pub dn: String,
     pub username: String,
     pub keys: String,
+    /// The public half (`stsKrb5KeyInfo`), as text.
+    pub info: String,
     pub password_hash: String,
     pub disabled: bool,
     pub registration_status: String,
@@ -238,6 +241,83 @@ impl Register {
         holder
     }
 
+    /// `writePerson()`: both halves in one write, on the live entry, unless
+    /// its password, its keys or their public half are no longer what
+    /// `read` says. `None` removes a half. Whether it was written.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn write_person(
+        &self,
+        read: &PersonEntry,
+        keys: Option<&str>,
+        info: Option<&str>,
+    ) -> bool {
+        let compared = [
+            ("userpassword", &read.password_hash),
+            ("stskrb5keys", &read.keys),
+            ("stskrb5keyinfo", &read.info),
+        ];
+        let halves = [("stskrb5keys", keys), ("stskrb5keyinfo", info)];
+        self.write_if(&read.dn, &compared, &halves)
+    }
+
+    /// `writeService()`: the same for an application's stored key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn write_service(
+        &self,
+        read: &ServiceEntry,
+        keys: Option<&str>,
+        info: Option<&str>,
+    ) -> bool {
+        let compared = [
+            ("krb5servicekeys", &read.keys),
+            ("krb5servicekeyinfo", &read.info),
+        ];
+        let halves = [("krb5servicekeys", keys), ("krb5servicekeyinfo", info)];
+        self.write_if(&read.dn, &compared, &halves)
+    }
+
+    // One compare-and-set of an entry's attributes in the live directory.
+    fn write_if(
+        &self,
+        dn: &str,
+        compared: &[(&str, &String)],
+        written: &[(&str, Option<&str>)],
+    ) -> bool {
+        let realm = realm::current_id();
+        let key = dn.to_lowercase();
+        let mut stood = false;
+        let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
+        self.live.update_entry(&realm, &key, &mut |held| {
+            // It may be asked again over a newer entry.
+            stood = false;
+            let mut entry = held?.clone();
+            let same = compared.iter().all(|(name, value)| {
+                entry.first(name).unwrap_or("") == value.as_str()
+            });
+            if !same {
+                return None;
+            }
+            let a = &mut entry.attributes;
+            for (name, value) in written {
+                match value {
+                    Some(value) => {
+                        a.insert((*name).into(), vec![value.to_string()]);
+                    }
+                    None => {
+                        a.shift_remove(*name);
+                    }
+                }
+            }
+            a.insert("modifytimestamp".into(), vec![stamp.clone()]);
+            stood = true;
+            Some(Some(entry))
+        });
+        if stood {
+            self.persistence.directory_changed(Some(&key));
+        }
+        stood
+    }
+
     /// `writeService()` for a first key: both halves in one write, on the
     /// live entry, unless it was given a key meanwhile. Whether it was
     /// written.
@@ -272,6 +352,26 @@ impl Register {
     }
 }
 
+// What an entry says of a person's Kerberos half.
+fn person_of(e: &sts_directory::Entry) -> PersonEntry {
+    let first = |a: &str| e.first(a).unwrap_or("").to_string();
+    let mut entry_uuids = vec![e.entry_uuid()];
+    for alias in e.values("stsentryuuidalias") {
+        entry_uuids.push(alias.to_lowercase());
+    }
+    entry_uuids.retain(|u| !u.is_empty());
+    PersonEntry {
+        dn: e.dn.clone(),
+        username: Directory::person_name_of(e),
+        keys: first("stskrb5keys"),
+        info: first("stskrb5keyinfo"),
+        password_hash: first("userpassword"),
+        disabled: !first("pwdaccountlockedtime").is_empty(),
+        registration_status: first("stsregistrationstatus"),
+        entry_uuids,
+    }
+}
+
 fn tree_realm(tree: &Directory) -> Option<usize> {
     let id = realm::current_id();
     tree.realms().iter().position(|t| t.id == id)
@@ -297,7 +397,7 @@ impl View {
         Some(ask(&tree, r))
     }
 
-    fn service_of(
+    pub(super) fn service_of(
         &self,
         principal: &str,
         local: &str,
@@ -366,23 +466,7 @@ impl View {
     pub fn person(&self, name: &str) -> Option<PersonEntry> {
         self.tree(|tree, r| {
             let e = tree.locate(r, name)?;
-            if !tree.is_person_dn(r, &e.dn) {
-                return None;
-            }
-            let first = |a: &str| e.first(a).unwrap_or("").to_string();
-            let mut entry_uuids = vec![e.entry_uuid()];
-            for alias in e.values("stsentryuuidalias") {
-                entry_uuids.push(alias.to_lowercase());
-            }
-            entry_uuids.retain(|u| !u.is_empty());
-            Some(PersonEntry {
-                username: Directory::person_name_of(e),
-                keys: first("stskrb5keys"),
-                password_hash: first("userpassword"),
-                disabled: !first("pwdaccountlockedtime").is_empty(),
-                registration_status: first("stsregistrationstatus"),
-                entry_uuids,
-            })
+            tree.is_person_dn(r, &e.dn).then(|| person_of(e))
         })
         .flatten()
     }
@@ -465,6 +549,36 @@ impl View {
                 .collect()
         })
         .unwrap_or_default()
+    }
+
+    /// Everybody whose entry says anything of Kerberos keys.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn people_keyed(&self) -> Vec<PersonEntry> {
+        let holds = |e: &sts_directory::Entry| {
+            ["stskrb5keys", "stskrb5keyinfo"]
+                .iter()
+                .any(|a| e.first(a).is_some_and(|v| !v.is_empty()))
+        };
+        self.tree(|tree, r| {
+            tree.realms()[r]
+                .entries
+                .iter()
+                .filter(|(_, e)| holds(e) && tree.is_person_dn(r, &e.dn))
+                .map(|(_, e)| person_of(e))
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Every application whose entry holds a stored key, or says it held
+    /// one, by its identifier.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn services_keyed(&self) -> Vec<(String, ServiceEntry)> {
+        let listed = self.apps.list();
+        let ids = listed.iter().filter_map(|a| a["identifier"].as_str());
+        ids.filter_map(|id| Some((id.to_string(), self.service_entry(id)?)))
+            .filter(|(_, e)| !e.keys.is_empty() || !e.info.is_empty())
+            .collect()
     }
 
     /// `readService()`: an application entry's stored key.

@@ -23,8 +23,8 @@
 //!
 //! `getUsers` IS PORTED FOR ONE PERSON, IN PART: `known`, `user` (the
 //! register's row as `buildUserRowsResolved()` builds it — its record, the
-//! tokens it holds, counted by state; the artifacts it was issued are not
-//! counted, `admin_stats.artifacts` not being read here), `subject` and
+//! tokens it holds, counted by state; the assertions and tickets that
+//! name it (`artifacts.rs`)), `subject` and
 //! `ldap` (`objectFor()`, its secrets masked), or `known: false` with
 //! `registryKeeps` for nobody, and the person's GNAP grants
 //! (`gnapGrantsOf()`, from that family). Every other member of the drill-down is
@@ -40,6 +40,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::family_kerberos::with_endpoints as kdc_endpoints;
+use crate::family_saml::admin::with_endpoints as saml_endpoints;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
@@ -230,6 +232,8 @@ pub struct Views {
     /// The audit log `GET /admin-api/audit` reads (`sts-audit`).
     pub audit: Arc<sts_audit::AuditLog>,
     pub persistence: Arc<sts_store::persistence::Persistence>,
+    /// What was issued that is no JWT (`artifacts.rs`).
+    pub artifacts: Arc<crate::artifacts::Artifacts>,
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
 }
@@ -292,6 +296,7 @@ impl Views {
             "claims" => Some((Door::Tokens, codes::STS_API_0041)),
             "userinfo-claims" => Some((Door::UserInfo, codes::STS_API_0042)),
             "saml-attributes" => Some((Door::Saml, codes::STS_API_0043)),
+            "kerberos-claims" => Some((Door::Kerberos, codes::STS_API_0131)),
             _ => None,
         };
         let operation = match (asked.operation_id, asked.family) {
@@ -341,6 +346,15 @@ impl Views {
                 let block = setup.page_settings("/admin/logout");
                 return Some(self.sessions.logout_view(asked, block, writes));
             }
+            "getSamlAssertions" => saml_endpoints(
+                setup.saml_assertions(&self.artifacts.counts()),
+                asked,
+            ),
+            _ if asked.family == "saml-assertions" => {
+                // The action is the route's, whatever the body says.
+                let act = self.with_action(asked);
+                return Some(setup.saml_assertions_action(asked.action, &act));
+            }
             _ if asked.family == "sessions" => {
                 return Some(self.sessions.act(&self.with_action(asked)))
             }
@@ -355,7 +369,14 @@ impl Views {
             }
             "getClaims" => self.claims.view(asked, Door::Tokens),
             "getUserInfoClaims" => self.claims.view(asked, Door::UserInfo),
-            "getSamlAttributes" => self.claims.view(asked, Door::Saml),
+            "getSamlAttributes" => {
+                saml_endpoints(self.claims.view(asked, Door::Saml), asked)
+            }
+            "getKerberosPacClaims" => kdc_endpoints(
+                self.claims.view(asked, Door::Kerberos),
+                asked,
+                &self.settings,
+            ),
             "previewRoleIssuance" => self.roles.preview(asked),
             "testRoleEligibility" => {
                 self.roles.eligibility(asked, &actor_of(asked))
@@ -371,7 +392,13 @@ impl Views {
                     .get(id)
                     .is_some() =>
             {
-                settings_page_json(id, setup)
+                let page = settings_page_json(id, setup);
+                match id {
+                    "getKerberosSettings" => {
+                        kdc_endpoints(page, asked, &self.settings)
+                    }
+                    _ => page,
+                }
             }
             "createRole"
             | "deleteRole"
@@ -1596,9 +1623,8 @@ impl Views {
     /// filtered by `family`, `kind`, `state` and `session` and paged.
     ///
     /// The register is held whole here, so the coverage is `held` and
-    /// complete. NOT YET: the artifact families (SAML assertions, Kerberos
-    /// tickets, SVIDs), whose register (`admin_stats.artifacts`) this
-    /// runtime does not read — their counts are zero.
+    /// complete. The assertions and tickets come from the artifact register;
+    /// NOT YET the SVIDs, which nothing records there.
     #[tracing::instrument(level = "debug", skip_all)]
     fn tokens_json(&self, asked: &Asked<'_>) -> Json {
         let tables = &sts_mgmt_api::tables::tables().issued;
@@ -1624,6 +1650,17 @@ impl Views {
                 (issued, i, r)
             })
             .collect();
+        let after = rows.len();
+        rows.extend(
+            self.artifacts
+                .issued(&tables["families"])
+                .into_iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let at = r["issuedAt"].as_f64().unwrap_or(0.0);
+                    (at, after + i, r)
+                }),
+        );
         rows.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -1757,7 +1794,11 @@ impl Views {
         let mut by_family = Map::new();
         for f in tables["families"].as_array().cloned().unwrap_or_default() {
             let name = text(&f["family"]);
-            let n = if name == "token" { count(&all) } else { 0 };
+            let n = all
+                .iter()
+                .flat_map(|set| set["members"].as_array().into_iter().flatten())
+                .filter(|one| one["family"] == name.as_str())
+                .count();
             by_family.insert(name, json!(n));
         }
         let records: Vec<Json> = shown
@@ -1797,6 +1838,7 @@ impl Views {
         UserRows {
             register: &self.register,
             settings: &self.settings,
+            artifacts: &self.artifacts,
         }
     }
 

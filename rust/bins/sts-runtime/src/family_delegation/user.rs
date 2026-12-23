@@ -46,9 +46,13 @@ fn flow_row(id: &str) -> Json {
         })
 }
 
-/// `credentialsFor()`: a person's tokens as rows, and how many of them a
-/// delegation line shows already.
-fn credentials(tokens: &[Json], drawn: &HashSet<String>) -> (Vec<Json>, usize) {
+/// `credentialsFor()`: what a person holds as rows, and how many of their
+/// tokens a delegation line shows already.
+fn credentials(
+    tokens: &[Json],
+    others: &[Json],
+    drawn: &HashSet<String>,
+) -> (Vec<Json>, usize) {
     let mut skipped = 0;
     let mut out = Vec::new();
     for one in tokens {
@@ -83,7 +87,51 @@ fn credentials(tokens: &[Json], drawn: &HashSet<String>) -> (Vec<Json>, usize) {
             "expiresAtMs": number(one, "exp") * 1000,
         }));
     }
+    out.extend(others.iter().map(artifact));
+    // Newest first, whatever their kinds.
+    out.sort_by_key(|one| std::cmp::Reverse(number(one, "at")));
     (out, skipped)
+}
+
+/// `artifactFlowRow(kind)`: the mechanism the specification of what is no
+/// token names, for it has no grant.
+fn mechanism_of(kind: &str) -> Json {
+    let all = table("artifactFlows").as_array().into_iter().flatten();
+    let known = all
+        .into_iter()
+        .find(|row| kind.starts_with(text(row, "match")))
+        .cloned();
+    known.unwrap_or_else(|| {
+        let label = if kind.is_empty() { "An artifact" } else { kind };
+        json!({ "protocol": "", "label": label, "spec": "" })
+    })
+}
+
+/// An assertion or a ticket as a row of the same list. It is addressed to
+/// whom it was made for, so it has no audience beside its holder.
+fn artifact(one: &Json) -> Json {
+    let kind = text(one, "kind");
+    let (flow, ticket) = (mechanism_of(kind), kind.starts_with("Kerberos"));
+    let family = if ticket { "ticket" } else { "assertion" };
+    let mut detail = Vec::new();
+    if !text(one, "etype").is_empty() {
+        detail.push(format!("enc-type: {}", text(one, "etype")));
+    }
+    if one["signed"] == false {
+        detail.push("UNSIGNED".to_string());
+    }
+    json!({
+        "at": number(one, "issuedAt"), "family": family, "kind": kind,
+        "identifier": text(one, "id"),
+        "flow": "", "flowLabel": flow["label"],
+        "flowProtocol": flow["protocol"], "flowSpec": flow["spec"],
+        "flowOidc": "", "flowStated": false,
+        "holder": text(one, if ticket { "service" } else { "audience" }),
+        "audience": "", "scope": "", "issuer": "", "state": one["state"],
+        "sessionId": "", "revocable": false, "revoked": false,
+        "detail": detail.join(", "),
+        "expiresAtMs": number(one, "expiresAt"),
+    })
 }
 
 /// `rowFromStats()`: an identity the register knows, as the chooser and the
@@ -651,7 +699,11 @@ pub fn activity(of: &Asking<'_>, key: &str) -> Option<Activity> {
     let mut held = (Vec::new(), 0);
     if let Some(row) = &row {
         drawing.signed_in(row);
-        held = credentials(&of.rows.tokens_of(key), &drawn);
+        held = credentials(
+            &of.rows.tokens_of(key),
+            &of.rows.artifacts_of(key),
+            &drawn,
+        );
         held.0.iter().for_each(|one| drawing.credential(one));
     }
     let (credentials, on_lines) = held;

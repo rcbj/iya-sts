@@ -510,11 +510,15 @@ impl Saml {
             true => Some(self.key("saml2", codes::STS_SAML_0023, WHAT)?),
             false => None,
         };
-        let (subject, sp) = (subject.to_string(), sp.to_string());
-        self.sign(codes::STS_SAML_0023, WHAT, move || {
-            assertion::build(&subject, &sp, &at, &options, key.as_ref())
-        })
-        .map(|built| built.xml)
+        let (whose, whom, when) =
+            (subject.to_string(), sp.to_string(), at.clone());
+        let signed = key.is_some();
+        let built = self.sign(codes::STS_SAML_0023, WHAT, move || {
+            assertion::build(&whose, &whom, &when, &options, key.as_ref())
+        })?;
+        let register = &self.deps().artifacts;
+        register.assertion("2.0", &at, subject, sp, signed);
+        Ok(built.xml)
     }
 
     // `assertionAskFor()`.

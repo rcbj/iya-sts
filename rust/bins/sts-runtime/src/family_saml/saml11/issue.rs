@@ -174,11 +174,14 @@ impl Saml11 {
             true => Some(self.saml.key("saml11", code, WHAT)?),
             false => None,
         };
-        let id = at.id.clone();
+        let (when, subject) = (at.clone(), options.subject.clone());
+        let signed = key.is_some();
         let (xml, _) = self.saml.sign(code, WHAT, move || {
-            saml11::build(&at, &options, key.as_ref())
+            saml11::build(&when, &options, key.as_ref())
         })?;
-        self.remember(&id, &xml, lifetime);
+        let register = &self.saml.deps().artifacts;
+        register.assertion("1.1", &at, &subject, &rp, signed);
+        self.remember(&at.id, &xml, lifetime);
         Ok(xml)
     }
 

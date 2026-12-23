@@ -25,7 +25,9 @@ use sts_directory::{DomainMap, FromOptions};
 use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
-use sts_ssf::events::{validate_event, CAEP_PREFIX, RISC_PREFIX};
+use sts_ssf::events::{
+    generate, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
+};
 use sts_ssf::ports::{Clock, People as _, Random as _};
 use sts_ssf::register::{self, Payload, Reasons, StoreError};
 use sts_ssf::risc::{
@@ -742,6 +744,34 @@ impl Here {
             }
         }
         Ok(out)
+    }
+
+    /// `kerberosTicketsInvalidated()`: about no subject, so to every stream
+    /// that takes the type.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn tickets_invalidated(
+        &self,
+        rt: &Handle,
+        values: &Json,
+    ) -> Result<Emitted, StoreError> {
+        let uri = format!("{STS_PREFIX}kerberos-tickets-invalidated");
+        let to = self.takers_of(&uri)?;
+        if to.is_empty() {
+            return Ok(Emitted::default());
+        }
+        let payload = Payload {
+            body: generate(self.world(), &uri, values),
+            ..Payload::default()
+        };
+        let sent = self.send_all(rt, &to, &self.event_of(&uri, &payload, None));
+        tracing::info!(
+            "ssf: kerberos-tickets-invalidated for the {} realm went to {} \
+             of {} stream(s).",
+            values["realm"],
+            sent.sent,
+            sent.streams
+        );
+        Ok(sent)
     }
 
     // `emitProtocolEvent(asked)`.

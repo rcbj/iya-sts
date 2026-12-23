@@ -243,7 +243,8 @@ impl rp::IdentityKeys for Keys {
 }
 
 /// `identityKeyOf()`: a subject is its person's name.
-fn named(dir: &LiveDir, name: &str) -> String {
+/// A hot path, asked for every claim: no span.
+pub(crate) fn named(dir: &LiveDir, name: &str) -> String {
     let text = name.trim();
     if text.to_lowercase().starts_with("urn:uuid:") {
         let found =
@@ -915,9 +916,7 @@ impl Resolver {
         let mut out: Vec<Json> = kept.into_iter().rev().flatten().collect();
         if let Some((relationship, names)) = self.released_to(context) {
             let before = out.len();
-            out.retain(|row| {
-                names.contains(&js::unless_null(row.get("name")))
-            });
+            out.retain(|row| names.contains(&js::unless_null(row.get("name"))));
             if out.len() != before {
                 tracing::info!(
                     "admin: the federation relationship \"{relationship}\" \
@@ -953,7 +952,8 @@ impl Resolver {
             let attribute = carried(claim);
             if attribute.is_empty() {
                 let said = js::unless_null(claim.get("value"));
-                row["value"] = json!(rows::expand_value(&said, context, now_ms));
+                row["value"] =
+                    json!(rows::expand_value(&said, context, now_ms));
             } else {
                 let held = entry.as_ref().and_then(|e| e.get(&attribute));
                 let mut held: Vec<String> = held.cloned().unwrap_or_default();
@@ -1627,6 +1627,8 @@ impl Catalogue for Issuing {
     }
 }
 
+#[path = "claim_sets_pac.rs"]
+pub mod pac;
 #[cfg(test)]
 #[path = "claim_sets_tests.rs"]
 mod tests;

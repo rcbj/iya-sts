@@ -124,6 +124,8 @@ pub struct FamilyDeps {
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    /// Where the KDC hears a password that is in hand.
+    pub passwords: Arc<sts_authn_api::wiring::PasswordSlot>,
     /// The limit on guesses (`common/websecurity`'s doors).
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
     /// The identity register an authentication is recorded in.
@@ -137,6 +139,8 @@ pub struct FamilyDeps {
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
     /// Where WS-Federation says the same.
     pub logout_wsfed: Arc<sts_logout::wiring::WsFedSlot>,
+    /// Where the KDC says that a sign-out can reach it.
+    pub logout_krb5: Arc<sts_logout::wiring::Krb5Slot>,
     /// Where the sign-in asks whether a session may start.
     pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
@@ -149,6 +153,10 @@ pub struct FamilyDeps {
     pub caches: Arc<sts_cache::CacheRegistry>,
     /// What the realm's credentials assert (`/admin/vc`).
     pub selected: crate::family_oid4vc::SelectedClaims,
+    /// What was issued that is no JWT.
+    pub artifacts: Arc<crate::artifacts::Artifacts>,
+    /// The one scheduler, for a run somebody asks for.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
     /// Certificate trust, and the one way out (`outbound`).

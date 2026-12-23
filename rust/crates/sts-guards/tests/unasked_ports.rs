@@ -286,11 +286,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: no session is bound to a device.",
     ),
     (
-        "crates/sts-authn-api/src/wiring.rs|Observers for Unconfigured",
-        "password",
-        "UNTIL FILLED: a refused password is counted by the limiter alone.",
-    ),
-    (
         "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
         "client_display",
         "A name for the screen; empty draws the id.",
@@ -449,11 +444,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "A surface built without gates; the runtime installs `RealmChooser`.",
     ),
     (
-        "crates/sts-logout/src/wiring.rs|StatsPort for TokensPort",
-        "artifact_by_key revoke_artifact issued_artifacts_of_kind",
-        "UNTIL FILLED: a sign-out cannot disown an assertion.",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|FrontChannelPort for Unported",
         "notifications_for render frame_origins_of",
         "UNTIL FILLED: no front-channel notice at a sign-out.",
@@ -477,11 +467,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-logout/src/wiring.rs|Oid4vcPort for Unported",
         "delete_pre_authorized_code withdraw_sign_in rows_for_subject disown",
         "UNTIL FILLED: a sign-out withdraws no wallet sign-in or offer.",
-    ),
-    (
-        "crates/sts-logout/src/wiring.rs|Krb5Port for Unported",
-        "signed_out_at find sign_out",
-        "UNTIL FILLED: a sign-out ends no ticket.",
     ),
     (
         "crates/sts-logout/src/wiring.rs|LdapPort for Unported",

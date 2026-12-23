@@ -149,6 +149,8 @@ pub struct OAuthStack {
     pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// What the rest of the service asks of GNAP, declared after it.
     pub gnap: crate::family_gnap::Seam,
+    /// The configured claims of what is issued.
+    pub custom: Arc<crate::claim_sets::Issuing>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
 }
@@ -1285,6 +1287,7 @@ impl OAuthStack {
             channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
         });
         Arc::new(OAuthStack {
+            custom: parts.custom,
             trust: parts.trust,
             copy: crate::live_copy::LiveCopy::new(
                 settings.clone(),

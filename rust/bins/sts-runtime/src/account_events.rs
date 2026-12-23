@@ -41,6 +41,13 @@ pub(crate) enum Change {
         scope: String,
         audience: String,
     },
+    /// `kerberosTicketsInvalidated()`: the key every ticket-granting ticket
+    /// of the ambient realm was sealed under is gone.
+    TicketsInvalidated {
+        kerberos_realm: String,
+        kvno: i64,
+        reason: &'static str,
+    },
     /// `noteAccountChange()`: entries one step of a realm's directory wrote,
     /// and RISC's reason, or ''.
     Entries {

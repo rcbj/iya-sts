@@ -537,7 +537,10 @@ impl WsFederation {
         } else {
             CustomAttributes {
                 // Node names no session to the SAML 1.1 builder.
-                saml11: claims.saml11(About { session_id: "", ..about }),
+                saml11: claims.saml11(About {
+                    session_id: "",
+                    ..about
+                }),
                 ..CustomAttributes::default()
             }
         };
@@ -572,6 +575,7 @@ impl WsFederation {
             false => (codes::STS_SAML_0024, "SAML 1.1 assertion"),
         };
         let sealing = issue.clone();
+        let at = prepared.instants().clone();
         let made = saml
             .key(SURFACE, code, what)
             .and_then(|key| {
@@ -581,6 +585,14 @@ impl WsFederation {
                 })
             })
             .map_err(|e| Refusal::not_signed(&issue.realm, &e))??;
+        let version = if saml2 { "2.0" } else { "1.1" };
+        deps.artifacts.assertion(
+            version,
+            &at,
+            &person.username,
+            &issue.realm,
+            true,
+        );
         let noted = deps.sessions.note_session_changed(&session.id, |held| {
             let there = held.entry("wsfedRealms").or_insert_with(|| json!({}));
             if !there.is_object() {

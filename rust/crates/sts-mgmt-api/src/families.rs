@@ -108,6 +108,13 @@ pub fn family_of(path: &str) -> &'static str {
         "users/set-not-delegated"
         | "users/set-may-act"
         | "users/set-delegation-semantics" => return "delegation",
+        // A claim set, beside the tokens' and the assertions'.
+        "kerberos/claims" => return "kerberos-claims",
+        // The KDC's part of an identity's sign-out, and its undo.
+        "logout/restore-kerberos" => return "kerberos",
+        _ if under.starts_with("kerberos/claims/") => {
+            return "kerberos-claims";
+        }
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -139,6 +146,7 @@ pub fn family_of(path: &str) -> &'static str {
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
         "wsfed" => "wsfed",
+        "kerberos" => "kerberos",
         "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
@@ -146,6 +154,7 @@ pub fn family_of(path: &str) -> &'static str {
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
         "saml-attributes" => "saml-attributes",
+        "saml-assertions" => "saml-assertions",
         "policies" => "policies",
         "sessions" => "sessions",
         "logout" => "logout",

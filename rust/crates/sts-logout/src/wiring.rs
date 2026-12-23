@@ -13,8 +13,8 @@
 //!   the audit row are the session core's, exactly as in Node;
 //! * the TOKENS are `sts-oauth`'s register where the runtime holds one
 //!   ([`TokensPort`]): listed by holder, revoked into the ONE revocation
-//!   set; the artifact register (assertions, tickets, SVIDs — the identity
-//!   register's slice) holds nothing here yet;
+//!   set; the assertions and tickets are the runtime's register
+//!   ([`ArtifactPort`]), which SVIDs and credentials are not in yet;
 //! * every other family answers as Node answers where that family has
 //!   nothing configured ([`Unported`]): no relying party can be notified
 //!   (the front-channel targets and the Logout Tokens are the OAuth
@@ -347,6 +347,8 @@ impl IdentityKeys {
 pub struct TokensPort {
     pub keys: IdentityKeys,
     pub register: Option<Arc<sts_oauth::minted::TokenRegister>>,
+    /// What was issued that is no JWT; `None` in a process with no register.
+    pub artifacts: Option<Arc<dyn ArtifactPort>>,
     pub settings: Arc<Settings>,
 }
 
@@ -387,6 +389,24 @@ impl StatsPort for TokensPort {
         let mut out = Map::new();
         for k in keys {
             out.insert(k.clone(), json!({ "tokens": [], "artifacts": [] }));
+        }
+        for row in self.artifacts.iter().flat_map(|a| a.list()) {
+            // Under whoever it names, and under the person it is also of.
+            let mut whose =
+                vec![self.keys.key_of(&or_empty(row.get("subject")))];
+            let person = or_empty(row.get("person"));
+            if !person.is_empty() {
+                whose.push(self.keys.key_of(&person));
+                whose.dedup();
+            }
+            for key in whose {
+                let held = out.get_mut(&key);
+                if let Some(Value::Array(list)) =
+                    held.and_then(|held| held.get_mut("artifacts"))
+                {
+                    list.push(row.clone());
+                }
+            }
         }
         let Some(register) = &self.register else {
             return out;
@@ -445,19 +465,21 @@ impl StatsPort for TokensPort {
         }
     }
 
-    // The artifact register (assertions, tickets, SVIDs, credentials) is
-    // the identity register's, not in this runtime: nothing is listed, so
-    // nothing is asked for by key.
-    fn artifact_by_key(&self, _key: &str) -> Option<Value> {
-        None
+    fn artifact_by_key(&self, key: &str) -> Option<Value> {
+        self.artifacts.as_ref()?.by_key(key)
     }
 
-    fn revoke_artifact(&self, _record: &Value, _why: &str) -> bool {
-        false
+    fn revoke_artifact(&self, record: &Value, why: &str) -> bool {
+        self.artifacts
+            .as_ref()
+            .is_some_and(|artifacts| artifacts.revoke(record, why))
     }
 
-    fn issued_artifacts_of_kind(&self, _kind: &str) -> Vec<Value> {
-        Vec::new()
+    fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value> {
+        let mut rows: Vec<Value> =
+            self.artifacts.iter().flat_map(|a| a.list()).collect();
+        rows.retain(|row| row["kind"] == kind);
+        rows
     }
 }
 
@@ -564,28 +586,6 @@ impl Oid4vcPort for Unported {
 
     fn disown(&self, _key: &str, _why: &str) -> bool {
         false
-    }
-}
-
-impl Krb5Port for Unported {
-    fn realm(&self) -> String {
-        self.settings.value_of("krb5.realm").as_str().to_string()
-    }
-
-    fn kerberos_realm_of(&self) -> Value {
-        json!({ "enabled": self.settings.value_of("krb5.enabled").as_bool() })
-    }
-
-    fn signed_out_at(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
-    }
-
-    fn find(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
-    }
-
-    fn sign_out(&self, _names: &[String], _realm: &str) -> Value {
-        Value::Null
     }
 }
 
@@ -801,6 +801,49 @@ impl WsFedPort for WsFedSlot {
     }
 }
 
+/// The KDC's, filled the same way. With no KDC in the process there is no
+/// ticket and nobody to sign out, which is what Kerberos turned off answers.
+#[derive(Default)]
+pub struct Krb5Slot(OnceLock<Arc<dyn Krb5Port>>);
+
+impl Krb5Slot {
+    /// The KDC's port. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set(&self, port: Arc<dyn Krb5Port>) {
+        if self.0.set(port).is_err() {
+            tracing::debug!("logout: the KDC's port was already set.");
+        }
+    }
+}
+
+impl Krb5Port for Krb5Slot {
+    fn realm(&self) -> String {
+        self.0.get().map(|port| port.realm()).unwrap_or_default()
+    }
+
+    fn kerberos_realm_of(&self) -> Value {
+        match self.0.get() {
+            Some(port) => port.kerberos_realm_of(),
+            None => json!({ "enabled": false }),
+        }
+    }
+
+    fn signed_out_at(&self, names: &[String], realm: &str) -> Value {
+        let port = self.0.get();
+        port.map_or(Value::Null, |port| port.signed_out_at(names, realm))
+    }
+
+    fn find(&self, names: &[String], realm: &str) -> Value {
+        let port = self.0.get();
+        port.map_or(Value::Null, |port| port.find(names, realm))
+    }
+
+    fn sign_out(&self, names: &[String], realm: &str) -> Value {
+        let port = self.0.get();
+        port.map_or(Value::Null, |port| port.sign_out(names, realm))
+    }
+}
+
 /// What the composition root hands [`LogoutStack::build`].
 pub struct LogoutParts {
     pub settings: Arc<Settings>,
@@ -809,6 +852,8 @@ pub struct LogoutParts {
     pub sessions: Arc<Sessions>,
     pub people: Arc<dyn People>,
     pub tokens: Option<Arc<sts_oauth::minted::TokenRegister>>,
+    /// Assertions and tickets.
+    pub artifacts: Option<Arc<dyn ArtifactPort>>,
     /// The sign-in surface's pending store, which `beginAuthentication()`
     /// writes a sign-in into.
     pub pending: sts_core::realm_store::RealmMap<Value>,
@@ -816,6 +861,7 @@ pub struct LogoutParts {
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub saml2: Arc<Saml2Slot>,
     pub wsfed: Arc<WsFedSlot>,
+    pub krb5: Arc<Krb5Slot>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -898,6 +944,7 @@ impl LogoutStack {
                     people: parts.people.clone(),
                 },
                 register: parts.tokens.clone(),
+                artifacts: parts.artifacts,
                 settings: parts.settings.clone(),
             }),
             frontchannel: unported.clone(),
@@ -907,7 +954,7 @@ impl LogoutStack {
             federation_slo: unported.clone(),
             oauth2: unported.clone(),
             oid4vc: unported.clone(),
-            krb5: unported.clone(),
+            krb5: parts.krb5,
             ldap: unported.clone(),
             gnap: parts.gnap.unwrap_or_else(|| unported.clone()),
             grants: unported.clone(),

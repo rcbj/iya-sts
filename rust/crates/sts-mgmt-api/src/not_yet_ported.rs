@@ -112,7 +112,6 @@ macro_rules! not_yet_ported {
         | Operation::FinishUserPasskeyEnrolment
         | Operation::RetryBackchannelDelivery
         | Operation::RestoreLoggedOutToken
-        | Operation::ClearKerberosSignOut
         | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
@@ -136,18 +135,6 @@ macro_rules! not_yet_ported {
         | Operation::GetTokenLifetimes
         | Operation::SetTokenLifetimes
         | Operation::ResetTokenLifetimes
-        | Operation::GetSamlAssertions
-        | Operation::SetSamlAssertions
-        | Operation::ResetSamlAssertions
-        | Operation::GetKerberosPacClaims
-        | Operation::AddKerberosPacClaim
-        | Operation::AddKerberosPacAttributeClaim
-        | Operation::RemoveKerberosPacClaim
-        | Operation::ClearKerberosPacClaims
-        | Operation::ReplaceKerberosPacClaims
-        | Operation::SetKerberosPacClaimAttributes
-        | Operation::SelectAllKerberosPacClaimAttributes
-        | Operation::ClearKerberosPacClaimAttributes
         | Operation::GetFederationRelationships
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
@@ -262,24 +249,6 @@ macro_rules! not_yet_ported {
         | Operation::GetTruststore
         | Operation::AddTrustAnchors
         | Operation::RemoveTrustAnchor
-        | Operation::GetKerberosPrincipals
-        | Operation::CreateKerberosServicePrincipal
-        | Operation::RotateKerberosServicePrincipal
-        | Operation::DeleteKerberosServicePrincipal
-        | Operation::ClearKerberosPersonKeys
-        | Operation::DropKerberosServicePreviousKeys
-        | Operation::DropKerberosPersonPreviousKeys
-        | Operation::ResetKerberosPersonKeytab
-        | Operation::RotateKerberosKrbtgt
-        | Operation::RotateKerberosKrbtgtInvalidate
-        | Operation::GetKerberosTrusts
-        | Operation::AddKerberosTrust
-        | Operation::UpdateKerberosTrust
-        | Operation::EnableKerberosTrust
-        | Operation::DisableKerberosTrust
-        | Operation::RotateKerberosTrustKey
-        | Operation::RemoveKerberosTrust
-        | Operation::PairKerberosTrust
         | Operation::GetErrorCodes
         | Operation::GetUsedAssertions
         | Operation::GetPermissions

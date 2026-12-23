@@ -163,6 +163,17 @@ pub trait StatsPort: Send + Sync {
     fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value>;
 }
 
+/// `admin_stats.js`' register of what was issued that is no JWT, in the
+/// ambient realm and over every process.
+pub trait ArtifactPort: Send + Sync {
+    /// `artifactList()`: every row with its `state`, newest first.
+    fn list(&self) -> Vec<Value>;
+    /// `artifactByKey(key)`.
+    fn by_key(&self, key: &str) -> Option<Value>;
+    /// `revokeArtifact(record, why)`: true the first time.
+    fn revoke(&self, record: &Value, why: &str) -> bool;
+}
+
 /// `oauth-oidc/frontchannel_logout.ts`.
 pub trait FrontChannelPort: Send + Sync {
     /// `clientsOf(session)`: the relying parties on the session.
