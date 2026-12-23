@@ -3730,6 +3730,7 @@ Raised from: kerberos/.
 | `STS-KRB-0274` | An NT-ENTERPRISE client name is the userPrincipalName, or the mail, of more than one person, so it was refused rather than resolved to one of them (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_PRINCIPAL_NOT_UNIQUE (8) |
 | `STS-KRB-0275` | The directory could not be asked who an NT-ENTERPRISE client name is, so the request was refused as naming nobody (#2705). | RFC 6806 section 5; RFC 4120 section 7.5.9: KDC_ERR_C_PRINCIPAL_UNKNOWN (6) |
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
+| `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
 
 ## STS-LDAP
 

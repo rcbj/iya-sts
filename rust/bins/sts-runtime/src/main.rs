@@ -60,6 +60,7 @@ mod admin_node;
 mod certificates;
 mod family;
 mod family_gate;
+mod family_kerberos;
 mod family_policy;
 mod family_scim;
 #[cfg(test)]
