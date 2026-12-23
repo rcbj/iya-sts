@@ -22,6 +22,7 @@ delete process.env.CONFIG_FILE;
 const agents = require('../common/agents');
 const hosts = require('../common/agent_hosts');
 const ldap = require('../ldap/ldap_server');
+const HttpStatus = require('../common/http_status');
 const errorCodes = require('../common/error_codes');
 const approvals = require('../portal/portal_agent_approvals');
 const hostPages = require('../portal/portal_agent_hosts');
@@ -278,14 +279,6 @@ function lists(t) {
     ['bob-' + STAMP]: [waiting('task-bob')] };
   const book = new approvals.PortalAgentApprovals(Object.assign(
     approvals.PortalAgentApprovals.defaultDeps(), {
-      // Who may read the page is `agent_portal_approval.js`'s.
-      administration: function () {
-        return { fromPortal: function (caller) {
-          return caller;
-        }, decide: function () {
-          return null;
-        } };
-      },
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];
@@ -492,7 +485,7 @@ function rules(t) {
     body: { id: id, role: 'owner', operators: [OTHER] }
   });
   const afterOp = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0251' && opTry && opTry.ok === false &&
     opTry.errors && opTry.errors[0] === OP_OPERATORS &&
     afterOp.ok === true && afterOp.host.operators.length === 1 &&
@@ -506,7 +499,7 @@ function rules(t) {
     body: { id: id, owners: [] }
   });
   const afterLast = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0253' && last && last.ok === false &&
     last.errors && last.errors[0] === LAST_OWNER &&
     afterLast.ok === true && afterLast.host.owners.length === 1 &&
@@ -517,7 +510,7 @@ function rules(t) {
     query: { id: id }, body: {}
   });
   const opHtml = draw('/portal/agent-hosts/host', opView, { id: id });
-  t.check(opened.bag.status === 200 && opView &&
+  t.check(opened.bag.status === HttpStatus.OK && opView &&
     opView.role === 'operator' &&
     opHtml.indexOf('name="operators"') < 0 &&
     opHtml.indexOf('name="owners"') < 0 &&
@@ -530,7 +523,7 @@ function rules(t) {
     query: { id: id }, body: {}
   });
   const ownHtml = draw('/portal/agent-hosts/host', ownView, { id: id });
-  t.check(opened.bag.status === 200 && ownView &&
+  t.check(opened.bag.status === HttpStatus.OK && ownView &&
     ownView.role === 'owner' &&
     ownHtml.indexOf('name="operators"') >= 0 &&
     ownHtml.indexOf('name="owners"') >= 0 &&
@@ -560,7 +553,7 @@ function rules(t) {
     body: { id: id, enabled: true, roles: ['writer'] }
   });
   const afterPolicy = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0202' && policy && policy.errors &&
     policy.errors[0] === STANDING &&
     afterPolicy.host.roles[0] === 'reader' &&
@@ -572,7 +565,7 @@ function rules(t) {
     body: { id: id, displayName: 'Renamed', roles: ['writer'] }
   });
   const afterName = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0520' && renamed && renamed.ok === false && renamed.errors &&
     renamed.errors[0] === NOT_PORTAL &&
     afterName.host.displayName === 'Gateway' &&
@@ -584,7 +577,7 @@ function rules(t) {
     body: { id: id, roles: ['writer'] }
   });
   const afterAgent = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0004' && agent && agent.errors &&
     agent.errors[0] === NOT_ADMIN &&
     afterAgent.host.roles[0] === 'reader',
@@ -595,7 +588,7 @@ function rules(t) {
     body: { id: id, email: 'alice@example.com', roles: ['writer'] }
   });
   const afterMail = store.get(id);
-  t.check(opened.bag.status === 200 && mailed && mailed.ok === true &&
+  t.check(opened.bag.status === HttpStatus.OK && mailed && mailed.ok === true &&
     mailed.message === 'portalAgents.host.saved for alice-' + STAMP &&
     afterMail.host.roles.length === 1 &&
     afterMail.host.roles[0] === 'writer' &&
@@ -606,7 +599,7 @@ function rules(t) {
   const unnamed = call(post, opened.bag,
     { username: '', sub: '', realm: 'default' },
     { query: {}, body: { id: id, roles: ['reader'] } });
-  t.check(opened.bag.status === 400 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.BAD_REQUEST && opened.bag.code ===
     'STS-AGENT-0203' && unnamed && unnamed.errors &&
     unnamed.errors[0] === NAME_CALLER,
     '3k. a change with no signed-in person is refused',
@@ -614,14 +607,15 @@ function rules(t) {
   const empty = call(get, opened.bag, person('alice'),
     { query: {}, body: {} });
   const emptyHtml = draw('/portal/agent-hosts/host', empty, {});
-  t.check(opened.bag.status === 200 && empty && empty.host === null &&
+  t.check(opened.bag.status === HttpStatus.OK && empty && empty.host === null &&
     emptyHtml.indexOf('<form') < 0,
     '3l. a host page with no id draws no form',
     emptyHtml);
   const stranger = call(get, opened.bag, person('carol'), {
     query: { id: id }, body: {}
   });
-  t.check(opened.bag.status === 404 && stranger && stranger.ok === false &&
+  t.check(opened.bag.status === HttpStatus.NOT_FOUND && stranger &&
+    stranger.ok === false &&
     stranger.errors && stranger.errors[0] === NO_HOST,
     '3m. a person who is neither owner nor operator is told there ' +
     'is no such host',
@@ -630,7 +624,7 @@ function rules(t) {
   const gina = call(get, opened.bag, person('gina'), {
     query: { id: grouped.host.id }, body: {}
   });
-  t.check(grouped.ok === true && opened.bag.status === 200 &&
+  t.check(grouped.ok === true && opened.bag.status === HttpStatus.OK &&
     gina && gina.role === 'owner' && gina.host &&
     gina.host.id === grouped.host.id,
     '3n. a group DN already on the host makes that member an owner',

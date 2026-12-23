@@ -158,15 +158,15 @@ class AgentBoundary {
     return { kind: 'function', functionId: id };
   }
 
-  private static not(one: Json): Json {
+  static not(one: Json): Json {
     return B.apply(F1 + 'not', [one]);
   }
 
-  private static any(some: Json[]): Json {
+  static any(some: Json[]): Json {
     return B.apply(F1 + 'or', some);
   }
 
-  private static both(some: Json[]): Json {
+  static both(some: Json[]): Json {
     return B.apply(F1 + 'and', some);
   }
 
@@ -181,7 +181,7 @@ class AgentBoundary {
   }
 
   // Whether any integer of a bag is below a bound.
-  private static below(id: string, bound: string): Json {
+  static below(id: string, bound: string): Json {
     return B.apply(F3 + 'any-of', [
       AgentBoundary.fn(F1 + 'integer-greater-than'),
       B.value(TYPE.INTEGER, bound), AgentBoundary.bag(id, TYPE.INTEGER)]);
@@ -193,25 +193,25 @@ class AgentBoundary {
   }
 
   // Every value of the first bag begins with one of the second.
-  private static covered(asked: string, passed: string): Json {
+  static covered(asked: string, passed: string): Json {
     return B.apply(F1 + 'any-of-all', [
       AgentBoundary.fn(F3 + 'string-starts-with'),
       AgentBoundary.bag(passed), AgentBoundary.bag(asked)]);
   }
 
   // Whether a bag has a dateTime that is not after the question.
-  private static past(id: string): Json {
+  static past(id: string): Json {
     return B.apply(F3 + 'any-of', [
       AgentBoundary.fn(F1 + 'dateTime-greater-than-or-equal'),
       AgentBoundary.one(FACT.NOW, TYPE.DATETIME, 'dateTime'),
       AgentBoundary.bag(id, TYPE.DATETIME)]);
   }
 
-  private static size(bag: Json): Json {
+  static size(bag: Json): Json {
     return B.apply(F1 + 'string-bag-size', [bag]);
   }
 
-  private static doing(actions: ReadonlyArray<string>): Json {
+  static doing(actions: ReadonlyArray<string>): Json {
     return AgentBoundary.within(B.requiredDesignator(model.CATEGORY.ACTION,
       AGENT.ACTION, TYPE.STRING), AgentBoundary.words(actions));
   }
@@ -249,6 +249,14 @@ class AgentBoundary {
                B.value(TYPE.STRING, 'itself')),
           same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
                B.value(TYPE.STRING, 'client_credentials'))]))])],
+      // Before the direction, which would refuse some of the same chains.
+      ['not-person', 'An identity assertion is about a person, who let the ' +
+        'agent act.', when([ACTION.ISSUE], chain(A.both([
+        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'id-jag')),
+        A.not(B.apply(F3 + 'string-starts-with', [
+          B.value(TYPE.STRING, 'person:'),
+          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['cycle', 'No agent is on a chain twice.', chain(
         B.apply(F1 + 'integer-greater-than', [A.size(parties),
           A.size(B.apply(F1 + 'string-union', [parties, parties]))]))],
@@ -301,13 +309,6 @@ class AgentBoundary {
           [A.bag(FACT.STILL_HELD), A.words(['scope', 'operation'])]))))],
       ['not-held', 'A delegator grants only what it holds.', when(GRANTS,
         A.not(A.covered(FACT.ASKED, FACT.PASSED)))],
-      ['not-person', 'An identity assertion is about a person, who let the ' +
-        'agent act.', when([ACTION.ISSUE], chain(A.both([
-        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
-             B.value(TYPE.STRING, 'id-jag')),
-        A.not(B.apply(F3 + 'string-starts-with', [
-          B.value(TYPE.STRING, 'person:'),
-          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],

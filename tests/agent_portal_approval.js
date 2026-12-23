@@ -27,6 +27,7 @@
 delete process.env.CONFIG_FILE;
 
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const portal = require('../portal/portal_agent_approvals');
 const fixtures = require('./tools/agent_authz_world');
 const PortalPages = require('../portal/web_portal_pages');
@@ -116,12 +117,13 @@ async function repeated(t) {
     html.indexOf('data-act="approve"') >= 0,
   'E. and no choice where the policy allows none', html);
   sent = await w.send('revoke', {}, { id: 'st-1' });
-  t.check(sent.status === 200 && w.revoked[0].join() === 'st-1,alice' &&
+  t.check(sent.status === HttpStatus.OK &&
+    w.revoked[0].join() === 'st-1,alice' &&
     !w.answers.length, 'F. a person revokes their own',
   JSON.stringify([sent, w.revoked]));
   w.revoked.length = 0;
   sent = await w.send('revoke', {}, { id: 'st-9' });
-  t.check(sent.status === 400 && sent.code === 'STS-AGENT-0206' &&
+  t.check(sent.status === HttpStatus.BAD_REQUEST && sent.code === 'STS-AGENT-0206' &&
     !w.revoked.length, 'F. and not one that is not theirs',
   JSON.stringify(sent));
   sent = await w.send('revoke', { clientId: real.agent.client },
@@ -276,14 +278,14 @@ async function ending(t) {
   const w = world('ciba');
   w.result = { ok: true, state: 'denied', sessionEnded: true };
   let sent = await w.send('deny', {}, { endSession: 'yes' });
-  t.check(sent.status === 200 && w.answers[0].approve === false &&
+  t.check(sent.status === HttpStatus.OK && w.answers[0].approve === false &&
     w.answers[0].facts.endSession === true &&
     sent.body.sessionEnded === true && sent.body.message ===
     'portalAgents.approvals.deniedAndEnded', 'G. a denial may end the ' +
     'session, and says that it did', JSON.stringify(sent));
   w.result = { ok: true, state: 'denied', sessionEnded: false };
   sent = await w.send('deny', {}, { endSession: 'yes' });
-  t.check(sent.status === 200 && sent.body.sessionEnded === false &&
+  t.check(sent.status === HttpStatus.OK && sent.body.sessionEnded === false &&
     sent.body.message === 'portalAgents.approvals.deniedNotEnded',
   'G. or that it could not', JSON.stringify(sent));
   w.result = { ok: true, state: 'denied' };
@@ -293,7 +295,7 @@ async function ending(t) {
   JSON.stringify(sent));
   for (const action of ['approve', 'revoke']) {
     sent = await w.send(action, {}, { endSession: 'yes' });
-    t.check(sent.status === 400 && sent.code === 'STS-AGENT-0517' &&
+    t.check(sent.status === HttpStatus.BAD_REQUEST && sent.code === 'STS-AGENT-0517' &&
       !w.answers.length && !w.revoked.length,
     'G. it goes with nothing else: ' + action, JSON.stringify(sent));
   }
@@ -354,15 +356,15 @@ async function policyOnly(t, k) {
   for (const action of ['approve', 'deny', 'revoke']) {
     const sent = await w.send(action, {}, action === 'revoke'
       ? { id: 'st-1' } : {});
-    t.check(sent.status !== 200 && !w.answers.length && !w.revoked.length,
+    t.check(sent.status !== HttpStatus.OK && !w.answers.length && !w.revoked.length,
       'H. nobody may ' + action + ' where the policy says so',
       JSON.stringify(sent));
   }
   await w.page();
-  t.check(w.sent.status === 403, 'H. nor see what waits',
+  t.check(w.sent.status === HttpStatus.FORBIDDEN, 'H. nor see what waits',
           JSON.stringify(w.sent));
   write('yes');
-  t.equal((await w.send('approve')).status, 200,
+  t.equal((await w.send('approve')).status, HttpStatus.OK,
     'H. and with the policy put back they may');
   log.debug('Leaving policyOnly().');
 }
@@ -385,7 +387,7 @@ async function answers(t) {
   log.debug('Entering answers().');
   let w = world('ciba');
   const ok = await w.send('approve');
-  t.check(ok.status === 200 && w.answers.length === 1 &&
+  t.check(ok.status === HttpStatus.OK && w.answers.length === 1 &&
     w.answers[0].who === 'alice' && w.answers[0].approve === true &&
     w.answers[0].facts.amr.join() === 'pwd',
   'B. a recent sign-in approves, and what it proved is recorded',
@@ -401,14 +403,14 @@ async function answers(t) {
     };
     const said = await refused({ clientId: real.agent.client },
       'STS-AGENT-0504', 'an agent\'s own client is refused');
-    t.equal(said.status, 403, 'A. as forbidden (' + action + ')');
+    t.equal(said.status, HttpStatus.FORBIDDEN, 'A. as forbidden (' + action + ')');
     await refused({ delegated: true }, 'STS-AGENT-0504',
                   'so is a token issued through a delegation');
     await refused({ claims: { act: { sub: real.agent.urn } } },
       'STS-AGENT-0504', 'and one that names an actor');
     const other = await refused({ username: 'mallory' },
       'STS-AGENT-0499', 'and somebody who was not asked');
-    t.equal(other.status, 400, 'A. who is told of no request (' + action +
+    t.equal(other.status, HttpStatus.BAD_REQUEST, 'A. who is told of no request (' + action +
       ')');
     const agents = require('../common/agents');
     const kept = agents.actorIsAgent;
@@ -429,7 +431,7 @@ async function answers(t) {
   sent = await w.send('approve', { signOn: null });
   t.equal(sent.code, 'STS-AGENT-0503', 'B. and so is no session at all');
   sent = await w.send('deny', { signOn: signOn(['pwd'], 4000) });
-  t.check(sent.status === 200 && w.answers[0].approve === false,
+  t.check(sent.status === HttpStatus.OK && w.answers[0].approve === false,
     'B. a denial does not need one', JSON.stringify(sent));
   await ending(t);
   w = world('webauthn');
@@ -440,18 +442,20 @@ async function answers(t) {
     'B. webauthn refuses ' + methods.join(' and '), JSON.stringify(sent));
   }
   sent = await w.send('deny');
-  t.equal(sent.status, 200, 'B. and still lets a password deny');
+  t.equal(sent.status, HttpStatus.OK, 'B. and still lets a password deny');
   w = world('ciba');
   w.result = errorCodes.mark({ ok: false, errors: ['Gone.'] },
     'STS-AGENT-0500');
   sent = await w.send('approve');
-  t.check(sent.status === 400 && sent.code === 'STS-AGENT-0500' &&
+  t.check(sent.status === HttpStatus.BAD_REQUEST &&
+    sent.code === 'STS-AGENT-0500' &&
     JSON.stringify(sent.body).indexOf('STS-') < 0,
   'C. the engine\'s refusal is the answer', JSON.stringify(sent));
   w.result = errorCodes.mark({ ok: false, errors: ['Again.'] },
     'STS-AGENT-0501');
   sent = await w.send('approve');
-  t.check(sent.status === 503 && !!w.headers['Retry-After'],
+  t.check(sent.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    !!w.headers['Retry-After'],
     'C. a store that cannot be asked is a 503', JSON.stringify(sent));
   await repeated(t);
   log.debug('Leaving answers().');

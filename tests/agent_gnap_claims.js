@@ -691,7 +691,7 @@ function copiesOntoModel(t, grants) {
   log.debug('Leaving copiesOntoModel().');
 }
 
-async function passed(t, grants, minted, calls) {
+async function passed(t, grants, minted) {
   log.debug('Entering passed().');
   state.mode = 'kept';
   minted.length = 0;
@@ -728,7 +728,7 @@ async function passed(t, grants, minted, calls) {
   log.debug('Leaving passed().');
 }
 
-async function skipped(t, grants, minted, calls) {
+async function skipped(t, grants, minted) {
   log.debug('Entering skipped().');
   state.mode = 'skip';
   minted.length = 0;
@@ -749,7 +749,7 @@ async function skipped(t, grants, minted, calls) {
   log.debug('Leaving skipped().');
 }
 
-async function refused(t, grants, minted, calls) {
+async function refused(t, grants, minted) {
   log.debug('Entering refused().');
   state.mode = 'refuse';
   minted.length = 0;
@@ -829,9 +829,9 @@ async function run(t) {
     grants = engine(minted);
     install(calls);
     copiesOntoModel(t, grants);
-    await passed(t, grants, minted, calls);
-    await skipped(t, grants, minted, calls);
-    await refused(t, grants, minted, calls);
+    await passed(t, grants, minted);
+    await skipped(t, grants, minted);
+    await refused(t, grants, minted);
     await blanks(t, grants, minted);
     await spaced(t, grants, minted);
     t.check(calls.record === 0 && calls.compromise === 0,

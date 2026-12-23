@@ -605,9 +605,19 @@ class PortalAgentDelegations {
         mirrors: 'GET ' + ctx.PORTAL + '/agent-delegations/delegation',
         query: ModelZod.query('account', 'getOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
-          return self.asPerson(ctx, res, caller, 'read', input.query.id,
+          const id = String((input && input.query &&
+            input.query.id) || '').trim();
+          if (!id) {
+            // The page before a delegation is named, as the list is asked.
+            return self.asPerson(ctx, res, caller, 'list', '',
+              function (): unknown {
+              return ctx.json(res, HttpStatus.OK, { kind: 'delegation',
+                delegation: null, onward: [], onwardMore: false });
+            });
+          }
+          return self.asPerson(ctx, res, caller, 'read', id,
             function (_me, row): unknown {
-            return ctx.json(res, 200, self.oneFor(row));
+            return ctx.json(res, HttpStatus.OK, self.oneFor(row));
           });
         } },
       { method: 'POST', path: ctx.BASE + '/agent-delegations/delegation',

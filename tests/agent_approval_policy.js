@@ -129,7 +129,7 @@ function inRealm(t, k) {
   refused(t, name(id, 'default', { name: w.owner.name, steward: true }),
     'STS-AGENT-0514', 'E. the agent\'s owner does not name its policy');
   refused(t, name(id, 'default', { name: world.agent(k, w.owner).urn }),
-    'STS-AGENT-0514', 'E. nor does an agent');
+    'STS-AGENT-0004', 'E. nor does an agent');
   const change = function (action) {
     return security.PATHS.indexOf('/admin/agents') >= 0 &&
       security.classify({ method: 'POST', path: '/admin/agents',

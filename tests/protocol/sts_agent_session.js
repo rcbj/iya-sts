@@ -20,7 +20,8 @@
 // suspending the agent ends the sessions, and resuming brings none back.
 // One delegation holds a hundred live sessions, and ended ones do not
 // count. One session's answer says whom it was for and what happened in
-// it. GNAP and WS-Trust naming a session are their jobs'.
+// it. GNAP and WS-Trust naming a session are their jobs'. The retention job
+// writes down, once, the sessions whose delegation expired.
 //
 // `local: true`. The realms are removed.
 // ===========================================================================
@@ -274,10 +275,11 @@ async function personDn(username) {
   return row.dn;
 }
 
-async function grant(from, agentId, audiences) {
+async function grant(from, agentId, audiences, expiresAt) {
   log.debug('Entering grant().');
   const made = await act('/agent-delegations/grant', { delegator: from,
-    delegate: 'urn:uuid:' + agentId, sponsor: from, expiresAt: FUTURE,
+    delegate: 'urn:uuid:' + agentId, sponsor: from,
+    expiresAt: expiresAt || FUTURE,
     scopes: [READ], heldScopes: [READ], audiences: audiences,
     resources: audiences, operations: ['read'] });
   log.debug('Leaving grant().');
@@ -388,7 +390,61 @@ async function endsWithItsDelegation(agentId, alice) {
       assert.strictEqual(rowOf(all, ids[0]).endReason, 'replaced');
       assert.strictEqual(rowOf(all, ids[LIVE_CAP]).live, true);
     });
+  // One delegation in a direction at a time.
+  await act('/agent-delegations/revoke', { id: fresh });
+  await sweeps(agentId, alice);
   log.debug('Leaving endsWithItsDelegation().');
+}
+
+// The retention job's run, waited for: what it says it did.
+async function retention() {
+  log.debug('Entering retention().');
+  const asked = await call('POST', '/admin-api/scheduler/run',
+    { job: 'agents.records-retention', realm: REALM });
+  assert.ok(asked.body && asked.body.ok && asked.body.runId,
+    asked.status + ' ' + asked.text.slice(0, 400));
+  let run = {};
+  for (let i = 0; i < 150 && !/succeeded|failed/.test(run.state); i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 200);
+    });
+    const seen = await call('GET', '/admin-api/scheduler?run=' +
+      encodeURIComponent(asked.body.runId));
+    run = (seen.body && seen.body.detail) || {};
+  }
+  assert.strictEqual(run.state, 'succeeded', JSON.stringify(run));
+  log.debug('Leaving retention().');
+  return JSON.parse(run.result);
+}
+
+// An act that ends a delegation ends its sessions there and then; an expiry is
+// nobody's act. Every read answers from the delegation, so only the job's own
+// count shows that it wrote the ends down.
+async function sweeps(agentId, alice) {
+  log.debug('Entering sweeps().');
+  const audience = TOOLS + 'expiring';
+  // What died before this is written down first: a run after the grant would
+  // count these sessions itself when the machine is slow.
+  await retention();
+  const ends = Date.now() + 10000;
+  const brief = await grant(alice, agentId, [audience],
+    new Date(ends).toISOString());
+  for (let i = 0; i < 3; i += 1) {
+    const opened = await openOn(agentId, brief, audience);
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.text);
+  }
+  await new Promise(function (resolve) {
+    setTimeout(resolve, Math.max(0, ends - Date.now()) + 1100);
+  });
+  const first = await retention();
+  const second = await retention();
+  check('the retention job writes down each session of an expired delegation',
+    function () {
+      assert.strictEqual(first.sessionsEnded, 3,
+        JSON.stringify(first));
+      assert.strictEqual(second.sessionsEnded, 0, JSON.stringify(second));
+    });
+  log.debug('Leaving sweeps().');
 }
 
 async function openSession(agentId, audience, headers) {
@@ -751,7 +807,7 @@ async function main() {
 
   await endsWithItsDelegation(agentId, alice);
 
-  assert.ok(checks >= 25, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 26, 'only ' + checks + ' checks ran');
   log.info('sts_agent_session: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

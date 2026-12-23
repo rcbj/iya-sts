@@ -9682,7 +9682,7 @@ class OAuth2Server {
    */
   private finishTokenExchangeProjection(evaluated: Json,
       agentId: string, call: Json): Json {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering " +
       "OAuth2Server.finishTokenExchangeProjection().");
     const executionSession = this.agentClaimText(evaluated.sessionId);

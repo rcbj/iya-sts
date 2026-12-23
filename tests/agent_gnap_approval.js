@@ -36,6 +36,7 @@ const standing = require('../common/agent_standing');
 const kit = require('./tools/agent_standing_kit');
 const holds = require('../common/agent_holds');
 const renewal = require('../oauth-oidc/agent_renewal');
+const issuance = require('../common/agent_issuance');
 const store = require('../gnap/gnap_store');
 const request = require('../gnap/gnap_request');
 const Grants = require('../gnap/gnap_grants').GnapGrants;
@@ -157,8 +158,8 @@ function engine() {
   made.projectDerived = function (grant, app, existing) {
     state.existing = existing;
     const out = { applies: true, ok: true, code: '', why: '',
-      scopes: ['read'], situation: 'agent-for-person',
       kept: { scopes: ['read'], targets: ['https://crm.test'] },
+      situation: 'agent-for-person',
       relationshipId: state.rel, sessionId: 'session-1' };
     return state.approval === 'none' ? out : Object.assign(out, {
       approval: { relationship: { id: state.rel, approval: state.approval },
@@ -175,7 +176,7 @@ function surround() {
   // The files after this one in the process have the real ones back.
   const before = { deps: Object.assign({}, approvals.deps),
     standing: Object.assign({}, standing.deps), root: renewal.root,
-    ended: renewal.ended, hold: renewal.hold };
+    ended: renewal.ended, mayIssue: issuance.mayIssue };
   state.rel = 'rel-gnap-' + Date.now();
   Object.assign(approvals.deps, {
     covers: function () {
@@ -205,7 +206,8 @@ function surround() {
   renewal.ended = function () {
     return state.alive;
   };
-  renewal.hold = function () {
+  // What may still be issued at the spend: `agent_token_approval.js`.
+  issuance.mayIssue = function () {
     return null;
   };
   log.debug('Leaving surround().');
@@ -213,8 +215,8 @@ function surround() {
     Object.assign(approvals.deps, before.deps);
     Object.assign(standing.deps, before.standing);
     delete standing.noteError;
-    Object.assign(renewal, { root: before.root, ended: before.ended,
-                             hold: before.hold });
+    Object.assign(renewal, { root: before.root, ended: before.ended });
+    issuance.mayIssue = before.mayIssue;
   };
 }
 
