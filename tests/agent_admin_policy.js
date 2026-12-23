@@ -1,0 +1,576 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_admin_policy.js
+//
+// ===========================================================================
+// THE ACCESS-CONTROL POLICY DECIDES WHO ADMINISTERS AN AGENT (#3028).
+//
+// The real policy, PDP, doors and registers.
+//
+// 1. The rules: one fact changes and the answer changes. Every reason the
+//    policy can give is reached, so a new one owes a row here.
+// 2. The policy changes and the answer changes, with the facts the same.
+// 3. A stored policy from before these rules does not switch them off, and
+//    one that holds them decides alone.
+// 4. Every operation of the management API and the user portal is a question
+//    to the policy. With no policy deciding, each is refused, but for what an
+//    administrator may still do, which only takes something away.
+// 5. A surface that is not about agents keeps what it does with the policy
+//    off.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const nodeCrypto = require('crypto');
+const accessGate = require('../common/access_gate');
+const accessPep = require('../xacml/xacml_access_pep');
+const administration = require('../common/agent_administration');
+const agents = require('../common/agents');
+const config = require('../common/config');
+const delegations = require('../common/agent_delegations');
+const errorCodes = require('../common/error_codes');
+const holds = require('../common/agent_holds');
+const hosts = require('../common/agent_hosts');
+const HttpStatus = require('../common/http_status');
+const ldap = require('../ldap/ldap_server');
+const templates = require('../xacml/xacml_templates');
+const { gated } = require('./tools/agent_callers');
+const TABLES = [
+  require('../mgmt-api/agents_api'),
+  require('../mgmt-api/agent_delegations_api'),
+  require('../mgmt-api/agent_evidence_api'),
+  require('../mgmt-api/agent_holds_api'),
+  require('../mgmt-api/agent_hosts_api'),
+  require('../mgmt-api/agent_sessions_api'),
+  require('../mgmt-api/agent_standing_api')
+];
+const PAGES = [
+  require('../portal/portal_agent_approvals'),
+  require('../portal/portal_agent_delegations'),
+  require('../portal/portal_agent_hosts')
+];
+
+const log = require('bunyan').createLogger({ name: 'agent_admin_policy',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const STAMP = nodeCrypto.randomBytes(4).toString('hex');
+const { AgentAdministration } = administration;
+const { XacmlAccessPep } = accessPep;
+const ROOT = { name: 'the-admin', kind: 'person', administrator: true };
+const ME = 'uid=x,o=t';
+const YOU = 'uid=y,o=t';
+const FRESH = { age: 5, limit: 300, classes: ['phr'] };
+const NO_POLICY = 'STS-AGENT-0518';
+const WRITE = 'STS-AGENT-0071';
+
+function caller(standing, kind, more) {
+  log.debug('Entering caller().');
+  log.debug('Leaving caller().');
+  return Object.assign({ standing: [].concat(standing), kind: kind,
+    name: 'x', dn: ME, keys: [ME], door: 'admin-api' }, more || {});
+}
+
+const ADMIN = caller('administrator', 'person');
+const SECURITY = caller('security-administrator', 'person');
+const OWNER = caller('owner', 'person');
+const ONLOOKER = caller('none', 'person');
+const OPEN = caller('open', 'nobody', { dn: '', keys: [] });
+const PERSON = caller('person', 'person', { door: 'portal' });
+
+// An asker over a decision point that holds this policy, and the reasons it
+// gave.
+function asker(policy, builtIn) {
+  log.debug('Entering asker().');
+  const reasons = {};
+  const pep = new XacmlAccessPep(XacmlAccessPep.defaultDeps());
+  pep.accessPolicy = function () {
+    return { policy: policy, name: 'test', builtIn: builtIn };
+  };
+  const one = new AgentAdministration(Object.assign(
+    AgentAdministration.defaultDeps(), { check: function (question) {
+      const answer = pep.decide(question);
+      reasons[answer.reason || ''] = true;
+      reasons.last = answer.reason || '';
+      return answer;
+    } }));
+  const ask = function (kind, act, who, facts) {
+    const refused = one.decide(Object.assign({ kind: kind, id: '1',
+      act: act, caller: who, relations: [], state: [] }, facts || {}));
+    return refused ? errorCodes.codeOf(refused) : 'Permit';
+  };
+  log.debug('Leaving asker().');
+  return { ask: ask, reasons: reasons };
+}
+
+function build(answers) {
+  log.debug('Entering build().');
+  const built = templates.build('access-control', answers || {},
+    { idBase: 'urn:sts:test:access-control' });
+  log.debug('Leaving build().');
+  return built.policy;
+}
+
+// Kind, act, caller, facts, answer, and the reason where two share an
+// answer. A row and the one after it differ in the
+// fact that decides.
+const RULES = [
+  ['agent', 'update', ADMIN, {}, 'Permit'],
+  ['agent', 'update', ONLOOKER, {}, WRITE],
+  ['agent', 'update', caller('administrator', 'agent'), {},
+   'STS-AGENT-0004'],
+  ['agent', 'suspend', caller('administrator', 'unreadable'), {},
+   'STS-AGENT-0519'],
+  ['agent-delegation', 'grant', caller('administrator', 'delegated'), {},
+   'STS-AGENT-0521'],
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    attributes: ['owner'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['owner'] }, 'STS-AGENT-0064'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['sponsor'] }, 'STS-AGENT-0064'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['operators'] }, 'STS-AGENT-0064'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['purpose'] }, 'Permit'],
+  ['agent', 'update', ADMIN, { relations: ['operator'],
+    attributes: ['owner'] }, 'Permit'],
+  ['agent', 'update', OWNER, {}, WRITE],
+  ['agent', 'create', OWNER, { relations: ['owner'] }, WRITE],
+  ['agent', 'read', caller('owner-read', 'person'),
+   { relations: ['operator'] }, 'Permit'],
+  ['agent', 'update', caller('owner-read', 'person'),
+   { relations: ['operator'] }, WRITE],
+  // The approval policy an agent names.
+  ['agent', 'setApprovalPolicy', SECURITY, {}, 'Permit'],
+  ['agent', 'setApprovalPolicy', ADMIN, {}, 'STS-AGENT-0514'],
+  // A deputy, only while the owner cannot act.
+  ['agent', 'update', OWNER, { relations: ['deputy'] }, WRITE],
+  ['agent', 'update', OWNER, { relations: ['deputy'],
+    state: ['owner-gone'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['deputy'],
+    state: ['owner-disabled'], attributes: ['owner'] }, 'Permit'],
+  ['agent', 'update', OWNER, { state: ['owner-gone'] }, WRITE],
+  // Quarantine, and a shutdown drill.
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    state: ['quarantined'] }, WRITE, 'quarantine'],
+  ['agent', 'read', OWNER, { relations: ['owner'],
+    state: ['quarantined'] }, 'Permit'],
+  ['agent', 'releaseQuarantine', OWNER, { relations: ['owner'],
+    state: ['quarantined'] }, WRITE],
+  ['agent', 'releaseQuarantine', ADMIN, { state: ['quarantined'] },
+   'Permit'],
+  ['agent', 'runDrill', OWNER, { relations: ['owner'] }, 'Permit'],
+  ['agent', 'runDrill', OWNER, { relations: ['operator'] }, WRITE,
+   'owner-only'],
+  // Sponsorship and accountability are one named person's.
+  ['agent-sponsorship', 'accept', PERSON, { relations: ['offered'] },
+   'Permit'],
+  ['agent-sponsorship', 'accept', PERSON, {}, WRITE],
+  ['agent-sponsorship', 'accept', ADMIN, { relations: ['offered'] },
+   WRITE],
+  ['agent-accountability', 'sign', PERSON, { relations: ['accountable'],
+    signIn: FRESH }, 'Permit'],
+  ['agent-accountability', 'sign', ADMIN, { signIn: FRESH }, WRITE,
+   'not-accountable'],
+  ['agent-accountability', 'sign', PERSON, { relations: ['accountable'],
+    signIn: { age: 5, limit: 300, classes: [] } }, WRITE],
+  // A credential.
+  ['agent', 'issueCredential', OWNER, { aspect: 'bind-credential',
+    relations: ['owner'], state: ['client-owned'] }, 'Permit'],
+  ['agent', 'issueCredential', OWNER, { aspect: 'bind-credential',
+    relations: ['owner'] }, 'STS-AGENT-0370'],
+  ['agent', 'issueCredential', OWNER, { aspect: 'bind-credential',
+    relations: ['owner'], state: ['client-owned', 'client-protected'] },
+   'STS-AGENT-0370'],
+  ['agent', 'issueCredential', ADMIN, { aspect: 'bind-credential' },
+   'Permit'],
+  ['agent', 'issueCredential', ADMIN, { aspect: 'bind-credential',
+    state: ['client-internal'] }, 'STS-AGENT-0371'],
+  // A host.
+  ['agent-host', 'create', ADMIN, {}, 'Permit'],
+  ['agent-host', 'create', OPEN, {}, 'STS-AGENT-0246'],
+  ['agent-host', 'delete', OPEN, {}, 'STS-AGENT-0247'],
+  ['agent-host', 'update', OPEN, {}, 'STS-AGENT-0254'],
+  ['agent-host', 'update', ADMIN, { aspect: 'set-owners',
+    ownersAfter: [ME, YOU] }, 'Permit'],
+  ['agent-host', 'update', ADMIN, { aspect: 'set-owners',
+    ownersAfter: [ME] }, 'STS-AGENT-0252'],
+  ['agent-host', 'update', ADMIN, { aspect: 'set-owners',
+    ownersAfter: [] }, 'STS-AGENT-0253'],
+  ['agent-host', 'update', PERSON, { relations: ['owner'],
+    attributes: ['roles'] }, 'Permit'],
+  ['agent-host', 'update', PERSON, { attributes: ['roles'] },
+   'STS-AGENT-0248'],
+  ['agent-host', 'update', PERSON, { relations: ['owner'],
+    attributes: ['displayName'] }, 'STS-AGENT-0520'],
+  ['agent-host', 'update', PERSON, { relations: ['owner'],
+    attributes: ['standing'] }, 'STS-AGENT-0202'],
+  ['agent-host', 'update', PERSON, { relations: ['operator'],
+    attributes: ['owners'] }, 'STS-AGENT-0250'],
+  ['agent-host', 'update', PERSON, { relations: ['operator'],
+    attributes: ['operators'] }, 'STS-AGENT-0251'],
+  // A hold.
+  ['agent-hold', 'restore', ADMIN, {}, 'Permit'],
+  ['agent-hold', 'restore', ADMIN, { relations: ['held-person'] },
+   'STS-AGENT-0471'],
+  ['agent-hold', 'place', ADMIN, { relations: ['held-person'] },
+   'Permit'],
+  ['agent-hold', 'restore', OWNER, { relations: ['operator'] }, 'Permit'],
+  ['agent-hold', 'check', OWNER, { relations: ['operator'] }, WRITE],
+  // A delegation, in the portal.
+  ['agent-delegation', 'grant', PERSON, {}, 'Permit'],
+  ['agent-delegation', 'grant', caller('person', 'nobody',
+    { door: 'portal' }), {}, 'STS-AGENT-0410'],
+  ['agent-delegation', 'revoke', PERSON, { relations: ['delegator'] },
+   'Permit'],
+  ['agent-delegation', 'revoke', PERSON, {}, 'STS-AGENT-0411'],
+  ['agent-delegation', 'resume', PERSON, { relations: ['delegator'],
+    state: ['suspended', 'suspended-in-portal', 'sponsor-stands'] },
+   'Permit'],
+  ['agent-delegation', 'resume', PERSON, { relations: ['delegator'],
+    state: ['suspended', 'sponsor-stands'] }, 'STS-AGENT-0413'],
+  ['agent-delegation', 'resume', PERSON, { relations: ['delegator'],
+    state: ['suspended', 'suspended-in-portal'] }, 'STS-AGENT-0413'],
+  // Evidence.
+  ['agent-evidence', 'offer', ADMIN, { aspect: 'address',
+    addressee: ['owner'] }, 'Permit'],
+  ['agent-evidence', 'offer', ADMIN, { aspect: 'address',
+    addressee: ['sponsor'] }, 'STS-AGENT-0263'],
+  ['agent-evidence', 'submit', ADMIN, { aspect: 'answer-link',
+    relations: ['addressee'] }, 'Permit'],
+  ['agent-evidence', 'submit', ADMIN, { aspect: 'answer-link' },
+   'STS-AGENT-0270'],
+  // An approval, and what repeats.
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    state: ['pending'], approval: 'webauthn', signIn: FRESH }, 'Permit'],
+  ['agent-approval', 'approve', PERSON, { state: ['pending'],
+    approval: 'webauthn', signIn: FRESH }, 'STS-AGENT-0499'],
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    approval: 'webauthn', signIn: FRESH }, 'STS-AGENT-0499'],
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    state: ['pending'], approval: 'webauthn',
+    signIn: { age: 5, limit: 300, classes: [] } }, 'STS-AGENT-0503'],
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    state: ['pending'], approval: 'ciba',
+    signIn: { age: 5, limit: 300, classes: [] } }, 'Permit'],
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    state: ['pending'], approval: 'ciba',
+    signIn: { age: 301, limit: 300, classes: [] } }, 'STS-AGENT-0503'],
+  ['agent-approval', 'approve', PERSON, { relations: ['approver'],
+    state: ['pending'], approval: 'ciba',
+    signIn: { age: null, limit: 300, classes: [] } }, 'STS-AGENT-0503'],
+  ['agent-approval', 'approve', caller('person', 'agent',
+    { door: 'portal' }), { relations: ['approver'], state: ['pending'],
+    approval: 'ciba', signIn: FRESH }, 'STS-AGENT-0504'],
+  ['agent-approval', 'approve', ADMIN, { relations: ['approver'],
+    state: ['pending'], approval: 'ciba', signIn: FRESH },
+   'STS-AGENT-0499'],
+  ['agent-approval', 'deny', PERSON, { relations: ['approver'],
+    state: ['pending'] }, 'Permit'],
+  ['agent-approval', 'withdraw', PERSON, { relations: ['approver'],
+    state: ['approved'] }, 'Permit'],
+  ['agent-approval', 'deny', PERSON, { relations: ['approver'],
+    state: ['approved'] }, 'STS-AGENT-0499'],
+  ['agent-approval', 'endSession', PERSON, { relations: ['approver'],
+    state: ['session-of-request'] }, 'Permit'],
+  ['agent-approval', 'endSession', PERSON, { relations: ['approver'] },
+   'STS-AGENT-0499'],
+  ['agent-standing', 'revoke', PERSON, { relations: ['giver'] },
+   'Permit'],
+  ['agent-standing', 'revoke', PERSON, {}, 'STS-AGENT-0206'],
+  ['agent-standing', 'schedule', PERSON, { relations: ['giver'] }, WRITE],
+  ['agent-standing', 'schedule', ADMIN, {}, 'Permit']
+];
+
+function rules(t) {
+  log.debug('Entering rules().');
+  t.log.info('=== 1. one fact at a time ===');
+  const { ask, reasons } = asker(build(), true);
+  RULES.forEach(function (row) {
+    t.equal(ask(row[0], row[1], row[2], row[3]), row[4], '1. ' + row[0] +
+      ' ' + row[1] + ' by ' + row[2].standing + '/' + row[2].kind + ' ' +
+      JSON.stringify(row[3]) + ' → ' + row[4]);
+    if (row[5]) {
+      t.equal(reasons.last, row[5], '1. … because: ' + row[5]);
+    }
+  });
+  const given = JSON.stringify(build()).match(
+    /urn:sts:test:access-control:rule:agent-[a-z-]+/g) || [];
+  const missed = Array.from(new Set(given)).map(function (id) {
+    return id.replace(/^.*:rule:agent-/, '');
+  }).filter(function (reason) {
+    return reason !== 'administration' && !reasons[reason];
+  });
+  t.check(given.length > RULES.length / 4 && missed.length === 0,
+    '1. every reason the policy gives was reached', missed.join(', '));
+  log.debug('Leaving rules().');
+}
+
+// The template's answer, and the row it turns over.
+const CHANGES = [
+  [{ permitAgentAdministration: 'no' }, 'agent', 'update', ADMIN, {}],
+  [{ permitAgentAdministration: 'no' }, 'agent-approval', 'deny', PERSON,
+   { relations: ['approver'], state: ['pending'] }],
+  [{ permitOwnerAdministration: 'no' }, 'agent', 'update', OWNER,
+   { relations: ['owner'] }],
+  [{ ownerAgentActions: 'read' }, 'agent', 'update', OWNER,
+   { relations: ['owner'] }],
+  [{ ownerAgentHostActions: 'read' }, 'agent-host', 'update', PERSON,
+   { relations: ['owner'], attributes: ['roles'] }]
+];
+
+const LOOSER = [
+  [{ operatorProtectedAttributes: 'owner' }, 'agent', 'update', OWNER,
+   { relations: ['operator'], attributes: ['operators'] }],
+  [{ forbidLiftingOwnHold: 'no' }, 'agent-hold', 'restore', ADMIN,
+   { relations: ['held-person'] }]
+];
+
+function changed(t) {
+  log.debug('Entering changed().');
+  t.log.info('=== 2. the policy changes, and so does the answer ===');
+  const now = asker(build(), true).ask;
+  CHANGES.concat(LOOSER).forEach(function (row, at) {
+    const [answers, kind, act, who, facts] = row;
+    const looser = at >= CHANGES.length;
+    const before = now(kind, act, who, facts);
+    const after = asker(build(answers), true).ask(kind, act, who, facts);
+    t.check((before === 'Permit') === !looser &&
+      (after === 'Permit') === looser, '2. ' + JSON.stringify(answers) +
+      ' changes ' + kind + ' ' + act, before + ' then ' + after);
+  });
+
+  t.log.info('=== 3. a stored policy ===');
+  // Without the rules, and without the first rule's exception for them.
+  const kept = build();
+  kept.rules = kept.rules.filter(function (rule) {
+    return !/:rule:agent-/.test(rule.id);
+  });
+  const old = JSON.parse(JSON.stringify(kept)
+    .replace(/"agent-administration"/g, '"no-such-resource"'));
+  const own = { relations: ['held-person'] };
+  t.check(old.rules.length < build().rules.length &&
+    asker(old, true).ask('agent-hold', 'restore', ADMIN, own) ===
+      'Permit',
+  'fixture: a policy without these rules permits what they refuse');
+  const beside = asker(old, false).ask;
+  t.check(beside('agent-hold', 'restore', ADMIN, own) ===
+    'STS-AGENT-0471' && beside('agent', 'update', caller('administrator',
+    'agent'), {}) === 'STS-AGENT-0004' &&
+    beside('agent', 'update', ONLOOKER, {}) === WRITE,
+  '3. one from before these rules does not switch them off');
+  t.equal(beside('agent', 'update', ADMIN, {}), 'Permit',
+    '3. and an administrator is not locked out by it');
+  const shut = Object.assign({}, old, { rules: [] });
+  t.check(asker(shut, false).ask('agent', 'update', ADMIN, {}) !==
+    'Permit', '3. both have to permit');
+  t.equal(asker(build({ forbidLiftingOwnHold: 'no' }), false)
+    .ask('agent-hold', 'restore', ADMIN, own), 'Permit',
+  '3. one that holds them decides alone');
+  log.debug('Leaving changed().');
+}
+
+function personOf(tag) {
+  log.debug('Entering personOf(). ' + tag);
+  const name = 'aap-' + tag + '-' + STAMP;
+  const made = ldap.createUser(name, { invent: false, attributes: {
+    cn: name, givenName: 'Aap', sn: tag, mail: name + '@example.test' } });
+  log.debug('Leaving personOf().');
+  return { name: name, dn: String((made && made.dn) || '') };
+}
+
+// What the operations below act on.
+function world(t) {
+  log.debug('Entering world().');
+  const owner = personOf('owner');
+  const other = personOf('other');
+  const agent = agents.act('create', { owner: owner.name,
+    sponsor: owner.name, purpose: 'policy ' + STAMP }, ROOT);
+  const id = agent.ok ? agent.agent.id : '';
+  agents.act('activate', { id: id }, ROOT);
+  const host = hosts.create(ROOT, { displayName: 'policy ' + STAMP,
+    owners: [owner.dn, other.dn] });
+  const hostId = host.ok ? host.host.id : '';
+  const hold = holds.place({ userId: other.dn, hostId: hostId,
+    hosts: [{ id: hostId }] }, 'the-admin');
+  const given = delegations.grant({ delegator: owner.dn,
+    delegate: 'urn:uuid:' + id, sponsor: owner.dn, scopes: ['a.read'],
+    heldScopes: ['a.read'], audiences: ['https://a.example'],
+    expiresAt: '2099-01-01T00:00:00Z' });
+  t.check(agent.ok && host.ok && hold.ok && given.ok,
+    'fixture: an agent, a host, a hold and a delegation',
+    JSON.stringify([agent, host, hold, given]));
+  log.debug('Leaving world().');
+  return { owner: owner, other: other, agent: id, host: hostId,
+           hold: hold.ok ? hold.hold.id : '',
+           delegation: given.ok ? given.relationship.id : '' };
+}
+
+async function send(handler, action, body, who) {
+  log.debug('Entering send(). ' + action);
+  const out = { status: 0, code: '', text: '' };
+  const res = { locals: { apiCaller: who,
+    apiTokenClaims: { username: who.name } },
+    status: function (code) {
+      out.status = code;
+      return res;
+    },
+    type: function () {
+      return res;
+    },
+    set: function () {
+      return res;
+    },
+    send: function (text) {
+      out.text = String(text);
+      return res;
+    } };
+  await handler({ method: 'POST', query: {}, params: { action: action },
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body) }, res, function (e) {
+    out.text = String((e && e.message) || e);
+  });
+  out.code = errorCodes.codeOf(res) || '';
+  log.debug('Leaving send(). ' + out.status);
+  return out;
+}
+
+// Every management operation that writes, by its path.
+function operations() {
+  log.debug('Entering operations().');
+  const out = [];
+  TABLES.forEach(function (table) {
+    table.ROUTES.filter(function (row) {
+      return row.method !== 'GET';
+    }).forEach(function (row) {
+      const at = String(row.route || row.path).replace('/admin-api/', '');
+      const names = /:action$/.test(at) ? (at.indexOf('agents/') === 0 ?
+        agents.ACTIONS : ['grant', 'suspend', 'resume', 'revoke']) : [''];
+      names.forEach(function (name) {
+        out.push({ path: at.replace(':action', name),
+          action: name || at.split('/').pop(), handler: row.handler });
+      });
+    });
+  });
+  log.debug('Leaving operations(). ' + out.length);
+  return out;
+}
+
+// What an administrator may still do with no policy deciding.
+const RECOVERY = ['agents/suspend', 'agents/revoke',
+  'agents/suspendCredential', 'agents/revokeCredential',
+  'agent-delegations/suspend', 'agent-delegations/revoke',
+  'agent-holds/place', 'agent-standing/revoke'];
+
+async function doors(t, w) {
+  log.debug('Entering doors().');
+  t.log.info('=== 4. every operation is a question to the policy ===');
+  const admin = gated({ name: personOf('admin').name, kind: 'person',
+    realm: 'default', scopes: ['admin:write', 'admin:security'] });
+  const body = { id: w.agent, agentId: 'urn:uuid:' + w.agent,
+    host: w.host, hostId: w.host, userId: w.other.dn, holdId: w.hold,
+    delegationId: w.delegation, relationshipId: w.delegation,
+    addresseeDn: w.owner.dn, owner: w.owner.name, sponsor: w.owner.name,
+    delegator: w.owner.dn, delegate: 'urn:uuid:' + w.agent,
+    scopes: ['a.read'], audiences: ['https://a.example'],
+    audience: 'https://a.example', expiresAt: '2098-01-01T00:00:00Z',
+    purpose: 'policy', displayName: 'policy', owners: [w.owner.dn],
+    kind: 'spiffe', ref: 'spiffe://a.example/x', offerId: 'x', token: 'x',
+    text: 'x', sessionId: 'x', policy: 'default', approvalPolicy: 'default',
+    reason: 'policy' };
+  const all = operations();
+  t.check(all.length > 30, 'fixture: the operations', String(all.length));
+  config.setOverride('xacml.enforceAccess', 'false');
+  try {
+    for (const one of all) {
+      const said = await send(one.handler, one.action,
+        /agent-delegations\/(?!grant)/.test(one.path) ?
+          Object.assign({}, body, { id: w.delegation }) : body, admin);
+      const kept = RECOVERY.indexOf(one.path) >= 0;
+      t.check(kept ? said.code !== NO_POLICY :
+        said.status === HttpStatus.FORBIDDEN && said.code === NO_POLICY,
+      '4. with no policy, an administrator is ' + (kept ? 'not ' : '') +
+        'refused ' + one.path, JSON.stringify(said));
+      const them = await send(one.handler, one.action, body,
+        gated({ name: w.owner.name, kind: 'person', realm: 'default',
+          scopes: ['owner:write'] }));
+      t.check(them.status === HttpStatus.FORBIDDEN &&
+        them.code === NO_POLICY,
+      '4. and the owner is refused ' + one.path, JSON.stringify(them));
+    }
+    portals(t, w);
+    elsewhere(t);
+  } finally {
+    config.clearOverride('xacml.enforceAccess');
+  }
+  t.check(accessGate.check({ resource: 'admin-console', action: 'view',
+    subject: { name: 'x' } }).decision !== undefined,
+  'fixture: the policy is back');
+  log.debug('Leaving doors().');
+}
+
+function portals(t, w) {
+  log.debug('Entering portals().');
+  const said = { status: 0, code: '' };
+  const ctx = { BASE: '/account-api', PORTAL: '/portal',
+    errorCodes: errorCodes,
+    translatorFor: function () {
+      return { text: String };
+    },
+    json: function (_res, status, out) {
+      said.status = status;
+      return out;
+    },
+    refuse: function (_res, status, code, errors) {
+      said.status = status;
+      said.code = code;
+      return { ok: false, errors: errors };
+    } };
+  let asked = 0;
+  PAGES.forEach(function (page) {
+    page.accountOperations(ctx).forEach(function (op) {
+      const input = { query: { id: w.host },
+        body: { id: /host/.test(op.path) ? w.host : w.delegation,
+          action: 'revoke', roles: ['reader'],
+          delegate: 'urn:uuid:' + w.agent, agent: w.agent } };
+      said.code = '';
+      op.handler(input, { locals: {} }, { username: w.owner.name,
+        realm: 'default', clientId: 'sts-user-portal', delegated: false },
+      input);
+      asked += 1;
+      t.check(said.code === NO_POLICY && said.status ===
+        HttpStatus.FORBIDDEN, '4. the portal is refused ' + op.method + ' ' +
+        op.path, JSON.stringify(said));
+    });
+  });
+  t.check(asked >= 8, 'fixture: the portal\'s operations', String(asked));
+  log.debug('Leaving portals().');
+}
+
+function elsewhere(t) {
+  log.debug('Entering elsewhere().');
+  t.log.info('=== 5. and nothing else changes ===');
+  const other = accessGate.check({ resource: accessGate.RESOURCE.ADMIN,
+    action: accessGate.ACTION.VIEW, subject: { name: 'x' } });
+  t.check(other.allowed === true, '5. the console is not refused by a ' +
+    'policy that is off', JSON.stringify(other));
+  log.debug('Leaving elsewhere().');
+}
+
+async function run(t) {
+  log.debug('Entering run().');
+  rules(t);
+  changed(t);
+  await doors(t, world(t));
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_admin_policy',
+  describe: 'who administers an agent is the access-control policy\'s ' +
+    'decision, at every door (#3028)',
+  run: run
+};

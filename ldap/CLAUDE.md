@@ -1323,6 +1323,13 @@ base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
 It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
 confers no authority.
 
+**Everything that carries authority on an agent or a delegation is a protected
+field**, so an LDAP modify needs Admin Write in every mode, and the registers
+write as the directory (`ProtectedFields.asDirectory()`), having asked the
+access-control policy first. **A new attribute of either model is protected, or
+is named as one that only describes** in `tests/agent_admin_faults.js`, which
+fails until one of the two is done.
+
 ## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
 
 One entry per relationship; `common/agent_delegations.ts` says what it means.
