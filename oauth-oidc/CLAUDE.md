@@ -7049,7 +7049,8 @@ apart:
 * **A replacement asks it all again**, before and after it claims its number
   (`txn#n`, `cluster_claims.ts`): two processes cannot both be the eighth.
 * **`sts_origin` is copied off the subject token's claims, whole or not at
-  all**: a pair that is not exactly an issuer and a subject refuses (0662),
+  all**: one that is not exactly an issuer and a subject, with the tenant
+  where that issuer has several (section 20), refuses (0662),
   because a token without it says the work began here. The token then ends no
   later than its subject token, as an ordinary exchange's does. The issuer is
   a fact of the first policy (`outsideIssuers`, 0663).

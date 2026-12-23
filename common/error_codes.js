@@ -27092,7 +27092,7 @@ const CODES = [
   { code: 'STS-AGENT-0662',
     summary: 'A Transaction Token was refused because where its work began ' +
       'could not be carried: the subject token\'s sts_origin is not an ' +
-      'issuer and a subject, or a self-signed subject token named one ' +
+      'issuer and a subject, with at most a tenant, or a self-signed subject token named one ' +
       '(#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0663',

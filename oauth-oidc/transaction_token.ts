@@ -36,7 +36,7 @@
 //
 // WORK THAT BEGAN AT ANOTHER ISSUER keeps `sts_origin`, as an ordinary
 // exchange does (`agent_platform_grant.ts`, `originOf()`), and the token ends
-// no later than the access token it is made from. The pair is copied off a
+// no later than the access token it is made from. The claim is copied off a
 // token this realm signed and off nothing else.
 //
 // A REPLACEMENT keeps `txn`, `sub`, `aud`, `rctx` and `tctx`, narrows `scope`,
@@ -387,15 +387,18 @@ class TransactionToken {
   }
 
   // Which other issuer the work began at, off the claims of a token this
-  // realm signed. A claim that is not exactly the pair cannot be carried as
-  // it stands, and a token without it would say the work began here.
+  // realm signed: an issuer and its own subject, and the tenant where that
+  // issuer has several (`AgentPlatformGrant.origin()`). A claim that is not
+  // exactly those cannot be carried as it stands, and a token without it
+  // would say the work began here.
   private originOf(claims: Json): { issuer: string,
       refused: Refusal | null } {
     log.debug("Entering TransactionToken.originOf().");
     const held = claims.sts_origin;
-    const whole = held === undefined || (!!held &&
-      Object.keys(held).sort().join() === 'iss,sub' &&
-      [held.iss, held.sub].every(function (one: Json): boolean {
+    const names = Object.keys(held || {}).sort().join();
+    const whole = held === undefined ||
+      ((names === 'iss,sub' || names === 'iss,sub,tenant') &&
+      Object.values(held).every(function (one: Json): boolean {
         return typeof one === 'string' && !!one;
       }) && Number.isFinite(claims.exp));
     log.debug("Leaving TransactionToken.originOf(). " + whole);

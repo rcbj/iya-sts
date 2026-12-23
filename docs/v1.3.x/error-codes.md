@@ -5674,6 +5674,8 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0658` | A Transaction Token was refused because the self-signed subject token could not be verified under a key the client registered, or did not carry the claims it needs (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0659` | A Transaction Token was refused because no standing approval of that person covers the transaction for this client (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0661` | A Transaction Token was not replaced because the request tried to change its context (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0662` | A Transaction Token was refused because where its work began could not be carried: the subject token's sts_origin is not an issuer and a subject, with at most a tenant, or a self-signed subject token named one (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0663` | A Transaction Token was refused because the work began at another issuer that the transaction-token-issuance policy does not name (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0670` | A SCIM write of an Agent was refused by the access-control policy: with the built-in one, the caller holds no ADMIN_WRITE and does not own or operate that agent. scim:write alone does not reach the agent register. Nothing was written (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0671` | A SCIM read of Agents was refused: the caller holds neither ADMIN_READ nor ADMIN_WRITE, and does not own or operate the one agent it asked for (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0672` | The SCIM Agent resource was asked for in a realm where scim.agents is off (#3028). | RFC 7644 section 3.12 |

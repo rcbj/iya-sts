@@ -411,6 +411,14 @@ async function beginnings(t, k) {
     return [one.sts_origin, one.exp];
   })), JSON.stringify([[pair, now + 90], [pair, now + 90]]),
   'A. and so does every replacement');
+  // One issuer with several tenants: the subject is somebody else in each.
+  const tenanted = Object.assign({ tenant: 'north' }, pair);
+  const north = await issue(w, await access(w, { sts_origin: tenanted }));
+  t.equal(JSON.stringify(north.response && read(north).sts_origin),
+    JSON.stringify(tenanted), 'A. with its tenant, where it has one');
+  t.equal(JSON.stringify(read(await replace(w,
+    north.response.access_token)).sts_origin), JSON.stringify(tenanted),
+  'A. and in a replacement');
   const here = await issue(w, await access(w), added);
   t.check(here.response && !('sts_origin' in read(here)),
     'A. work that began here has none, whatever the caller adds');
@@ -418,7 +426,10 @@ async function beginnings(t, k) {
     here.response.access_token))), 'A. nor has its replacement');
   const wrong = [null, 'x', [], {}, { iss: pair.iss }, { sub: pair.sub },
     { iss: '', sub: pair.sub }, { iss: pair.iss, sub: 7 },
-    Object.assign({ role: 'admin' }, pair)];
+    Object.assign({ role: 'admin' }, pair),
+    Object.assign({ tenant: '' }, pair), Object.assign({ tenant: 7 }, pair),
+    { iss: pair.iss, tenant: 'north' },
+    Object.assign({ role: 'admin' }, tenanted)];
   for (const one of wrong) {
     t.equal(said(await issue(w, await access(w, { sts_origin: one }))),
       'STS-AGENT-0662', 'A. not carried: ' + JSON.stringify(one));
