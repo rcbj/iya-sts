@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
+use sts_core::counters::{Counters, LocalCounters};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -27,6 +28,11 @@ pub struct Stand {
     /// What the read of any account's lock answers.
     pub lock_read: Mutex<Hook<bool>>,
     pub settings: Mutex<Map<String, Json>>,
+    /// The one-time code attributes, by `<attribute> <name>`.
+    pub codes: Mutex<HashMap<String, String>>,
+    /// The attributes whose read fails.
+    pub unreadable: Mutex<Vec<String>>,
+    pub failures: Mutex<Vec<String>>,
 }
 
 impl Default for Stand {
@@ -35,6 +41,9 @@ impl Default for Stand {
             passwords: Mutex::default(),
             lock_read: Mutex::new(Ok(false)),
             settings: Mutex::default(),
+            codes: Mutex::default(),
+            unreadable: Mutex::default(),
+            failures: Mutex::default(),
         }
     }
 }
@@ -44,9 +53,41 @@ impl Stand {
         let hash = hash_secret(plaintext, ScryptCost::default()).unwrap();
         self.passwords.lock().unwrap().insert(name.into(), hash);
     }
+
+    fn code(&self, attribute: &str, name: &str) -> Hook<Option<String>> {
+        let failing = self.unreadable.lock().unwrap();
+        if failing.iter().any(|a| a == attribute) {
+            return Err("the directory is unreachable".into());
+        }
+        let held = self.codes.lock().unwrap();
+        Ok(held.get(&format!("{attribute} {name}")).cloned())
+    }
+
+    pub fn hold(
+        &self,
+        attribute: &str,
+        name: &str,
+        value: Option<&str>,
+    ) -> Hook<bool> {
+        let mut held = self.codes.lock().unwrap();
+        let key = format!("{attribute} {name}");
+        match value {
+            Some(v) => held.insert(key, v.into()),
+            None => held.remove(&key),
+        };
+        Ok(true)
+    }
 }
 
 pub fn credentials(stand: &Arc<Stand>) -> Credentials {
+    credentials_counting(stand, Arc::new(LocalCounters::default()))
+}
+
+/// One node: several over one `counters` are a cluster.
+pub fn credentials_counting(
+    stand: &Arc<Stand>,
+    counters: Arc<dyn Counters>,
+) -> Credentials {
     let settings = Arc::new(Settings::new(Json::Null, HashMap::new()));
     let life = RealmLifecycle::new(
         Arc::new(RealmRegistry::new(Arc::new(SettingsEnvironment::new(
@@ -65,6 +106,7 @@ pub fn credentials(stand: &Arc<Stand>) -> Credentials {
         observers: stand.clone(),
         directory: Some(stand.clone()),
         pending: PendingStores::declare(&life, &StoreHandles::new()),
+        counters,
     })
 }
 
@@ -123,11 +165,23 @@ impl CredentialDirectory for Stand {
     fn read_mfa_required(&self, _name: &str) -> Hook<bool> {
         Ok(false)
     }
-    fn read_totp(&self, _name: &str) -> Hook<Option<String>> {
-        Ok(None)
+    fn read_totp(&self, name: &str) -> Hook<Option<String>> {
+        self.code("totp", name)
     }
-    fn write_totp(&self, _name: &str, _value: Option<&str>) -> Hook<bool> {
-        Ok(true)
+    fn write_totp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.hold("totp", name, value)
+    }
+    fn read_hotp(&self, name: &str) -> Hook<Option<String>> {
+        self.code("hotp", name)
+    }
+    fn write_hotp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.hold("hotp", name, value)
+    }
+    fn read_yubi(&self, name: &str) -> Hook<Option<String>> {
+        self.code("yubi", name)
+    }
+    fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.hold("yubi", name, value)
     }
     fn read_backup_codes(&self, _name: &str) -> Hook<Option<String>> {
         Ok(None)
@@ -232,5 +286,8 @@ impl People for Stand {
 
 impl Observers for Stand {
     fn password(&self, _name: &str, _password: &str, _facts: &Json) {}
-    fn failure(&self, _username: &str, _via: &str, _code: &str) {}
+    fn failure(&self, username: &str, _via: &str, code: &str) {
+        let mut held = self.failures.lock().unwrap();
+        held.push(format!("{username} {code}"));
+    }
 }

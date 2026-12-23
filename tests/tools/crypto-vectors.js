@@ -1895,6 +1895,25 @@ function secrets() {
       });
     });
   });
+  // Yubico OTP: whole blocks as a key types them, one whose CRC is wrong,
+  // and the modhex a person may type instead.
+  const yubiotp = [0, 1, 2, 3].map(function (i) {
+    const key = nodeCrypto.randomBytes(16);
+    const plain = nodeCrypto.randomBytes(16);
+    if (i < 3) {
+      plain.writeUInt16LE((~crypto.yubiotpCrc16(plain.subarray(0, 14))) &
+                          0xffff, 14);
+    }
+    const block = crypto.yubiotpEncrypt(key, plain);
+    return { key: key.toString('base64'), plain: plain.toString('base64'),
+             modhex: crypto.yubiotpModhexEncode(block),
+             fields: crypto.yubiotpDecrypt(key, block).fields };
+  });
+  const modhex = ['', 'c', 'cb', 'CB', 'cbdefghijklnrtuv', 'cx', 'ccé'
+  ].map(function (text) {
+    const bytes = crypto.yubiotpModhexDecode(text);
+    return { text: text, bytes: bytes ? bytes.toString('base64') : null };
+  });
   const hashes = ['', 'password', 'pässwörd 🔑',
                   'x'.repeat(300)].map(function (plain) {
     return { plain: plain, stored: crypto.hashSecret(plain) };
@@ -2005,7 +2024,8 @@ function secrets() {
              credential: crypto.deriveSharedCredential.apply(null,
                [row[0], row[1]].concat(row[2])) };
   });
-  return Object.assign({ hotp: hotp, hashes: hashes, envelopes: envelopes,
+  return Object.assign({ hotp: hotp, yubiotp: yubiotp, modhex: modhex,
+                         hashes: hashes, envelopes: envelopes,
                          openRefusals: openRefusals, wraps: wraps,
                          unwrapRefusals: unwrapRefusals, derived: derived,
                          kekRefusals: kekRefusals,
@@ -6693,6 +6713,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'credentials-node.json',
                    build: function () {
                      return require('./credentials-vectors.js').build(ROOT);
+                   } },
+                 // What a WebAuthn ceremony asks the passkey policy (#444):
+                 // tests/tools/passkey-policy-vectors.js.
+                 { file: 'passkey-policy-node.json',
+                   build: function () {
+                     return require('./passkey-policy-vectors.js')
+                       .build(ROOT);
                    } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.

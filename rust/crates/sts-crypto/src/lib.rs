@@ -37,5 +37,6 @@ pub mod wss_keys;
 pub mod xml_composites;
 pub mod xmldsig;
 pub mod xmlenc;
+pub mod yubiotp;
 
 pub use error::{CryptoError, CryptoResult};

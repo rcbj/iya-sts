@@ -210,12 +210,29 @@ impl Evidence {
     /// An authenticator app's code after the first factor.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn totp_after(step: &Json) -> Evidence {
+        Evidence::one_time_code_after(step, "totp", false)
+    }
+
+    /// A one-time code after the first factor, by the kind that answered
+    /// (`totp`, `hotp`, `yubiotp`). `hwk` beside `otp` only with evidence
+    /// that the code came from hardware — never for a YubiKey OTP, whose
+    /// key this service holds — and never `phr`: a typed code is phishable
+    /// whatever produced it.
+    #[tracing::instrument(level = "debug", skip(step))]
+    pub fn one_time_code_after(
+        step: &Json,
+        kind: &str,
+        hardware: bool,
+    ) -> Evidence {
         let mut amr = first_amr_of(step);
         amr.push("otp".to_string());
+        if hardware && kind != "yubiotp" {
+            amr.push("hwk".to_string());
+        }
         Evidence {
             amr,
             acr: "mfa".to_string(),
-            credential: json!({ "kind": "totp" }),
+            credential: json!({ "kind": kind }),
         }
     }
 

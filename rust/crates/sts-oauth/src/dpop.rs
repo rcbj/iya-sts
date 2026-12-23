@@ -15,9 +15,9 @@
 //! * **The algorithm list is explicit** — RFC 8725 section 3.1, doubly so
 //!   here, because the key verified against is the one the proof supplied: a
 //!   verifier that also took the algorithm from the proof would let it choose
-//!   both halves. Every asymmetric algorithm this service verifies, and of the
-//!   post-quantum ones only the three ML-DSA sets RFC 9964 gives a
-//!   thumbprint (`cnf.jkt` is one).
+//!   both halves. Every asymmetric algorithm this service verifies, the
+//!   post-quantum ones included: each has an AKP key, and RFC 9964 gives
+//!   that type its thumbprint (`cnf.jkt` is one).
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -32,14 +32,13 @@ pub const PROOF_TYP: &str = "dpop+jwt";
 /// The default `iat` allowance (`oauth2.dpopIatSkewS`).
 pub const IAT_SKEW_SECONDS: i64 = 300;
 
-/// `SIGNING_ALGS`: every asymmetric algorithm, the post-quantum ones only
-/// where RFC 9964 defines a thumbprint (ML-DSA).
+/// `SIGNING_ALGS`: every asymmetric algorithm this service verifies. Every
+/// post-quantum one is an AKP key, whose thumbprint RFC 9964 section 6
+/// defines over `alg`, `kty` and `pub` whatever the algorithm (#2523).
+// Hot path: every proof checked, no span.
 pub fn signing_algs() -> Vec<&'static str> {
     ALGS.iter()
         .filter(|a| a.is_asymmetric())
-        .filter(|a| {
-            !a.is_post_quantum() || matches!(a.family, Family::MlDsa { .. })
-        })
         .map(|a| a.name)
         .collect()
 }

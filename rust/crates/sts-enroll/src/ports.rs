@@ -149,6 +149,24 @@ pub trait IssuanceGate: Send + Sync {
     fn certificate_allowed(&self, application: &str, family: &str) -> bool;
 }
 
+/// `CertificateTrust.fields('enrollment-credential', ...)`: what paranoid
+/// PKI mode asks of a certificate's own fields, which is nothing where the
+/// mode is off. The refusal is its code and its sentence.
+pub trait CertificateFields: Send + Sync {
+    /// A certificate presented as a credential; `scep` for the signer of a
+    /// SCEP message, whose key signs and encrypts.
+    fn credential(
+        &self,
+        der: &[u8],
+        scep: bool,
+    ) -> Result<(), CertificateRefused>;
+    /// The signer of any SCEP message, which may be self-signed.
+    fn signer(&self, der: &[u8]) -> Result<(), CertificateRefused>;
+}
+
+/// Why [`CertificateFields`] refuses one.
+pub type CertificateRefused = (ErrorCode, String);
+
 /// `audit.record(row)` and `audit.failure(code, row)`.
 pub trait Audit: Send + Sync {
     fn record(&self, row: &Json);
