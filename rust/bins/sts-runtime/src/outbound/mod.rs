@@ -185,6 +185,19 @@ pub struct Tls {
     /// included. The fetches that ANSWER that question turn it off, or one
     /// would wait for itself.
     pub assess: bool,
+    /// One authority alone, of those one root signed.
+    pub pin: Option<Pin>,
+}
+
+/// A server that chains to `root` is accepted only where `issuing` signed
+/// its certificate; one of another root is not asked about. Both are the
+/// SHA-256 of the certificate in hex, and `code` and `why` say a refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub root: String,
+    pub issuing: String,
+    pub code: ErrorCode,
+    pub why: &'static str,
 }
 
 /// An answer, whatever its status.
@@ -283,6 +296,7 @@ struct Server {
     only: Option<Anchors>,
     /// Its chain and not its name.
     any_name: bool,
+    pin: Option<Pin>,
 }
 
 /// Connections open and being opened, by destination.
@@ -524,6 +538,28 @@ impl OutboundDoor {
                 pems,
             }),
             any_name: false,
+            pin: None,
+        };
+        self.ask(ask, server).await
+    }
+
+    /// The same, the server held to `pin` besides. By the family's anchors
+    /// where no certificate is given.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_pinned(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+        pin: Option<Pin>,
+    ) -> Result<Answer, Unanswered> {
+        let only = (!pems.is_empty()).then_some(Anchors {
+            system: false,
+            pems,
+        });
+        let server = Server {
+            only,
+            any_name: false,
+            pin,
         };
         self.ask(ask, server).await
     }
@@ -545,6 +581,7 @@ impl OutboundDoor {
         let server = Server {
             only,
             any_name: true,
+            pin: None,
         };
         self.ask(ask, server).await
     }
@@ -643,6 +680,7 @@ impl OutboundDoor {
                 verify,
                 identity: ask.identity,
                 assess: true,
+                pin: server.pin,
             })
         } else {
             None
@@ -963,6 +1001,7 @@ fn trusting(trust: ports::TlsTrust) -> Tls {
         }),
         identity: None,
         assess: false,
+        pin: None,
     }
 }
 
