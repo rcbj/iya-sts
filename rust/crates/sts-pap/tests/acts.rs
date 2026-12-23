@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_pap::admin::PolicyAdmin;
-use sts_pap::monitor::{Alone, Facts, Monitor};
+use sts_pap::monitor::{Facts, Monitor};
 use sts_pap::{alfa, templates};
 use sts_pdp::store::{PolicyStore, WriteOptions};
 use sts_xacml::xml::{parse_policy, write_policy};
@@ -209,7 +209,7 @@ fn a_document_nested_without_end_is_refused() {
 
 #[test]
 fn every_total_adds_up() {
-    let monitor = Monitor::new(Arc::new(Alone));
+    let monitor = Monitor::new();
     for (asker, decision, allowed) in [
         ("access", "Permit", true),
         ("access", "Deny", false),

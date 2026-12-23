@@ -26,7 +26,7 @@ use sts_core::counters::{Advance, Counters};
 use sts_core::unit;
 use sts_directory::EntryExt;
 use sts_ldap::service_dn::normalize_dn;
-use sts_pap::monitor::{Alone, Monitor};
+use sts_pap::monitor::Monitor;
 use sts_pdp::ports::{Asked, Fault};
 use sts_pdp::revisions::{
     Claimed, Numbers, Recorded, Revisions, Stamps, CLAIM, COUNTER, SCOPE,
@@ -68,7 +68,7 @@ impl PolicyWatch {
     #[tracing::instrument(level = "debug")]
     pub fn new() -> Arc<PolicyWatch> {
         Arc::new(PolicyWatch {
-            monitor: Monitor::new(Arc::new(Alone)),
+            monitor: Monitor::new(),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
         })

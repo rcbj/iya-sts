@@ -11,11 +11,11 @@
 //! `allowed + refused + unenforced == decisions` holds in every total.
 //!
 //! **THE COUNTS ARE THIS PROCESS'S OWN.** Node keeps them in a store its
-//! nodes merge (`xacml_monitor.counters`); [`Elsewhere`] is where the other
-//! nodes' rows come in, once there is such a store here.
+//! nodes merge (`xacml_monitor.counters`), and there is no such store here
+//! yet.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
@@ -36,21 +36,6 @@ const COUNTS: [&str; 9] = [
     "other",
     "undischargeable",
 ];
-
-/// What the other nodes counted.
-pub trait Elsewhere: Send + Sync {
-    /// The rows for one asker in one realm, one per other node.
-    fn counted(&self, realm: &str, asker: &str) -> Vec<Json>;
-}
-
-/// One node, and nobody else.
-pub struct Alone;
-
-impl Elsewhere for Alone {
-    fn counted(&self, _: &str, _: &str) -> Vec<Json> {
-        Vec::new()
-    }
-}
 
 #[derive(Debug, Clone, Default)]
 struct Counted {
@@ -97,7 +82,6 @@ pub struct Facts<'a> {
 /// The counters, by realm and asker.
 pub struct Monitor {
     counters: Mutex<HashMap<String, HashMap<String, Counted>>>,
-    elsewhere: Arc<dyn Elsewhere>,
     since: String,
 }
 
@@ -118,12 +102,17 @@ fn count_of(row: &Json, name: &str) -> f64 {
     js::finite(row.get(name)).unwrap_or(0.0)
 }
 
+impl Default for Monitor {
+    fn default() -> Monitor {
+        Monitor::new()
+    }
+}
+
 impl Monitor {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(elsewhere: Arc<dyn Elsewhere>) -> Monitor {
+    pub fn new() -> Monitor {
         Monitor {
             counters: Mutex::default(),
-            elsewhere,
             since: now(),
         }
     }
@@ -193,24 +182,12 @@ impl Monitor {
             .unwrap_or_default()
     }
 
-    // `merge()`: this node's counts and the others'. When the last one was
-    // is this node's own, as Node has it.
-    fn merged(&self, realm: &str, id: &str) -> Counted {
-        let mut out = self.own(realm, id);
-        for row in self.elsewhere.counted(realm, id) {
-            for name in COUNTS {
-                out.add(name, row[name].as_u64().unwrap_or(0));
-            }
-        }
-        out
-    }
-
     fn rows(&self, realm: &str) -> Vec<Json> {
         surface::rows("askers")
             .iter()
             .map(|one| {
                 let id = one["id"].as_str().unwrap_or("");
-                let mut row = self.merged(realm, id).to_json();
+                let mut row = self.own(realm, id).to_json();
                 if !enforces(one) {
                     row["allowed"] = Json::Null;
                     row["refused"] = Json::Null;
