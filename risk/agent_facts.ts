@@ -241,7 +241,7 @@ class AgentFacts {
 
   /**
    * Whether a compromise mark is stored for the subject in the realm.
-   * A missing subject is not marked.
+   * A missing subject is not marked. Throws when the marks cannot be read.
    *
    * @param subject - whose mark
    * @param realm - which realm's copy
@@ -255,14 +255,8 @@ class AgentFacts {
       return false;
     }
     const key = this.key(this.text(realm), name);
-    let marked = false;
-    try {
-      marked = this.marks()[key] === true;
-    } catch (e: any) {
-      this.log.debug("Caught in AgentFacts.compromised(): " +
-        ((e && e.message) || e));
-      marked = false;
-    }
+    // One that cannot be read throws: "not compromised" would let a token out.
+    const marked = this.marks()[key] === true;
     this.log.debug("Leaving AgentFacts.compromised().");
     return marked;
   }
