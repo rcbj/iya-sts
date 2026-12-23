@@ -6984,3 +6984,24 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## An agent's grants (#3028)
+
+**No branch of `tokenGrant()` may issue a token about somebody else to an
+agent's client without a live relationship.** The client's credential is
+asked before any branch (`agentClientRefusal()`, and again in
+`vetAuthorizationRequest()`, `authenticateEndpointCaller()` and
+`cibaPushTokens()`, which issue or answer without the token endpoint's gate).
+The exchange asks `projectTokenExchange()`, whose refusal is final whatever
+`requested_token_type` was sent: it alone reads the session, the act chain
+and the approval. The RFC 7523 and 7522 grants ask `applyAgentGrant()`, where
+the agent whose credential the client is counts as a party, so an assertion
+about a person is not that person's delegation. A new grant that names a
+person asks one of the two.
+
+**A renewal is decided again** (`agent_renewal.ts`). `agent_binding`, inside
+the refresh token's JWE, names the relationship and what the first token said
+of the agent; GNAP's rotation and release ask the same class. Where an
+approval was spent there is no refresh token, because the approval was for one
+transaction. An execution session this process does not hold is not a
+refusal there: those sessions are one process's memory.

@@ -32,6 +32,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// The register's index is the directory's, and without one no client can
+// be told from an agent's, which refuses.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const wstrust = require('../ws-trust/wstrust');
 const hosts = require('../common/agent_hosts');
@@ -450,7 +453,7 @@ function capture() {
     person: agents.person,
     hostForClient: hosts.hostForClient,
     delegatorsOf: delegations.delegatorsOf,
-    directHop: delegations.directHop,
+    live: delegations.live,
     forAgent: sessions.forAgent
   };
   log.debug('Leaving capture().');
@@ -467,7 +470,7 @@ function restore(saved) {
   agents.person = saved.person;
   hosts.hostForClient = saved.hostForClient;
   delegations.delegatorsOf = saved.delegatorsOf;
-  delegations.directHop = saved.directHop;
+  delegations.live = saved.live;
   sessions.forAgent = saved.forAgent;
   log.debug('Leaving restore().');
 }
@@ -534,7 +537,7 @@ function install(seen, calls) {
     }
     return { ok: true, authority: false, relationships: [row()] };
   };
-  delegations.directHop = function () {
+  delegations.live = function () {
     if (!state.relationship) {
       return { ok: false, errors: ['none'] };
     }
@@ -599,7 +602,7 @@ function run(t) {
     agents.person === saved.person &&
     hosts.hostForClient === saved.hostForClient &&
     delegations.delegatorsOf === saved.delegatorsOf &&
-    delegations.directHop === saved.directHop &&
+    delegations.live === saved.live &&
     sessions.forAgent === saved.forAgent,
     'evaluate, the facts, list, person, hostForClient, the ' +
       'relationship lookups and the session list are restored',

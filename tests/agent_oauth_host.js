@@ -591,9 +591,9 @@ function faultClosed(t, server) {
   const projected = attempt(function () {
     return server.projectTokenExchange(exchangeInput());
   });
-  t.check(granted.thrown === 'hostForClient' &&
-    projected.thrown === 'hostForClient' &&
-    granted.result === null && projected.result === null &&
+  t.check(!granted.thrown && granted.result.applies === true &&
+    granted.result.refused === true &&
+    projected.thrown === 'hostForClient' && projected.result === null &&
     state.hostCalls.length === 2 && state.holdCalls.length === 0 &&
     state.evalCalls.length === 0,
     'a lookup throw while an agent is named does not issue',

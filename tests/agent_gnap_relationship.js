@@ -175,6 +175,7 @@ function run(t) {
   log.debug('Entering run().');
   const previousOf = delegations.delegatorsOf;
   const previousList = delegations.list;
+  const previousLive = delegations.live;
   const state = {
     calls: [],
     lists: 0,
@@ -190,6 +191,15 @@ function run(t) {
         authority: false,
         relationships: [row('uid=from-list,ou=users', AGENT, 'active')]
       };
+    };
+    // Live is what is stored here: the instants and the chain above a row
+    // are agent_delegations.js's.
+    delegations.live = function (delegator, delegate) {
+      const found = state.rows.filter(function (one) {
+        return one.delegator === delegator && one.delegate === delegate &&
+          one.status === 'active';
+      })[0];
+      return found ? { ok: true, relationship: found } : { ok: false };
     };
     delegations.delegatorsOf = function (who) {
       state.calls.push(who);
@@ -212,6 +222,7 @@ function run(t) {
   } finally {
     delegations.delegatorsOf = previousOf;
     delegations.list = previousList;
+    delegations.live = previousLive;
   }
   t.check(delegations.delegatorsOf === previousOf &&
     delegations.list === previousList,

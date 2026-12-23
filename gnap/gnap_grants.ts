@@ -2348,6 +2348,15 @@ class GnapGrants {
     const app = caller.app;
     const identifier = app.identifier;
     monitor.record(identifier, 'grant.requested', {});
+    // AN AGENT'S CLIENT THAT MAY NOT AUTHENTICATE (#3028) starts nothing.
+    const stopped = this.agentRefusal({ client: { identifier: identifier,
+      instanceId: caller.instanceId } }, app);
+    if (stopped) {
+      monitor.record(identifier, 'grant.refused',
+                     { gnapError: stopped.gnapError });
+      log.debug("Leaving GnapGrants.createGrant(). An agent's client.");
+      return stopped;
+    }
     // EACH RIGHT, BEFORE ANYBODY IS ASKED (#432 phases 3 and 4): the
     // catalogue's well-formedness, then the issuance policy's verdict per
     // right — the bearer flag, the protected scopes, gnapAllowedAccess, an
@@ -2505,6 +2514,25 @@ class GnapGrants {
     const skip = this.skipVerdict(trusted, asked, resolved, requirement);
     if (skip.skip) {
       const forPerson = skip.forPerson;
+      // AN AGENT ACTS FOR A PERSON ON A DELEGATION (#3028), which this path
+      // does not read: nobody is asked, and the assertion says who the
+      // person is and not that they delegated. The agent derives from a
+      // token instead, where the projection decides it.
+      if (forPerson) {
+        const agent = this.callerAgent(grant, app);
+        if (agent.ok !== true || agent.agentId) {
+          this.finalize(grant, 'refused: an agent presented a user ' +
+                               'assertion', 'rejected');
+          monitor.record(identifier, 'grant.refused',
+                         { gnapError: 'request_denied' });
+          log.debug("Leaving GnapGrants.createGrant(). An agent for a " +
+                    "person.");
+          return this.refusal('STS-AGENT-0355', 'an agent acts for a ' +
+            'person only on a delegation; derive the token from one the ' +
+            'person\'s sign-in was issued (RFC 9767 section 4).',
+            'request_denied', HttpStatus.FORBIDDEN);
+        }
+      }
       let actQuestion = null;
       let decided = null;
       if (forPerson) {
@@ -2659,6 +2687,14 @@ class GnapGrants {
     const { log, nowSec, config, errorCodes, audit, store, monitor,
             accessRights } = this.deps;
     log.debug("Entering GnapGrants.release(). grant=" + grant.id);
+    const stopped = this.agentRefusal(grant,
+      this.deps.applications.get(grant.client.identifier),
+      grant.agentClaims);
+    if (stopped) {
+      this.finalize(grant, 'refused: ' + stopped.why, 'rejected');
+      log.debug("Leaving GnapGrants.release(). An agent was refused.");
+      return { refused: stopped };
+    }
     const kept = await this.standingKeep(grant);
     if (kept && kept.keep === 'pending') {
       // Outside the standing approval, or the policy is off: back
@@ -3086,7 +3122,13 @@ class GnapGrants {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapGrants.projectDerived().");
     const clientIds = this.clientIdsOf(grant, app, existing);
-    const instanceId = clientIds.length ? clientIds[0] : '';
+    // The credential is a name of the client that PROVED ITS KEY, and never
+    // the original token's: an instance identifier of its own leads
+    // `clientIdsOf()`, so asking the first name alone missed the agent of a
+    // client that signed by reference.
+    const caller = this.callerAgent(grant, app);
+    const instanceId = caller.name ||
+      (clientIds.length ? clientIds[0] : '');
     const sub = existing ? existing.sub : '';
     const username = existing ? existing.username : '';
     const agentFromSub = this.registeredAgentId(sub, clientIds);
@@ -3097,19 +3139,7 @@ class GnapGrants {
     // delegate. Where the original token already names a different
     // agent, that one is the DELEGATOR: only its own relationship was
     // read before, so a second agent derived with none of its own.
-    const agents = require('../common/agents');
-    let owner = null;
-    try {
-      owner = agents.agentForOauthClient(instanceId);
-    } catch (e) {
-      // A fault cannot be told from two holders. Either way this
-      // is not an ordinary client, and evaluate is not asked with
-      // no agent.
-      log.debug("Caught in GnapGrants.projectDerived(): " +
-        ((e && e.message) || e));
-      owner = null;
-    }
-    if (!owner || owner.ok !== true) {
+    if (caller.ok !== true) {
       log.debug("Leaving GnapGrants.projectDerived(). applies=" +
         "true ok=false");
       return {
@@ -3120,8 +3150,7 @@ class GnapGrants {
         scopes: []
       };
     }
-    const holder = typeof owner.agentId === 'string' ?
-      owner.agentId.trim() : '';
+    const holder = caller.agentId;
     let delegatingAgent = '';
     if (holder) {
       if (agentId && agentId.toLowerCase() !== holder.toLowerCase()) {
@@ -3168,7 +3197,9 @@ class GnapGrants {
     let projected: any = null;
     if (agentId) {
       const hosts = require('../common/agent_hosts');
-      const hostId = hosts.hostForClient(input.client.instance_id);
+      const hostId = this.clientNames(grant, app).map(function (name) {
+        return hosts.hostForClient(name);
+      }).filter(Boolean)[0] || '';
       if (hostId) {
         projected = agentExchange.evaluate(input, hostId);
       } else {
@@ -3238,6 +3269,15 @@ class GnapGrants {
           why = 'the agent projection refused the derived token';
         }
       }
+    }
+    // An approval is one transaction's, and a derivation has none to spend.
+    if (applies && ok && relationship &&
+        require('../common/agent_approvals').requiresApproval(
+          relationship)) {
+      ok = false;
+      code = 'STS-AGENT-0353';
+      why = 'the delegation requires an approval, which a derivation ' +
+        'cannot carry';
     }
     const answer: Record<string, any> = {
       applies: applies, ok: ok, code: code, why: why, scopes: scopes
@@ -3387,6 +3427,101 @@ class GnapGrants {
       detail.sessionId = value;
     }
     log.debug("Leaving GnapGrants.noteExecutionSession().");
+  }
+
+  /**
+   * Every name the client that proved its key goes by: its application's
+   * identifier, its instance identifier and its registered client ids.
+   *
+   * @param grant - the grant
+   * @param app - its client's application, or null
+   * @returns the names, the application's own first
+   */
+  private clientNames(grant, app): string[] {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.clientNames().");
+    const client = (grant && grant.client) || {};
+    const names = [client.identifier, app && app.identifier,
+      client.instanceId].concat(DomainMap.fieldOf('OAuthClient', 'clientIds',
+      (app && app.fields) || {}) || []).map(function (one) {
+      return String(one || '').trim();
+    }).filter(function (one, i, all) {
+      return !!one && all.indexOf(one) === i;
+    });
+    log.debug("Leaving GnapGrants.clientNames(). " + names.length);
+    return names;
+  }
+
+  /**
+   * The agent whose OAuth credential this client is, if any (#3028). Names
+   * held by two agents, and a register that cannot say, are `ok` false.
+   *
+   * @param grant - the grant
+   * @param app - its client's application, or null
+   * @returns `{ ok, agentId, name }`, both empty for an ordinary client
+   */
+  private callerAgent(grant, app):
+      { ok: boolean, agentId: string, name: string } {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.callerAgent().");
+    const out = { ok: true, agentId: '', name: '' };
+    try {
+      const agents = require('../common/agents');
+      this.clientNames(grant, app).forEach(function (name) {
+        const owner = agents.agentForOauthClient(name);
+        const held = String((owner && owner.agentId) || '');
+        if (!owner || owner.ok !== true ||
+            (held && out.agentId && held !== out.agentId)) {
+          out.ok = false;
+        } else if (held && !out.agentId) {
+          out.agentId = held;
+          out.name = name;
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in GnapGrants.callerAgent(): " +
+        ((e && e.message) || e));
+      out.ok = false;
+    }
+    log.debug("Leaving GnapGrants.callerAgent(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether an agent may still be issued anything through this client
+   * (#3028): its credential and its lifecycle, and, for a grant or a token
+   * that stands on a delegation, that delegation again. Asked at every
+   * release and rotation, because a grant outlives the request that made it.
+   *
+   * @param grant - the grant, or `{ client }`
+   * @param app - its client's application, or null
+   * @param bound - what carries `relationshipId`, or nothing
+   * @returns the refusal, or null
+   */
+  private agentRefusal(grant, app, bound?) {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering GnapGrants.agentRefusal().");
+    const agents = require('../common/agents');
+    const names = this.clientNames(grant, app);
+    let refused = null;
+    names.forEach(function (name) {
+      const block = refused ? null : agents.oauthClientBlock(name);
+      refused = refused || (block && {
+        code: String(errorCodes.codeOf(block)),
+        sentence: String(block.errors[0]) });
+    });
+    if (!refused && bound && bound.relationshipId) {
+      refused = require('../oauth-oidc/agent_renewal').refusal(
+        { relationshipId: bound.relationshipId,
+          sessionId: bound.sessionId }, names);
+    }
+    if (!refused) {
+      log.debug("Leaving GnapGrants.agentRefusal(). None.");
+      return null;
+    }
+    log.debug("Leaving GnapGrants.agentRefusal(). " + refused.code);
+    return this.refusal(refused.code, refused.sentence, 'request_denied',
+                        HttpStatus.FORBIDDEN);
   }
 
   /**
@@ -3565,6 +3700,10 @@ class GnapGrants {
           !personDn && !personUrn) {
         row = hits[0];
       }
+      // `active` is what is stored. Whether it is live also asks its
+      // instants and every relationship above it.
+      const live = row ? delegations.live(row.delegator, row.delegate) : null;
+      row = live && live.ok === true ? live.relationship : null;
     } catch (e) {
       // A failed read is no relationship. It is not a refusal, and
       // the throw must not escape onto the derivation.
@@ -5061,6 +5200,15 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
       return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
+    }
+    // And an agent's is decided again (#3028): the credential, its
+    // lifecycle and the delegation the token was derived on.
+    const rotating = grant || { client: { identifier: record.instanceId } };
+    const stopped = this.agentRefusal(rotating,
+      applications.get(rotating.client.identifier), record);
+    if (stopped) {
+      log.debug("Leaving GnapGrants.manageVerified(). An agent's token.");
+      return Object.assign(stopped, { gnapError: 'invalid_rotation' });
     }
     const parsed = request.parseRotation(body.json, body.hadContent);
     if (!parsed.ok) {

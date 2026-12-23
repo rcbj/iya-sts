@@ -36,4 +36,9 @@ resource server that derived it. The chain does not grant anything.
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
 as its own OAuth client needs a live delegation whatever `actor_token` it
-sends.
+sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
+assertion, a workload grant, an identity assertion, a GNAP derivation and a
+WS-Trust request included. A refresh token and a GNAP rotation are decided
+on the delegation again. **An OAuth client credential that was never
+activated, or whose agent is not active, no longer authenticates** at any
+endpoint that asks a client who it is.

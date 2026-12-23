@@ -19,6 +19,13 @@
 // 3. An expired agent ABOVE it on the chain refuses the child too.
 // 4. A grant from or to an agent that is ended is refused, one to a pending
 //    agent is not, and a relationship of a suspended agent is not resumed.
+// 5. Every other way to a token asks the same: the workload grant, the
+//    identity assertion, a GNAP derivation, a WS-Trust request and a
+//    renewal. Each issues to the active agent and refuses it past its
+//    expiry. Suspending the agent also suspends its client credential, so
+//    each protocol's own question about the client that asked is what
+//    refuses then; the relationship is put back to active first, so the
+//    refusal is not the relationship's.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -29,8 +36,13 @@ const applications = require('../common/applications');
 const agents = require('../common/agents');
 const delegations = require('../common/agent_delegations');
 const hosts = require('../common/agent_hosts');
+const sessions = require('../common/agent_sessions');
 const errorCodes = require('../common/error_codes');
 const oauth2 = require('../oauth-oidc/oauth2');
+const AgentRenewal = require('../oauth-oidc/agent_renewal');
+const { GnapGrants } = require('../gnap/gnap_grants');
+const wstrust = require('../ws-trust/wstrust');
+const WsModel = require('../ws-trust/ws_model');
 const delegationsApi = require('../mgmt-api/agent_delegations_api');
 
 const log = require('bunyan').createLogger({
@@ -42,6 +54,7 @@ const ACTOR = 'lifecycle-3028-admin';
 const AUDIENCE = 'https://api.example/lifecycle-3028';
 const SCOPE = 'life.read';
 const CODE = 'STS-AGENT-0302';
+const SUSPENDED = 'STS-AGENT-0161';
 const HOUR = 3600 * 1000;
 const FUTURE = '2099-01-01T00:00:00Z';
 const STAMP = process.pid + 'x' + nodeCrypto.randomBytes(3).toString('hex');
@@ -229,14 +242,139 @@ function writes(t, ctx) {
   log.debug('Leaving writes().');
 }
 
+// One way to a token, as `{ ok, code }`. A throw is a failure of the check.
+function doorsOf(ctx, client, agent, relationshipId) {
+  log.debug('Entering doorsOf().');
+  const assertion = function (kind) {
+    const out = ctx.server.applyAgentGrant({ kind: kind, clientId: client,
+      parties: [ctx.dn], delegators: [ctx.dn], scope: [SCOPE],
+      audiences: [AUDIENCE], holderJkt: 'jkt-' + STAMP });
+    return { ok: out.applies === true && out.refused === false,
+             code: out.code };
+  };
+  const doors = {
+    'the workload grant': function () {
+      return assertion('wag');
+    },
+    'the identity assertion': function () {
+      return assertion('id-jag');
+    },
+    'a GNAP derivation': function () {
+      const out = ctx.gnap.projectDerived(
+        { id: 'life-' + STAMP, client: { instanceId: client } },
+        { identifier: 'life-rs-' + STAMP },
+        { sub: ctx.dn, username: ctx.name },
+        [{ access: [{ actions: [SCOPE], locations: [AUDIENCE] }] }],
+        { sessionId: 'sid-' + STAMP });
+      return { ok: out.ok === true && out.applies === true, code: out.code };
+    },
+    'a WS-Trust request': function () {
+      const out = ctx.wst.projectDelegation({ subject: ctx.dn,
+        delegation: { element: 'ActAs', requester: client,
+          tokenId: 'life-wst-' + STAMP } }, AUDIENCE,
+      WsModel.term('wst.tokenType', 'jwt'));
+      return { ok: out.ok === true && out.applies === true,
+               code: out.errorCode };
+    },
+    'a renewal': function () {
+      const out = AgentRenewal.refusal({ agentId: agent.urn,
+        relationshipId: relationshipId }, [client]);
+      return { ok: out === null, code: out && out.code };
+    }
+  };
+  log.debug('Leaving doorsOf().');
+  return doors;
+}
+
+function everyDoor(t, ctx) {
+  log.debug('Entering everyDoor().');
+  const soon = new Date(Date.now() + HOUR).toISOString();
+  const agent = agentOf(ctx.name, 'doors', { expiresAt: soon });
+  const client = 'life-d-' + STAMP;
+  const app = applications.createApplication({ identifier: client,
+    protocols: ['oauth2', 'wstrust'],
+    fields: { oauthClientId: [client], oauthAllowedScope: [SCOPE],
+      wstrustJwtScope: [SCOPE], wstrustAppliesTo: [AUDIENCE] } });
+  const ready = act('activate', agent) && clientFor(agent, client, ctx.dn);
+  const row = delegations.grant(grantBody(ctx.dn, agent.urn, ctx.dn));
+  const id = row.ok ? row.relationship.id : '';
+  t.check(app.ok === true && ready && !!id,
+    'fixture: an agent with a client every grant can use',
+    JSON.stringify([app, row]));
+  sessions.open({ agentId: agent.urn, delegationId: id,
+    audience: AUDIENCE });
+  const doors = doorsOf(ctx, client, agent, id);
+  const ask = function (when, wanted) {
+    Object.keys(doors).forEach(function (name) {
+      const got = attempt(doors[name]);
+      t.check(wanted ? got.ok === false && got.code === wanted
+        : got.ok === true, '5. ' + name + ', ' + when,
+      JSON.stringify(got));
+    });
+  };
+  ask('an active agent is issued it', '');
+  later(2 * HOUR, function () {
+    ask('an expired agent is refused', CODE);
+    t.equal(ctx.server.agentClientRefusal(client).code, CODE,
+      '5. an expired agent\'s client does not authenticate');
+  });
+  const held = act('suspend', agent);
+  const creds = agents.list({ agent: agent.id }).agent.credentials;
+  const cascaded = delegations.read(id).relationship.status;
+  const back = delegations.resume(id);
+  t.check(held && creds[0].status === 'suspended' &&
+    cascaded === 'suspended' && back.ok === true &&
+    delegations.live(ctx.dn, agent.urn).ok === true,
+  'fixture: the agent is suspended and its relationship is live',
+  JSON.stringify([creds, cascaded, back]));
+  const clients = {
+    'an OAuth grant': function () {
+      return ctx.server.agentClientRefusal(client);
+    },
+    'a GNAP grant': function () {
+      return ctx.gnap.agentRefusal({ client: { instanceId: client } }, app);
+    },
+    'a WS-Trust request': function () {
+      const out = ctx.wst.agentRefusal([client]);
+      return out && { code: out.errorCode };
+    },
+    'a renewal': function () {
+      return AgentRenewal.refusal({ relationshipId: id }, [client]);
+    }
+  };
+  Object.keys(clients).forEach(function (name) {
+    const got = attempt(clients[name]) || {};
+    t.check((got.code || got.errorCode) === SUSPENDED,
+      '5. ' + name + ' by a suspended agent\'s client is refused',
+      JSON.stringify(got));
+  });
+  log.debug('Leaving everyDoor().');
+}
+
+function attempt(fn) {
+  log.debug('Entering attempt().');
+  let out = null;
+  try {
+    out = fn();
+  } catch (e) {
+    log.debug('Caught in attempt(): ' + ((e && e.message) || e));
+    out = { ok: null, code: 'threw: ' + ((e && e.message) || e) };
+  }
+  log.debug('Leaving attempt().');
+  return out;
+}
+
 function run(t) {
   log.debug('Entering run().');
   const name = 'life3028' + STAMP;
   const ctx = { name: name, dn: personOf(name),
-    server: new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps()) };
+    server: new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps()),
+    gnap: new GnapGrants(GnapGrants.defaultDeps()),
+    wst: new wstrust.WsTrust(wstrust.WsTrust.defaultDeps()) };
   issuance(t, ctx);
   chain(t, ctx);
   writes(t, ctx);
+  everyDoor(t, ctx);
   log.debug('Leaving run().');
 }
 

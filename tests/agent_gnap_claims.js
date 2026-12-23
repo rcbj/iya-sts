@@ -26,6 +26,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// The register's index is the directory's, and without one no client can
+// be told from an agent's, which refuses.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const { GnapTokens } = require('../gnap/gnap_tokens');
 const hosts = require('../common/agent_hosts');
@@ -572,7 +575,8 @@ function capture() {
     list: agents.list,
     person: agents.person,
     hostForClient: hosts.hostForClient,
-    delegatorsOf: delegations.delegatorsOf
+    delegatorsOf: delegations.delegatorsOf,
+    live: delegations.live
   };
   log.debug('Leaving capture().');
   return saved;
@@ -588,6 +592,7 @@ function restore(saved) {
   agents.person = saved.person;
   hosts.hostForClient = saved.hostForClient;
   delegations.delegatorsOf = saved.delegatorsOf;
+  delegations.live = saved.live;
   log.debug('Leaving restore().');
 }
 
@@ -621,6 +626,9 @@ function install(calls) {
   hosts.hostForClient = function () {
     calls.host += 1;
     return '';
+  };
+  delegations.live = function () {
+    return { ok: true, relationship: row() };
   };
   delegations.delegatorsOf = function () {
     return { ok: true, authority: false, relationships: [row()] };

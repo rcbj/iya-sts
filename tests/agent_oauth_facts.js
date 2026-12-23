@@ -36,6 +36,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// The register's index is the directory's, and without one no client can
+// be told from an agent's, which refuses.
+require('../ldap/ldap_server');
 const oauth2 = require('../oauth-oidc/oauth2');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
