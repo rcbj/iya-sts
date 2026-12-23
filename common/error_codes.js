@@ -26797,6 +26797,15 @@ const CODES = [
     summary: 'An answer to a request to sponsor an agent could not be ' +
       'stored. The request is still open (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0706',
+    summary: 'The backup approver group named for a delegation is not one ' +
+      'group of the realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0707',
+    summary: 'A delegation that was passed on named a backup approver ' +
+      'group. The group of the first delegation of the chain counts, and ' +
+      'no other (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

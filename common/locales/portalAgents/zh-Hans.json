@@ -47,5 +47,7 @@
   "sponsorship.owner": "所有者",
   "sponsorship.ownerState": "所有者的帐户",
   "sponsorship.ownerStateValue": "{value, select, active {已启用} disabled {已禁用} gone {不存在} unknown {无法读取} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {待处理} active {有效} suspended {已暂停} restricted {受限} quarantined {隔离中} expired {已过期} revoked {已撤销} terminated {已终止} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {待处理} active {有效} suspended {已暂停} restricted {受限} quarantined {隔离中} expired {已过期} revoked {已撤销} terminated {已终止} other {{value}}}",
+  "delegation.backupGroup": "备用审批组",
+  "delegation.backupGroupHint": "如果您不在，或在一半时间内没有答复，则会询问该组中每位有电子邮件地址的成员。留空则不询问其他任何人。"
 }

@@ -123,6 +123,8 @@ const EMPTY_CODE = 'STS-AGENT-0080';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STANDING_CODE = 'STS-AGENT-0331';
 const TARGET_CODE = 'STS-AGENT-0416';
+const GROUP_CODE = 'STS-AGENT-0706';
+const CHILD_GROUP_CODE = 'STS-AGENT-0707';
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
 const PARTY = 'That party is not a person, a group, an application, ' +
@@ -145,6 +147,10 @@ const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 const UNREADABLE = 'The delegations could not be read.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
+
+const GROUP = 'The backup approver group is one group in this realm.';
+const CHILD_GROUP = 'A delegation that was passed on has the backup approver ' +
+  'group of the first one, and names none.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const RANKS: Record<string, number> = {
@@ -229,6 +235,8 @@ interface Row {
   parent: string;
   delegates: string[];
   approval: string;
+  /** The DN of the group asked after the first approver, or ''. */
+  backupApproverGroup: string;
   notBefore: string;
   seq: number;
 }
@@ -535,6 +543,7 @@ class DirectoryStore {
       parent: String(concept.parent || ''),
       delegates: DirectoryStore.texts(concept.delegates),
       approval: String(concept.approval || ''),
+      backupApproverGroup: String(concept.backupApproverGroup || ''),
       notBefore: String(concept.notBefore || ''),
       seq: 0
     };
@@ -581,6 +590,10 @@ class DirectoryStore {
     }
     if (row.delegates.length > 0) {
       attributes.stsDelegationDownstream = row.delegates.slice();
+    }
+    if (row.backupApproverGroup) {
+      attributes.stsDelegationBackupApproverGroup =
+        [row.backupApproverGroup];
     }
     if (row.notBefore) {
       attributes.stsDelegationNotBefore = [row.notBefore];
@@ -1088,6 +1101,7 @@ class AgentDelegations {
       parent: row.parent || null,
       delegates: (row.delegates || []).slice(),
       approval: row.approval,
+      backupApproverGroup: row.backupApproverGroup || null,
       notBefore: row.notBefore || null
     };
     log.debug("Leaving AgentDelegations.view().");
@@ -1157,6 +1171,8 @@ class AgentDelegations {
         endedWith: root && root !== row.id ? root : '',
         parent: row.parent,
         limits: 'depth ' + row.depth + ', approval ' + row.approval +
+          (row.backupApproverGroup ? ', then ' + row.backupApproverGroup :
+            '') +
           (row.notBefore ? ', from ' + row.notBefore : '') +
           ', until ' + row.expiresAt,
         scopes: row.scopes, audiences: row.audiences,
@@ -1227,6 +1243,7 @@ class AgentDelegations {
       parent: row.parent || '',
       delegates: copy.delegates,
       approval: row.approval,
+      backupApproverGroup: row.backupApproverGroup || '',
       notBefore: row.notBefore || '',
       seq: row.seq
     };
@@ -1654,6 +1671,11 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.limitsOf(). Approval.");
       return approval;
     }
+    const group = this.approverGroupOf(form, parent);
+    if (group.ok !== true) {
+      log.debug("Leaving AgentDelegations.limitsOf(). Approver group.");
+      return group;
+    }
     const time = this.timeOf(form, parent, expiry);
     if (time.ok !== true) {
       log.debug("Leaving AgentDelegations.limitsOf(). Time.");
@@ -1669,6 +1691,7 @@ class AgentDelegations {
       operations: operations.value,
       delegates: downstream.value,
       approval: approval.value,
+      backupApproverGroup: group.value,
       expiresAt: time.expiresAt,
       notBefore: time.notBefore
     };
@@ -1733,6 +1756,34 @@ class AgentDelegations {
     }
     log.debug("Leaving AgentDelegations.approvalOf().");
     return { ok: true, value: form.approval };
+  }
+
+  /**
+   * The group whose members are asked to approve when the first approver
+   * cannot, or does not in time (`agent_approvers.ts`). Whoever makes the
+   * first delegation of a chain names it. One that was passed on names none:
+   * an agent that could would choose who approves what it asks for.
+   *
+   * @param form - the grant body
+   * @param parent - the parent row, or null
+   * @returns the group's DN or '', or a refusal
+   */
+  private approverGroupOf(form: Json, parent: Row | null): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.approverGroupOf().");
+    const raw = form.backupApproverGroup;
+    if (raw === undefined || raw === null || raw === '') {
+      log.debug("Leaving AgentDelegations.approverGroupOf(). None.");
+      return { ok: true, value: '' };
+    }
+    if (parent) {
+      log.debug("Leaving AgentDelegations.approverGroupOf(). A child.");
+      return this.refuse(CHILD_GROUP_CODE, CHILD_GROUP);
+    }
+    const dn = typeof raw === 'string' && raw.length <= 1024 ?
+      require('./agent_governance').groupDnOf(raw) : '';
+    log.debug("Leaving AgentDelegations.approverGroupOf(). " + !!dn);
+    return dn ? { ok: true, value: dn } : this.refuse(GROUP_CODE, GROUP);
   }
 
   /**
@@ -1825,6 +1876,7 @@ class AgentDelegations {
       parent: parent ? parent.id : '',
       delegates: shaped.delegates,
       approval: shaped.approval,
+      backupApproverGroup: shaped.backupApproverGroup,
       notBefore: shaped.notBefore || '',
       seq: this.seq
     };

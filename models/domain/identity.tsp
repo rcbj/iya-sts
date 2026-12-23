@@ -661,6 +661,9 @@ model AgentDelegation {
   @fromAttr(#{attr: "stsDelegationApproval"})
   approval?: string;
 
+  @fromAttr(#{attr: "stsDelegationBackupApproverGroup"})
+  backupApproverGroup?: string;
+
   @fromAttr(#{attr: "stsDelegationNotBefore"})
   notBefore?: string;
 

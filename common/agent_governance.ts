@@ -382,6 +382,30 @@ class AgentGovernance {
   }
 
   /**
+   * The DN of a group of this realm.
+   *
+   * @param name - a group's name or its DN
+   * @returns the DN of its entry, or '' for anything else
+   */
+  groupDnOf(name: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.groupDnOf().");
+    let out = '';
+    try {
+      const found = this.deps.principal(String(name || '').trim());
+      const entry = found.kind === 'group' ?
+        require('../ldap/ldap_server').readGroupEntry(found.dn) : null;
+      out = entry ? String(entry.dn) : '';
+    } catch (e) {
+      // A directory that does not answer names no group.
+      log.debug("Caught in AgentGovernance.groupDnOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentGovernance.groupDnOf(). " + !!out);
+    return out;
+  }
+
+  /**
    * Everybody who is told what the owner is told: the owner and the deputy.
    *
    * @param held - the agent

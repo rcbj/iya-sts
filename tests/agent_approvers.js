@@ -13,7 +13,8 @@
 //
 //   A  the person who made the delegation, by themselves or through a chain
 //   B  a group, an application: the sponsor when that is a person
-//   C  the group: the one the chain begins with, else the sponsoring one
+//   C  the backup approver group of the delegation the chain begins with,
+//      and never a delegating or a sponsoring one
 //   D  nobody, for a chain that cannot be read or has ended
 //   E  a disabled or unknown person is not available
 //   F  a member without an address, or disabled, is not asked
@@ -28,6 +29,7 @@ const agents = require('../common/agents');
 const applications = require('../common/applications');
 const approvals = require('../common/agent_approvals');
 const delegations = require('../common/agent_delegations');
+const errorCodes = require('../common/error_codes');
 const ldap = require('../ldap/ldap_server');
 
 const log = require('bunyan').createLogger({ name: 'agent_approvers',
@@ -139,19 +141,33 @@ async function cases(t) {
     'A. the person who made it, and not its sponsor');
   const upper = next();
   const lower = next();
-  const first = delegate(t, alice.dn, upper, groupDn, { depth: 2,
-    delegates: [lower] });
+  const first = delegate(t, alice.dn, upper, bob.dn, { depth: 2,
+    delegates: [lower], backupApproverGroup: groupDn });
   const below = delegate(t, upper, lower, bob.dn, { parent: first });
   same(t, below, alice.name, groupDn,
-    'A. below an agent, the person the chain begins with');
-  same(t, delegate(t, groupDn, next(), alice.dn), alice.name, groupDn,
-    'B. a group made it: the sponsor, and then the group');
+    'A. below an agent, the person and the group the chain begins with');
+  const child = delegations.grant({ delegator: upper, delegate: next(),
+    sponsor: bob.dn, parent: first, backupApproverGroup: otherDn });
+  t.equal(errorCodes.codeOf(child), 'STS-AGENT-0707',
+    'C. one that is passed on names no group of its own');
+  t.equal(delegations.read(below).relationship.backupApproverGroup, null,
+    'C. and stores none');
+  [alice.dn, 'apr-none-' + STAMP, app].forEach(function (one) {
+    t.equal(errorCodes.codeOf(delegations.grant({ delegator: alice.dn,
+      delegate: next(), sponsor: alice.dn, expiresAt: FUTURE,
+      backupApproverGroup: one })), 'STS-AGENT-0706',
+    'C. ' + one.split(',')[0] + ' is no group');
+  });
+  same(t, delegate(t, groupDn, next(), alice.dn), alice.name, '',
+    'B. a group made it: the sponsor, and the group is not asked');
   same(t, delegate(t, app, next(), alice.dn), alice.name, '',
     'B. an application made it: the sponsor');
-  same(t, delegate(t, groupDn, next(), otherDn), '', groupDn,
-    'C. the group the chain begins with goes before the sponsoring one');
-  same(t, delegate(t, app, next(), otherDn), '', otherDn,
-    'C. an application, sponsored by a group: that group');
+  same(t, delegate(t, groupDn, next(), otherDn), '', '',
+    'C. a group sponsored by a group, and none named: nobody');
+  same(t, delegate(t, app, next(), otherDn, { backupApproverGroup: group }),
+    '', groupDn, 'C. and the one that is named, by its name');
+  same(t, delegate(t, app, next(), otherDn), '', '',
+    'C. an application, and a sponsor that is a group: nobody');
   same(t, delegate(t, app, next(), app), '', '',
     'D. an application and nobody else: nobody');
   same(t, 'no-such-relationship', '', '', 'D. no relationship: nobody');

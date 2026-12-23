@@ -612,7 +612,8 @@ namespace IyaSts.Directory;
   "stsDelegationResource", "stsDelegationOperation", "stsDelegationDepth",
   "stsDelegationExpiresAt", "stsDelegationStatus", "stsDelegationHistory",
   "stsDelegationParent", "stsDelegationDownstream",
-  "stsDelegationApproval", "stsDelegationNotBefore",
+  "stsDelegationApproval", "stsDelegationBackupApproverGroup",
+  "stsDelegationNotBefore",
 
   // AND A PERSON'S CIBA USER CODE (#131, 2026-09-23): a secret they set on
   // /portal/ciba that a backchannel authentication request must carry when

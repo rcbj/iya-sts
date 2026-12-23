@@ -115,6 +115,15 @@ const VIEWS = {
       { status: 'suspended', mayResume: true }), onward: [] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
       { status: 'suspended', scopes: [] }), onward: [] }],
+  '/portal/agent-sponsorships': [
+    { kind: 'sponsorships', rows: [{ id: '1', agent: '2', agentName: '3',
+      purpose: '4', from: '5', at: '6' }], paging: PAGING,
+    deputies: ['active', 'disabled', 'gone', 'unknown'].map(
+      function (state) {
+        return { agent: '1', agentName: '2', lifecycle: 'quarantined',
+          owner: '3', ownerState: state };
+      }), deputyPaging: PAGING },
+    { kind: 'sponsorships', rows: [], deputies: [] }],
   '/admin/agents': [
     { found: true, agent: AGENT },
     { found: true, agent: Object.assign({}, AGENT,

@@ -47,5 +47,7 @@
   "sponsorship.owner": "स्वामी",
   "sponsorship.ownerState": "स्वामी का खाता",
   "sponsorship.ownerStateValue": "{value, select, active {सक्षम} disabled {अक्षम} gone {मौजूद नहीं} unknown {पढ़ा नहीं जा सका} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {लंबित} active {सक्रिय} suspended {निलंबित} restricted {सीमित} quarantined {क्वारंटीन में} expired {समाप्त} revoked {रद्द} terminated {स्थायी रूप से बंद} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {लंबित} active {सक्रिय} suspended {निलंबित} restricted {सीमित} quarantined {क्वारंटीन में} expired {समाप्त} revoked {रद्द} terminated {स्थायी रूप से बंद} other {{value}}}",
+  "delegation.backupGroup": "वैकल्पिक अनुमोदक समूह",
+  "delegation.backupGroupHint": "यदि आप उपलब्ध नहीं हैं, या आधे समय तक उत्तर नहीं देते, तो इस समूह के ईमेल पते वाले हर सदस्य से पूछा जाता है। खाली छोड़ें तो किसी और से नहीं पूछा जाता।"
 }

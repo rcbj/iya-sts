@@ -47,5 +47,7 @@
   "sponsorship.owner": "Ägare",
   "sponsorship.ownerState": "Ägarens konto",
   "sponsorship.ownerStateValue": "{value, select, active {Aktiverat} disabled {Inaktiverat} gone {Borta} unknown {Kunde inte läsas} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {Väntande} active {Aktiv} suspended {Pausad} restricted {Begränsad} quarantined {I karantän} expired {Utgången} revoked {Återkallad} terminated {Avslutad} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {Väntande} active {Aktiv} suspended {Pausad} restricted {Begränsad} quarantined {I karantän} expired {Utgången} revoked {Återkallad} terminated {Avslutad} other {{value}}}",
+  "delegation.backupGroup": "Reservgrupp för godkännande",
+  "delegation.backupGroupHint": "Om du inte är tillgänglig eller inte har svarat när halva tiden har gått tillfrågas varje medlem i gruppen som har en e-postadress. Lämna tomt så tillfrågas ingen annan."
 }

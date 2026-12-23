@@ -148,6 +148,14 @@ model AgentDelegation {
   })
   stsDelegationApproval?: string;
 
+  // OID 1804.
+  @attr(#{
+    kind: "single",
+    what: "The DN of the group whose members are asked to approve when the first approver is not available or does not answer in time. Absent, nobody else is asked. A child has none: its chain's first relationship says."
+  })
+  @link(#{to: "group", cardinality: "single", owns: false, what: "The backup approvers of what the agent asks for."})
+  stsDelegationBackupApproverGroup?: string;
+
   // OID 1731.
   @attr(#{
     kind: "single",

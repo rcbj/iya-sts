@@ -197,6 +197,36 @@ async function refusedAs(base, code, fn, refused) {
   return r;
 }
 
+/**
+ * Takes a person out of a group, over SCIM: `/admin-api` adds a member and
+ * removes none.
+ *
+ * @param base - the realm's base URL
+ * @param group - the group's name
+ * @param who - `{ username, password }` of the member, who is the caller too
+ */
+async function leaveGroup(base, group, who) {
+  log.debug('Entering leaveGroup(). ' + group);
+  const headers = { authorization: 'Basic ' + Buffer.from(who.username + ':' +
+    who.password).toString('base64') };
+  const idOf = async function (type, name, value) {
+    const r = await call('GET', base + '/scim/v2/' + type + '?filter=' +
+      encodeURIComponent(name + ' eq "' + value + '"'), undefined, headers);
+    assert.ok(r.json.Resources && r.json.Resources.length === 1,
+      type + ' ' + value + ': ' + r.status + ' ' + r.text.slice(0, 300));
+    return r.json.Resources[0].id;
+  };
+  const id = await idOf('Groups', 'displayName', group);
+  const member = await idOf('Users', 'userName', who.username);
+  const r = await call('PATCH', base + '/scim/v2/Groups/' + id, {
+    schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+    Operations: [{ op: 'remove', path: 'members[value eq "' + member +
+      '"]' }] }, headers);
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.NO_CONTENT,
+    'leaving the group: ' + r.status + ' ' + r.text.slice(0, 300));
+  log.debug('Leaving leaveGroup().');
+}
+
 function stamp() {
   log.debug('Entering stamp().');
   const out = Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -205,6 +235,7 @@ function stamp() {
 }
 
 module.exports = {
+  leaveGroup: leaveGroup,
   counter: counter,
   call: call,
   admin: admin,

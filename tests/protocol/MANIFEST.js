@@ -278,10 +278,17 @@ const JOBS = [
   // 12): asked at the token exchange, answered in the portal, spent once of
   // eight at once. Each changed value, a replay, a denial, a withdrawal, a
   // hold, an ended delegation and an expiry issue nothing. A passkey where
-  // the delegation says so, and the sponsoring group after half the time.
+  // the delegation says so, and the delegation's backup approver group after
+  // half the time.
   // It waits a minute. `local: true`: the register is ours. The realm is
   // removed.
   { file: 'sts_agent_approval.js',       browser: false, local: true },
+  // WHO ANSWERS FOR AN AGENT AND WHAT STOPS IT (#3028, section 23): its
+  // start, quarantine, the deputy while the owner is away, one person as the
+  // sponsor, and who takes over from a sponsor who leaves, each seen at the
+  // token exchange, client credentials, introspection and AuthZEN.
+  // `local: true`: the register is ours. The realm is removed.
+  { file: 'sts_agent_governance.js',     browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent

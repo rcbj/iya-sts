@@ -47,5 +47,7 @@
   "sponsorship.owner": "المالك",
   "sponsorship.ownerState": "حساب المالك",
   "sponsorship.ownerStateValue": "{value, select, active {مفعّل} disabled {معطّل} gone {غير موجود} unknown {تعذّرت قراءته} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {قيد الانتظار} active {نشط} suspended {معلّق} restricted {مقيّد} quarantined {في الحجر} expired {منتهي الصلاحية} revoked {ملغى} terminated {متوقف نهائيًا} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {قيد الانتظار} active {نشط} suspended {معلّق} restricted {مقيّد} quarantined {في الحجر} expired {منتهي الصلاحية} revoked {ملغى} terminated {متوقف نهائيًا} other {{value}}}",
+  "delegation.backupGroup": "مجموعة الموافقة الاحتياطية",
+  "delegation.backupGroupHint": "إذا لم تكن متاحًا أو لم تُجب خلال نصف المدة، يُسأل كل عضو في هذه المجموعة لديه عنوان بريد إلكتروني. اتركه فارغًا فلا يُسأل أحد غيرك."
 }

@@ -137,6 +137,9 @@ class AgentDelegationPages {
         return '<option value="' + one + '">' +
           AgentDelegationPages.approval(one, t) + '</option>';
       }).join('') + '</select></label></p>' +
+      AgentDelegationPages.field(
+        t.html('portalAgents.delegation.backupGroup'), 'backupApproverGroup',
+        t.html('portalAgents.delegation.backupGroupHint'), '') +
       '<p><button type="submit">' +
       t.html('portalAgents.delegation.grant') + '</button></p></form></div>';
   }
@@ -284,6 +287,9 @@ class AgentDelegationPages {
       AgentDelegationPages.row(label('delegates'), values(row.delegates)) +
       AgentDelegationPages.row(label('approval'),
         AgentDelegationPages.approval(row.approval, t)) +
+      AgentDelegationPages.row(label('backupGroup'),
+        kit.esc(String(row.backupApproverGroup || '')) ||
+          t.html('portalAgents.host.none')) +
       AgentDelegationPages.row(label('expires'),
         kit.esc(row.expiresAt || '')) +
       '</table>' + acts + '<h3>' + label('history') + '</h3>' +

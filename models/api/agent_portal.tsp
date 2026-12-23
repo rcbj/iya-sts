@@ -189,6 +189,8 @@ model AgentPortalDelegation {
   @js(#{`description`:"How many hops it covers, including itself."})
   `depth`: integer;
   `approval`: "none" | "ciba" | "webauthn";
+  @js(#{`description`:"The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty."})
+  `backupApproverGroup`: string;
   `expiresAt`: string;
   @js(#{`description`:"When it may first be used, or empty."})
   `notBefore`: string;
@@ -824,6 +826,8 @@ op grantOwnAgentDelegation(
     `expiresInDays`: AgentPortalDelegationDays;
     @js(#{`description`:"Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none."})
     `approval`?: "none" | "ciba" | "webauthn";
+    @js(#{`description`:"A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked.",`maxLength`:1024})
+    `backupApproverGroup`?: string;
   },
   `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
   @js(#{

@@ -53670,6 +53670,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `parent`: string | null;
   `delegates`: string[];
   `approval`: string;
+  @js(#{`description`:"The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on."})
+  `backupApproverGroup`: string | null;
   `notBefore`: string | null
 }
 
@@ -53699,7 +53701,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `delegator`?: string;
   @js(#{`description`:"Who receives it, in the same forms. The reverse order is a different relationship."})
   `delegate`?: string;
-  @js(#{`description`:"The sponsor: a person, a group or an application. Not an agent."})
+  @js(#{`description`:"The sponsor: one enabled person. Not a group, an application or an agent."})
   `sponsor`?: string;
   @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
   `expiresAt`?: string;
@@ -53719,6 +53721,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `depth`?: integer;
   @js(#{`description`:"none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root."})
   `approval`?: string;
+  @js(#{`description`:"One group of this realm, by name or distinguished name. Its members with an email address are asked to approve when the first approver is not available, or has not answered in half of the time. Omitted, nobody else is asked. A child cannot name one: the first delegation of the chain says.",`maxLength`:1024})
+  `backupApproverGroup`?: string;
   @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
   `parent`?: string;
   @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})

@@ -77,6 +77,9 @@ const WRITE_CODE = 'STS-AGENT-0071';
 const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
   'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0514']);
 
+// Refused to an owner and an operator of an agent in quarantine.
+const QUARANTINE_CODE = 'STS-AGENT-0700';
+
 // The one act that is a security administrator's (`security_operations.ts`),
 // with the scope the gate asks for it. No owner and no operator has it.
 const POLICY_ACT = 'setApprovalPolicy';
@@ -252,8 +255,13 @@ class AgentsApi {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentsApi.refuseWrite().");
     const policy = action === POLICY_ACT;
-    const code = policy ? 'STS-AGENT-0514' : WRITE_CODE;
-    const sentence = policy ? NEEDS_SECURITY : NEEDS_WRITE;
+    // Whoever holds the agent is told that its state refused them, and not
+    // that they do not hold it.
+    const held = policy ? null : (res.locals || {}).agentQuarantine;
+    const code = policy ? 'STS-AGENT-0514' :
+      (held ? QUARANTINE_CODE : WRITE_CODE);
+    const sentence = policy ? NEEDS_SECURITY :
+      (held ? String(held.errors[0]) : NEEDS_WRITE);
     this.note(actor, action, code, sentence);
     codes.mark(res, code);
     // error-code: none — marked above
@@ -382,6 +390,10 @@ class AgentsApi {
     const refused = administration.decide({ kind: 'agent', id: id,
       act: action, caller: caller, relations: facts.relations,
       state: facts.state });
+    if (refused && res.locals &&
+        this.deps.errorCodes.codeOf(refused) === QUARANTINE_CODE) {
+      res.locals.agentQuarantine = refused;
+    }
     log.debug("Leaving AgentsApi.permitted(). " + !refused);
     return !refused;
   }

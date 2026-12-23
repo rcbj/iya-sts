@@ -136,5 +136,7 @@
   "sponsorship.owner": "Owner",
   "sponsorship.ownerState": "The owner's account",
   "sponsorship.ownerStateValue": "{value, select, active {Enabled} disabled {Disabled} gone {Gone} unknown {Could not be read} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {Pending} active {Active} suspended {Suspended} restricted {Restricted} quarantined {In quarantine} expired {Expired} revoked {Revoked} terminated {Terminated} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {Pending} active {Active} suspended {Suspended} restricted {Restricted} quarantined {In quarantine} expired {Expired} revoked {Revoked} terminated {Terminated} other {{value}}}",
+  "delegation.backupGroup": "Backup approver group",
+  "delegation.backupGroupHint": "If you are not available, or have not answered in half of the time, every member of this group with an email address is asked. Leave empty and nobody else is asked."
 }

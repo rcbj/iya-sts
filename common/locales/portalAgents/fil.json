@@ -47,5 +47,7 @@
   "sponsorship.owner": "May-ari",
   "sponsorship.ownerState": "Account ng may-ari",
   "sponsorship.ownerStateValue": "{value, select, active {Naka-enable} disabled {Naka-disable} gone {Wala na} unknown {Hindi mabasa} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {Nakabinbin} active {Aktibo} suspended {Sinuspinde} restricted {Nilimitahan} quarantined {Naka-quarantine} expired {Nag-expire} revoked {Binawi} terminated {Winakasan} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {Nakabinbin} active {Aktibo} suspended {Sinuspinde} restricted {Nilimitahan} quarantined {Naka-quarantine} expired {Nag-expire} revoked {Binawi} terminated {Winakasan} other {{value}}}",
+  "delegation.backupGroup": "Kahaliling grupong tagapag-apruba",
+  "delegation.backupGroupHint": "Kung hindi ka available, o hindi ka pa sumasagot sa kalahati ng oras, tatanungin ang bawat miyembro ng grupong ito na may email address. Iwanang blangko at walang ibang tatanungin."
 }

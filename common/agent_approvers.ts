@@ -15,10 +15,11 @@
 //      an application or an agent, the person the chain begins with, and
 //      otherwise the sponsor, when that is a person.
 //   2. When that person is not available, every member with an address of
-//      the group the chain begins with. A sponsor is one person (section
-//      23), and an operator, which may be a group, has no right to approve
-//      by being one. A delegation that named an approver group of its own
-//      would be read in `of()`.
+//      the backup approver group of the delegation the chain begins with.
+//      Whoever made that delegation named it, and one that was passed on
+//      names none. No other group is asked: a sponsor is one person (section
+//      23), and an operator, or a delegator that is a group, has no right to
+//      approve by being one.
 //   3. Neither: nobody is asked, and the transaction is refused.
 //
 // AN AGENT IS NEVER ONE. Only an entry under `ou=users` is a person here.
@@ -75,7 +76,7 @@ class AgentApprovers {
       inOrder.forEach(function (name: Json): void {
         out.person = out.person || AgentApprovers.personOf(name);
       });
-      out.group = AgentApprovers.groupOf(first.delegator);
+      out.group = AgentApprovers.groupOf(first.backupApproverGroup);
     }
     log.debug("Leaving AgentApprovers.of(). " + !!out.person + " " +
               !!out.group);

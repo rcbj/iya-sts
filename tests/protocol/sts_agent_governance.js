@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_governance.js
+//
+// ===========================================================================
+// WHO ANSWERS FOR AN AGENT, AND WHAT STOPS IT (#3028, section 23), OVER HTTP.
+//
+// Each part changes one thing and looks at every door: the token exchange,
+// client credentials, introspection and AuthZEN.
+//
+// 1. An agent before its start is refused at each, and its stored state does
+//    not change. Changing its autonomy level changes no answer.
+// 2. A quarantined agent is refused at each. Its owner and an operator, on
+//    `owner:write`, neither lift the state nor change the entry. An
+//    administrator releases it to suspended.
+// 3. A deputy does nothing while the owner is active, and what the owner may
+//    while the owner is disabled.
+// 4. A sponsor that is not one enabled person is refused wherever one is
+//    set.
+// 5. A sponsor who is disabled: the agent stops, their manager is asked in
+//    the portal, and one of eight acceptances at once counts. One who
+//    declines changes nothing. A stranger answers nothing.
+//
+// `local: true`. The realm and the trust anchor are removed.
+// ===========================================================================
+
+const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const doors = require('./agent_door_kit.js');
+const worlds = require('./agent_exchange_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const portalSignin = require('./portal_signin.js');
+const registry = require('./sts_applications.js');
+
+let appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_governance',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
+if (appconfigProblem) {
+  log.debug('CONFIG_FILE could not be read, so the configuration is ' +
+    'empty: ' + appconfigProblem.message);
+}
+
+const ROOT = chain.serviceBase();
+const STAMP = kit.stamp();
+const REALM = ('agv' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const BASE = ROOT + '/realm/' + REALM;
+const AT_ONCE = 8;
+const FUTURE = '2099-01-01T00:00:00Z';
+const SPONSORSHIPS = '/account-api/agent-sponsorships';
+
+const job = kit.counter(log);
+
+function act(action, body) {
+  log.debug('Entering act(). ' + action);
+  log.debug('Leaving act().');
+  return kit.admin(BASE, '/agents/' + action, body);
+}
+
+// The same operation on somebody's own token.
+function actAs(token, action, body) {
+  log.debug('Entering actAs(). ' + action);
+  log.debug('Leaving actAs().');
+  return kit.call('POST', BASE + '/admin-api/agents/' + action, body,
+                  { authorization: 'Bearer ' + token });
+}
+
+async function read(agent) {
+  log.debug('Entering read().');
+  const r = await kit.call('GET', BASE + '/admin-api/agents?agent=' +
+    encodeURIComponent(agent.id));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving read().');
+  return r.json.agent;
+}
+
+async function person(c, tag, manager) {
+  log.debug('Entering person(). ' + tag);
+  const name = 'agv-' + tag + '-' + STAMP;
+  await registry.ensurePerson(BASE, name, c.w.password);
+  if (manager) {
+    await kit.admin(BASE, '/users/set-attribute', { user: name,
+      attribute: 'manager', value: manager });
+  }
+  log.debug('Leaving person().');
+  return { name: name, dn: await kit.personDn(BASE, name) };
+}
+
+async function every(list, open, what) {
+  log.debug('Entering every(). ' + what);
+  const wrong = await doors.wrong(list, open);
+  job.check(what, function () {
+    assert.deepStrictEqual(wrong, [], (open ? 'refused at: '
+      : 'answered at: ') + wrong.join(', '));
+  });
+  log.debug('Leaving every().');
+}
+
+function refused(r, what) {
+  log.debug('Entering refused(). ' + what);
+  job.check(what, function () {
+    assert.ok(r.status >= HttpStatus.BAD_REQUEST &&
+      r.status < HttpStatus.INTERNAL_SERVER_ERROR,
+    r.status + ' ' + r.text.slice(0, 300));
+    assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
+  });
+  log.debug('Leaving refused().');
+}
+
+// An agent that runs, with a token it holds and its doors.
+async function running(c, name) {
+  log.debug('Entering running(). ' + name);
+  const agent = await c.w.agent(name);
+  await holding(c, agent);
+  log.debug('Leaving running().');
+  return agent;
+}
+
+async function holding(c, agent) {
+  log.debug('Entering holding().');
+  const made = await c.w.exchange(agent.client, await c.w.signIn());
+  assert.ok(worlds.issued(made), made.text.slice(0, 400));
+  agent.doors = doors.doorsOf(c.w, c.pep, agent, made.json.access_token);
+  log.debug('Leaving holding().');
+}
+
+async function starts(c) {
+  log.debug('Entering starts().');
+  const agent = await running(c, 'start');
+  await every(agent.doors, true, '1. every door is open to begin with');
+  await act('update', { id: agent.id, validFrom: FUTURE });
+  await every(agent.doors, false, '1. before its start every door refuses');
+  const early = await read(agent);
+  job.check('1. and what is stored is still active', function () {
+    assert.deepStrictEqual([early.lifecycle, early.effectiveLifecycle],
+                           ['active', 'pending']);
+  });
+  await act('update', { id: agent.id, validFrom: '' });
+  await every(agent.doors, true, '1. with no start, each answers again');
+  for (const level of ['autonomous', 'semiAutonomous', 'supervised']) {
+    await act('update', { id: agent.id, autonomyLevel: level });
+    await every(agent.doors, true, '1. ' + level + ' changes no answer');
+  }
+  log.debug('Leaving starts().');
+}
+
+async function quarantine(c) {
+  log.debug('Entering quarantine().');
+  const agent = await running(c, 'quarantine');
+  await act('update', { id: agent.id, operators: [c.operator.name] });
+  const owner = await c.tokenOf(c.w.username, c.w.password);
+  const operator = await c.tokenOf(c.operator.name, c.w.password);
+  const may = await actAs(operator, 'update', { id: agent.id,
+    description: 'by the operator' });
+  job.check('2. fixture: an operator changes it', function () {
+    assert.strictEqual(may.status, HttpStatus.OK, may.text.slice(0, 300));
+  });
+  await act('quarantine', { id: agent.id });
+  await every(agent.doors, false, '2. in quarantine every door refuses');
+  const held = JSON.stringify(await read(agent));
+  for (const one of [['the owner', owner], ['an operator', operator]]) {
+    for (const [action, body] of [['releaseQuarantine', {}],
+      ['resume', {}], ['update', { description: 'changed' }],
+      ['terminate', {}]]) {
+      await kit.refusedAs(BASE, 'STS-AGENT-0700', function () {
+        return actAs(one[1], action, Object.assign({ id: agent.id }, body));
+      }, function (r) {
+        return r.status === HttpStatus.FORBIDDEN;
+      });
+      job.check('2. ' + one[0] + ' is refused ' + action, function () {});
+    }
+  }
+  const after = JSON.stringify(await read(agent));
+  job.check('2. and it is as it was', function () {
+    assert.strictEqual(after, held);
+  });
+  await act('releaseQuarantine', { id: agent.id });
+  const out = await read(agent);
+  job.check('2. an administrator releases it to suspended', function () {
+    assert.strictEqual(out.lifecycle, 'suspended');
+  });
+  await every(agent.doors, false, '2. where every door still refuses');
+  log.debug('Leaving quarantine().');
+}
+
+async function deputy(c) {
+  log.debug('Entering deputy().');
+  const boss = await person(c, 'boss');
+  const agent = await running(c, 'deputy');
+  await act('update', { id: agent.id, owner: boss.name,
+                        deputy: c.deputy.name });
+  const token = await c.tokenOf(c.deputy.name, c.w.password);
+  assert.ok(token, 'the deputy has no owner:write token');
+  refused(await actAs(token, 'update', { id: agent.id,
+    description: 'too early' }), '3. with the owner active the deputy is ' +
+    'refused a change');
+  refused(await actAs(token, 'suspend', { id: agent.id }),
+    '3. and a suspension');
+  await kit.admin(BASE, '/users/disable', { user: boss.name });
+  const changed = await actAs(token, 'update', { id: agent.id,
+    description: 'by the deputy' });
+  job.check('3. with the owner disabled the deputy changes it', function () {
+    assert.strictEqual(changed.status, HttpStatus.OK,
+                       changed.text.slice(0, 400));
+    assert.strictEqual(changed.json.agent.description, 'by the deputy');
+  });
+  await every(agent.doors, true, '3. and the agent goes on: somebody ' +
+    'answers for it');
+  await kit.admin(BASE, '/users/enable', { user: boss.name });
+  refused(await actAs(token, 'update', { id: agent.id,
+    description: 'too late' }), '3. and is refused again when the owner is ' +
+    'back');
+  const stored = await read(agent);
+  job.check('3. nothing else was stored', function () {
+    assert.strictEqual(stored.description, 'by the deputy');
+  });
+  for (const who of [boss.name, c.group, 'agv-none-' + STAMP]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0701', function () {
+      return kit.call('POST', BASE + '/admin-api/agents/update',
+                      { id: agent.id, deputy: who });
+    }, function (r) {
+      return r.status === HttpStatus.BAD_REQUEST;
+    });
+  }
+  job.check('3. the owner, a group and nobody are no deputy',
+    function () {});
+  log.debug('Leaving deputy().');
+}
+
+async function onePerson(c) {
+  log.debug('Entering onePerson().');
+  const agent = await c.w.agent('sponsor', true);
+  const gone = await person(c, 'gone');
+  await kit.admin(BASE, '/users/disable', { user: gone.name });
+  for (const [what, who] of [['a group', c.group],
+    ['an application', agent.client], ['a disabled person', gone.name]]) {
+    for (const [path, body] of [
+      ['/agents/create', { owner: c.w.username, sponsor: who,
+                           purpose: 'x' }],
+      ['/agents/update', { id: agent.id, sponsor: who }],
+      ['/agents/askSponsor', { id: agent.id, sponsor: who }],
+      ['/agent-delegations/grant', { delegator: c.w.dn,
+        delegate: agent.urn, sponsor: who, expiresAt: FUTURE,
+        audiences: [c.w.audience], operations: ['read'] }]]) {
+      refused(await kit.call('POST', BASE + '/admin-api' + path, body),
+        '4. ' + what + ' is refused at ' + path);
+    }
+  }
+  log.debug('Leaving onePerson().');
+}
+
+// The one request of a person's for this agent, as the portal lists it.
+async function asked(portal, agent) {
+  log.debug('Entering asked().');
+  const r = await portal.api('GET', SPONSORSHIPS);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving asked().');
+  return r.json.rows.filter(function (row) {
+    return row.agent === agent.id;
+  });
+}
+
+function answer(portal, id, action) {
+  log.debug('Entering answer(). ' + action);
+  log.debug('Leaving answer().');
+  return portal.api('POST', SPONSORSHIPS, { id: id, action: action });
+}
+
+async function leaves(c) {
+  log.debug('Entering leaves().');
+  const manager = await person(c, 'manager');
+  const leaver = await person(c, 'leaver', manager.dn);
+  const kept = await running(c, 'kept');
+  const other = await running(c, 'other');
+  for (const agent of [kept, other]) {
+    await act('update', { id: agent.id, sponsor: leaver.name });
+  }
+  await every(kept.doors, true, '5. fixture: it runs with its new sponsor');
+  const theirs = await portalSignin.signInToThePortal(BASE, manager.name,
+    null, { password: c.w.password });
+  const stranger = await portalSignin.signInToThePortal(BASE,
+    c.operator.name, null, { password: c.w.password });
+  await kit.admin(BASE, '/users/disable', { user: leaver.name });
+  await every(kept.doors, false, '5. the sponsor left: every door refuses');
+  const first = await asked(theirs, kept);
+  const second = await asked(theirs, other);
+  const none = await asked(stranger, kept);
+  job.check('5. their manager is asked once for each, and nobody else',
+    function () {
+      assert.deepStrictEqual([first.length, second.length, none.length],
+                             [1, 1, 0]);
+      assert.strictEqual(first[0].from, leaver.name);
+    });
+  refused(await answer(stranger, first[0].id, 'accept'),
+    '5. somebody else does not accept it');
+  const many = await Promise.all(Array.from({ length: AT_ONCE },
+    function () {
+      return answer(theirs, first[0].id, 'accept');
+    }));
+  const now = await read(kept);
+  job.check('5. of eight acceptances at once one counts', function () {
+    assert.strictEqual(many.filter(function (r) {
+      return r.status === HttpStatus.OK;
+    }).length, 1, many.map(function (r) {
+      return r.status;
+    }).join());
+    assert.strictEqual(now.sponsor, manager.dn);
+    assert.strictEqual(now.lifecycle, 'suspended');
+  });
+  await act('resume', { id: kept.id });
+  const before = await read(other);
+  const no = await answer(theirs, second[0].id, 'decline');
+  const after = await read(other);
+  job.check('5. one who declines changes neither the sponsor nor the state',
+    function () {
+      assert.strictEqual(no.status, HttpStatus.OK, no.text.slice(0, 300));
+      assert.deepStrictEqual([after.sponsor, after.lifecycle],
+                             [before.sponsor, before.lifecycle]);
+      assert.strictEqual(after.sponsorOffer.state, 'declined');
+    });
+  refused(await kit.call('POST', BASE + '/admin-api/agents/resume',
+    { id: other.id }), '5. and nobody resumes it without a sponsor');
+  await act('askSponsor', { id: other.id, sponsor: c.operator.name });
+  const next = await asked(stranger, other);
+  job.check('5. an administrator asks another, who sees it', function () {
+    assert.strictEqual(next.length, 1);
+  });
+  log.debug('Leaving leaves().');
+}
+
+async function main() {
+  log.debug('Entering main().');
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'agent governance (#3028)',
+    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+  const c = { w: await worlds.world(BASE),
+              pep: await doors.enforcementPoint(ROOT, REALM) };
+  let failed = null;
+  try {
+    c.tokenOf = await doors.owners(BASE);
+    c.operator = await person(c, 'operator');
+    c.deputy = await person(c, 'deputy');
+    c.group = 'agv-group-' + STAMP;
+    await kit.admin(BASE, '/groups/create', { group: c.group });
+    const problems = [];
+    for (const part of [starts, quarantine, deputy, onePerson, leaves]) {
+      try {
+        await part(c);
+      } catch (e) {
+        log.debug('Caught in main(): ' + ((e && e.message) || e));
+        problems.push(part.name + ': ' + String(e.message).slice(0, 500));
+      }
+    }
+    assert.deepStrictEqual(problems, [], problems.join('\n'));
+    assert.ok(job.checks >= 45, 'only ' + job.checks + ' checks ran');
+  } catch (e) {
+    failed = e;
+  }
+  // Rethrows `failed` once the anchors are gone.
+  await c.pep.close(failed);
+  await kit.admin(ROOT, '/realms/remove', { id: REALM });
+  log.info(job.checks + ' checks passed. Test completed successfully.');
+  log.debug('Leaving main().');
+}
+
+main().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

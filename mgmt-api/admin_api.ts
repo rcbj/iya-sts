@@ -12750,7 +12750,9 @@ class AdminApi {
       act: owned.action, caller: caller, relations: facts.relations,
       state: facts.state });
     log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
-    return { allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+    // error-code: none — carries the refusal's own to the gate
+    return { code: refused ? this.deps.errorCodes.codeOf(refused) : '',
+             allowed: !refused, decision: refused ? 'Deny' : 'Permit',
              why: refused ? refused.errors.join(' ') : '', policy: null };
   }
 
@@ -14294,6 +14296,13 @@ class AdminApi {
                      sessionId: null },
           context: { method: req.method, path: req.originalUrl || req.url }
         });
+        if (!policy.allowed && ownedObject &&
+            policy.code === 'STS-AGENT-0700') {
+          // It is theirs, and its quarantine is what refuses them.
+          errorCodes.mark(res, 'STS-AGENT-0700');
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: [policy.why] });
+        }
         if (!policy.allowed && ownedObject) {
           log.info('admin-api: the access policy\'s owner rule refused ' +
                    req.method + ' ' + (req.originalUrl || req.url) + ' for ' +

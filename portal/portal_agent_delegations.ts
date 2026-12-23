@@ -246,6 +246,7 @@ class PortalAgentDelegations {
       delegates: row.delegates,
       depth: row.depth,
       approval: row.approval,
+      backupApproverGroup: row.backupApproverGroup || '',
       expiresAt: row.expiresAt,
       notBefore: row.notBefore || '',
       mayResume: status === 'suspended' &&
@@ -425,6 +426,7 @@ class PortalAgentDelegations {
       // to. Further than that is an administrator's to grant.
       depth: onward.length ? 2 : 1,
       approval: body.approval || 'none',
+      backupApproverGroup: String(body.backupApproverGroup || '').trim(),
       expiresAt: new Date(Date.now() + body.expiresInDays * DAY_MS)
         .toISOString()
     }, { actor: me.username, through: 'portal' });

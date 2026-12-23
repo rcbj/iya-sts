@@ -47,5 +47,7 @@
   "sponsorship.owner": "Propietario",
   "sponsorship.ownerState": "Cuenta del propietario",
   "sponsorship.ownerStateValue": "{value, select, active {Habilitada} disabled {Deshabilitada} gone {Ya no existe} unknown {No se pudo leer} other {{value}}}",
-  "sponsorship.lifecycle": "{value, select, pending {Pendiente} active {Activo} suspended {Suspendido} restricted {Restringido} quarantined {En cuarentena} expired {Caducado} revoked {Revocado} terminated {Terminado} other {{value}}}"
+  "sponsorship.lifecycle": "{value, select, pending {Pendiente} active {Activo} suspended {Suspendido} restricted {Restringido} quarantined {En cuarentena} expired {Caducado} revoked {Revocado} terminated {Terminado} other {{value}}}",
+  "delegation.backupGroup": "Grupo de aprobadores suplentes",
+  "delegation.backupGroupHint": "Si usted no está disponible o no ha respondido en la mitad del tiempo, se pregunta a cada miembro de este grupo que tenga una dirección de correo. Si lo deja vacío, no se pregunta a nadie más."
 }
