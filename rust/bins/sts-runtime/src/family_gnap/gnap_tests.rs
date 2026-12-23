@@ -666,6 +666,46 @@ async fn a_type_that_cannot_be_declared_is_said_as_node_says_it() {
     on.stop().await;
 }
 
+/// Where the portal of `base` sends a browser to sign in.
+fn authorization(base: &str, verifier: &str) -> String {
+    let challenge = b64::encode(&sha256(verifier.as_bytes()));
+    let at = format!("{base}/oauth2/authorize");
+    let mut at = url::Url::parse(&at).unwrap();
+    at.query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", "sts-user-portal")
+        .append_pair("redirect_uri", &format!("{base}/portal/callback"))
+        .append_pair("scope", "openid account:manage")
+        .append_pair("state", "s1")
+        .append_pair("nonce", "n1")
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("resource", &format!("{base}/account-api"));
+    at.into()
+}
+
+/// A service at the plain address its portal is reached at, with a realm an
+/// administrator made: the portal's own applications are in it.
+async fn with_portal(atomic: bool) -> Service {
+    let plainly = with(atomic, "global", "https", json!(false));
+    let on = Service::start(plainly).await;
+    on.manage("", "realms/create", json!({ "id": "own" })).await;
+    on
+}
+
+/// The rows of a realm's audit log that `of` picks.
+fn told(
+    on: &Service,
+    realm: &str,
+    of: impl Fn(&sts_audit::AuditRow) -> bool,
+) -> usize {
+    let id = realm.strip_prefix("/realm/").unwrap_or("default");
+    let realm = on.stack.registry.get(id).unwrap();
+    let audit = &on.stack.audit;
+    let rows = sts_core::realm::run_sync(realm, || audit.local_events());
+    rows.iter().filter(|row| of(row)).count()
+}
+
 /// The members a finish sends the browser back with.
 fn finished(at: &str) -> HashMap<String, String> {
     assert!(at.starts_with(FINISH), "{at}");

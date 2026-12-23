@@ -38,7 +38,7 @@ impl<'a> Page<'a> {
         page.browser
             .get(on, &format!("{base}/portal?realm=default"))
             .await;
-        let at = own_grants_tests::authorization(&base, &drawn());
+        let at = authorization(&base, &drawn());
         page.browser.sign_in_as(on, realm, &at, who).await;
         page.load().await;
         page
@@ -201,7 +201,7 @@ async fn a_code_and_an_answer_each_redeem_an_identifier_once() {
 }
 
 async fn the_doors(atomic: bool, realm: &'static str) {
-    let on = own_grants_tests::with_portal(atomic).await;
+    let on = with_portal(atomic).await;
     enforcing(&on, "on");
     let page = Page::of(&on, realm, "olive").await;
     let index = format!("{realm}/gnap-api");
@@ -284,11 +284,8 @@ async fn an_identifier_is_given_told_of_and_taken_back() {
 async fn as_the_realm_says(atomic: bool, realm: &'static str) {
     let on = Service::start(plain(atomic)).await;
     let client = waiting_client(&on, realm).await;
-    let missing = || {
-        own_grants_tests::told(&on, realm, |row| {
-            row.action == "transaction.missing"
-        })
-    };
+    let missing =
+        || told(&on, realm, |row| row.action == "transaction.missing");
     let page = Page::open(&on, realm).await;
     let typed = "/gnap-api/code";
 
