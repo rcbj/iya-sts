@@ -1802,3 +1802,13 @@ post-quantum JOSE algorithms was refused by every proofing method, although
 `tests/gnap_pq_key_proofs.js` holds all three signature methods for every
 algorithm, both as a `jwk` and as a `cert`, ML-DSA-65 over `mtls`, and the
 refusals.
+
+## An agent's client and a person's approval (#3028)
+
+**What a resource owner approves on the page is not a delegation.** Where the
+client is an agent's own credential, `release()` asks `projectPerson()`: the
+grant is projected on the owner's stored delegation as a derivation from
+their token would be, at every release, and is refused without one. A grant
+approved by a standing approval goes through it too. Subject information is
+not released to an agent, because its assertions name no agent. A user
+assertion with no interaction is refused outright (`STS-AGENT-0355`).

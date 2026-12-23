@@ -2421,6 +2421,7 @@ class GnapGrants {
                 classInstance: !!caller.classInstance },
       request: { tokens: asked.tokens, multiple: asked.multiple,
                  subject: asked.subject,
+                 agentSession: asked.agentSession,
                  interact: asked.interact },
       userHint: resolved.username,
       userVerified: resolved.verified,
@@ -2682,6 +2683,53 @@ class GnapGrants {
     }
   }
 
+  /**
+   * A PERSON'S APPROVAL OF AN AGENT'S OWN CLIENT IS NOT A DELEGATION
+   * (#3028). A grant the resource owner approved is decided as a derivation
+   * from a token of theirs would be, on their stored delegation to the
+   * agent, at every release. A pass stashes the claims and the actor on the
+   * grant, for its tokens. A derivation was decided in `deriveToken()`.
+   *
+   * @param grant - the approved grant
+   * @returns null for a grant with no person or no agent, `{ scopes }`, or
+   *   `{ refused }`
+   */
+  private projectPerson(grant): Record<string, any> | null {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.projectPerson().");
+    if (!grant.ro || !grant.ro.username || grant.approval === 'derived') {
+      log.debug("Leaving GnapGrants.projectPerson(). No person's approval.");
+      return null;
+    }
+    const app = this.deps.applications.get(grant.client.identifier);
+    const caller = this.callerAgent(grant, app);
+    if (caller.ok === true && !caller.agentId) {
+      log.debug("Leaving GnapGrants.projectPerson(). No agent.");
+      return null;
+    }
+    const wanted = grant.decision.tokens || [];
+    const named = (grant.agentClaims && grant.agentClaims.sessionId) ||
+      grant.request.agentSession;
+    const projected = this.projectDerived(grant, app,
+      { username: grant.ro.username }, wanted, grant.ro, named);
+    const scopes = projected.ok ? projected.scopes : [];
+    if (!projected.ok || !this.scopesOnly(wanted, scopes).length) {
+      log.debug("Leaving GnapGrants.projectPerson(). Refused.");
+      return { refused: this.refusal(
+        projected.ok ? 'STS-AGENT-0106' : projected.code,
+        projected.ok ? 'The intersection of the request and the ' +
+          'relationship is empty.' : projected.why,
+        'request_denied', HttpStatus.FORBIDDEN) };
+    }
+    const stashed: Record<string, string> = {};
+    this.copyAgentClaims(projected, stashed);
+    grant.agentClaims = stashed;
+    grant.actorChain = this.deps.delegation.actorChainFor(
+      grant.client.identifier, null, '', grant.grantEndpoint).act;
+    log.debug("Leaving GnapGrants.projectPerson(). Granted.");
+    return { scopes: scopes };
+  }
+
   // Tokens and subject information for a grant whose decision is approved.
   private async release(req, grant) {
     const { log, nowSec, config, errorCodes, audit, store, monitor,
@@ -2694,6 +2742,13 @@ class GnapGrants {
       this.finalize(grant, 'refused: ' + stopped.why, 'rejected');
       log.debug("Leaving GnapGrants.release(). An agent was refused.");
       return { refused: stopped };
+    }
+    const agentScopes = this.projectPerson(grant);
+    if (agentScopes && agentScopes.refused) {
+      this.finalize(grant, 'refused: ' + agentScopes.refused.why,
+                    'rejected');
+      log.debug("Leaving GnapGrants.release(). No delegation.");
+      return { refused: agentScopes.refused };
     }
     const kept = await this.standingKeep(grant);
     if (kept && kept.keep === 'pending') {
@@ -2721,7 +2776,9 @@ class GnapGrants {
       grant.decision.tokens || [], issueCtx);
     const judged = this.deps.rights.judge(grant.decision.tokens || [],
       issueCtx, this.deps.rights.STAGES.ISSUE);
-    const requests = judged.tokens || [];
+    const requests = agentScopes
+      ? this.scopesOnly(judged.tokens, agentScopes.scopes)
+      : judged.tokens || [];
     if (judged.narrowed && judged.narrowed.length) {
       grant.narrowed = (grant.narrowed || []).concat(judged.narrowed);
     }
@@ -2732,7 +2789,9 @@ class GnapGrants {
         out.access_token = issued;
       }
     }
-    if (grant.decision.subject) {
+    // An agent is told nothing about the person here (#3028): an assertion
+    // of theirs would name no agent.
+    if (grant.decision.subject && !agentScopes) {
       const authorizedBy = String(grant.subjectAuthorizedBy || '');
       if (SUBJECT_AUTHORIZATIONS.indexOf(authorizedBy) >= 0) {
         const released = await this.releaseSubject(req, grant);

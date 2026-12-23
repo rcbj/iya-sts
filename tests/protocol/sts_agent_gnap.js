@@ -22,7 +22,8 @@
 // 5. A suspended credential starts no grant.
 // 6. A delegation that requires an approval is refused.
 // 7. A user assertion with no interaction (RFC 9635 section 2.4) is honoured
-//    for the web application, and not once that is an agent's client.
+//    for the web application, and not once that is an agent's client. Nor
+//    is what the person approves on the page, until they delegate.
 // 8. Two live sessions break nothing. `agent_session` names one, and the
 //    original token is then held to it, as a subject token is in RFC 8693.
 //    Terminating it ends the derived token.
@@ -34,6 +35,7 @@
 // ===========================================================================
 
 const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./gnap_chain_kit.js');
 const registry = require('./sts_applications.js');
@@ -80,12 +82,18 @@ function deriving(G, cast, value, session) {
     agent_session: session } });
 }
 
+function introspectedAs(G, tier, value) {
+  log.debug('Entering introspectedAs().');
+  log.debug('Leaving introspectedAs().');
+  return tier.client.send('POST', G.h.realmBase + '/gnap/introspect',
+    { json: { access_token: value,
+              resource_server: { key: tier.client.keyObject() } } });
+}
+
 function introspected(G, cast, value) {
   log.debug('Entering introspected().');
   log.debug('Leaving introspected().');
-  return cast.esb.client.send('POST', G.h.realmBase + '/gnap/introspect',
-    { json: { access_token: value,
-              resource_server: { key: cast.esb.client.keyObject() } } });
+  return introspectedAs(G, cast.esb, value);
 }
 
 function rotate(tier, token) {
@@ -185,6 +193,47 @@ async function assertion(G, cast) {
     'gnap web ' + TAG);
   await kit.refusedAs(G.base, 'STS-AGENT-0355', present, denied);
   job.check('7. and not for an agent\'s', function () {});
+  const ask = function () {
+    return G.h.redirectGrant(cast.webapp.client, cast.user, {
+      access_token: { access: chain.rightsFor(cast, cast.gateway) } });
+  };
+  const person = await kit.personDn(G.base, cast.user);
+  await kit.host(G.base, person, cast.webapp.identifier);
+  // Asked on the page from here on.
+  await chain.provisionCast(G, cast, { apigw1: DELEGATES },
+    { finish: G.h.FINISH });
+  await kit.refusedAs(G.base, 'STS-AGENT-0105', async function () {
+    try {
+      const got = await ask();
+      return { status: HttpStatus.OK, json: got.released,
+               text: JSON.stringify(got.released) };
+    } catch (e) {
+      log.debug('Caught in assertion(): ' + e.message);
+      return { status: HttpStatus.FORBIDDEN, json: { error: e.message },
+               text: e.message };
+    }
+  }, function (r) {
+    return /request_denied/.test(r.text) && !r.json.access_token;
+  });
+  job.check('7. the person\'s approval is not a delegation',
+    function () {});
+  const held = await kit.delegate(G.base, person, agent.urn, person, {
+    scopes: ['read'], heldScopes: ['read'],
+    audiences: [cast.gateway.uri] });
+  const given = await ask();
+  job.check('7. with one, the approval is issued on it', function () {
+    assert.ok((given.released || {}).access_token,
+      JSON.stringify(given.released).slice(0, 400));
+  });
+  const about = await introspectedAs(G, cast.gateway,
+    given.released.access_token.value);
+  job.check('7. and the token names the agent and the delegation',
+    function () {
+      assert.strictEqual(about.json.relationshipId, held.id, about.text);
+      assert.strictEqual(about.json.situation, 'agent-for-person');
+      assert.ok(about.json.act && about.json.act.sub.indexOf(
+        cast.webapp.identifier) > 0, about.text);
+    });
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
   log.debug('Leaving assertion().');
 }
@@ -273,7 +322,7 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 15, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
