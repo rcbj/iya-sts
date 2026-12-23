@@ -10,8 +10,13 @@
 //!
 //! The order is kept on a list and not on the stack: how deep the
 //! references go is the client's to choose.
+//!
+//! **Each operation stands or falls alone.** [`Progress`] names the next one
+//! and is told what came of it, and nothing else changes it: whoever runs it
+//! may do an operation again, from the same state, where somebody else
+//! changed the same entry first.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use indexmap::IndexMap;
 use regex::Regex;
@@ -118,8 +123,9 @@ enum Made {
     Failed,
 }
 
-// One operation under way.
-struct Step {
+/// One operation under way.
+#[derive(Debug, Clone)]
+pub struct Step {
     at: usize,
     // The references still to be put in, and how many have been.
     references: Vec<String>,
@@ -133,19 +139,42 @@ struct Step {
     waited: bool,
 }
 
-enum Turn {
-    Done(Option<Value>),
+enum End {
+    Done(Result<Option<Value>, Thrown>),
     // The operation this one waits for.
     After(usize),
 }
 
-struct Run<'w, 'r> {
-    work: &'w Work<'r>,
-    bulk: &'w Bulk,
+/// What came of taking one operation as far as it goes.
+pub struct Came {
+    step: Step,
+    end: End,
+}
+
+impl Came {
+    // A hot path: one operation of a Bulk, inside its span.
+    /// An operation nothing was kept of, for a reason outside of it.
+    pub fn refused(step: Step, why: ScimError) -> Came {
+        Came {
+            step,
+            end: End::Done(Err(why.into())),
+        }
+    }
+}
+
+/// How far a BulkRequest has come.
+#[derive(Debug, Clone)]
+pub struct Progress {
+    bulk: Arc<Bulk>,
     made: IndexMap<String, Made>,
     // The operation that settles each `bulkId`.
     maker: IndexMap<String, usize>,
     started: Vec<bool>,
+    // The first that may not have started.
+    first: usize,
+    // What waits for another, the last to wait on top, and that other.
+    waiting: Vec<Step>,
+    after: Option<usize>,
     results: Vec<Option<Value>>,
     errors: usize,
 }
@@ -207,7 +236,113 @@ fn unmade(reference: &str) -> Thrown {
     )
 }
 
-impl Run<'_, '_> {
+// The `bulkId` a POST may be referred to by.
+fn own_of(op: &Value) -> Option<&str> {
+    let own = bulk_id(op).and_then(Value::as_str);
+    own.filter(|id| !id.is_empty())
+}
+
+impl Progress {
+    // A hot path: one per BulkRequest, inside the operation's own span.
+    /// Nothing of it done yet.
+    pub fn of(bulk: Bulk) -> Progress {
+        let mut made = IndexMap::new();
+        let mut maker = IndexMap::new();
+        for (at, op) in bulk.operations.iter().enumerate() {
+            let id = text_member(op, "bulkId").filter(|id| !id.is_empty());
+            if let Some(id) =
+                id.filter(|_| text_member(op, "method") == Some("POST"))
+            {
+                made.insert(id.to_string(), Made::Waiting);
+                maker.insert(id.to_string(), at);
+            }
+        }
+        let count = bulk.operations.len();
+        Progress {
+            bulk: Arc::new(bulk),
+            made,
+            maker,
+            started: vec![false; count],
+            first: 0,
+            waiting: Vec::new(),
+            after: None,
+            results: vec![None; count],
+            errors: 0,
+        }
+    }
+
+    // A hot path: one operation of a Bulk, inside its span.
+    /// The operation to take next, if there is one.
+    pub fn begin(&mut self) -> Option<Step> {
+        loop {
+            let at = match self.after.take() {
+                Some(at) => at,
+                None => {
+                    if let Some(step) = self.waiting.pop() {
+                        return Some(step);
+                    }
+                    let at = self.first;
+                    if at >= self.started.len() {
+                        return None;
+                    }
+                    self.first += 1;
+                    at
+                }
+            };
+            // Nothing more is begun after the last error allowed.
+            let begins = !self.started[at] && !self.is_over();
+            self.started[at] = true;
+            if begins {
+                self.waiting.push(self.step(at));
+            }
+        }
+    }
+
+    // A hot path: one operation of a Bulk, inside its span.
+    /// Takes an operation as far as it goes. Nothing here is changed by it.
+    pub(crate) fn act(&self, work: &Work<'_>, mut step: Step) -> Came {
+        let op = &self.bulk.operations[step.at];
+        let end = match self.problem(op, step.at + 1) {
+            Some(e) => End::Done(Err(e.into())),
+            None => match self.refer(work, &mut step, own_of(op)) {
+                Ok(Some(after)) => End::After(after),
+                Ok(None) => End::Done(self.apply(work, op, &step)),
+                Err(e) => End::Done(Err(e)),
+            },
+        };
+        Came { step, end }
+    }
+
+    // A hot path: one operation of a Bulk, inside its span.
+    /// Keeps what came of an operation.
+    pub fn keep(&mut self, came: Came) {
+        let Came { step, end } = came;
+        let bulk = self.bulk.clone();
+        let op = &bulk.operations[step.at];
+        let own = own_of(op);
+        if let Some(id) = &step.early {
+            self.settle(own, Made::Id(id.clone()));
+        }
+        match end {
+            End::After(at) => {
+                self.waiting.push(step);
+                self.after = Some(at);
+            }
+            // It waited for one that failed, after the last error allowed.
+            End::Done(Err(_)) if self.is_over() && step.waited => {}
+            End::Done(done) => {
+                self.results[step.at] = Some(self.result(op, own, done));
+            }
+        }
+    }
+
+    // A hot path: one per BulkRequest, inside the operation's own span.
+    /// The BulkResponse.
+    pub(crate) fn response(self) -> Value {
+        let results: Vec<Value> = self.results.into_iter().flatten().collect();
+        json!({ "schemas": [RESPONSE_SCHEMA], "Operations": results })
+    }
+
     // `index` is the operation's place, from 1. What is wrong with an
     // operation before anything is read or written.
     fn problem(&self, op: &Value, index: usize) -> Option<ScimError> {
@@ -315,30 +450,11 @@ impl Run<'_, '_> {
             .is_some_and(|(mine, other)| mine < other)
     }
 
-    // Takes an operation as far as it goes.
-    fn turn(&mut self, step: &mut Step) -> Turn {
-        let op = &self.bulk.operations[step.at];
-        let own = bulk_id(op).and_then(Value::as_str).map(str::to_string);
-        let own = own.filter(|id| !id.is_empty());
-        let came = match self.problem(op, step.at + 1) {
-            Some(e) => Err(e.into()),
-            None => match self.refer(step, own.as_deref()) {
-                Ok(Some(after)) => return Turn::After(after),
-                Ok(None) => self.apply(op, step),
-                Err(e) => Err(e),
-            },
-        };
-        if came.is_err() && self.is_over() && step.waited {
-            // It waited for one that failed, after the last error allowed.
-            return Turn::Done(None);
-        }
-        Turn::Done(Some(self.result(op, own.as_deref(), came)))
-    }
-
     // Puts in the ids of what an operation refers to, or says what has to
     // run first.
     fn refer(
-        &mut self,
+        &self,
+        work: &Work<'_>,
         step: &mut Step,
         own: Option<&str>,
     ) -> Result<Option<usize>, Thrown> {
@@ -360,12 +476,18 @@ impl Run<'_, '_> {
                 if let Some(members) = part.as_object_mut() {
                     members.retain(|_, v| !v.to_string().contains("bulkId:"));
                 }
-                let written = self.work.create_held(kind, Some(&part))?;
+                let written = work.create_held(kind, Some(&part))?;
                 let id = written.get("id").map(js::string).unwrap_or_default();
-                self.settle(own, Made::Id(id.clone()));
                 step.early = Some(id);
             }
-            let made = self.made.get(&reference).cloned();
+            let itself = step.early.clone().filter(|_| {
+                own == Some(reference.as_str())
+                    && self.made.get(&reference) == Some(&Made::Waiting)
+            });
+            let made = match itself {
+                Some(id) => Some(Made::Id(id)),
+                None => self.made.get(&reference).cloned(),
+            };
             let id = match made {
                 Some(Made::Id(id)) => Some(id),
                 Some(Made::Waiting) if !step.waited => {
@@ -391,7 +513,7 @@ impl Run<'_, '_> {
             });
             let Some(mut data) = data else {
                 if let Some(id) = &step.early {
-                    self.work.delete(kind, id)?;
+                    work.delete(kind, id)?;
                 }
                 return Err(unmade(&reference));
             };
@@ -418,7 +540,12 @@ impl Run<'_, '_> {
     }
 
     // Does what an operation says, its references put in.
-    fn apply(&self, op: &Value, step: &Step) -> Result<Option<Value>, Thrown> {
+    fn apply(
+        &self,
+        work: &Work<'_>,
+        op: &Value,
+        step: &Step,
+    ) -> Result<Option<Value>, Thrown> {
         let kind = self.kind(step.at);
         let method = text_member(op, "method").unwrap_or_default();
         let (_, id) = target(text_member(op, "path").unwrap_or_default());
@@ -426,10 +553,10 @@ impl Run<'_, '_> {
         let data = Some(&step.data);
         let one = || Query::one(id, &Params::default());
         match method.to_uppercase().as_str() {
-            "POST" => self.work.create_held(kind, data).map(Some),
-            "PUT" => self.work.replaced(kind, id, data, &one()?).map(Some),
-            "PATCH" => self.work.modified(kind, id, data, &one()?),
-            _ => self.work.delete(kind, id).map(|_| None),
+            "POST" => work.create_held(kind, data).map(Some),
+            "PUT" => work.replaced(kind, id, data, &one()?).map(Some),
+            "PATCH" => work.modified(kind, id, data, &one()?),
+            _ => work.delete(kind, id).map(|_| None),
         }
     }
 
@@ -493,62 +620,4 @@ impl Run<'_, '_> {
         }
         Value::Object(out)
     }
-
-    fn all(&mut self) {
-        for first in 0..self.bulk.operations.len() {
-            if self.started[first] {
-                continue;
-            }
-            let mut waiting = Vec::new();
-            let mut next = Some(first);
-            while let Some(at) = next.take() {
-                if self.started[at] || self.is_over() {
-                    // Nothing more is begun after the last error allowed.
-                    self.started[at] = true;
-                } else {
-                    self.started[at] = true;
-                    waiting.push(self.step(at));
-                }
-                while let Some(mut step) = waiting.pop() {
-                    match self.turn(&mut step) {
-                        Turn::Done(result) => self.results[step.at] = result,
-                        Turn::After(at) => {
-                            waiting.push(step);
-                            next = Some(at);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// A hot path: one per BulkRequest, inside the operation's own span.
-/// Applies every operation, and answers the BulkResponse.
-pub(crate) fn apply(work: &Work<'_>, bulk: &Bulk) -> Value {
-    let mut made = IndexMap::new();
-    let mut maker = IndexMap::new();
-    for (at, op) in bulk.operations.iter().enumerate() {
-        let id = text_member(op, "bulkId").filter(|id| !id.is_empty());
-        if let Some(id) =
-            id.filter(|_| text_member(op, "method") == Some("POST"))
-        {
-            made.insert(id.to_string(), Made::Waiting);
-            maker.insert(id.to_string(), at);
-        }
-    }
-    let count = bulk.operations.len();
-    let mut run = Run {
-        work,
-        bulk,
-        made,
-        maker,
-        started: vec![false; count],
-        results: vec![None; count],
-        errors: 0,
-    };
-    run.all();
-    let results: Vec<Value> = run.results.into_iter().flatten().collect();
-    json!({ "schemas": [RESPONSE_SCHEMA], "Operations": results })
 }
