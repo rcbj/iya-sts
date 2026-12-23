@@ -1182,8 +1182,11 @@ landed row at every sweep (the queue's `renew` hook), before retention.
 (the queue's `onAttempt` hook and `attempt()`'s `seen`), with this process's
 own changes, whose entries it holds, and no other's where the barrier failed:
 a flush can merge another node's mark into the row here ahead
-of the entry it is for. Every doubt is a send repeated, never a change
-dropped. At most `CHANGE_SOURCES_MAX` processes are told apart, the oldest
+of the entry it is for. **While the barrier keeps
+failing, a due row owing only another process's change WAITS** (the queue's
+`awaitsBarrier` hook, `onlyForeign()`) instead of being sent at every sweep,
+and one line per `scimClient.summaryS` says so (`STS-SCIMC-0039`). Every other
+doubt is a send repeated, never a change dropped. At most `CHANGE_SOURCES_MAX` processes are told apart, the oldest
 covered dropped first. While a cluster is being upgraded, a node of an older
 build still merges the old way. `tests/scim_client_change_nodes.js`; the
 `cluster` mode's `sts_scim_client` changes a person at one node after another

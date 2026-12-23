@@ -22,8 +22,8 @@
 //   B  the change reaches the sender during the send: queued again at once
 //   C  the changing node's clock is an hour behind: the same
 //   D  an attempt covers only what was on the row before the read barrier,
-//      and nothing when the barrier fails; but always what its own process
-//      queued
+//      but always what its own process queued; while the barrier fails a row
+//      owing only another process's change waits, under one log line
 //   E  an attempt taken over: what the first sender had covered is not taken
 //      for what the second one read
 //   F  a dead letter: a change queued at the other node shows as waiting, and
@@ -285,25 +285,60 @@ async function sectionD(t) {
   t.check(after.state === 'pending' && canon(valuesOf(w, 'd1')) === '[1,2]',
           'D1. a change that reached the row after the sweep read it is not ' +
           'taken for covered', canon([after, w.sent]));
+  const lines = [];
+  b.clients.delivery.deps.log = Object.assign(Object.create(log), {
+    warn: function (line) {
+      lines.push(String(line));
+    } });
   change(a, 'd2', 1);
   arrive(a, b, 'd2');
-  w.ms += 10;
+  // A row owing a change of B's own beside A's goes, once, and then waits.
+  change(a, 'd4', 1);
+  arrive(a, b, 'd4');
+  change(b, 'd4', 2);
   b.barrier = function () {
     return Promise.resolve({ caughtUp: false, coordinating: true });
   };
-  await b.clients.delivery.sweep();
-  const failed = held(b, 'd2');
+  for (let i = 0; i < 6; i++) {
+    w.ms += 10;
+    await b.clients.delivery.sweep();
+  }
+  const waited = held(b, 'd2');
+  const behind = lines.filter(function (line) {
+    return line.indexOf('STS-SCIMC-0039') >= 0;
+  });
+  t.check(waited.state === 'pending' && waited.attempts === 0 &&
+          valuesOf(w, 'd2').length === 0 && valuesOf(w, 'd4').length === 1,
+          'D2. a barrier that keeps failing: a row owing only another ' +
+          'process\'s change waits, and one owing its own is sent once, not ' +
+          'at every sweep', canon([waited, w.sent]));
+  t.check(behind.length === 1, 'D4. and six such sweeps are one log line ' +
+          'with its code', canon(lines));
   b.barrier = function () {
-    return Promise.resolve({ caughtUp: false, coordinating: false });
+    return Promise.resolve({ caughtUp: true, coordinating: true });
   };
   w.ms += 10;
   await b.clients.delivery.sweep();
-  const alone = held(b, 'd2');
-  t.check(failed.state === 'pending' && alone.state === 'sent' &&
-          !ScimClients.owes(alone) && valuesOf(w, 'd2').length === 2,
-          'D2. a barrier that did not catch up covers nothing, so the row ' +
-          'is sent again; a process that shares no store covers all',
-          canon([failed, alone]));
+  w.ms += 10;
+  await b.clients.delivery.sweep();
+  t.check(canon(valuesOf(w, 'd2')) === '[1]' &&
+          valuesOf(w, 'd4').length === 2 &&
+          ['d2', 'd4'].every(function (id) {
+            return held(b, id).state === 'sent' &&
+              !ScimClients.owes(held(b, id));
+          }), 'D5. once it catches up, what waited is sent, once',
+          canon(w.sent));
+  change(a, 'd6', 1);
+  arrive(a, b, 'd6');
+  w.ms += 10;
+  b.barrier = function () {
+    return Promise.resolve({ caughtUp: false, coordinating: false });
+  };
+  await b.clients.delivery.sweep();
+  t.check(held(b, 'd6').state === 'sent' &&
+          !ScimClients.owes(held(b, 'd6')),
+          'D6. a process that shares no store is never behind',
+          canon(held(b, 'd6')));
   change(b, 'd3', 1);
   w.ms += 10;
   b.barrier = function () {

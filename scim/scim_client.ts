@@ -461,7 +461,7 @@ class ScimClients {
                status400: 'STS-SCIMC-0007', status: 'STS-SCIMC-0008',
                deferred: 'STS-SCIMC-0011', stale: 'STS-SCIMC-0012',
                summary: 'STS-SCIMC-0013', sweepFailed: 'STS-SCIMC-0014',
-               retry: 'STS-SCIMC-0015' },
+               retry: 'STS-SCIMC-0015', behind: 'STS-SCIMC-0039' },
       deadLetterHint: 'Protocols → SCIM → Clients lists each client\'s ' +
                       'dead letters.',
       prepare: function (): Promise<Json> {
@@ -481,6 +481,9 @@ class ScimClients {
       },
       beforeAttempts: function (): Promise<boolean> {
         return self.catchUp();
+      },
+      awaitsBarrier: function (row: Json): boolean {
+        return self.onlyForeign(row);
       },
       // THE CHANGES THIS SEND COVERS (#1906): those on the row before this
       // process caught up, whose entry it can therefore read, and every one
@@ -1989,6 +1992,21 @@ class ScimClients {
   // landed row (`renew()`), because the change may meet the outcome only in
   // the store. A mistake is always a send repeated, never a change dropped.
   // -------------------------------------------------------------------------
+  // Whether what a row owes is only other processes' changes (#1906): while
+  // this process cannot catch up it may not hold their entries, and a send
+  // would cover none of them, so the row would be sent at every sweep until
+  // the barrier recovered. It waits instead. A row owing a change of this
+  // process's own, or a retry owing none, is sent.
+  // Hot path (every due row of such a sweep): no Entering/Leaving pair.
+  private onlyForeign(row: Json): boolean {
+    if (!row.changes || !ScimClients.owes(row)) {
+      return false;
+    }
+    const me = this.source();
+    const covered = row.covered || {};
+    return !(Number(row.changes[me]) > (Number(covered[me]) || 0));
+  }
+
   private source(): string {
     const { log } = this.deps;
     log.debug("Entering ScimClients.source().");

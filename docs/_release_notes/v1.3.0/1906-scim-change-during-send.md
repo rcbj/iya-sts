@@ -1,6 +1,6 @@
 ---
 title: "A change made while an outbound SCIM delivery is being sent is no longer lost"
-kind: fixed
+kind: security
 issue: 1906
 pr: 3193
 backport: "1.2.x, 1.1.x"

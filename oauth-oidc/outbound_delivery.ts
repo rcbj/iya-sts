@@ -129,6 +129,8 @@ interface DeliveryCodes {
   summary: string;
   sweepFailed: string;
   retry: string;
+  // A sweep this process could not catch up for (`beforeAttempts`).
+  behind?: string;
 }
 
 // What `prepare()` answers: the body (a form or a JSON value), any headers,
@@ -192,6 +194,10 @@ interface DeliveryKind {
   // sweep; `false` says this process could not catch up.
   beforeAttempts?(realmId: string, due: number):
     Promise<boolean | void> | boolean | void;
+  // A ROW NOT ATTEMPTED WHILE THIS PROCESS IS BEHIND (#1906): asked of a due
+  // row after `beforeAttempts` answered false. True leaves it for the next
+  // sweep, so a barrier that keeps failing does not send it again and again.
+  awaitsBarrier?(row: Json): boolean;
   // WHAT AN ATTEMPT WRITES ON THE ROW AS IT STARTS (#1906). `seen` is the row
   // as it stood BEFORE `beforeAttempts` ran, so everything on it can be read
   // in this process by now; null where that is not known. The outbound SCIM
@@ -320,6 +326,11 @@ class OutboundDelivery {
   // Per realm, what this process did since its last summary line.
   private readonly tallies = new Map<string, Json>();
   private readonly lastSummaryAt = new Map<string, number>();
+  // When a sweep that could not catch up was last logged, and since then the
+  // sweeps and the rows left waiting (#1906).
+  private behindLoggedAt = 0;
+  private behindSweeps = 0;
+  private behindRows = 0;
   // Attempts in flight in this process for this kind.
   private inFlightHere = 0;
   // Attempts in flight in this process per lane (`laneOf`).
@@ -867,6 +878,9 @@ class OutboundDelivery {
       log.debug("Entering start().");
       log.debug("Leaving start().");
       return Promise.all(pending.map(function (row, i) {
+        if (!seen && self.waits(row)) {
+          return 'behind';
+        }
         return self.attempt(row.realm || realmId, row.id, seen && seen[i])
           .catch(function (e) {
             log.debug("Caught in OutboundDelivery.dispatch(): " +
@@ -886,6 +900,36 @@ class OutboundDelivery {
     return this.caughtUp(realmId, pending.length).then(function (ready) {
       return start(ready ? seen : null);
     });
+  }
+
+  // Whether a row is left for a later sweep while this process is behind.
+  // Hot path (every due row of such a sweep): no Entering/Leaving pair.
+  private waits(row: Json | null): boolean {
+    return !!(row && this.kind.awaitsBarrier && this.kind.awaitsBarrier(row));
+  }
+
+  // ONE LINE FOR SWEEPS THAT COULD NOT CATCH UP, at most one per summary
+  // interval, with how many there were and how many rows they left (#1906).
+  private noteBehind(): void {
+    const { log, errorCodes, now } = this.deps;
+    log.debug("Entering OutboundDelivery.noteBehind().");
+    this.behindSweeps += 1;
+    const every = Math.max(1, this.setting(this.kind.settings.summaryS)) *
+      1000;
+    if (this.behindLoggedAt && now() - this.behindLoggedAt < every) {
+      log.debug("Leaving OutboundDelivery.noteBehind(). Logged already.");
+      return;
+    }
+    // error-code: none — the kind's own code, tagged here.
+    log.warn(errorCodes.tag(this.kind.codes.behind || '') + this.kind.label +
+             ': this process could not catch up with the store before ' +
+             this.behindSweeps + ' sweep(s) since this was last logged, so ' +
+             this.behindRows + ' due deliveries holding another process\'s ' +
+             'change were left for a later sweep (one is counted at each).');
+    this.behindLoggedAt = now();
+    this.behindSweeps = 0;
+    this.behindRows = 0;
+    log.debug("Leaving OutboundDelivery.noteBehind().");
   }
 
   // The kind's `beforeAttempts`, awaited: true once this process has caught
@@ -1002,6 +1046,9 @@ class OutboundDelivery {
     });
     log.debug("Leaving OutboundDelivery.sweep().");
     return chain.then(function () {
+      if (total.behind && self.kind.codes.behind) {
+        self.noteBehind();
+      }
       return total;
     });
   }
@@ -1080,6 +1127,15 @@ class OutboundDelivery {
       }
     });
     const ready = await this.caughtUp(realmId, due.length);
+    let waiting = 0;
+    if (!ready && kind.awaitsBarrier) {
+      const going = due.filter(function (id) {
+        return !self.waits(store.get(id));
+      });
+      waiting = due.length - going.length;
+      due.splice(0, due.length, ...going);
+      this.behindRows += waiting;
+    }
     const limit = Math.max(1, this.setting(kind.settings.concurrency));
     let attempted = 0;
     // The next due row whose lane has room; a row whose lane is full waits
@@ -1137,7 +1193,7 @@ class OutboundDelivery {
     log.debug("Leaving OutboundDelivery.sweepRealm(). " + attempted +
               " attempted, " + removed + " removed.");
     return Object.assign({ attempted: attempted, removed: removed,
-                           dead: dead }, extra);
+                           dead: dead, behind: ready ? 0 : 1 }, extra);
   }
 
   // A dead letter or a deferred delivery is a warning. A count with neither
