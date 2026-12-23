@@ -4896,6 +4896,7 @@ export = {
   one: slot.forward('one'),
   act: slot.forward('act'),
   person: slot.forward('person'),
+  actorIsAgent: slot.forward('actorIsAgent'),
   principal: slot.forward('principal'),
   recordDigest: slot.forward('recordDigest'),
   delegate: slot.forward('delegate'),
