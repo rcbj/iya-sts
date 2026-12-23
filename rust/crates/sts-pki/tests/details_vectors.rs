@@ -17,9 +17,28 @@ use chrono::DateTime;
 use serde_json::Value as Json;
 use sts_pki::x509::details;
 
+/// id-RSASSA-PSS (RFC 8017 appendix A.2.3).
+const RSASSA_PSS: &str = "1.2.840.113549.1.1.10";
+
 /// Where two answers differ, by member.
+///
+/// One difference is meant: `algorithmOf()` in Node does not read the hash
+/// out of an RSASSA-PSS identifier's parameters and answers no name for it,
+/// and here the name says the hash. Only that name, and only for that OID.
 fn differences(at: &str, mine: &Json, theirs: &Json, out: &mut Vec<String>) {
     match (mine, theirs) {
+        (Json::Object(a), Json::Object(b))
+            if a.get("oid").is_some_and(|oid| oid == RSASSA_PSS)
+                && b.get("name").is_some_and(|name| name == "") =>
+        {
+            let named = a["name"].as_str().unwrap_or("");
+            if !named.starts_with("RSASSA-PSS with SHA-")
+                || a.get("oid") != b.get("oid")
+                || a.get("parameters") != b.get("parameters")
+            {
+                out.push(format!("{at}: {mine} | {theirs}"));
+            }
+        }
         (Json::Object(a), Json::Object(b)) => {
             for name in a.keys().chain(b.keys().filter(|k| !a.contains_key(*k)))
             {

@@ -123,6 +123,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// What was issued that is no JWT, and which of it is revoked.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The protocol families that are one file each (`family.rs`).
     pub families: crate::family::Families,
     /// The audit log (`common/audit.js`).
@@ -133,6 +135,9 @@ pub struct Stack {
     pub trust: Arc<crate::trust::Trust>,
     /// The realms' signing keys with their certificates.
     pub certifier: Arc<Certifier>,
+    /// The transaction registry (#2447), asked by every door that serves a
+    /// marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
     /// The TLS listeners, made once the store is open.
     pub listeners: OnceLock<Arc<crate::listeners::Listeners>>,
 }
@@ -915,6 +920,18 @@ impl Stack {
                 Arc::new(|| sts_core::time::now_ms_f64() as i64),
             )
         };
+        // TRANSACTION REPLAY PROTECTION (#2447): the registry of single-use
+        // identifiers, and its four sweeps.
+        let transactions = crate::transactions::registry(
+            driver.clone(),
+            &settings,
+            &persistence,
+            &tokens,
+            &audit,
+        );
+        for job in sts_transactions::jobs::jobs(&transactions) {
+            scheduler.register(job)?;
+        }
         // THE IDENTITY REGISTER (`admin_stats.users`), declared before the
         // store opens and written by every sign-in the session core
         // records (`recordAuthentication()`): the token register's
@@ -989,6 +1006,7 @@ impl Stack {
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
                 backchannel: Some(told.clone()),
+                transactions: transactions.clone(),
             },
         );
         let who = Arc::new(crate::who::Who {
@@ -1066,6 +1084,7 @@ impl Stack {
         // changes: the one declaration of both stores.
         let claim_sets =
             crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
+        let gnap = crate::family_gnap::Seam::default();
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
                 signals: signals.clone(),
@@ -1086,8 +1105,9 @@ impl Stack {
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
                 node_name: node_name.clone(),
-                custom,
                 signals: signals.clone(),
+                custom,
+                gnap,
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1206,6 +1226,7 @@ impl Stack {
                 clustered,
                 selected: selected.clone(),
                 forgetters: forgetters.clone(),
+                transactions: transactions.clone(),
             },
         );
         let authn_routes = authn_routes.merge(admin.router());
@@ -1267,7 +1288,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
-            artifacts,
+            artifacts: artifacts.clone(),
             logout_wallet,
             logout_kerberos,
             signin_gate,
@@ -1281,6 +1302,7 @@ impl Stack {
             clustered,
             selected,
             forgetters: forgetters.clone(),
+            transactions: transactions.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
@@ -1351,11 +1373,13 @@ impl Stack {
             claims: enroll_claims,
             pki: OnceLock::new(),
             listeners: OnceLock::new(),
+            transactions,
             certifier,
             admin: admin_stack,
             back_links,
             listener_keys,
             node_name,
+            artifacts,
             saml,
             families,
             audit,
@@ -1580,12 +1604,28 @@ impl Stack {
         let routes = routes.layer(axum::middleware::from_fn(
             crate::threads::answer_the_refused,
         ));
-        self.http.wrap(routes).layer(axum::middleware::from_fn(
-            move |request: axum::extract::Request,
-                  next: axum::middleware::Next| {
-                guarded(guard.clone(), request, next)
-            },
-        ))
+        // OUTSIDE EVEN THAT, what became of an operation whose transaction
+        // identifier was redeemed: its outcome is the answer as it leaves,
+        // a unit that could not be committed included.
+        let transactions = self.transactions.clone();
+        self.http
+            .wrap(routes)
+            .layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request,
+                      next: axum::middleware::Next| {
+                    guarded(guard.clone(), request, next)
+                },
+            ))
+            .layer(axum::middleware::from_fn(
+                move |request: axum::extract::Request,
+                      next: axum::middleware::Next| {
+                    sts_transactions::exchange::settled(
+                        transactions.clone(),
+                        request,
+                        next,
+                    )
+                },
+            ))
     }
 
     /// Finishes what is in flight, writes what is pending and closes the

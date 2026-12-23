@@ -899,7 +899,7 @@ impl Trust {
             Self::outbound(from, &rules, &truststores, &roots, &files);
         let checks = Arc::new(Checks {
             rules: rules.clone(),
-            keys: Arc::new(RealmKeySets(Arc::downgrade(&from.persistence))),
+            keys: Arc::new(RealmKeySets(Arc::downgrade(from.persistence))),
             store: Arc::new(Self::rows(from)),
             audit: Arc::new(TrustAudit(from.audit.clone())),
             clock: clock.clone(),

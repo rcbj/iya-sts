@@ -34,9 +34,9 @@ async fn a_moment() {
 }
 
 /// The runtime's own committer, which can be made to fail.
-struct Failing {
+pub(crate) struct Failing {
     inner: Commits,
-    fails: AtomicBool,
+    pub(crate) fails: AtomicBool,
 }
 
 impl Committer for Failing {
@@ -54,15 +54,18 @@ impl Committer for Failing {
     }
 }
 
-async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
+#[tracing::instrument(level = "debug")]
+pub(crate) async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
     stack_with(atomic, json!({})).await
 }
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        // The sweep of sessions is a test's to run, not the schedule's.
+        // The sweep of sessions is a test's to run, not the schedule's,
+        // which runs every job once as it starts.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "authn": { "sessionSweepS": 3600 },
+                "scheduler": { "disabledJobs":
+                               sts_authn::job::SESSION_EXPIRY_JOB },
                 "threads": threads }),
         HashMap::new(),
     );
@@ -874,15 +877,20 @@ async fn a_revocation_whose_request_failed_stands_at_another_node() {
     let r = one.guard(routes).oneshot(ask).await.unwrap();
     assert_eq!(r.status().as_u16(), 500);
     assert!(one.artifacts.revoked(&key).is_some(), "where it was made");
-    let mut there = false;
-    for _ in 0..200 {
-        there = two.artifacts.revoked(&key).is_some();
-        if there {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(there, "at the other node");
+    // A request at the other node waits for what was committed before it.
+    let (reader, asked) = (two.clone(), key.clone());
+    let routes = axum::Router::new().route(
+        "/ask",
+        axum::routing::get(move || async move {
+            match reader.artifacts.revoked(&asked) {
+                Some(_) => axum::http::StatusCode::GONE,
+                None => axum::http::StatusCode::OK,
+            }
+        }),
+    );
+    let ask = Request::get("/ask").body(Body::empty()).unwrap();
+    let r = two.guard(routes).oneshot(ask).await.unwrap();
+    assert_eq!(r.status().as_u16(), 410, "at the other node");
     one.stop().await;
     two.stop().await;
     std::fs::remove_file(kek).unwrap();

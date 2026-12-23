@@ -73,11 +73,26 @@ impl sts_oauth::signin::MechanismPolicy for NamedPolicies {
     }
 }
 
+/// The register as the live directory has it now. A sign-out arrives at the
+/// sign-in service and from the management API, neither of which refills
+/// this stack's copy first, and a delivery is swept by a job.
+struct NowRegistered {
+    clients: Arc<dyn Clients>,
+    copy: Arc<crate::live_copy::LiveCopy>,
+}
+
+impl sts_logout::frontchannel::Registered for NowRegistered {
+    fn client_config_of(&self, client_id: &str) -> Json {
+        self.copy.reload();
+        self.clients.client_config_of(client_id)
+    }
+}
+
 /// The front and the back channel, the back channel's queue declared before
 /// the store opens.
 fn logout_channels(
     parts: &OAuthParts,
-    clients: &Arc<dyn Clients>,
+    clients: &Arc<dyn sts_logout::frontchannel::Registered>,
     signer: &Arc<dyn sts_oauth::token_endpoint::Signer>,
     encryption: &sts_oauth::id_token_encryption::ClientEncryption,
 ) -> Arc<sts_logout::channels::Channels> {
@@ -163,6 +178,7 @@ pub struct OAuthParts {
     pub crypto: Arc<CryptoPool>,
     /// The realm's claim sets, as a token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
+    pub gnap: crate::family_gnap::Seam,
 }
 
 #[path = "ciba_delivery.rs"]
@@ -177,7 +193,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    copy: crate::live_copy::LiveCopy,
+    copy: Arc<crate::live_copy::LiveCopy>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -197,6 +213,8 @@ pub struct OAuthStack {
     pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// What the rest of the service asks of GNAP, declared after it.
     pub gnap: crate::family_gnap::Seam,
+    /// The realm's claim sets, as every token is issued from them.
+    pub custom: Arc<crate::claim_sets::Issuing>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
     /// CIBA's pings and pushes: their queue and its sweep.
@@ -940,7 +958,7 @@ impl OAuthStack {
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
         let directory = Arc::new(Mutex::new(Directory::new(&root)));
-        let gnap = crate::family_gnap::Seam::default();
+        let gnap = parts.gnap.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {
@@ -1131,7 +1149,19 @@ impl OAuthStack {
             mode: mode.clone(),
             keys: client_keys.clone(),
         };
-        let channels = logout_channels(&parts, &clients, &signer, &encryption);
+        let copy = Arc::new(crate::live_copy::LiveCopy::new(
+            settings.clone(),
+            parts.registry.clone(),
+            parts.live.clone(),
+            directory.clone(),
+        ));
+        let registered: Arc<dyn sts_logout::frontchannel::Registered> =
+            Arc::new(NowRegistered {
+                clients: clients.clone(),
+                copy: copy.clone(),
+            });
+        let channels =
+            logout_channels(&parts, &registered, &signer, &encryption);
         let ciba = sts_oauth::ciba::CibaRequests::declare(
             &parts.lifecycle,
             &parts.handles,
@@ -1390,18 +1420,14 @@ impl OAuthStack {
             registration,
             registrations,
             trust: parts.trust,
-            copy: crate::live_copy::LiveCopy::new(
-                settings.clone(),
-                parts.registry.clone(),
-                parts.live.clone(),
-                directory.clone(),
-            ),
+            copy,
             console_claim,
             channels,
             ciba_delivery,
             logout,
             pairwise,
             gnap,
+            custom: parts.custom,
             used,
             settings,
             mode,

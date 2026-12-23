@@ -32,14 +32,13 @@ use sts_deliveries::{
     Codes, Deliveries, Hooks, Kind, Listed, Prepared, RetryRefused,
     SettingKeys, SweepJob, Unprepared,
 };
-use sts_oauth::clients::Clients;
 use sts_oauth::id_token::client_signature;
 use sts_oauth::id_token_encryption::ClientEncryption;
 use sts_oauth::token_endpoint::Signer;
 use sts_registers::applications::checks::validation::backchannel_uri_problem;
 
 use crate::document::note;
-use crate::frontchannel::{esc, noted};
+use crate::frontchannel::{esc, noted, Registered};
 use crate::js::{number_or_zero, or_empty};
 use crate::ports::BackchannelPort;
 
@@ -102,7 +101,7 @@ pub const SWEEP: SweepJob = SweepJob {
 /// What the queue asks of back-channel logout.
 pub struct LogoutTokens {
     pub settings: Arc<Settings>,
-    pub clients: Arc<dyn Clients>,
+    pub clients: Arc<dyn Registered>,
     pub signer: Arc<dyn Signer>,
     pub encryption: ClientEncryption,
     pub audit: Arc<AuditLog>,
@@ -347,7 +346,7 @@ pub struct Wanted {
 /// The back channel.
 pub struct BackChannel {
     pub settings: Arc<Settings>,
-    pub clients: Arc<dyn Clients>,
+    pub clients: Arc<dyn Registered>,
     pub queue: Arc<Deliveries>,
     pub audit: Arc<AuditLog>,
     pub now_ms: Arc<dyn Fn() -> f64 + Send + Sync>,

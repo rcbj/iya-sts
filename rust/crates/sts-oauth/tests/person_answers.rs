@@ -315,6 +315,12 @@ async fn a_ping_is_answered_only_where_it_can_be_sent() {
     assert!(here.notices.set(told.clone()).is_ok());
     here.answer(&id, "dora", false, &Json::Null).await.unwrap();
     assert_eq!(*told.0.lock().unwrap(), ["denied"]);
+    // A client that polls is told nothing, and its request stays to be
+    // redeemed.
+    let id = asked(&here, "poll");
+    let row = here.answer(&id, "dora", true, &Json::Null).await.unwrap();
+    assert_eq!(row["state"], "approved");
+    assert_eq!(*told.0.lock().unwrap(), ["denied"]);
 }
 
 /// The client's endpoint, and tokens or none.

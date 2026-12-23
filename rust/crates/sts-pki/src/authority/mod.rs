@@ -11,6 +11,7 @@
 //! * [`rows`] — the `pki:<scope>` rows, Node's JSON carried whole;
 //! * [`hierarchy`] — the Root, each scope's branch, issuing
 //!   (`issueUnder()`, `issueEnrolled()` for ACME/EST/SCEP, `certify()`);
+//! * [`imported`] — an operator's own Issuing CA put into a branch;
 //! * [`signing_key`] — an application's or a person's assertion key pair;
 //! * [`revocation`], [`crl`], [`ocsp`] — the register, the per-CA list and
 //!   the responder;
@@ -25,6 +26,7 @@ pub mod catalog;
 pub mod config;
 pub mod crl;
 pub mod hierarchy;
+pub mod imported;
 pub mod key_set;
 pub mod merge;
 pub mod objects;

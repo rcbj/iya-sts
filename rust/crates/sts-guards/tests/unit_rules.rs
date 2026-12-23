@@ -219,6 +219,10 @@ const JOBS: &[(&str, &str)] = &[
         "the store's own statement",
     ),
     (
+        "crates/sts-transactions/src/jobs.rs|jobs",
+        "the store's own statement",
+    ),
+    (
         "crates/sts-trust/src/pins.rs|job",
         "one row for a realm, replaced whole",
     ),

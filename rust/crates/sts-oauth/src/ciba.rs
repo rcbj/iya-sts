@@ -354,6 +354,33 @@ impl CibaRequests {
             .set(&crate::js::string_of(record.get("key")), record.clone());
     }
 
+    /// What tells the client of an answer; nothing does for a poll client,
+    /// which asks. Without it a ping or push client's request is not
+    /// answered.
+    fn notices_for(
+        &self,
+        record: &Json,
+    ) -> Result<Option<&Arc<dyn CibaNotices>>, Unanswered> {
+        if record["mode"] == "poll" {
+            return Ok(None);
+        }
+        let Some(notices) = self.notices.get() else {
+            tracing::error!(
+                "{}ciba: an answer to a {} request from \"{}\" was refused: \
+                 nothing here delivers its notification.",
+                sts_core::log::tag(codes::STS_OAUTH_1033),
+                crate::js::string_of(record.get("mode")),
+                crate::js::string_of(record.get("clientId")),
+            );
+            return Err(Unanswered {
+                code: Some(codes::STS_OAUTH_1033),
+                answered: false,
+                why: "the answer could not be recorded; try again.".into(),
+            });
+        };
+        Ok(Some(notices))
+    }
+
     /// `answerable(id, username)`: theirs, and pending; an expired one is
     /// marked so on the way.
     fn answerable(&self, id: &str, who: &str) -> Result<Json, Unanswered> {
@@ -402,23 +429,9 @@ impl CibaRequests {
     ) -> Result<Json, Unanswered> {
         let found = self.answerable(id, username)?;
         let client = crate::js::string_of(found.get("clientId"));
-        if found["mode"] != "poll" {
-            // Before the claim: the client would wait for a notification
-            // that is never sent.
-            self.notices.get().ok_or_else(|| {
-                tracing::error!(
-                    "{}ciba: an answer to a {} request from \"{client}\" was \
-                 refused: nothing here delivers its notification.",
-                    sts_core::log::tag(codes::STS_OAUTH_1033),
-                    crate::js::string_of(found.get("mode")),
-                );
-                Unanswered {
-                    code: Some(codes::STS_OAUTH_1033),
-                    answered: false,
-                    why: "the answer could not be recorded; try again.".into(),
-                }
-            })?;
-        }
+        // Before the claim: the client would wait for a notification that is
+        // never sent.
+        let notices = self.notices_for(&found)?;
         Answering {
             scope: ANSWER_SCOPE,
             key: &crate::js::string_of(found.get("key")),
@@ -461,7 +474,7 @@ impl CibaRequests {
             "detail": { "mode": record["mode"], "scope": record["scope"],
                         "bindingMessage": record["bindingMessage"] },
         }));
-        if let Some(notices) = self.notices.get() {
+        if let Some(notices) = notices {
             notices.answered(self, &record).await;
         }
         Ok(record)

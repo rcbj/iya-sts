@@ -15,7 +15,6 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use sts_core::errors::codes;
 use sts_core::settings::Settings;
-use sts_oauth::clients::Clients;
 use sts_registers::applications::checks::uris::frontchannel_origin_problem;
 use sts_registers::applications::checks::validation::frontchannel_uri_problem;
 
@@ -26,7 +25,7 @@ use crate::ports::FrontChannelPort;
 /// The front channel.
 pub struct FrontChannel {
     pub settings: Arc<Settings>,
-    pub clients: Arc<dyn Clients>,
+    pub clients: Arc<dyn Registered>,
 }
 
 /// `xmlEscape()`.
@@ -59,6 +58,14 @@ fn origin_of(url: &str) -> Option<String> {
     let read = url::Url::parse(url).ok()?;
     matches!(read.scheme(), "http" | "https")
         .then(|| read.origin().ascii_serialization())
+}
+
+/// What a channel asks of the client register, at the moment it asks: an
+/// address or a `redirect_uri` changed since the sign-in decides whether,
+/// and where, a relying party is told.
+pub trait Registered: Send + Sync {
+    /// `clientConfigOf(clientId)`.
+    fn client_config_of(&self, client_id: &str) -> Value;
 }
 
 impl FrontChannel {

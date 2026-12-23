@@ -222,6 +222,7 @@ impl AdminFamilies {
             index: &self.directory.get()?.0,
             signals: self.signals.get()?,
             persistence: &self.oauth.get()?.0.persistence,
+            door: self.door.get()?,
         })
     }
 
@@ -365,6 +366,7 @@ impl AdminFamilies {
             "buildPkiScope"
                 | "reissuePkiUseCase"
                 | "recertifyPkiUseCase"
+                | "importPkiCa"
                 | "revokePkiCertificate"
                 | "releasePkiCertificateHold"
         ) {
@@ -408,6 +410,7 @@ impl AdminFamilies {
             act @ ("buildPkiScope"
             | "reissuePkiUseCase"
             | "recertifyPkiUseCase"
+            | "importPkiCa"
             | "clearPkiChain") => {
                 let of = match act {
                     "clearPkiChain" => json!({}),

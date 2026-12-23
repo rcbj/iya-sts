@@ -1352,6 +1352,8 @@ pub struct RuntimeParts {
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
     /// Tells a session's relying parties that it ended.
     pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
+    /// The transaction registry, one for the process.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 impl SignInStack {
@@ -1506,6 +1508,7 @@ impl SignInStack {
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
+            transactions: parts.transactions,
         });
         SignInStack {
             sessions,

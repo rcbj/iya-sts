@@ -331,7 +331,7 @@ pub(crate) fn state_of(
         "certificatePem": certificate,
         "chain": chain.iter().map(|p| summary(p)).collect::<Vec<_>>(),
         "privateKeyHeld": !key.is_empty(),
-        "sealedAtRest": key.starts_with("sealed:"),
+        "sealedAtRest": sts_crypto::secrets::is_encrypted_with_kek(&key),
         // The realm's own CA is made at its first use.
         "caAvailable": ca_available,
         "keyAlgorithms": KEY_ALGS,

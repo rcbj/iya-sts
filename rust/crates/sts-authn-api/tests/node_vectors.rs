@@ -82,6 +82,9 @@ fn build(version: &str) -> Built {
     let stack = SignInStack::declare(RuntimeParts {
         backchannel: None,
         gate: Arc::new(gate::Gate::Everybody),
+        transactions: sts_transactions::Transactions::new(
+            sts_transactions::Parts::alone(settings.clone()),
+        ),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),

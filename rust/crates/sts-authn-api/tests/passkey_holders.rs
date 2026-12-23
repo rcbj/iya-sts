@@ -128,6 +128,9 @@ fn stack_over(
         backchannel: None,
         gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
+        transactions: sts_transactions::Transactions::new(
+            sts_transactions::Parts::alone(settings.clone()),
+        ),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
         mode,

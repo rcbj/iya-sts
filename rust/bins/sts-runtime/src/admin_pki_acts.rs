@@ -3,8 +3,8 @@
 
 //! `POST /admin-api/pki/{action}`'s acts on a realm's certificate
 //! authority (`admin-ui/pki_admin.ts`): the branch built again, one use
-//! case's Issuing CA reissued, its certificates renewed, and the branch
-//! removed. After each, whoever holds a certificate under what changed is
+//! case's Issuing CA reissued or replaced by an operator's own, its
+//! certificates renewed, and the branch removed. After each, whoever holds a certificate under what changed is
 //! told by the Shared Signals family (`service_signals.ts`).
 //!
 //! **THE PROCESS BRANCH AND THE ROOT ARE REFUSED HERE**: the TLS listeners
@@ -20,8 +20,9 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_credentials::js::Object;
 use sts_directory::{EntryExt, Field, LiveIndex};
 use sts_mgmt_api::setup::Answered;
-use sts_pki::authority::catalog::{PROCESS_SCOPE, SERVICE_SCOPE};
+use sts_pki::authority::catalog::{use_case, PROCESS_SCOPE, SERVICE_SCOPE};
 use sts_pki::authority::hierarchy::BuildOptions;
+use sts_pki::authority::imported::ImportedCa;
 use sts_pki::authority::{Authority, Refusal};
 use sts_registers::js;
 use sts_ssf::account_signals::{CertificateNames, Signal};
@@ -29,6 +30,9 @@ use sts_ssf::register::StoreError;
 use sts_ssf::service_signals::{
     self, Because, CertificateNotice, Hierarchy, Holder, Snapshot,
 };
+use sts_trust::checks::Ask;
+use sts_trust::door::Material;
+use sts_trust::material::Cert;
 
 use super::{ok, refused, text};
 use crate::account_events::{Change, Signals};
@@ -121,6 +125,7 @@ pub(super) struct PkiActs<'a> {
     pub index: &'a LiveIndex,
     pub signals: &'a Signals,
     pub persistence: &'a sts_store::persistence::Persistence,
+    pub door: &'a sts_trust::door::Door,
 }
 
 /// What a change to the hierarchy is told against.
@@ -301,10 +306,22 @@ impl PkiActs<'_> {
             );
         }
         let use_case = text(body, "useCase");
+        if action == "import-ca" && use_case == "root" {
+            return refused(
+                codes::STS_API_0050,
+                vec![
+                    "Importing a Root is not ported to this runtime yet: the \
+                      process branch would chain to the one it replaced, and \
+                      its TLS listeners would go on presenting that chain."
+                        .into(),
+                ],
+            );
+        }
         let done = match action {
             "build-scope" => self.build(scope, body),
             "reissue-use-case" => self.reissue(scope, &use_case),
             "recertify" => self.recertify(scope, &use_case),
+            "import-ca" => self.import(scope, &use_case, body),
             _ => self.clear(scope),
         };
         match done {
@@ -362,6 +379,57 @@ impl PkiActs<'_> {
              UNTOUCHED — this is a renewal rather than a regeneration, so \
              nothing that verifies against the published keys stops \
              verifying.{told}",
+            done.done
+        ))
+    }
+
+    /// `importCa()`: read, held to the realm's rules for an imported
+    /// authority where paranoid PKI is on, then put into the branch.
+    fn import(
+        &self,
+        scope: &str,
+        id: &str,
+        body: &Json,
+    ) -> Result<String, Refusal> {
+        let ca = ImportedCa::read(
+            &text(body, "certificatePem"),
+            &text(body, "privateKeyPem"),
+        )?;
+        let tiers = self.authority.raw_chain_for(scope);
+        let chain = tiers.iter().flatten().filter_map(|tier| {
+            let pem = tier["certificatePem"].as_str()?;
+            (!pem.is_empty()).then(|| Cert::from(pem))
+        });
+        let material = Material::of(ca.certificate_pem(), chain.collect());
+        let ask = Ask {
+            realm: Some(scope.to_string()),
+            ..Ask::default()
+        };
+        let verdict =
+            super::finish(self.door.assess("ca-import", &material, &ask))
+                .map_err(|fault| {
+                    Refusal::new(
+                        codes::STS_PKI_0259,
+                        format!("That authority is refused: {}", fault.why),
+                    )
+                })?;
+        if !verdict.ok {
+            return Err(Refusal::new(
+                verdict.code.unwrap_or(codes::STS_PKI_0259),
+                format!("That authority is refused: {}", verdict.why),
+            ));
+        }
+        let before = self.before(scope, Some(id));
+        let done = self.authority.import_issuing(scope, id, &ca)?;
+        let told = self.after(before, "import-ca");
+        let label = use_case(id).map_or(id, |uc| uc.label);
+        Ok(format!(
+            "That CA is now the {label} authority for this scope, and {} \
+             certificate(s) were re-minted from it. **IT IS NOT UNDER THIS \
+             SERVICE'S ROOT** unless you issued it from one — so what it signs \
+             chains to YOUR anchor, which is the point of importing one, and \
+             this service's own Root no longer covers those \
+             certificates.{told}",
             done.done
         ))
     }
