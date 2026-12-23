@@ -235,7 +235,7 @@ Scope: `admin:read`.
 
 **Record a delegation relationship (#3028)**
 
-Records one relationship. The delegator, the delegate and the sponsor are in the body. `heldScopes` is the body's list; this operation does not invent one. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.
+Records one relationship. The delegator, the delegate and the sponsor are in the body. A scope the delegator does not hold now is refused: this service reads what a person or an application holds from its own records, an agent holds what was delegated to it, and a group holds no scope. The same is asked at every use, so a scope the delegator loses stops being passed on. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.
 
 **Mirrors** `POST /admin/agent-delegations` on the admin console.
 
@@ -261,7 +261,7 @@ Scope: `admin:write`.
 | `delegator` | string |  | Who delegates: a person, a group, an application or an agent. |
 | `depth` | integer |  | How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more. |
 | `expiresAt` | string |  | When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent. |
-| `heldScopes` | list |  | Scopes the delegator holds. Not stored. Absent means the delegator holds none, so a scope on the relationship is refused. |
+| `heldScopes` | list |  | The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away. |
 | `heldScopes[]` | string |  |  |
 | `notBefore` | string |  | When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent. |
 | `operations` | list |  | Operations the relationship allows. A child cannot add one. |
@@ -596,6 +596,887 @@ Scope: `admin:write`.
 | `why` | string |  |  |
 
 **503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-evidence/offer
+
+`offerAgentEvidence`
+
+**Offer a workload-evidence link (#3028)**
+
+Offers one workload-evidence link. The answer is the offer id and when it expires, in milliseconds since the epoch. The raw token is not in the answer. An address on the body is refused and is not the recipient: mail goes to a directory address. What the addressee is to the agent is read from the agent's register entry and the realm's administrators, not from the body. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator. The link is spent once.
+
+**Mirrors** `POST /admin/agent-evidence/offer` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `addresseeDn` | string |  | The addressee, a username or a distinguished name. They have to be the agent's owner, one of its operators or an administrator of this realm. Mail goes to the address their directory entry holds, not to an address on the body. |
+| `agentId` | string |  | The agent the link is about. The id this service assigned, not a client id. |
+| `digest` | string |  | The SHA-256 digest of the evidence text, 64 hex digits. The text itself is not stored on the offer. |
+
+**200**: The link was offered. The raw token is not here.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `expiresAt` | number | yes |  |
+| `offerId` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and no token is returned.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write and is not the agent's owner or an operator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The link could not be confirmed. No token is returned.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-evidence/reveal
+
+`revealAgentEvidence`
+
+**Reveal a workload-evidence token once (#3028)**
+
+Returns a token for the link `offerId`, once. It is a second token for the same link: the mailed one is stored as its hash and cannot be repeated. The second call is refused, and the token is not put in a list. The write check runs first, against the agent the link is about, and a refusal leaves the token for a caller who is admitted.
+
+**Mirrors** `POST /admin/agent-evidence/reveal` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `offerId` | string |  | The offer a token is returned for, once. A second call is refused, and the token is not listed. |
+
+**200**: The raw token, once. It is not logged.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `token` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why. A second reveal is this refusal.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The token stays.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The link could not be confirmed. No token is returned.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-evidence/submit
+
+`submitAgentEvidence`
+
+**Submit workload evidence and spend the link (#3028)**
+
+Submits `text` and spends the link once. The person submitting is the subject of the access token, and has to be the person the link was sent to. The write check runs first, against the agent the link is about. A refusal does not spend the claim. `text` is only the field that was sent. A digest the offer stored is not copied into it. A second submit is refused. The answer carries the digest and the text, not the raw token.
+
+**Mirrors** `POST /admin/agent-evidence/submit` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `text` | string |  | The evidence text the person submits. Only this field is that text. |
+| `token` | string |  | The token from the mailed link or from reveal. Either one spends the link. A digest stored on the offer is not copied into this field. |
+
+**200**: The text was submitted and the link was spent. The raw token is not here.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `addresseeDn` | string | yes |  |
+| `addresseeRole` | string | yes |  |
+| `agentId` | string | yes |  |
+| `digest` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `realm` | string | yes |  |
+| `text` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why. A second submit is this refusal.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The claim is not spent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The link could not be confirmed unused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## GET /admin-api/agent-holds
+
+`getAgentHolds`
+
+**Restriction holds (#3028)**
+
+The restriction holds on this realm's agent hosts, held ones first. `host` is one host's, by its id. At most 200 are returned, and `total` says how many there are.
+
+**Mirrors** `GET /admin/agent-holds` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `host` | query | string |  | One agent host's holds. Empty is every host's. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The holds.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `holds` | list | yes |  |
+| `holds[].actor` | string | yes |  |
+| `holds[].agentIds` | list | yes |  |
+| `holds[].agentIds[]` | string |  |  |
+| `holds[].events` | list | yes |  |
+| `holds[].events[].action` | string | yes |  |
+| `holds[].events[].actor` | string | yes |  |
+| `holds[].events[].at` | number | yes |  |
+| `holds[].events[].status` | string | yes |  |
+| `holds[].hostId` | string | yes |  |
+| `holds[].id` | string | yes |  |
+| `holds[].realm` | string | yes |  |
+| `holds[].standingApprovalIds` | list | yes |  |
+| `holds[].standingApprovalIds[]` | string |  |  |
+| `holds[].status` | string | yes |  |
+| `holds[].userId` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `total` | integer | yes |  |
+
+## POST /admin-api/agent-holds/check
+
+`checkAgentHold`
+
+**Whether an agent may proceed on a host (#3028)**
+
+Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.
+
+**Mirrors** `POST /admin/agent-holds/check` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentId` | string |  | The agent that wants to proceed. A client id is not this id. |
+| `holdId` | string |  | A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host. |
+| `hostId` | string |  | The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
+| `userId` | string |  | The user, when the check names one. Omitted asks about the holds that name this agent and the ones that cover every agent on the host. |
+
+**200**: The agent is not held. A held agent is not this answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `at` | number | yes |  |
+| `held` | boolean | yes |  |
+| `holdId` | string, or null | yes |  |
+| `ok` | boolean | yes |  |
+| `standingApprovalIds` | list | yes |  |
+| `standingApprovalIds[]` | string |  |  |
+| `status` | string | yes |  |
+
+**400**: The check was refused; `errors` says why. A missing host is this refusal.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-holds/place
+
+`placeAgentHold`
+
+**Hold agents for one user on one host (#3028)**
+
+Holds every agent acting for `userId` on one agent host, or the agents named by `agentId` and `agentIds` when those are set. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. Standing-approval ids already stored stay. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
+
+**Mirrors** `POST /admin/agent-holds/place` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentId` | string |  | One agent this hold names. Omitted, with no `agentIds`, holds every agent acting for the user on the host. |
+| `agentIds` | list |  | Agents this hold names. Omitted does not narrow a hold that already covers every agent, and does not widen one that listed agents. |
+| `agentIds[]` | string |  |  |
+| `hostId` | string |  | The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
+| `standingApprovalIds` | list |  | Standing-approval ids to keep on the hold. Ids already stored stay. This does not delete one. |
+| `standingApprovalIds[]` | string |  |  |
+| `userId` | string |  | The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field. |
+
+**200**: The hold is stored. `actor` is the caller.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `hold` | object | yes |  |
+| `hold.actor` | string | yes |  |
+| `hold.agentIds` | list | yes |  |
+| `hold.agentIds[]` | string |  |  |
+| `hold.events` | list | yes |  |
+| `hold.events[].action` | string | yes |  |
+| `hold.events[].actor` | string | yes |  |
+| `hold.events[].at` | number | yes |  |
+| `hold.events[].status` | string | yes |  |
+| `hold.hostId` | string | yes |  |
+| `hold.id` | string | yes |  |
+| `hold.realm` | string | yes |  |
+| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds[]` | string |  |  |
+| `hold.status` | string | yes |  |
+| `hold.userId` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing was held.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-holds/restore
+
+`restoreAgentHold`
+
+**Clear a restriction hold after review (#3028)**
+
+Clears the hold named by `holdId`. The status read is the row's. A status on the body is not applied, and no field is an instruction to delete standing approvals. The answer returns the ids the row still holds. The hold's host has to be in this realm's register still. A cleared hold stays cleared. The actor is the caller.
+
+**Mirrors** `POST /admin/agent-holds/restore` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `holdId` | string |  | The hold id. A status on the body is not this id and is not applied. |
+
+**200**: The hold is cleared, or was already cleared. Standing-approval ids are unchanged.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `hold` | object | yes |  |
+| `hold.actor` | string | yes |  |
+| `hold.agentIds` | list | yes |  |
+| `hold.agentIds[]` | string |  |  |
+| `hold.events` | list | yes |  |
+| `hold.events[].action` | string | yes |  |
+| `hold.events[].actor` | string | yes |  |
+| `hold.events[].at` | number | yes |  |
+| `hold.events[].status` | string | yes |  |
+| `hold.hostId` | string | yes |  |
+| `hold.id` | string | yes |  |
+| `hold.realm` | string | yes |  |
+| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds[]` | string |  |  |
+| `hold.status` | string | yes |  |
+| `hold.userId` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## GET /admin-api/agent-hosts
+
+`getAgentHosts`
+
+**Agent hosts and their counters (#3028)**
+
+Every host's counters. `host` is one host, by the id this service assigned, and that answer is the host rather than the counters. Empty is the list. An unknown id is refused. Session lists are not in either answer.
+
+**Mirrors** `GET /admin/agent-hosts` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `host` | query | string |  | One host, by the id this service assigned. Empty is the list of counters. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The counters, or one host.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | object |  |  |
+| `host.clientId` | string | yes |  |
+| `host.displayName` | string | yes |  |
+| `host.id` | string | yes |  |
+| `host.live` | integer | yes |  |
+| `host.operators` | list | yes |  |
+| `host.operators[]` | string |  |  |
+| `host.owners` | list | yes |  |
+| `host.owners[]` | string |  |  |
+| `host.realm` | string | yes |  |
+| `host.roles` | list | yes |  |
+| `host.roles[]` | string |  |  |
+| `host.spiffeIds` | list | yes |  |
+| `host.spiffeIds[]` | string |  |  |
+| `host.unique` | integer | yes |  |
+| `hosts` | list |  |  |
+| `hosts[].clientId` | string | yes |  |
+| `hosts[].displayName` | string | yes |  |
+| `hosts[].ended` | integer | yes |  |
+| `hosts[].id` | string | yes |  |
+| `hosts[].live` | integer | yes |  |
+| `hosts[].oldestEnded` | string | yes |  |
+| `hosts[].realm` | string | yes |  |
+| `hosts[].unique` | integer | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The host id was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such host.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-hosts/create
+
+`createAgentHost`
+
+**Create an agent host (#3028)**
+
+Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.
+
+**Mirrors** `POST /admin/agent-hosts/create` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  | The host's OAuth client id. Omitted is none. A client id is not an agent id and is not a session. |
+| `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
+| `operators` | list, or string |  |  |
+| `operators[]` | string |  |  |
+| `owners` | list, or string |  |  |
+| `owners[]` | string |  |  |
+| `roles` | list |  | Role names. A list. Omitted is none. |
+| `roles[]` | string |  |  |
+| `spiffeIds` | list |  | SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent. |
+| `spiffeIds[]` | string |  |  |
+
+**200**: The host was created. No session was opened.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | object |  |  |
+| `host.clientId` | string | yes |  |
+| `host.displayName` | string | yes |  |
+| `host.id` | string | yes |  |
+| `host.live` | integer | yes |  |
+| `host.operators` | list | yes |  |
+| `host.operators[]` | string |  |  |
+| `host.owners` | list | yes |  |
+| `host.owners[]` | string |  |  |
+| `host.realm` | string | yes |  |
+| `host.roles` | list | yes |  |
+| `host.roles[]` | string |  |  |
+| `host.spiffeIds` | list | yes |  |
+| `host.spiffeIds[]` | string |  |  |
+| `host.unique` | integer | yes |  |
+| `hosts` | list |  |  |
+| `hosts[].clientId` | string | yes |  |
+| `hosts[].displayName` | string | yes |  |
+| `hosts[].ended` | integer | yes |  |
+| `hosts[].id` | string | yes |  |
+| `hosts[].live` | integer | yes |  |
+| `hosts[].oldestEnded` | string | yes |  |
+| `hosts[].realm` | string | yes |  |
+| `hosts[].unique` | integer | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing was created.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-hosts/delete
+
+`deleteAgentHost`
+
+**Delete an agent host (#3028)**
+
+Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.
+
+**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
+| `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
+
+**200**: The host was deleted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing was deleted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: No such host.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-hosts/end-session
+
+`endAgentHostSession`
+
+**End an agent-host session (#3028)**
+
+Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. This does not open a session and does not delete the host.
+
+**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
+| `id` | string |  | The host id, when `host` is absent. |
+| `sessionId` | string |  | The session to end. A client id is not this id. Naming it does not open a session. |
+
+**200**: The session is ended. `live` on it is false.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | object | yes |  |
+| `host.clientId` | string | yes |  |
+| `host.displayName` | string | yes |  |
+| `host.id` | string | yes |  |
+| `host.live` | integer | yes |  |
+| `host.operators` | list | yes |  |
+| `host.operators[]` | string |  |  |
+| `host.owners` | list | yes |  |
+| `host.owners[]` | string |  |  |
+| `host.realm` | string | yes |  |
+| `host.roles` | list | yes |  |
+| `host.roles[]` | string |  |  |
+| `host.spiffeIds` | list | yes |  |
+| `host.spiffeIds[]` | string |  |  |
+| `host.unique` | integer | yes |  |
+| `ok` | boolean | yes |  |
+| `session` | object | yes |  |
+| `session.id` | string | yes |  |
+| `session.live` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and the session stays as it was.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: No such host.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-hosts/open-session
+
+`openAgentHostSession`
+
+**Open an agent-host session (#3028)**
+
+Refused. This request has not authenticated the host. The body is not evidence: authenticated, a client id, a mechanism, a session and a session id are not read from it and are not copied into the evidence. `host`, or `id` when `host` is absent, only names the host. An unknown host is not found. Any other call is the refusal that the host was not authenticated. A device grant is not invented here, and no session is opened.
+
+**Mirrors** `POST /admin/agent-hosts/open-session` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
+| `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
+
+**400**: The host was not authenticated, or the host id was refused. Nothing was opened.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: No such host.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-hosts/update
+
+`updateAgentHost`
+
+**Change an agent host's configuration (#3028)**
+
+Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.
+
+**Mirrors** `POST /admin/agent-hosts/update` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `clientId` | string |  | The host's OAuth client id. Omitted keeps the stored id. Empty clears it. A client id is not a session. |
+| `displayName` | string |  | The name an administrator sees. Omitted keeps the stored name. Empty is refused. |
+| `host` | string |  | The host id this service assigned. `id` is read when this is absent. |
+| `id` | string |  | The host id, when `host` is absent. A session id is not this id. |
+| `operators` | list, or string |  |  |
+| `operators[]` | string |  |  |
+| `owners` | list, or string |  |  |
+| `owners[]` | string |  |  |
+| `roles` | list |  | Replacement role names. A list. Omitted keeps the stored list. Empty clears it. |
+| `roles[]` | string |  |  |
+| `spiffeIds` | list |  | Replacement SPIFFE IDs. A list. Omitted keeps the stored list. Empty clears it. Validating one does not select an agent. |
+| `spiffeIds[]` | string |  |  |
+
+**200**: The host was changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `host` | object |  |  |
+| `host.clientId` | string | yes |  |
+| `host.displayName` | string | yes |  |
+| `host.id` | string | yes |  |
+| `host.live` | integer | yes |  |
+| `host.operators` | list | yes |  |
+| `host.operators[]` | string |  |  |
+| `host.owners` | list | yes |  |
+| `host.owners[]` | string |  |  |
+| `host.realm` | string | yes |  |
+| `host.roles` | list | yes |  |
+| `host.roles[]` | string |  |  |
+| `host.spiffeIds` | list | yes |  |
+| `host.spiffeIds[]` | string |  |  |
+| `host.unique` | integer | yes |  |
+| `hosts` | list |  |  |
+| `hosts[].clientId` | string | yes |  |
+| `hosts[].displayName` | string | yes |  |
+| `hosts[].ended` | integer | yes |  |
+| `hosts[].id` | string | yes |  |
+| `hosts[].live` | integer | yes |  |
+| `hosts[].oldestEnded` | string | yes |  |
+| `hosts[].realm` | string | yes |  |
+| `hosts[].unique` | integer | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: No such host.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
