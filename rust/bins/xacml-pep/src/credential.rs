@@ -141,6 +141,7 @@ pub fn random_hex(bytes: usize) -> Option<String> {
 /// `bytes` bytes as hex that tell one line of a log, or one start of this
 /// PEP, from every other. NOT A SECRET, so where nothing random can be drawn
 /// it is the time, which is still apart from the one before.
+/// A hot path (every request's line has one), so it carries no span.
 pub fn log_mark(bytes: usize) -> String {
     random_hex(bytes).unwrap_or_else(|| {
         let now = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);

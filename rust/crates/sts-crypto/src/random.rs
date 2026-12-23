@@ -25,7 +25,7 @@ pub const RANDOM_TOKEN_MIN_BITS: u32 = 128;
 /// caller whose own signature has no refusal. An empty or a fixed value in
 /// place of a random one is a password, a code or an identifier anybody
 /// knows, and `tests/random_refuses.rs` of `sts-guards` refuses a draw that
-/// is given one.
+/// is given one. A hot path (every draw goes through it), so no span.
 pub fn or_stop<T>(drawn: CryptoResult<T>) -> T {
     match drawn {
         Ok(value) => value,

@@ -195,7 +195,6 @@ const PENDING: &[(&str, &str)] = &[
     ("bins/xacml-pep/src/listener.rs|pkey", "remote PEP"),
     ("bins/xacml-pep/src/listener.rs|stack", "remote PEP"),
     ("bins/xacml-pep/src/listener.rs|x509", "remote PEP"),
-    ("bins/xacml-pep/src/authzen.rs|rand", "remote PEP"),
     // The reverse proxy and the token credentials develop gave the PEP
     // (#1712, #1760): the same second container, the same owner's call.
     ("bins/xacml-pep/src/credential.rs|bn", "remote PEP"),
@@ -228,7 +227,6 @@ const PENDING: &[(&str, &str)] = &[
         "remote PEP",
     ),
     ("bins/xacml-pep/src/proxy_page.rs|base64", "remote PEP"),
-    ("bins/xacml-pep/src/proxy_page.rs|rand", "remote PEP"),
     ("bins/xacml-pep/src/proxy_page.rs|sha", "remote PEP"),
     ("bins/xacml-pep/src/proxy_tests.rs|base64", "remote PEP"),
     ("bins/xacml-pep/src/proxy_tests.rs|hash", "remote PEP"),
