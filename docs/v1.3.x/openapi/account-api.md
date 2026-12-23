@@ -2162,7 +2162,7 @@ Scope: `account:manage`.
 
 **One of your delegations**
 
-The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist.
+The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist. No id is an empty page.
 
 The door of the portal's `GET /portal/agent-delegations/delegation`.
 
@@ -2172,15 +2172,15 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `id` | query | string | yes | The delegation id from the list. |
+| `id` | query | string |  | The delegation id from the list. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
-**200**: The delegation.
+**200**: The delegation, or an empty page when no id was named.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `delegation` | object | yes | One of your delegations to an agent, or one the agent passed on. |
+| `delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `delegation.agentName` | string | yes | The agent's registered name, or empty. |
 | `delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
@@ -2366,7 +2366,7 @@ Scope: `account:manage`.
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `view` | object | yes |  |
-| `view.delegation` | object | yes | One of your delegations to an agent, or one the agent passed on. |
+| `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
 | `view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |

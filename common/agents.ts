@@ -74,7 +74,7 @@
 // entry's createTimestamp is DirectoryEntry's field.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import spiffeId = require('../spiffe/spiffe_id');
 import errorCodes = require('./error_codes');
@@ -2154,7 +2154,7 @@ class Agents {
       log.debug("Leaving Agents.create(). Owner inactive.");
       return refused;
     }
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const held: Held = {
       identifier: id,
       dn: '',
@@ -3246,7 +3246,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     bundle.credentials.push({
       id: id,
       kind: kind,
@@ -3326,7 +3326,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     Agents.shift(current, 'revoked', 'rotate', actor,
       properties.AGENT_HISTORY_MAX);
     bundle.credentials.push({
@@ -3495,8 +3495,7 @@ class Agents {
       return refused;
     }
     const expiresAt = expiry.value;
-    const digest = nodeCrypto.createHash('sha256')
-      .update(material, 'utf8').digest('hex');
+    const digest = stsCrypto.sha256Hex(material);
     const done = this.storeDigest(held, current.id, digest, expiresAt,
       actor);
     log.debug("Leaving Agents.attest().");
@@ -3628,7 +3627,7 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Full after.");
         return refused;
       }
-      const id = nodeCrypto.randomUUID();
+      const id = stsCrypto.randomUuid();
       again.attestations.push({
         id: id,
         credentialId: current.id,

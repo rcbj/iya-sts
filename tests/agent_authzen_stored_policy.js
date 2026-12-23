@@ -24,6 +24,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const HttpStatus = require('../common/http_status');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({
@@ -100,7 +101,7 @@ async function edit(t, k, surface, w, explanations) {
   await numbered(k);
   const no = ask(surface, w.agent.urn);
   const then = (no.context || {}).sts_agent || {};
-  t.check(no.status === 200 && no.decision === false && !no.error &&
+  t.check(no.status === HttpStatus.OK && no.decision === false && !no.error &&
     then.policy_revision > says.policy_revision &&
     then.decision_id !== says.decision_id, '2. the same question is denied',
   JSON.stringify(no));
@@ -131,12 +132,14 @@ async function run(t) {
     };
     try {
       const lost = ask(surface, w.agent.urn);
-      t.check(lost.decision === false && lost.status === 500 &&
+      t.check(lost.decision === false &&
+        lost.status === HttpStatus.INTERNAL_SERVER_ERROR &&
         lost.code === 'STS-AGENT-0447', '4. a permit is an error',
       JSON.stringify(lost));
       world.editPolicy(k, { deniedOperations: 'read' });
       const no = ask(surface, w.agent.urn);
-      t.check(no.decision === false && no.status === 200, '4. a denial is ' +
+      t.check(no.decision === false &&
+        no.status === HttpStatus.OK, '4. a denial is ' +
         'a denial', JSON.stringify(no));
     } finally {
       explanations.record = real;
