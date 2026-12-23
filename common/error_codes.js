@@ -26844,8 +26844,33 @@ const CODES = [
       'the request names one of several audiences (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0625',
-    summary: 'A valid platform\'s assertion was refused because no ' +
-      'policy permits it (#3028).',
+    summary: 'An agent was not made at its first use, because the ' +
+      'registration of its platform does not allow it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0626',
+    summary: 'A platform\'s assertion was refused because the credential ' +
+      'the agent is known by there is not active (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0627',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because the client presenting it is no agent\'s (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0628',
+    summary: 'A platform\'s assertion was refused because the platform ' +
+      'has as many agents made at first use as its registration ' +
+      'allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0629',
+    summary: 'A platform\'s assertion was refused because another ' +
+      'request is making its agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0630',
+    summary: 'A platform\'s assertion was refused because its agent ' +
+      'could not be made (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0631',
+    summary: 'A platform\'s assertion was refused because the request ' +
+      'names authorization_details (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

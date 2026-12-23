@@ -7,7 +7,7 @@
 //
 // ===========================================================================
 // AN IDENTITY ASSERTION AUTHORIZATION GRANT: WHICH ONE IS VALID, AND WHOM IT
-// IS ABOUT (#3028, section 20). `AgentPlatformGrant.gather()` in process.
+// IS ABOUT (#3028, section 20). `AgentPlatformGrant.redeem()` in process.
 //
 // 1. The person is the one linked to the issuer and the subject, never one
 //    found by a name or an address the assertion states.
@@ -15,6 +15,7 @@
 // 3. Its `act` may only name the agent whose client presents it.
 // 4. The key it is bound to has to be proven, and it is good once.
 // 5. The checks both kinds share: `workload_grant.js` has each of them.
+// 6. The person's delegation, the agent and the policy each decide.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -65,17 +66,22 @@ function childMain() {
       link('alice', 'person-1', true);
       const got = await w.accepted('1. a linked subject\'s grant is valid',
         jag(), mine);
-      note(got && got.principal.dn === w.alice &&
-        got.principal.username === 'alice-' + w.stamp &&
-        got.agent.id === desk.urn && got.delegation &&
-        got.delegation.id === row && got.host.id === desk.host,
-      '1. for that person, the presenting client\'s agent, its host and ' +
-      'their delegation', JSON.stringify(got));
+      note(got && got.user.username === 'alice-' + w.stamp &&
+        got.subject === 'alice-' + w.stamp && got.actor === desk.urn &&
+        got.sts_agent === desk.urn && got.relationshipId === row &&
+        got.situation === 'agent-for-person' && got.withRefresh === false &&
+        got.scope === w.READ && !!got.act, '1. for that person, by the ' +
+        'presenting client\'s agent, on their delegation, with no refresh ' +
+        'token', JSON.stringify(got));
       link('bob', 'person-2', true);
-      const bob = await w.accepted('1. a person who delegated nothing has a ' +
-        'valid grant', jag({ sub: 'person-2' }), mine);
-      note(bob && bob.principal.dn === w.bob && bob.delegation === null,
-        '1. and no delegation is found or made', JSON.stringify(bob));
+      const before = w.delegations.list
+        ? JSON.stringify(w.delegations.delegatorsOf(desk.urn)) : '';
+      const alone = await w.refusedFor('1. the grant of a person who ' +
+        'delegated nothing', 'STS-AGENT-0398', jag({ sub: 'person-2' }),
+      mine);
+      note(alone.error === 'access_denied' && (!before ||
+        before === JSON.stringify(w.delegations.delegatorsOf(desk.urn))),
+      '1. as access denied, and no delegation is made', alone.error);
       link('bob', 'person-1', true);
       if (w.federation.peopleLinkedBy(w.load('federation/federation_links')
         .linkValue(FED, issuer.issuer, 'person-1')).length > 1) {
@@ -96,11 +102,9 @@ function childMain() {
         jag({ client_id: undefined }), mine);
       await w.refusedFor('2. a grant naming its clients in a list',
         'STS-AGENT-0621', jag({ client_id: [desk.client] }), mine);
-      const plain = await w.accepted('2. an unauthenticated client\'s grant ' +
-        'is valid', jag(), { clientId: desk.client });
-      note(plain && plain.client.authenticated === false, '2. and the facts ' +
-        'say it did not authenticate', JSON.stringify(plain &&
-        plain.client));
+      const plain = 'agk-plain-' + w.stamp;
+      await w.refusedFor('2. a grant whose client is no agent\'s',
+        'STS-AGENT-0627', jag({ client_id: plain }), { clientId: plain });
 
       // --- 3. The actor.
       const actors = { 'another client': { sub: other.client },
@@ -142,6 +146,25 @@ function childMain() {
         jag({ aud: [w.ISSUER, 'https://another.agk.test'] }), mine);
       await w.refusedFor('5. a grant whose resource is not text',
         'STS-AGENT-0613', jag({ resource: [1] }), mine);
+
+      // --- 6. What decides.
+      await w.refusedFor('6. a scope the person did not delegate',
+        'STS-AGENT-0106', jag(), Object.assign({ scope: w.WRITE }, mine));
+      w.policy({ refuseRisk: 'LOW' });
+      await w.refusedFor('6. a grant the realm\'s policy denies',
+        'STS-AGENT-0122', jag(), mine);
+      w.policy();
+      await w.accepted('6. and it is issued once the policy permits it',
+        jag(), mine);
+      w.agents.act('suspend', { id: desk.id }, 'agk');
+      await w.refusedFor('6. a suspended agent\'s grant',
+        'STS-AGENT-0302', jag(), mine);
+      w.agents.act('resume', { id: desk.id }, 'agk');
+      w.delegations.revoke(row);
+      const gone = await w.ask(jag(), mine);
+      note(gone.ok === false && gone.error === 'access_denied',
+        '6. a grant after the delegation was revoked is refused',
+      JSON.stringify(gone));
     });
 }
 

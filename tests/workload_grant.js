@@ -6,17 +6,19 @@
 // File: workload_grant.js
 //
 // ===========================================================================
-// A WORKLOAD AUTHORIZATION GRANT: WHICH ONE IS VALID, AND WHAT IS TRUE OF IT
-// (#3028, section 20). `AgentPlatformGrant.gather()` in process.
+// A WORKLOAD AUTHORIZATION GRANT: WHICH ONE IS VALID, AND WHAT IT IS ISSUED
+// (#3028, section 20). `AgentPlatformGrant.redeem()` in process.
 //
 // 1. With nothing registered, or the registration suspended, none is.
 // 2. Every validity check, one assertion each, each wrong in one thing.
 // 3. A tenant is part of who the workload is.
 // 4. A local identifier in `sub` is nobody here.
 // 5. One assertion is good once, also for requests that arrive together.
-// 6. The facts are the records' own state. Nothing in them is a decision:
-//    a suspended agent and a delegation that is gone are answered, not
-//    refused, because the refusal is the policy's.
+// 6. What a valid one is issued: what the registration, the delegation, the
+//    sponsor and the assertion all pass on. Each of them is changed alone,
+//    and so is the realm's policy, and the answer changes with it.
+// 7. An agent made at its first use: only where the registration says so,
+//    once however many ask together, and no more than its limit.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -46,13 +48,15 @@ function childMain() {
       const platform = w.register({ name: 'Night', profile: 'wag',
         issuer: issuer.issuer, jwks: JSON.stringify(issuer.jwks),
         sponsor: 'alice-' + w.stamp, host: robot.host });
-      w.must(w.agents.act('issueCredential', { id: robot.id,
+      const known = w.must(w.agents.act('issueCredential', { id: robot.id,
         kind: 'workload', issuer: issuer.issuer, subject: SUB }, 'agk'),
-      'the agent\'s workload');
+      'the agent\'s workload').agent.credentials.filter(function (one) {
+        return one.kind === 'workload';
+      })[0];
       const row = w.delegate(w.alice, robot);
       const first = await w.accepted('1. once registered it is valid',
         wag());
-      note(first && first.agent.id === robot.urn, '1. and it is the agent ' +
+      note(first && first.sts_agent === robot.urn, '1. and it is the agent ' +
         'that workload was recorded for', JSON.stringify(first));
       const other = w.outside.issuer(issuer.issuer);
       w.platforms.act('suspend', { id: platform.id }, 'agk');
@@ -146,14 +150,14 @@ function childMain() {
       w.must(w.agents.act('issueCredential', { id: north.id,
         kind: 'workload', issuer: shared.issuer, subject: SUB,
         tenant: 'north' }, 'agk'), 'a workload of one tenant');
+      w.delegate(w.alice, north);
       const mine = await w.accepted('3. a tenant\'s own workload is known',
         wag({ org: 'north' }, {}, shared));
-      note(mine && mine.agent.id === north.urn, '3. as its agent',
+      note(mine && mine.sts_agent === north.urn, '3. as its agent',
         JSON.stringify(mine));
-      const theirs = await w.accepted('3. another tenant\'s grant is valid',
-        wag({ org: 'south' }, {}, shared));
-      note(theirs && theirs.agent.id === '', '3. and the same subject ' +
-        'there is not that agent', JSON.stringify(theirs));
+      await w.refusedFor('3. the same subject in another tenant, where it ' +
+        'is not that agent,', 'STS-AGENT-0625',
+      wag({ org: 'south' }, {}, shared));
       await w.refusedFor('3. one naming no tenant', 'STS-AGENT-0600',
         wag({}, {}, shared));
       await w.refusedFor('3. one naming a tenant nobody registered',
@@ -162,10 +166,8 @@ function childMain() {
       // --- 4. A local identifier is nobody.
       for (const sub of [robot.urn, robot.id, robot.client, w.alice,
         SUB.toUpperCase(), ' ' + SUB]) {
-        const got = await w.accepted('4. a grant for the subject "' + sub +
-          '" is valid', wag({ sub: sub }));
-        note(got && got.agent.id === '' && got.delegation === null,
-          '4. and it is no agent here', JSON.stringify(got));
+        await w.refusedFor('4. a grant for the subject "' + sub + '", who ' +
+          'is no agent here,', 'STS-AGENT-0625', wag({ sub: sub }));
       }
 
       // --- 5. Once.
@@ -183,34 +185,139 @@ function childMain() {
       })));
       await w.refusedFor('5. a used assertion', 'STS-AGENT-0618', once);
 
-      // --- 6. Facts.
-      const facts = await w.accepted('6. a grant is valid for a scope the ' +
-        'delegation does not cover', wag({ scope: w.READ }),
-      { scope: w.READ + ' ' + w.WRITE });
-      note(facts && facts.requested.scopes.join(' ') === w.READ + ' ' +
-        w.WRITE && facts.delegation.scopes.join(' ') === w.READ &&
-        facts.assertion.scopes.join(' ') === w.READ &&
-        facts.platform.id === platform.id &&
-        facts.principal.kind === 'person' &&
-        facts.delegation.id === row && facts.delegation.status === 'active' &&
-        facts.host.id === robot.host && facts.host.held === false &&
-        facts.agent.lifecycle === 'active' &&
-        facts.agent.evidenceStale === false &&
-        facts.client.authenticated === false && facts.client.proof === 'dpop',
-      '6. and the facts say what was asked, asserted, registered and ' +
-      'delegated, each by itself', JSON.stringify(facts));
-      w.agents.act('suspend', { id: robot.id }, 'agk');
-      const asleep = await w.accepted('6. a suspended agent\'s grant is ' +
-        'valid', wag());
-      note(asleep && asleep.agent.lifecycle === 'suspended', '6. and the ' +
-        'facts say it is suspended', JSON.stringify(asleep && asleep.agent));
-      w.agents.act('resume', { id: robot.id }, 'agk');
+      // --- 6. What decides.
+      const BOTH = { scope: w.READ + ' ' + w.WRITE };
+      const issued = await w.accepted('6. a scope the delegation does not ' +
+        'cover is left out', wag(), BOTH);
+      note(issued && issued.scope === w.READ &&
+        issued.audience === w.AUDIENCE && issued.relationshipId === row &&
+        issued.user.sub === robot.urn && issued.withRefresh === false &&
+        issued.situation === 'agent-for-sponsor' && !!issued.sessionId &&
+        issued.lifetimeCapS > 0 && issued.lifetimeCapS <= 120,
+      '6. and the token is the agent\'s, on that delegation, with no ' +
+      'refresh token and no longer life than the assertion',
+      JSON.stringify(issued));
+      const joined = await w.accepted('6. another grant is valid', wag());
+      note(joined && issued && joined.sessionId === issued.sessionId,
+        '6. and runs in the session that is open');
+      const narrow = function (what, code, error, change, back, claims,
+          extra) {
+        return Promise.resolve(change()).then(function () {
+          return w.refusedFor('6. ' + what, code, wag(claims), extra);
+        }).then(function (got) {
+          note(got.error === error, '6. as ' + error, got.error);
+          return back();
+        }).then(function () {
+          return w.accepted('6. and it is issued without that', wag());
+        });
+      };
+      const nothing = function () {};
+      await narrow('a scope nobody delegated', 'STS-AGENT-0106',
+        'invalid_scope', nothing, nothing, {}, { scope: w.WRITE });
+      await narrow('a scope the assertion leaves out', 'STS-AGENT-0106',
+        'invalid_scope', nothing, nothing, { scope: w.WRITE },
+        { scope: w.READ });
+      await narrow('a resource the assertion leaves out', 'STS-AGENT-0106',
+        'invalid_target', nothing, nothing,
+        { resource: 'https://other.example' });
+      const update = function (body) {
+        return function () {
+          w.must(w.platforms.act('update', Object.assign({
+            id: platform.id }, body), 'agk'), 'a changed registration');
+        };
+      };
+      await narrow('a scope the registration does not allow',
+        'STS-AGENT-0106', 'invalid_scope', update({ scopes: [w.WRITE] }),
+        update({ scopes: [w.READ, w.WRITE] }));
+      await narrow('a resource the registration does not allow',
+        'STS-AGENT-0106', 'invalid_target',
+        update({ audiences: ['https://other.example'] }),
+        update({ audiences: [w.AUDIENCE] }));
+      const act = function (action, body) {
+        return function () {
+          w.must(w.agents.act(action, Object.assign({ id: robot.id },
+            body || {}), 'agk'), action);
+        };
+      };
+      await narrow('a suspended agent\'s grant', 'STS-AGENT-0302',
+        'access_denied', act('suspend'), act('resume'));
+      await narrow('a grant whose workload is suspended here',
+        'STS-AGENT-0626', 'access_denied',
+        act('suspendCredential', { credential: known.id }),
+        act('activateCredential', { credential: known.id }));
+      const holds = w.load('common/agent_holds');
+      let hold = null;
+      await narrow('a grant while a hold is in force at the platform\'s host',
+        'STS-AGENT-0223', 'access_denied', function () {
+          hold = w.must(holds.place({ userId: w.alice, hostId: robot.host },
+            { administrator: true, name: 'agk', realm: 'example' }),
+          'a hold').hold;
+        }, function () {
+          w.must(holds.restore({ holdId: hold.id, id: hold.id },
+            { administrator: true, name: 'agk', realm: 'example' }),
+          'the hold is lifted');
+        });
+      await narrow('a grant the realm\'s policy denies', 'STS-AGENT-0122',
+        'access_denied', function () {
+          w.policy({ refuseRisk: 'LOW' });
+        }, function () {
+          w.policy();
+        });
+      await narrow('a grant in a realm whose policy is off',
+        'STS-AGENT-0431', 'access_denied', function () {
+          w.policy({}, false);
+        }, function () {
+          w.policy();
+        });
+      const details = await w.refusedFor('6. a grant naming ' +
+        'authorization_details', 'STS-AGENT-0631', wag(),
+      { details: [{ type: 'x' }] });
+      note(details.error === 'invalid_request', '6. as an invalid request');
       w.delegations.revoke(row);
-      const alone = await w.accepted('6. a grant is valid after its ' +
-        'delegation was revoked', wag());
-      note(alone && (!alone.delegation ||
-        alone.delegation.status === 'revoked'), '6. and the facts say so',
-      JSON.stringify(alone && alone.delegation));
+      const alone = await w.ask(wag());
+      note(alone.ok === false && alone.error === 'access_denied',
+        '6. a grant after its delegation was revoked is refused',
+      JSON.stringify(alone));
+
+      // --- 7. First use.
+      const fresh = w.outside.issuer('https://fresh.agk.test/' + w.stamp);
+      const site = w.register({ name: 'Fresh', profile: 'wag',
+        issuer: fresh.issuer, jwks: JSON.stringify(fresh.jwks),
+        sponsor: 'alice-' + w.stamp, host: robot.host,
+        firstUse: true, agentLimit: 2 });
+      const newcomer = function (name) {
+        return w.ask(wag({ sub: name, nickname: 'Desk ' + name }, {},
+          fresh));
+      };
+      const count = function () {
+        return w.agents.madeBy(site.id);
+      };
+      const together = await Promise.all([0, 1, 2, 3].map(function () {
+        return newcomer('first');
+      }));
+      const went = together.filter(function (one) {
+        return one.ok === true;
+      });
+      note(went.length >= 1 && count() === 1 &&
+        together.every(function (one) {
+          return one.ok === true || one.code === 'STS-AGENT-0629';
+        }), '7. four first uses of one agent together make one',
+      count() + ' ' + JSON.stringify(together).slice(0, 500));
+      const again = await newcomer('first');
+      note(again.ok === true && went[0] &&
+        again.grant.sts_agent === went[0].grant.sts_agent && count() === 1,
+      '7. and it is that agent from then on', JSON.stringify(again));
+      const second = await newcomer('second');
+      const third = await newcomer('third');
+      note(second.ok === true && third.ok === false &&
+        third.code === 'STS-AGENT-0628' && count() === 2,
+      '7. no more than its limit are made', JSON.stringify([second, third]));
+      w.must(w.platforms.act('update', { id: site.id, firstUse: false },
+        'agk'), 'first use is off');
+      const off = await newcomer('fourth');
+      note(off.code === 'STS-AGENT-0625' && off.error === 'invalid_grant' &&
+        count() === 2, '7. and none once the registration says no',
+      JSON.stringify(off));
     });
 }
 

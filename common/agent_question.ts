@@ -98,6 +98,10 @@ interface AgentFacts {
   allowedSemantics: string[];
   approval: string;
   approvalKind: string;
+  // The status of the credential the agent is known by at this door, where
+  // the door named one, and whether a platform may have an agent made.
+  credential?: string;
+  firstUse?: boolean;
 }
 
 /** What a door says. Everything but the agent is optional. */
@@ -124,6 +128,13 @@ interface Asking {
   allowedSemantics?: string[];
   // `approved` once this transaction has one.
   approval?: string;
+  // Who else limits what is asked, beside the delegation: a platform's
+  // registration, and the assertion it signed.
+  limits?: Holder[];
+  // The status of the agent's credential the door found it by, and whether
+  // the registration lets a first use make an agent.
+  credential?: string;
+  firstUse?: boolean;
 }
 
 type Gathered = { ok: true, facts: AgentFacts } |
@@ -347,7 +358,7 @@ class AgentQuestion {
       asking.clientIds.map(forClient) : null);
     const own = ids(credentials.filter((one) =>
       one.kind === 'oauth-client' && one.status === 'active').map((one) =>
-      forClient(String(one.ref))));
+      forClient(String(one.ref))).concat(this.platformHosts(credentials)));
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own));
     facts.hostCount = from.length;
@@ -368,6 +379,18 @@ class AgentQuestion {
       }
     }
     log.debug("Leaving AgentQuestion.hosts(). " + facts.holds);
+  }
+
+  // Where an outside platform runs the agent: the host its registration names.
+  private platformHosts(credentials: Json[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.platformHosts().");
+    const known = credentials.filter((one) =>
+      one.kind === 'workload' && one.status === 'active');
+    const out = known.length ? known.map((one) => String(
+      require('./agent_platforms').hostFor(one.issuer, one.tenant))) : [];
+    log.debug("Leaving AgentQuestion.platformHosts(). " + out.length);
+    return out;
   }
 
   // Which agents the client's names belong to, and whether the credential
@@ -487,10 +510,12 @@ class AgentQuestion {
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
       allowedSemantics: asking.allowedSemantics || [],
+      credential: asking.credential, firstUse: asking.firstUse,
       chain: [], holders: [], parties: [], standing: [] };
     let out: Gathered;
     try {
       this.read(asking, facts);
+      facts.holders = (facts.holders || []).concat(asking.limits || []);
       out = { ok: true, facts: facts as AgentFacts };
     } catch (e) {
       log.debug("Caught in AgentQuestion.gather(): " +

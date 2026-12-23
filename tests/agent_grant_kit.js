@@ -14,7 +14,7 @@
 // its findings. `world()` is called in that process: a person, an agent with
 // a client and a host, a delegation, a federation relationship, an outside
 // issuer with its own key, and `refusedFor()`, which asks one question of
-// `AgentPlatformGrant.gather()`.
+// `AgentPlatformGrant.redeem()`. `policy()` writes the realm's agent policy.
 // ===========================================================================
 
 const childProcess = require('child_process');
@@ -156,9 +156,9 @@ function world(note) {
   const JKT = 'A'.repeat(43);
   // One request, asked as the token endpoint would ask it.
   const ask = function (assertion, extra) {
-    return Grant.gather(Object.assign({ assertion: assertion,
-      issuer: ISSUER, clientId: '', clientAuthenticated: false,
-      scope: READ, resources: [AUDIENCE], jkt: JKT, x5t: '',
+    return Grant.redeem(Object.assign({ assertion: assertion,
+      issuer: ISSUER, clientId: '', scope: READ,
+      resources: [AUDIENCE], jkt: JKT, x5t: '',
       request: null }, extra || {}));
   };
   const refusedFor = async function (what, code, assertion, extra) {
@@ -171,7 +171,16 @@ function world(note) {
   const accepted = async function (what, assertion, extra) {
     const got = await ask(assertion, extra);
     note(got.ok === true, what, JSON.stringify(got).slice(0, 500));
-    return got.facts || null;
+    return got.grant || null;
+  };
+  // The realm's `agent-authorization` from its template, with `params`.
+  const policy = function (params, enabled) {
+    const built = load('xacml/xacml_templates').build('agent-authorization',
+      params || {}, { name: 'agent-authorization' });
+    const written = load('xacml/xacml_store').write('agent-authorization',
+      load('xacml/xacml_xml').writePolicy(built.policy),
+      { enabled: enabled !== false, isRoot: false });
+    must(written, 'the realm\'s agent policy');
   };
   log.debug('Leaving world().');
   return { note: note, must: must, load: load, outside: outside,
@@ -179,6 +188,7 @@ function world(note) {
            JKT: JKT, ISSUER: ISSUER, alice: alice, bob: bob, person: person,
            agent: agent, delegate: delegate, register: register, ask: ask,
            refusedFor: refusedFor, accepted: accepted, agents: agents,
+           policy: policy, hosts: hosts,
            delegations: delegations, platforms: platforms,
            federation: federation };
 }

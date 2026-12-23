@@ -2082,6 +2082,10 @@ class OAuth2Server {
         // UMA 2.0's grant (#1168), CONDITIONAL for CIBA's reason: only while
         // the UMA family filled its slot and uma.enabled is on in the realm.
         .concat(umaGate.offered() ? [umaGate.GRANT_TYPE] : []),
+      // The profiles of RFC 7523's grant an agent platform is registered for
+      // (#3028). Absent with none registered: neither would be accepted.
+      authorization_grant_profiles_supported: assertionGrant.enabled()
+        ? AgentPlatformGrant.profiles() : undefined,
       // RFC 7521 section 4.1 and OpenID Connect Core section 9's spelling of
       // the same thing: what a client_assertion_type may say. It is published
       // for the GRANT as well as for client authentication, because the one
@@ -20305,20 +20309,27 @@ class OAuth2Server {
       // AN AGENT'S PLATFORM SAYS SO IN THE HEADER (#3028), and is verified
       // against its registration and nothing `verify()` would try.
       if (assertionGrant.enabled() && AgentAssertion.declares(body.assertion)) {
-        const agentGrant = await AgentPlatformGrant.redeem({
+        const redeemed = await AgentPlatformGrant.redeem({
           assertion: String(body.assertion || ''),
           issuer: self.issuerOf(base),
           clientId: String(client.client_id || ''),
-          clientAuthenticated: clientObservation.authenticated === true,
           scope: String(body.scope || ''), resources: requestedResources,
+          details: requestedDetails, agentSession: body.agent_session,
           jkt: dpopJkt, x5t: mtls.presentedThumbprint(req) || '',
           request: req });
-        errorCodes.mark(res, agentGrant.code);
-        log.debug("Leaving OAuth2Server.tokenGrant(). A platform's " +
-                  "assertion.");
-        // error-code: none — marked above, STS-AGENT-0600 to 0625.
-        return self.oauthError(res, agentGrant.status, agentGrant.error,
-                               agentGrant.sentence);
+        if (redeemed.ok === false) {
+          errorCodes.mark(res, redeemed.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). A platform's " +
+                    "assertion.");
+          // error-code: none — marked above.
+          return self.oauthError(res, redeemed.status, redeemed.error,
+                                 redeemed.sentence);
+        }
+        const forAgent = await issue(Object.assign({
+          jkt: dpopJkt, client_id: client.client_id,
+          grant: assertionGrant.GRANT_TYPE }, redeemed.grant));
+        log.debug("Leaving OAuth2Server.tokenGrant(). A platform's agent.");
+        return respond(forAgent);
       }
       const checked = await assertionGrant.verify({
         assertion: String(body.assertion || ''),

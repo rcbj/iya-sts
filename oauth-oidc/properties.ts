@@ -146,5 +146,10 @@ class OauthOidcProperties {
   // longest assertion where oauth2.jwtBearerMaxLifetimeS sets no limit.
   static readonly PLATFORM_CLAIM_MAX = 1024;
   static readonly PLATFORM_ASSERTION_MAX_S = 3600;
+  // The same file: how long a first use holds its workload and its place, a
+  // day, and the longest name an agent made there is given.
+  static readonly PLATFORM_FIRST_USE_MS = 10 * 60 * 1000;
+  static readonly PLATFORM_LABEL_MAX = 128;
+  static readonly DAY_MS = 24 * 60 * 60 * 1000;
 }
 export = OauthOidcProperties;

@@ -105,7 +105,9 @@ kept with its reason and the policy's revision, and read at
 
 A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.
-A registration permits nothing by itself.
+A Workload Authorization Grant or an Identity Assertion Authorization Grant
+from it is then redeemed at the token endpoint, on a live delegation and
+within the realm's policy. With none registered, neither is accepted.
 
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an

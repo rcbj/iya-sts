@@ -313,6 +313,25 @@ class AgentPlatforms {
   }
 
   /**
+   * The host a workload issuer's agents run on, whether or not its
+   * registration is suspended: a hold there is still a hold.
+   *
+   * @param issuer - the issuer
+   * @param tenant - the tenant's value, or ''
+   * @returns the host, or '' where none is registered
+   */
+  hostFor(issuer: unknown, tenant: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentPlatforms.hostFor().");
+    const found = this.list().filter(function (one: Platform): boolean {
+      return one.profile === 'wag' && one.issuer === String(issuer || '') &&
+        String(one.tenantValue || '') === String(tenant || '');
+    })[0];
+    log.debug("Leaving AgentPlatforms.hostFor(). " + !!found);
+    return found ? found.host : '';
+  }
+
+  /**
    * Which profiles this realm redeems now, for the published metadata.
    *
    * @returns `wag` and `id-jag`, those with an active registration
@@ -697,6 +716,7 @@ export = {
   list: slot.forward('list'),
   get: slot.forward('get'),
   match: slot.forward('match'),
+  hostFor: slot.forward('hostFor'),
   profiles: slot.forward('profiles'),
   act: slot.forward('act'),
   view: slot.forward('view'),

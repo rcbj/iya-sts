@@ -464,9 +464,6 @@ recorded is answered as an error.
 
 ## Agent platforms
 
-> **Draft for 1.3.0.** A platform can be registered. No assertion of either
-> kind is redeemed yet: the token endpoint checks one and then refuses it.
-
 A **platform** is an outside issuer whose assertions about agents this realm
 is to believe. A registration says who is believed and permits nothing by
 itself. With none registered, no such assertion is accepted.
@@ -486,6 +483,8 @@ be one.
 
 A `wag` registration may also create an agent the first time the platform
 names it. That is off by default, and needs a limit of 1 to 100 agents.
+[Agent tokens](agent-tokens.md#agents-from-an-outside-platform) says what a
+request needs.
 
 Only a **Security Administrator** registers, changes, suspends, resumes or
 removes a platform: on **Directory → Agent platforms**, or with

@@ -142,6 +142,8 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'compromised': { default: 'STS-AGENT-0417', use: 'STS-AGENT-0417' },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
                 renew: 'STS-AGENT-0352' },
+  'first-use-off': { default: 'STS-AGENT-0625' },
+  'credential': { default: 'STS-AGENT-0626' },
   'risk-unknown': { default: 'STS-AGENT-0436' },
   'value': { default: 'STS-AGENT-0418' },
   'unreadable': { default: 'STS-AGENT-0442' }
@@ -298,6 +300,8 @@ class AgentVerdicts {
     env(FACT.ATTESTATION_REQUIRED, one(facts.attestationRequired),
         TYPE.BOOLEAN);
     env(FACT.COMPROMISED, one(facts.compromised), TYPE.BOOLEAN);
+    env(FACT.CREDENTIAL, one(facts.credential));
+    env(FACT.FIRST_USE, one(facts.firstUse), TYPE.BOOLEAN);
     env(AGENT.APPROVAL, one(facts.approval));
     env(AGENT.APPROVAL_KIND, one(facts.approvalKind));
     const session = facts.session;

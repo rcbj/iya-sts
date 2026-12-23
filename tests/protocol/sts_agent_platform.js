@@ -22,8 +22,9 @@
 // 4. Nor does either token of an exchange, and neither grant is a token to
 //    exchange or a type an exchange issues.
 // 5. With a platform registered, by a Security Administrator's /admin-api
-//    act, each thing wrong with a grant is its own refusal, and a valid one
-//    gets as far as the policy. None permits it yet, so nothing is issued.
+//    act, each thing wrong with a grant is its own refusal.
+// 6. A valid one is issued the agent's token on the sponsor's delegation,
+//    bound to the key it proved, once; and nothing without the delegation.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -111,6 +112,7 @@ async function setUp() {
   const about = await kit.call('GET', BASE +
     '/.well-known/openid-configuration');
   state.issuer = about.json.issuer;
+  state.profiles = about.json.authorization_grant_profiles_supported;
   assert.ok(state.issuer, about.text.slice(0, 200));
   log.debug('Leaving setUp().');
 }
@@ -210,11 +212,21 @@ async function registered() {
     audiences: [state.world.audience] });
   const listed = await kit.call('GET', BASE +
     '/admin-api/agent-platforms?platform=' + made.platform.id);
+  const about = await kit.call('GET', BASE +
+    '/.well-known/oauth-authorization-server');
+  job.check('5. the metadata names the profile once one is registered',
+    function () {
+      assert.ok(state.profiles === undefined && JSON.stringify(
+        about.json.authorization_grant_profiles_supported) ===
+        '["urn:ietf:params:oauth:grant-profile:wag"]',
+      about.text.slice(0, 300));
+    });
   job.check('5. a registration is read back', function () {
     assert.ok(listed.status === HttpStatus.OK &&
       listed.text.indexOf(platform.issuer) > 0, listed.text.slice(0, 300));
   });
-  await kit.admin(BASE, '/agents/issueCredential', { id: state.agent.id,
+  const worker = await state.world.agent('worker', true);
+  await kit.admin(BASE, '/agents/issueCredential', { id: worker.id,
     kind: 'workload', issuer: platform.issuer, subject: 'worker-7' });
 
   // A grant with no client, as the profile allows, and a DPoP proof.
@@ -254,17 +266,60 @@ async function registered() {
     job.check('5. a workload grant ' + one[1] + ' is refused',
       function () {});
   }
-  await kit.refusedAs(BASE, 'STS-AGENT-0625', function () {
+  await kit.refusedAs(BASE, 'STS-AGENT-0398', function () {
     return redeem({});
   }, refused('access_denied'));
-  job.check('5. a valid workload grant is not issued on without a policy',
+  job.check('6. a valid grant with no delegation behind it is refused',
+    function () {});
+  await state.world.delegation(worker);
+  const spent = platform.sign({ aud: state.issuer, sub: 'worker-7' },
+    { typ: platforms.WAG });
+  const send = function (assertion) {
+    return kit.call('POST', target, new URLSearchParams({
+      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      resource: state.world.audience, assertion: assertion }),
+    { DPoP: holder.proof(target) });
+  };
+  const got = await send(spent);
+  const claims = exchanges.issued(got) ? JSON.parse(Buffer.from(
+    got.json.access_token.split('.')[1], 'base64url').toString()) : null;
+  job.check('6. with a delegation it is issued the agent\'s token, bound ' +
+    'to its key, with no refresh token', function () {
+    assert.ok(claims && got.json.token_type === 'DPoP' &&
+      got.json.refresh_token === undefined &&
+      claims.sub === worker.urn && claims.cnf && claims.cnf.jkt &&
+      claims.situation === 'agent-for-sponsor' && claims.sessionId &&
+      claims.relationshipId && claims.exp - claims.iat <= 121,
+    got.text.slice(0, 300) + ' ' + JSON.stringify(claims));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0618', function () {
+    return send(spent);
+  }, refused('invalid_grant'));
+  job.check('6. and its assertion is good once', function () {});
+  const raced = platform.sign({ aud: state.issuer, sub: 'worker-7' },
+    { typ: platforms.WAG });
+  const answers = await Promise.all([0, 1, 2, 3, 4].map(function () {
+    return send(raced);
+  }));
+  job.check('6. also for five requests at once', function () {
+    assert.strictEqual(answers.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    }).length, 1, JSON.stringify(answers.map(function (one) {
+      return one.status + ' ' + one.text.slice(0, 120);
+    })));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0625', function () {
+    return redeem({ sub: 'worker-8' });
+  }, refused('invalid_grant'));
+  job.check('6. an agent this realm does not know is refused',
     function () {});
   await kit.admin(BASE, '/agent-platforms/suspend',
     { id: made.platform.id });
   await kit.refusedAs(BASE, 'STS-AGENT-0600', function () {
     return redeem({});
   }, refused('invalid_grant'));
-  job.check('5. nor one of a suspended registration', function () {});
+  job.check('5. a grant of a suspended registration is refused',
+    function () {});
   log.debug('Leaving registered().');
 }
 
@@ -274,7 +329,7 @@ async function main() {
   await undeclared();
   await exchanged();
   await registered();
-  assert.ok(job.checks >= 27, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 32, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
