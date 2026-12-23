@@ -90,7 +90,9 @@ revocation take effect at once.
 2. An application for each tool server, with its own `oauthAudience`.
 3. A [delegation](agent-delegation.md) that ends at the gateway's agent. It
    lists the audiences, the resources and the operations, one of which is the
-   operation a listing asks for.
+   operation a listing asks for. Give each operation the agent runs alone a
+   [class](agent-governance.md#what-an-agent-may-do-alone): one the realm gave no
+   class needs a person's approval every time.
 4. Whoever asks for the decision, the gateway or the tool, as an
    [AuthZEN caller](authzen.md) scoped to the gateway's application.
 5. The service's Root certificate, where the gateway reads its trusted
