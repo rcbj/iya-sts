@@ -63,7 +63,6 @@ async function world(base) {
       oauthAudience: ['https://' + identifier + '.example.com'],
       oauthGrantType: [EXCHANGE, 'client_credentials'],
       appDelegationSemantics: ['delegation', 'impersonation'],
-      appDefaultDelegationSemantics: 'impersonation',
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
     return identifier;

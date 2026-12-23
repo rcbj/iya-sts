@@ -5501,16 +5501,6 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
 | `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
-| `STS-AGENT-0290` | Name a script (#3028). | — |
-| `STS-AGENT-0291` | That script is not one of the fixed scripts (#3028). | — |
-| `STS-AGENT-0292` | A tool call that carries a token is not forwarded (#3028). | — |
-| `STS-AGENT-0293` | A tool call that carries a relationship is not forwarded (#3028). | — |
-| `STS-AGENT-0294` | A tool call that carries a permit is not forwarded (#3028). | — |
-| `STS-AGENT-0295` | The lab grants no authority (#3028). | — |
-| `STS-AGENT-0296` | The lab is not an MCP server (#3028). | — |
-| `STS-AGENT-0297` | The lab is not an LLM gateway (#3028). | — |
-| `STS-AGENT-0298` | The lab does not use the network (#3028). | — |
-| `STS-AGENT-0299` | The lab does not start a container (#3028). | — |
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
@@ -5527,6 +5517,12 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0353` | An assertion grant by an agent was refused because the delegation requires an approval, which the grant has nothing to carry (#3028). | — |
 | `STS-AGENT-0354` | An agent's token exchange was issued no refresh token, because an approval covers that exchange only, or the token is a workload grant or an identity assertion (#3028). | — |
 | `STS-AGENT-0355` | An agent's GNAP client asked for a token for a person on a user assertion, with nobody asked. It must derive from a token, on a delegation (#3028). | — |
+| `STS-AGENT-0370` | An agent's owner or operator, who is not an administrator, tried to bind a credential that is not theirs to bind: a SPIFFE ID, a certificate, or an OAuth client whose application they do not own (#3028). | — |
+| `STS-AGENT-0371` | One of this service's own applications was named as an agent's OAuth client. None is ever an agent's credential (#3028). | — |
+| `STS-AGENT-0372` | An agent was issued nothing because none of its workload attestations is current, or it has none and agents.requireAttestation is on, or that could not be read (#3028). | — |
+| `STS-AGENT-0373` | An agent was suspended, expired, revoked or terminated, or a sponsor was disabled or deleted, and the delegations or sessions that go with it could not all be read or stored. The agent's own state is stored; a delegation may still be stored active. The act is not answered as a success, and doing it again finishes it (#3028). | — |
+| `STS-AGENT-0374` | An agent's token exchange presented a JWT-SVID that did not verify: its signature, its expiry, its audience or its trust domain (#3028). | — |
+| `STS-AGENT-0375` | An agent's token exchange presented the JWT-SVID of a workload that is not an active credential of that agent: bound to another agent or to none, or suspended, revoked or not activated (#3028). | — |
 
 ## STS-HWTOKEN
 

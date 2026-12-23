@@ -3706,7 +3706,7 @@
   "selfService.privacyUrl|label": "Privacy notice URL",
   "selfService.privacyUrl|description": "Where the privacy notice is published. Public on the discovery document when privacy consent is required. At most 2048 characters.",
   "agents.requireAttestation|label": "Require a current attestWorkload digest",
-  "agents.requireAttestation|description": "On, resolving a SPIFFE credential is refused unless that credential holds an unexpired attestWorkload digest (STS-AGENT-0015). Off, the default, resolving that credential is unchanged. A read that fails is not treated as off.",
+  "agents.requireAttestation|description": "On, an agent is issued nothing and its SPIFFE credentials do not resolve unless one holds an unexpired attestWorkload digest. Off, the default, an agent with no digest is not asked for one; an agent that has any still needs a current one. A read that fails refuses. Only a Security Administrator may change it.",
   "listenerMain.minVersion|label": "Main port: minimum TLS version",
   "listenerMain.minVersion|description": "For the Main port listener alone: tls.minVersion. inherit, the default, follows tls.minVersion; anything else decides for this listener only. The lowest protocol version LDAPS and the main HTTPS port will negotiate. TLSv1.2 is node's own default and the floor FAPI 2.0 allows (TLS 1.3 is preferred whenever a client offers it); TLSv1.3 refuses every client that cannot speak it, which is the setting a deployment usually wants and a debugger of old clients usually does not. The two older values exist so a client's downgrade handling can be exercised, and need an OpenSSL security level that still allows them.",
   "listenerMain.minVersion|restartReason": "the TLS contexts are built when the listeners are created",
