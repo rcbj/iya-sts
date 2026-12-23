@@ -73,6 +73,9 @@ mod ldap_listener;
 mod listener;
 mod listeners;
 mod live_copy;
+mod minted_index;
+#[cfg(test)]
+mod minted_index_tests;
 mod oauth;
 mod outbound;
 mod own_rows;
