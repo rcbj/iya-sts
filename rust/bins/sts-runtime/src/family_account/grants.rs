@@ -13,6 +13,7 @@ use sts_core::errors::codes;
 use sts_mgmt_api::account::{refuse, Asked, Out};
 use sts_oauth::answered::Unanswered;
 use sts_oauth::device_authorization::DeviceCodes;
+use sts_oauth::step_up::{assess_session, Requirement};
 use tokio::runtime::Handle;
 
 use super::Account;
@@ -226,6 +227,126 @@ impl Account {
         );
         Out::ok(json!({ "ok": true, "message": self.said(who, key),
                         "go": "/portal/device" }))
+    }
+
+    /// `POST /account-api/ciba`: the person's user code, or their answer to
+    /// a request, as strong as the request asks.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn answer_sign_in(&self, asked: &Asked<'_>) -> Out {
+        let deps = &self.shared.deps;
+        let who = asked.who();
+        let action = asked.said("action");
+        let Some(ciba) = deps.oauth.tokens.ciba.as_deref() else {
+            return refuse(
+                400,
+                codes::STS_PORTAL_0089,
+                "This service has no sign-in requests to answer.".into(),
+                json!({}),
+            );
+        };
+        if matches!(action.as_str(), "set-code" | "clear-code") {
+            let code = match action.as_str() {
+                "set-code" => asked.said("code"),
+                _ => String::new(),
+            };
+            let crypto = &deps.threads.crypto;
+            let set = ciba.set_user_code(crypto, who, &code);
+            let key = match Handle::current().block_on(set) {
+                Ok(true) => "portalCiba.done.codeSet",
+                Ok(false) => "portalCiba.done.codeCleared",
+                Err(no) => {
+                    let code = codes::STS_PORTAL_0090;
+                    return refuse(400, code, no.why, json!({}));
+                }
+            };
+            return Out::ok(json!({ "ok": true,
+                                   "message": self.said(who, key) }));
+        }
+        if !matches!(action.as_str(), "approve" | "deny") {
+            // A GNAP grant's owner answers at its approval page: none is
+            // listed here, so none can be named.
+            return refuse(
+                400,
+                codes::STS_PORTAL_0243,
+                "No such request is waiting for you.".into(),
+                json!({}),
+            );
+        }
+        let approve = action == "approve";
+        let id = asked.said("id");
+        let none = Json::Null;
+        let sign_on = asked
+            .caller
+            .and_then(|caller| caller.sign_on.as_ref())
+            .unwrap_or(&none);
+        let pending = ciba.pending_for(who);
+        let wanted = pending.iter().find(|one| text(&one["key"]) == id);
+        let levels: Vec<String> = wanted
+            .and_then(|one| one["acrValues"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|one| one.as_str().map(String::from))
+            .collect();
+        if approve && !levels.is_empty() {
+            let need = Requirement {
+                acr_values: levels.clone(),
+                present: true,
+                ..Requirement::default()
+            };
+            let now_s = (now_ms() / 1000) as f64;
+            if !assess_session(&need, sign_on, false, 0, now_s).met {
+                let levels = levels.join(" ");
+                return refuse(
+                    403,
+                    codes::STS_PORTAL_0091,
+                    format!(
+                        "This request asks for sign-in level {levels}, more \
+                         than this session proved. Sign in again with it, \
+                         then approve."
+                    ),
+                    json!({ "stepUp": { "acrValues": levels,
+                                        "prompt": "login" } }),
+                );
+            }
+        }
+        // The tokens are issued ON this session, so its end revokes them.
+        let facts = json!({
+            "acr": text(&sign_on["acr"]), "amr": list(&sign_on["amr"]),
+            "authTime": sign_on["authTime"], "sessionId": text(&sign_on["id"]),
+        });
+        // Boxed: what the answer sends is too large for a request's stack.
+        let answering = Box::pin(ciba.answer(&id, who, approve, &facts));
+        let record = match Handle::current().block_on(answering) {
+            Ok(record) => record,
+            // The store could not be asked. Nothing was recorded, and the
+            // same answer may be tried again.
+            Err(no) if no.code == Some(codes::STS_OAUTH_1033) => {
+                let code = codes::STS_OAUTH_1033;
+                let mut out = refuse(503, code, no.why, json!({}));
+                let wait = ANSWER_RETRY_AFTER_S.to_string();
+                out.headers.push(("retry-after", wait));
+                return out;
+            }
+            Err(no) => {
+                let code = codes::STS_PORTAL_0089;
+                return refuse(400, code, no.why, json!({}));
+            }
+        };
+        let session = text(&sign_on["id"]);
+        if approve && !session.is_empty() {
+            deps.sessions.note_presented(
+                session,
+                "OpenID Connect CIBA",
+                None,
+                text(&record["clientId"]),
+            );
+        }
+        let key = if approve {
+            "portalCiba.done.approved"
+        } else {
+            "portalCiba.done.denied"
+        };
+        Out::ok(json!({ "ok": true, "message": self.said(who, key) }))
     }
 
     /// `GET /account-api/ciba`: who asks this person to sign them in.

@@ -88,10 +88,6 @@ macro_rules! not_yet_ported {
         | Operation::ClearKerberosPacClaimAttributes
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
-        | Operation::EnableApplicationFga
-        | Operation::DisableApplicationFga
-        | Operation::CreateApplicationFgaPolicy
-        | Operation::ResetApplicationFgaPolicy
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
@@ -167,11 +163,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::GetXacmlAuthzen
-        | Operation::SetAuthzenAttribute
-        | Operation::RemoveAuthzenAttribute
-        | Operation::SetAuthzenScope
-        | Operation::SetAuthzenCallbacks
         | Operation::ApproveAuthzenAccessRequest
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest
@@ -230,7 +221,6 @@ macro_rules! not_yet_ported {
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
-        | Operation::ImportUserU2fKey
         | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct
@@ -277,14 +267,6 @@ macro_rules! not_yet_ported {
         | Operation::GetAccountReview
         | Operation::GetPortalPages
         | Operation::GetMdocIaca
-        | Operation::GetConditionalAccess
-        | Operation::SaveConditionalAccess
-        | Operation::RemoveConditionalAccess
-        | Operation::ImportConditionalAccess
-        | Operation::ExportConditionalAccess
-        | Operation::SimulateConditionalAccess
-        | Operation::HistoryConditionalAccess
-        | Operation::ClearConditionalAccess
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove
         | Operation::PostRegistrationReject

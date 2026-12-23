@@ -15,7 +15,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
-use sts_oauth::issuance::{IssuanceGate, Question, Refused};
+use sts_oauth::issuance::{
+    Caps, IssuanceGate, Question, Refused, Restrictions,
+};
 use sts_pdp::issuance::Kind;
 
 use crate::family_kerberos::policy::Policies;
@@ -26,7 +28,13 @@ pub struct TokenIssuance {
 }
 
 impl IssuanceGate for TokenIssuance {
-    fn check(&self, question: &Question<'_>) -> Result<(), Refused> {
+    fn check(&self, question: &Question<'_>) -> Result<Caps, Refused> {
+        let Some(kind) = Kind::named(question.kind) else {
+            return Err(Refused::policy(format!(
+                "\"{}\" is nothing the issuance gate knows.",
+                question.kind
+            )));
+        };
         let subject = question.subject;
         let mut asked = json!({
             "application": question.application,
@@ -40,6 +48,9 @@ impl IssuanceGate for TokenIssuance {
             "client": question.application,
             "grantType": question.grant,
             "claims": null,
+            // A code goes back through the person's browser; a token is the
+            // client's.
+            "browser": kind == Kind::AuthorizationCode,
         });
         if !question.act.is_null() {
             asked["actor"] = question.act.clone();
@@ -55,15 +66,11 @@ impl IssuanceGate for TokenIssuance {
         {
             asked["session"] = held;
         }
-        let Some(kind) = Kind::named(question.kind) else {
-            return Err(Refused::policy(format!(
-                "\"{}\" is nothing the issuance gate knows.",
-                question.kind
-            )));
-        };
         let answer = self.policies.issuance(&realm::current_id(), kind, &asked);
         if answer.allowed {
-            return Ok(());
+            return Ok(answer.detail.get("conditionalAccess").and_then(
+                |found| Restrictions::of_json(&found["restrictions"]),
+            ));
         }
         let why = answer.why.text();
         let is = |name: &str| answer.detail.get(name) == Some(&json!(true));

@@ -79,12 +79,13 @@ COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates/sts-core/Cargo.toml crates/sts-core/
 COPY rust/crates/sts-xacml/Cargo.toml crates/sts-xacml/
 COPY rust/crates/sts-model-pep/Cargo.toml crates/sts-model-pep/
+COPY rust/crates/sts-authzen/Cargo.toml crates/sts-authzen/
 COPY rust/bins/xacml-pep/Cargo.toml bins/xacml-pep/
 ARG CYCLONEDX_VERSION=0.5.9
 ARG CYCLONEDX_SHA256=5d162f67705f0f5038759d73bf546a083bf30e8677c2e944b416bca48d9d69a8
 RUN set -e; \
     for m in crates/sts-core crates/sts-xacml crates/sts-model-pep \
-      bins/xacml-pep; do \
+      crates/sts-authzen bins/xacml-pep; do \
       mkdir -p "$m/src"; \
       touch "$m/src/lib.rs"; \
     done; \

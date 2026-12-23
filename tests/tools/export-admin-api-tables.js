@@ -93,7 +93,10 @@ function productRevocationNote() {
   ].join('\n');
   const out = require('child_process').execFileSync(process.execPath,
     ['-e', program], { env: Object.assign({}, process.env,
-      { STS_MODE: 'product', STS_LOG_LEVEL: 'fatal' }),
+      // Its own default: the tests' appconfig switches it off, and the note
+      // says what that decides.
+      { STS_MODE: 'product', STS_LOG_LEVEL: 'fatal',
+        STS_PKI_PARANOID: 'auto' }),
     maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
   const at = out.lastIndexOf('@@NOTE@@');
   log.debug("Leaving productRevocationNote().");

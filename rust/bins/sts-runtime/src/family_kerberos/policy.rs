@@ -9,8 +9,7 @@
 //! re-entrant): a delegation's facts are gathered in one section, and the
 //! policy asked about them after it.
 //!
-//! WHAT IS NOT BUILT YET REFUSES. Conditional access is not decided here, so
-//! a realm that turned it on issues no ticket.
+//! WHAT IS NOT BUILT YET REFUSES.
 
 use std::sync::Arc;
 
@@ -35,8 +34,7 @@ use sts_oauth::delegation_policy::{
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
 use sts_pdp::engine::Engine;
 use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind,
-    Known, SignIn,
+    ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind, SignIn,
 };
 use sts_pdp::ports::{
     Asked, Environment, Fault, Information, Journal, OwnedObject,
@@ -299,24 +297,6 @@ impl IssuanceFacts for World {
     }
 }
 
-/// Conditional access: whether it is on is known, what it says is not.
-struct Conditional(Arc<Settings>);
-
-impl ConditionalAccess for Conditional {
-    fn enabled(&self, _realm: &str) -> Asked<bool> {
-        Ok(self.0.value_of("conditionalAccess.enabled").as_bool())
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &Json,
-        _: &sts_pdp::answer::Answer,
-        _: &Known,
-    ) -> Asked<Option<Condition>> {
-        missing("conditional access")
-    }
-}
-
 fn role_row(row: sts_registers::roles::RoleRow) -> RoleRow {
     RoleRow {
         is_dynamic: row.is_dynamic(),
@@ -380,6 +360,7 @@ impl Policies {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         world: Arc<World>,
+        conditional: Arc<dyn ConditionalAccess>,
         caches: Option<&sts_cache::CacheRegistry>,
     ) -> Policies {
         let store = Arc::new(PolicyStore::new(world.clone(), caches, None));
@@ -400,7 +381,7 @@ impl Policies {
                 world.clone(),
                 world.clone(),
                 Some(pep),
-                Some(Arc::new(Conditional(world.settings.clone()))),
+                Some(conditional),
             ),
             eligibility: RoleEligibility::new(
                 engine,

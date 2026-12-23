@@ -106,10 +106,10 @@ impl PushedRequests {
     pub fn lifetime_s(&self) -> i64 {
         let raw = self.settings.value_of("oauth2.parRequestUriLifetimeS");
         let n = raw.as_int();
-        if n == 0 {
-            return 60;
-        }
-        n.clamp(5, 600)
+        let asked = if n == 0 { 60 } else { n.clamp(5, 600) };
+        // Under FAPI 2.0, under six hundred seconds (section 5.3.2.2 item
+        // 12).
+        crate::fapi::Fapi::of(&self.settings).request_uri_lifetime_s(asked)
     }
 
     fn capacity(&self) -> usize {

@@ -474,11 +474,9 @@ impl WsTrust {
                 max_token_lifetime_min: self
                     .number("wstrust.maxTokenLifetimeMin"),
                 assertion_skew_s: self.number("saml.clockSkewS") as f64,
-                client_subjects_namespaced: settings
-                    .value_of("oauth2.rfc9700")
-                    .as_bool()
-                    || settings.value_of("oauth2.oauth21").as_bool()
-                    || mode.enforces_oauth_security_bcp(),
+                client_subjects_namespaced: sts_oauth::bcp::enabled(
+                    settings, mode,
+                ),
                 hides_failure_detail: mode.hides_failure_detail(),
             },
             applications: &asking,

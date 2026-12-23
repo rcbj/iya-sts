@@ -67,6 +67,7 @@ members = [
   "crates/sts-ws-trust",
   "crates/sts-ws-federation",
   "crates/sts-federation",
+  "crates/sts-authzen",
   "crates/sts-gnap",
   "crates/sts-deliveries",
   "crates/sts-ssf",
@@ -127,6 +128,7 @@ sts-scim = { path = "crates/sts-scim" }
 sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-federation = { path = "crates/sts-federation" }
+sts-authzen = { path = "crates/sts-authzen" }
 sts-gnap = { path = "crates/sts-gnap" }
 sts-deliveries = { path = "crates/sts-deliveries" }
 sts-ssf = { path = "crates/sts-ssf" }

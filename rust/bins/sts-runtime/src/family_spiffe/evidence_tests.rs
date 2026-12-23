@@ -345,7 +345,7 @@ async fn serving_as(held: &Made, router: axum::Router) -> (u16, JoinSet<()>) {
     let policy = policy_for(&settings, &ListenerKind::Main);
     let own = std::slice::from_ref(&own);
     let applied = build_context("t", &policy, own, &[], Some(true)).unwrap();
-    let listener = TlsListener::new("t", "t", 0, applied, true);
+    let listener = TlsListener::new("t", "t", 0, applied);
     let tcp = listener.bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let mut tasks = JoinSet::new();

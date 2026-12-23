@@ -68,7 +68,7 @@ impl Connections {
         let trust = &self.0;
         let peer = trust.client_of(Some(connection.clone())).await?;
         let tls = connection.tls?;
-        let (leaf, chain) = tls.peer_chain.split_first()?;
+        let (leaf, chain) = tls.leaf_and_path()?;
         let held = trust.door.presented(&Handshake {
             leaf: leaf.clone(),
             chain: chain.to_vec(),

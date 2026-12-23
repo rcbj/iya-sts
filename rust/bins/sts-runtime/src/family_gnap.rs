@@ -476,6 +476,7 @@ impl Gnap {
                 audit: d.audit.clone(),
                 risk: d.risk.clone(),
             }),
+            d.conditional.clone(),
             None,
         );
         let people = sts_authn_api::wiring::DirectoryPorts {

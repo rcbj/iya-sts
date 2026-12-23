@@ -5210,6 +5210,7 @@ dependencies = [
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
+ "sts-pdp",
  "sts-policy",
  "sts-store",
  "sts-threads",
@@ -5218,6 +5219,19 @@ dependencies = [
  "tower",
  "tracing",
  "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-authzen"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sts-core",
+ "sts-model-pep",
+ "sts-xacml",
+ "tracing",
  "url",
 ]
 
@@ -5295,6 +5309,7 @@ dependencies = [
  "sts-core",
  "sts-crypto",
  "sts-directory",
+ "sts-pdp",
  "sts-pki",
  "tokio",
  "tracing",
@@ -5871,6 +5886,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sts-authn",
+ "sts-authzen",
  "sts-cluster",
  "sts-core",
  "sts-credentials",
@@ -5878,6 +5894,7 @@ dependencies = [
  "sts-deliveries",
  "sts-directory",
  "sts-http",
+ "sts-pdp",
  "sts-registers",
  "sts-store",
  "sts-threads",
@@ -6038,6 +6055,7 @@ dependencies = [
  "sts-audit",
  "sts-authn",
  "sts-authn-api",
+ "sts-authzen",
  "sts-cache",
  "sts-cluster",
  "sts-core",
@@ -7391,6 +7409,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "sts-authzen",
  "sts-core",
  "sts-model-pep",
  "sts-xacml",

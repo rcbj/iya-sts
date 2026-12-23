@@ -12,6 +12,7 @@ use sts_credentials::evidence::Evidence;
 
 use super::*;
 use crate::stack::Stack;
+use sts_core::settings::Settings;
 
 const APP: &str = "ledger";
 const ROLE: &str = "auditors";

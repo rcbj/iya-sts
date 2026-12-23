@@ -100,6 +100,26 @@ impl Engine {
         self.standings.of(&realm::current_id(), username, now)
     }
 
+    /// Where a person of the ambient realm stands, read from the store where
+    /// this process does not hold it; Node answers only what it holds. That
+    /// it could not be read is an error, never that nothing is known.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn standing_now(
+        &self,
+        username: &str,
+        subject: &str,
+    ) -> Result<Option<Facts>, Refusal> {
+        if self.standing_of(username).is_none() {
+            let realm = realm::current_id();
+            if let Some(row) = self.standing_row(&realm, subject).await? {
+                self.hold_row(&realm, username, subject, row);
+            }
+        }
+        // What is held is asked again: a standing holds for a time only.
+        let standing = self.standing_of(username);
+        Ok(self.facts_of(standing.as_ref(), &[], "", &[]))
+    }
+
     /// `forgetStanding()`: the person's entry went or was renamed.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn forget_standing(&self, realm: &str, username: &str) -> bool {
@@ -137,6 +157,16 @@ impl Engine {
                 tracing::debug!("risk: a standing not read: {}", e.why);
             })
             .ok()??;
+        self.hold_row(realm, username, subject, row)
+    }
+
+    fn hold_row(
+        &self,
+        realm: &str,
+        username: &str,
+        subject: &str,
+        row: StandingRow,
+    ) -> Option<Risk> {
         if row.level.is_empty() {
             return None;
         }

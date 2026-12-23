@@ -15,15 +15,15 @@ use axum::http::Method;
 use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::{By, Scheduler};
 use sts_core::mode::Mode;
-use sts_core::realm::RealmRegistry;
+use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_risk::catalogue::Download;
 use sts_risk::datasets::Datasets;
 use sts_risk::engine::{Engine, Facts};
-use sts_risk::failures::Failures;
-use sts_risk::ports::{DatasetPorts, MdsVerdict, PortFuture};
+use sts_risk::failures::{FailurePorts, Failures};
+use sts_risk::ports::{AccessReview, DatasetPorts, MdsVerdict, PortFuture};
 use sts_risk::quota::Quota;
 use sts_risk::store::RiskStore;
 use sts_risk::upload::Uploads;
@@ -36,6 +36,7 @@ use sts_trust::outbound::hosts::Exemption;
 use sts_trust::outbound::policy::FEDERATION;
 use sts_trust::revocation::{Options, Presented};
 
+use crate::conditional_access::Conditional;
 use crate::family::Shared;
 use crate::outbound::{Ask, Effect};
 use crate::threads::Threads;
@@ -83,6 +84,7 @@ pub(crate) struct Risk {
     pub uploads: Arc<Uploads>,
     around: Arc<Around>,
     service: Arc<Service>,
+    review: Arc<Review>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
@@ -321,6 +323,27 @@ impl Around {
     }
 }
 
+/// `conditional_access.reevaluate()`, as the engine asks it. The service is
+/// made after the engine and before anything is served.
+#[derive(Default)]
+struct Review(OnceLock<Weak<Conditional>>);
+
+impl AccessReview for Review {
+    fn reevaluate(&self, username: &str, reason: &str) -> Result<(), String> {
+        let conditional = self.0.get().and_then(Weak::upgrade);
+        let conditional =
+            conditional.ok_or("conditional access is not there to ask")?;
+        let realm = realm::current_id();
+        // It reads the directory and ends sessions: not for a thread that
+        // serves others.
+        tokio::task::block_in_place(|| {
+            conditional.service.reevaluate(&realm, username, reason)
+        })
+        .map(|_ended| ())
+        .map_err(|fault| fault.to_string())
+    }
+}
+
 /// What another node changed.
 struct Heard(Weak<Risk>);
 
@@ -375,14 +398,14 @@ impl Risk {
             mode: parts.mode.clone(),
             shared: OnceLock::new(),
         });
-        // Nothing here sends mail to a person or decides on conditional
-        // access: each is given where it exists.
+        let review = Arc::new(Review::default());
+        // Nothing here sends mail to a person.
         let engine = Engine::new(
             parts.settings.clone(),
             store.clone(),
             datasets.clone(),
             service.clone(),
-            (None, None),
+            (None, Some(review.clone())),
             Some(&parts.caches),
         );
         let failures = Failures::new(
@@ -421,6 +444,7 @@ impl Risk {
             uploads,
             around,
             service,
+            review,
             rechecked: RealmMap::new(
                 &parts.lifecycle,
                 &parts.handles,
@@ -470,6 +494,26 @@ impl Risk {
     pub fn facts_for_issuance(&self, asked: &Json) -> Option<Json> {
         let facts = self.engine.facts_for_issuance(asked)?;
         Some(facts_json(Some(&facts))).filter(|facts| !facts.is_null())
+    }
+
+    /// Conditional access, told when a person's risk has moved.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn reviewed_by(&self, conditional: &Arc<Conditional>) {
+        if self.review.0.set(Arc::downgrade(conditional)).is_err() {
+            tracing::debug!("risk: conditional access was given already");
+        }
+    }
+
+    /// `standingOf()` of `ca_service.ts`: where a person of the ambient
+    /// realm stands. An error is that it could not be read.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn standing_now(&self, name: &str) -> Result<Option<Json>, String> {
+        let subject = FailurePorts::subject_of(&*self.service, name);
+        let read = self.engine.standing_now(name, &subject);
+        let read = self.settle(Box::pin(read))?;
+        let facts = read.map_err(|no| no.why)?;
+        let facts = facts.map(|facts| facts_json(Some(&facts)));
+        Ok(facts.filter(|facts| !facts.is_null()))
     }
 
     /// Waits for an answer on a thread that may wait: a request's own work,

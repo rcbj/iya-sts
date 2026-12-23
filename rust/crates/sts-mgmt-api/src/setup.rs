@@ -141,6 +141,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
+    /// An application's fine-grained policy and its switch
+    /// (`applicationFgaState()`); None where it cannot be read.
+    fn application_fga(&self, identifier: &str) -> Option<Json> {
+        let _ = identifier;
+        None
+    }
     /// The `softwareStatements` of an application's page, of its view; None
     /// where the process does not say.
     fn application_software_statements(&self, row: &Json) -> Option<Json> {

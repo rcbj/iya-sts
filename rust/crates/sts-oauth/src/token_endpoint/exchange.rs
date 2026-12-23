@@ -449,6 +449,7 @@ fn jti_of(endpoint: &TokenEndpoint, token: &str) -> String {
         match crate::refresh_crypto::open(
             token,
             &endpoint.signer.refresh_keys(),
+            crate::jwe_policy::of(&endpoint.mode),
         ) {
             Ok(j) => j,
             Err(_) => return String::new(),
@@ -536,6 +537,7 @@ impl TokenEndpoint {
             if let Ok(jws) = crate::refresh_crypto::open(
                 &subject_token,
                 &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
             ) {
                 subject_jws = jws;
             }

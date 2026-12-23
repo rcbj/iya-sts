@@ -110,6 +110,8 @@ pub struct Stack {
     pub logout: Arc<sts_logout::Logout>,
     /// What may be issued, to whom, for which application.
     pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// Conditional access, which both issuance gates ask.
+    pub conditional: Arc<crate::conditional_access::Conditional>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
@@ -852,6 +854,10 @@ impl Stack {
                 }
             }),
         ))?;
+        // What a passkey setting may not be set to.
+        sts_credentials::webauthn::write_rules::WebauthnWriteRules::install(
+            &settings,
+        );
         // The HTTP layer, the static surfaces' host, and the write rule
         // that holds a realm's colours to WCAG 2.2 AA.
         settings.add_write_rule(sts_http::branding::ContrastRule::new(
@@ -1130,35 +1136,49 @@ impl Stack {
             &handles,
             &persistence,
         );
-        let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
-            Arc::new(crate::family_kerberos::policy::World {
-                passkeys: signin.profiles.clone(),
-                devices: devices.clone(),
-                watch: watch.clone(),
-                settings: settings.clone(),
-                mode: mode.clone(),
-                lifecycle: lifecycle.clone(),
-                register: Arc::new(
-                    crate::family_kerberos::register::Register::new(
+        let world = Arc::new(crate::family_kerberos::policy::World {
+            passkeys: signin.profiles.clone(),
+            devices: devices.clone(),
+            watch: watch.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+            lifecycle: lifecycle.clone(),
+            register: Arc::new(
+                crate::family_kerberos::register::Register::new(
+                    settings.clone(),
+                    mode.clone(),
+                    registry.clone(),
+                    directory.clone(),
+                    persistence.clone(),
+                    crate::solo::AuditedEffects::new(
+                        audit.clone(),
+                        trust.door.clone(),
                         settings.clone(),
                         mode.clone(),
-                        registry.clone(),
-                        directory.clone(),
-                        persistence.clone(),
-                        crate::solo::AuditedEffects::new(
-                            audit.clone(),
-                            trust.door.clone(),
-                            settings.clone(),
-                            mode.clone(),
-                            signals.clone(),
-                            // These write no GNAP member of an application.
-                            Default::default(),
-                        ),
+                        signals.clone(),
+                        // These write no GNAP member of an application.
+                        Default::default(),
                     ),
                 ),
+            ),
+            audit: audit.clone(),
+            risk: risk.clone(),
+        });
+        let conditional = crate::conditional_access::Conditional::declare(
+            crate::conditional_access::Parts {
+                world: world.clone(),
+                people: directory_ports.clone(),
+                registry: registry.clone(),
                 audit: audit.clone(),
-                risk: risk.clone(),
-            }),
+                lifecycle: &lifecycle,
+                handles: &handles,
+                caches: &caches,
+            },
+        );
+        risk.reviewed_by(&conditional);
+        let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
+            world,
+            conditional.clone(),
             None,
         ));
         // THE CLAIM SETS, which a token is issued from and the console
@@ -1359,6 +1379,7 @@ impl Stack {
             &handles,
             certifier.clone(),
         );
+        conditional.ends_through(logout.logout.clone());
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1366,6 +1387,7 @@ impl Stack {
             signals: signals.clone(),
             issuing: custom.clone(),
             policies: policies.clone(),
+            conditional: conditional.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1453,6 +1475,7 @@ impl Stack {
             Arc::downgrade(&persistence),
         ))));
         Ok(Stack {
+            conditional,
             forgetters,
             logout_federation,
             signals,
