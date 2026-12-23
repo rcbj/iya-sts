@@ -49,6 +49,8 @@ use sts_gnap::push::{push_finish, Delivery, PushDoor};
 use sts_gnap::refusal::Refusal;
 use sts_gnap::service::{Finish, Incoming};
 use sts_http::express;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_oauth::client_auth::PeerCertificate;
 use sts_trust::ports::Outbound as _;
 use tokio::runtime::Handle;
@@ -61,12 +63,16 @@ use crate::family_kerberos::policy::{Policies, World as PolicyWorld};
 use crate::family_kerberos::register::Register;
 
 mod catalogue;
+mod console;
 #[cfg(test)]
 mod gnap_tests;
 mod pages;
+mod seam;
 mod service;
 mod stores;
 mod tokens;
+
+pub use seam::Seam;
 
 pub const PROTOCOL: &str = "GNAP";
 const BISCUIT_REVOCATIONS: &str = "/gnap/biscuit/revocations";
@@ -114,6 +120,8 @@ pub struct Gnap {
     /// What the pages' CSRF tokens are made with.
     csrf_secret: String,
     issuers: sts_oauth::jwt_access_token::JwtAccessTokens,
+    /// Where a finish is sent from by work that is no request's.
+    runtime: OnceLock<Handle>,
 }
 
 /// A request, as far as the front of the service read it.
@@ -435,6 +443,7 @@ impl Gnap {
     /// Declares the family's stores and builds what answers.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
+        let seam = shared.deps.oauth.gnap.clone();
         let d = &shared.deps;
         let register = Arc::new(Register::new(
             d.settings.clone(),
@@ -481,13 +490,16 @@ impl Gnap {
                 parts.owners.forget(id);
             }
         }));
-        Arc::new(Gnap {
+        let family = Arc::new(Gnap {
             csrf_secret: csrf_secret(),
             issuers: sts_oauth::jwt_access_token::JwtAccessTokens::new(
                 d.settings.clone(),
             ),
             parts,
-        })
+            runtime: OnceLock::new(),
+        });
+        seam.join(&family);
+        family
     }
 
     fn shared(&self) -> &Arc<Shared> {
@@ -513,6 +525,45 @@ impl Gnap {
             zcap: &NoEngine,
         };
         act(&world, &Grants::new(&world, &mint))
+    }
+
+    // The two pages are where a browser that was never here arrives
+    // (`ARRIVAL_PATHS`), and their acts are bound to its cookie.
+    fn arrival(
+        &self,
+        arrived: &Arrived,
+        request: &authn::Request,
+    ) -> Vec<String> {
+        let page = |at: &str| {
+            let rest = arrived.path.strip_prefix(at);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        if !page("/gnap/code") && !page("/gnap/approve") {
+            return Vec::new();
+        }
+        let sessions = &self.shared().deps.sessions;
+        sessions.touch_arrival_session(request);
+        let mut cookies = authn::Response::default();
+        let cookie = sts_authn::record::SESSION_COOKIE;
+        if sessions.cookie_session(Some(request), cookie).is_none()
+            && sessions
+                .start_arrival_session(request, &mut cookies, "arrival")
+                .is_none()
+        {
+            tracing::debug!("gnap: no arrival session was started.");
+        }
+        cookies.cookies
+    }
+
+    /// Work that is no request of the protocol's: a sign-out's, the
+    /// register's, the console's. `None` before the service has started.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn apart<R>(
+        &self,
+        act: impl FnOnce(&World, &Grants<'_, World, Mint<'_>>) -> R,
+    ) -> Option<R> {
+        let runtime = self.runtime.get()?.clone();
+        Some(self.with_grants(Vec::new(), runtime, act))
     }
 
     fn arrived(&self, request: &HttpRequest) -> Arrived {
@@ -574,7 +625,9 @@ impl Gnap {
                         grants,
                         request: request.clone(),
                     });
-                    for line in request.accounts.take_appended() {
+                    let minted = me.arrival(&arrived, &request);
+                    let more = request.accounts.take_appended();
+                    for line in minted.into_iter().chain(more) {
                         if let Ok(line) = HeaderValue::from_str(&line) {
                             response
                                 .headers_mut()
@@ -936,6 +989,20 @@ fn biscuit_revocations(call: &Call<'_>) -> Response {
 impl Family for Gnap {
     fn name(&self) -> &'static str {
         "gnap"
+    }
+
+    fn opened(&self, _services: &crate::family::Opened) {
+        // Asked for by the runtime's own start, which is on its threads.
+        if let Ok(here) = Handle::try_current() {
+            if self.runtime.set(here).is_err() {
+                tracing::debug!("gnap: the runtime was named already.");
+            }
+        }
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.shared().door.refresh();
+        self.apart(|world, grants| console::answer(world, grants, asked))?
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

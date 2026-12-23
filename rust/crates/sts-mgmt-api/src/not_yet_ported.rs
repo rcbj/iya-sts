@@ -280,8 +280,6 @@ macro_rules! not_yet_ported {
         | Operation::InheritApplicationClaimAttributes
         | Operation::SetApplicationPermissionClaims
         | Operation::ClearApplicationPermissionClaims
-        | Operation::SetApplicationAccessType
-        | Operation::RemoveApplicationAccessType
         | Operation::SetApplicationAccessTypeRow
         | Operation::RemoveApplicationAccessTypeRow
         | Operation::SetApplicationAccessTypeNotForPolicy
@@ -305,10 +303,6 @@ macro_rules! not_yet_ported {
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
-        | Operation::GetGnap
-        | Operation::GetGnapMonitor
-        | Operation::RevokeGnapGrant
-        | Operation::DeleteGnapResourceSet
         | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
         | Operation::CreateXacmlPolicy

@@ -26,6 +26,7 @@ use sts_core::settings::SettingValue;
 use sts_core::unit;
 use sts_crypto::algorithms::SignaturePolicy;
 use sts_crypto::secrets::derive_shared_credential;
+use sts_directory::funnel::LEGACY_SUBJECT_PREFIX;
 use sts_gnap::application::Application;
 use sts_gnap::approval::{ApprovalPorts, ApprovalSettings, Screen};
 use sts_gnap::delegation::{
@@ -216,6 +217,49 @@ impl World {
         .clone()
     }
 
+    /// The register changed under this request: it is read again.
+    /// A hot path, so it carries no span.
+    pub fn forget_applications(&self) {
+        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// An entry of the register as this family reads one.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read_application(&self, row: &Json) -> Application {
+        application_of(self, row)
+    }
+
+    /// `applications.get()`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn application_named(&self, identifier: &str) -> Option<Application> {
+        Service::application(self, identifier)
+    }
+
+    /// The time, in seconds.
+    /// A hot path, so it carries no span.
+    pub fn seconds(&self) -> i64 {
+        StorePorts::now(self)
+    }
+
+    /// `monitor.snapshot()`: what every node counted.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn counted(&self) -> Json {
+        let minted = self.parts.shared.deps.persistence.minted();
+        let mut elsewhere = Vec::new();
+        if let Some(minted) = minted {
+            for app in self.applications_now().iter() {
+                let id = app.identifier.as_str();
+                let rows = minted.fan_in().remote_rows(
+                    super::stores::COUNTERS,
+                    None,
+                    id,
+                );
+                elsewhere.extend(rows.into_iter().map(|r| (id.to_string(), r)));
+            }
+        }
+        self.parts.stores.snapshot(&elsewhere)
+    }
+
     fn audit(&self, row: Json) {
         self.parts.shared.deps.audit.audit(&row);
     }
@@ -325,6 +369,11 @@ impl SubjectPorts for World {
     }
     #[tracing::instrument(level = "debug", skip_all)]
     fn name_for_subject(&self, subject: &str) -> Option<String> {
+        // A subject issued before subjects were the entry's own number.
+        let legacy = subject.trim().strip_prefix(LEGACY_SUBJECT_PREFIX);
+        if let Some(name) = legacy {
+            return (!name.is_empty()).then(|| name.to_string());
+        }
         let name = self.parts.people.name_for_subject(subject);
         (!name.is_empty()).then_some(name)
     }
@@ -994,13 +1043,17 @@ impl Service for World {
             );
         }
         let shared = &self.parts.shared;
-        let written = shared.door.act(
-            |_| {
-                shared.registers.apps.seen(&row);
-                Ok::<(), String>(())
-            },
-            || "the directory never held still".to_string(),
-        );
+        // It waits for its turn at the registers, from inside a future that
+        // this thread, one of the blocking pool's, is driving.
+        let written = tokio::task::block_in_place(|| {
+            shared.door.act(
+                |_| {
+                    shared.registers.apps.seen(&row);
+                    Ok::<(), String>(())
+                },
+                || "the directory never held still".to_string(),
+            )
+        });
         if let Err(why) = written {
             tracing::warn!(
                 "{}gnap: the use of \"{}\" was not written to its entry: \
@@ -1009,7 +1062,7 @@ impl Service for World {
                 seen.identifier
             );
         }
-        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.forget_applications();
     }
     #[tracing::instrument(level = "debug", skip(self))]
     fn token_lifetime_s(&self, application: &str) -> i64 {

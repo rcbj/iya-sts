@@ -21,7 +21,7 @@ use sts_registers::applications::checks::oauth::authorization_details_attribute_
 use sts_registers::applications::ApplicationRegistry;
 
 /// The attribute an application declares its types in.
-const DECLARED: &str = "oauthAuthorizationDetailsType";
+pub const DECLARED: &str = "oauthAuthorizationDetailsType";
 const LISTS: [&str; 3] = ["actions", "datatypes", "privileges"];
 
 /// The declared types of one realm, by name.
@@ -33,7 +33,7 @@ pub struct Catalogue {
 /// A value of the attribute as a definition: its JSON, or the bare name of a
 /// type.
 // A hot path (every declared type): no span.
-fn definition_in(value: &str) -> Option<Json> {
+pub fn definition_in(value: &str) -> Option<Json> {
     let text = value.trim();
     if text.is_empty() {
         return None;

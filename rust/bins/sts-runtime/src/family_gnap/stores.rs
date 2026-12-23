@@ -51,6 +51,8 @@ const ALL: [Table; TABLES] = [
 /// How long a request waits to see what another made of a question.
 const ANSWER_WAIT: Duration = Duration::from_millis(2_000);
 const ANSWER_POLL: Duration = Duration::from_millis(50);
+/// The store of what each application did.
+pub const COUNTERS: &str = "gnap_monitor.counters";
 /// The scope of a key proof's claim (Node's `spend('proof', …)`).
 const PROOF_SCOPE: &str = "gnap.proof";
 /// How much longer than its value a claim is held, for clocks that disagree.
@@ -142,7 +144,7 @@ impl Stores {
                 "a count is of what was asked, whatever became of the \
                  request",
             )),
-            ..StoreSpec::persisted("gnap_monitor.counters")
+            ..StoreSpec::persisted(COUNTERS)
         };
         Stores {
             settings,

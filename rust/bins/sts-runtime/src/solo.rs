@@ -11,10 +11,10 @@
 //! pieces, and replace these one for one.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use sts_registers::applications::env::NoEffects as NoAppEffects;
-use sts_registers::applications::AppEffects;
+use sts_registers::applications::{AppEffects, ApplicationRegistry};
 
 use serde_json::Value as Json;
 use sts_cluster::schedule::{compare_rows, BoxFuture};
@@ -144,14 +144,41 @@ impl RunRows for RunStore {
 /// The application register's side effects (`AppEffects`): its audit rows
 /// into the audit log, every other effect the not-yet-loaded families'
 /// answer (`NoEffects`).
-pub struct AuditedEffects(pub Arc<sts_audit::AuditLog>);
+pub struct AuditedEffects {
+    audit: Arc<sts_audit::AuditLog>,
+    gnap: crate::family_gnap::Seam,
+    /// The register these are the effects of: what it holds may not have
+    /// reached another copy of the directory yet.
+    register: OnceLock<Weak<ApplicationRegistry>>,
+}
+
+impl AuditedEffects {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(
+        audit: Arc<sts_audit::AuditLog>,
+        gnap: crate::family_gnap::Seam,
+    ) -> Arc<AuditedEffects> {
+        Arc::new(AuditedEffects {
+            audit,
+            gnap,
+            register: OnceLock::new(),
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn of(&self, register: &Arc<ApplicationRegistry>) {
+        if self.register.set(Arc::downgrade(register)).is_err() {
+            tracing::debug!("applications: these effects have a register.");
+        }
+    }
+}
 
 impl AppEffects for AuditedEffects {
     fn audit(&self, row: &Json) {
-        self.0.audit(row);
+        self.audit.audit(row);
     }
     fn failure(&self, code: sts_core::errors::ErrorCode, row: &Json) {
-        self.0.failure(code.as_str(), row);
+        self.audit.failure(code.as_str(), row);
     }
     fn credential_changed(&self, notice: &Json) {
         NoAppEffects.credential_changed(notice)
@@ -163,7 +190,10 @@ impl AppEffects for AuditedEffects {
         NoAppEffects.application_removed(identifier, dn, via)
     }
     fn end_gnap_grants(&self, id: &str, changed: bool, how: &Json) -> i64 {
-        NoAppEffects.end_gnap_grants(id, changed, how)
+        let register = self.register.get().and_then(Weak::upgrade);
+        let entry = register.and_then(|r| r.get(id));
+        self.gnap
+            .end_for_application(id, changed.then_some(entry), how)
     }
     fn claims_fan_out(&self, id: &str, a: &str, removed: &str, aud: &str) {
         NoAppEffects.claims_fan_out(id, a, removed, aud)

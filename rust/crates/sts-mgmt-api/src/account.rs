@@ -148,6 +148,18 @@ pub trait AccountPorts: Send + Sync {
         let _ = (username, op, value, source);
         json!({ "ok": false, "code": "" })
     }
+    /// `personGrantsView()`: a page of the GNAP grants the person gave;
+    /// `None` in a process without GNAP.
+    fn gnap_grants(&self, username: &str, page: i64) -> Option<Json> {
+        let _ = (username, page);
+        None
+    }
+    /// `revokeOwnGrant()`: the grant ended; `None` where none of the
+    /// person's was.
+    fn revoke_gnap_grant(&self, username: &str, id: &str) -> Option<Json> {
+        let _ = (username, id);
+        None
+    }
     /// `mail.available()`.
     fn mail_available(&self) -> bool {
         false
@@ -280,6 +292,53 @@ fn pseudonyms_answer(
         code: None,
         headers: Vec::new(),
     })
+}
+
+/// `GET` and `POST /account-api/gnap` (`portal/portal_gnap.ts`): the grants
+/// the person gave, and the end of one. The person is the token's, and
+/// nothing else names them.
+fn gnap_answer(
+    ports: &dyn AccountPorts,
+    caller: &AccountCaller,
+    query: &Query,
+    post: Option<&Json>,
+) -> Option<Out> {
+    let who = caller.username.as_str();
+    let page = |value: Option<&Json>| {
+        let read = match value {
+            Some(Json::String(text)) => text.trim().parse().ok(),
+            Some(value) => value.as_i64(),
+            None => None,
+        };
+        read.filter(|page| *page > 0).unwrap_or(1)
+    };
+    let answer = |body: Json| Out {
+        status: 200,
+        body,
+        code: None,
+        headers: Vec::new(),
+    };
+    let Some(body) = post else {
+        return Some(answer(ports.gnap_grants(who, page(query.get("page")))?));
+    };
+    let at = page(body.get("page"));
+    let id = body.get("grant").and_then(Json::as_str).unwrap_or("");
+    let Some(ended) = ports.revoke_gnap_grant(who, id) else {
+        return Some(refuse(
+            400,
+            codes::STS_PORTAL_0163,
+            "There is no such grant of yours with anything left to revoke. \
+             It may already have ended."
+                .into(),
+            json!({ "view": ports.gnap_grants(who, at)? }),
+        ));
+    };
+    let name = ended["clientName"].as_str().unwrap_or("");
+    Some(answer(json!({
+        "ok": true, "go": format!("/portal/gnap?page={at}"),
+        "message": ports.text(who, "portalGnap.doneRevoked",
+                              &[("name", name)]),
+    })))
 }
 
 /// The signed-in person (`AccountCaller`).
@@ -1186,6 +1245,16 @@ async fn serve(
             },
         );
         if let Some(out) = pseudonyms_answer(api.ports.as_ref(), c, post) {
+            return send(&parts.method, &trimmed, out);
+        }
+    }
+    if let ("getGnapGrants" | "revokeGnapGrant", Some(c)) =
+        (id.as_str(), caller.as_ref())
+    {
+        let ends = id == "revokeGnapGrant";
+        let empty = json!({});
+        let post = ends.then(|| posted.as_ref().unwrap_or(&empty));
+        if let Some(out) = gnap_answer(api.ports.as_ref(), c, &query, post) {
             return send(&parts.method, &trimmed, out);
         }
     }
