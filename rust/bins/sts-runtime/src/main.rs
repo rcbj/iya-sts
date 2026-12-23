@@ -66,6 +66,8 @@ mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
 mod claim_sets;
+#[cfg(test)]
+mod decision_count_tests;
 mod family;
 mod family_account;
 mod family_federation;

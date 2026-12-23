@@ -119,6 +119,8 @@ pub struct Stack {
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
+    /// Who counts the policy decisions, and hears of a policy's change.
+    pub(crate) watch: Arc<crate::policy_watch::PolicyWatch>,
     /// `cluster.nodeName`, else the host name.
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
@@ -1335,6 +1337,7 @@ impl Stack {
             admin: admin_stack,
             back_links,
             listener_keys,
+            watch,
             node_name,
             saml,
             families,

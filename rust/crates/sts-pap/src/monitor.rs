@@ -111,8 +111,8 @@ impl Monitor {
         let spec = StoreSpec {
             merge: Merge::Own,
             independent: Some(Reason::new(
-                "a count of the decisions made is no part of the unit a \
-                 decision was made in: one refused is counted too",
+                "a count of decisions made is no part of the decision's \
+                 unit",
             )),
             ..StoreSpec::persisted(HANDLE)
         };
