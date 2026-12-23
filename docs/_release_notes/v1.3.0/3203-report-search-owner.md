@@ -2,6 +2,7 @@
 title: "A report over an AuthZEN search runs only for a person"
 kind: security
 issue: 3203
+pr: 3206
 backport: "1.2.x, 1.1.x"
 ---
 
