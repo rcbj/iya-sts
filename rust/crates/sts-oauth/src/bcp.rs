@@ -26,6 +26,21 @@ pub struct BcpMode {
     pub enabled: bool,
 }
 
+/// `enabled()`: whether RFC 9700 mode is in force, by its own setting or by
+/// what implies it: OAuth 2.1 mode, a FAPI profile of the realm or of this
+/// request's authorization server, and product mode. **Every reader asks
+/// here**, so that one of the four is never left out of an answer.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn enabled(
+    settings: &sts_core::settings::Settings,
+    mode: &sts_core::mode::Mode,
+) -> bool {
+    settings.value_of("oauth2.rfc9700").as_bool()
+        || settings.value_of("oauth2.oauth21").as_bool()
+        || crate::fapi::Fapi::of(settings).enabled()
+        || mode.enforces_oauth_security_bcp()
+}
+
 fn text(registered: &Json, name: &str) -> String {
     crate::js::string_of(registered.get(name))
 }

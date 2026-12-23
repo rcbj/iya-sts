@@ -1078,6 +1078,9 @@ impl PasskeyProfile for Tape {
             &self.ask(vec![s("passkey.clientRule"), s(client)]),
         ))
     }
+    fn cred_protect_level(&self) -> u8 {
+        0
+    }
     fn enforces_cred_protect(&self) -> bool {
         self.ask(vec![s("passkey.credProtectRule")])["enforce"] == json!(true)
     }

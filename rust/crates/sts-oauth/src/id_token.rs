@@ -204,7 +204,13 @@ impl CoreIdTokens {
             _ => crate::token_algorithms::response_default(&self.settings)
                 .to_string(),
         };
-        if sts_crypto::jws_alg::JwsAlg::by_name(&alg).is_none() {
+        // Refused and never downgraded: a client that registered one
+        // algorithm and is sent another has no way to notice.
+        let barred = crate::fapi::Fapi::of(&self.settings)
+            .algorithm_refusal(&alg, "an ID Token");
+        if barred.is_some()
+            || sts_crypto::jws_alg::JwsAlg::by_name(&alg).is_none()
+        {
             tracing::warn!(
                 "{}oauth2: \"{}\" registered id_token_signed_response_alg \
                  \"{}\", which this service does not sign ID Tokens with; \

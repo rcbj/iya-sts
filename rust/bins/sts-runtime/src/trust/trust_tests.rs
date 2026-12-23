@@ -448,6 +448,50 @@ fn a_presented_chain_is_one_whole_row_and_the_rows_are_bounded() {
     assert!(left.contains(&99) && !left.contains(&first.unwrap()));
 }
 
+/// A resumed session shows its leaf alone, so it is only as good as the
+/// handshake it was made from, and nothing is as good as no record of one.
+#[tokio::test]
+async fn a_resumed_session_is_as_good_as_its_handshake() {
+    use crate::listener::ClientHold;
+    for paranoid in ["off", "on"] {
+        let settings = Settings::new(
+            json!({ "persistence": { "mode": "memory" },
+                    "pki": { "paranoid": paranoid },
+                    "tls": { "resumedChainWaitMs": 0 } }),
+            HashMap::new(),
+        );
+        let stack = Stack::build(Arc::new(settings)).unwrap();
+        stack.start().await.unwrap();
+        let der = certified(&stack, "tls-client", "orders", true);
+        let held = |resumed: bool| {
+            let mut tls = connection(&der, true).tls.unwrap();
+            tls.resumed = resumed;
+            let trust = stack.trust.clone();
+            async move {
+                trust.hold(&mut tls, "a test").await;
+                assert_eq!(tls.authorized, tls.authorization_error.is_none());
+                tls.authorized
+            }
+        };
+        // Known to nobody: refused only where the full checks are in force.
+        assert_eq!(held(true).await, paranoid == "off");
+        assert!(held(false).await);
+        assert!(held(true).await);
+        // The listener's own guard refused a later handshake of the leaf.
+        let refused = connection(&der, true).tls.unwrap();
+        stack.trust.refused_by_guard(&refused);
+        assert!(!held(true).await, "paranoid {paranoid}");
+        // Whole again, and so is what resumes it.
+        assert!(held(false).await);
+        assert!(held(true).await);
+        // What is no certificate at all is held to nothing less.
+        let mut tls = connection(b"not a certificate", true).tls.unwrap();
+        stack.trust.hold(&mut tls, "a test").await;
+        assert_eq!(tls.authorized, paranoid == "off");
+        stack.stop().await;
+    }
+}
+
 /// Whatever is remembered of a leaf, a connection that was not verified is
 /// not, resumed or new.
 #[tokio::test]

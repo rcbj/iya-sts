@@ -32,15 +32,16 @@ use sts_oauth::client_auth::{
 use sts_pki::authority::catalog::{PROCESS_SCOPE, SERVICE_SCOPE};
 use sts_pki::path::entry::Entry;
 use sts_pki::x509::read::Certificate;
-use sts_tls::ConnectionFacts;
+use sts_tls::{ConnectionFacts, TlsFacts};
 use sts_trust::checks::Ask;
 use sts_trust::door::Material;
 use sts_trust::names;
 use sts_trust::ports::OwnAuthorities;
-use sts_trust::revocation::presented::Handshake;
+use sts_trust::revocation::presented::{Handshake, Pending};
 use sts_trust::revocation::{Options, Presented};
 
 use super::Trust;
+use crate::listener::ClientHold;
 
 pub(super) const TLS_CLIENT: &str = "tls-client";
 pub(super) const MESSAGE_SIGNING: &str = "message-signing";
@@ -402,13 +403,8 @@ impl Trust {
         connection: Option<ConnectionFacts>,
     ) -> Option<PeerCertificate> {
         let tls = connection?.tls?;
-        let (leaf, chain) = tls.peer_chain.split_first()?;
-        let presented = self.door.presented(&Handshake {
-            leaf: leaf.clone(),
-            chain: chain.to_vec(),
-            authorized: tls.authorized,
-            resumed: tls.resumed,
-        })?;
+        let leaf = tls.peer_chain.first()?;
+        let presented = self.door.presented(&handshake_of(&tls)?)?;
         let revocation_refused = self.refused_on_revocation(&presented).await;
         let issued = self.issued_identity(&presented);
         let gated = issued.issued_here && !issued.accepted;
@@ -423,6 +419,143 @@ impl Trust {
             revocation_refused,
             door: Some(self.clone()),
         })
+    }
+}
+
+/// What was presented, with the path it verified by where that is known: a
+/// client may send its leaf alone.
+fn handshake_of(tls: &TlsFacts) -> Option<Handshake> {
+    let (leaf, sent) = tls.peer_chain.split_first()?;
+    let verified = tls.verified_chain.get(1..).unwrap_or_default();
+    Some(Handshake {
+        leaf: leaf.clone(),
+        chain: if verified.is_empty() { sent } else { verified }.to_vec(),
+        authorized: tls.authorized,
+        resumed: tls.resumed,
+    })
+}
+
+impl Trust {
+    /// `trust.holdPeer('tls-client', …)`: the rule a verified chain breaks.
+    /// A check that could not be made is a refusal while the full checks
+    /// are in force, and OpenSSL's answer stands where they are not.
+    fn rule_broken(
+        &self,
+        seen: &Handshake,
+        in_force: bool,
+        at: &str,
+    ) -> Option<(ErrorCode, String)> {
+        let mut peer = vec![seen.leaf.clone()];
+        peer.extend(seen.chain.iter().cloned());
+        let ask = Ask {
+            realm: Some(sts_core::realm::DEFAULT_ID.to_string()),
+            ..Ask::default()
+        };
+        match self.door.hold_peer(TLS_CLIENT, &peer, &ask) {
+            Ok(held) if held.ok => None,
+            Ok(held) => {
+                Some((held.code.unwrap_or(codes::STS_PKI_0198), held.why))
+            }
+            Err(fault) => {
+                tracing::error!(
+                    "{}tls: the path rules could not be asked of a client \
+                     chain on {at}: {fault}",
+                    tag(codes::STS_PKI_0198)
+                );
+                in_force.then(|| {
+                    let why = "the checks could not be made".to_string();
+                    (codes::STS_PKI_0198, why)
+                })
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ClientHold for Trust {
+    // A RESUMED SESSION HANDS OVER THE LEAF ALONE, with OpenSSL's verdict
+    // of the full handshake, so its Intermediates cannot be asked again.
+    // Each full handshake therefore writes its verdict down for its leaf,
+    // on a row every node pulls, and a resumption is verified only once
+    // this node holds a good one: replication decides how long a good
+    // session waits, never whether a refused one is trusted.
+    async fn hold(&self, tls: &mut TlsFacts, at: &str) {
+        if !tls.authorized {
+            return;
+        }
+        let Some(seen) = handshake_of(tls) else {
+            return;
+        };
+        let default = Some(sts_core::realm::DEFAULT_ID);
+        let in_force = self.rules.applies(TLS_CLIENT, default);
+        let product = !self.mode.uses_broken_algorithms();
+        let revocation = self.door.revocation();
+        if let Some((code, why)) = self.rule_broken(&seen, in_force, at) {
+            tracing::warn!(
+                "{}tls: a client certificate chain on {at} verified with \
+                 OpenSSL and {}, so it is treated as unverified: {why}.",
+                tag(code),
+                if code == codes::STS_PKI_0198 {
+                    "breaks RFC 5280"
+                } else {
+                    "is refused for its use"
+                }
+            );
+            if in_force && !seen.resumed {
+                revocation.remember_hold(&seen.leaf, false);
+            }
+            tls.authorized = false;
+            tls.authorization_error =
+                Some(format!("ERR_STS_PATH_RULES: {why}"));
+            return;
+        }
+        let guard = revocation.remembered_guard_verdict(&seen.leaf);
+        if !seen.resumed {
+            // The chain with the verdict, for a node it resumes at.
+            if revocation.from_handshake(&seen).is_none() {
+                tracing::debug!("tls: no chain to remember on {at}");
+            }
+            if product || guard == Some(false) {
+                revocation.remember_guard_verdict(&seen.leaf, true);
+            }
+            if in_force {
+                revocation.remember_hold(&seen.leaf, true);
+            }
+            return;
+        }
+        let wait = Pending {
+            hold: in_force,
+            guard: !in_force && (product || guard == Some(false)),
+            verdict_only: false,
+        };
+        if !revocation.await_resumed(&seen, wait).await {
+            tracing::debug!("tls: a resumed session's record did not arrive");
+        }
+        // Under the full checks a hold that passed was written only for a
+        // handshake both guards had passed; a guard's refusal stands alone.
+        let mut settled = revocation.settle_resumed(&seen.leaf, wait);
+        if settled.is_ok()
+            && revocation.remembered_guard_verdict(&seen.leaf) == Some(false)
+        {
+            let guard = Pending {
+                guard: true,
+                ..Pending::default()
+            };
+            settled = revocation.settle_resumed(&seen.leaf, guard);
+        }
+        if let Err(why) = settled {
+            tls.authorized = false;
+            tls.authorization_error = Some(why);
+        }
+    }
+
+    fn refused_by_guard(&self, tls: &TlsFacts) {
+        if !tls.authorized || tls.resumed {
+            return;
+        }
+        if let Some(leaf) = tls.peer_chain.first() {
+            self.door.revocation().remember_guard_verdict(leaf, false);
+        }
     }
 }
 

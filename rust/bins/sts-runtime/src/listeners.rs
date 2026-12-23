@@ -16,12 +16,11 @@
 //! A change of TLS policy or client authentication is applied IN PLACE, at
 //! the next handshake, and only to a listener whose policy moved; only what
 //! a socket is made of (its port, its certificate files) would rebind.
-//! `reapply()` is the seam the settings' change notification (the `config`
-//! slice) and the truststore doors (phase 4) call.
+//! [`Listeners::follow_settings`] does it for a setting, whichever node
+//! wrote it; the truststore doors call [`Listeners::reapply`].
 
-// Some of what is here is the seam a later phase calls (the settings'
-// change notification, the truststore doors, /admin-api/listeners); the
-// binary does not call it yet.
+// Some of what is here is the seam a later phase calls
+// (/admin-api/listeners); the binary does not call it yet.
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -175,11 +174,15 @@ impl Listeners {
             &policy,
             &self.certificates_for(own),
             &ca,
-            match kind {
-                ListenerKind::Ldaps => None,
-                k => Some(http2_for(&self.settings, k)),
-            },
+            self.http2_of(kind),
         )
+    }
+
+    fn http2_of(&self, kind: &ListenerKind) -> Option<bool> {
+        match kind {
+            ListenerKind::Ldaps => None,
+            k => Some(http2_for(&self.settings, k)),
+        }
     }
 
     /// Registers a listener so every later re-application reaches it
@@ -277,6 +280,34 @@ impl Listeners {
         }
     }
 
+    /// `config.onOverridesChanged(reapplyPolicy)`: a listener whose policy a
+    /// setting moved negotiates by the new one from the next handshake. It
+    /// ends with the process.
+    // A hot path in no sense, and a span that never ends: none.
+    pub async fn follow_settings(self: Arc<Self>) {
+        let mut changes = self.settings.changes();
+        loop {
+            let moved = self.reapply(true);
+            if moved > 0 {
+                let policy = self.policy_of(&ListenerKind::Main);
+                tracing::info!(
+                    "tls: the TLS policy of {moved} listener(s) changed and \
+                     was re-applied (TLS 1.2 {}, TLS 1.3 suites {}{}).",
+                    if policy.disable_tls12 { "off" } else { "on" },
+                    policy.tls13_suites.join(":"),
+                    if policy.pqc_only {
+                        ", post-quantum only"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
     /// `applyAnchors()` / `reapplyPolicy()`: every registered listener
     /// gets a context built now — the current certificate, truststore and
     /// policy. A context that does not build leaves the listener on the one
@@ -287,7 +318,10 @@ impl Listeners {
             self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let mut n = 0;
         for e in entries.iter() {
-            if only_moved && self.policy_of(&e.kind) == e.listener.policy() {
+            if only_moved
+                && self.policy_of(&e.kind) == e.listener.policy()
+                && self.http2_of(&e.kind) == e.listener.offers_http2()
+            {
                 continue;
             }
             match self.context_for(&e.listener.label, &e.kind, e.own.as_ref()) {

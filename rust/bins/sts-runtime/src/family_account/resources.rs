@@ -4,13 +4,15 @@
 //! WHAT THE PERSON REACHES, AGREED TO AND OWNS: the applications they may
 //! sign in to (`portal/account_overview.ts`), their consents
 //! (`portal/portal_consents.ts`) and what names them an owner
-//! (`portal/portal_owned.ts`). Reads, every one.
+//! (`portal/portal_owned.ts`). Reads, but for a consent withdrawn.
 
 use std::collections::BTreeSet;
 
 use serde_json::{json, Value as Json};
-use sts_mgmt_api::account::{Asked, Out};
+use sts_core::errors::codes;
+use sts_mgmt_api::account::{refuse, AccountPorts, Asked, Out};
 use sts_oauth::consent::{Agreed, ConsentRegister, APPLIED_ATTRIBUTE};
+use sts_oauth::consent_withdrawal::Withdrawing;
 use sts_pdp::issuance::Kind;
 use sts_registers::applications::checks::uris::permission_operator_code_problem;
 use sts_registers::applications::tables::Tables;
@@ -68,9 +70,9 @@ impl<T> Page<T> {
     fn of(asked: &Asked<'_>, all: Vec<T>) -> Page<T> {
         let total = all.len();
         let pages = total.div_ceil(PER_PAGE).max(1);
-        let wanted = asked
-            .query
-            .get("page")
+        // On an act's form, the page of the list it was on.
+        let named = asked.query.get("page").or(asked.body.get("page"));
+        let wanted = named
             .and_then(Json::as_u64)
             .and_then(|page| usize::try_from(page).ok());
         let at = wanted.unwrap_or(1).clamp(1, pages);
@@ -237,17 +239,99 @@ impl Account {
         }))
     }
 
-    /// `GET /account-api/consents`. Withdrawing one is the consent
-    /// register's, which has no such act yet.
+    /// `GET /account-api/consents`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn consents(&self, asked: &Asked<'_>) -> Out {
+        Out::ok(self.consents_view(asked))
+    }
+
+    /// `POST /account-api/consents`: one of the person's own consents
+    /// withdrawn, or everything one application holds of theirs, with the
+    /// tokens issued under it. Whose is the token's subject; the register
+    /// refuses a consent that is not on their own entry.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn withdraw_consent(&self, asked: &Asked<'_>) -> Out {
+        let refused = |why: &str| {
+            let view = json!({ "view": self.consents_view(asked) });
+            refuse(400, codes::STS_PORTAL_0085, why.into(), view)
+        };
+        let who = asked.who();
+        let client = asked.said("client");
+        let scope = asked.said("scope").trim().to_string();
+        let one = asked.said("action") == "scope";
+        if one && scope.is_empty() {
+            return refused("Say which of your answers to withdraw.");
+        }
+        let what = if one {
+            Withdrawing::Scope {
+                client: &client,
+                scope: &scope,
+            }
+        } else {
+            Withdrawing::Application(&client)
+        };
+        let tokens = &self.shared.deps.oauth.tokens;
+        let done = crate::admin_families::finish(
+            tokens.withdraw_consent(who, what, who),
+        );
+        let done = match done {
+            Ok(done) => done,
+            // The tokens are gone and the consent is not: it may be tried
+            // again, and is no "nothing of yours".
+            Err(no) if no.code == codes::STS_REG_0192 => {
+                let view = json!({ "view": self.consents_view(asked) });
+                return refuse(500, no.code, no.why, view);
+            }
+            Err(no) => {
+                tracing::debug!("consents: {}", no.why);
+                return refused(
+                    "There is no such agreement of yours to withdraw. It \
+                     may already have been withdrawn.",
+                );
+            }
+        };
+        let what = if one {
+            format!("withdrew \"{scope}\"")
+        } else {
+            format!("withdrew every consent ({})", done.removed)
+        };
+        self.audit(&json!({
+            "action": "consent.revoke", "actor": who, "target": client,
+            "protocol": "OAuth 2.0 / OIDC", "channel": "portal",
+            "detail": format!(
+                "{what} for themselves at /portal/consents; {} token(s) \
+                 issued under it revoked",
+                done.revoked
+            ),
+        }));
+        let entry = self.shared.registers.apps.get(&client);
+        let name = entry
+            .map(|entry| text(&entry["name"]))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| client.clone());
+        let message = if one {
+            let with = [("name", name.as_str()), ("scope", scope.as_str())];
+            self.text(who, "portalConsents.doneScope", &with)
+        } else {
+            let with = [("name", name.as_str())];
+            self.text(who, "portalConsents.doneApplication", &with)
+        };
+        let page = asked.body.get("page").and_then(Json::as_u64);
+        Out::ok(json!({
+            "ok": true, "message": message,
+            "go": format!("/portal/consents?page={}", page.unwrap_or(1)),
+        }))
+    }
+
+    /// `PortalConsents.view()`.
+    fn consents_view(&self, asked: &Asked<'_>) -> Json {
         let who = asked.who();
         let register = &self.shared.deps.oauth.consent.register;
         let own = register.consents_of(who);
         let standing = self.applied_consents(register, who, &own);
         let page = Page::of(asked, self.by_application(own));
-        Out::ok(json!({ "paging": page.paging(), "groups": page.rows,
-                        "administrative": self.by_application(standing) }))
+        json!({ "paging": page.paging(), "groups": page.rows,
+                "administrative": self.by_application(standing) })
     }
 
     // `consent.appliedConsentsOf()`: what an administrator agreed to for

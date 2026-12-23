@@ -239,7 +239,6 @@ macro_rules! not_yet_ported {
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
-        | Operation::ImportUserU2fKey
         | Operation::GetNewGroupForm
         | Operation::GetApprovals
         | Operation::ApproveHeldAct

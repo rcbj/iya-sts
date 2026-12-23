@@ -159,17 +159,73 @@ fn is_pq(name: &str) -> bool {
     PQC_ALGS.contains(&name)
 }
 
-/// `WebauthnPolicy.appIdProblem(appid)` is null: an https URL naming a
-/// host, with no user, password or fragment.
+/// `WebauthnPolicy.appIdProblem(appid)`: what is wrong with an AppID as a
+/// U2F AppID, `None` for an https URL naming a host, with no user, password
+/// or fragment.
+// A hot path (every AppID at every ceremony), so no span.
+pub(super) fn app_id_problem(text: &str) -> Option<String> {
+    let url = if text.encode_utf16().count() <= 2048 {
+        url::Url::parse(text).ok()
+    } else {
+        None
+    };
+    let problem = match url {
+        None => "is not an absolute URL of at most 2048 characters",
+        Some(url) if url.scheme() != "https" => "is not an https URL",
+        Some(url) if url.host_str().is_none_or(str::is_empty) => {
+            "names no host"
+        }
+        Some(url)
+            if !url.username().is_empty()
+                || url.password().is_some_and(|p| !p.is_empty()) =>
+        {
+            "carries a user name or password"
+        }
+        Some(_) if text.contains('#') => "carries a fragment",
+        Some(_) => return None,
+    };
+    let shown: String = text.chars().take(200).collect();
+    Some(format!("\"{shown}\" {problem}"))
+}
+
+/// Whether it is one.
 fn is_app_id(text: &str) -> bool {
-    text.encode_utf16().count() <= 2048
-        && !text.contains('#')
-        && url::Url::parse(text).is_ok_and(|url| {
-            url.scheme() == "https"
-                && url.host_str().is_some_and(|h| !h.is_empty())
-                && url.username().is_empty()
-                && url.password().is_none()
-        })
+    app_id_problem(text).is_none()
+}
+
+/// `WebauthnPolicy.appIdRelatesTo(appid, rpId)`: the AppID's host is the RP
+/// ID, or one of the two is a dot-separated suffix of the other.
+fn app_id_relates_to(app_id: &str, rp_id: &str) -> bool {
+    if !is_app_id(app_id) {
+        return false;
+    }
+    let host = url::Url::parse(app_id)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_lowercase))
+        .unwrap_or_default();
+    let id = js::trim(rp_id).to_lowercase();
+    !id.is_empty()
+        && (host == id
+            || host.ends_with(&format!(".{id}"))
+            || id.ends_with(&format!(".{host}")))
+}
+
+/// `WebauthnPolicy.keyAppId(key)`: the U2F AppID a key was imported under,
+/// or none for a key registered through WebAuthn.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn key_app_id(key: &Json) -> Option<&str> {
+    key["appid"].as_str().filter(|one| !one.is_empty())
+}
+
+/// What the verifier is held to for an assertion by one key
+/// ([`WebauthnPolicy::assertion_expectations`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expectations {
+    /// The AppID of an imported U2F key, or nothing.
+    pub app_id: String,
+    /// Whether the client says it used the `appid` extension.
+    pub appid_used: bool,
+    pub user_verification: bool,
 }
 
 /// `PasskeyPolicy.isPostQuantum(algorithm)`.
@@ -1580,6 +1636,79 @@ impl WebauthnPolicy {
         out
     }
 
+    /// `legacyAppIdPermitted()`: listed in `webauthn.u2fAppIds`, and related
+    /// to the RP ID.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn legacy_app_id_permitted(&self, app_id: &str, rp_id: &str) -> bool {
+        app_id_relates_to(app_id, rp_id)
+            && self.legacy_app_ids().iter().any(|one| one == app_id)
+    }
+
+    /// `legacyAppIdFor()`: the first permitted AppID related to the RP ID.
+    fn legacy_app_id_for(&self, rp_id: &str) -> Option<String> {
+        self.legacy_app_ids()
+            .into_iter()
+            .find(|one| app_id_relates_to(one, rp_id))
+    }
+
+    /// `assertionOptions(rpId, keys)`: the options of a ceremony that may
+    /// name these keys. With an imported U2F key among them the `appid`
+    /// extension is asked, and user verification is no more than preferred:
+    /// such a key cannot give it, and a client told to require it never
+    /// offers one. The verifier still requires it of every other key.
+    #[tracing::instrument(level = "debug", skip(self, keys))]
+    pub fn assertion_options(&self, rp_id: &str, keys: &[Json]) -> Json {
+        let mut out = self.request_options(rp_id);
+        let app_id = keys
+            .iter()
+            .filter_map(key_app_id)
+            .find(|one| self.legacy_app_id_permitted(one, rp_id));
+        if let Some(app_id) = app_id {
+            out["appid"] = json!(app_id);
+            if out["userVerification"] == json!("required") {
+                out["userVerification"] = json!("preferred");
+            }
+        }
+        out
+    }
+
+    /// `assertionExpectations()`: what an assertion by `key` is held to. An
+    /// imported U2F key is refused (STS-AUTHN-0565) as a way in on its own,
+    /// and once its AppID is not permitted here. A key registered through
+    /// WebAuthn has no AppID, so it is held to the RP ID whatever the
+    /// client says of the extension.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn assertion_expectations(
+        &self,
+        key: &Json,
+        rp_id: &str,
+        posted: &Json,
+        passwordless: bool,
+    ) -> Result<Expectations, (ErrorCode, sts_core::sentence::Sentence)> {
+        use sts_core::sentence::Sentence;
+        let appid_used =
+            posted["clientExtensionResults"]["appid"] == json!(true);
+        let Some(app_id) = key_app_id(key) else {
+            return Ok(Expectations {
+                app_id: String::new(),
+                appid_used,
+                user_verification: self.require_user_verification(),
+            });
+        };
+        let refused = if passwordless {
+            "refusals.passkey.u2fNotAlone"
+        } else if !self.legacy_app_id_permitted(app_id, rp_id) {
+            "refusals.passkey.u2fNotAccepted"
+        } else {
+            return Ok(Expectations {
+                app_id: app_id.to_string(),
+                appid_used,
+                user_verification: false,
+            });
+        };
+        Err((codes::STS_AUTHN_0565, Sentence::say(refused, &[])))
+    }
+
     fn report_algorithms(&self, live: &Json) -> Vec<Json> {
         let offered: Vec<&str> = live["algorithms"]
             .as_array()
@@ -2420,6 +2549,12 @@ impl WebauthnPolicy {
                             live["enforceCredProtect"] }),
             );
         }
+        // WebAuthn Level 3 section 10.1.2 (#1955 P7): an authenticator that
+        // holds one of the excluded keys under this AppID is refused too,
+        // so an imported U2F key is not registered a second time.
+        if let Some(app_id) = self.legacy_app_id_for(rp_id) {
+            out.insert("appidExclude".into(), json!(app_id));
+        }
         out.insert("hints".into(), json!(hints));
         Json::Object(out)
     }
@@ -2763,6 +2898,10 @@ impl super::enrolment::PasskeyProfile for WebauthnPolicy {
 
     fn enforces_cred_protect(&self) -> bool {
         self.cred_protect_rule(None).2
+    }
+
+    fn cred_protect_level(&self) -> u8 {
+        self.cred_protect_rule(None).1
     }
 
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
