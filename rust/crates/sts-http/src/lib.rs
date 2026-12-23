@@ -1078,6 +1078,13 @@ async fn inner(
         );
         return mark(response, codes::STS_CORE_0165);
     }
+    // Before anything reads a base URL off them.
+    if let Some(taken) = layer
+        .address_rules()
+        .take_unbelieved(peer.as_ref(), request.headers_mut())
+    {
+        request.extensions_mut().insert(taken);
+    }
     let pre: Vec<Arc<dyn PreRoute>> = layer
         .pre_route
         .read()
