@@ -83,6 +83,9 @@ const BASIC_DOOR: &str = "scim-basic";
 /// `federation_links.ts`'s `LINK_MAX`.
 const LINK_MAX: usize = 2048;
 
+// The password policy's lock on an entry: the account is disabled.
+const LOCK: &str = "pwdAccountLockedTime";
+
 fn text_of(value: Option<&Json>) -> String {
     match value {
         None | Some(Json::Null) => String::new(),
@@ -627,6 +630,7 @@ impl Directory for People {
     fn create_person(
         &self,
         person: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated> {
         let mut options = json!({ "invent": person.invent });
         match person.by {
@@ -650,6 +654,10 @@ impl Directory for People {
         };
         self.door().act(
             |dir| {
+                if !still() {
+                    // The service has its own words for it.
+                    return Err(refused(codes::STS_AUTHN_0200, String::new()));
+                }
                 let made = PersonWriter {
                     dir: dir.clone(),
                     mode: self.shared.deps.mode.clone(),
@@ -860,7 +868,6 @@ impl Directory for People {
                 "detail": { "source": "scim" },
             }));
         }
-        const LOCK: &str = "pwdAccountLockedTime";
         let was = !first(&read.attributes, LOCK).is_empty();
         let now = !first(attributes, LOCK).is_empty();
         if was != now {
@@ -1300,6 +1307,24 @@ impl Authority for People {
             .roles_of(&who)
             .iter()
             .any(|r| r == "SECURITY_ADMIN"))
+    }
+    // By the name given and by the key it is filed under; and in the entry
+    // as it is committed too. An operation that signed the caller in wrote
+    // to that entry, and reads its own version until it ends, which does
+    // not show a lock somebody else has put there since.
+    fn is_disabled(&self, user_name: &str) -> Result<bool, String> {
+        let raw = user_name.trim();
+        let key = sts_registers::persona::plain_identity_key(raw);
+        let live = &self.shared.deps.live;
+        Ok([raw, &key].iter().any(|name| {
+            self.person_named(name).is_some_and(|e| {
+                let at = normalize_dn(Some(&e.dn));
+                let committed = live.committed_row(&realm::current_id(), &at);
+                !first(&e.attributes, LOCK).is_empty()
+                    || committed
+                        .is_some_and(|c| !first(&c.attributes, LOCK).is_empty())
+            })
+        }))
     }
     // `adminRbac.administers()`: a console role by a group, or the realm's
     // bootstrap administrator.

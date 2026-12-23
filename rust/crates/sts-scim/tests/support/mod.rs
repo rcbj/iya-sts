@@ -48,6 +48,9 @@ pub struct State {
     /// look and its write.
     pub loses_role: bool,
     pub lost_role: bool,
+    /// The person called `admin` is disabled then too.
+    pub is_locked_out: bool,
+    pub disabled: bool,
     /// Another node is making every name a rename asks for.
     pub renames_taken: bool,
 }
@@ -193,6 +196,7 @@ impl World {
     fn acting(&self, still: Still<'_>) -> bool {
         let mut state = lock(&self.state);
         state.lost_role = state.loses_role;
+        state.disabled = state.is_locked_out;
         drop(state);
         still()
     }
@@ -252,7 +256,11 @@ impl Directory for World {
     fn create_person(
         &self,
         asked: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated> {
+        if !self.acting(still) {
+            return Err(NotCreated::default());
+        }
         let dn = person(asked.user_name);
         let refused = |existing, errors: &[&str]| {
             Err(NotCreated {
@@ -490,6 +498,9 @@ impl Authority for World {
     }
     fn application_holds_security(&self, name: &str) -> Result<bool, String> {
         Ok(name == "secapp" && !lock(&self.state).lost_role)
+    }
+    fn is_disabled(&self, name: &str) -> Result<bool, String> {
+        Ok(name == "admin" && lock(&self.state).disabled)
     }
     fn administers(&self, name: &str) -> Result<bool, String> {
         Ok(["admin", "sec"].contains(&name))
