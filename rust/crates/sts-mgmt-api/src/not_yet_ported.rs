@@ -105,8 +105,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserCertificate
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
-        | Operation::IssueUserSigningCertificate
-        | Operation::RevokeUserSigningCertificate
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
@@ -200,21 +198,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
         | Operation::DeleteFederationRelationship
-        | Operation::GetSaml2ServiceProviders
-        | Operation::RegisterSaml2ServiceProvider
-        | Operation::AddSaml2LogoutService
-        | Operation::RemoveSaml2LogoutService
-        | Operation::SetSaml2SigningCertificate
-        | Operation::RemoveSaml2SigningCertificate
-        | Operation::ConfirmSaml2SigningCertificate
-        | Operation::DiscardSaml2SigningCertificate
-        | Operation::SetSaml2MetadataSigningCertificate
-        | Operation::RefreshSaml2Metadata
-        | Operation::ImportSaml2MetadataFromMdq
-        | Operation::UploadSaml2Metadata
-        | Operation::GetSaml11RelyingParties
-        | Operation::GetSamlIdpInitiatedApplications
-        | Operation::RegisterSaml11RelyingParty
         | Operation::GetAuthorizationServers
         | Operation::CreateAuthorizationServer
         | Operation::SetAuthorizationServerMember
@@ -229,8 +212,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetApplicationFgaPolicy
         | Operation::IssueApplicationTlsClientCertificate
         | Operation::RevokeApplicationTlsClientCertificate
-        | Operation::IssueApplicationSigningCertificate
-        | Operation::RevokeApplicationSigningCertificate
         | Operation::AddApplicationCertificate
         | Operation::RemoveApplicationCertificate
         | Operation::IssueApplicationSoftwareStatement
@@ -470,8 +451,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOpenPgpSettings
         | Operation::UploadWsFedMetadata
         | Operation::IssueApplicationWsTrustDecryptionKey
-        | Operation::UploadApplicationWsTrustDecryptionKey
-        | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
         | Operation::SyncXacmlPep
         | Operation::IssueXacmlPepCredential

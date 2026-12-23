@@ -10,7 +10,8 @@
 //!   drill-down (`?application=`) IN PART: the entry, masked, and its two
 //!   paged lists. The sections that read a dozen other registers — the
 //!   roles, the claims preview, the delegated permissions, the signals, the
-//!   enrolment, the audit log's attempts — are absent rather than empty
+//!   enrolment, the audit log's attempts — are absent rather than empty;
+//!   `credentials` is the runtime's
 //!   (`ApplicationRegistry::application_detail_json()`).
 //! * `POST /admin-api/applications/{action}` — the register's own acts
 //!   (`adminActions.applicationsAction()`): `create`, `set`, `add`,
@@ -83,7 +84,15 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
         )
     } else {
         // `String(req.query.application || '').trim()`.
-        registry.application_detail_json(&q, one.trim(), base)
+        let one = one.trim();
+        let mut body = registry.application_detail_json(&q, one, base);
+        let held = registry
+            .get(one)
+            .and_then(|row| setup.ports.application_credentials(&row));
+        if let Some(held) = held {
+            body["credentials"] = held;
+        }
+        body
     };
     Some(Answered {
         status: 200,

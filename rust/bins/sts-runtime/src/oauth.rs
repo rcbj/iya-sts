@@ -1064,6 +1064,7 @@ impl OAuthStack {
                         registry: parts.registry.clone(),
                         people: parts.people.clone(),
                         trust: parts.trust.clone(),
+                        mode: parts.mode.clone(),
                     },
                 )),
             ),
@@ -1159,8 +1160,8 @@ impl OAuthStack {
             mode.clone(),
             parts.catalogs.clone(),
             servers.clone(),
+            tokens.clone(),
         );
-        let grant_list = tokens.grant_types_supported();
         let consent = Arc::new(sts_oauth::consent::ConsentScreen {
             register: consents,
             pending: sts_oauth::consent::ConsentScreen::declare_pending(
@@ -1215,7 +1216,7 @@ impl OAuthStack {
             // `capabilityFor(req, member)`: the document this request's
             // authorization server publishes, its profile applied.
             capabilities: Arc::new(move |base: &str| {
-                let (settings, mode, catalogs, servers) = &for_caps;
+                let (settings, mode, catalogs, servers, tokens) = &for_caps;
                 let id = named::current();
                 let own = named::path_of(&id);
                 let realm_base =
@@ -1228,7 +1229,8 @@ impl OAuthStack {
                             mode,
                             base,
                             ui_locales: offered(catalogs),
-                            grant_types: grant_list.clone(),
+                            grant_types: tokens.grant_types_supported(),
+                            details_types: tokens.rich().types_supported(),
                             mtls_available: settings
                                 .value_of("global.https")
                                 .as_bool(),
@@ -2207,6 +2209,7 @@ impl OAuthStack {
             base: &base,
             ui_locales: offered(&self.catalogs),
             grant_types: self.tokens.grant_types_supported(),
+            details_types: self.tokens.rich().types_supported(),
             mtls_available: self.settings.value_of("global.https").as_bool(),
             realm_base: &realm_base,
         };

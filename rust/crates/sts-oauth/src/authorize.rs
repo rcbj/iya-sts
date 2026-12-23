@@ -77,8 +77,10 @@ use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 
 use crate::answer::{sanitize_description, Answer, Body};
+use crate::authorization_details::Place;
 use crate::clients::Clients;
 use crate::grants::GrantStores;
+use crate::jwt_access_token::DetailAudience;
 use crate::scopes::{
     audience_scopes, describe_unregistered, parse_resource_indicators,
     permission_refusal, protocol_scopes, RegisteredTargets, ScopePolicy,
@@ -2851,6 +2853,20 @@ impl AuthorizationEndpoint {
             }
             scope = s(narrowed.get("scope"));
         }
+        let asked = q.get("authorization_details");
+        let parsed = match &self.tokens {
+            Some(tokens) => {
+                tokens.rich().parse(asked, &client_id, Place::Authorization)
+            }
+            None => Ok(None),
+        };
+        let details = match parsed {
+            Ok(None) => Json::Null,
+            Ok(Some(details)) => json!(details),
+            Err((code, why)) => {
+                return back(code, "invalid_authorization_details", &why).await
+            }
+        };
         // THE CODE IS WHAT IS ASKED ABOUT, whatever the response type is: a
         // rule that decides the code flow decides the implicit one. A
         // session whose sign-in mechanism the application does not allow is
@@ -2884,6 +2900,7 @@ impl AuthorizationEndpoint {
             &scope,
             &client_id,
             &resources,
+            &DetailAudience::default(),
         );
         let plan = if plan.refusal.is_some() && resources.len() > 1 {
             resources
@@ -2897,6 +2914,7 @@ impl AuthorizationEndpoint {
                         &scope,
                         &client_id,
                         std::slice::from_ref(one),
+                        &DetailAudience::default(),
                     )
                 })
                 .find(|p| p.refusal.is_none())
@@ -3005,7 +3023,7 @@ impl AuthorizationEndpoint {
                 "code_challenge_method": if method.is_empty() { "plain".to_string() } else { method },
                 "dpop_jkt": s(q.get("dpop_jkt")),
                 "attested_jkt": "",
-                "authorization_details": null,
+                "authorization_details": details,
                 "claims": claims_request,
                 "claims_locales": claims_locales,
                 // `oauth21.codeRecordFields()`: a code with no challenge
@@ -3039,6 +3057,7 @@ impl AuthorizationEndpoint {
                         client_id: client_id.clone(),
                         scope: scope.clone(),
                         resources: resources.clone(),
+                        details: details.clone(),
                         session_id: session_id.clone(),
                         session_authenticated: signed_in,
                         auth_time: crate::js::to_number(&json!(view.auth_time)),
@@ -3235,6 +3254,7 @@ impl AuthorizationEndpoint {
                 &scope,
                 client_id,
                 resources,
+                &DetailAudience::default(),
             )
         };
         let mut plan = plan_of(&resources);
@@ -3487,6 +3507,13 @@ impl AuthorizationEndpoint {
                 return refuse(400, v.error, &v.description, v.code);
             }
         };
+        if let Err((code, why)) = tokens.rich().parse(
+            q.get("authorization_details"),
+            &client_id,
+            Place::Authorization,
+        ) {
+            return refuse(400, "invalid_authorization_details", &why, code);
+        }
         if let Some((code, error, description)) =
             self.push_refusal(ask, &q, &client_id)
         {

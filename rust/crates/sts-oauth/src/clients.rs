@@ -51,6 +51,11 @@ pub trait Clients: Send + Sync {
     fn allowed_scopes_of(&self, _client_id: &str) -> Option<Vec<String>> {
         None
     }
+    /// The access types this realm's applications declare, by name
+    /// (`authorization_details.declaredTypes()`).
+    fn access_types(&self) -> Map<String, Json> {
+        Map::new()
+    }
     /// `holdsPermission(clientId, id)`: `oauthDelegatedPermission` on the
     /// client's entry names the permission's whole identifier.
     fn holds_permission(&self, _client_id: &str, _id: &str) -> bool {
@@ -645,6 +650,11 @@ impl Clients for RegisterClients {
     #[tracing::instrument(level = "debug", skip(self))]
     fn allowed_scopes_of(&self, client_id: &str) -> Option<Vec<String>> {
         self.registry.allowed_scopes_of(client_id)
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn access_types(&self) -> Map<String, Json> {
+        self.registry.access_types()
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

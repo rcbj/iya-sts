@@ -180,6 +180,7 @@ impl Here {
                 .filter_map(|one| one["tag"].as_str().map(str::to_string))
                 .collect(),
             grant_types: deps.oauth.tokens.grant_types_supported(),
+            details_types: deps.oauth.tokens.rich().types_supported(),
             mtls_available: deps.settings.value_of("global.https").as_bool(),
             realm_base: &base,
         };

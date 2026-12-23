@@ -52,6 +52,7 @@ use crate::assertion_keys::AssertionKeys;
 use crate::core::{Core, CoreDeps};
 use crate::est::{Est, EstStore};
 use crate::holder_lock::{HolderLock, Stored};
+use crate::message_signing::MessageSigning;
 use crate::ports::{
     Application, Applications, Entries, EntryRead, PasswordVerdict, Passwords,
     Quiet, Roles, Roster,
@@ -599,6 +600,8 @@ pub struct Families {
     pub monitor: Arc<crate::monitor::EnrollmentMonitor>,
     /// The key pairs people sign assertions about themselves with.
     pub assertion_keys: AssertionKeys,
+    /// The certificates WS-Trust requesters sign their messages with.
+    pub message_signing: MessageSigning,
 }
 
 /// The holder lock's store: this node's writes, and the others'.
@@ -693,19 +696,28 @@ impl EnrollStack {
                 Arc::new(MemoryBuckets::default()),
             )),
         });
+        let lock = || HolderLock {
+            claims: core.d.claims.clone(),
+            stored: Arc::new(HolderStore(parts.persistence.clone())),
+        };
         let assertion_keys = AssertionKeys {
             entries: core.d.entries.clone(),
             authority: core.d.authority.clone(),
             settings: core.d.settings.clone(),
             keystore: core.d.keystore.clone(),
             signals: core.d.signals.clone(),
-            lock: HolderLock {
-                claims: core.d.claims.clone(),
-                stored: Arc::new(HolderStore(parts.persistence.clone())),
-            },
+            lock: lock(),
+        };
+        let message_signing = MessageSigning {
+            entries: core.d.entries.clone(),
+            authority: core.d.authority.clone(),
+            settings: core.d.settings.clone(),
+            signals: core.d.signals.clone(),
+            lock: lock(),
         };
         Arc::new(Families {
             assertion_keys,
+            message_signing,
             acme: Acme::new(core.clone(), self.acme.clone()),
             est: Est::new(core.clone(), self.est.clone()),
             scep: Scep::new(core.clone(), self.scep.clone()),
