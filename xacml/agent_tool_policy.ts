@@ -13,7 +13,7 @@
 // made on any node changes the next decision on every node, and nothing here
 // remembers a policy.
 //
-// IT CAN ONLY REFUSE. `agent_authorization.ts` has already held the question
+// IT CAN ONLY REFUSE. `agent_verdicts.ts` has already held the question
 // against the delegation when this is asked, so a policy that permits
 // everything gives an agent exactly what it was delegated.
 //
@@ -64,6 +64,14 @@ interface Facts {
   hostIds: string[];
   risk: string;
   approval: string;
+  // What is asked and where, for a door that says (`agent_verdicts.ts`).
+  action?: string;
+  scope?: string;
+  audience?: string;
+  door?: string;
+  grant?: string;
+  principalKind?: string;
+  approvalKind?: string;
 }
 
 /** Which document decided. The digest names it whatever its number is. */
@@ -72,6 +80,14 @@ interface PolicyRef {
   id: string;
   revision: number;
   digest: string;
+}
+
+/** One entry as it was read, or why it cannot decide. */
+interface Loaded {
+  policy: Json;
+  ref: PolicyRef;
+  code: string;
+  why: string;
 }
 
 interface Verdict {
@@ -177,22 +193,22 @@ class AgentToolPolicy {
   /**
    * The policy as the directory holds it now.
    *
+   * @param name - the entry, when it is not the realm's own
    * @returns the parsed policy and which document it is, or why none can
    *   decide
    */
-  private load(): { policy: Json, ref: PolicyRef, code: string,
-                    why: string } {
+  load(name: string = POLICY_NAME): Loaded {
     const { log } = this.deps;
     log.debug("Entering AgentToolPolicy.load().");
-    const ref: PolicyRef = { name: POLICY_NAME, id: '', revision: 0,
+    const ref: PolicyRef = { name: name, id: '', revision: 0,
                              digest: '' };
     const out = { policy: null as Json, ref: ref, code: '', why: '' };
     try {
       const store = this.deps.store();
-      const row = store.read(POLICY_NAME);
+      const row = store.read(name);
       if (!row) {
         out.code = 'STS-AGENT-0430';
-        out.why = 'there is no policy ' + POLICY_NAME;
+        out.why = 'there is no policy ' + name;
       } else {
         const digest = String(store.contentDigestOf(row) || '');
         ref.id = String(row.id || '');
@@ -203,7 +219,7 @@ class AgentToolPolicy {
           ? Number(row.revision || 0) : 0;
         if (row.enabled !== true) {
           out.code = 'STS-AGENT-0431';
-          out.why = 'the policy ' + POLICY_NAME + ' is disabled';
+          out.why = 'the policy ' + name + ' is disabled';
         } else {
           out.policy = store.parseDocument(row.document);
         }
@@ -213,12 +229,12 @@ class AgentToolPolicy {
         ((e && (e as Error).message) || e));
       out.policy = null;
       out.code = 'STS-AGENT-0432';
-      out.why = 'the policy ' + POLICY_NAME + ' does not load: ' +
+      out.why = 'the policy ' + name + ' does not load: ' +
         String((e && (e as Error).message) || e);
     }
     if (!out.policy && !out.code) {
       out.code = 'STS-AGENT-0432';
-      out.why = 'the policy ' + POLICY_NAME + ' does not load';
+      out.why = 'the policy ' + name + ' does not load';
     }
     log.debug("Leaving AgentToolPolicy.load(). " + (out.code || 'Loaded.'));
     return out;
@@ -249,12 +265,21 @@ class AgentToolPolicy {
       .environment(AGENT.DELEGATION, one(facts.relationshipId))
       .environment(AGENT.DELEGATOR, one(facts.delegator))
       .environment(AGENT.PRINCIPAL, one(facts.principal))
-      .environment(AGENT.DEPTH, facts.depth > 0 ? [facts.depth] : [],
-                   model.TYPE.INTEGER)
+      // None, for an agent that acts for itself with no action named: an
+      // older question, which had to have a delegation.
+      .environment(AGENT.DEPTH, facts.depth > 0 || facts.action
+        ? [facts.depth] : [], model.TYPE.INTEGER)
       .environment(AGENT.SESSION, one(facts.sessionId))
       .environment(AGENT.HOST, facts.hostIds)
       .environment(AGENT.RISK, one(facts.risk))
       .environment(AGENT.APPROVAL, one(facts.approval))
+      .action(AGENT.ACTION, one(facts.action || ''))
+      .resource(AGENT.SCOPE, one(facts.scope || ''))
+      .resource(AGENT.AUDIENCE, one(facts.audience || ''))
+      .environment(AGENT.DOOR, one(facts.door || ''))
+      .environment(AGENT.GRANT, one(facts.grant || ''))
+      .environment(AGENT.PRINCIPAL_KIND, one(facts.principalKind || ''))
+      .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
       .build();
     log.debug("Leaving AgentToolPolicy.buildRequest().");
     return request;
@@ -298,9 +323,23 @@ class AgentToolPolicy {
   judge(facts: Facts): Verdict {
     const { log } = this.deps;
     log.debug("Entering AgentToolPolicy.judge().");
-    const loaded = this.load();
+    const out = this.judgeWith(this.load(), facts);
+    log.debug("Leaving AgentToolPolicy.judge(). " + out.permit);
+    return out;
+  }
+
+  /**
+   * Asks one entry one question. A door that asks several reads it once.
+   *
+   * @param loaded - what `load()` answered
+   * @param facts - the question and what the registers say about it
+   * @returns whether it permits, with the code, the reason and the document
+   */
+  judgeWith(loaded: Loaded, facts: Facts): Verdict {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.judgeWith().");
     if (!loaded.policy) {
-      log.debug("Leaving AgentToolPolicy.judge(). No policy.");
+      log.debug("Leaving AgentToolPolicy.judgeWith(). No policy.");
       return { permit: false, code: loaded.code, why: loaded.why,
                policy: loaded.ref };
     }
@@ -311,13 +350,13 @@ class AgentToolPolicy {
         repository: this.deps.store().repository(),
         resolver: this.deps.pip().resolverFor(request) });
     } catch (e) {
-      log.debug("Caught in AgentToolPolicy.judge(): " +
+      log.debug("Caught in AgentToolPolicy.judgeWith(): " +
         ((e && (e as Error).message) || e));
       answer = { status: { message: String((e && (e as Error).message) ||
         e) } };
     }
     const read = this.read(answer);
-    log.debug("Leaving AgentToolPolicy.judge(). " +
+    log.debug("Leaving AgentToolPolicy.judgeWith(). " +
               (read.code || 'Permitted.'));
     return { permit: !read.code, code: read.code, why: read.why,
              policy: loaded.ref };
@@ -336,5 +375,8 @@ export = {
   POLICY_NAME: POLICY_NAME,
   seed: (): boolean => shared.seed(),
   buildRequest: (facts: Facts): Json => shared.buildRequest(facts),
-  judge: (facts: Facts): Verdict => shared.judge(facts)
+  judge: (facts: Facts): Verdict => shared.judge(facts),
+  load: (name?: string): Loaded => shared.load(name),
+  judgeWith: (loaded: Loaded, facts: Facts): Verdict =>
+    shared.judgeWith(loaded, facts)
 };
