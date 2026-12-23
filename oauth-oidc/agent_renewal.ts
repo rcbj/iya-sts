@@ -206,14 +206,16 @@ class AgentRenewal {
   /**
    * What GNAP access rights carry, as a delegation lists it. An action is a
    * scope, a right that is a reference string is one too, and a location is
-   * an address.
+   * an address. The transaction a person approved is neither.
    *
    * @param access - the rights
    * @returns the scopes and the addresses, each once
    */
   static rights(access: unknown): { scopes: string[], targets: string[] } {
     log.debug("Entering AgentRenewal.rights().");
-    const list: Json[] = Array.isArray(access) ? access : [];
+    const type = require('../common/applications').AGENT_DETAILS_TYPE;
+    const list: Json[] = (Array.isArray(access) ? access : [])
+      .filter((right) => !right || right.type !== type);
     const every = function (read: (right: Json) => unknown): string[] {
       return [...new Set([].concat(...list.map((right) =>
         [].concat(read(right) || []))).map(String).filter(Boolean))];
