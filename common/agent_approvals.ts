@@ -6,1367 +6,1232 @@
 // File: agent_approvals.ts
 //
 // ---------------------------------------------------------------------------
-// ONE TRANSACTION, SPENT ONCE (#3028, section 12).
+// ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028, section 12).
 //
-// ask() stores a pending approval. The caller passes the
-// relationship `{ delegator, delegate, status, expiresAt }`. This
-// module does not read the directory and does not import the
-// delegation store. The caller is the ask's delegator, and that
-// person has to be the relationship's delegator. The relationship
-// has to name the agent. It is live only when its status is
-// `active` and its expiry is an instant still in the future. A
-// missing relationship, a missing status, a status that is not
-// `active`, or an expiry that is missing, unreadable, or past, is
-// refused. Nothing here treats a missing relationship as live.
+// A delegation whose `approval` is `ciba` or `webauthn` issues nothing on
+// its own. The agent's token exchange names the exact transaction in an
+// RFC 9396 `authorization_details` entry of type `agent_transaction`, and:
 //
-// redeem() hashes the fields the caller presents and, when they
-// are the approval that was asked, spends it by calling
-// cluster_claims.claim(). The scope is `agent-approval` and the
-// value is the approval id. The claim is the spend: two redeems at
-// once produce one success, and a claim that answers `store` is
-// refused. Nothing here takes its own lock.
+//   settle()   no request yet: writes one, tells the approvers, and answers
+//              "pending". Approved: spends it, once. Anything else refuses.
+//   answer()   the person's approval or denial, from the portal.
+//   isApproved()  reads it for AuthZEN, and spends nothing.
 //
-// The hash covers the approval id, the payment id, the amount, the
-// payee, the agent, the relationship and the delegator, in that
-// order. A field omitted on redeem is hashed as absent. It is not
-// copied off the stored row, and a row with no hash is not given
-// one. The row keeps the hash, the agent id, the relationship id,
-// the expiry, the state and, when the ask required it, `webauthn`.
-// It also keeps the operation and the resource when the ask named
-// them. It does not keep the amount or the payee, so a later redeem
-// cannot fill them in. An omitted operation or resource, when the
-// ask named one, is a mismatch and is not copied from the row.
-// Neither field is in the hash. The approver is not in the hash.
-// An approver who is the agent, or the urn:uuid of that agent, is
-// refused, and that attempt does not spend the approval. When the
-// second argument names an approver, that name is the subject and
-// the body's approver is not required.
+// A TRANSACTION IS ANY ACTION: one operation (`actions`) on one resource
+// (`identifier`), with details the agent names. A payment is one kind of it,
+// with a payee, an amount and a currency. The operation and the resource
+// have to be the delegation's, where it lists any, before anybody is asked.
 //
-// A policy that required WebAuthn is remembered on the row. A
-// redeem whose presented `amr` does not include `webauthn` is
-// refused, including a password (`pwd`), and the approval stays
-// unspent. Omitting `requiredAmr` on the redeem does not clear the
-// row. When the second argument is passed, `amr` comes from that
-// argument and not from the body. An oauth-client credential on
-// that argument is refused when it is this agent. The portal page
-// that would complete that ceremony is not this module.
+// THE ROW IS EVERY PROCESS'S (`agent_store.ts`) and its key is the
+// relationship and the transaction id. So a transaction is asked about once:
+// the same id with anything changed is a mismatch and never a second request
+// a tired person might wave through.
 //
-// The pending list holds at most CAP rows. An ask that finds the
-// list full drops expired unspent rows first. A new ask is not
-// refused while those rows were the only reason it was full.
+// THE HASH IS WHAT WAS SHOWN. It covers the agent, the relationship, the
+// execution session, every scope and audience of the token, and every member
+// of the transaction. A missing field is refused before anything is hashed,
+// and nothing is filled in from the row.
 //
-// A library (rule 3). It registers no route. Standing approval is
-// not this module. A redeem whose stored agent id is an agent form
-// is checked against the restriction hold before the claim. The
-// hold is not a hashed field, and a host on the redeem body is not
-// read and is not filled from the row. No host id was accepted with
-// the redeem, so an agent form is the missing-host refusal and the
-// approval is not spent. A refused redeem is not remembered as
-// redeemed. The claim still has not run. A username is not an
-// agent form and is not checked.
+// ONE ANSWER AND ONE SPEND, ACROSS THE CLUSTER. Each is a claim
+// (`cluster/cluster_claims.js`) on the row's key, because two nodes can both
+// read "pending", or "approved", inside the replication window. A claim
+// store that cannot be asked refuses. Withdrawing an approval takes the
+// SPEND's claim, so either the payment went out or it was withdrawn.
 //
-// requiresApproval reads the relationship's own `approval` field.
-// `ciba` and `webauthn` require an approval. `none`, and a missing
-// relationship, do not. matches does not ask and does not redeem.
+// WHO WAS ASKED IS ON THE ROW, and only they may answer; whether they still
+// may is read again when the answer arrives (`agent_approvers.ts`).
+//
+// WHAT IS WORKED OUT AT THE READ: the expiry, and whether the delegation,
+// the agent and the session still stand. The job adds the escalation to the
+// group and writes an expiry down; no answer waits for it.
+//
+// A library (rule 3). It registers one scheduler job and no route.
 // ---------------------------------------------------------------------------
 
-import bunyan = require('bunyan');
-import config = require('./config');
+import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
-import realms = require('./realms');
+import config = require('./config');
+import AgentStore = require('./agent_store');
+import AgentApprovers = require('./agent_approvers');
 import claims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 
-const log = bunyan.createLogger({ name: 'sts-agent-approvals' });
-config.registerLogger(log);
+type Json = any;
 
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const TYPE = 'agent_transaction';
 
-const NAME_APPROVAL = 'Name the approval.';
-const NAME_DELEGATOR = 'Name the delegator.';
-const NAME_AGENT = 'Name the agent.';
-const NAME_RELATIONSHIP = 'Name the relationship.';
-const NAME_PAYMENT = 'Name the payment.';
-const NAME_AMOUNT = 'Name the amount.';
-const NAME_PAYEE = 'Name the payee.';
-const NAME_EXPIRY = 'Name when the approval expires.';
-const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, ' +
-  'such as 2026-12-19T00:00:00Z.';
-const ALREADY = 'That approval was already asked.';
-const FULL = 'The list of approvals is full.';
+// `actions` and `identifier` are RFC 9396 section 2.2's own members.
+const MEMBERS = ['type', 'transaction_id', 'actions', 'identifier',
+                 'details', 'payee', 'amount', 'currency'];
+
+const PAYMENT = ['payee', 'amount', 'currency'];
+
+const DETAIL_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+const AMOUNT = /^(0|[1-9][0-9]{0,17})(\.[0-9]{1,8})?$/;
+
+const CURRENCY = /^[A-Z]{3}$/;
+
+// A control, format or unassigned character can make a payee read as
+// another one, so what a person is shown holds none.
+const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+
+const JOB = 'agents.approvals';
+
+const NO_TRANSACTION = 'The delegation requires an approval. Name the ' +
+  'transaction in one authorization_details entry of type ' + TYPE + '.';
+
 const MISMATCH = 'The approval does not match the transaction.';
+
+const PENDING = 'The transaction waits for a person to approve it.';
+
+const DENIED = 'The transaction was not approved.';
+
+const EXPIRED = 'Nobody approved the transaction in time.';
+
 const SPENT = 'That approval was already spent.';
-const EXPIRED = 'That approval has expired.';
-const REJECTED = 'That approval was rejected.';
-const AGENT = 'An agent cannot approve its own action.';
+
 const UNCONFIRMED = 'The approval could not be confirmed unused.';
-const NO_APPROVAL = 'No such approval.';
-const NAME_REL = 'The relationship was not passed.';
-const NOT_DELEGATOR =
-  'The caller is not the relationship\'s delegator.';
-const NOT_AGENT = 'The relationship does not name the agent.';
-const NOT_LIVE = 'The relationship is not live.';
-const NEEDS_WEBAUTHN =
-  'The approval requires a WebAuthn authentication.';
 
-interface Refusal {
-  ok: false;
-  errors: string[];
+const NOBODY = 'There is nobody who can approve the transaction.';
+
+const FULL = 'Too many transactions of this delegation wait for an approval.';
+
+const OUTSIDE = 'The delegation does not cover that action on that ' +
+  'resource.';
+
+const NOT_YOURS = 'No such request is waiting for you.';
+
+const ANSWERED = 'That request has already been answered.';
+
+const ENDED = 'That request has ended.';
+
+const UNSAVED = 'The answer could not be recorded. Try again.';
+
+type State = 'pending' | 'expired' | 'approved' | 'denied' | 'cancelled' |
+  'spent';
+
+/** Later states win a merge. A denial beats an approval. */
+const RANK: Record<State, number> = {
+  pending: 0, expired: 1, approved: 2, denied: 3, cancelled: 3, spent: 4
+};
+
+/** One transaction, as its detail names it. */
+interface Transaction {
+  /** The caller's own id for it. */
+  transaction_id: string;
+  /** The operation: exactly one. */
+  actions: string[];
+  /** The resource it acts on. */
+  identifier: string;
+  /** What else the person has to know, by name. */
+  details?: Record<string, string>;
+  /** A payment has all three of these, and nothing else has any. */
+  payee?: string;
+  amount?: string;
+  currency?: string;
 }
 
-interface Accepted {
-  ok: true;
-}
-
-type Decision = Refusal | Accepted;
-
-interface ApprovalRow {
-  approvalId: string;
+/** What one token would be issued for. */
+interface Bound {
   agentId: string;
   relationshipId: string;
-  operation: string;
-  resource: string;
+  sessionId: string;
+  scopes: string[];
+  audiences: string[];
+  transaction: Transaction;
+}
+
+interface Asked extends Bound {
+  /** `ciba` or `webauthn`, as the relationship says. */
+  approval: string;
+  /** Whom the agent acts for, as the register names them. */
+  subject: string;
+  /** The risk level the exchange was decided at. */
+  risk: string;
+  /** Where the agent runs, which a standing approval remembers. */
+  hostId?: string;
+  /** Says why the agent may not act now, or null. Read, never awaited. */
+  refusal(): Json;
+}
+
+interface ApprovalRow extends Bound {
+  key: string;
+  id: string;
   hash: string;
+  approval: string;
+  subject: string;
+  risk: string;
+  person: string;
+  group: string;
+  asked: string[];
+  widened: boolean;
+  askedAt: number;
+  widenAt: number;
   expiresAt: number;
-  status: 'pending' | 'rejected' | 'spent';
-  realm: string;
-  requiredAmr: string;
-  redeemed: boolean;
+  state: State;
+  answeredBy: string;
+  answeredAt: number;
+  amr: string[];
+  goodUntil: number;
+  hostId: string;
+  /** The standing approval this was a run of, or ''. */
+  standingId: string;
 }
 
-interface AskReady {
-  ok: true;
-  realm: string;
-  approvalId: string;
-  agentId: string;
-  delegator: string;
-  relationshipId: string;
-  paymentId: string;
-  amount: string;
-  payee: string;
-  operation: string;
-  resource: string;
-  expiresAt: number;
-  requiredAmr: string;
-}
+const RETAIN_MS = 24 * 60 * 60 * 1000;
 
-interface RedeemReady {
-  ok: true;
-  row: ApprovalRow;
-  hash: string;
-  approver: string;
-  amr: unknown;
-  requireWebAuthn: boolean;
-}
+const APPROVAL_ROWS = {
+  persist: 'agents.approvals',
+  indexBy: function (row: ApprovalRow): string[] {
+    const keys = ['id:' + row.id, 'hash:' + row.hash];
+    if (row.state === 'pending') {
+      keys.push('pending', 'pending:' + row.relationshipId);
+    }
+    if (row.state === 'pending' || row.state === 'approved') {
+      row.asked.forEach(function (one) {
+        keys.push('asked:' + one.toLowerCase());
+      });
+    }
+    return keys;
+  },
+  mergeRow: function (mine: ApprovalRow, theirs: ApprovalRow): ApprovalRow {
+    helpers.log.debug("Entering mergeApproval().");
+    let out = JSON.stringify(mine) >= JSON.stringify(theirs) ? mine : theirs;
+    if (RANK[mine.state] !== RANK[theirs.state]) {
+      out = RANK[mine.state] > RANK[theirs.state] ? mine : theirs;
+    } else if (mine.id !== theirs.id) {
+      // Two nodes wrote the first request at once. One of them stays.
+      out = mine.id < theirs.id ? mine : theirs;
+    }
+    if (mine.id === theirs.id && out.state === 'pending') {
+      out = Object.assign({}, out, {
+        asked: AgentStore.union(mine.asked, theirs.asked).sort(),
+        widened: mine.widened || theirs.widened
+      });
+    }
+    helpers.log.debug("Leaving mergeApproval().");
+    return out;
+  },
+  expiresAt: function (row: ApprovalRow): number {
+    return row.expiresAt + RETAIN_MS;
+  }
+};
 
-interface ExpiryMissing {
-  kind: 'missing';
-}
+const sharedApprovals = AgentStore.shared<ApprovalRow>(APPROVAL_ROWS);
 
-interface ExpiryBad {
-  kind: 'bad';
-}
-
-interface ExpiryAt {
-  kind: 'at';
-  at: number;
-}
-
-type ExpiryRead = ExpiryMissing | ExpiryBad | ExpiryAt;
-
-interface ClaimAnswer {
-  ok?: boolean;
-  reason?: string;
-}
-
-interface AgentApprovalDeps {
-  log: {
-    debug(message: string): void;
-    warn(message: string): void;
-  };
-  errorCodes: {
-    mark(target: object, code: string): object;
-    tag(code: string): string;
-  };
-  crypto: {
-    digest(algorithm: string, data: string, encoding: string): string;
-    constantTimeEquals(left: string, right: string): boolean;
-  };
-  realms: {
-    currentId(): string;
-  };
-  claims: {
-    claim(opts: {
-      scope: string;
-      value: string;
-      ttlMs: number;
-      realm: string;
-    }): Promise<ClaimAnswer>;
-  };
+interface ApprovalDeps {
+  log: typeof helpers.log;
+  store: AgentStore<ApprovalRow>;
+  claims: { claim(opts: Json): Promise<Json>;
+            release(handle: Json): Promise<Json> };
+  approvers: Pick<typeof AgentApprovers,
+                  'of' | 'available' | 'memberOf' | 'members'>;
   now(): number;
+  setting(key: string): number;
+  /** Why a waiting request can no longer be used, or null. */
+  ended(row: ApprovalRow): Json;
+  /** The standing approvals (`agent_standing.ts`). */
+  standing(): Json;
+  /** Whether the delegation covers one operation on one resource. */
+  covers(relationshipId: string, operation: string,
+         resource: string): boolean;
+  mail(): Json;
+  audit(): Json;
+  scheduler(): Json;
 }
 
 /**
- * One-transaction approvals for an agent payment (#3028).
- *
- * The instance the module exports is the one the process uses. A
- * second instance has a list of its own and the same claim store.
+ * The transactions agents ask a person to approve (#3028).
  */
 class AgentApprovals {
-  // The pending list's ceiling. Expired unspent rows are dropped
-  // before an ask is refused for being full.
-  static readonly CAP = 10000;
-  static readonly CLAIM_SCOPE = 'agent-approval';
-  static readonly CODE_ASK = 'STS-AGENT-0135';
-  static readonly CODE_MISMATCH = 'STS-AGENT-0136';
-  static readonly CODE_SPENT = 'STS-AGENT-0137';
-  static readonly CODE_EXPIRED = 'STS-AGENT-0138';
-  static readonly CODE_REJECTED = 'STS-AGENT-0139';
-  static readonly CODE_AGENT = 'STS-AGENT-0140';
-  static readonly CODE_AMR = 'STS-AGENT-0200';
+  /** The `authorization_details` type a transaction is named in. */
+  static readonly TYPE = TYPE;
 
-  private readonly rows = new Map<string, ApprovalRow>();
+  /** How many requests of one relationship wait at a time. */
+  static readonly PENDING_CAP = 20;
+
+  /** How long a request is kept after its time has passed. */
+  static readonly RETAIN_MS = RETAIN_MS;
+
+  /** The store's options, for a test that merges two rows. */
+  static readonly APPROVAL_ROWS = APPROVAL_ROWS;
+
+  static readonly SPEND_SCOPE = 'agent-approval';
+
+  static readonly ANSWER_SCOPE = 'agent-approval-answer';
+
+  /** The scheduler job. */
+  static readonly JOB = JOB;
+
+  static readonly CODE_NO_TRANSACTION = 'STS-AGENT-0490';
+  static readonly CODE_MISMATCH = 'STS-AGENT-0491';
+  static readonly CODE_PENDING = 'STS-AGENT-0492';
+  static readonly CODE_DENIED = 'STS-AGENT-0493';
+  static readonly CODE_EXPIRED = 'STS-AGENT-0494';
+  static readonly CODE_SPENT = 'STS-AGENT-0495';
+  static readonly CODE_UNCONFIRMED = 'STS-AGENT-0496';
+  static readonly CODE_NOBODY = 'STS-AGENT-0497';
+  static readonly CODE_FULL = 'STS-AGENT-0498';
+  static readonly CODE_NOT_YOURS = 'STS-AGENT-0499';
+  static readonly CODE_ANSWERED = 'STS-AGENT-0500';
+  static readonly CODE_UNSAVED = 'STS-AGENT-0501';
+  static readonly CODE_ENDED = 'STS-AGENT-0502';
+  static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
+
+  /** How many details one transaction names. */
+  static readonly DETAIL_CAP = 10;
+
+  private readonly deps: ApprovalDeps;
 
   /**
-   * @param deps - the logger, the claim store, the clock and the
-   *   hash
+   * @param deps - replaces any of this module's own
    */
-  constructor(private readonly deps: AgentApprovalDeps) {
-    deps.log.debug("Entering AgentApprovals.constructor().");
-    deps.log.debug("Leaving AgentApprovals.constructor().");
+  constructor(deps?: Partial<ApprovalDeps>) {
+    this.deps = Object.assign(AgentApprovals.defaultDeps(), deps || {});
+    this.deps.log.debug("Entering AgentApprovals.constructor().");
+    this.deps.log.debug("Leaving AgentApprovals.constructor().");
   }
 
   /**
-   * The dependencies of the instance this module exports.
+   * The shared rows, the claim store and the registers a request rests on.
    *
-   * @returns the real claim store, clock and hash
+   * @returns the default dependencies
    */
-  static defaultDeps(): AgentApprovalDeps {
-    log.debug("Entering AgentApprovals.defaultDeps().");
-    const deps: AgentApprovalDeps = {
-      log: log,
-      errorCodes: errorCodes,
-      crypto: stsCrypto,
-      realms: realms,
+  static defaultDeps(): ApprovalDeps {
+    helpers.log.debug("Entering AgentApprovals.defaultDeps().");
+    helpers.log.debug("Leaving AgentApprovals.defaultDeps().");
+    return {
+      log: helpers.log,
+      store: sharedApprovals,
       claims: claims,
-      now: function () {
+      approvers: AgentApprovers,
+      now: function (): number {
         return Date.now();
+      },
+      setting: function (key: string): number {
+        return Number(config.value(key));
+      },
+      ended: function (row: ApprovalRow): Json {
+        return AgentApprovals.endedNow(row);
+      },
+      covers: function (relationshipId: string, operation: string,
+          resource: string): boolean {
+        return AgentApprovals.coversNow(relationshipId, operation, resource);
+      },
+      standing: function (): Json {
+        return require('./agent_standing');
+      },
+      mail: function (): Json {
+        return require('./mail');
+      },
+      audit: function (): Json {
+        return require('./audit');
+      },
+      scheduler: function (): Json {
+        return require('../cluster/scheduler');
       }
     };
-    log.debug("Leaving AgentApprovals.defaultDeps().");
-    return deps;
   }
 
   /**
-   * Stores a pending approval. A missing field is refused. Nothing
-   * is invented for it.
+   * Requests no other instance sees, for a test.
    *
-   * @param input - the approval id, the delegator, the agent, the
-   *   relationship id, the payment, the amount, the payee, the
-   *   expiry, and `relationship` as the caller read it
-   * @returns the acceptance, or one sentence
+   * @returns the store
    */
-  ask(input: unknown): Decision {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.ask().");
-    const read = this.readAsk(input);
-    if (!read.ok) {
-      logger.debug("Leaving AgentApprovals.ask().");
-      return read;
-    }
-    const key = this.keyOf(read.realm, read.approvalId);
-    if (this.rows.has(key)) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, ALREADY);
-      logger.debug("Leaving AgentApprovals.ask().");
-      return refusal;
-    }
-    if (!this.roomForAnother()) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, FULL);
-      logger.debug("Leaving AgentApprovals.ask().");
-      return refusal;
-    }
-    const parts = [read.approvalId, read.paymentId, read.amount,
-      read.payee, read.agentId, read.relationshipId, read.delegator];
-    this.rows.set(key, {
-      approvalId: read.approvalId,
-      agentId: read.agentId,
-      relationshipId: read.relationshipId,
-      operation: read.operation,
-      resource: read.resource,
-      hash: this.hashOf(parts),
-      expiresAt: read.expiresAt,
-      status: 'pending',
-      realm: read.realm,
-      requiredAmr: read.requiredAmr,
-      redeemed: false
-    });
-    logger.debug("Leaving AgentApprovals.ask().");
-    return { ok: true };
+  static localStore(): AgentStore<ApprovalRow> {
+    helpers.log.debug("Entering AgentApprovals.localStore().");
+    helpers.log.debug("Leaving AgentApprovals.localStore().");
+    return AgentStore.local<ApprovalRow>(APPROVAL_ROWS);
+  }
+
+  // Why the agent may not act on what a request rests on any more, or null:
+  // the policies' answer about the delegation, the agent and the session.
+  private static endedNow(row: ApprovalRow): Json {
+    helpers.log.debug("Entering AgentApprovals.endedNow().");
+    const verdicts = require('../xacml/agent_verdicts');
+    const verdict = verdicts.ask({ action: verdicts.ACTION.RUN,
+      about: require('./agent_question').gather({ agentId: row.agentId,
+        relationshipId: row.relationshipId, sessionId: row.sessionId }) });
+    const out = verdict.ok ? null : verdicts.refusal(verdict, ENDED);
+    helpers.log.debug("Leaving AgentApprovals.endedNow(). " + !!out);
+    return out;
+  }
+
+  // Whether a delegation covers one operation on one resource, as the policy
+  // says it. A list that is empty covers nothing.
+  private static coversNow(relationshipId: string, operation: string,
+      resource: string): boolean {
+    helpers.log.debug("Entering AgentApprovals.coversNow().");
+    const verdicts = require('../xacml/agent_verdicts');
+    const yes = verdicts.ask({ action: verdicts.ACTION.STAND,
+      about: require('./agent_question').gather({
+        relationshipId: relationshipId, only: 'chain' }),
+      questions: [{ operation: operation, resource: resource }] }).ok;
+    helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
+    return yes;
   }
 
   /**
-   * Spends a pending approval when the presented fields hash to the
-   * stored approval. An omitted field is a mismatch.
+   * Whether this relationship issues only on an approval.
    *
-   * The second argument, when it is an object, is the authentication
-   * that happened. Its `amr` is checked instead of the body's, and
-   * an oauth-client credential that is this agent is refused. One
-   * argument keeps the body's `amr` and approver.
-   *
-   * @param input - the same transaction fields, plus the approver
-   * @param evidence - the authentication, when one was verified
-   * @returns a promise of the acceptance, or one sentence
-   */
-  redeem(input: unknown, evidence?: unknown): Promise<Decision> {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.redeem().");
-    const proof = this.recordOf(evidence);
-    const ready = this.readRedeem(input, proof);
-    if (!ready.ok) {
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(ready);
-    }
-    const agent = this.agentApprover(ready.approver, ready.row);
-    if (agent) {
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(agent);
-    }
-    if (!this.sameHash(ready.hash, ready.row.hash)) {
-      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
-        MISMATCH);
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(refusal);
-    }
-    const closed = this.closed(ready.row);
-    if (closed) {
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(closed);
-    }
-    if (ready.requireWebAuthn &&
-        !this.includesAmr(ready.amr, 'webauthn')) {
-      const refusal = this.refuse(AgentApprovals.CODE_AMR,
-        NEEDS_WEBAUTHN);
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(refusal);
-    }
-    const bound = this.bindingRefused(ready.row, input);
-    if (bound) {
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(bound);
-    }
-    // After the hash, so a mismatch is still reported when this
-    // client is not the agent, and before the claim, so a refusal
-    // does not spend. The lookup grants nothing. A host is not read
-    // from the body or from this argument.
-    if (proof) {
-      const credential = this.oauthClientRefused(ready.row, proof);
-      if (credential) {
-        logger.debug("Leaving AgentApprovals.redeem().");
-        return Promise.resolve(credential);
-      }
-    }
-    // An agent form is the restriction hold, before the claim, so a
-    // refusal does not spend the approval. No host id was accepted
-    // with this redeem. The check is asked with no host. A host on
-    // the body is not read, and an omitted field is still not filled
-    // from the row. A username is not an agent form.
-    const held = this.agentHold(ready.row);
-    if (held) {
-      // The hold refused. The row stays pending and unredeemed, so a
-      // decision cannot treat this redeem as the approval it asked for.
-      logger.debug("Leaving AgentApprovals.redeem(). Held.");
-      return Promise.resolve(held);
-    }
-    const ttlMs = this.ttl(ready.row);
-    const row = ready.row;
-    let pending: Promise<ClaimAnswer>;
-    try {
-      pending = this.deps.claims.claim({
-        scope: AgentApprovals.CLAIM_SCOPE,
-        value: row.approvalId,
-        ttlMs: ttlMs,
-        realm: row.realm
-      });
-    } catch (e) {
-      logger.debug("Caught in AgentApprovals.redeem(): " +
-        ((e && (e as Error).message) || e));
-      const refusal = this.refuse(AgentApprovals.CODE_SPENT,
-        UNCONFIRMED);
-      logger.debug("Leaving AgentApprovals.redeem().");
-      return Promise.resolve(refusal);
-    }
-    const self = this;
-    logger.debug("Leaving AgentApprovals.redeem().");
-    return Promise.resolve(pending).then(function (claimed) {
-      return self.afterClaim(row, claimed);
-    }, function (e) {
-      self.deps.log.debug("Caught in AgentApprovals.redeem(): " +
-        ((e && (e as Error).message) || e));
-      return self.refuse(AgentApprovals.CODE_SPENT, UNCONFIRMED);
-    });
-  }
-
-  /**
-   * Marks a pending approval rejected. A later redeem is refused.
-   *
-   * @param approvalId - the approval that was asked
-   * @returns the acceptance, or one sentence
-   */
-  reject(approvalId: unknown): Decision {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.reject().");
-    const id = this.textOf(approvalId);
-    if (!id) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NO_APPROVAL);
-      logger.debug("Leaving AgentApprovals.reject().");
-      return refusal;
-    }
-    const row = this.rows.get(this.keyOf(this.realmNow(), id));
-    if (!row) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NO_APPROVAL);
-      logger.debug("Leaving AgentApprovals.reject().");
-      return refusal;
-    }
-    if (row.status === 'spent') {
-      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
-      logger.debug("Leaving AgentApprovals.reject().");
-      return refusal;
-    }
-    row.status = 'rejected';
-    logger.debug("Leaving AgentApprovals.reject().");
-    return { ok: true };
-  }
-
-  /**
-   * Whether the relationship requires an approval (#3028).
-   *
-   * The field is the delegation's `approval`. `ciba` and `webauthn`
-   * require one. `none`, an empty field, and a missing relationship
-   * do not. This does not ask and does not redeem.
-   *
-   * @param relationship - the stored relationship, or null
-   * @returns true when a decision must find a redeemed approval
+   * @param relationship - the relationship as the register answers it
+   * @returns true for `ciba` and `webauthn`
    */
   requiresApproval(relationship: unknown): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.requiresApproval().");
-    const rel = this.recordOf(relationship);
-    const approval = rel ? this.textOf(rel.approval) : null;
-    let yes = false;
-    if (approval === 'ciba' || approval === 'webauthn') {
-      yes = true;
-    }
-    logger.debug("Leaving AgentApprovals.requiresApproval(). " + yes);
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.requiresApproval().");
+    const approval = relationship && typeof relationship === 'object'
+      ? (relationship as Json).approval : '';
+    const yes = approval === 'ciba' || approval === 'webauthn';
+    log.debug("Leaving AgentApprovals.requiresApproval(). " + yes);
     return yes;
   }
 
   /**
-   * Whether an approval was asked and redeemed for this agent,
-   * relationship, operation and resource.
+   * Reads one `agent_transaction` detail. An operation and a resource are
+   * required, the three members of a payment come together, and a member
+   * this service does not know is refused, because nobody would be shown it.
    *
-   * A missing field is not a match. The row is not a source of
-   * fields for a redeem. This does not spend the approval.
-   *
-   * @param query - agentId, relationshipId, operation, resource
-   * @returns true when one row covers that tuple
+   * @param detail - the `authorization_details` entry
+   * @returns `{ transaction }`, or `{ error }`
    */
-  matches(query: unknown): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.matches().");
-    const record = this.recordOf(query);
-    const agentId = record ? this.textOf(record.agentId) : null;
-    const relationshipId = record ?
-      this.textOf(record.relationshipId) : null;
-    const operation = record ? this.textOf(record.operation) : null;
-    const resource = record ? this.textOf(record.resource) : null;
-    if (!agentId || !relationshipId || !operation || !resource) {
-      logger.debug("Leaving AgentApprovals.matches(). No.");
+  readTransaction(detail: Json):
+      { transaction?: Transaction, error?: string } {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.readTransaction().");
+    const d = detail && typeof detail === 'object' ? detail : {};
+    const plain = function (value: Json, longest: number): boolean {
+      return typeof value === 'string' && value !== '' &&
+        value === value.trim() && value.length <= longest &&
+        !HIDDEN.test(value);
+    };
+    const unknown = Object.keys(d).filter(function (name) {
+      return MEMBERS.indexOf(name) < 0;
+    });
+    // One member of a payment asks for the other two.
+    const paying = PAYMENT.some(function (name) {
+      return d[name] !== undefined;
+    });
+    let error = '';
+    if (d.type !== TYPE || unknown.length) {
+      error = 'An ' + TYPE + ' detail has the members ' +
+        MEMBERS.join(', ') + ' and no other.';
+    } else if (!plain(d.transaction_id, 128)) {
+      error = 'transaction_id must be 1 to 128 printable characters.';
+    } else if (!Array.isArray(d.actions) || d.actions.length !== 1 ||
+        !plain(d.actions[0], 128)) {
+      error = 'actions must be a list of one operation, of 1 to 128 ' +
+        'printable characters.';
+    } else if (!plain(d.identifier, 512)) {
+      error = 'identifier must be the resource, in 1 to 512 printable ' +
+        'characters.';
+    } else if (d.details !== undefined && !this.readDetails(d.details, plain)) {
+      error = 'details must be an object of 1 to ' +
+        AgentApprovals.DETAIL_CAP + ' members. A name is a letter and up to ' +
+        '63 letters, digits, "_", "." or "-", and not a member of a payment. ' +
+        'A value is a string of 1 to 256 printable characters.';
+    } else if (paying && !plain(d.payee, 256)) {
+      error = 'payee must be 1 to 256 printable characters.';
+    } else if (paying && (typeof d.amount !== 'string' ||
+        !AMOUNT.test(d.amount))) {
+      error = 'amount must be a decimal number in a string, such as ' +
+        '"125.00".';
+    } else if (paying && (typeof d.currency !== 'string' ||
+        !CURRENCY.test(d.currency))) {
+      error = 'currency must be three capital letters (ISO 4217).';
+    }
+    log.debug("Leaving AgentApprovals.readTransaction(). " + !error);
+    return error ? { error: error } : { transaction: Object.assign(
+      { transaction_id: d.transaction_id, actions: d.actions.slice(),
+        identifier: d.identifier },
+      d.details === undefined ? {} : { details: Object.assign({}, d.details) },
+      paying ? { payee: d.payee, amount: d.amount,
+                        currency: d.currency } : {}) };
+  }
+
+  // Whether these are details a person can be shown. A name that reads like
+  // a member of a payment would show a payment that is none.
+  private readDetails(details: Json,
+      plain: (value: Json, longest: number) => boolean): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.readDetails().");
+    const names = details && typeof details === 'object' &&
+      !Array.isArray(details) ? Object.keys(details) : [];
+    const whole = names.length > 0 &&
+      names.length <= AgentApprovals.DETAIL_CAP &&
+      names.every(function (name) {
+        return DETAIL_NAME.test(name) && plain(details[name], 256) &&
+          PAYMENT.indexOf(name.toLowerCase()) < 0;
+      });
+    log.debug("Leaving AgentApprovals.readDetails(). " + whole);
+    return whole;
+  }
+
+  /**
+   * The hash of what a person approves. Two requests have one hash only
+   * when every field is the same.
+   *
+   * @param bound - the agent, relationship, session, scopes, audiences and
+   *   transaction
+   * @returns the SHA-256 digest, or '' when a field is missing
+   */
+  transactionHash(bound: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.transactionHash().");
+    const b = bound || {};
+    const read = this.readTransaction(
+      Object.assign({ type: TYPE }, b.transaction));
+    const party = require('./agent_delegations').AgentDelegations
+      .party(b.agentId);
+    const list = function (value: Json): string[] | null {
+      const whole = Array.isArray(value) && value.length > 0 &&
+        value.every(function (one: Json): boolean {
+          return typeof one === 'string' && one !== '';
+        });
+      return whole ? Array.from(new Set<string>(value)).sort() : null;
+    };
+    const scopes = list(b.scopes);
+    const audiences = list(b.audiences);
+    const named = [b.relationshipId, b.sessionId]
+      .every(function (one: Json): boolean {
+        return typeof one === 'string' && one !== '';
+      });
+    if (!read.transaction || !party || party.kind !== 'agent' || !named ||
+        !scopes || !audiences) {
+      log.debug("Leaving AgentApprovals.transactionHash(). Incomplete.");
+      return '';
+    }
+    const t = read.transaction;
+    // JSON keeps the fields apart: no value can run into the next one.
+    const out = stsCrypto.digest('sha256', JSON.stringify([TYPE, 1,
+      party.identity, b.relationshipId, b.sessionId, scopes, audiences,
+      t.transaction_id, t.actions[0], t.identifier,
+      Object.entries(t.details || {}).sort(function (x, y) {
+        return x[0] < y[0] ? -1 : 1;
+      }), t.payee ? [t.payee, t.amount, t.currency] : null]), 'base64url');
+    log.debug("Leaving AgentApprovals.transactionHash().");
+    return out;
+  }
+
+  /**
+   * Whether a person approved this transaction, for a decision that spends
+   * nothing. A spent approval stays good for as long as the token issued on
+   * it may live.
+   *
+   * @param query - `agentId`, `relationshipId` and `transactionHash`
+   * @returns true only when one row says so
+   */
+  isApproved(query: Json): boolean {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.isApproved().");
+    const q = query || {};
+    const party = require('./agent_delegations').AgentDelegations.party;
+    const asked = party(q.agentId);
+    const at = now();
+    const yes = !!asked && typeof q.transactionHash === 'string' &&
+      q.transactionHash !== '' &&
+      store.keys('hash:' + q.transactionHash).some(function (key) {
+        const row = store.get(key);
+        const held = row ? party(row.agentId) : null;
+        return !!row && !!held && held.identity === asked.identity &&
+          row.relationshipId === q.relationshipId &&
+          ((row.state === 'approved' && row.expiresAt > at) ||
+           (row.state === 'spent' && row.goodUntil > at));
+      });
+    log.debug("Leaving AgentApprovals.isApproved(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Always false. An operation and a resource do not name a transaction, so
+   * they cannot say it was approved: `isApproved()` is the question.
+   *
+   * @param _query - not read
+   * @returns false
+   */
+  matches(_query?: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.matches().");
+    log.debug("Leaving AgentApprovals.matches(). Never.");
+    return false;
+  }
+
+  /**
+   * The refusal a decision answers when no approval covers it.
+   *
+   * @returns `{ ok: false, errors }`
+   */
+  unmatched(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.unmatched().");
+    log.debug("Leaving AgentApprovals.unmatched().");
+    return this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+  }
+
+  // A refusal. `error` is the token endpoint's, where it is not
+  // `invalid_request`. The code is marked and is not a member.
+  private refuse(code: string, sentence: string, error?: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.refuse(). " + code);
+    const out = errorCodes.mark({ ok: false, errors: [sentence],
+      error: error || 'invalid_request' }, code);
+    log.debug("Leaving AgentApprovals.refuse().");
+    return out;
+  }
+
+  // One audit row about a request: what it was, and never a credential.
+  private record(row: ApprovalRow, action: string, actor: string,
+      outcome: string, summary: string, code?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.record(). " + action);
+    this.deps.audit().record(Object.assign({
+      category: 'authentication', action: action, actor: actor,
+      target: row.agentId, outcome: outcome, summary: summary,
+      detail: { approvalId: row.id, relationshipId: row.relationshipId,
+                sessionId: row.sessionId, transactionHash: row.hash,
+                transactionId: row.transaction.transaction_id,
+                operation: row.transaction.actions[0],
+                resource: row.transaction.identifier,
+                standingId: row.standingId,
+                asked: row.asked.join(', '), answeredBy: row.answeredBy,
+                ...(row.transaction.payee ? { payee: row.transaction.payee,
+                  amount: row.transaction.amount,
+                  currency: row.transaction.currency } : {}) }
+    }, code ? { errorCode: code } : {}));
+    require('./agent_correlation').append(row.sessionId, 'approval', row.id);
+    log.debug("Leaving AgentApprovals.record().");
+  }
+
+  // Tells people that something waits. The message does not say what: the
+  // transaction is shown only to somebody who signed in.
+  private notify(row: ApprovalRow, people: string[]): void {
+    const { log } = this.deps;
+    const mail = this.deps.mail();
+    log.debug("Entering AgentApprovals.notify(). " + people.length);
+    people.forEach(function (username) {
+      // It never throws, and a person with no address still has the queue.
+      mail.send({ username: username, template: 'agent-approval-waiting',
+                  values: { user: username }, dedupKey: 'agent-approval:' +
+                  row.id, via: 'agent-approval', actor: '' });
+    });
+    log.debug("Leaving AgentApprovals.notify().");
+  }
+
+  /**
+   * Asks for, or spends, the approval of one transaction. The caller has
+   * decided everything else about the token first, so an approval is not
+   * spent on a request that would have been refused anyway.
+   *
+   * @param asked - what the token would be issued for
+   * @returns a promise of `{ ok: true, approvalId }` once and only once, or
+   *   a refusal carrying the token endpoint's `error`
+   */
+  async settle(asked: Asked): Promise<Json> {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.settle().");
+    const hash = this.transactionHash(asked);
+    if (!hash) {
+      log.debug("Leaving AgentApprovals.settle(). Incomplete.");
+      return this.refuse(AgentApprovals.CODE_NO_TRANSACTION, NO_TRANSACTION);
+    }
+    // Before anybody is asked, and again before anything is spent.
+    if (!this.deps.covers(asked.relationshipId, asked.transaction.actions[0],
+                          asked.transaction.identifier)) {
+      log.debug("Leaving AgentApprovals.settle(). Outside the delegation.");
+      return this.refuse(AgentApprovals.CODE_OUTSIDE, OUTSIDE,
+                         'invalid_authorization_details');
+    }
+    const key = stsCrypto.digest('sha256', JSON.stringify(
+      [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
+    const row = store.get(key);
+    let out: Json;
+    if (!row || row.expiresAt + RETAIN_MS <= now()) {
+      out = await this.repeat(key, hash, asked) ||
+        await this.ask(key, hash, asked);
+    } else if (row.hash !== hash) {
+      out = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+    } else if (row.state === 'pending' && row.expiresAt > now()) {
+      await this.widen(key);
+      out = this.stateRefusal(row);
+    } else {
+      out = this.stateRefusal(row) || await this.spend(key, hash, asked);
+    }
+    log.debug("Leaving AgentApprovals.settle(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * `settle()` for a door that issues a token: who the agent acts for and
+   * whether it may still act are read from the register here, so every door
+   * asks the same.
+   *
+   * @param issue - `agentId`, the live `relationship`, `sessionId`,
+   *   `scopes`, `audiences`, `transaction`, `risk`, `hostId`, `door` and
+   *   `grant`; and `lastRefusal`, whatever else can still refuse the token,
+   *   asked before the approval is spent
+   * @returns a promise of `{ ok: true }`, or `{ ok: false, code, error,
+   *   sentence }`
+   */
+  async settleIssuance(issue: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.settleIssuance().");
+    const renewal = require('../oauth-oidc/agent_renewal');
+    const relationshipId = String(issue.relationship.id);
+    const hostId = String(issue.hostId || '');
+    let settled: Json = null;
+    try {
+      settled = await this.settle({
+        agentId: issue.agentId, relationshipId: relationshipId,
+        sessionId: issue.sessionId, audiences: issue.audiences,
+        scopes: issue.scopes, transaction: issue.transaction,
+        approval: issue.relationship.approval,
+        subject: renewal.root(relationshipId),
+        risk: String(issue.risk || ''), hostId: hostId,
+        // Asked again at the spend. The person can take an hour, and a
+        // delegation, an agent or a session can end, or be held, meanwhile.
+        // Whether this was approved is the row's to say, and it is read
+        // beside this: what the policy is told is what would be spent.
+        refusal: function (): Json {
+          return require('./agent_issuance').mayIssue({
+            agentId: issue.agentId, relationshipId: relationshipId,
+            sessionId: issue.sessionId, audience: issue.audiences[0],
+            // A GNAP location is on either list of a delegation.
+            [issue.door === 'gnap' ? 'targets' : 'audiences']:
+              issue.audiences, scopes: issue.scopes,
+            hostIds: hostId ? [hostId] : [], door: issue.door,
+            grant: issue.grant, approval: issue.transaction && {
+              operation: issue.transaction.actions[0],
+              resource: issue.transaction.identifier } }) ||
+            (issue.lastRefusal ? issue.lastRefusal() : null);
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.settleIssuance(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const out = settled && settled.ok === true ? { ok: true } : {
+      ok: false,
+      code: String(errorCodes.codeOf(settled) ||
+                   AgentApprovals.CODE_UNCONFIRMED),
+      error: String((settled && settled.error) || 'invalid_request'),
+      sentence: String((settled && settled.errors && settled.errors[0]) ||
+                       UNCONFIRMED)
+    };
+    log.debug("Leaving AgentApprovals.settleIssuance(). " + out.ok);
+    return out;
+  }
+
+  // Why a row cannot be spent, or null for one that is approved.
+  private stateRefusal(row: ApprovalRow): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentApprovals.stateRefusal(). " + row.state);
+    let out: Json = null;
+    if (row.state === 'spent') {
+      out = this.refuse(AgentApprovals.CODE_SPENT, SPENT, 'invalid_grant');
+    } else if (row.state === 'denied' || row.state === 'cancelled') {
+      out = this.refuse(AgentApprovals.CODE_DENIED, DENIED, 'access_denied');
+    } else if (row.state === 'expired' || row.expiresAt <= now()) {
+      out = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED,
+                        'expired_token');
+    } else if (row.state === 'pending') {
+      out = this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                        'authorization_pending');
+    }
+    log.debug("Leaving AgentApprovals.stateRefusal(). " + !!out);
+    return out;
+  }
+
+  // Writes the request and tells whoever is asked first.
+  private async ask(key: string, hash: string, asked: Asked):
+      Promise<Json> {
+    const { log, store, now, approvers, setting } = this.deps;
+    log.debug("Entering AgentApprovals.ask().");
+    const at = now();
+    const waiting = store.keys('pending:' + asked.relationshipId)
+      .filter(function (one) {
+        const held = store.get(one);
+        return !!held && held.expiresAt > at;
+      });
+    if (waiting.length >= AgentApprovals.PENDING_CAP) {
+      log.debug("Leaving AgentApprovals.ask(). Full.");
+      return this.refuse(AgentApprovals.CODE_FULL, FULL);
+    }
+    const who = approvers.of(asked.relationshipId);
+    const first = who.person && approvers.available(who.person)
+      ? [who.person] : [];
+    const people = first.length || !who.group ? first
+      : await approvers.members(who.group);
+    if (!people.length) {
+      log.debug("Leaving AgentApprovals.ask(). Nobody.");
+      return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
+    }
+    // The wait above let another request for the same transaction write it.
+    const already = store.get(key);
+    if (already && already.expiresAt + RETAIN_MS > at) {
+      log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
+      return already.hash === hash
+        ? (this.stateRefusal(already) ||
+           this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                       'authorization_pending'))
+        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+    }
+    const lifetime = setting('agents.approvalLifetimeS') * 1000;
+    const row: ApprovalRow = {
+      key: key, id: stsCrypto.randomUuid(), hash: hash,
+      agentId: asked.agentId, relationshipId: asked.relationshipId,
+      sessionId: asked.sessionId, scopes: asked.scopes.slice(),
+      audiences: asked.audiences.slice(),
+      transaction: Object.assign({}, asked.transaction),
+      approval: asked.approval, subject: asked.subject, risk: asked.risk,
+      person: who.person, group: who.group, asked: people.slice().sort(),
+      widened: !first.length, askedAt: at,
+      widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
+      state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
+      hostId: asked.hostId || '', standingId: ''
+    };
+    store.put(key, row);
+    this.record(row, 'agent.approval.requested', asked.agentId, 'success',
+      'An agent asked for the approval of one transaction.');
+    require('./agent_metrics').record('approvalsRequested', asked.agentId);
+    this.notify(row, people);
+    log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
+    return this.stateRefusal(row);
+  }
+
+  /**
+   * Puts a request to the group once the first part of its time has passed
+   * without an answer.
+   *
+   * @param key - the row's key
+   * @returns a promise of whether anybody was added
+   */
+  private async widen(key: string): Promise<boolean> {
+    const { log, store, now, approvers } = this.deps;
+    log.debug("Entering AgentApprovals.widen().");
+    const row = store.get(key);
+    if (!row || row.state !== 'pending' || row.widened || !row.group ||
+        row.expiresAt <= now() ||
+        (row.widenAt > now() && approvers.available(row.person))) {
+      log.debug("Leaving AgentApprovals.widen(). Not now.");
       return false;
     }
-    const who = agentId;
-    const relId = relationshipId;
-    const op = operation;
-    const what = resource;
-    const realm = this.realmNow();
-    const now = this.deps.now();
-    const self = this;
-    let found = false;
-    this.rows.forEach(function (row) {
-      if (found || row.realm !== realm) {
-        return;
-      }
-      if (!self.sameParty(who, row.agentId) ||
-          row.relationshipId !== relId ||
-          row.operation !== op || row.resource !== what) {
-        return;
-      }
-      if (row.status === 'rejected' || row.expiresAt <= now) {
-        return;
-      }
-      if (row.redeemed === true || row.status === 'spent') {
-        found = true;
-      }
+    const people = await approvers.members(row.group);
+    const held = store.get(key);
+    if (!held || held.state !== 'pending' || held.widened) {
+      log.debug("Leaving AgentApprovals.widen(). Answered meanwhile.");
+      return false;
+    }
+    const added = people.filter(function (one) {
+      return held.asked.indexOf(one) < 0;
     });
-    logger.debug("Leaving AgentApprovals.matches(). " + found);
-    return found;
+    const written = store.change(key, function (copy) {
+      copy.asked = AgentStore.union(copy.asked, people).sort();
+      copy.widened = true;
+    }) as ApprovalRow;
+    this.record(written, 'agent.approval.escalated', '', 'success',
+      'A transaction nobody answered was put to a group.');
+    this.notify(written, added);
+    log.debug("Leaving AgentApprovals.widen(). " + added.length);
+    return added.length > 0;
   }
 
-  /**
-   * The refusal a decision uses when no matching approval was
-   * redeemed. The sentence is the redeem mismatch. Nothing is spent.
-   *
-   * @returns `{ ok: false, errors }`
-   */
-  unmatched(): Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.unmatched().");
-    const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
-      MISMATCH);
-    logger.debug("Leaving AgentApprovals.unmatched().");
-    return refusal;
+  // Spends an approved row: the claim, then everything that could have
+  // changed while it was asked for, then the row.
+  private async spend(key: string, hash: string, asked: Asked):
+      Promise<Json> {
+    const { log, store, now, claims: claimStore, setting } = this.deps;
+    log.debug("Entering AgentApprovals.spend().");
+    const before = asked.refusal();
+    if (before) {
+      log.debug("Leaving AgentApprovals.spend(). The agent may not act.");
+      return before;
+    }
+    const claimed = await this.claim(AgentApprovals.SPEND_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.spend(). Not claimed.");
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_SPENT, SPENT, 'invalid_grant')
+        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
+    const row = store.get(key);
+    const refused = !row || row.hash !== hash
+      ? this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH)
+      : (this.stateRefusal(row) || asked.refusal());
+    if (refused) {
+      // A hold placed while the claim was asked for: nothing was issued, so
+      // the approval is still there when the hold is lifted.
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.spend(). Changed meanwhile.");
+      return refused;
+    }
+    const spent = store.change(key, function (copy) {
+      copy.state = 'spent';
+      copy.goodUntil = now() +
+        setting('agents.approvedTokenLifetimeS') * 1000;
+    }) as ApprovalRow;
+    this.record(spent, 'agent.approval.spent', spent.agentId, 'success',
+      'An approval was spent on one token.');
+    require('./agent_metrics').record('approvalsSpent', spent.agentId);
+    log.debug("Leaving AgentApprovals.spend(). Spent.");
+    return { ok: true, approvalId: spent.id };
   }
 
-  /**
-   * A refusal. The code is marked on the result and is not one of
-   * its enumerable fields.
-   *
-   * @param code - the operator's code
-   * @param sentence - what the caller is told
-   * @returns `{ ok: false, errors }`
-   */
-  refuse(code: string, sentence: string): Refusal {
-    const { log: logger, errorCodes: codes } = this.deps;
-    logger.debug("Entering AgentApprovals.refuse().");
-    const out: Refusal = { ok: false, errors: [sentence] };
-    codes.mark(out, code);
-    logger.warn(codes.tag(code) + 'agent approvals: ' + sentence);
-    logger.debug("Leaving AgentApprovals.refuse().");
-    return out;
-  }
-
-  /**
-   * The ask, or the first missing field. The parts are not hashed
-   * here: the caller hashes the values it just checked.
-   *
-   * @param input - the ask body
-   * @returns the fields, or a refusal
-   */
-  readAsk(input: unknown): AskReady | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.readAsk().");
-    const record = this.recordOf(input);
-    const approvalId = record ? this.textOf(record.approvalId) : null;
-    if (!approvalId) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK,
-        NAME_APPROVAL);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
+  // Spends a transaction a standing approval covers, by the claim every
+  // transaction is spent by. Null is a transaction none covers: the person
+  // is asked.
+  private async repeat(key: string, hash: string, asked: Asked):
+      Promise<Json> {
+    const { log, store, now, claims: claimStore, setting } = this.deps;
+    log.debug("Entering AgentApprovals.repeat().");
+    const standing = this.deps.standing();
+    const id = await standing.covering(asked);
+    const before = id ? asked.refusal() : null;
+    if (!id || before) {
+      log.debug("Leaving AgentApprovals.repeat(). " + (id ? 'Held.' : 'No.'));
+      return before;
     }
-    const delegator = this.textOf(record && record.delegator);
-    if (!delegator) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK,
-        NAME_DELEGATOR);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
+    const claimed = await this.claim(AgentApprovals.SPEND_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.repeat(). Not claimed.");
+      // Another request has it and has not written its row yet. The next
+      // one reads what became of it.
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                      'authorization_pending')
+        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
     }
-    const agentId = this.textOf(record && record.agentId);
-    if (!agentId) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_AGENT);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const relationshipId = this.textOf(record &&
-      record.relationshipId);
-    if (!relationshipId) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK,
-        NAME_RELATIONSHIP);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const paymentId = this.textOf(record && record.paymentId);
-    if (!paymentId) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK,
-        NAME_PAYMENT);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const amount = this.amountOf(record && record.amount);
-    if (!amount) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_AMOUNT);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const payee = this.textOf(record && record.payee);
-    if (!payee) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_PAYEE);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const expiry = this.expiryOf(record && record.expiresAt);
-    if (expiry.kind === 'missing') {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_EXPIRY);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    if (expiry.kind === 'bad') {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, BAD_EXPIRY);
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return refusal;
-    }
-    const held = this.relationshipRefused(record, delegator, agentId);
-    if (held) {
-      logger.debug("Leaving AgentApprovals.readAsk().");
-      return held;
-    }
-    const requiredAmr = this.requiredAmrOf(record);
-    const operation = this.textOf(record && record.operation) || '';
-    const resource = this.textOf(record && record.resource) || '';
-    const ready: AskReady = {
-      ok: true,
-      realm: this.realmNow(),
-      approvalId: approvalId,
-      agentId: agentId,
-      delegator: delegator,
-      relationshipId: relationshipId,
-      paymentId: paymentId,
-      amount: amount,
-      payee: payee,
-      operation: operation,
-      resource: resource,
-      expiresAt: expiry.at,
-      requiredAmr: requiredAmr
-    };
-    logger.debug("Leaving AgentApprovals.readAsk().");
-    return ready;
-  }
-
-  /**
-   * The presented hash. The stored row is found by the approval id
-   * and is not a source of fields. An unknown id is a mismatch.
-   * The hash is only the input's fields. Evidence, when passed,
-   * supplies the approver and the `amr`, and the body's `requiredAmr`
-   * does not turn the WebAuthn check on or off.
-   *
-   * @param input - the redeem body
-   * @param evidence - the second argument, or null
-   * @returns the row and the presented hash, or a mismatch
-   */
-  readRedeem(input: unknown,
-      evidence: Record<string, unknown> | null): RedeemReady | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.readRedeem().");
-    const record = this.recordOf(input);
-    const approvalId = record ? this.textOf(record.approvalId) : null;
-    if (!approvalId) {
-      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
-        MISMATCH);
-      logger.debug("Leaving AgentApprovals.readRedeem().");
-      return refusal;
-    }
-    const row = this.rows.get(this.keyOf(this.realmNow(), approvalId));
-    if (!row) {
-      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
-        MISMATCH);
-      logger.debug("Leaving AgentApprovals.readRedeem().");
-      return refusal;
-    }
-    let approver = record ? this.textOf(record.approver) : null;
-    let amr: unknown = record ? record.amr : null;
-    let fromBody = false;
-    if (evidence) {
-      // The body can claim webauthn, or name no approver. Neither
-      // is the authentication that happened. A blank subject still
-      // needs the body's approver.
-      amr = evidence.amr;
-      const subject = this.textOf(evidence.approver);
-      if (subject && subject.trim().length > 0) {
-        approver = subject;
-      }
+    const run = await standing.take(id);
+    const held = store.get(key);
+    let refused: Json = null;
+    if (run.ok !== true && run.reason === 'store') {
+      refused = this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    } else if (held && held.expiresAt + RETAIN_MS > now()) {
+      // It was put to a person meanwhile, and is theirs to answer.
+      refused = this.stateRefusal(held) || this.refuse(
+        AgentApprovals.CODE_PENDING, PENDING, 'authorization_pending');
     } else {
-      fromBody = this.requiredAmrOf(record) === 'webauthn';
+      refused = asked.refusal();
     }
-    if (!approver || approver.trim().length === 0) {
-      const refusal = this.refuse(AgentApprovals.CODE_MISMATCH,
-        MISMATCH);
-      logger.debug("Leaving AgentApprovals.readRedeem().");
-      return refusal;
+    if (refused || run.ok !== true) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.repeat(). No run.");
+      return refused;
     }
-    const parts = this.presentedParts(record);
-    const ready: RedeemReady = {
-      ok: true,
-      row: row,
-      hash: this.hashOf(parts),
-      approver: approver,
-      amr: amr,
-      requireWebAuthn: row.requiredAmr === 'webauthn' || fromBody
+    const at = now();
+    const row: ApprovalRow = {
+      key: key, id: stsCrypto.randomUuid(), hash: hash,
+      agentId: asked.agentId, relationshipId: asked.relationshipId,
+      sessionId: asked.sessionId, scopes: asked.scopes.slice(),
+      audiences: asked.audiences.slice(),
+      transaction: Object.assign({}, asked.transaction),
+      approval: asked.approval, subject: asked.subject, risk: asked.risk,
+      person: '', group: '', asked: [], widened: true, askedAt: at,
+      widenAt: at,
+      expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
+      state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
+      goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
+      hostId: asked.hostId || '', standingId: id
     };
-    logger.debug("Leaving AgentApprovals.readRedeem().");
-    return ready;
+    store.put(key, row);
+    standing.ran(id, asked);
+    this.record(row, 'agent.approval.spent', row.agentId, 'success',
+      'Run ' + run.run + ' of a standing approval was issued one token.');
+    log.debug("Leaving AgentApprovals.repeat(). Run " + run.run + ".");
+    return { ok: true, approvalId: row.id, standingId: id, run: run.run };
   }
 
-  /**
-   * The seven hashed fields, taken only from the object the caller
-   * passed. A missing one is null. The stored row is not read.
-   *
-   * @param record - the redeem body, or null
-   * @returns the parts, in hash order
-   */
-  presentedParts(record: Record<string, unknown> | null):
-      Array<string | null> {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.presentedParts().");
-    const source = record || {};
-    const parts = [
-      this.textOf(source.approvalId),
-      this.textOf(source.paymentId),
-      this.amountOf(source.amount),
-      this.textOf(source.payee),
-      this.textOf(source.agentId),
-      this.textOf(source.relationshipId),
-      this.textOf(source.delegator)
-    ];
-    logger.debug("Leaving AgentApprovals.presentedParts().");
-    return parts;
-  }
-
-  /**
-   * The approver is the agent whose approval this is. Compared with
-   * the stored agent id, not with a presented agent id that a caller
-   * could swap.
-   *
-   * @param approver - the presented approver
-   * @param row - the stored approval
-   * @returns the refusal, or null when the approver is someone else
-   */
-  agentApprover(approver: string, row: ApprovalRow): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.agentApprover().");
-    const who = approver.trim().toLowerCase();
-    const id = row.agentId.trim().toLowerCase();
-    let self = false;
-    if (who.length > 0 && id.length > 0) {
-      if (who === id || who === 'urn:uuid:' + id) {
-        self = true;
-      }
-    }
-    if (!self) {
-      logger.debug("Leaving AgentApprovals.agentApprover().");
-      return null;
-    }
-    const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
-    logger.debug("Leaving AgentApprovals.agentApprover().");
-    return refusal;
-  }
-
-  /**
-   * An oauth-client credential that is this agent. The lookup is
-   * not authority: it does not make the relationship live, delegate,
-   * or issue anything. A throw, a missing answer, and two agents for
-   * one client are the same refusal, and the approval is not spent.
-   * Another client is not a refusal. Compared with the stored agent
-   * id, not with a presented one and not with the approver.
-   *
-   * @param row - the stored approval
-   * @param evidence - the second argument
-   * @returns the refusal, or null when the credential is not this agent
-   */
-  oauthClientRefused(row: ApprovalRow,
-      evidence: Record<string, unknown>): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.oauthClientRefused().");
-    const cred = this.recordOf(evidence.credential);
-    const kind = cred ? this.textOf(cred.kind) : null;
-    const clientId = cred ? this.textOf(cred.clientId) : null;
-    if (kind !== 'oauth-client' || !clientId) {
-      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
-      return null;
-    }
-    let found: unknown = null;
+  // A one-time claim on a row, given back if the operation is rolled back.
+  private async claim(scope: string, key: string): Promise<Json> {
+    const { log, store, now, claims: claimStore } = this.deps;
+    log.debug("Entering AgentApprovals.claim(). " + scope);
+    const row = store.get(key);
+    const until = (row ? row.expiresAt : now() +
+      this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
+    let out: Json;
     try {
-      // Required here, not at load, so a one-argument redeem does
-      // not load the register and this file does not join its cycle.
-      const agents = require('../common/agents');
-      found = agents.agentForOauthClient(clientId);
+      out = await claimStore.claim({ scope: scope, value: key,
+                                     ttlMs: Math.max(1, until - now()) });
     } catch (e) {
-      logger.debug("Caught in AgentApprovals.oauthClientRefused(): " +
+      log.debug("Caught in AgentApprovals.claim(): " +
         ((e && (e as Error).message) || e));
-      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
-      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
-      return refusal;
+      out = { ok: false, reason: 'store' };
     }
-    const answer = this.recordOf(found);
-    if (!answer || answer.ok !== true) {
-      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
-      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
-      return refusal;
-    }
-    const named = this.textOf(answer.agentId);
-    if (named && this.sameAgentId(named, row.agentId)) {
-      const refusal = this.refuse(AgentApprovals.CODE_AGENT, AGENT);
-      logger.debug("Leaving AgentApprovals.oauthClientRefused().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentApprovals.oauthClientRefused().");
-    return null;
-  }
-
-  /**
-   * The looked-up agent and the stored agent id. The lookup returns
-   * `urn:uuid:` plus the identifier and does not lowercase it. The
-   * row may store either spelling. Either one may be the other with
-   * that prefix. The presented agent id is not read.
-   *
-   * @param found - the agent id the lookup returned
-   * @param stored - the approval's agent id
-   * @returns true when they name the same agent
-   */
-  sameAgentId(found: string, stored: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.sameAgentId().");
-    const left = found.trim().toLowerCase();
-    const right = stored.trim().toLowerCase();
-    let same = false;
-    if (left.length > 0 && right.length > 0) {
-      if (left === right || left === 'urn:uuid:' + right ||
-          right === 'urn:uuid:' + left) {
-        same = true;
-      }
-    }
-    logger.debug("Leaving AgentApprovals.sameAgentId().");
-    return same;
-  }
-
-  /**
-   * Rejected, expired, or already spent. Pending returns null so the
-   * caller can spend it.
-   *
-   * @param row - the stored approval
-   * @returns the refusal, or null while it is still pending
-   */
-  closed(row: ApprovalRow): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.closed().");
-    if (row.status === 'rejected') {
-      const refusal = this.refuse(AgentApprovals.CODE_REJECTED,
-        REJECTED);
-      logger.debug("Leaving AgentApprovals.closed().");
-      return refusal;
-    }
-    if (row.expiresAt <= this.deps.now()) {
-      const refusal = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
-      logger.debug("Leaving AgentApprovals.closed().");
-      return refusal;
-    }
-    if (row.status === 'spent') {
-      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
-      logger.debug("Leaving AgentApprovals.closed().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentApprovals.closed().");
-    return null;
-  }
-
-  /**
-   * What the claim answered. A `used` claim records the spend. A
-   * `store` claim does not: the approval stays pending and the
-   * redeem is still refused.
-   *
-   * @param row - the approval the claim was for
-   * @param claimed - the claim's answer, which does not reject
-   * @returns the acceptance, or one sentence
-   */
-  afterClaim(row: ApprovalRow, claimed: ClaimAnswer | null): Decision {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.afterClaim().");
-    if (row.status === 'rejected') {
-      const refusal = this.refuse(AgentApprovals.CODE_REJECTED,
-        REJECTED);
-      logger.debug("Leaving AgentApprovals.afterClaim().");
-      return refusal;
-    }
-    if (row.expiresAt <= this.deps.now()) {
-      const refusal = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
-      logger.debug("Leaving AgentApprovals.afterClaim().");
-      return refusal;
-    }
-    if (claimed && claimed.ok === true) {
-      row.status = 'spent';
-      row.redeemed = true;
-      logger.debug("Leaving AgentApprovals.afterClaim().");
-      return { ok: true };
-    }
-    if (claimed && claimed.reason === 'used') {
-      row.status = 'spent';
-      const refusal = this.refuse(AgentApprovals.CODE_SPENT, SPENT);
-      logger.debug("Leaving AgentApprovals.afterClaim().");
-      return refusal;
-    }
-    const refusal = this.refuse(AgentApprovals.CODE_SPENT, UNCONFIRMED);
-    logger.debug("Leaving AgentApprovals.afterClaim().");
-    return refusal;
-  }
-
-  /**
-   * How long the claim has to outlive the approval. The claim's own
-   * ceiling may be shorter; the row's spent state is what refuses a
-   * redeem after that.
-   *
-   * @param row - the stored approval
-   * @returns a lifetime in milliseconds, at least one second
-   */
-  ttl(row: ApprovalRow): number {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.ttl().");
-    let ttlMs = Math.floor(row.expiresAt - this.deps.now());
-    if (!isFinite(ttlMs) || ttlMs < 1000) {
-      ttlMs = 1000;
-    }
-    logger.debug("Leaving AgentApprovals.ttl().");
-    return ttlMs;
-  }
-
-  /**
-   * True when the presented hash is the stored one. An empty stored
-   * hash does not match, and it is not replaced.
-   *
-   * @param presented - the hash of the redeem body
-   * @param stored - the hash written at ask
-   * @returns true when they are the same
-   */
-  sameHash(presented: string, stored: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.sameHash().");
-    let same = false;
-    if (typeof stored === 'string' && stored.length > 0 &&
-        typeof presented === 'string' && presented.length > 0) {
-      same = this.deps.crypto.constantTimeEquals(presented, stored);
-    }
-    logger.debug("Leaving AgentApprovals.sameHash().");
-    return same;
-  }
-
-  /**
-   * SHA-256 of the parts, in hash order. Null is a missing field and
-   * is not a stand-in for a stored value.
-   *
-   * @param parts - the seven fields
-   * @returns the base64url digest
-   */
-  hashOf(parts: Array<string | null>): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.hashOf().");
-    const digest = this.deps.crypto.digest('sha256',
-      JSON.stringify(parts), 'base64url');
-    logger.debug("Leaving AgentApprovals.hashOf().");
-    return digest;
-  }
-
-  /**
-   * Room for one more row. At the cap, expired unspent rows go first.
-   *
-   * @returns true when a row can be stored
-   */
-  roomForAnother(): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.roomForAnother().");
-    if (this.rows.size < AgentApprovals.CAP) {
-      logger.debug("Leaving AgentApprovals.roomForAnother().");
-      return true;
-    }
-    this.evictExpired(this.deps.now());
-    const open = this.rows.size < AgentApprovals.CAP;
-    logger.debug("Leaving AgentApprovals.roomForAnother(). " + open);
-    return open;
-  }
-
-  /**
-   * Drops expired approvals that were never spent. Rejected and
-   * spent rows stay until something else removes them.
-   *
-   * @param now - the clock, in milliseconds
-   * @returns how many rows were dropped
-   */
-  evictExpired(now: number): number {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.evictExpired().");
-    const dead: string[] = [];
-    this.rows.forEach(function (row, key) {
-      if (row.status === 'pending' && row.expiresAt <= now) {
-        dead.push(key);
-      }
-    });
-    const self = this;
-    dead.forEach(function (key) {
-      self.rows.delete(key);
-    });
-    logger.debug("Leaving AgentApprovals.evictExpired(). " +
-      dead.length);
-    return dead.length;
-  }
-
-  /**
-   * A non-empty string, or null. A number is not coerced into one.
-   *
-   * @param raw - the presented value
-   * @returns the string, or null when it is not one
-   */
-  textOf(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.textOf().");
-    let out: string | null = null;
-    if (typeof raw === 'string' && raw.length > 0) {
-      out = raw;
-    }
-    logger.debug("Leaving AgentApprovals.textOf().");
-    return out;
-  }
-
-  /**
-   * The amount as hashed. A finite number is its JSON form. A string
-   * is that string. Anything else is missing.
-   *
-   * @param raw - the presented amount
-   * @returns the canonical text, or null
-   */
-  amountOf(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.amountOf().");
-    let out: string | null = null;
-    if (typeof raw === 'number' && isFinite(raw)) {
-      out = JSON.stringify(raw);
-    } else if (typeof raw === 'string' && raw.length > 0) {
-      out = raw;
-    }
-    logger.debug("Leaving AgentApprovals.amountOf().");
-    return out;
-  }
-
-  /**
-   * An ISO-8601 instant in UTC. A missing value is not a bad one,
-   * and a bad one is not treated as never expiring.
-   *
-   * @param raw - the presented expiry
-   * @returns missing, bad, or the instant
-   */
-  expiryOf(raw: unknown): ExpiryRead {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.expiryOf().");
-    if (raw === undefined || raw === null || raw === '') {
-      logger.debug("Leaving AgentApprovals.expiryOf(). Missing.");
-      return { kind: 'missing' };
-    }
-    if (typeof raw !== 'string' || !ISO.test(raw)) {
-      logger.debug("Leaving AgentApprovals.expiryOf(). Bad.");
-      return { kind: 'bad' };
-    }
-    const at = Date.parse(raw);
-    if (!isFinite(at)) {
-      logger.debug("Leaving AgentApprovals.expiryOf(). Unparsed.");
-      return { kind: 'bad' };
-    }
-    logger.debug("Leaving AgentApprovals.expiryOf().");
-    return { kind: 'at', at: at };
-  }
-
-  /**
-   * The body as a record. An array is not one: its indexes are not
-   * the fields.
-   *
-   * @param input - the caller's argument
-   * @returns the record, or null
-   */
-  recordOf(input: unknown): Record<string, unknown> | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.recordOf().");
-    let out: Record<string, unknown> | null = null;
-    if (input && typeof input === 'object' && !Array.isArray(input)) {
-      out = input as Record<string, unknown>;
-    }
-    logger.debug("Leaving AgentApprovals.recordOf().");
-    return out;
-  }
-
-  /**
-   * The ambient realm. The list and the claim are both keyed by it.
-   *
-   * @returns the realm id
-   */
-  realmNow(): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.realmNow().");
-    const id = this.deps.realms.currentId();
-    const out = id === undefined || id === null ? '' : String(id);
-    logger.debug("Leaving AgentApprovals.realmNow().");
-    return out;
-  }
-
-  /**
-   * The list key. Both parts are kept whole, so an id that contains
-   * the other realm's text does not collide with it.
-   *
-   * @param realm - the realm id
-   * @param approvalId - the approval id
-   * @returns the key
-   */
-  keyOf(realm: string, approvalId: string): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.keyOf().");
-    const out = JSON.stringify([realm, approvalId]);
-    logger.debug("Leaving AgentApprovals.keyOf().");
-    return out;
-  }
-
-  /**
-   * The caller is the relationship's delegator, the relationship
-   * names the agent, and the relationship is live. The object is
-   * the one the caller passed. A missing object is not live.
-   *
-   * @param record - the ask body, or null
-   * @param delegator - the caller
-   * @param agentId - the agent the approval is for
-   * @returns a refusal, or null when the ask may be stored
-   */
-  relationshipRefused(record: Record<string, unknown> | null,
-      delegator: string, agentId: string): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.relationshipRefused().");
-    const raw = record ? record.relationship : null;
-    const rel = this.recordOf(raw);
-    if (!rel) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NAME_REL);
-      logger.debug("Leaving AgentApprovals.relationshipRefused().");
-      return refusal;
-    }
-    const who = this.textOf(rel.delegator);
-    if (!this.sameParty(delegator, who)) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK,
-        NOT_DELEGATOR);
-      logger.debug("Leaving AgentApprovals.relationshipRefused().");
-      return refusal;
-    }
-    const named = this.textOf(rel.delegate);
-    if (!this.sameParty(agentId, named)) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NOT_AGENT);
-      logger.debug("Leaving AgentApprovals.relationshipRefused().");
-      return refusal;
-    }
-    if (!this.liveRelationship(rel)) {
-      const refusal = this.refuse(AgentApprovals.CODE_ASK, NOT_LIVE);
-      logger.debug("Leaving AgentApprovals.relationshipRefused().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentApprovals.relationshipRefused().");
-    return null;
-  }
-
-  /**
-   * The same party, compared without case or surrounding space. An
-   * empty name is not a party.
-   *
-   * @param left - the ask's text
-   * @param right - the relationship's text, or null
-   * @returns true when both name the same party
-   */
-  sameParty(left: string, right: string | null): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.sameParty().");
-    let same = false;
-    if (right) {
-      const ask = left.trim().toLowerCase();
-      const held = right.trim().toLowerCase();
-      if (ask.length > 0 && ask === held) {
-        same = true;
-      }
-    }
-    logger.debug("Leaving AgentApprovals.sameParty().");
-    return same;
-  }
-
-  /**
-   * Active, and the expiry is an instant still ahead of the clock.
-   * A missing or unreadable expiry is not live. Suspended, revoked
-   * and any other status are not live.
-   *
-   * @param rel - the relationship the caller passed
-   * @returns true when an approval may be asked against it
-   */
-  liveRelationship(rel: Record<string, unknown>): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.liveRelationship().");
-    const status = this.textOf(rel.status);
-    let live = false;
-    if (status === 'active') {
-      const expiry = this.expiryOf(rel.expiresAt);
-      if (expiry.kind === 'at' && expiry.at > this.deps.now()) {
-        live = true;
-      }
-    }
-    logger.debug("Leaving AgentApprovals.liveRelationship().");
-    return live;
-  }
-
-  /**
-   * `webauthn` when the ask required that authentication, and ''
-   * otherwise. Any other text is not that requirement.
-   *
-   * @param record - the ask or redeem body, or null
-   * @returns `webauthn`, or ''
-   */
-  requiredAmrOf(record: Record<string, unknown> | null): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.requiredAmrOf().");
-    const raw = record ? this.textOf(record.requiredAmr) : null;
-    let out = '';
-    if (raw && raw.trim() === 'webauthn') {
-      out = 'webauthn';
-    }
-    logger.debug("Leaving AgentApprovals.requiredAmrOf().");
-    return out;
-  }
-
-  /**
-   * Whether the presented `amr` includes the token. An array is the
-   * authentication that happened. A string is that list written out.
-   * A substring is not a method.
-   *
-   * @param amr - the presented authentication methods
-   * @param token - the method that has to be there
-   * @returns true when one method is the token
-   */
-  includesAmr(amr: unknown, token: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.includesAmr().");
-    let found = false;
-    if (Array.isArray(amr)) {
-      amr.forEach(function (one) {
-        if (typeof one === 'string' && one.trim() === token) {
-          found = true;
-        }
-      });
-    } else if (typeof amr === 'string') {
-      amr.split(/[\s,]+/).forEach(function (one) {
-        if (one === token) {
-          found = true;
-        }
+    if (out && out.ok === true) {
+      writeScope.compensate(function () {
+        return claimStore.release(out.handle);
       });
     }
-    logger.debug("Leaving AgentApprovals.includesAmr().");
-    return found;
+    log.debug("Leaving AgentApprovals.claim(). " + !!(out && out.ok));
+    return out || { ok: false, reason: 'store' };
   }
 
-  /**
-   * The operation and resource the ask named, against the redeem.
-   *
-   * A payment approval names neither, and this is not a mismatch.
-   * A field the ask named and the redeem omits is a mismatch. The
-   * stored text is not written onto the redeem, and it is not hashed.
-   *
-   * @param row - the stored approval
-   * @param input - the redeem body
-   * @returns the mismatch, or null when the redeem may continue
-   */
-  private bindingRefused(row: ApprovalRow,
-      input: unknown): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.bindingRefused().");
-    const record = this.recordOf(input);
-    let refused: Refusal | null = null;
-    if (row.operation) {
-      const presented = record ? this.textOf(record.operation) : null;
-      if (presented !== row.operation) {
-        refused = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
-      }
+  // The request a person may answer now, by its id. `row` is null with the
+  // reason in `refused`.
+  private answerable(id: unknown, username: string):
+      { row: ApprovalRow | null, refused: Json } {
+    const { log, store, now, approvers } = this.deps;
+    log.debug("Entering AgentApprovals.answerable().");
+    const who = String(username || '').toLowerCase();
+    const key = typeof id === 'string' && id ? store.keys('id:' + id)[0]
+      : undefined;
+    const row = key ? store.get(key) : null;
+    const wasAsked = !!row && !!who && row.asked.some(function (one) {
+      return one.toLowerCase() === who;
+    });
+    let refused: Json = null;
+    if (!row || !wasAsked || !approvers.available(username) ||
+        !this.stillApprover(row, username)) {
+      refused = this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
+    } else if (row.state === 'expired' || row.expiresAt <= now()) {
+      refused = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
+    } else if (row.state !== 'pending' && row.state !== 'approved') {
+      refused = this.refuse(AgentApprovals.CODE_ANSWERED, ANSWERED);
     }
-    if (!refused && row.resource) {
-      const presented = record ? this.textOf(record.resource) : null;
-      if (presented !== row.resource) {
-        refused = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
-      }
-    }
-    logger.debug("Leaving AgentApprovals.bindingRefused().");
-    return refused;
+    log.debug("Leaving AgentApprovals.answerable(). " + !refused);
+    return { row: refused ? null : row, refused: refused };
   }
 
-  /**
-   * The restriction hold for an agent-form approval, or null when
-   * this redeem is not one.
-   *
-   * No host id was accepted with the redeem, so the check is asked
-   * with no host and refuses. The redeem body is not a source of
-   * that host. A username is not checked.
-   *
-   * @param row - the stored approval
-   * @returns the check's refusal, or null
-   */
-  private agentHold(row: ApprovalRow): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.agentHold().");
-    let refused: Refusal | null = null;
-    if (this.agentForm(row.agentId)) {
-      const holds = require('./agent_holds');
-      const checked = holds.check({ agentId: row.agentId });
-      if (!checked || checked.ok !== true) {
-        refused = checked as Refusal;
-      }
-    }
-    logger.debug("Leaving AgentApprovals.agentHold().");
-    return refused;
-  }
-
-  /**
-   * Whether the stored agent id is an agent form.
-   *
-   * `urn:uuid:` with a body is an agent. A DN whose parent RDN is
-   * exactly `ou=agents` is an agent. A username, a client id and
-   * `urn:sts:client:` are not, so identity is not authority here.
-   *
-   * @param value - the agent id stored on the approval
-   * @returns true when the hold applies
-   */
-  private agentForm(value: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.agentForm().");
-    const text = String(value || '').trim();
-    const lower = text.toLowerCase();
-    let agent = false;
-    if (lower.indexOf('urn:sts:client:') !== 0) {
-      if (lower.indexOf('urn:uuid:') === 0 &&
-          text.length > 'urn:uuid:'.length &&
-          text.slice('urn:uuid:'.length).trim() !== '') {
-        agent = true;
-      } else if (this.agentsParent(text)) {
-        agent = true;
-      }
-    }
-    logger.debug("Leaving AgentApprovals.agentForm(). " + agent);
-    return agent;
-  }
-
-  /**
-   * Whether the immediate parent RDN is exactly `ou=agents`.
-   *
-   * `ou=agentsmith` and `ou=secret-agents` are not that RDN.
-   *
-   * @param text - a distinguished name
-   * @returns true when the second RDN is `ou=agents`
-   */
-  private agentsParent(text: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentApprovals.agentsParent().");
-    const parts = String(text || '').split(',');
-    let yes = false;
-    if (parts.length >= 2) {
-      const rdn = parts[1].trim().toLowerCase();
-      const eq = rdn.indexOf('=');
-      const key = eq < 0 ? '' : (rdn.slice(0, eq).trim() + '=' +
-        rdn.slice(eq + 1).trim());
-      yes = key === 'ou=agents';
-    }
-    logger.debug("Leaving AgentApprovals.agentsParent(). " + yes);
+  // Whether the register and the directory still name this person: they are
+  // the first approver now, or a member of the group that was asked.
+  private stillApprover(row: ApprovalRow, username: string): boolean {
+    const { log, approvers } = this.deps;
+    log.debug("Entering AgentApprovals.stillApprover().");
+    const names = approvers.of(row.relationshipId);
+    const yes = (!!names.person &&
+        names.person.toLowerCase() === username.toLowerCase()) ||
+      (row.widened && !!names.group && names.group === row.group &&
+       approvers.memberOf(username, names.group));
+    log.debug("Leaving AgentApprovals.stillApprover(). " + yes);
     return yes;
+  }
+
+  /**
+   * One request, for the portal to say what an approval of it needs.
+   *
+   * @param id - the request
+   * @param username - the person who would answer
+   * @returns the request as `waitingFor()` lists it, or null
+   */
+  requestFor(id: unknown, username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.requestFor().");
+    const found = this.answerable(id, username);
+    log.debug("Leaving AgentApprovals.requestFor(). " + !!found.row);
+    return found.row ? this.view(found.row) : null;
+  }
+
+  /**
+   * Records a person's answer. The caller has checked how they signed in.
+   * Denying a request that was approved and not spent withdraws it.
+   *
+   * @param id - the request
+   * @param username - the person answering, from their own session
+   * @param approve - true to approve, false to deny
+   * @param facts - `amr`, what their session proved, and `standing` where
+   *   they let the agent repeat it: `days`, `runs` and `limits`
+   * @returns a promise of `{ ok: true, state, standing }`, or a refusal
+   */
+  async answer(id: unknown, username: string, approve: boolean,
+      facts: Json): Promise<Json> {
+    const { log, store, now, claims: claimStore } = this.deps;
+    log.debug("Entering AgentApprovals.answer(). approve=" + approve);
+    const found = this.answerable(id, username);
+    if (!found.row) {
+      log.debug("Leaving AgentApprovals.answer(). Not answerable.");
+      return found.refused;
+    }
+    const was = found.row.state;
+    if (approve && was === 'approved') {
+      log.debug("Leaving AgentApprovals.answer(). Already approved.");
+      return this.refuse(AgentApprovals.CODE_ANSWERED, ANSWERED);
+    }
+    if (approve && this.deps.ended(found.row)) {
+      log.debug("Leaving AgentApprovals.answer(). It has ended.");
+      return this.refuse(AgentApprovals.CODE_ENDED, ENDED);
+    }
+    const standing = this.deps.standing();
+    const wanted = approve && facts && facts.standing;
+    const terms = wanted ? standing.terms(found.row, facts.standing) : null;
+    if (terms && terms.ok !== true) {
+      log.debug("Leaving AgentApprovals.answer(). No standing approval.");
+      return terms;
+    }
+    const key = found.row.key;
+    const claimed = await this.claim(was === 'approved'
+      ? AgentApprovals.SPEND_SCOPE : AgentApprovals.ANSWER_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.answer(). Not claimed.");
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_ANSWERED, ANSWERED)
+        : this.refuse(AgentApprovals.CODE_UNSAVED, UNSAVED);
+    }
+    // Read again after the wait: what is held now is what is answered.
+    const again = this.answerable(id, username);
+    if (!again.row || again.row.state !== was ||
+        (approve && this.deps.ended(again.row))) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.answer(). Changed meanwhile.");
+      return again.refused || this.refuse(AgentApprovals.CODE_ENDED, ENDED);
+    }
+    const state: State = approve ? 'approved'
+      : (was === 'approved' ? 'cancelled' : 'denied');
+    const written = store.change(key, function (copy) {
+      copy.state = state;
+      copy.answeredBy = username;
+      copy.answeredAt = now();
+      copy.amr = ((facts && facts.amr) || []).map(String);
+    }) as ApprovalRow;
+    this.record(written, 'agent.approval.' + state, username,
+      approve ? 'success' : 'refused', username + ' ' +
+      (approve ? 'approved' : (state === 'denied' ? 'denied' : 'withdrew')) +
+      ' a transaction an agent asked for.',
+      approve ? undefined : AgentApprovals.CODE_DENIED);
+    const given = terms ? standing.grant(written, terms, username) : null;
+    if (state === 'cancelled') {
+      // What was let repeat with it goes with it.
+      await standing.withdrawn(written.id, username);
+    }
+    log.debug("Leaving AgentApprovals.answer(). " + state);
+    return { ok: true, state: state, standing: given };
+  }
+
+  /**
+   * What a person who approves a request may let the agent repeat.
+   *
+   * @param agentId - the agent
+   * @returns `{ days, runs, choose }`, or null
+   */
+  offer(agentId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.offer().");
+    log.debug("Leaving AgentApprovals.offer().");
+    return this.deps.standing().offer(agentId);
+  }
+
+  // What a person is shown.
+  private view(row: ApprovalRow): Json {
+    const { log } = this.deps;
+    const t = row.transaction;
+    log.debug("Entering AgentApprovals.view().");
+    log.debug("Leaving AgentApprovals.view().");
+    return {
+      id: row.id, state: row.state, agentId: row.agentId,
+      relationshipId: row.relationshipId, sessionId: row.sessionId,
+      subject: row.subject, approval: row.approval,
+      transactionId: t.transaction_id, operation: t.actions[0],
+      resource: t.identifier,
+      details: Object.keys(t.details || {}).map(function (name) {
+        return { name: name, value: t.details[name] };
+      }),
+      ...(t.payee ? { payee: t.payee, amount: t.amount,
+                      currency: t.currency } : {}),
+      scopes: row.scopes.slice(), audiences: row.audiences.slice(),
+      risk: row.risk, answeredBy: row.answeredBy,
+      at: new Date(row.askedAt).toISOString(),
+      expiresAt: new Date(row.expiresAt).toISOString()
+    };
+  }
+
+  /**
+   * The requests this person can still answer or withdraw, oldest first.
+   * One whose delegation, agent or session has ended is not among them.
+   *
+   * @param username - the person
+   * @returns the requests
+   */
+  waitingFor(username: string): Json[] {
+    const { log, store } = this.deps;
+    const self = this;
+    log.debug("Entering AgentApprovals.waitingFor().");
+    const who = String(username || '').toLowerCase();
+    const rows = (who ? store.keys('asked:' + who) : [])
+      .map(function (key) {
+        const row = store.get(key);
+        return row ? self.answerable(row.id, username).row : null;
+      }).filter(function (row): row is ApprovalRow {
+        return !!row && !self.deps.ended(row);
+      }).sort(function (a, b) {
+        return a.askedAt - b.askedAt || (a.id < b.id ? -1 : 1);
+      });
+    log.debug("Leaving AgentApprovals.waitingFor(). " + rows.length);
+    return rows.map(function (row) {
+      return self.view(row);
+    });
+  }
+
+  /**
+   * The job: puts unanswered requests to their group, writes down the ones
+   * that expired, and deletes old rows.
+   *
+   * @returns a promise of what was done
+   */
+  async sweep(): Promise<Json> {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.sweep().");
+    const out = { escalated: 0, expired: 0, removed: 0,
+                  standing: await this.deps.standing().sweep() };
+    for (const key of store.keys('pending')) {
+      const row = store.get(key);
+      if (row && row.state === 'pending' && row.expiresAt <= now()) {
+        const written = store.change(key, function (copy) {
+          copy.state = 'expired';
+        }) as ApprovalRow;
+        this.record(written, 'agent.approval.expired', '', 'refused',
+          'Nobody answered a transaction an agent asked for.',
+          AgentApprovals.CODE_EXPIRED);
+        out.expired += 1;
+      } else if (await this.widen(key)) {
+        out.escalated += 1;
+      }
+    }
+    store.all().forEach(function (row) {
+      if (row.expiresAt + RETAIN_MS <= now()) {
+        store.remove(row.key);
+        out.removed += 1;
+      }
+    });
+    log.debug("Leaving AgentApprovals.sweep().");
+    return out;
+  }
+
+  /**
+   * Registers the job, once.
+   *
+   * @returns whether this call registered it
+   */
+  registerJobs(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.registerJobs().");
+    const s = this.deps.scheduler();
+    if (s.job(JOB)) {
+      log.debug("Leaving AgentApprovals.registerJobs(). Already there.");
+      return false;
+    }
+    const self = this;
+    s.register({
+      id: JOB,
+      title: 'Agent approval requests',
+      describe: 'Puts a transaction its first approver did not answer to ' +
+                'the group behind them, records the requests that expired, ' +
+                'and deletes those past their retention (#3028).',
+      owner: 'common/agent_approvals.ts',
+      kind: 'cluster', scope: 'realm',
+      everyMs: function (): number {
+        return 60 * 1000;
+      },
+      manual: true,
+      timeoutS: 300,
+      run: function (): Promise<Json> {
+        return self.sweep();
+      }
+    });
+    log.debug("Leaving AgentApprovals.registerJobs().");
+    return true;
   }
 }
 
-const approvals = new AgentApprovals(AgentApprovals.defaultDeps());
+const approvals = new AgentApprovals();
 
 export = approvals;

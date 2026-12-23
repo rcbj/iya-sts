@@ -127,10 +127,40 @@ async function delegate(base, from, to, sponsor, terms) {
   const made = await admin(base, '/agent-delegations/grant', Object.assign({
     delegator: from, delegate: to, sponsor: sponsor, expiresAt: FUTURE,
     // An RFC 8707 `resource` is compared with this list, not the audiences.
-    resources: terms.audiences
+    resources: terms.audiences,
+    // A delegation that lists no operation is issued no token.
+    operations: ['read']
   }, terms));
   log.debug('Leaving delegate().');
   return made.relationship;
+}
+
+// A restriction hold on one person's agents at one host, as its id.
+async function hold(base, person, hostId) {
+  log.debug('Entering hold().');
+  const placed = await admin(base, '/agent-holds/place',
+    { userId: person, hostId: hostId });
+  log.debug('Leaving hold().');
+  return placed.hold.id;
+}
+
+// An execution session of an agent's, opened by an administrator.
+async function openSession(base, agentUrn, delegationId, audience) {
+  log.debug('Entering openSession().');
+  const made = await admin(base, '/agent-sessions/open', {
+    agentId: agentUrn, delegationId: delegationId, audience: audience });
+  log.debug('Leaving openSession().');
+  return made.session;
+}
+
+// One session as the administrator reads it, with what it correlates.
+async function session(base, id) {
+  log.debug('Entering session().');
+  const r = await call('GET', base + '/admin-api/agent-sessions?session=' +
+    encodeURIComponent(id));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving session().');
+  return r.json;
 }
 
 // How many audit rows carry `code`, and a wait until there is a new one. A
@@ -164,7 +194,8 @@ async function refusedAs(base, code, fn, refused) {
     }
   }
   assert.ok(after > before, 'no new audit row carries ' + code + ' (' +
-    before + ' before, ' + after + ' after)');
+    before + ' before, ' + after + ' after): ' + r.status + ' ' +
+    r.text.replace(/\s+/g, ' ').slice(0, 300));
   log.debug('Leaving refusedAs().');
   return r;
 }
@@ -184,6 +215,9 @@ module.exports = {
   agent: agent,
   host: host,
   delegate: delegate,
+  hold: hold,
+  openSession: openSession,
+  session: session,
   coded: coded,
   refusedAs: refusedAs,
   stamp: stamp

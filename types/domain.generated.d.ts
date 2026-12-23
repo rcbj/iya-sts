@@ -24,8 +24,23 @@ declare namespace IyaDomain {
     capabilities?: string[];
     operators?: string[];
     approvalPolicy?: string;
+    counted?: string;
     records?: string;
     realm?: string;
+  }
+
+  /**
+   * Whether a person may let an agent repeat what they approved.
+   */
+  interface AgentApprovalPolicy {
+    standing?: string;
+    personChooses?: string;
+    administratorChooses?: string;
+    maxDays?: number;
+    maxRuns?: number;
+    endOnNewError?: string;
+    endAtRisk?: string;
+    description?: string[];
   }
 
   /**
@@ -1364,6 +1379,7 @@ declare namespace IyaDomain {
 
   interface Concepts {
     Agent: Agent;
+    AgentApprovalPolicy: AgentApprovalPolicy;
     AgentDelegation: AgentDelegation;
     Application: Application;
     AttributePolicy: AttributePolicy;

@@ -126,7 +126,9 @@ Refused:
 * anything in `urn:sts:xacml:` (roles, the realm, the protocol, the caller,
   the application, and every other trusted fact);
 * `subject-id`, `resource-id`, `action-id`, and the current date and time;
-* `context.application` and `context.supported_obligations`;
+* `context.application`, `context.supported_obligations` and
+  `context.sts_agent`, which says which work of an AI agent a question is
+  about ([Agents](agents.md#what-an-agent-may-do));
 * in a subject category, a bare directory attribute name such as
   `employeeType`. Use an identifier of your own, such as
   `urn:example:department`.

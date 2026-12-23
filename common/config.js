@@ -9053,6 +9053,29 @@ const SETTINGS = [
                  'from this list is refused at registration and at ' +
                  'verification (STS-OPENPGP-0004). The default names ' +
                  'every one of these.' },
+  // #3148: a YubiKey's attestation of an OpenPGP key.
+  { key: 'openpgp.requireAttestation', group: 'OpenPGP',
+    label: 'Require a device attestation for OpenPGP keys',
+    env: 'STS_OPENPGP_REQUIRE_ATTESTATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'On, an OpenPGP key is registered only with a YubiKey ' +
+                 'attestation of every key of it that signs or is ' +
+                 'encrypted to (STS-OPENPGP-0047), so only a key generated ' +
+                 'on such a device can be registered. Off, the default, a ' +
+                 'key without one is registered with no hardware evidence; ' +
+                 'an attestation that is sent and does not verify is ' +
+                 'refused either way. A key already registered is not ' +
+                 'judged again.' },
+  { key: 'openpgp.attestationAnchors', group: 'OpenPGP',
+    label: 'OpenPGP attestation roots (PEM)',
+    env: 'STS_OPENPGP_ATTESTATION_ANCHORS', type: 'string', dflt: '',
+    maxLength: 262144, runtime: true,
+    description: 'The roots a YubiKey OpenPGP key attestation must chain ' +
+                 'to, as a PEM bundle. Empty uses the two Yubico publishes ' +
+                 '(Yubico OpenPGP Attestation CA, and Yubico Attestation ' +
+                 'Root 1 for firmware 5.7.4 and later), shipped in ' +
+                 'common/pki_openpgp_anchors.json and pinned there by ' +
+                 'SHA-256. A certificate here replaces the shipped roots.' },
   { key: 'openpgp.pqcOnly', group: 'OpenPGP',
     label: 'Register post-quantum keys only',
     env: 'STS_OPENPGP_PQC_ONLY', type: 'bool', dflt: false, runtime: true,
@@ -10984,6 +11007,19 @@ const SETTINGS = [
                  'row and the master are untouched; off in product mode it ' +
                  'is logged once (STS-PKI-0239) and drawn red on ' +
                  '/admin/pki/trust.' },
+  { key: 'pki.paranoidOpenpgpAttestation', group: 'PKI',
+    label: 'Paranoid: a YubiKey OpenPGP key attestation chain',
+    env: 'STS_PKI_PARANOID_OPENPGP_ATTESTATION', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Use case `openpgp-attestation` (#3148): the attestation ' +
+                 'statements and the device\'s attestation certificate sent ' +
+                 'with an OpenPGP key. Paranoid asks the validity window at ' +
+                 'now, the path to openpgp.attestationAnchors and ' +
+                 'revocation where the chain names a list. Off, this use ' +
+                 'case alone runs the path check without the field checks, ' +
+                 'while every other row and the master are untouched; off ' +
+                 'in product mode it is logged once (STS-PKI-0239) and ' +
+                 'drawn red on /admin/pki/trust.' },
   { key: 'pki.paranoidPivCard', group: 'PKI',
     label: 'Paranoid: an outside PIV or CAC card mapped by card UUID',
     env: 'STS_PKI_PARANOID_PIV_CARD', type: 'bool',
@@ -26656,7 +26692,28 @@ const SETTINGS = [
                  'agent with no digest is not asked for one; an agent ' +
                  'that has any still needs a current one. A read that ' +
                  'fails refuses. Only a Security Administrator may ' +
-                 'change it.' }
+                 'change it.' },
+  { key: 'agents.approvalLifetimeS', group: 'Agents',
+    label: 'Approval request lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
+    dflt: 3600, min: 60, max: 604800, runtime: true,
+    description: 'How long a transaction an agent asks a person to approve ' +
+                 'waits. After half of it, a request its first approver ' +
+                 'did not answer goes to the group behind them, when there ' +
+                 'is one.' },
+  { key: 'agents.approvalAuthenticationAgeS', group: 'Agents',
+    label: 'Oldest sign-in that may approve (seconds)',
+    env: 'STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'A person whose sign-in is older than this signs in again ' +
+                 'before they approve an agent\'s transaction.' },
+  { key: 'agents.approvedTokenLifetimeS', group: 'Agents',
+    label: 'Approved transaction token lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVED_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'The longest an access token issued on an approved ' +
+                 'transaction lives. No refresh token is issued beside ' +
+                 'it.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

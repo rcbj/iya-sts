@@ -313,6 +313,11 @@ override applies only to its own realm. Delete the entry and the built-in
 document is used again. **The issuance and access policies are never sent to
 a remote PEP.**
 
+A fifth policy, `agent-authorization`, decides what an AI agent may do with a
+delegation. It is in the repository, not built in: a realm with no such
+policy refuses every agent. It is never sent to a remote PEP either.
+[Agents](agents.md#what-an-agent-may-do) has its attributes and an example.
+
 When there is no issuance policy to decide with, the answer depends on the
 application:
 

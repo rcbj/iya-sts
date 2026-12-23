@@ -95,11 +95,12 @@ These checks are made in development mode and in product mode alike.
 | A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
 | A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
-| Execution sessions | In place in one process. Shared across a cluster: planned |
+| Execution sessions | In place |
 | Agent hosts | In place |
-| Restriction holds | Partly in place. A hold on one person stops everybody's agents on that host for now, which is wider than intended |
-| One-transaction and standing approvals | Partly in place |
-| Authorization through AuthZEN and XACML | Partly in place |
+| Restriction holds | In place: a hold covers every agent of one person on one host. The host's owners and operators may place and restore it, and the person and the realm's administrators are told |
+| Approval of one transaction | In place for token exchange and GNAP |
+| Standing approvals | In place for token exchange, with the approval policy that allows them. Off by default |
+| Authorization through AuthZEN and XACML | In place in this service |
 | Risk facts and security events for agents | Partly in place |
 | Agent-host metrics | Planned |
 | Workload Authorization Grant and ID-JAG from an outside issuer | Planned |

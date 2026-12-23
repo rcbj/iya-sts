@@ -3935,6 +3935,22 @@
     "en": "f51a30de72243d25",
     "text": "密钥可以使用的 OpenPGP 算法，按优先顺序排列。首先是 RFC 9980 的后量子算法：ML-DSA-65+Ed25519 和 ML-DSA-87+Ed448 用于签名，v6 密钥上的 SLH-DSA-SHAKE-128s、SLH-DSA-SHAKE-128f 和 SLH-DSA-SHAKE-256s 也用于签名；ML-KEM-768+X25519 和 ML-KEM-1024+X448 用于加密。然后是经典名称：ed25519、ed448、eddsaLegacy/ed25519Legacy、nistP256、nistP384 和 nistP521 上的 ecdsa、rsaSign 和 rsaEncryptSign、x25519、x448、curve25519Legacy 及相同 NIST 曲线上的 ecdh，以及 rsaEncrypt。不在此列表中的名称在注册和验证时会被拒绝（STS-OPENPGP-0004）。默认值列出了所有这些。"
   },
+  "openpgp.requireAttestation|label": {
+    "en": "fe30b738fcbfc481",
+    "text": "要求 OpenPGP 密钥具有设备证明"
+  },
+  "openpgp.requireAttestation|description": {
+    "en": "2e0082b1448d2bfa",
+    "text": "开启时，只有当 OpenPGP 密钥中每个用于签名或作为加密目标的密钥都有 YubiKey 证明时才会注册该密钥 (STS-OPENPGP-0047)，因此只能注册在此类设备上生成的密钥。关闭时（默认），没有证明的密钥会在没有硬件证据的情况下注册；无论哪种情况，已发送但无法验证的证明都会被拒绝。已注册的密钥不会被重新判断。"
+  },
+  "openpgp.attestationAnchors|label": {
+    "en": "d6dc936e865c5324",
+    "text": "OpenPGP 证明根证书 (PEM)"
+  },
+  "openpgp.attestationAnchors|description": {
+    "en": "3e8153b58b4a2a4e",
+    "text": "YubiKey 的 OpenPGP 密钥证明必须链接到的根证书，以 PEM 包形式给出。留空则使用 Yubico 发布的两个（Yubico OpenPGP Attestation CA，以及用于固件 5.7.4 及更高版本的 Yubico Attestation Root 1），它们随附于 common/pki_openpgp_anchors.json 并在其中按 SHA-256 固定。此处的证书会替换随附的根证书。"
+  },
   "openpgp.pqcOnly|label": {
     "en": "d3ff53ec011bbf1f",
     "text": "仅登记后量子密钥"
@@ -5078,6 +5094,14 @@
   "pki.paranoidPivAttestation|description": {
     "en": "fdb7c0eb631758ea",
     "text": "用例 `piv-attestation`（#1955）：PIV 注册的插槽证明证书和 f9 证明证书。偏执模式检查当前时刻的有效期、到 piv.attestationAnchors 的路径，以及在证书链指明列表时的吊销状态。关闭时，仅此用例只执行路径检查而不执行字段检查，其他每一行和总开关均不受影响；在产品模式下关闭时，会记录一次日志（STS-PKI-0239），并在 /admin/pki/trust 上以红色显示。"
+  },
+  "pki.paranoidOpenpgpAttestation|label": {
+    "en": "2c05585700276346",
+    "text": "严格：YubiKey OpenPGP 密钥证明链"
+  },
+  "pki.paranoidOpenpgpAttestation|description": {
+    "en": "1146b822b83de357",
+    "text": "用例 `openpgp-attestation` (#3148)：随 OpenPGP 密钥发送的证明以及设备的证明证书。严格模式检查当前的有效期、到 openpgp.attestationAnchors 的路径，以及在链中指明列表时的吊销状态。关闭时，仅此用例在不进行字段检查的情况下运行路径检查，其他每一行和总开关均不受影响；在产品模式下关闭会记录一次日志 (STS-PKI-0239)，并在 /admin/pki/trust 上以红色显示。"
   },
   "pki.paranoidPivCard|label": {
     "en": "4078a93e7117d6f9",

@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "Ein Hardware-Token wurde als verloren gemeldet und seine Anmeldedaten zurückgezogen"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "Ein verlorenes oder gestohlenes Hardware-Token wurde von einem Administrator entsperrt"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Ein Hardware-Token wurde vom Eintrag einer Person entfernt, und ihre Anmeldedaten darauf verließen das Register"
@@ -670,6 +674,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "Ein OpenPGP-Schlüssel wurde nicht registriert"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "Die Bestätigung eines OpenPGP-Schlüssels durch ein Gerät wurde erfasst"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

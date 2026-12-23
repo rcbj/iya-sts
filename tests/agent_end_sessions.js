@@ -14,7 +14,8 @@
 // session: a stand-in would not show that the other agent's row
 // stays, or that an ended row is not offered to terminate again.
 // list is counted and still the real function if it is asked, so
-// the spy itself changes no row. Every id opened here is terminated
+// the spy itself changes no row. The two registers a session rests on
+// answer "live" for the delegation each row is opened on. Every id opened here is terminated
 // afterwards. The register built for the call carries only a logger,
 // which is all endSessions reads besides the session store.
 //
@@ -33,6 +34,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const sessions = require('../common/agent_sessions');
 const Agents = require('../common/agents').Agents;
+const registers = require('./tools/agent_session_registers');
 
 const log = require('bunyan').createLogger({
   name: 'agent_end_sessions',
@@ -304,6 +306,7 @@ function run(t) {
   const realList = sessions.list;
   const realTerminate = sessions.terminate;
   const realForAgent = sessions.forAgent;
+  const putBack = registers.believe(sessions);
   sessions.list = function () {
     state.listCalls += 1;
     return realList.call(sessions);
@@ -323,6 +326,7 @@ function run(t) {
     opened.forEach(function (id) {
       end(id);
     });
+    putBack();
   }
   t.check(sessions.list === realList &&
     sessions.terminate === realTerminate &&

@@ -15,10 +15,13 @@
 // A session opened in realm A is not listed or ended from realm B.
 // The audit row for the session is found by `?session=<id>`.
 //
-// The delegation these sessions name is not a stored one: opening a
-// session does not yet check it, and section 8's own work owes that
-// refusal here. GNAP and WS-Trust naming a session are their jobs'.
-// The 10000-row cap is the in-process store test.
+// A session needs a live delegation that names its agent and its
+// audience, and an active agent. Suspending the delegation, revoking it or
+// suspending the agent ends the sessions, and resuming brings none back.
+// One delegation holds a hundred live sessions, and ended ones do not
+// count. One session's answer says whom it was for and what happened in
+// it. GNAP and WS-Trust naming a session are their jobs'. The retention job
+// writes down, once, the sessions whose delegation expired.
 //
 // `local: true`. The realms are removed.
 // ===========================================================================
@@ -57,7 +60,10 @@ const STAMP = Date.now().toString(36) +
 const REALM = ('ses' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const REALM_B = ('b' + REALM).slice(0, 30);
 const ALICE = ('sesa' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 32);
-const DELEGATION = 'delegation-' + STAMP;
+const TOOLS = 'https://tools.example/';
+const READ = 'ses.read';
+const FUTURE = '2099-01-01T00:00:00Z';
+const LIVE_CAP = 100;
 const AUDIENCE_ONE = 'https://tools.example/one';
 const AUDIENCE_TWO = 'https://tools.example/two';
 // The access policy refuses first and says what the write needs. The
@@ -67,7 +73,8 @@ const NAME_AGENT = 'Name the agent.';
 const NAME_SESSION = 'Name the session.';
 const NO_SESSION = 'No such session.';
 const NOT_LIVE = 'That session is not live.';
-const SHAPE = 'agentId,audience,delegationId,id,live';
+const SHAPE = 'agentId,audience,delegationId,endReason,endedAt,' +
+  'expiresAt,id,live,openedAt';
 const UNKNOWN_QUERY = 'The query parameter "live" is not one this ' +
   'operation takes. Its parameters in the OpenAPI document list the ' +
   'ones it does.';
@@ -87,6 +94,7 @@ let realmBMade = false;
 let prefix = '';
 let writer = '';
 let reader = '';
+let DELEGATION = '';
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -242,6 +250,203 @@ async function person(username) {
   log.debug('Leaving person().');
 }
 
+// A write that has to succeed, and its answer.
+async function act(path, payload) {
+  log.debug('Entering act(). ' + path);
+  const answer = await call('POST', '/admin-api' + path, payload);
+  assert.ok(answer.status === HttpStatus.OK && answer.body &&
+    answer.body.ok !== false, path + ': ' + answer.status + ' ' +
+    answer.text.slice(0, 400));
+  log.debug('Leaving act().');
+  return answer.body;
+}
+
+async function personDn(username) {
+  log.debug('Entering personDn().');
+  const answer = await call('GET', '/admin-api/ldap/directory?per=50&q=' +
+    encodeURIComponent(username));
+  const row = ((answer.body && answer.body.entries) || []).filter(
+    function (entry) {
+      return String(entry.dn).toLowerCase().indexOf(
+        '=' + username + ',ou=users,') > 0;
+    })[0];
+  assert.ok(row, answer.text.slice(0, 400));
+  log.debug('Leaving personDn().');
+  return row.dn;
+}
+
+async function grant(from, agentId, audiences, expiresAt) {
+  log.debug('Entering grant().');
+  const made = await act('/agent-delegations/grant', { delegator: from,
+    delegate: 'urn:uuid:' + agentId, sponsor: from,
+    expiresAt: expiresAt || FUTURE,
+    scopes: [READ], heldScopes: [READ], audiences: audiences,
+    resources: audiences, operations: ['read'] });
+  log.debug('Leaving grant().');
+  return made.relationship.id;
+}
+
+async function openOn(agentId, delegationId, audience) {
+  log.debug('Entering openOn().');
+  const answer = await call('POST', OPEN_PATH, { agentId: agentId,
+    delegationId: delegationId, audience: audience });
+  log.debug('Leaving openOn().');
+  return answer;
+}
+
+function refusedWith(answer, sentence) {
+  log.debug('Entering refusedWith().');
+  assert.strictEqual(answer.status, HttpStatus.BAD_REQUEST,
+    answer.text.slice(0, 400));
+  says(answer, sentence);
+  noCode(answer.text);
+  log.debug('Leaving refusedWith().');
+}
+
+// What a session rests on is read when it is opened.
+async function needsItsDelegation(agentId, alice) {
+  log.debug('Entering needsItsDelegation().');
+  const invented = await openOn(agentId, 'delegation-' + STAMP,
+    AUDIENCE_ONE);
+  const other = await act('/agents/create', { owner: ALICE, sponsor: ALICE,
+    purpose: 'pending ' + STAMP });
+  const theirs = await openOn(other.agent.id, DELEGATION, AUDIENCE_ONE);
+  const elsewhere = await openOn(agentId, DELEGATION,
+    'https://elsewhere.example/');
+  check('an invented delegation, another agent and another audience are ' +
+    'refused', function () {
+    refusedWith(invented, 'A session needs a live delegation.');
+    refusedWith(theirs, 'That delegation does not name that agent.');
+    refusedWith(elsewhere, 'That delegation does not name that audience.');
+  });
+  await act('/agents/activate', { id: other.agent.id });
+  const own = await grant(alice, other.agent.id, [AUDIENCE_ONE]);
+  const held = await openOn(other.agent.id, own, AUDIENCE_ONE);
+  assert.strictEqual(held.status, HttpStatus.OK, held.text.slice(0, 300));
+  await act('/agents/suspend', { id: other.agent.id });
+  const stopped = await one(held.body.session.id);
+  const barred = await openOn(other.agent.id, own, AUDIENCE_ONE);
+  await act('/agents/resume', { id: other.agent.id });
+  const after = await one(held.body.session.id);
+  check('a suspended agent\'s session is not live, and a resume brings ' +
+    'none back', function () {
+    assert.strictEqual(stopped.body.session.live, false);
+    assert.ok(stopped.body.session.endReason, stopped.text);
+    assert.strictEqual(barred.status, HttpStatus.BAD_REQUEST, barred.text);
+    assert.strictEqual(after.body.session.live, false, after.text);
+    assert.strictEqual(stopped.body.correlation.person, alice);
+    assert.deepStrictEqual(stopped.body.correlation.chain, [own]);
+    assert.ok(after.body.correlation.events.some(function (event) {
+      return event.kind === 'end';
+    }), after.text);
+  });
+  log.debug('Leaving needsItsDelegation().');
+}
+
+// Nothing asks for these sessions between the act and the read.
+async function endsWithItsDelegation(agentId, alice) {
+  log.debug('Entering endsWithItsDelegation().');
+  const audience = TOOLS + 'ending';
+  await act('/agent-delegations/revoke', { id: DELEGATION });
+  const revoked = await listed();
+  check('revoking the delegation ends every session on it', function () {
+    const mine = revoked.body.sessions.filter(function (row) {
+      return row.delegationId === DELEGATION;
+    });
+    assert.ok(mine.length > 0);
+    mine.forEach(function (row) {
+      assert.strictEqual(row.live, false, JSON.stringify(row));
+      assert.ok(row.endedAt && row.endReason, JSON.stringify(row));
+    });
+  });
+  const fresh = await grant(alice, agentId, [audience]);
+  const before = await openOn(agentId, fresh, audience);
+  assert.strictEqual(before.status, HttpStatus.OK, before.text);
+  await act('/agent-delegations/suspend', { id: fresh });
+  const barred = await openOn(agentId, fresh, audience);
+  await act('/agent-delegations/resume', { id: fresh });
+  const old = await one(before.body.session.id);
+  const next = await openOn(agentId, fresh, audience);
+  check('a suspended and resumed delegation revives no session',
+    function () {
+      refusedWith(barred, 'A session needs a live delegation.');
+      assert.strictEqual(old.body.session.live, false, old.text);
+      assert.strictEqual(next.status, HttpStatus.OK, next.text);
+      assert.strictEqual(next.body.session.live, true);
+    });
+  const ids = [];
+  for (let i = 0; i <= LIVE_CAP; i += 1) {
+    const opened = await openOn(agentId, fresh, audience);
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.text);
+    ids.push(opened.body.session.id);
+  }
+  const all = (await listed()).body.sessions;
+  check('session ' + (LIVE_CAP + 1) + ' of one delegation ends its oldest',
+    function () {
+      const live = all.filter(function (row) {
+        return row.delegationId === fresh && row.live;
+      });
+      assert.strictEqual(live.length, LIVE_CAP);
+      assert.strictEqual(rowOf(all, ids[0]).endReason, 'replaced');
+      assert.strictEqual(rowOf(all, ids[LIVE_CAP]).live, true);
+    });
+  // One delegation in a direction at a time.
+  await act('/agent-delegations/revoke', { id: fresh });
+  await sweeps(agentId, alice);
+  log.debug('Leaving endsWithItsDelegation().');
+}
+
+// The retention job's run, waited for: what it says it did.
+async function retention() {
+  log.debug('Entering retention().');
+  const asked = await call('POST', '/admin-api/scheduler/run',
+    { job: 'agents.records-retention', realm: REALM });
+  assert.ok(asked.body && asked.body.ok && asked.body.runId,
+    asked.status + ' ' + asked.text.slice(0, 400));
+  let run = {};
+  for (let i = 0; i < 150 && !/succeeded|failed/.test(run.state); i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 200);
+    });
+    const seen = await call('GET', '/admin-api/scheduler?run=' +
+      encodeURIComponent(asked.body.runId));
+    run = (seen.body && seen.body.detail) || {};
+  }
+  assert.strictEqual(run.state, 'succeeded', JSON.stringify(run));
+  log.debug('Leaving retention().');
+  return JSON.parse(run.result);
+}
+
+// An act that ends a delegation ends its sessions there and then; an expiry is
+// nobody's act. Every read answers from the delegation, so only the job's own
+// count shows that it wrote the ends down.
+async function sweeps(agentId, alice) {
+  log.debug('Entering sweeps().');
+  const audience = TOOLS + 'expiring';
+  // What died before this is written down first: a run after the grant would
+  // count these sessions itself when the machine is slow.
+  await retention();
+  const ends = Date.now() + 10000;
+  const brief = await grant(alice, agentId, [audience],
+    new Date(ends).toISOString());
+  for (let i = 0; i < 3; i += 1) {
+    const opened = await openOn(agentId, brief, audience);
+    assert.strictEqual(opened.status, HttpStatus.OK, opened.text);
+  }
+  await new Promise(function (resolve) {
+    setTimeout(resolve, Math.max(0, ends - Date.now()) + 1100);
+  });
+  const first = await retention();
+  const second = await retention();
+  check('the retention job writes down each session of an expired delegation',
+    function () {
+      assert.strictEqual(first.sessionsEnded, 3,
+        JSON.stringify(first));
+      assert.strictEqual(second.sessionsEnded, 0, JSON.stringify(second));
+    });
+  log.debug('Leaving sweeps().');
+}
+
 async function openSession(agentId, audience, headers) {
   log.debug('Entering openSession().');
   const answer = await call('POST', OPEN_PATH, {
@@ -312,6 +517,20 @@ async function main() {
       assert.ok(agentId && agentId !== ALICE && agentId !== 'the-admin',
         agent.text.slice(0, 400));
     });
+
+  await act('/applications/create', { identifier: 'tool-' + STAMP,
+    kind: 'oauth2-client', name: 'tool', protocols: ['oauth2'],
+    fields: { oauthClientId: ['tool-' + STAMP],
+      oauthAllowedScope: [READ] } });
+  await act('/agents/activate', { id: agentId });
+  const alice = await personDn(ALICE);
+  const audiences = [AUDIENCE_ONE, AUDIENCE_TWO, TOOLS + 'read',
+    TOOLS + 'three', TOOLS + 'batch/new'];
+  for (let i = 0; i < 8; i += 1) {
+    audiences.push(TOOLS + 'batch/' + i);
+  }
+  DELEGATION = await grant(alice, agentId, audiences);
+  await needsItsDelegation(agentId, alice);
 
   const first = await openSession(agentId, AUDIENCE_ONE);
   const second = await openSession(agentId, AUDIENCE_TWO);
@@ -586,7 +805,9 @@ async function main() {
       assert.ok(terminated.length >= 1, JSON.stringify(events));
     });
 
-  assert.ok(checks >= 20, 'only ' + checks + ' checks ran');
+  await endsWithItsDelegation(agentId, alice);
+
+  assert.ok(checks >= 26, 'only ' + checks + ' checks ran');
   log.info('sts_agent_session: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

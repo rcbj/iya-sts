@@ -19,8 +19,30 @@ and the other sessions as they were.
 
 `POST /admin-api/agent-sessions/open` takes `agentId`, `delegationId` and
 `audience`. `terminate` takes the session's `id`, and
-`GET /admin-api/agent-sessions` lists them. The session's id is what ties the
-tokens, approvals and audit rows of one run together.
+`GET /admin-api/agent-sessions` lists them. The delegation has to be live and
+name that agent, and the agent has to be active.
+
+**A token is always issued in a session.** A request can name one: the
+`agent_session` parameter at the token endpoint and beside GNAP's
+`existing_access_token`, and `AgentSession` in a WS-Trust request. Without a
+name the agent's live session for that delegation and audience is used, and
+one is opened when there is none. A session that has ended, or is another
+agent's, is refused. An agent that presents a token issued in one session
+stays in that session.
+
+A session ends when it is terminated, when its delegation expires or is
+revoked, and when its agent, or an agent above it on the chain, is suspended,
+revoked or terminated. **It is over for every process and node at once, and resuming the
+agent does not bring it back.** Its tokens then introspect as inactive, and
+are neither renewed nor exchanged. A resource server that checks a JWT by
+itself, without introspection, accepts it until it expires.
+
+A delegation holds at most 100 live sessions. The next one ends the oldest.
+Ended sessions do not count. They are kept for 30 days.
+
+`GET /admin-api/agent-sessions?session=<id>` adds what the session's id ties
+together: the person, the sponsor, the chain, and the tokens, approvals and
+risk levels of the run. That record is kept for 120 days.
 
 ## Token exchange
 
@@ -49,14 +71,41 @@ A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
 refresh.
 
+## When a person signs in to the agent
+
+A person can sign in to an agent's own client: with the authorization code
+flow, the device grant or CIBA. **Signing in and consenting are not
+a delegation.** Without a live delegation from that person to that agent the
+request is refused as soon as the person is known, before they are asked for
+consent. The token endpoint asks again, and so does each refresh.
+
+With a delegation the token is what an exchange of the person's token would
+have been: the overlap, with the same claims.
+
+`authorization_details` are refused, because a delegation has none. A
+delegation with one audience needs no `resource` in the request. The
+authorization endpoint issues an agent's client nothing but a code, and the
+password and pre-authorized code grants are refused.
+
+This is about an agent's client. A person still signs an
+[agent host](agents.md) in by the device grant.
+
 ## GNAP and WS-Trust
 
 The same delegation decides in both. An agent that presents a token to derive
 another one with [GNAP](gnap.md) gets no more than the exchange would have
-given it. [WS-Trust](ws-trust.md)'s `ActAs` follows the same rule.
-`OnBehalfOf` hides the actor, so it is refused for an agent.
+given it. A person who has not delegated to the agent is refused before the
+approval page of its own GNAP request, and what they do approve is issued on
+their delegation, or not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the
+same rule. `OnBehalfOf` hides the actor, so it is refused for an agent.
 
-A delegation that requires an approval can be used by a token exchange only.
+In GNAP, each `action` of an access right, and a right written as a string, is
+compared with the delegation's `scopes`, and each of its `locations` with its
+`audiences` and `resources`. A right is granted only when all of them are
+passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
+`privileges`.
+
+A delegation that requires an approval cannot be used by WS-Trust.
 
 ## What the token says
 
@@ -66,11 +115,16 @@ A delegation that requires an approval can be used by a token exchange only.
 | `act` | The agents acting, the current one outermost |
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
-| `sessionId` | The execution session, when there is one |
+| `sessionId` | The execution session |
+
+In a GNAP token `act` names each client that derived it, an agent's client as
+the agent.
 
 Introspection returns the same members, and reads the agent, the delegation
-and the session again. `act` describes the chain. It grants nothing to whoever
-presents it.
+and the session again. **It answers only the scopes the person still holds**:
+one that needed a role they have since lost is left out. A token with no scope
+left, or for an API the person may no longer use, is not active. `act`
+describes the chain. It grants nothing to whoever presents it.
 
 ## Agents from an outside platform *(planned)*
 

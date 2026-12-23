@@ -1536,6 +1536,14 @@ class GnapGrants {
     log.debug("Entering GnapGrants.approverRefusal().");
     const app = applications.get(grant.client.identifier) ||
                 { identifier: grant.client.identifier, fields: {} };
+    // AN AGENT'S OWN CLIENT (#3028): the person is stopped before they are
+    // asked, as at the authorization endpoint, unless they delegated to it.
+    // `release()` asks again.
+    const undelegated = this.undelegated(grant, app, username);
+    if (undelegated) {
+      log.debug("Leaving GnapGrants.approverRefusal(). No delegation.");
+      return undelegated;
+    }
     const ctx = this.rightsContext(req, Object.assign({}, grant, {
       ro: { username: username, sessionId: null, amr: [], acr: '' } }),
       app, 'interaction');
@@ -1659,7 +1667,7 @@ class GnapGrants {
   // multiple-token one (section 3.2.2: the AS MUST NOT switch shapes), omitting
   // a token the AS refused (section 3.2.2 allows that).
   // ---------------------------------------------------------------------------
-  private async issueTokens(req, grant, requests, multiple) {
+  private async issueTokens(req, grant, requests, multiple, approved?) {
     const { log, nowSec, config, helpers, errorCodes, audit, applications,
           gate, store, keys, tokens, monitor } = this.deps;
     log.debug("Entering GnapGrants.issueTokens(). grant=" + grant.id + ", " +
@@ -1727,6 +1735,14 @@ class GnapGrants {
           asked.maxLifetimeS < lifetime) {
         lifetime = asked.maxLifetimeS;
       }
+      // One transaction's token (#3028) says what was approved, and does not
+      // outlive the time the transaction needs.
+      const access = approved ? asked.access.concat([approved])
+        : asked.access;
+      if (approved) {
+        lifetime = Math.min(lifetime,
+          Number(config.value('agents.approvedTokenLifetimeS')));
+      }
       const durable = !!config.value('gnap.durableTokens');
       const flags = [];
       if (asked.bearer) {
@@ -1749,7 +1765,7 @@ class GnapGrants {
         sub: username ? helpers.userFor(username).sub : null,
         aud: audience,
         instanceId: grant.client.identifier,
-        access: asked.access,
+        access: access,
         flags: flags,
         cnf: asked.bearer ? null : keys.confirmationOf(keyDescriptor),
         iat: iat,
@@ -1821,7 +1837,7 @@ class GnapGrants {
         revocationIds: minted.revocationIds || null
       }), minted.value);
       const response: Record<string, any> = { value: minted.value, access:
-                                              asked.access, expires_in:
+                                              access, expires_in:
                                               lifetime };
       if (asked.label) {
         response.label = asked.label;
@@ -1995,14 +2011,15 @@ class GnapGrants {
   // omission MUST be read as five seconds and a client should not have to know
   // that.
   // ---------------------------------------------------------------------------
-  private continueMember(req, grant) {
+  private continueMember(req, grant, approvalWait?) {
     const { log, nowSec, config, store } = this.deps;
     log.debug("Entering GnapGrants.continueMember().");
     const value = store.issueContinuation(grant);
     // A grant waiting for an absent owner (#432 phase 6) is polled at a
     // pace that lets `gnap.maxPolls` cover the owner's whole time.
     const ownerWait = this.deps.approval.waitFor(grant);
-    const wait = ownerWait !== null ? ownerWait
+    const wait = approvalWait !== undefined ? approvalWait
+      : ownerWait !== null ? ownerWait
       : Math.max(0, Number(config.value('gnap.continueWaitS')));
     grant.continueNotBefore = nowSec() + (Number.isFinite(wait) ? wait : 5);
     log.debug("Leaving GnapGrants.continueMember().");
@@ -2357,6 +2374,16 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.createGrant(). An agent's client.");
       return stopped;
     }
+    // A TRANSACTION IS AN AGENT'S (#3028), so nobody is asked about one for
+    // any other client.
+    if (asked.transaction && !this.callerAgent({ client: {
+      identifier: identifier, instanceId: caller.instanceId } }, app)
+      .agentId) {
+      monitor.record(identifier, 'grant.refused',
+                     { gnapError: 'invalid_request' });
+      log.debug("Leaving GnapGrants.createGrant(). A stray transaction.");
+      return this.strayTransaction();
+    }
     // EACH RIGHT, BEFORE ANYBODY IS ASKED (#432 phases 3 and 4): the
     // catalogue's well-formedness, then the issuance policy's verdict per
     // right — the bearer flag, the protected scopes, gnapAllowedAccess, an
@@ -2421,6 +2448,8 @@ class GnapGrants {
                 classInstance: !!caller.classInstance },
       request: { tokens: asked.tokens, multiple: asked.multiple,
                  subject: asked.subject,
+                 agentSession: asked.agentSession,
+                 transaction: asked.transaction || null,
                  interact: asked.interact },
       userHint: resolved.username,
       userVerified: resolved.verified,
@@ -2653,60 +2682,324 @@ class GnapGrants {
   }
 
   /**
-   * Whether a standing approval keeps this grant approved (#3028).
-   * The actor is the resource owner already on the grant. A throw
-   * is pending, so tokens are not issued for an answer this method
-   * could not read. The standing module is loaded here, not at
-   * require time.
+   * A PERSON'S APPROVAL OF AN AGENT'S OWN CLIENT IS NOT A DELEGATION
+   * (#3028). A grant the resource owner approved is decided as a derivation
+   * from a token of theirs would be, on their stored delegation to the
+   * agent, at every release. A pass stashes the claims and the actor on the
+   * grant, for its tokens. A derivation was decided in `deriveToken()`.
    *
-   * @param grant - the grant
-   * @returns `approved`, `pending`, or `unchanged`
+   * @param grant - the approved grant
+   * @returns null for a grant with no person or no agent, `{ kept }`, or
+   *   `{ refused }`
    */
-  async standingKeep(grant): Promise<{ keep: 'approved' | 'pending' |
-      'unchanged' }> {
+  private projectPerson(grant): Record<string, any> | null {
     const { log } = this.deps;
-    log.debug("Entering GnapGrants.standingKeep().");
-    try {
-      const standingGrant = require('./agent_standing_grant');
-      const actor = grant && grant.ro && grant.ro.username;
-      const kept = await standingGrant.apply(grant, actor);
-      log.debug("Leaving GnapGrants.standingKeep().");
-      return kept;
-    } catch (e) {
-      // A throw is not an approval. Letting it escape would release
-      // tokens for a run this service could not judge.
-      log.debug("Caught in GnapGrants.standingKeep(): " +
-        ((e && e.message) || e));
-      log.debug("Leaving GnapGrants.standingKeep().");
-      return { keep: 'pending' };
+    log.debug("Entering GnapGrants.projectPerson().");
+    const derived = grant.approval === 'derived';
+    // A derivation was decided in `deriveToken()`, and is decided again only
+    // where an approval was waited for since.
+    if (derived && !grant.agentApproval) {
+      log.debug("Leaving GnapGrants.projectPerson(). Decided already.");
+      return null;
     }
+    const app = this.deps.applications.get(grant.client.identifier);
+    const caller = this.callerAgent(grant, app);
+    if (caller.ok === true && !caller.agentId) {
+      log.debug("Leaving GnapGrants.projectPerson(). No agent.");
+      return null;
+    }
+    if (!derived && (!grant.ro || !grant.ro.username)) {
+      log.debug("Leaving GnapGrants.projectPerson(). An agent for itself.");
+      return this.agentItself(grant, app, caller);
+    }
+    const wanted = grant.decision.tokens || [];
+    const named = (grant.agentClaims && grant.agentClaims.sessionId) ||
+      grant.request.agentSession;
+    const existing = derived ? this.derivedFrom(grant)
+      : { username: grant.ro.username };
+    if (!existing) {
+      log.debug("Leaving GnapGrants.projectPerson(). The original ended.");
+      return { refused: this.refusal('STS-GNAP-0511', 'the access token ' +
+        'this grant was derived from is no longer active at this ' +
+        'authorization server (RFC 9767 section 4).', 'request_denied',
+        HttpStatus.FORBIDDEN) };
+    }
+    const projected = this.projectDerived(grant, app, existing, wanted,
+      grant.ro, named);
+    if (!projected.ok || !this.rightsOnly(wanted, projected.kept).length) {
+      log.debug("Leaving GnapGrants.projectPerson(). Refused.");
+      return { refused: this.refusal(
+        projected.ok ? 'STS-AGENT-0106' : projected.code,
+        projected.ok ? 'The intersection of the request and the ' +
+          'relationship is empty.' : projected.why,
+        'request_denied', HttpStatus.FORBIDDEN) };
+    }
+    const stashed: Record<string, string> = {};
+    this.copyAgentClaims(projected, stashed);
+    grant.agentClaims = stashed;
+    if (!derived) {
+      grant.actorChain = this.deps.delegation.actorChainFor(
+        grant.client.identifier, null, '', grant.grantEndpoint,
+        { [grant.client.identifier]: caller.agentId }).act;
+    }
+    log.debug("Leaving GnapGrants.projectPerson(). Granted.");
+    return { kept: projected.kept, approval: projected.approval || null };
+  }
+
+  // What an agent's client may have as that agent, acting for nobody. Its
+  // tokens name the agent, so that every use asks again.
+  private agentItself(grant, app, caller): Record<string, any> {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.agentItself().");
+    const wanted = grant.decision.tokens || [];
+    const rights = require('../oauth-oidc/agent_renewal').rights(
+      this.flatAccess(wanted));
+    const granted = caller.ok === true
+      ? require('../common/agent_issuance').issueItself({
+        agentId: caller.agentId, clientIds: this.clientNames(grant, app),
+        door: 'gnap', grant: 'client_credentials', scopes: rights.scopes,
+        targets: rights.targets }) : null;
+    if (!granted || granted.ok !== true) {
+      log.debug("Leaving GnapGrants.agentItself(). Refused.");
+      return { refused: this.refusal(
+        String((granted && this.deps.errorCodes.codeOf(granted)) ||
+          'STS-AGENT-0105'),
+        String((granted && granted.errors && granted.errors[0]) ||
+          'the agent of this client could not be read'),
+        'request_denied', HttpStatus.FORBIDDEN) };
+    }
+    grant.agentClaims = { sts_agent: caller.agentId };
+    log.debug("Leaving GnapGrants.agentItself(). Granted.");
+    return { kept: { scopes: granted.scopes, targets: granted.targets,
+                     all: true }, approval: null };
+  }
+
+  // The token a derived grant came from, while it is one to derive from.
+  private derivedFrom(grant): any {
+    const { log, nowSec, store, tokens } = this.deps;
+    log.debug("Entering GnapGrants.derivedFrom().");
+    const held = store.tokenByJti(grant.derivedFrom);
+    const good = !!held && !held.revoked && !(held.exp &&
+      held.exp < nowSec()) && !tokens.isRevokedJti(held.jti) &&
+      !this.deps.revocation.tokenProblem(held);
+    log.debug("Leaving GnapGrants.derivedFrom(). " + good);
+    return good ? held : null;
+  }
+
+  private strayTransaction() {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.strayTransaction().");
+    log.debug("Leaving GnapGrants.strayTransaction().");
+    return this.refusal('STS-AGENT-0490', 'An agent_transaction right is ' +
+      'only for an agent whose delegation requires an approval.',
+      'invalid_request');
+  }
+
+  // -------------------------------------------------------------------------
+  // THE APPROVAL OF ONE TRANSACTION (#3028, sections 12 and 13), asked for
+  // or spent last, once nothing else can refuse the release. It is
+  // `agent_approvals.ts`'s one `settle()`, the token exchange's as well.
+  //
+  // THE GRANT STAYS. Its rights were approved, and each transaction is asked
+  // for on it: the client modifies the grant (section 5.3) with the next
+  // one. Inside a standing approval the token is in the answer. Outside it
+  // the grant is pending again and a person is asked. A transaction that is
+  // refused ends no grant either.
+  //
+  // `{ approved }`, the right the token carries, or null for a release that
+  // needs none; `{ parked }`, the answer while a person is asked; or
+  // `{ refused }`.
+  // -------------------------------------------------------------------------
+  private async settleTransaction(req, grant, approval, requests):
+      Promise<any> {
+    const { log, nowSec, config, store } = this.deps;
+    log.debug("Entering GnapGrants.settleTransaction().");
+    const transaction = grant.request.transaction || null;
+    if (!approval) {
+      log.debug("Leaving GnapGrants.settleTransaction(). None needed.");
+      return transaction ? { refused: this.keepGrant(req, grant,
+        this.strayTransaction()) } : { approved: null };
+    }
+    if (requests.length !== 1) {
+      log.debug("Leaving GnapGrants.settleTransaction(). Not one token.");
+      return { refused: this.keepGrant(req, grant, requests.length
+        ? this.refusal('STS-AGENT-0490', 'A transaction is one token\'s, ' +
+                       'so ask for one access token.', 'invalid_request')
+        : this.refusal('STS-AGENT-0106', 'The intersection of the request ' +
+                       'and the relationship is empty.', 'request_denied',
+                       HttpStatus.FORBIDDEN)) };
+    }
+    const approvals = require('../common/agent_approvals');
+    // What the token carries, and not all the delegation would allow.
+    const carried = require('../oauth-oidc/agent_renewal')
+      .rights(requests[0].access);
+    const settled = await approvals.settleIssuance({
+      agentId: approval.agentId, relationship: approval.relationship,
+      sessionId: grant.agentClaims.sessionId,
+      scopes: carried.scopes, audiences: carried.targets,
+      transaction: transaction, risk: approval.risk,
+      hostId: approval.hostId, door: 'gnap', grant: 'gnap'
+    });
+    const over = this.endedMeanwhile(grant);
+    if (over) {
+      log.debug("Leaving GnapGrants.settleTransaction(). Ended meanwhile.");
+      return { refused: over };
+    }
+    if (settled.ok === true) {
+      log.debug("Leaving GnapGrants.settleTransaction(). Spent.");
+      return { approved: Object.assign({ type: approvals.constructor.TYPE },
+                                       transaction) };
+    }
+    if (settled.error === 'authorization_pending') {
+      // The request ends by its own clock, which answers the client then.
+      // The grant only has to be there for it.
+      const lifetime = Number(config.value('agents.approvalLifetimeS'));
+      const polls = Number(config.value('gnap.maxPolls')) || 60;
+      const wait = Math.max(Number(config.value('gnap.continueWaitS')) || 0,
+        Math.ceil(lifetime / Math.max(1, polls - 1)));
+      grant.state = STATE.PENDING;
+      grant.expiresAt = nowSec() + lifetime + wait * 2;
+      grant.interaction = null;
+      store.decide(grant, grant.decision);
+      const parked = { continue: this.continueMember(req, grant, wait) };
+      store.saveGrant(grant, 'waiting for a person to approve a transaction');
+      log.debug("Leaving GnapGrants.settleTransaction(). Waiting.");
+      return { parked: parked };
+    }
+    const asIs = ['invalid_request', 'invalid_authorization_details'];
+    const denied = settled.error === 'access_denied';
+    log.debug("Leaving GnapGrants.settleTransaction(). " + settled.code);
+    return { refused: this.keepGrant(req, grant, asIs.indexOf(settled.error) >=
+      0 ? this.refusal(settled.code, settled.sentence, 'invalid_request')
+      : this.refusal(settled.code, settled.sentence,
+                     denied ? 'user_denied' : 'request_denied',
+                     HttpStatus.FORBIDDEN)) };
+  }
+
+  // A refusal that ends no grant: its rights stay approved, and the client
+  // may modify it with another transaction.
+  private keepGrant(req, grant, refused) {
+    const { log, config, store } = this.deps;
+    log.debug("Entering GnapGrants.keepGrant(). " + refused.errorCode);
+    if (config.value('gnap.continueAfterApproval') === false) {
+      this.finalize(grant, 'refused: ' + refused.why, 'rejected');
+      log.debug("Leaving GnapGrants.keepGrant(). No continuation offered.");
+      return refused;
+    }
+    grant.state = STATE.APPROVED;
+    grant.interaction = null;
+    store.decide(grant, grant.decision);
+    const extra = { continue: this.continueMember(req, grant) };
+    store.saveGrant(grant, 'a transaction was refused: ' + refused.errorCode);
+    log.debug("Leaving GnapGrants.keepGrant().");
+    return Object.assign(refused, { extra: extra });
+  }
+
+  // An agent's refusal at a release. Its standing approvals are told, which
+  // end on the first error of a kind they have not met. One that only waits
+  // (a hold) leaves a grant of approved transactions as it was; every other
+  // ends the grant.
+  private async refuseAgent(req, grant, refused) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.refuseAgent(). " + refused.errorCode);
+    const claims = grant.agentClaims || {};
+    if (claims.relationshipId) {
+      await require('../common/agent_standing').noteError(
+        claims.relationshipId, String(refused.errorCode || ''));
+    }
+    const waits = grant.agentApproval === true && claims.sessionId &&
+      refused.errorCode === require('../common/agent_holds')
+        .constructor.CODE_HELD &&
+      require('../oauth-oidc/agent_renewal').ended(claims) === null;
+    if (waits) {
+      const out = this.keepGrant(req, grant, refused);
+      log.debug("Leaving GnapGrants.refuseAgent(). Held.");
+      return out;
+    }
+    this.finalize(grant, 'refused: ' + refused.why, 'rejected');
+    log.debug("Leaving GnapGrants.refuseAgent(). Ended.");
+    return refused;
+  }
+
+  // The rights a release is for, as approved: a modification may ask for
+  // them again.
+  private noteApproved(grant, requests) {
+    const { log, accessRights } = this.deps;
+    log.debug("Entering GnapGrants.noteApproved().");
+    grant.approvedAccess = accessRights.union ?
+                           accessRights.union((grant.approvedAccess || []),
+      requests.reduce(function (all, one) {
+        return all.concat(one.access);
+      }, []))
+      : requests.reduce(function (all, one) {
+        return all.concat(one.access);
+      }, grant.approvedAccess || []);
+    // What was approved on a bearer token, which a modification may ask for
+    // as one again (`modifyGrant()`).
+    const bearer = requests.reduce(function (all, one) {
+      return one.bearer ? all.concat(one.access) : all;
+    }, []);
+    grant.approvedBearerAccess = accessRights.union ?
+      accessRights.union(grant.approvedBearerAccess || [], bearer) :
+      (grant.approvedBearerAccess || []).concat(bearer);
+    log.debug("Leaving GnapGrants.noteApproved().");
+  }
+
+  // The delegation record (#186) of a derived token an approval was spent
+  // on, which `deriveToken()` could not write when it asked.
+  private recordDerivation(grant, requests, before) {
+    const { log, applications, delegation } = this.deps;
+    log.debug("Entering GnapGrants.recordDerivation().");
+    const existing = this.deps.store.tokenByJti(grant.derivedFrom) || {};
+    const question = this.derivationQuestion(grant,
+      applications.get(grant.client.identifier), existing,
+      this.resourceServersFor(this.flatAccess(requests)));
+    delegation.record(question, delegation.decide(question).decided,
+                      'issued', (grant.tokens || []).slice(before));
+    log.debug("Leaving GnapGrants.recordDerivation().");
+  }
+
+  /**
+   * Releases a grant, and counts it for the agent it was about (#3028).
+   *
+   * @param req - the request
+   * @param grant - the approved grant
+   * @returns a promise of what `released()` answered
+   */
+  private async release(req, grant) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.release().");
+    const metrics = require('../common/agent_metrics');
+    const caller = this.callerAgent(grant,
+      this.deps.applications.get(grant.client.identifier));
+    metrics.asked({ clientId: caller.name });
+    const answer = await this.released(req, grant);
+    if (answer.refused || (answer.body || answer).access_token) {
+      metrics.answered(!answer.refused, true);
+    }
+    log.debug("Leaving GnapGrants.release().");
+    return answer;
   }
 
   // Tokens and subject information for a grant whose decision is approved.
-  private async release(req, grant) {
-    const { log, nowSec, config, errorCodes, audit, store, monitor,
-            accessRights } = this.deps;
-    log.debug("Entering GnapGrants.release(). grant=" + grant.id);
+  private async released(req, grant) {
+    const { log, nowSec, config, errorCodes, audit, store, monitor } =
+        this.deps;
+    log.debug("Entering GnapGrants.released(). grant=" + grant.id);
     const stopped = this.agentRefusal(grant,
       this.deps.applications.get(grant.client.identifier),
-      grant.agentClaims);
+      grant.agentClaims && Object.assign({ spends: grant.approval !==
+        'derived' || grant.agentApproval === true }, grant.agentClaims));
     if (stopped) {
-      this.finalize(grant, 'refused: ' + stopped.why, 'rejected');
-      log.debug("Leaving GnapGrants.release(). An agent was refused.");
-      return { refused: stopped };
+      const answer = await this.refuseAgent(req, grant, stopped);
+      log.debug("Leaving GnapGrants.released(). An agent was refused.");
+      return { refused: answer };
     }
-    const kept = await this.standingKeep(grant);
-    if (kept && kept.keep === 'pending') {
-      // Outside the standing approval, or the policy is off: back
-      // to pending, and no token. An unchanged grant and a first
-      // success fall through, so today's code still sets APPROVED
-      // after the tokens are issued.
-      grant.state = STATE.PENDING;
-      const body = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant, 'standing approval returned the grant ' +
-        'to pending');
-      log.debug("Leaving GnapGrants.release(). Standing pending.");
-      return { ok: true, status: HttpStatus.OK, body: body };
+    const agentScopes = this.projectPerson(grant);
+    if (agentScopes && agentScopes.refused) {
+      const answer = await this.refuseAgent(req, grant, agentScopes.refused);
+      log.debug("Leaving GnapGrants.released(). No delegation.");
+      return { refused: answer };
     }
     const out: Record<string, any> = {};
     // THE ISSUE STAGE (#432 phase 3): every approved right asked again, now
@@ -2721,18 +3014,39 @@ class GnapGrants {
       grant.decision.tokens || [], issueCtx);
     const judged = this.deps.rights.judge(grant.decision.tokens || [],
       issueCtx, this.deps.rights.STAGES.ISSUE);
-    const requests = judged.tokens || [];
+    const requests = agentScopes
+      ? this.rightsOnly(judged.tokens, agentScopes.kept)
+      : judged.tokens || [];
     if (judged.narrowed && judged.narrowed.length) {
       grant.narrowed = (grant.narrowed || []).concat(judged.narrowed);
     }
+    this.noteApproved(grant, requests);
+    const approval = agentScopes ? agentScopes.approval : null;
+    const waited = grant.agentApproval === true;
+    if (approval || waited) {
+      grant.agentApproval = !!approval;
+    }
+    const settled = await this.settleTransaction(req, grant, approval,
+                                                 requests);
+    if (settled.refused || settled.parked) {
+      log.debug("Leaving GnapGrants.release(). No approval to spend.");
+      return settled.parked || { refused: settled.refused };
+    }
     if (requests.length) {
+      const before = (grant.tokens || []).length;
       const issued = await this.issueTokens(req, grant, requests,
-                                            grant.request.multiple);
+                                            grant.request.multiple,
+                                            settled.approved);
+      if ((approval || waited) && grant.approval === 'derived') {
+        this.recordDerivation(grant, requests, before);
+      }
       if (issued) {
         out.access_token = issued;
       }
     }
-    if (grant.decision.subject) {
+    // An agent is told nothing about the person here (#3028): an assertion
+    // of theirs would name no agent.
+    if (grant.decision.subject && !agentScopes) {
       const authorizedBy = String(grant.subjectAuthorizedBy || '');
       if (SUBJECT_AUTHORIZATIONS.indexOf(authorizedBy) >= 0) {
         const released = await this.releaseSubject(req, grant);
@@ -2756,27 +3070,11 @@ class GnapGrants {
     }
     const over = this.endedMeanwhile(grant);
     if (over) {
-      log.debug("Leaving GnapGrants.release(). Ended meanwhile.");
+      log.debug("Leaving GnapGrants.released(). Ended meanwhile.");
       return { refused: over };
     }
     grant.state = STATE.APPROVED;
     grant.delivered = true;
-    grant.approvedAccess = accessRights.union ?
-                           accessRights.union((grant.approvedAccess || []),
-      requests.reduce(function (all, one) {
-        return all.concat(one.access);
-      }, []))
-      : requests.reduce(function (all, one) {
-        return all.concat(one.access);
-      }, grant.approvedAccess || []);
-    // What was approved on a bearer token, which a modification may ask for
-    // as one again (`modifyGrant()`).
-    const bearer = requests.reduce(function (all, one) {
-      return one.bearer ? all.concat(one.access) : all;
-    }, []);
-    grant.approvedBearerAccess = accessRights.union ?
-      accessRights.union(grant.approvedBearerAccess || [], bearer) :
-      (grant.approvedBearerAccess || []).concat(bearer);
     const continuable = config.value('gnap.continueAfterApproval') !== false;
     if (continuable) {
       out.continue = this.continueMember(req, grant);
@@ -2802,7 +3100,7 @@ class GnapGrants {
         tokens: out.access_token ? (Array.isArray(out.access_token) ?
                                     out.access_token.length : 1) : 0, subject:
         !!out.subject } });
-    log.debug("Leaving GnapGrants.release().");
+    log.debug("Leaving GnapGrants.released().");
     return out;
   }
 
@@ -2831,6 +3129,19 @@ class GnapGrants {
   //     modification).
   //   * THE CHAIN IS CAPPED at `gnap.maxDerivationDepth` (STS-GNAP-0782).
   // ---------------------------------------------------------------------------
+  private derivationQuestion(grant, app, existing, targets) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.derivationQuestion().");
+    log.debug("Leaving GnapGrants.derivationQuestion().");
+    return { act: 'derivation' as const, actor: app,
+      subject: existing.username || existing.instanceId,
+      targets: targets, mayAct: null,
+      consumed: { kind: 'access_token', identifier: String(existing.jti),
+                  note: 'the existing_access_token, issued by this realm and ' +
+                        'active' },
+      grantId: grant.id };
+  }
+
   private async deriveToken(req, grant, app, asked) {
     const { log, nowSec, config, store, tokens, monitor, delegation } =
         this.deps;
@@ -2855,7 +3166,8 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(existing);
     if (ended) {
       log.debug("Leaving GnapGrants.deriveToken(). " + ended.why);
-      return this.refusal('STS-GNAP-0733', 'the existing access token is not ' +
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
+        : 'STS-GNAP-0733', 'the existing access token is not ' +
           'active at this authorization server: ' + ended.why + ' (RFC 9767 ' +
           'section 4).', 'invalid_request');
     }
@@ -2912,9 +3224,16 @@ class GnapGrants {
     // #526: the chain begins with the existing token's client where it
     // carries none yet, and every entry is written by this authorization
     // server — its issuer, the derived token's own `iss`.
+    // A party that is an agent's client is named as that agent (#3028).
+    const first = this.deps.applications.get(existing.instanceId);
+    const named = { [app.identifier]: this.callerAgent(grant, app).agentId };
+    if (existing.instanceId && !named[existing.instanceId]) {
+      named[existing.instanceId] = this.callerAgent({ client: {
+        identifier: existing.instanceId } }, first).agentId;
+    }
     const chain = delegation.actorChainFor(app.identifier, existing.act,
                                            existing.instanceId,
-                                           grant.grantEndpoint);
+                                           grant.grantEndpoint, named);
     if (!chain.ok) {
       log.debug("Leaving GnapGrants.deriveToken(). The chain is too deep.");
       return chain;
@@ -2975,14 +3294,8 @@ class GnapGrants {
     }
     // WHO THE DERIVED TOKEN IS ABOUT: the original's person, or — for a
     // token a client was issued as itself — that client's application.
-    const actQuestion = {
-      act: 'derivation' as const, actor: app,
-      subject: existing.username || existing.instanceId,
-      targets: downstream, mayAct: null,
-      consumed: { kind: 'access_token', identifier: String(existing.jti),
-                  note: 'the existing_access_token, issued by this realm and ' +
-                        'active' },
-      grantId: grant.id };
+    const actQuestion = this.derivationQuestion(grant, app, existing,
+                                                downstream);
     const decided = delegation.decide(actQuestion);
     if (!decided.ok) {
       delegation.record(actQuestion, decided.decided, 'refused', []);
@@ -2997,28 +3310,38 @@ class GnapGrants {
     // derivation already decided. A party the projection refuses is
     // not issued. One it allows carries only the intersection as the
     // access token's scope. A pass stashes situation, subject, actor,
-    // relationshipId and the store's sessionId on
+    // relationshipId and the execution session's sessionId on
     // `grant.agentClaims` when each is a non-empty string, for the
     // JWT only. They are not members of this response, of the
-    // continuation, or of the token `scopesOnly` rewrites. A skip
+    // continuation, or of the token `rightsOnly` rewrites. A skip
     // and a refusal stash nothing. sessionId is not sid.
     const projected = this.projectDerived(grant, app, existing,
-      derivedJudged.tokens, originalRo);
+      derivedJudged.tokens, originalRo, asked.agentSession, chain.act);
+    if (!projected.applies && asked.agentSession) {
+      grant.state = STATE.FINALIZED;
+      store.saveGrant(grant, 'refused: a session with no agent');
+      log.debug("Leaving GnapGrants.deriveToken(). A session with no agent.");
+      return this.refusal('STS-AGENT-0396', 'An execution session is an ' +
+        'agent\'s, and no agent is a party to this derivation.',
+        'request_denied', HttpStatus.FORBIDDEN);
+    }
     let issuedTokens = derivedJudged.tokens;
     if (projected.applies) {
       if (!projected.ok) {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: ' + projected.why);
+        require('../common/agent_metrics').answered(false, true);
         log.debug("Leaving GnapGrants.deriveToken(). The agent " +
                   "projection refused it.");
         return this.refusal(projected.code, projected.why,
           'request_denied', HttpStatus.FORBIDDEN);
       }
-      issuedTokens = this.scopesOnly(derivedJudged.tokens,
-        projected.scopes);
+      issuedTokens = this.rightsOnly(derivedJudged.tokens,
+        projected.kept);
       if (!issuedTokens.length) {
         grant.state = STATE.FINALIZED;
         store.saveGrant(grant, 'refused: the intersection is empty');
+        require('../common/agent_metrics').answered(false, true);
         log.debug("Leaving GnapGrants.deriveToken(). Nothing in the " +
                   "intersection.");
         return this.refusal('STS-AGENT-0106',
@@ -3033,6 +3356,7 @@ class GnapGrants {
       if (this.copyAgentClaims(projected, stashed)) {
         grant.agentClaims = stashed;
       }
+      grant.agentApproval = !!projected.approval;
     }
     // The original's acr carried over (#432 phase 6), so the issue stage
     // holds each right to the session the original was approved on.
@@ -3052,8 +3376,12 @@ class GnapGrants {
                           subject: false });
     const before = (grant.tokens || []).length;
     const body = await this.release(req, grant);
-    delegation.record(actQuestion, decided.decided, 'issued',
-                      (grant.tokens || []).slice(before));
+    // One that waits for a person has issued nothing, and one that spent an
+    // approval was recorded where it did.
+    if (!grant.agentApproval) {
+      delegation.record(actQuestion, decided.decided, 'issued',
+                        (grant.tokens || []).slice(before));
+    }
     if (body.refused) {
       log.debug("Leaving GnapGrants.deriveToken(). Ended meanwhile.");
       return body.refused;
@@ -3084,27 +3412,18 @@ class GnapGrants {
    * is today's call with no host. A request with no agent party
    * does not ask. A host id on the request is not read. The caller
    * branches on `applies` and `ok`. When that call applies and has
-   * passed, and this derivation already has the agent, the
-   * relationship id and the sign-on session id, the risk facts are
-   * read. They are not read before that answer is known. A missing
-   * id is not invented and does not refuse a projection that already
-   * passed. A facts refusal issues nothing. A pass leaves the
-   * scopes as they stand. No score is sent, and a low level grants
-   * nothing. A pass also returns `situation`, `subject`, `actor`
-   * and `relationshipId` when evaluate already gave each as a
-   * non-empty string. An object, a blank and a missing field are
-   * omitted, not written as ''. A skip and a refusal omit all four.
-   * Nothing here invents one. The sign-on session id is not
-   * replaced by an execution session, and a live execution session
-   * does not skip that read. After a pass, the newest live
-   * execution session for this agent is `sessionId`. The rows are
-   * `forAgent`, walked from the end. An empty audience and an empty
-   * delegation id match any row, and both are passed empty, so the
-   * request is not a filter. Two live sessions do not refuse. The
-   * id is that row's string. It is not read from the request, from
-   * evaluate, from the relationship or from the sign-on session. A
-   * throw omits the claim and leaves the pass. No live row omits
-   * it, and nothing invents one. `sessionId` is not `sid`.
+   * passed, the stored risk facts are read, and a refusal of theirs
+   * issues nothing. No score is sent, and a low level grants nothing.
+   * A pass also returns `situation`, `subject`, `actor`,
+   * `relationshipId` and `sessionId`, each when it is a non-empty
+   * string; a skip and a refusal omit all five.
+   *
+   * THE EXECUTION SESSION IS THE PROJECTION'S, as at every door: the
+   * one the request named in `agent_session`, or the one it settled.
+   * The original token's `jti` is what the agent, the session and the
+   * audience are bound to, as a subject token's is in RFC 8693.
+   * `sessionId` is not `sid`: the sign-on session is only what the
+   * risk facts are asked with, where there is one.
    * `deriveToken` stashes each present string for the access
    * token's JWT and does not copy them onto the grant response,
    * the continuation, or the token requests.
@@ -3114,11 +3433,12 @@ class GnapGrants {
    * @param existing - the token being derived from
    * @param tokens - the rights today's derivation would issue
    * @param originalRo - the original grant's resource owner
-   * @returns `{ applies, ok, code, why, scopes }`, each of the four
-   *   when it is a non-empty string on a pass, and `sessionId` when
-   *   the store has a live one
+   * @param agentSession - the execution session the request named, or ''
+   * @returns `{ applies, ok, code, why, kept }`, and each of the five
+   *   on a pass
    */
-  private projectDerived(grant, app, existing, tokens, originalRo) {
+  private projectDerived(grant, app, existing, tokens, originalRo,
+                         agentSession?, act?) {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapGrants.projectDerived().");
     const clientIds = this.clientIdsOf(grant, app, existing);
@@ -3139,7 +3459,10 @@ class GnapGrants {
     // delegate. Where the original token already names a different
     // agent, that one is the DELEGATOR: only its own relationship was
     // read before, so a second agent derived with none of its own.
-    if (caller.ok !== true) {
+    // A register that cannot say whether either name is an agent's says
+    // nothing about a person, so it refuses as well.
+    if (caller.ok !== true || agentFromSub === null ||
+        agentFromName === null) {
       log.debug("Leaving GnapGrants.projectDerived(). applies=" +
         "true ok=false");
       return {
@@ -3147,7 +3470,7 @@ class GnapGrants {
         ok: false,
         code: 'STS-AGENT-0105',
         why: 'the agent projection refused the derived token',
-        scopes: []
+        kept: { scopes: [], targets: [] }
       };
     }
     const holder = caller.agentId;
@@ -3158,17 +3481,16 @@ class GnapGrants {
       }
       agentId = holder;
     }
-    const sessionId = String(
-      (originalRo && originalRo.sessionId) || '');
     const input: Record<string, any> = {
       protocol: 'gnap',
       client: { instance_id: instanceId },
       access: this.flatAccess(tokens),
-      sessionId: sessionId,
-      exchangeId: String((grant && grant.id) || '')
+      sessionId: String(agentSession || ''),
+      exchangeId: String((existing && existing.jti) || ''),
+      expiresAt: Number(existing && existing.exp) || undefined
     };
-    if (existing && existing.act) {
-      input.act = existing.act;
+    if (act) {
+      input.act = act;
     }
     let relationship: any = null;
     if (agentId) {
@@ -3176,11 +3498,20 @@ class GnapGrants {
       relationship = delegatingAgent ?
         this.relationshipFor(agentId, '', delegatingAgent) :
         this.relationshipFor(agentId, username, personUrn);
+      if (!relationship) {
+        relationship = require('../oauth-oidc/agent_exchange').onward(
+          existing || {}, agentId);
+      }
       input.agentId = agentId;
       input.subject = this.derivedSubject(agentId, username,
         relationship);
       if (relationship) {
         input.relationship = relationship;
+        // This agent's own token, presented again: it runs in the session
+        // it was issued in, and in no other.
+        if (existing && existing.relationshipId === relationship.id) {
+          input.priorSessionId = existing.sessionId;
+        }
       }
     } else {
       const name = String(username || '');
@@ -3195,12 +3526,19 @@ class GnapGrants {
     // request is not read, and it is not written onto the input.
     const agentExchange = require('../oauth-oidc/agent_exchange');
     let projected: any = null;
+    let hostId = '';
     if (agentId) {
       const hosts = require('../common/agent_hosts');
-      const hostId = this.clientNames(grant, app).map(function (name) {
-        return hosts.hostForClient(name);
-      }).filter(Boolean)[0] || '';
+      const hostClient = this.clientNames(grant, app).filter(
+        function (name) {
+          return !!hosts.hostForClient(name);
+        })[0] || '';
+      hostId = hostClient ? hosts.hostForClient(hostClient) : '';
+      require('../common/agent_metrics').asked({ agentId: agentId });
       if (hostId) {
+        // The client proved its key, so its host is at work.
+        require('../common/agent_host_sessions').acting(hostClient, true,
+                                                        'gnap');
         projected = agentExchange.evaluate(input, hostId);
       } else {
         projected = agentExchange.evaluate(input);
@@ -3209,7 +3547,7 @@ class GnapGrants {
       projected = agentExchange.evaluate(input);
     }
     const applies = !!(projected && projected.applies);
-    let ok = !!(projected && projected.ok);
+    const ok = !!(projected && projected.ok);
     let code = '';
     let why = '';
     if (!ok) {
@@ -3221,150 +3559,42 @@ class GnapGrants {
         why = 'the agent projection refused the derived token';
       }
     }
-    const scopes = projected && Array.isArray(projected.scopes) ?
-      projected.scopes.slice() : [];
-    // A missing relationship id or session id is not filled in, and
-    // this slice does not add a refusal on top of a projection that
-    // already passed without those ids.
-    let relationshipId = '';
-    if (relationship && typeof relationship.id === 'string') {
-      relationshipId = relationship.id;
-    }
-    const placedSession = typeof input.sessionId === 'string' ?
-      input.sessionId : '';
-    if (applies && ok && agentId.trim() !== '' &&
-        relationshipId.trim() !== '' &&
-        placedSession.trim() !== '') {
-      let assessed: any = null;
-      let failed = false;
-      try {
-        const facts = require('../risk/agent_facts');
-        const realms = require('../common/realms');
-        assessed = facts.evaluate({
-          subject: agentId,
-          relationshipId: relationshipId,
-          sessionId: placedSession,
-          realm: realms.currentId()
-        });
-      } catch (e) {
-        // The risk read threw. That is not a grant: nothing is
-        // issued. A derivation with no agent never reaches here.
-        log.debug("Caught in GnapGrants.projectDerived(): " +
-          ((e && e.message) || e));
-        failed = true;
-      }
-      if (failed || !assessed || assessed.ok !== true) {
-        ok = false;
-        code = '';
-        if (assessed) {
-          code = String(errorCodes.codeOf(assessed) || '');
-        }
-        if (!code) {
-          code = 'STS-AGENT-0105';
-        }
-        const errors = assessed && assessed.errors;
-        if (errors && errors.length) {
-          why = String(errors[0]);
-        } else {
-          why = 'the agent projection refused the derived token';
-        }
-      }
-    }
-    // An approval is one transaction's, and a derivation has none to spend.
+    const list = function (value): string[] {
+      return Array.isArray(value) ? value.slice() : [];
+    };
+    const kept = {
+      scopes: list(projected && projected.scopes),
+      targets: list(projected && projected.targets)
+    };
+    const answer: Record<string, any> = {
+      applies: applies, ok: ok, code: code, why: why, kept: kept
+    };
+    // The approval comes last, in `settleTransaction()`: what it is of.
     if (applies && ok && relationship &&
         require('../common/agent_approvals').requiresApproval(
           relationship)) {
-      ok = false;
-      code = 'STS-AGENT-0353';
-      why = 'the delegation requires an approval, which a derivation ' +
-        'cannot carry';
+      answer.approval = { relationship: relationship, agentId: agentId,
+        hostId: hostId, risk: String(projected.risk || '') };
     }
-    const answer: Record<string, any> = {
-      applies: applies, ok: ok, code: code, why: why, scopes: scopes
-    };
     // evaluate's own fields, and only after a pass. A facts refusal
     // has already set `ok` false. An object, '' and a missing field
     // are omitted, and a value is not invented from the row.
-    // `sessionId` is not one of these names. evaluate may return
-    // one, and it is not the claim.
     if (applies && ok && projected) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId'];
+        'relationshipId', 'sessionId'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
-        const value = projected[name];
+        const value = name === 'actor' && projected.actor &&
+          typeof projected.actor === 'object'
+          ? projected.actor.sub : projected[name];
         if (typeof value === 'string' && value) {
           answer[name] = value;
         }
       }
     }
-    // The execution session, only after a pass. The sign-on id
-    // above is what the facts read was given. An empty audience and
-    // an empty delegation match any row, and both are passed empty.
-    if (applies && ok && agentId) {
-      let executionId = '';
-      try {
-        executionId = this.executionSessionId(agentId, '', '');
-      } catch (e) {
-        // The session index threw. The claim is omitted. A pass
-        // stays a pass: ok is not cleared.
-        log.debug("Caught in GnapGrants.projectDerived(): " +
-          ((e && e.message) || e));
-        executionId = '';
-      }
-      if (typeof executionId === 'string' && executionId) {
-        answer.sessionId = executionId;
-      }
-    }
     log.debug("Leaving GnapGrants.projectDerived(). applies=" +
       applies + " ok=" + ok);
     return answer;
-  }
-
-  /**
-   * The newest live execution session for this agent.
-   *
-   * The rows are that agent's `forAgent` index, not `list`. The
-   * walk starts at the last row. An empty audience matches any
-   * audience, and an empty delegation id matches any delegation.
-   * The caller passes both empty, so the request is not a filter.
-   * Two live sessions do not refuse the derivation: the newest
-   * wins. A missing id is not invented. A throw leaves this method.
-   *
-   * @param agentId - the agent `projectDerived` already named
-   * @param audience - empty matches any audience
-   * @param delegationId - empty matches any delegation
-   * @returns the session id, or ''
-   */
-  private executionSessionId(agentId: string, audience: string,
-      delegationId: string): string {
-    const { log } = this.deps;
-    log.debug("Entering GnapGrants.executionSessionId().");
-    let id = '';
-    try {
-      const sessions = require('../common/agent_sessions');
-      const listed = sessions.forAgent(agentId);
-      const rows = listed && Array.isArray(listed.sessions) ?
-        listed.sessions : [];
-      let i = rows.length - 1;
-      while (i >= 0 && !id) {
-        const row = rows[i];
-        const sameAgent = !!(row && row.live &&
-          row.agentId === agentId);
-        const sameAudience = !audience || !row ||
-          row.audience === audience;
-        const sameDelegation = !delegationId || !row ||
-          row.delegationId === delegationId;
-        if (sameAgent && sameAudience && sameDelegation &&
-            row && typeof row.id === 'string' && row.id) {
-          id = row.id;
-        }
-        i -= 1;
-      }
-    } finally {
-      log.debug("Leaving GnapGrants.executionSessionId().");
-    }
-    return id;
   }
 
   /**
@@ -3387,7 +3617,7 @@ class GnapGrants {
     let copied = false;
     if (source && typeof source === 'object' && target) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId', 'sessionId'];
+        'relationshipId', 'sessionId', 'sts_agent'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const value = source[name];
@@ -3425,6 +3655,8 @@ class GnapGrants {
     const value = record ? record.sessionId : undefined;
     if (detail && typeof value === 'string' && value) {
       detail.sessionId = value;
+      require('../common/agent_correlation').append(value, 'issuance',
+                                                    record.jti);
     }
     log.debug("Leaving GnapGrants.noteExecutionSession().");
   }
@@ -3460,6 +3692,18 @@ class GnapGrants {
    * @param app - its client's application, or null
    * @returns `{ ok, agentId, name }`, both empty for an ordinary client
    */
+  private undelegated(grant, app, username) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.undelegated().");
+    const renewal = require('../oauth-oidc/agent_renewal');
+    const refused = this.clientNames(grant, app).map(function (name) {
+      return renewal.personRefusal(name, username);
+    }).filter(Boolean)[0];
+    log.debug("Leaving GnapGrants.undelegated(). " + !!refused);
+    return refused ? this.refusal(refused.code, refused.sentence,
+      'request_denied', HttpStatus.FORBIDDEN) : null;
+  }
+
   private callerAgent(grant, app):
       { ok: boolean, agentId: string, name: string } {
     const { log } = this.deps;
@@ -3513,7 +3757,21 @@ class GnapGrants {
     if (!refused && bound && bound.relationshipId) {
       refused = require('../oauth-oidc/agent_renewal').refusal(
         { relationshipId: bound.relationshipId,
-          sessionId: bound.sessionId }, names);
+          sessionId: bound.sessionId, spends: bound.spends,
+          door: 'gnap', grant: 'gnap', agentId: bound.agentId,
+          renews: require('../oauth-oidc/agent_renewal').rights(
+            bound.access) }, names);
+    }
+    if (!refused && bound && bound.sts_agent && !bound.relationshipId) {
+      const rights = require('../oauth-oidc/agent_renewal').rights(
+        bound.access);
+      const own = require('../common/agent_issuance').issueItself({
+        agentId: bound.sts_agent, clientIds: names, door: 'gnap',
+        grant: 'client_credentials', scopes: rights.scopes,
+        targets: rights.targets });
+      refused = own.ok === true ? null : {
+        code: String(errorCodes.codeOf(own)),
+        sentence: String(own.errors[0]) };
     }
     if (!refused) {
       log.debug("Leaving GnapGrants.agentRefusal(). None.");
@@ -3562,11 +3820,12 @@ class GnapGrants {
    * A value equal to a client instance id is not an agent id, and
    * neither is the `urn:uuid:` of that instance id. A person's
    * subject is an agent only when the register holds that id. A
-   * register that cannot be read does not invent one.
+   * register that cannot be read does not say there is none.
    *
    * @param value - the token subject or the resource-owner name
    * @param clientIds - the client credentials, which are not agents
-   * @returns `urn:uuid:` of the agent, or the agent DN, or ''
+   * @returns `urn:uuid:` of the agent, or the agent DN, '' for no agent,
+   *   or null when the register cannot be read
    */
   private registeredAgentId(value, clientIds) {
     const { log } = this.deps;
@@ -3598,11 +3857,11 @@ class GnapGrants {
       } catch (e) {
         log.debug("Caught in GnapGrants.registeredAgentId(): " +
           ((e && e.message) || e));
-        id = '';
+        id = null;
       }
     }
     log.debug("Leaving GnapGrants.registeredAgentId(). " +
-      (id ? 'An agent.' : 'None.'));
+      (id ? 'An agent.' : (id === null ? 'Unknown.' : 'None.')));
     return id;
   }
 
@@ -3677,35 +3936,21 @@ class GnapGrants {
       const found = delegations.delegatorsOf(agentId);
       const rows = found && Array.isArray(found.relationships) ?
         found.relationships : [];
-      const hits = [];
-      for (let i = 0; i < rows.length; i++) {
-        const one = rows[i];
-        if (one && one.status === 'active' &&
-            this.delegateMatches(one.delegate, agentId)) {
-          hits.push(one);
-        }
-      }
-      const wanted = [];
-      for (let j = 0; j < hits.length; j++) {
-        const delegator = String(hits[j].delegator || '');
-        if (personDn && delegator === personDn) {
-          wanted.push(hits[j]);
-        } else if (personUrn && delegator === personUrn) {
-          wanted.push(hits[j]);
-        }
-      }
-      if (wanted.length === 1) {
-        row = wanted[0];
-      } else if (!wanted.length && hits.length === 1 &&
-          !personDn && !personUrn) {
-        row = hits[0];
-      }
-      if (row) {
-        // The stored row was matched by its names. What may be derived
-        // from it is what is live now, which is asked of the register.
-        const lived = delegations.liveById(row.id);
-        row = lived && lived.ok === true ? lived.relationship : null;
-      }
+      // Matched by its names. Which of them stands now is asked of the
+      // register, and one that does not is no relationship.
+      const own = rows.filter((one) => !!one &&
+        this.delegateMatches(one.delegate, agentId));
+      const wanted = own.filter(function (one) {
+        const delegator = String(one.delegator || '');
+        return (!!personDn && delegator === personDn) ||
+          (!!personUrn && delegator === personUrn);
+      });
+      const live = (wanted.length || personDn || personUrn ? wanted : own)
+        .map(function (one) {
+          const lived = delegations.liveById(one.id);
+          return lived && lived.ok === true ? lived.relationship : null;
+        }).filter(Boolean);
+      row = live.length === 1 ? live[0] : null;
     } catch (e) {
       // A failed read is no relationship. It is not a refusal, and
       // the throw must not escape onto the derivation.
@@ -3790,82 +4035,90 @@ class GnapGrants {
   }
 
   /**
-   * Copies the token requests so each right's actions are the
-   * intersection only.
+   * The token requests with each right cut to what the policies kept.
    *
-   * A right that named actions keeps those the intersection also
-   * names. A right that named none was every action, so it is cut
-   * to the intersection. A right left with no action is dropped. A
-   * reference string has no actions and stays.
-   *
-   * @param tokens - the requests today's derivation would issue
-   * @param scopes - the projection's intersection
+   * @param tokens - the requests this grant would issue
+   * @param kept - the `scopes` and the `targets` that were kept
    * @returns the requests that still carry access
    */
-  private scopesOnly(tokens, scopes) {
+  private rightsOnly(tokens, kept) {
     const { log } = this.deps;
-    log.debug("Entering GnapGrants.scopesOnly().");
-    const allowed = Array.isArray(scopes) ? scopes : [];
-    const out = [];
-    const list = tokens || [];
-    for (let i = 0; i < list.length; i++) {
-      const token = list[i];
-      const rights = token && token.access;
-      const access = [];
-      if (Array.isArray(rights)) {
-        for (let j = 0; j < rights.length; j++) {
-          const kept = this.rightWithin(rights[j], allowed);
-          if (kept) {
-            access.push(kept);
-          }
-        }
-      }
-      if (access.length) {
-        out.push(Object.assign({}, token, { access: access }));
-      }
-    }
-    log.debug("Leaving GnapGrants.scopesOnly(). " + out.length);
+    log.debug("Entering GnapGrants.rightsOnly().");
+    const out = (tokens || []).map((token) => Object.assign({}, token, {
+      access: this.rightsWithin(token && token.access, kept) }))
+      .filter((token) => token.access.length > 0);
+    log.debug("Leaving GnapGrants.rightsOnly(). " + out.length);
     return out;
   }
 
   /**
-   * One right limited to the intersection, or null when it would
-   * carry no action.
+   * One token's rights within what may be left of it.
+   *
+   * @param access - the token's rights
+   * @param kept - the `scopes` and the `targets` that may be left
+   * @returns the rights that are left, with the transaction the token was
+   *   approved for, or none
+   */
+  accessWithin(access, kept) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.accessWithin().");
+    // What a person approved is no scope, and stays with the rights it was
+    // issued beside: a resource server has to see it to hold the token to it.
+    const type = this.deps.applications.AGENT_DETAILS_TYPE;
+    const rights = this.rightsWithin(access, kept);
+    log.debug("Leaving GnapGrants.accessWithin().");
+    return rights.length ? rights.concat(access.filter((one) =>
+      !!one && one.type === type)) : [];
+  }
+
+  // The same without the transaction, which no request can bring: the
+  // release adds the one that was approved.
+  private rightsWithin(access, kept) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.rightsWithin().");
+    const type = this.deps.applications.AGENT_DETAILS_TYPE;
+    const out = (Array.isArray(access) ? access : []).filter((one) =>
+      !one || one.type !== type).map((right) =>
+      this.rightWithin(right, kept)).filter(Boolean);
+    log.debug("Leaving GnapGrants.rightsWithin(). " + out.length);
+    return out;
+  }
+
+  /**
+   * One right cut to what was kept, or null when nothing of it is left. A
+   * reference string is kept or not. A right that names no actions, or no
+   * locations, was for every one, so it is given those that were kept.
    *
    * @param right - a reference string or an access object
-   * @param allowed - the intersection
+   * @param kept - the `scopes` and the `targets`, and `all` for an agent
+   *   that acts for itself
    * @returns the right, or null
    */
-  private rightWithin(right, allowed) {
+  private rightWithin(right, kept) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.rightWithin().");
-    let kept = null;
+    const within = function (named, allowed) {
+      return Array.isArray(named)
+        ? [...new Set(named)].filter((one) => allowed.indexOf(one) >= 0)
+        : allowed.slice();
+    };
+    // An agent for itself has no delegation, so what a right leaves out is
+    // left out, and only what it names was asked about.
+    const whole = (named) => kept.all === true && !Array.isArray(named);
+    let out = null;
     if (typeof right === 'string') {
-      if (right) {
-        kept = right;
-      }
-    } else if (right && typeof right === 'object' &&
-        !Array.isArray(right)) {
-      const actions = [];
-      if (Array.isArray(right.actions)) {
-        for (let i = 0; i < right.actions.length; i++) {
-          const action = right.actions[i];
-          if (allowed.indexOf(action) >= 0 &&
-              actions.indexOf(action) < 0) {
-            actions.push(action);
-          }
-        }
-      } else {
-        for (let k = 0; k < allowed.length; k++) {
-          actions.push(allowed[k]);
-        }
-      }
-      if (actions.length) {
-        kept = Object.assign({}, right, { actions: actions });
-      }
+      out = kept.scopes.indexOf(right) >= 0 ? right : null;
+    } else if (right && typeof right === 'object' && !Array.isArray(right)) {
+      const actions = within(right.actions, kept.scopes);
+      const locations = within(right.locations, kept.targets);
+      out = (actions.length || whole(right.actions)) &&
+        (locations.length || whole(right.locations))
+        ? Object.assign({}, right,
+          whole(right.actions) ? {} : { actions: actions },
+          whole(right.locations) ? {} : { locations: locations }) : null;
     }
-    log.debug("Leaving GnapGrants.rightWithin().");
-    return kept;
+    log.debug("Leaving GnapGrants.rightWithin(). " + !!out);
+    return out;
   }
 
   // WHO DECIDED, AND HOW THEY HAD SIGNED IN (#1579): the session read
@@ -4615,7 +4868,8 @@ class GnapGrants {
     monitor.record(identifier, 'continue.poll', {});
     grant.polls = (grant.polls || 0) + 1;
     const maxPolls = Number(config.value('gnap.maxPolls')) || 60;
-    if (grant.state === STATE.PENDING && grant.polls > maxPolls) {
+    if (grant.state === STATE.PENDING &&
+        grant.polls - (grant.pollsBefore || 0) > maxPolls) {
       this.finalize(grant, 'too many polls', 'rejected');
       log.debug("Leaving GnapGrants.continueAccepted(). Too many polls.");
       return this.refusal('STS-GNAP-0136',
@@ -4650,21 +4904,6 @@ class GnapGrants {
     const { log, store } = this.deps;
     log.debug("Entering GnapGrants.settle(). state=" + grant.state);
     if (grant.state === STATE.APPROVED) {
-      // A grant with no standingApplied is today's answer. One that
-      // already recorded the recurring right is asked again. Outside
-      // the stored limits it returns to pending and is not told it
-      // is still approved.
-      if (grant.standingApplied === true) {
-        const kept = await this.standingKeep(grant);
-        if (kept && kept.keep === 'pending') {
-          grant.state = STATE.PENDING;
-          const body = { continue: this.continueMember(req, grant) };
-          store.saveGrant(grant, 'standing approval returned the ' +
-            'grant to pending');
-          log.debug("Leaving GnapGrants.settle(). Standing pending.");
-          return { ok: true, status: HttpStatus.OK, body: body };
-        }
-      }
       const body = { continue: this.continueMember(req, grant) };
       store.saveContinued(grant, 'continued after approval');
       log.debug("Leaving GnapGrants.settle(). Already approved; nothing new.");
@@ -4706,13 +4945,6 @@ class GnapGrants {
     if (body.refused) {
       log.debug("Leaving GnapGrants.settle(). Ended meanwhile.");
       return body.refused;
-    }
-    // release() already built the still-pending answer when a
-    // standing grant or run was refused. Wrapping it again would
-    // nest the continue member. A token release has no ok member.
-    if (body.ok === true && body.body) {
-      log.debug("Leaving GnapGrants.settle(). Standing pending.");
-      return body;
     }
     log.debug("Leaving GnapGrants.settle(). Released.");
     return { ok: true, status: HttpStatus.OK, body: body };
@@ -4817,7 +5049,9 @@ class GnapGrants {
       }
       judgement = judged;
       modified = Object.assign({}, modified, { tokens: judged.tokens,
-                                               multiple: asked.multiple });
+                                               multiple: asked.multiple,
+                                               transaction:
+                                                 asked.transaction || null });
     }
     if (asked.subject) {
       modified = Object.assign({}, modified, { subject: asked.subject });
@@ -4827,6 +5061,8 @@ class GnapGrants {
     // them.
     const apply = function () {
       grant.request = modified;
+      // A grant of many transactions is polled for each.
+      grant.pollsBefore = grant.polls || 0;
       if (judgement) {
         grant.narrowed = judgement.narrowed;
         grant.requirement = judgement.requirement;
@@ -4848,7 +5084,10 @@ class GnapGrants {
       grant.state = STATE.PROCESSING;
       apply();
       // Section 5.3's worked example: narrower access, no new consent.
-      if (config.value('gnap.revokeOnModify') !== false &&
+      // An approved transaction's token stands for that one alone, so asking
+      // for the next takes nothing from it.
+      if (!grant.agentApproval &&
+          config.value('gnap.revokeOnModify') !== false &&
           config.value('gnap.durableTokens') !== true) {
         this.revokeTokens(grant, 'grant modified');
       }
@@ -5200,7 +5439,8 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
+        : 'STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
     }
     // And an agent's is decided again (#3028): the credential, its
@@ -5632,6 +5872,7 @@ export = {
   manageToken: slot.forward('manageToken'),
   decide: slot.forward('decide'),
   approverRefusal: slot.forward('approverRefusal'),
+  accessWithin: slot.forward('accessWithin'),
   rememberedFor: slot.forward('rememberedFor'),
   forwardToOwner: slot.forward('forwardToOwner'),
   refuseUnmetStepUp: slot.forward('refuseUnmetStepUp'),

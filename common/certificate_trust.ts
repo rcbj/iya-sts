@@ -398,6 +398,20 @@ const PURPOSES: Purpose[] = [
     selfSigned: 'refuse', validity: 'now', revocation: 'required',
     exemptions: [], baseline: 'caller-path', code: 'STS-PIV-0002',
     phase: 5 },
+  // #3148. The leaf certifies a card's key and signs nothing, as above.
+  { id: 'openpgp-attestation', setting: 'pki.paranoidOpenpgpAttestation',
+    title: 'A YubiKey OpenPGP key attestation chain',
+    covers: 'The attestation statements and the device\'s attestation ' +
+      'certificate sent with an OpenPGP key.',
+    adds: 'The validity window at now; the path to the realm\'s OpenPGP ' +
+      'attestation anchors (Yubico\'s roots by default) through the ' +
+      'shipped intermediates; revocation where the chain names a list.',
+    sites: ['common/openpgp_attestation.ts verify'],
+    anchors: ['caller'],
+    leaf: leaf([]),
+    selfSigned: 'refuse', validity: 'now', revocation: 'required',
+    exemptions: [], baseline: 'caller-path', code: 'STS-OPENPGP-0049',
+    phase: 5 },
   // #1955 P2, D8: an outside PIV or CAC card's certificate, held to the
   // issuing CAs a realm listed for mapping by its FIPS 201 card UUID.
   { id: 'piv-card', setting: 'pki.paranoidPivCard',

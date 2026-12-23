@@ -1845,7 +1845,8 @@ the request was a verified request object.
 `authorization_details` is accepted at the authorization, token and PAR
 endpoints. A **type belongs to the resource application that declares it**
 (`oauthAuthorizationDetailsType`, a name or a JSON definition with a JSON
-Schema), plus the built-in OpenID4VCI `openid_credential`. An unknown or
+Schema), plus the built-in OpenID4VCI `openid_credential` and, in a token
+exchange only, [`agent_transaction`](agents.md#approving-one-transaction). An unknown or
 non-conforming detail is refused `invalid_authorization_details` in every mode.
 The token is addressed to the type's resource. Consent draws each detail and is
 asked **every time**. The refresh token keeps the whole grant, and a token
@@ -1878,7 +1879,8 @@ and must compile (`STS-REG-0374`). A definition stored before then is still
 used as it is; the application's Access types tab marks it, and
 `/admin/mode`'s `access-type-schemas` row lists it, until it is rewritten.
 `authorization_details_types_supported` in both discovery documents is
-`openid_credential` plus every declared type in the realm. A named
+`openid_credential` and every declared type in the realm, then
+`agent_transaction` where an agent of the realm has an OAuth client. A named
 authorization server may publish a narrower list, and a client may register
 `authorization_details_types` (section 10) to limit itself. `authorization_details`
 is also accepted inside a request object.

@@ -5275,6 +5275,9 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation)."}) `attested`: boolean;
   @js(#{`description`:"`active` or `lost`."}) `status`: string;
   @js(#{`description`:"When it was reported lost, or empty."}) `lostAt`: string;
+  @js(#{`description`:"What was reported: `lost` or `stolen`; empty where nothing was (#3147)."}) `lossReason`: string;
+  @js(#{`description`:"Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since."}) `blocked`: boolean;
+  @js(#{`description`:"When an administrator unblocked it, or empty."}) `unblockedAt`: string;
   `registeredAt`: string;
   @js(#{`description`:"The caller's own credentials on it."}) `credentials`: (HardwareTokenPortalCredential)[]
 }
@@ -5510,7 +5513,7 @@ op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`
     `operationId`:"actOnTokens",
     `tags`:#["Devices"],
 `summary`:"Reports one of your hardware tokens lost, claims an imported token, enrols a PIV certificate, or recovers an escrowed key",
-    `description`:"`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` marks the token lost and retires every credential of yours on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/tokens`.",
+    `description`:"`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` reports the token lost or stolen (`reason`), blocks it in this realm so that nobody can register or sign in with it until an administrator unblocks it, and retires every credential on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/tokens`.",
     `parameters`:#[
 
     ],
@@ -5556,6 +5559,8 @@ op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`
 op `actOnTokens`(`requestBody/content/application~1json/schema`: {
     `action`?: post_account_api_tokens_b_application_json_action;
     @js(#{`description`:"`lost` and `attach-key`: the token's key, `<vendor>/<serial>`. `lost` also takes the key its OATH import was given, `<vendor>/<serial>/<key id>`.",`maxLength`:200}) `key`?: string;
+    @js(#{`description`:"`lost`: what happened to it; `lost` where none is given."}) `reason`?: "lost" | "stolen";
+    @js(#{`description`:"`lost`, with no `key`: one of your passkeys whose device gave no serial, by its credential id.",`maxLength`:2048}) `credentialId`?: string;
     @js(#{`description`:"`claim`: the serial printed on the token. `recover-key` and `attach-key`: the escrowed certificate's serial, hex.",`maxLength`:64}) `serial`?: string;
     @js(#{`description`:"`claim`: a code the token shows now.",`maxLength`:32}) `code`?: string;
     @js(#{`description`:"`enrol-piv`: piv-auth, piv-sign, piv-key-management or piv-card-auth.",`maxLength`:64}) `profile`?: string;
@@ -6042,6 +6047,7 @@ op `getSmimeCertificate`(`responses/200/content/application~1json/schema`: PivCe
 @js(#{`description`:"What to do."}) @hoisted union post_account_api_openpgp_b_application_json_action {
     "challenge",
     "register",
+    "attest",
     "remove",
     "publish",
     "withdraw",
@@ -6064,7 +6070,7 @@ op `getSmimeCertificate`(`responses/200/content/application~1json/schema`: PivCe
     `operationId`:"actOnOpenPgp",
     `tags`:#["Devices"],
     `summary`:"Registers, removes or publishes your OpenPGP key, or sets your mail encryption",
-    `description`:"`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/openpgp`.",
+    `description`:"`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. With `attestation`, the device that generated the key is recorded with it, and reporting that device lost removes the key; an attestation that does not verify refuses the registration, and `openpgp.requireAttestation` refuses a key without one. `attest` takes `attestation` for the key registered now. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/openpgp`.",
     `parameters`:#[
 
     ],
@@ -6107,6 +6113,7 @@ op `actOnOpenPgp`(`requestBody/content/application~1json/schema`: {
     `action`: post_account_api_openpgp_b_application_json_action;
     @js(#{`description`:"`register`: the armored OpenPGP public key. `smime-kem-challenge`: the ML-KEM public key, PEM.",`maxLength`:65536}) `publicKey`?: string;
     @js(#{`description`:"`register`: the challenge signed with `gpg --clearsign`.",`maxLength`:16384}) `signed`?: string;
+    @js(#{`description`:"`register`, optional, and `attest`: a YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`).",`maxLength`:32768}) `attestation`?: string;
     @js(#{`description`:"`mail-encryption`: `none`, `openpgp` or `smime`.",`maxLength`:16}) `choice`?: string;
     @js(#{`description`:"`smime`: a PEM or base64 DER certificate; empty removes it.",`maxLength`:16384}) `certificate`?: string;
     @js(#{`description`:"`smime-kem-issue`: the shared secret decapsulated from the challenge, hex or base64.",`maxLength`:256}) `secret`?: string

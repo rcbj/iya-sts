@@ -210,7 +210,7 @@ then the policy they are held to, then how each is configured.
 [People](people.md) ·
 [Applications](applications.md): one application, whichever protocol it
 spoke ·
-[Policies](policies.md): the seven kinds, and how a named policy is chosen ·
+[Policies](policies.md): the eight kinds, and how a named policy is chosen ·
 [Service accounts](service-accounts.md) ·
 [Agents](agents.md) ·
 [LDAP](ldap.md) ·
@@ -304,6 +304,7 @@ macOS apps.
 **Operating it** —
 [The compose stack](docker-compose.md) ·
 [Availability and resource limits](availability.md) ·
+[System sizing](sizing.md) ·
 [Dependencies, limits and timeouts](dependencies.md) ·
 [Persistence](persistence.md) ·
 [PostgreSQL schema](postgres-schema.md) ·

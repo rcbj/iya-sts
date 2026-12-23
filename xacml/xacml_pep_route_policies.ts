@@ -82,6 +82,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
+import agentToolPolicy = require('./agent_tool_policy');
 
 const { log } = helpers;
 
@@ -360,7 +361,7 @@ class PepRoutePolicies {
   // =========================================================================
   /**
    * The names of the policies `GET /xacml/pep/policies` never sends by
-   * name: this service's own four (`xacml.ts`'s `pepPull()`, #2662).
+   * name: this service's own five (`xacml.ts`'s `pepPull()`, #2662).
    * Every application's is withheld by its flag.
    * @returns the lower-cased names
    */
@@ -372,7 +373,8 @@ class PepRoutePolicies {
                       config.value('xacml.riskResponsePolicy') ||
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
-                        'signal-response']
+                        'signal-response',
+                      agentToolPolicy.POLICY_NAME]
       .map(function (one) { return String(one).toLowerCase(); });
     log.debug("Leaving PepRoutePolicies.withheldNames().");
     return internal;
@@ -400,8 +402,9 @@ class PepRoutePolicies {
             ? 'this realm\'s repository does not hold'
             : (!row.enabled ? 'is disabled'
               : 'is never sent to a remote PEP (this service\'s own ' +
-                'access, issuance, risk-response or signal-response ' +
-                'policy, or an application\'s fine-grained policy)')) +
+                'access, issuance, risk-response, signal-response or ' +
+                'agent-authorization policy, or an application\'s ' +
+                'fine-grained policy)')) +
           ', so the PEP would refuse ' +
           'every request on the route. Choose a policy of the ' +
           'repository, or a simple or public choice.', 'STS-XACML-0265');

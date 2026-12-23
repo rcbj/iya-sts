@@ -45,6 +45,8 @@
 // ---------------------------------------------------------------------------
 
 import ApiRows = require('../common/api_rows');
+import HttpStatus = require('../common/http_status');
+import AgentCaller = require('./agent_caller');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
@@ -73,7 +75,13 @@ const WRITE_CODE = 'STS-AGENT-0071';
 // the door's own are: an agent, an operator, a steward binding a credential
 // that is not theirs, and anybody binding this service's own application.
 const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
-  'STS-AGENT-0370', 'STS-AGENT-0371']);
+  'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0514']);
+
+// The one act that is a security administrator's (`security_operations.ts`),
+// with the scope the gate asks for it. No owner and no operator has it.
+const POLICY_ACT = 'setApprovalPolicy';
+const POLICY_SCOPE = 'admin:security';
+const NEEDS_SECURITY = 'This operation needs admin:security.';
 
 const BASE = '/admin-api';
 
@@ -96,7 +104,8 @@ const OPERATION: Record<string, string> = {
   suspendCredential: 'suspendAgentCredential',
   revokeCredential: 'revokeAgentCredential',
   attestWorkload: 'attestWorkload',
-  resolveCredential: 'resolveCredential'
+  resolveCredential: 'resolveCredential',
+  setApprovalPolicy: 'setAgentApprovalPolicy'
 };
 
 /**
@@ -181,11 +190,11 @@ class AgentsApi {
     codes.mark(res, code);
     const body = { ok: false, errors: errors };
     if (code === 'STS-AGENT-0005') {
-      this.sendJson(res, 404, body);
+      this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
-      this.sendJson(res, 503, body);
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else {
-      this.sendJson(res, 400, body);
+      this.sendJson(res, HttpStatus.BAD_REQUEST, body);
     }
     log.debug("Leaving AgentsApi.sendRefusal().");
   }
@@ -228,7 +237,7 @@ class AgentsApi {
   }
 
   /**
-   * Refuses a presented token that does not carry admin:write. The
+   * Refuses a presented token that does not carry the act's scope. The
    * code is marked and audited, and is not in the JSON.
    *
    * @param res - the response
@@ -239,10 +248,13 @@ class AgentsApi {
   refuseWrite(res: Json, action: string, actor: string): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentsApi.refuseWrite().");
-    this.note(actor, action);
-    codes.mark(res, WRITE_CODE);
-    // error-code: none — WRITE_CODE was marked above
-    this.sendJson(res, 403, { ok: false, errors: [NEEDS_WRITE] });
+    const policy = action === POLICY_ACT;
+    const code = policy ? 'STS-AGENT-0514' : WRITE_CODE;
+    const sentence = policy ? NEEDS_SECURITY : NEEDS_WRITE;
+    this.note(actor, action, code, sentence);
+    codes.mark(res, code);
+    // error-code: none — marked above
+    this.sendJson(res, HttpStatus.FORBIDDEN, { ok: false, errors: [sentence] });
     log.debug("Leaving AgentsApi.refuseWrite().");
   }
 
@@ -350,35 +362,6 @@ class AgentsApi {
   }
 
   /**
-   * Every other party a token names: each `act.sub`, and the agent a
-   * delegated token carries. The register refuses an agent among them.
-   *
-   * An actor whose `iss` is not the token's own issuer was named by
-   * somebody else, and is passed with that issuer: its `sub` alone may be
-   * the name another platform gave another workload.
-   *
-   * @param claims - the verified claims
-   * @returns the names
-   */
-  partiesOf(claims: Json): Json[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.partiesOf().");
-    const out: Json[] = [];
-    if (claims && typeof claims.sts_agent === 'string') {
-      out.push(claims.sts_agent);
-    }
-    let act = claims && claims.act;
-    while (act && typeof act === 'object') {
-      const sub = String(act.sub || '');
-      out.push(act.iss && act.iss !== claims.iss ?
-        { issuer: String(act.iss), subject: sub } : sub);
-      act = act.act;
-    }
-    log.debug("Leaving AgentsApi.partiesOf(). " + out.length);
-    return out;
-  }
-
-  /**
    * Whether this write may proceed, and whether the caller is a
    * realm administrator.
    *
@@ -402,12 +385,14 @@ class AgentsApi {
     log.debug("Entering AgentsApi.writeAdmitted().");
     const caller = res.locals && res.locals.apiCaller;
     const asked = String(action || '');
+    const policy = asked === POLICY_ACT;
+    const wanted = policy ? POLICY_SCOPE : 'admin:write';
     if (caller && Array.isArray(caller.scopes)) {
-      if (caller.scopes.indexOf('admin:write') >= 0) {
+      if (caller.scopes.indexOf(wanted) >= 0) {
         log.debug("Leaving AgentsApi.writeAdmitted(). The gate's token.");
         return { ok: true, claims: null, administrator: true };
       }
-      if (caller.kind !== 'application' &&
+      if (!policy && caller.kind !== 'application' &&
           caller.scopes.indexOf('owner:write') >= 0 &&
           this.relates(asked, body, caller.name)) {
         log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
@@ -430,11 +415,11 @@ class AgentsApi {
     }
     const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
     const username = String(claims.username || '').trim();
-    if (scopes.indexOf('admin:write') >= 0) {
+    if (scopes.indexOf(wanted) >= 0) {
       log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
       return { ok: true, claims: claims, administrator: true };
     }
-    if (username && scopes.indexOf('owner:write') >= 0 &&
+    if (!policy && username && scopes.indexOf('owner:write') >= 0 &&
         this.relates(asked, body, username)) {
       log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
       return { ok: true, claims: claims, administrator: false };
@@ -468,7 +453,7 @@ class AgentsApi {
     // as the agent's owner or operator. No token at all is development.
     const steward = !admin && !!(claims || (caller &&
       Array.isArray(caller.scopes)));
-    const parties = this.partiesOf(claims || presented);
+    const parties = AgentCaller.partiesOf(claims || presented);
     if (claims) {
       const clientId = String(claims.client_id || '').trim().slice(0, 256);
       const sub = String(claims.sub || '').trim().slice(0, 256);
@@ -552,7 +537,7 @@ class AgentsApi {
             const view = self.deps.loadAgents().list(req.query || {});
             if (view.kind === 'missing') {
               codes.mark(res, 'STS-AGENT-0005');
-              self.sendJson(res, 404, {
+              self.sendJson(res, HttpStatus.NOT_FOUND, {
                 found: false,
                 agent: null,
                 errors: view.errors || ['No such agent.']
@@ -562,14 +547,14 @@ class AgentsApi {
               return;
             }
             if (view.kind === 'one') {
-              self.sendJson(res, 200, {
+              self.sendJson(res, HttpStatus.OK, {
                 found: true,
                 agent: view.agent
               });
               log.debug("Leaving the management API agents endpoint. One.");
               return;
             }
-            self.sendJson(res, 200, {
+            self.sendJson(res, HttpStatus.OK, {
               total: view.total,
               matched: view.matched,
               filter: view.filter,
@@ -584,8 +569,9 @@ class AgentsApi {
             log.error(codes.tag('STS-AGENT-0006') + 'agents: the list ' +
               'could not be read: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-AGENT-0006');
-            self.sendJson(res, 503, { ok: false, errors: [
-              'The agent could not be stored.'] });
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false,
+                errors: ['The agent could not be stored.'] });
             log.debug("Leaving the management API agents endpoint. Failed.");
           });
         } },
@@ -615,7 +601,7 @@ class AgentsApi {
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');
-            self.sendJson(res, 400, { ok: false, errors: [
+            self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
               'Unknown action "' + action.slice(0, 64) +
               '". The actions are: ' + names.join(', ') + '.'] });
             log.debug("Leaving the management API agents action. Unknown.");
@@ -637,7 +623,7 @@ class AgentsApi {
                 "Refused.");
               return;
             }
-            self.sendJson(res, 200, {
+            self.sendJson(res, HttpStatus.OK, {
               ok: true,
               message: String(result.message || ''),
               agent: result.agent
@@ -647,8 +633,9 @@ class AgentsApi {
             log.error(codes.tag('STS-AGENT-0006') + 'agents: the ' +
               action + ' act threw: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-AGENT-0006');
-            self.sendJson(res, 503, { ok: false, errors: [
-              'The agent could not be stored.'] });
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false,
+                errors: ['The agent could not be stored.'] });
             log.debug("Leaving the management API agents action. Threw.");
           });
         },

@@ -4370,6 +4370,14 @@ class Credentials {
     if (enrolledBy) {
       facts.enrolledBy = enrolledBy;
     }
+    // A DEVICE OR PASSKEY REPORTED LOST OR STOLEN (#3147).
+    const lostDevice = Credentials.lostDeviceRefusal(credential);
+    if (lostDevice) {
+      log.info('credentials: a passkey was NOT enrolled for ' + name + ': ' +
+               'its device is blocked in this realm.');
+      log.debug("Leaving Credentials.addKey(). A blocked device.");
+      return lostDevice;
+    }
     const synced = this.deps.passkeyPolicy.refusalFor('registration', facts);
     if (synced) {
       const reason = synced.reason === 'pin-length' ? 'pin-length'
@@ -4604,9 +4612,45 @@ class Credentials {
     // use (it reaches this file lazily the other way); a failure there
     // never undoes the key.
     try {
-      require('./hardware_tokens').noteFidoKey(name, record, {
+      const noted = require('./hardware_tokens').noteFidoKey(name, record, {
         actor: enrolledBy ? enrolledBy.username : name,
         via: enrolledBy ? 'admin' : 'webauthn' });
+      // REPORTED LOST BETWEEN THE CHECK ABOVE AND THE WRITE (#3147): the
+      // report blocks the device first and then retires what it finds, so
+      // it is asked again here; and the token's own record may refuse it
+      // where the block register has no row. On another node, a report not
+      // yet committed when this asks is caught later instead: the two writes
+      // of the token's record are merged, and the entries job retires what
+      // the loss has not dealt with.
+      const since = require('./device_blocks').DeviceBlocks.isRefusal(noted)
+        ? noted : Credentials.lostDeviceRefusal(record);
+      if (since) {
+        // Nobody is told of it: the notices are the doors', for a key that
+        // was added, and `removeKey()` sends none.
+        this.removeKey(name, record.credentialId, { lost: true });
+        if (upgrading) {
+          // The passkey it was to replace, or that was marked as upgraded,
+          // is as it was, whatever the register says of ITS device, and not
+          // as `openpgp_keys.ts`'s `putBack()` does: `lostDeviceRefusal()`
+          // asks at every sign-in with it (`authn/authn.ts`) and refuses a
+          // blocked device and one that cannot be told of.
+          const rest = this.keysOf(name).filter(function (one) {
+            return String(one.credentialId) !==
+                   String(upgrading.credentialId);
+          });
+          // In the same turn as the write above, so nothing came between.
+          if (!directory.replaceWebauthn(name, rest.concat([upgrading])
+            .map(function (one) {
+              return JSON.stringify(one);
+            }))) {
+            log.error(errorCodes.tag('STS-AUTHN-0068') + 'credentials: the ' +
+                      'passkey an upgrade was to replace could not be put ' +
+                      'back for ' + name + '.');
+          }
+        }
+        log.debug("Leaving Credentials.addKey(). Blocked since.");
+        return since;
+      }
     } catch (e) {
       log.error(errorCodes.tag('STS-HWTOKEN-0011') +
                 'credentials: the passkey of ' + name + ' was written and ' +
@@ -6580,6 +6624,12 @@ class Credentials {
       return { done: coded('STS-AUTHN-0077', { ok: false, reason: 'unusable',
                detail: Sentence.say('refusals.factor.totpUnreadable') }) };
     }
+    // An imported token's serial; an authenticator app's record has none.
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug('Leaving Credentials.totpPrepare(). A lost token.');
+      return { done: lost };
+    }
     const verdict = totp.verify(record, code, options);
     // Narrowed by the tag, as in confirmTotpEnrolment().
     if (verdict.ok === false) {
@@ -7261,6 +7311,97 @@ class Credentials {
 
   // Everything decided against the entry, before the store: totpPrepare()'s
   // shape.
+  // -------------------------------------------------------------------------
+  // THE CODE CREDENTIAL AN IMPORTED TOKEN IS ABOUT TO REPLACE (#3147). A
+  // person holds one of each kind, so an install writes over the one they
+  // had; an assignment refused after the install puts it back.
+  // -------------------------------------------------------------------------
+  /**
+   * Takes a copy of a person's one-time code credential of one kind.
+   *
+   * @param username - the person
+   * @param kind - `totp`, `hotp` or `yubico-otp`
+   * @param token - the token about to be installed, as its record names it
+   * @returns a function that puts it back as it was, or removes what is
+   *   there when there was none; it answers whether it could. It does
+   *   nothing once the token is no longer what is there: somebody has reset
+   *   or replaced it since, and that stands. A former token whose device is
+   *   blocked is not put back. One that cannot be told IS: every sign-in with
+   *   it asks again and refuses until it can, and dropping it would leave the
+   *   person without their second step
+   */
+  codeCredentialCopy(username, kind, token) {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.codeCredentialCopy(). " + kind);
+    const name = String(username || '').trim();
+    const doors = { totp: ['readTotp', 'writeTotp'],
+                    hotp: ['readHotp', 'writeHotp'],
+                    'yubico-otp': ['readYubi', 'writeYubi'] }[String(kind)];
+    // The stored value, sealed as it is: it is written back and never opened.
+    const raw = directory[doors[0]](name) || null;
+    const prior = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+    log.debug("Leaving Credentials.codeCredentialCopy().");
+    return () => {
+      const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+      let blocked = false;
+      try {
+        const there = JSON.parse(directory[doors[0]](name) || 'null');
+        if (!there || String(there.token || '') !== String(token)) {
+          return true;
+        }
+        const old = JSON.parse(raw || 'null') || {};
+        blocked = this.deps.errorCodes.codeOf(this.lostTokenRefusal(
+          kind === 'yubico-otp' ? 'yubico' : old.vendor, old.serial)) ===
+          'STS-HWTOKEN-0018';
+        if (!directory[doors[1]](name, blocked ? null : raw)) {
+          return false;
+        }
+      } catch (e) {
+        log.debug("Caught in Credentials.codeCredentialCopy(): " +
+                  ((e && e.message) || e));
+        return false;
+      }
+      if (now && now.publicId) {
+        this.yubiStore().dropPublicId(now.publicId, now.id || '');
+      }
+      if (prior && prior.publicId && !blocked) {
+        this.yubiStore().indexPublicId(prior.publicId, { username: name,
+          credentialId: prior.id || '', serial: prior.serial || '' });
+      }
+      return true;
+    };
+  }
+
+  // WHY A CREDENTIAL ON A DEVICE REPORTED LOST OR STOLEN IS REFUSED (#3147),
+  // or null: asked where one is registered and where one signs in, since a
+  // report that could not retire a credential leaves it on the entry.
+  static lostDeviceRefusal(key) {
+    helpers.log.debug("Entering Credentials.lostDeviceRefusal().");
+    const blocks = require('./device_blocks');
+    const att = (key && key.attestation) || {};
+    const attested = att.verified === true && att.trusted === true;
+    helpers.log.debug("Leaving Credentials.lostDeviceRefusal().");
+    return blocks.refusalFor({
+      vendor: attested
+        ? require('./hardware_tokens').HardwareTokens.fidoVendor(att) : '',
+      serial: attested ? String(att.deviceSerial || '') : '',
+      aaguid: String(att.aaguid || (key && key.aaguid) || ''),
+      keys: blocks.DeviceBlocks.fidoKeys(key && key.credentialId) });
+  }
+
+  // The same for an imported one-time code token, by the serial its import
+  // named; `{ done }` as a prepare step answers.
+  private lostTokenRefusal(vendor, serial) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.lostTokenRefusal().");
+    const refused = serial ? require('./device_blocks').refusalFor({
+      vendor: String(vendor || ''), serial: String(serial) }) : null;
+    log.debug("Leaving Credentials.lostTokenRefusal(). " + !!refused);
+    return refused ? this.coded(this.deps.errorCodes.codeOf(refused),
+      { ok: false, reason: refused.reason, detail: refused.why }) : null;
+  }
+
   private hotpPrepare(name, code, options) {
     const { log, errorCodes } = this.deps;
     const coded = this.coded.bind(this);
@@ -7280,6 +7421,11 @@ class Credentials {
       log.debug("Leaving Credentials.hotpPrepare(). Unusable.");
       return { done: coded('STS-OATH-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.hotpUnreadable') }) };
+    }
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.hotpPrepare(). A lost token.");
+      return { done: lost };
     }
     const verdict = this.hotpLib().verify(record, code, options);
     if (!verdict.ok) {
@@ -7986,6 +8132,11 @@ class Credentials {
       log.debug("Leaving Credentials.verifyYubiOtpAsync(). Unusable.");
       return coded('STS-YUBIOTP-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.yubiUnreadable') });
+    }
+    const lost = this.lostTokenRefusal('yubico', record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.verifyYubiOtpAsync(). A lost token.");
+      return lost;
     }
     const opened = this.yubiLib().open(
       { k: record.k, p: record.p, publicId: record.publicId }, otp);
@@ -12710,6 +12861,15 @@ class Credentials {
                          verdict.signCount + ', last recorded ' +
                          key.signCount + ' (a passkey upgrade)');
     }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) proves nothing
+    // about who has it, and an upgrade would replace it with one that is
+    // not refused.
+    const lost = verdict.ok ? Credentials.lostDeviceRefusal(key) : null;
+    if (lost) {
+      log.debug("Leaving Credentials.proveKeyUpgrade(). A lost device.");
+      return Promise.resolve(dropped(errorCodes.codeOf(lost),
+        lost.why + ' Nothing was changed.'));
+    }
     if (!verdict.ok) {
       log.debug("Leaving Credentials.proveKeyUpgrade(). It did not verify.");
       return Promise.resolve(dropped(webauthnPolicy.failureCodeFor(verdict),
@@ -15427,6 +15587,7 @@ export = {
   confirmYubiEnrolment: slot.forward('confirmYubiEnrolment'),
   installImportedYubi: slot.forward('installImportedYubi'),
   removeYubiOtp: slot.forward('removeYubiOtp'),
+  codeCredentialCopy: slot.forward('codeCredentialCopy'),
   verifyYubiOtpAsync: slot.forward('verifyYubiOtpAsync'),
   yubiPasswordSplit: slot.forward('yubiPasswordSplit'),
   spendAssertion: slot.forward('spendAssertion'),

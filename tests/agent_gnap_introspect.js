@@ -19,8 +19,9 @@
 // none of the four gains no situation members; a sessionId it still
 // holds is copied. A value planted only on the request body is not
 // the answer. sts_agent is not copied. Nothing is read from the proof
-// or invented. Reversing a control fails the check that names it.
-// STS-AGENT-0215 is not a pass.
+// or invented. A right loses what the delegation no longer passes on, and
+// a token with none left is inactive. Reversing a control fails the check
+// that names it. STS-AGENT-0215 is not a pass.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -28,6 +29,7 @@ delete process.env.CONFIG_FILE;
 const rs = require('../gnap/gnap_rs');
 const grants = require('../gnap/gnap_grants');
 const store = require('../gnap/gnap_store');
+const renewal = require('../oauth-oidc/agent_renewal');
 const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
@@ -66,6 +68,7 @@ const VALUE_BAD = 'agi.bad';
 const VALUE_MISS = 'agi.miss';
 const VALUE_SPACE = 'agi.space';
 const VALUE_NONE = 'agi.none';
+const VALUE_LESS = 'agi.less';
 const VALUE_DEAD = 'agi.dead';
 const VALUE_SID_EMPTY = 'agi.sidempty';
 const VALUE_SID_NULL = 'agi.sidnull';
@@ -315,7 +318,8 @@ async function ask(value, planted) {
 
 function capture() {
   log.debug('Entering capture().');
-  const saved = { identifyCaller: grants.identifyCaller };
+  const saved = { identifyCaller: grants.identifyCaller,
+    ended: renewal.ended, use: renewal.use };
   log.debug('Leaving capture().');
   return saved;
 }
@@ -323,11 +327,21 @@ function capture() {
 function restore(saved) {
   log.debug('Entering restore().');
   grants.identifyCaller = saved.identifyCaller;
+  renewal.ended = saved.ended;
+  renewal.use = saved.use;
   log.debug('Leaving restore().');
 }
 
 function install() {
   log.debug('Entering install().');
+  // What these records rest on is in no register. Whether a real token's
+  // still stands is asked in sts_agent_gnap.js.
+  renewal.ended = function () {
+    return null;
+  };
+  renewal.use = function () {
+    return { scopes: ['read'], targets: [] };
+  };
   grants.identifyCaller = function () {
     return { ok: true, app: { identifier: RS, fields: {} } };
   };
@@ -538,6 +552,31 @@ async function planted(t) {
   log.debug('Leaving planted().');
 }
 
+async function narrowed(t) {
+  log.debug('Entering narrowed().');
+  const right = { type: 'agi', actions: ['read', 'pay'],
+                  locations: ['https://agi.example'] };
+  put(VALUE_LESS, { situation: SITUATION, relationshipId: REL,
+                    access: [right] });
+  const seen = [];
+  for (const left of [['read', 'pay'], ['read'], []]) {
+    renewal.use = function (token) {
+      return { scopes: token.relationshipId === REL ? left
+        : ['read', 'pay'], targets: ['https://agi.example'] };
+    };
+    const call = await ask(VALUE_LESS, false);
+    const body = (call.result && call.result.body) || {};
+    seen.push(body.active === true ? body.access[0].actions.join() :
+      JSON.stringify(body));
+  }
+  t.check(seen.join(' ') === 'read,pay read {"active":false}',
+    '8. a right has the actions the delegation still passes on, and a ' +
+      'token with none is inactive', seen.join(' '));
+  t.check(store.tokenByValue(VALUE_LESS).access[0].actions.length === 2,
+    '8. and the stored token is unchanged');
+  log.debug('Leaving narrowed().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const saved = capture();
@@ -545,8 +584,15 @@ async function run(t) {
     t.check(typeof rs.introspect === 'function',
       'fixture: introspect is the real method',
       typeof rs.introspect);
-    install();
     storeAll();
+    grants.identifyCaller = function () {
+      return { ok: true, app: { identifier: RS, fields: {} } };
+    };
+    const gone = await ask(VALUE_FOUR, false);
+    t.check(!gone.failed && gone.result.body.active === false,
+      '0. a token whose delegation no register holds is inactive',
+      gone.failed || JSON.stringify(gone.result));
+    install();
     await four(t);
     await omitted(t);
     await sessionOmitted(t);
@@ -554,6 +600,7 @@ async function run(t) {
     await inactive(t);
     await none(t);
     await planted(t);
+    await narrowed(t);
   } finally {
     restore(saved);
   }

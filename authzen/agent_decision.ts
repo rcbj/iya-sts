@@ -6,1010 +6,454 @@
 // File: agent_decision.ts
 //
 // ---------------------------------------------------------------------------
-// AN AUTHZEN QUESTION ABOUT AN AGENT (#3028, sections 10 and 15).
+// AN AUTHZEN QUESTION ABOUT AN AGENT (#3028, section 10).
 //
-// A later route calls `decide`. `registerRoutes` registers nothing:
-// requiring this module adds no route, and protocol_stack does not
-// load it yet. The route passes the AuthZEN request as the first
-// argument and the server context as the second.
+// `authzen.ts` asks this of every evaluation before anything else decides
+// it. It says whether the subject is an agent, finds the delegation and the
+// execution session the question is about, reads what every register knows,
+// and asks `xacml/agent_verdicts.ts`. It decides nothing by a rule of its
+// own and opens, spends and changes nothing.
 //
-// The question is the request's subject, action, and resource. The
-// subject may be `urn:uuid:` of an agent, or `{ id }` of that URN, or
-// a DN whose second RDN is exactly `ou=agents`. `subject.type` is not
-// read. No AuthZEN subject type is registered for an agent, and the
-// type string grants nothing. A client id, `urn:sts:client:`, a
-// username, a bare uuid, and any other DN are not an agent subject.
-// `agents.one` is not called for those, and it is called only with
-// the uuid, and only when `agent` does not already name the entry.
+// WHO IS AN AGENT. `subject.type` "agent" with a UUID, the `urn:uuid:` of a
+// registered agent, a DN directly under `ou=agents`, or the client id of an
+// agent's OAuth client unless the type says it is a person. A subject that
+// says it is an agent and is not one is refused; it is never decided as
+// somebody else. A register that cannot be read refuses.
 //
-// A SUBJECT THAT IS NOT AN AGENT is decided from the facts the route
-// already loaded onto the second argument: `relationship`, `session`,
-// `risk`, `policy`, `capabilities`, and `realm`. The request's
-// `context` and `subject.properties` are not read. A context that
-// says the session is live does not make a missing session live.
-// This path does not read a store.
+// WHICH DELEGATION. An agent may hold several, from several people, and one
+// must never lend its authority to another. The question may name one, by
+// the execution session or the delegation, in `context.sts_agent`. Named or
+// not, it is read from the register, must be the agent's, and must be live.
+// With none named, exactly one live delegation has to cover the operation
+// and the resource. Two that do are a refusal: choosing would record one
+// person's authority for what may be the other's work.
 //
-// AN AGENT SUBJECT ignores relationship, session, policy, and risk on
-// the request, and ignores those loose fields on the second argument
-// when the store that owns them is present. The relationship is
-// `delegations.read`. A missing id is not a relationship. A row that
-// is not live — not `active`, expired, or not yet in force — is not
-// treated as live. The session is `sessions.get`. A missing id, or a
-// session the store does not report live, is a refusal before the
-// PDP, so it is not recorded as a permit. With no session store, only
-// a server object that already says `live: true` counts. A lookup
-// that throws is that same refusal: it is not decided as a non-agent,
-// which would read the loaded facts and could permit.
+// WHICH SESSION. The one named, or the newest live session of the delegation
+// being decided, and never one of another delegation. NONE IS OPENED: a
+// session says what an agent did, and a question is not something it did.
 //
-// THE RISK LEVEL IS THE STORED SCORE. `evaluate` on `facts`,
-// `agentFacts`, `riskFacts`, or `risk` returns the level `AgentFacts`
-// derived. HIGH is the instance's line (`highScore`, 10 by default).
-// A `level` on the request, or beside the store, is not read. When
-// the call carries a policy, HIGH adds a deny for this operation and
-// resource on a copy of that policy, so the explicit deny wins and
-// the object that was passed is left as it was. When the call carries
-// no policy, `judge` is told that the level is HIGH and this module
-// does not edit a policy document. A low level does not remove a deny
-// and does not stand in for a missing or revoked delegation.
+// WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
+// transaction an approval is claimed for. Each is looked up, so a wrong one
+// finds nothing, and an approval counts only for the operation and the
+// resource it was given for. Owner, lifecycle, depth, risk, host and approval in a
+// request are not read.
 //
-// A capability is a description. The list handed to the decision is
-// the agent entry's, or the server context's when the entry has no
-// list. The request's list is not that argument. The decision denies
-// when one of them is not in the relationship (STS-AGENT-0120).
-// Permit still requires the operation and the resource to be in the
-// relationship (STS-AGENT-0121). A relationship argument that is not
-// a relationship is STS-AGENT-0124. An explicit deny on the policy
-// used for this call is STS-AGENT-0122.
-//
-// NO POLICY ON THE SERVER CONTEXT is how the AuthZEN route asks.
-// `agentServerFacts` does not set `policy`. The decision is then
-// `xacml/agent_tool_policy.ts`'s `judge`, not `decide` with an empty
-// policy and not a policy read from the request, from `context`, or
-// from `subject.properties`. `judge` is given the relationship id
-// `relationshipIdOf` already resolved, the capability list, the
-// realm, and `high` true only when the stored level is HIGH. It
-// loads the relationship itself. A throw from `judge` is the closed
-// refusal a store throw already is, the session refusal: the subject
-// is not decided as a non-agent, which would read the loaded facts
-// and could permit.
-//
-// A missing session id or a missing risk level is STS-AGENT-0123,
-// before the decision is asked. A missing subject, action name,
-// resource id, or relationship is the same code from that decision.
-// An empty string is missing.
+// THE RESTRICTION HOLD is asked for every host the agent's own OAuth clients
+// run on, and the caller's own where the caller is one. A gateway asking
+// over mutual TLS is not the agent's host and must not have to be. No known
+// host is a refusal, because a hold there could not be known either.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
-import authorization = require('../xacml/agent_authorization');
-import toolPolicy = require('../xacml/agent_tool_policy');
+import agentQuestion = require('../common/agent_question');
+import verdicts = require('../xacml/agent_verdicts');
 
-const MISSING = 'STS-AGENT-0123';
+type Json = any;
 
-const NAME_SESSION = 'Name the session.';
+/** What was known, and what was asked. */
+type Facts = Extract<ReturnType<typeof agentQuestion.gather>,
+  { ok: true }>['facts'] & { operation: string, resource: string };
 
-const NAME_RISK = 'Name the risk.';
+interface Verdict {
+  permit: boolean;
+  code: string;
+  why: string;
+  policy: ReturnType<typeof verdicts.ask>['policy'];
+}
+
+const URN = 'urn:uuid:';
 
 const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const URN_PREFIX = 'urn:uuid:';
+// The `subject.type` words that say a client id is not meant.
+const PEOPLE = Object.freeze(['user', 'person', 'identity']);
 
-const AGENT_OU = 'ou=agents';
+const TYPE = 'agent';
 
-interface Denied {
-  ok: false;
-  errors: string[];
-  decision: 'deny';
+/** One answer about an agent, and what was known when it was made. */
+interface AgentAnswer {
+  verdict: Verdict;
+  facts: Partial<Facts>;
 }
 
-interface AgentHit {
-  entry: { [key: string]: unknown };
-  uuid: string;
-  subjectText: string;
+/** The registers, each required when a question about an agent arrives. */
+interface DecisionDeps {
+  log: typeof helpers.log;
+  errorCodes: { codeOf(target: unknown): string };
+  verdicts: { ask(asked: Json): Json; ACTION: Json };
+  question: { gather(asking: Json): Json };
+  agents(): Json;
+  delegations(): Json;
+  sessions(): Json;
+  hosts(): Json;
+  approvals(): Json;
+  // Whether the realm has an agent at all.
+  hasAgents(): boolean;
 }
 
-type AgentLookup =
-  { kind: 'none' } |
-  { kind: 'closed' } |
-  { kind: 'agent'; hit: AgentHit };
-
-interface Called {
-  state: 'missing' | 'thrown' | 'value';
-  value: unknown;
+/** A refusal on its way out of a lookup. */
+class Refusal extends Error {
+  /**
+   * @param code - the code to record
+   * @param message - the administrator's sentence
+   */
+  constructor(readonly code: string, message: string) {
+    helpers.log.debug("Entering Refusal.constructor(). " + code);
+    super(message);
+    helpers.log.debug("Leaving Refusal.constructor().");
+  }
 }
-
-type Facts = { [key: string]: unknown };
-
-type Decision = Denied | ReturnType<typeof authorization.decide>;
 
 /**
- * The AuthZEN question for an agent, decided by the agent PDP.
- *
- * One instance. It holds no store of its own. A call that brings a
- * policy records the explanation in `agent_authorization`. A call
- * with no policy records it in `agent_tool_policy`, under the
- * repository revision. The stores, when the subject is an agent,
- * are the ones on the call.
+ * Gathers what this service knows about an agent's question, and asks.
  */
 class AgentDecision {
   /**
-   * Builds the adapter. There is nothing to inject. A passed policy
-   * is decided by agent authorization, and no policy by the stored
-   * tool policy.
+   * @param deps - the logger, the decision and the registers
    */
-  constructor() {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.constructor().");
-    log.debug("Leaving AgentDecision.constructor().");
+  constructor(private readonly deps: DecisionDeps) {
+    deps.log.debug("Entering AgentDecision.constructor().");
+    deps.log.debug("Leaving AgentDecision.constructor().");
   }
 
   /**
-   * A trimmed string, or empty when the value is not one.
+   * The real registers.
    *
-   * @param value - the caller's field
-   * @returns the trimmed text, or ''
+   * @returns the default dependency set
    */
-  private text(value: unknown): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.text().");
-    let out = '';
-    if (typeof value === 'string') {
-      out = value.trim();
-    }
-    log.debug("Leaving AgentDecision.text().");
-    return out;
-  }
-
-  /**
-   * A plain object, or null. An array is not a record, and neither
-   * is a string.
-   *
-   * @param value - the caller's value
-   * @returns the object, or null
-   */
-  private asObject(value: unknown): Facts | null {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.asObject().");
-    let out: Facts | null = null;
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      out = value as Facts;
-    }
-    log.debug("Leaving AgentDecision.asObject().");
-    return out;
-  }
-
-  /**
-   * A string value as itself, otherwise one field of an object.
-   * Anything else is empty, which the caller treats as missing.
-   *
-   * @param value - a string, or an object that may hold `key`
-   * @param key - `id`, `name`, or `level`
-   * @returns the trimmed text, or ''
-   */
-  private named(value: unknown, key: string): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.named().");
-    let out = this.text(value);
-    if (!out) {
-      const row = this.asObject(value);
-      if (row) {
-        out = this.text(row[key]);
+  static defaultDeps(): DecisionDeps {
+    helpers.log.debug("Entering AgentDecision.defaultDeps().");
+    helpers.log.debug("Leaving AgentDecision.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      verdicts: verdicts,
+      question: agentQuestion,
+      agents: function (): Json {
+        return require('../common/agents');
+      },
+      delegations: function (): Json {
+        return require('../common/agent_delegations');
+      },
+      sessions: function (): Json {
+        return require('../common/agent_sessions');
+      },
+      hosts: function (): Json {
+        return require('../common/agent_hosts');
+      },
+      approvals: function (): Json {
+        return require('../common/agent_approvals');
+      },
+      hasAgents: function (): boolean {
+        return require('../common/credentials')
+          .agentStore('hasAgentEntries', []) === true;
       }
-    }
-    log.debug("Leaving AgentDecision.named().");
-    return out;
-  }
-
-  /**
-   * A denial this module makes before the PDP is asked. The code is
-   * marked on the result and is not one of its fields. Nothing is
-   * recorded as a permit.
-   *
-   * @param code - the error code
-   * @param sentence - what the caller is told
-   * @returns `{ ok: false, errors, decision: 'deny' }`
-   */
-  private refuse(code: string, sentence: string): Denied {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.refuse().");
-    const out: Denied = {
-      ok: false,
-      errors: [sentence],
-      decision: 'deny'
     };
-    errorCodes.mark(out, code);
-    log.warn(errorCodes.tag(code) + 'agent decision: ' + sentence);
-    log.debug("Leaving AgentDecision.refuse().");
+  }
+
+  /**
+   * The uuid an agent's name holds: a bare one, its urn, or a DN directly
+   * under `ou=agents`.
+   *
+   * @param text - the name
+   * @returns the uuid in lower case, or ''
+   */
+  private uuidOf(text: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.uuidOf().");
+    const bare = text.trim().toLowerCase();
+    const party = UUID.test(bare) ? null
+      : this.deps.delegations().AgentDelegations.party(text);
+    const identity = party && party.kind === 'agent'
+      ? String(party.identity) : '';
+    const named = UUID.test(bare) ? bare : identity.replace(/^agent:/, '');
+    log.debug("Leaving AgentDecision.uuidOf().");
+    return UUID.test(named) ? named : '';
+  }
+
+  /**
+   * Which agent a subject is.
+   *
+   * @param subject - `{ type, id }` as the question names it
+   * @returns the register's record, or null when it is not an agent
+   */
+  private agentOf(subject: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.agentOf().");
+    const text = String((subject && subject.id) || '').trim();
+    const type = String((subject && subject.type) || '').trim()
+      .toLowerCase();
+    const party = this.deps.delegations().AgentDelegations.party(text);
+    const urn = text.toLowerCase().indexOf(URN) === 0;
+    // A DN under ou=agents names an agent whether or not one is there; a
+    // urn may be a person's as well.
+    const says = type === TYPE || (!urn && !!party && party.kind === TYPE);
+    const id = says || urn ? this.uuidOf(text) : '';
+    let held = id ? this.deps.agents().one(id) : null;
+    if (!held && !urn && !party && PEOPLE.indexOf(type) < 0) {
+      const owner = this.deps.agents().agentForOauthClient(text);
+      if (!owner || owner.ok !== true) {
+        throw new Refusal('STS-AGENT-0446',
+          'the client belongs to more than one agent');
+      }
+      held = owner.agentId ? this.deps.agents().one(
+        this.uuidOf(String(owner.agentId))) : null;
+    }
+    // A realm with no agent never had this feature: a subject type of its own
+    // called "agent" stays what it was.
+    if (!held && says && this.deps.hasAgents()) {
+      throw new Refusal('STS-AGENT-0446',
+        'the subject is not an agent of this realm');
+    }
+    log.debug("Leaving AgentDecision.agentOf(). " + !!held);
+    return held;
+  }
+
+  /**
+   * Whether a subject would be decided as an agent.
+   *
+   * @param subject - `{ type, id }`
+   * @returns true when it is one, or when that cannot be told
+   */
+  names(subject: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.names().");
+    let out = true;
+    try {
+      out = !!this.agentOf(subject);
+    } catch (e) {
+      log.debug("Caught in AgentDecision.names(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentDecision.names(). " + out);
     return out;
   }
 
   /**
-   * One method on a store. A missing method is not a throw. A throw
-   * is not a successful read: the caller fails closed.
+   * The delegation the question names, by itself or by its session. Whether
+   * either is live, or this agent's, is for the policy to say.
    *
-   * @param holder - the store, or anything else
-   * @param name - the method
-   * @param arg - the one argument
-   * @returns whether it was called, and the value when it was
+   * @param named - `context.sts_agent`
+   * @returns the relationship id, or '' when neither is named
    */
-  private invoke(holder: unknown, name: string, arg: unknown): Called {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.invoke().");
-    const row = this.asObject(holder);
-    const fn = row ? row[name] : undefined;
-    let out: Called = { state: 'missing', value: undefined };
-    if (typeof fn === 'function') {
-      try {
-        out = {
-          state: 'value',
-          value: (fn as (one: unknown) => unknown).call(holder, arg)
-        };
-      } catch (e) {
-        // The store did not answer. The caller refuses. It does not
-        // switch to the loaded-facts path, and it does not treat the
-        // session or the relationship as live.
-        const err = e as { message?: string };
-        log.debug("Caught in AgentDecision.invoke(): " +
-          ((err && err.message) || e));
-        out = { state: 'thrown', value: undefined };
+  private namedIn(named: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.namedIn().");
+    let id = String(named.delegation || '');
+    if (named.session) {
+      const held = this.deps.sessions().stored(String(named.session), []);
+      if (!held || (id && held.delegationId !== id)) {
+        throw new Refusal('STS-AGENT-0440', 'the session named is not a ' +
+          'session of this agent on this delegation');
       }
+      id = String(held.delegationId);
     }
-    log.debug("Leaving AgentDecision.invoke().");
-    return out;
+    log.debug("Leaving AgentDecision.namedIn(). " + !!id);
+    return id;
   }
 
   /**
-   * The uuid an agent subject names, or empty when the text is not
-   * one. `urn:uuid:` and a DN whose immediate parent RDN is exactly
-   * `ou=agents` are the only two shapes. A client id, another URN, a
-   * username, a bare uuid, `ou=agentsmith`, and a DN whose parent is
-   * some other OU are empty, so `agents.one` is not asked about them.
+   * The one delegation that covers the question. It reads the agent's own
+   * rows through the register's index, asks the policy about each, and stops
+   * at the second.
    *
-   * @param value - the subject text
-   * @returns the uuid, lower case, or ''
+   * @param uuid - the agent
+   * @param facts - the question
+   * @returns the relationship's id
    */
-  private agentUuid(value: string): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.agentUuid().");
-    const text = value.trim();
-    const lower = text.toLowerCase();
-    let uuid = '';
-    if (lower.indexOf(URN_PREFIX) === 0) {
-      const id = lower.slice(URN_PREFIX.length);
-      if (UUID.test(id)) {
-        uuid = id;
+  private onlyCovering(uuid: string, facts: Partial<Facts>): string {
+    const { log, question } = this.deps;
+    log.debug("Entering AgentDecision.onlyCovering().");
+    const listed = this.deps.delegations().delegatorsOf(URN + uuid);
+    if (!listed || listed.ok !== true) {
+      throw new Refusal('STS-AGENT-0442',
+        'the delegations of the agent could not be read');
+    }
+    const asks = this.deps.verdicts;
+    let found = '';
+    (listed.relationships || []).forEach(function (row: Json): void {
+      const id = String(row.id);
+      if (row.status !== 'active') {
+        return;
       }
-    } else if (lower.indexOf('urn:') !== 0 && text.indexOf('=') >= 0 &&
-        text.indexOf(',') >= 0) {
-      const parts = text.split(',');
-      const second = parts.length >= 2 ?
-        parts[1].trim().toLowerCase() : '';
-      if (second === AGENT_OU) {
-        const first = parts[0].trim();
-        const eq = first.indexOf('=');
-        const cn = eq < 0 ? '' : first.slice(eq + 1).trim();
-        if (UUID.test(cn)) {
-          uuid = cn.toLowerCase();
-        }
+      const about = question.gather({ relationshipId: id, only: 'chain' });
+      if (about.reason === 'unreadable') {
+        throw new Refusal('STS-AGENT-0442', String(about.why));
       }
-    }
-    log.debug("Leaving AgentDecision.agentUuid().");
-    return uuid;
-  }
-
-  /**
-   * Whether this entry is the subject. The id, the entryUUID, the DN,
-   * or `subject` may say so, as the urn, the uuid, or the DN. A
-   * different entry is not this subject.
-   *
-   * @param entry - the server's agent object
-   * @param subjectText - the subject, as the request named it
-   * @param uuid - the uuid `agentUuid` took from that text
-   * @returns true when the entry is that agent
-   */
-  private sameAgent(entry: unknown, subjectText: string,
-      uuid: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sameAgent().");
-    const row = this.asObject(entry);
-    const want = uuid.toLowerCase();
-    const forms = [
-      subjectText.toLowerCase(),
-      URN_PREFIX + want,
-      want
-    ];
-    const keys = ['id', 'entryUUID', 'dn', 'subject'];
-    let matched = false;
-    if (row) {
-      for (let i = 0; i < keys.length; i += 1) {
-        const value = this.text(row[keys[i]]);
-        if (value) {
-          const lower = value.toLowerCase();
-          if (forms.indexOf(lower) >= 0) {
-            matched = true;
-          }
-          const named = this.agentUuid(value);
-          if (named && named === want) {
-            matched = true;
-          }
-        }
+      if (asks.ask({ action: asks.ACTION.STAND, about: about,
+        questions: [{ operation: facts.operation,
+                      resource: facts.resource }] }).ok !== true) {
+        return;
       }
-    }
-    log.debug("Leaving AgentDecision.sameAgent().");
-    return matched;
-  }
-
-  /**
-   * The agent entry for this subject, or none. `agent` on the server
-   * context wins when it matches, and `agents.one` is then not called.
-   * `one` is called with the uuid only. A throw is `closed`: the
-   * subject is not handed to the loaded-facts path.
-   *
-   * @param subject - the request's subject
-   * @param facts - the server context, or null
-   * @returns none, closed, or the entry
-   */
-  private agentEntry(subject: unknown, facts: Facts | null): AgentLookup {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.agentEntry().");
-    const subjectText = this.named(subject, 'id');
-    const uuid = subjectText ? this.agentUuid(subjectText) : '';
-    let lookup: AgentLookup = { kind: 'none' };
-    if (uuid && facts) {
-      if (this.sameAgent(facts.agent, subjectText, uuid)) {
-        const entry = this.asObject(facts.agent);
-        if (entry) {
-          lookup = {
-            kind: 'agent',
-            hit: {
-              entry: entry,
-              uuid: uuid,
-              subjectText: subjectText
-            }
-          };
-        }
-      } else {
-        const looked = this.invoke(facts.agents, 'one', uuid);
-        if (looked.state === 'thrown') {
-          lookup = { kind: 'closed' };
-        } else if (looked.state === 'value' &&
-            this.sameAgent(looked.value, subjectText, uuid)) {
-          const entry = this.asObject(looked.value);
-          if (entry) {
-            lookup = {
-              kind: 'agent',
-              hit: {
-                entry: entry,
-                uuid: uuid,
-                subjectText: subjectText
-              }
-            };
-          }
-        }
+      if (found) {
+        throw new Refusal('STS-AGENT-0438', 'more than one delegation ' +
+          'covers the request and it names neither');
       }
+      found = id;
+    });
+    if (!found) {
+      throw new Refusal('STS-AGENT-0124', 'no live delegation to the agent ' +
+        'covers the request');
     }
-    log.debug("Leaving AgentDecision.agentEntry().");
-    return lookup;
-  }
-
-  /**
-   * The relationship id the server named. The request is not a
-   * source. A record with no id is not an id.
-   *
-   * @param facts - the server context
-   * @returns the id, or ''
-   */
-  private relationshipIdOf(facts: Facts): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.relationshipIdOf().");
-    let out = this.text(facts.relationshipId);
-    if (!out) {
-      out = this.named(facts.relationship, 'id');
-    }
-    log.debug("Leaving AgentDecision.relationshipIdOf().");
-    return out;
-  }
-
-  /**
-   * The session id the server named. The request is not a source.
-   *
-   * @param facts - the server context
-   * @returns the id, or ''
-   */
-  private sessionIdOf(facts: Facts): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sessionIdOf().");
-    let out = this.text(facts.sessionId);
-    if (!out) {
-      out = this.named(facts.session, 'id');
-    }
-    log.debug("Leaving AgentDecision.sessionIdOf().");
-    return out;
-  }
-
-  /**
-   * Whether `expiresAt` has passed. A missing bound is not expired.
-   * A bound that does not parse is expired: fail closed.
-   *
-   * @param value - the stored instant
-   * @returns true when the row must not be used
-   */
-  private expired(value: unknown): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.expired().");
-    const text = this.text(value);
-    let dead = false;
-    if (text) {
-      const at = Date.parse(text);
-      dead = !Number.isFinite(at) || at <= Date.now();
-    }
-    log.debug("Leaving AgentDecision.expired().");
-    return dead;
-  }
-
-  /**
-   * Whether `notBefore` is still ahead. A missing bound is not a
-   * wait. A bound that does not parse is a wait: fail closed.
-   *
-   * @param value - the stored instant
-   * @returns true when the row must not be used yet
-   */
-  private waiting(value: unknown): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.waiting().");
-    const text = this.text(value);
-    let waits = false;
-    if (text) {
-      const at = Date.parse(text);
-      waits = !Number.isFinite(at) || at > Date.now();
-    }
-    log.debug("Leaving AgentDecision.waiting().");
-    return waits;
-  }
-
-  /**
-   * Whether the stored relationship may be decided as itself. Any
-   * other status, an expiry, or a future `notBefore` is not live.
-   * An absent status is the record the server already loaded.
-   *
-   * @param row - the relationship object
-   * @returns true when the lists on it may be used
-   */
-  private relationshipLive(row: Facts): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.relationshipLive().");
-    const status = this.text(row.status);
-    let live = true;
-    if (status && status !== 'active') {
-      live = false;
-    }
-    if (this.expired(row.expiresAt) || this.waiting(row.notBefore)) {
-      live = false;
-    }
-    log.debug("Leaving AgentDecision.relationshipLive().");
-    return live;
-  }
-
-  /**
-   * The relationship `read` returned. An unknown id is not a
-   * relationship. A row that is not live keeps neither list, so the
-   * operation is not delegated.
-   *
-   * @param id - the id that was read
-   * @param loaded - the store's answer
-   * @returns the argument `decide` will see
-   */
-  private relationshipFromRead(id: string, loaded: unknown): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.relationshipFromRead().");
-    const row = this.asObject(loaded);
-    const rel = row ? this.asObject(row.relationship) : null;
-    let out: unknown = { id: id };
-    if (row && row.ok === true && rel) {
-      if (this.relationshipLive(rel)) {
-        out = rel;
-      } else {
-        out = { operations: [], resources: [] };
-      }
-    }
-    log.debug("Leaving AgentDecision.relationshipFromRead().");
-    return out;
-  }
-
-  /**
-   * The relationship object on the server context, when no
-   * `delegations.read` exists. A record with no lists is not a
-   * relationship. One that is not live keeps neither list.
-   *
-   * @param facts - the server context
-   * @param id - the id being decided
-   * @returns the argument `decide` will see
-   */
-  private relationshipSupplied(facts: Facts, id: string): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.relationshipSupplied().");
-    const rel = this.asObject(facts.relationship);
-    const relId = rel ? this.text(rel.id) : '';
-    const lists = !!(rel && (Array.isArray(rel.operations) ||
-      Array.isArray(rel.resources)));
-    let out: unknown = { id: id };
-    if (rel && lists && (!relId || relId === id)) {
-      if (this.relationshipLive(rel)) {
-        out = rel;
-      } else {
-        out = { operations: [], resources: [] };
-      }
-    }
-    log.debug("Leaving AgentDecision.relationshipSupplied().");
-    return out;
-  }
-
-  /**
-   * The relationship for this id. `delegations.read` is authoritative
-   * when it exists, including when it throws. The request's
-   * relationship is not consulted.
-   *
-   * @param facts - the server context
-   * @param id - the relationship id
-   * @returns the argument `decide` will see
-   */
-  private relationshipFor(facts: Facts, id: string): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.relationshipFor().");
-    const looked = this.invoke(facts.delegations, 'read', id);
-    let out: unknown;
-    if (looked.state === 'thrown') {
-      out = { id: id };
-    } else if (looked.state === 'value') {
-      out = this.relationshipFromRead(id, looked.value);
-    } else {
-      out = this.relationshipSupplied(facts, id);
-    }
-    log.debug("Leaving AgentDecision.relationshipFor().");
-    return out;
-  }
-
-  /**
-   * Whether a session id names this subject. The urn, the uuid, and
-   * an `ou=agents` DN of that uuid are the same agent.
-   *
-   * @param value - the session's agent id
-   * @param hit - the subject
-   * @returns true when the session is this agent's
-   */
-  private namesSubject(value: string, hit: AgentHit): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.namesSubject().");
-    const lower = value.toLowerCase();
-    const want = hit.uuid.toLowerCase();
-    let named = lower === hit.subjectText.toLowerCase() ||
-      lower === URN_PREFIX + want || lower === want;
-    if (!named) {
-      const fromDn = this.agentUuid(value);
-      named = !!fromDn && fromDn === want;
-    }
-    log.debug("Leaving AgentDecision.namesSubject().");
-    return named;
-  }
-
-  /**
-   * Whether the session row is live for this subject and, when both
-   * ids are present, this relationship. A row with no agent id does
-   * not fail that check.
-   *
-   * @param session - the session object
-   * @param sessionId - the id that was asked for
-   * @param hit - the subject
-   * @param relationshipId - the relationship id, or ''
-   * @returns true when the row may be used
-   */
-  private sessionOwns(session: Facts, sessionId: string, hit: AgentHit,
-      relationshipId: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sessionOwns().");
-    const id = this.text(session.id);
-    const agentId = this.text(session.agentId);
-    const delegationId = this.text(session.delegationId);
-    let owns = session.live === true;
-    if (id && id !== sessionId) {
-      owns = false;
-    }
-    if (agentId && !this.namesSubject(agentId, hit)) {
-      owns = false;
-    }
-    if (delegationId && relationshipId &&
-        delegationId !== relationshipId) {
-      owns = false;
-    }
-    log.debug("Leaving AgentDecision.sessionOwns().");
-    return owns;
-  }
-
-  /**
-   * Whether `sessions.get` says this id is live. A refusal, a throw,
-   * or `live` other than true is not live.
-   *
-   * @param loaded - the store's answer
-   * @param sessionId - the id that was asked for
-   * @param hit - the subject
-   * @param relationshipId - the relationship id, or ''
-   * @returns true when the stored session is live
-   */
-  private sessionFromGet(loaded: unknown, sessionId: string,
-      hit: AgentHit, relationshipId: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sessionFromGet().");
-    const row = this.asObject(loaded);
-    const session = row ? this.asObject(row.session) : null;
-    let live = false;
-    if (row && row.ok === true && session) {
-      live = this.sessionOwns(session, sessionId, hit, relationshipId);
-    }
-    log.debug("Leaving AgentDecision.sessionFromGet().");
-    return live;
-  }
-
-  /**
-   * Whether the server context already holds a live session, used
-   * only when there is no `sessions.get`. An id string, or an object
-   * that does not say `live: true`, is not live.
-   *
-   * @param facts - the server context
-   * @param sessionId - the id being decided
-   * @param hit - the subject
-   * @param relationshipId - the relationship id, or ''
-   * @returns true when that object is a live session
-   */
-  private sessionSupplied(facts: Facts, sessionId: string, hit: AgentHit,
-      relationshipId: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sessionSupplied().");
-    const session = this.asObject(facts.session);
-    let live = false;
-    if (session && this.text(session.id) === sessionId) {
-      live = this.sessionOwns(session, sessionId, hit, relationshipId);
-    }
-    log.debug("Leaving AgentDecision.sessionSupplied().");
-    return live;
-  }
-
-  /**
-   * Whether the session id is live. The store wins when it has
-   * `get`. The request's session is not consulted.
-   *
-   * @param facts - the server context
-   * @param sessionId - the id being decided
-   * @param hit - the subject
-   * @param relationshipId - the relationship id, or ''
-   * @returns true when the session may be used
-   */
-  private sessionLive(facts: Facts, sessionId: string, hit: AgentHit,
-      relationshipId: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.sessionLive().");
-    const looked = this.invoke(facts.sessions, 'get', sessionId);
-    let live = false;
-    if (looked.state === 'value') {
-      live = this.sessionFromGet(looked.value, sessionId, hit,
-        relationshipId);
-    } else if (looked.state === 'missing') {
-      live = this.sessionSupplied(facts, sessionId, hit, relationshipId);
-    }
-    log.debug("Leaving AgentDecision.sessionLive().");
-    return live;
-  }
-
-  /**
-   * The fact store on the server context. A `{ level }` object has
-   * no `evaluate` and is not a store. The request is not a source.
-   *
-   * @param facts - the server context
-   * @returns the store, or null
-   */
-  private riskStore(facts: Facts): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.riskStore().");
-    const keys = ['facts', 'agentFacts', 'riskFacts', 'risk'];
-    let found: unknown = null;
-    for (let i = 0; i < keys.length; i += 1) {
-      const holder = facts[keys[i]];
-      const row = this.asObject(holder);
-      if (!found && row && typeof row.evaluate === 'function') {
-        found = holder;
-      }
-    }
-    log.debug("Leaving AgentDecision.riskStore().");
+    log.debug("Leaving AgentDecision.onlyCovering().");
     return found;
   }
 
   /**
-   * The level `evaluate` derived from the stored score. HIGH and LOW
-   * are the only answers. A missing store, a throw, or any other
-   * word is empty, which the caller refuses. `risk.level` is not read.
+   * The newest live session of one delegation.
    *
-   * @param facts - the server context
-   * @param subjectText - the subject, as the request named it
-   * @param relationshipId - the relationship id
-   * @param sessionId - the session id
-   * @returns `HIGH`, `LOW`, or ''
+   * @param uuid - the agent
+   * @param relationshipId - the delegation
+   * @returns the session's id, or '' when it has none
    */
-  private riskLevel(facts: Facts, subjectText: string,
-      relationshipId: string, sessionId: string): string {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.riskLevel().");
-    const store = this.riskStore(facts);
-    let level = '';
-    if (store) {
-      const looked = this.invoke(store, 'evaluate', {
-        subject: subjectText,
-        relationshipId: relationshipId,
-        sessionId: sessionId,
-        realm: this.text(facts.realm)
+  private sessionOf(uuid: string, relationshipId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.sessionOf().");
+    const listed = this.deps.sessions().forAgent(URN + uuid);
+    const live = ((listed && listed.sessions) || []).filter(
+      function (one: Json): boolean {
+        return one.live === true && one.delegationId === relationshipId;
       });
-      const row = looked.state === 'value' ?
-        this.asObject(looked.value) : null;
-      const word = row ? this.text(row.level) : '';
-      if (row && row.ok === true &&
-          (word === 'HIGH' || word === 'LOW')) {
-        level = word;
-      }
-    }
-    log.debug("Leaving AgentDecision.riskLevel().");
-    return level;
+    log.debug("Leaving AgentDecision.sessionOf(). " + live.length);
+    return live.length ? String(live[live.length - 1].id) : '';
   }
 
   /**
-   * The policy for this call. HIGH appends a deny for the operation
-   * and the resource on a copy. The server's policy object, and its
-   * deny list, are not modified. A level that is not HIGH passes the
-   * server policy through, denies included.
+   * What the delegation's approval says of this question. It looks and does
+   * not spend: the token exchange that follows is what spends one.
    *
-   * @param policy - the server policy
-   * @param operation - the operation being decided
-   * @param resource - the resource being decided
-   * @param high - whether the stored level is HIGH
-   * @returns the policy argument
+   * @param relationship - the delegation
+   * @param sessionId - the execution session
+   * @param named - `context.sts_agent`
+   * @param agentId - the agent
+   * @returns the operation and the resource that were approved, or null
    */
-  private policyFor(policy: unknown, operation: string, resource: string,
-      high: boolean): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.policyFor().");
-    let out: unknown = policy;
-    if (high) {
-      const base = this.asObject(policy);
-      const deny: unknown[] = [];
-      if (base && Array.isArray(base.deny)) {
-        const list = base.deny as unknown[];
-        for (let i = 0; i < list.length; i += 1) {
-          deny.push(list[i]);
-        }
-      }
-      deny.push({ operation: operation, resource: resource });
-      const copy: Facts = {};
-      if (base) {
-        const keys = Object.keys(base);
-        for (let i = 0; i < keys.length; i += 1) {
-          const key = keys[i];
-          if (key !== 'deny') {
-            copy[key] = base[key];
-          }
-        }
-      }
-      copy.deny = deny;
-      out = copy;
+  private approvalOf(relationship: Json, sessionId: string, named: Json,
+      agentId: string): { operation: string, resource: string } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.approvalOf().");
+    const approvals = this.deps.approvals();
+    if (!approvals.requiresApproval(relationship)) {
+      log.debug("Leaving AgentDecision.approvalOf(). Not required.");
+      return null;
     }
-    log.debug("Leaving AgentDecision.policyFor().");
+    const read = approvals.readTransaction(named.transaction);
+    const hash = read && read.transaction ? approvals.transactionHash({
+      agentId: agentId, relationshipId: String(relationship.id),
+      sessionId: sessionId, scopes: named.scopes || [],
+      audiences: named.audiences || [], transaction: read.transaction }) : '';
+    const out = !!hash && approvals.isApproved({ agentId: agentId,
+      relationshipId: String(relationship.id),
+      transactionHash: hash }) === true ? {
+        operation: String(read.transaction.actions[0]),
+        resource: String(read.transaction.identifier) } : null;
+    log.debug("Leaving AgentDecision.approvalOf(). " + !!out);
     return out;
   }
 
   /**
-   * The capability list the PDP is given. The entry's list wins,
-   * including an empty one. Otherwise the server context's list.
-   * The request's list is not read.
+   * Reads every register about one question and asks the decision.
    *
-   * @param entry - the agent entry
-   * @param facts - the server context
-   * @returns the list, or an empty list
+   * @param held - the agent's record
+   * @param named - `context.sts_agent`
+   * @param caller - the authenticated enforcement point
+   * @param facts - the question; what is read is added to it, so a refusal
+   *   on the way leaves what was known
+   * @returns the verdict
    */
-  private capabilityList(entry: Facts, facts: Facts): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.capabilityList().");
-    let list: unknown = [];
-    if (Array.isArray(entry.capabilities)) {
-      list = entry.capabilities;
-    } else if (Array.isArray(facts.capabilities)) {
-      list = facts.capabilities;
+  private ask(held: Json, named: Json, caller: Json,
+      facts: Partial<Facts>): Verdict {
+    const { log, question } = this.deps;
+    log.debug("Entering AgentDecision.ask().");
+    const uuid = String(held.identifier).toLowerCase();
+    const id = this.namedIn(named) || this.onlyCovering(uuid, facts);
+    const read = this.deps.delegations().read(id);
+    if (!read || read.ok !== true) {
+      throw new Refusal('STS-AGENT-0439', 'the delegation named is not a ' +
+        'live delegation to this agent');
     }
-    log.debug("Leaving AgentDecision.capabilityList().");
-    return list;
+    const sessionId = String(named.session || this.sessionOf(uuid, id));
+    // The enforcement point's own host as well, where it is on one.
+    const host = caller && caller.clientId ? String(
+      this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';
+    const about = question.gather({ agentId: facts.agentId,
+      relationshipId: id, sessionId: sessionId, door: 'authzen',
+      hostIds: host ? [host] : undefined,
+      approval: this.approvalOf(read.relationship, sessionId, named,
+                                String(facts.agentId)) });
+    const asked = { operation: facts.operation, resource: facts.resource };
+    Object.assign(facts, about.facts, asked);
+    const verdict = this.deps.verdicts.ask({ about: about,
+      action: this.deps.verdicts.ACTION.ACT, questions: [asked] });
+    const out = verdict.ok
+      ? { permit: true, code: '', why: 'the policy permitted it',
+          policy: verdict.policy }
+      : { permit: false,
+          // The question named a session, so that is what is not the agent's.
+          code: verdict.refused.reason === 'not-delegate' && named.session &&
+            !named.delegation ? 'STS-AGENT-0440' : verdict.refused.code,
+          why: verdict.refused.why, policy: verdict.policy };
+    log.debug("Leaving AgentDecision.ask(). " + out.permit);
+    return out;
+  }
+
+  // A refusal made before a policy was asked.
+  private static refused(code: string, why: string): Verdict {
+    return { permit: false, code: code, why: why,
+             policy: { name: '', id: '', revision: 0, digest: '' } };
   }
 
   /**
-   * Asks the decision. A policy on the server context is decided as
-   * before: `high` restricts a permit by an explicit deny on a copy
-   * of that policy. No policy is the stored tool policy, judged by
-   * the relationship id already resolved. The request is not a
-   * source of either.
+   * Decides one evaluation when its subject is an agent.
    *
-   * @param asked - the request object, or null
-   * @param facts - the server context
-   * @param hit - the agent entry
-   * @param relationship - the stored relationship, used only when a
-   *   policy was passed
-   * @param high - whether the stored level is HIGH
-   * @returns the permit or the denial
+   * @param evaluation - the evaluation as `authzen_map.ts` read it
+   * @param caller - the authenticated enforcement point
+   * @returns the answer, or null when the subject is not an agent
    */
-  private authorize(asked: Facts | null, facts: Facts, hit: AgentHit,
-      relationship: unknown, high: boolean): Decision {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.authorize().");
-    const action = asked ? asked.action : undefined;
-    const resource = asked ? asked.resource : undefined;
-    const operation = this.named(action, 'name');
-    const resourceId = this.named(resource, 'id');
-    const capabilities = this.capabilityList(hit.entry, facts);
-    let result: Decision;
-    if (facts.policy === undefined || facts.policy === null) {
-      try {
-        result = toolPolicy.judge({
-          subject: asked ? asked.subject : undefined,
-          operation: operation,
-          resource: resourceId,
-          relationshipId: this.relationshipIdOf(facts),
-          capabilities: capabilities,
-          realm: facts.realm,
-          high: high
-        });
-      } catch (e) {
-        // The stored policy did not answer. Deciding this subject as
-        // a non-agent would read the loaded facts and could permit,
-        // which is why a store throw is already a closed refusal.
-        const err = e as { message?: string };
-        log.debug("Caught in AgentDecision.authorize(): " +
-          ((err && err.message) || e));
-        result = this.refuse(MISSING, NAME_SESSION);
-      }
-    } else {
-      result = authorization.decide({
-        subject: asked ? asked.subject : undefined,
-        operation: operation,
-        resource: resourceId,
-        relationship: relationship,
-        capabilities: capabilities,
-        policy: this.policyFor(facts.policy, operation, resourceId,
-          high),
-        realm: facts.realm
-      });
-    }
-    log.debug("Leaving AgentDecision.authorize().");
-    return result;
-  }
-
-  /**
-   * Decides an agent subject from the stores on the server context.
-   * A missing or not-live session is refused before the PDP. A
-   * missing relationship id is the PDP's missing-relationship denial.
-   * The level is the stored score. The request's facts are not read.
-   *
-   * @param asked - the request object, or null
-   * @param facts - the server context
-   * @param hit - the agent entry
-   * @returns a permit, or a denial with one sentence
-   */
-  private decideAgent(asked: Facts | null, facts: Facts,
-      hit: AgentHit): Decision {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.decideAgent().");
-    const sessionId = this.sessionIdOf(facts);
-    const relationshipId = this.relationshipIdOf(facts);
-    let result: Decision;
-    if (!sessionId ||
-        !this.sessionLive(facts, sessionId, hit, relationshipId)) {
-      result = this.refuse(MISSING, NAME_SESSION);
-    } else if (!relationshipId) {
-      result = this.authorize(asked, facts, hit, undefined, false);
-    } else {
-      const level = this.riskLevel(facts, hit.subjectText,
-        relationshipId, sessionId);
-      if (!level) {
-        result = this.refuse(MISSING, NAME_RISK);
-      } else {
-        const relationship = this.relationshipFor(facts, relationshipId);
-        result = this.authorize(asked, facts, hit, relationship,
-          level === 'HIGH');
-      }
-    }
-    log.debug("Leaving AgentDecision.decideAgent().");
-    return result;
-  }
-
-  /**
-   * Decides a subject that is not an agent. The second argument is
-   * the facts the route loaded. Context is not read.
-   *
-   * @param request - the AuthZEN question
-   * @param supplied - the loaded facts
-   * @returns a permit, or a denial with one sentence
-   */
-  private decideSupplied(request: unknown, supplied: unknown): Decision {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.decideSupplied().");
-    const facts = this.asObject(supplied);
-    const session = facts ? facts.session : undefined;
-    const risk = facts ? facts.risk : undefined;
-    let result: Decision;
-    if (!this.named(session, 'id')) {
-      result = this.refuse(MISSING, NAME_SESSION);
-    } else if (!this.named(risk, 'level')) {
-      result = this.refuse(MISSING, NAME_RISK);
-    } else {
-      const asked = this.asObject(request);
-      const subject = asked ? asked.subject : undefined;
-      const action = asked ? asked.action : undefined;
-      const resource = asked ? asked.resource : undefined;
-      result = authorization.decide({
-        subject: subject,
-        operation: this.named(action, 'name'),
-        resource: this.named(resource, 'id'),
-        relationship: facts ? facts.relationship : undefined,
-        capabilities: facts ? facts.capabilities : undefined,
-        policy: facts ? facts.policy : undefined,
-        realm: facts ? facts.realm : undefined
-      });
-    }
-    log.debug("Leaving AgentDecision.decideSupplied().");
-    return result;
-  }
-
-  /**
-   * Decides one AuthZEN evaluation.
-   *
-   * `request` is `{ subject, action, resource, context }`. `action`
-   * is `{ name }` or the operation string. `resource` is `{ id }` or
-   * the resource string. `supplied` is the server context. For a
-   * subject that is not an agent it is the loaded `relationship`,
-   * `session` (`{ id }` or the id), `risk` (`{ level }` or the
-   * level), `policy`, `capabilities`, and `realm`. For an agent it
-   * is the entry and the stores. Context is not read.
-   *
-   * @param request - the AuthZEN question
-   * @param supplied - the server context
-   * @returns a permit, or a denial with one sentence
-   */
-  decide(request: unknown, supplied: unknown): Decision {
-    const { log } = helpers;
+  decide(evaluation: Json, caller: Json): AgentAnswer | null {
+    const { log } = this.deps;
     log.debug("Entering AgentDecision.decide().");
-    const facts = this.asObject(supplied);
-    const asked = this.asObject(request);
-    const subject = asked ? asked.subject : undefined;
-    const lookup = this.agentEntry(subject, facts);
-    let result: Decision;
-    if (lookup.kind === 'closed') {
-      result = this.refuse(MISSING, NAME_SESSION);
-    } else if (lookup.kind === 'agent' && facts) {
-      result = this.decideAgent(asked, facts, lookup.hit);
-    } else {
-      result = this.decideSupplied(request, supplied);
+    const facts: Partial<Facts> = {
+      agentId: String(evaluation.subject.id),
+      operation: String(evaluation.action.name),
+      resource: String(evaluation.resource.id)
+    };
+    let verdict: Verdict;
+    try {
+      const held = this.agentOf(evaluation.subject);
+      if (!held) {
+        log.debug("Leaving AgentDecision.decide(). Not an agent.");
+        return null;
+      }
+      facts.agentId = URN + String(held.identifier).toLowerCase();
+      verdict = this.ask(held, evaluation.agent || {}, caller, facts);
+    } catch (e) {
+      log.debug("Caught in AgentDecision.decide(): " +
+        ((e && (e as Error).message) || e));
+      // A register that threw is a refusal, whichever it was: what it
+      // would have said is not known.
+      verdict = e instanceof Refusal
+        ? AgentDecision.refused(e.code, e.message)
+        : AgentDecision.refused('STS-AGENT-0442', 'a register could not ' +
+          'be read: ' + String((e && (e as Error).message) || e));
     }
-    log.debug("Leaving AgentDecision.decide().");
-    return result;
-  }
-
-  /**
-   * Registers no route. A later change is what puts `decide` on a
-   * route. The argument is accepted so that call site does not
-   * change shape, and it is not used.
-   *
-   * @param _app - the express app, unused until a route exists
-   */
-  registerRoutes(_app: unknown): void {
-    const { log } = helpers;
-    log.debug("Entering AgentDecision.registerRoutes().");
-    log.debug("Leaving AgentDecision.registerRoutes().");
+    log.debug("Leaving AgentDecision.decide(). " + verdict.permit);
+    return { verdict: verdict, facts: facts };
   }
 }
 
-const agentDecision = new AgentDecision();
+const shared = new AgentDecision(AgentDecision.defaultDeps());
 
-export = agentDecision;
+/**
+ * An AuthZEN question about an agent (#3028).
+ *
+ * @namespace
+ */
+export = {
+  AgentDecision: AgentDecision,
+  names: (subject: Json): boolean => shared.names(subject),
+  decide: (evaluation: Json, caller: Json): AgentAnswer | null =>
+    shared.decide(evaluation, caller)
+};

@@ -640,6 +640,8 @@ interface AdminApiDeps {
   loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
     ROUTES?: any[];
   };
+  // Directory → why an agent was permitted or refused (#3028).
+  loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
   // Directory → agent hosts, their holds, and the workload-evidence
@@ -987,6 +989,9 @@ class AdminApi {
       },
       loadAgentSessionsApi: function () {
         return require('./agent_sessions_api');
+      },
+      loadAgentDecisionsApi: function () {
+        return require('./agent_decisions_api');
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
@@ -3397,7 +3402,7 @@ class AdminApi {
             loadOpenPgpApi,
             loadAgentsApi,
             loadAgentDelegationsApi,
-            loadAgentSessionsApi,
+            loadAgentSessionsApi, loadAgentDecisionsApi,
             loadAgentStandingApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
@@ -11914,10 +11919,11 @@ class AdminApi {
       // one session does not end its delegation. No route table is
       // no rows, so a missing ROUTES does not stop the start.
       ...(loadAgentSessionsApi().ROUTES || []),
-      // DIRECTORY → STANDING APPROVAL (#3028). Enable is the
-      // security-administrator check inside the handler, and a realm
-      // administrator is refused there
-      // (`mgmt-api/agent_standing_api.ts`).
+      // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
+      // refused, read only (`mgmt-api/agent_decisions_api.ts`).
+      ...loadAgentDecisionsApi().ROUTES,
+      // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
+      // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
       // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
       // holds on them, and the workload-evidence link
@@ -14021,11 +14027,14 @@ class AdminApi {
             'This access token carries ' + ownerScope + ' and not ' +
             scopesWanted + ', so it is an OWNER\'s token, and an owner\'s ' +
             'token reaches only the operations on one role, group, service ' +
-            'account, application or agent it names — GET ' + BASE +
+            'account, application, agent or agent host it names — GET ' +
+            BASE +
             '/roles?role=, /groups?group=, /applications?application=, ' +
-            '/service-accounts?account= or /agents?agent=, and POST ' + BASE +
+            '/service-accounts?account=, /agents?agent= or ' +
+            '/agent-holds?host=, and POST ' + BASE +
             '/roles/{action}, /groups/{action}, /applications/{action}, ' +
-            '/users/{action} or /agents/{action} ' +
+            '/users/{action}, /agents/{action} or ' +
+            '/agent-holds/{place|restore} ' +
             'naming the object' + (owned ? ', in the realm that issued the ' +
             'token' : '') + '. A list is not one: what you own is ' +
             '/account-api/owned/{kind}. ' + req.method + ' ' +
@@ -14071,7 +14080,7 @@ class AdminApi {
               ? 'An owner\'s scope is authorized by owning something in ' +
                 'the realm that issued the token: be named an owner of a ' +
                 'role, group, service account or application there, or an ' +
-                'owner or operator of an agent'
+                'owner or operator of an agent or an agent host'
               : neededScope === 'xacml:pep-audit'
               // #1827: the remote PEPs' group, not a configured role.
               ? 'Put the PEP\'s entry in the group roles.remotePepGroup ' +
@@ -15112,6 +15121,22 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
       log.debug("Entering target().");
       log.debug("Leaving target().");
       return String(body.id || '');
+    } },
+  // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
+  // A restore names the hold, so its host is read from the hold as stored
+  // and never from the body.
+  { method: 'GET', kind: 'agent-host', path: '/agent-holds',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.host || '');
+    } },
+  { method: 'POST', kind: 'agent-host',
+    pattern: /^\/agent-holds\/(place|restore)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return require('./agent_holds_api').hostOf(body);
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {

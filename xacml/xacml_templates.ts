@@ -1077,6 +1077,59 @@ const RISK_RESPONSE = {
 };
 
 // ---------------------------------------------------------------------------
+// WHAT AN AGENT'S ACTION IS, TO A POLICY (#3028). The facts the
+// `agent-authorization` policy is asked about, each read from this service's
+// own registers when the question is asked and never from the request
+// (`xacml/agent_boundary.ts`).
+// ---------------------------------------------------------------------------
+/**
+ * The attribute identifiers of an agent, its delegation and its execution
+ * session. The first five are the subject's, the rest the environment's.
+ */
+const AGENT_ATTRIBUTE = {
+  // Who owns the agent and who answers for it, as the register names them.
+  OWNER: 'urn:sts:xacml:agent:owner',
+  SPONSOR: 'urn:sts:xacml:agent:sponsor',
+  // `active` or `restricted`: an agent in any other state is refused before
+  // a policy is asked.
+  LIFECYCLE: 'urn:sts:xacml:agent:lifecycle',
+  // What the agent says it can do: a description, and never a grant.
+  CAPABILITY: 'urn:sts:xacml:agent:capability',
+  // The SPIFFE IDs of its usable workload credentials.
+  WORKLOAD: 'urn:sts:xacml:agent:workload',
+  // The delegation being decided, who granted it, and the person or
+  // application its chain begins with.
+  DELEGATION: 'urn:sts:xacml:agent:delegation',
+  DELEGATOR: 'urn:sts:xacml:agent:delegator',
+  PRINCIPAL: 'urn:sts:xacml:agent:principal',
+  // How many delegations stand between that principal and this agent: 1 for
+  // an agent they delegated to themselves. An integer.
+  DEPTH: 'urn:sts:xacml:agent:delegation-depth',
+  // The execution session, and the agent hosts the agent's clients run on.
+  SESSION: 'urn:sts:xacml:agent:session',
+  HOST: 'urn:sts:xacml:agent:host',
+  // `LOW` or `HIGH`.
+  RISK: 'urn:sts:xacml:agent:risk-level',
+  // `not-required`, or `approved` when the delegation asks for an approval
+  // and this transaction has one. One without it never reaches a policy.
+  APPROVAL: 'urn:sts:xacml:agent:approval',
+  // What is asked: `issue`, `renew`, `use`, `act`, `open-session`. The
+  // action's, beside its action-id, which is the operation where there is
+  // one. Then the scope and the audience asked about, where there is one.
+  ACTION: 'urn:sts:xacml:agent:action',
+  SCOPE: 'urn:sts:xacml:agent:scope',
+  AUDIENCE: 'urn:sts:xacml:agent:audience',
+  // The door: its protocol (`oauth`, `gnap`, `ws-trust`, `authzen`,
+  // `oid4vc`) and its grant type.
+  DOOR: 'urn:sts:xacml:agent:door',
+  GRANT: 'urn:sts:xacml:agent:grant',
+  // What the principal is (`person`, `application`, `group`, `agent`), and
+  // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
+  PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind'
+};
+
+// ---------------------------------------------------------------------------
 // WHAT A RECEIVED SIGNAL IS, TO A POLICY (#62, 2026-09-22) — the environment
 // the `signal-response` policy is asked about when this service's own console
 // or portal RECEIVES a Security Event Token on its stream and it verified.
@@ -4390,6 +4443,127 @@ const TEMPLATES: TemplateRow[] = [
   },
   {
     // -----------------------------------------------------------------------
+    // WHAT AN AGENT MAY DO WITH ITS DELEGATION (#3028).
+    //
+    // The delegation has already covered the operation and the resource when
+    // this is asked, so a rule here only takes away. DENY-OVERRIDES: a rule
+    // that refuses wins over every rule that permits, whatever the order.
+    //
+    // EVERY FACT IS A REQUIRED DESIGNATOR. An absent one is an Indeterminate,
+    // which the enforcement point refuses, where an empty bag would make a
+    // Deny rule quietly not match.
+    // -----------------------------------------------------------------------
+    id: 'agent-authorization',
+    label: 'Agent authorization (AI agents)',
+    blurb: 'What an AI agent may do with a delegation it holds. The ' +
+           'delegation says which operations and resources; this policy can ' +
+           'only take some of them away, by risk, by how far the ' +
+           'delegation has been passed on, or by operation.',
+    what: 'Produces one Permit rule for an agent in the lifecycle states ' +
+          'given, and a Deny rule for each answer below that names ' +
+          'something, under deny-overrides. The entry that decides is ' +
+          'the one named agent-authorization.',
+    parameters: [
+      { name: 'lifecycles', label: 'Lifecycle states permitted',
+        dflt: 'active, restricted', type: 'string',
+        help: 'Comma separated. An agent in any state but active and ' +
+              'restricted is refused whatever this says.' },
+      { name: 'refuseRisk', label: 'Risk levels refused', dflt: 'HIGH',
+        type: 'string',
+        help: 'Comma separated: LOW, HIGH. An agent with no risk recorded ' +
+              'is LOW. "none" builds no such rule.' },
+      { name: 'maximumDepth', label: 'Most delegations in a chain',
+        dflt: '', type: 'string',
+        help: 'A whole number. 1 permits only an agent the person ' +
+              'delegated to themselves. Empty leaves the bound to the ' +
+              'delegations.' },
+      { name: 'deniedOperations', label: 'Operations no agent may do',
+        dflt: '', type: 'string',
+        help: 'Comma separated operation names, as a delegation spells ' +
+              'them. Empty builds no such rule.' }
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildAgentAuthorization().');
+      const given = answers || {};
+      const listed = function (name: string, dflt: string): string[] {
+        log.debug("Entering listed(). " + name);
+        log.debug("Leaving listed().");
+        return B.listOf(given[name] === undefined ? dflt : given[name]);
+      };
+      const subject = model.CATEGORY.ACCESS_SUBJECT;
+      const env = model.CATEGORY.ENVIRONMENT;
+      const rules: any[] = [];
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any): void {
+        log.debug("Entering rule(). " + slug);
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, obligations: [], advice: [] });
+        log.debug("Leaving rule().");
+      };
+      const oneOf = function (category: string, id: string,
+                              values: string[]): any {
+        log.debug("Entering oneOf().");
+        log.debug("Leaving oneOf().");
+        return B.apply(F1 + 'string-at-least-one-member-of', [
+          B.requiredDesignator(category, id, TYPE.STRING),
+          B.apply(F1 + 'string-bag', values.map(function (one) {
+            return B.value(TYPE.STRING, one);
+          }))]);
+      };
+      const denied = listed('deniedOperations', '');
+      if (denied.length) {
+        rule('denied-operation', model.EFFECT.DENY, 'No agent may do ' +
+             denied.join(', ') + '.',
+             oneOf(model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID, denied));
+      }
+      // The word, because an empty answer is the default (`build()`).
+      const risks = listed('refuseRisk', 'HIGH').filter(function (one) {
+        return one !== 'none';
+      });
+      if (risks.length) {
+        rule('risk', model.EFFECT.DENY, 'Refuse an agent whose risk is ' +
+             risks.join(' or ') + '.', oneOf(env, AGENT_ATTRIBUTE.RISK,
+                                              risks));
+      }
+      const depth = String(given.maximumDepth === undefined ? ''
+        : given.maximumDepth).trim();
+      if (depth) {
+        // Not a number: the engine cannot read the literal, so every
+        // question is an Indeterminate and is refused.
+        rule('depth', model.EFFECT.DENY, 'Refuse a chain of more than ' +
+             depth + ' delegation(s).',
+             B.apply(F1 + 'integer-greater-than', [
+               B.apply(F1 + 'integer-one-and-only', [
+                 B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
+                                      TYPE.INTEGER)]),
+               B.value(TYPE.INTEGER, depth)]));
+      }
+      const states = listed('lifecycles', 'active, restricted');
+      rule('delegated', model.EFFECT.PERMIT, 'Permit what the delegation ' +
+           'covers to an agent that is ' + states.join(' or ') + '.',
+           oneOf(subject, AGENT_ATTRIBUTE.LIFECYCLE, states));
+      log.debug('Leaving buildAgentAuthorization(). ' + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'THE AGENT AUTHORIZATION POLICY. Asked for every ' +
+                     'action of an AI agent that its delegation already ' +
+                     'covers. It can refuse one of those actions and can ' +
+                     'never add one. Deleting or disabling it refuses ' +
+                     'every agent.',
+        combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
     // THE ACCESS-CONTROL POLICY (2026-09-06). The second of this service's own
     // two, and the sibling of `role-issuance` above.
     //
@@ -4549,6 +4723,14 @@ const TEMPLATES: TemplateRow[] = [
               'reach it by this rule too, and whatever is listed here an ' +
               'operator never changes the owner, the sponsor or the ' +
               'operators. Never create.' },
+      { name: 'ownerAgentHostActions',
+        label: 'What an owner or an operator may do on an agent host',
+        dflt: 'read, place, restore', type: 'list',
+        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028): hold every agent ' +
+              'acting for one person on that host, and restore them. An ' +
+              'operator who is the person held cannot restore the hold, ' +
+              'whatever is listed here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4877,7 +5059,9 @@ const TEMPLATES: TemplateRow[] = [
           'read, update, activate, suspend, resume, restrict, expire, ' +
           'revoke, terminate, issueCredential, rotateCredential, ' +
           'activateCredential, suspendCredential, revokeCredential, ' +
-          'attestWorkload')
+          'attestWorkload'),
+        'agent-host': listedOr('ownerAgentHostActions',
+          'read, place, restore')
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —
@@ -5881,6 +6065,10 @@ class XacmlTemplates {
    */
   static readonly SIGNAL_RESPONSE = SIGNAL_RESPONSE;
   /**
+   * The attribute identifiers of an agent and its delegation (#3028).
+   */
+  static readonly AGENT_ATTRIBUTE = AGENT_ATTRIBUTE;
+  /**
    * The template table.
    */
   static readonly TEMPLATES = TEMPLATES;
@@ -6050,6 +6238,7 @@ export = {
   RISK_RESPONSE: XacmlTemplates.RISK_RESPONSE,
   SIGNAL_ATTRIBUTE: XacmlTemplates.SIGNAL_ATTRIBUTE,
   SIGNAL_RESPONSE: XacmlTemplates.SIGNAL_RESPONSE,
+  AGENT_ATTRIBUTE: XacmlTemplates.AGENT_ATTRIBUTE,
   TEMPLATES: XacmlTemplates.TEMPLATES,
   lookup: slot.forward('lookup'),
   build: slot.forward('build'),

@@ -3,33 +3,34 @@
 
 'use strict';
 //
-// portal/portal_agent_approvals.ts — APPROVAL TASKS AND NOTIFICATIONS
-// (#3028).
+// portal/portal_agent_approvals.ts — APPROVAL TASKS (#3028).
 //
-// Two lists, not one page and not CIBA. `/portal/agent-approvals` is
-// the work waiting for the signed-in person. `/portal/agent-notifications`
-// is what they are told. Each page is twenty rows, the same size as
-// Resources I own (`PortalProperties.PER_PAGE`). CIBA stays on
-// `/portal/ciba`. AuthZEN access requests stay on
+// `/portal/agent-approvals` is the transactions that wait for the signed-in
+// person (`common/agent_approvals.ts`), and where they approve or deny one.
+// What they were told is `portal_agent_notices.ts`. A page is twenty
+// rows. CIBA stays on `/portal/ciba`, and AuthZEN access requests on
 // `/portal/access-requests`.
 //
-// THE PERSON IS THE TOKEN. A row is kept against the username or the
-// subject the account gate already resolved. The query and the body
-// do not name whose list this is, and an email is not read. Recording
-// a row is a method of this module for the engines that already decided
-// the person. It is not an account operation an agent can call.
+// THE PERSON IS THE TOKEN'S, and a form names a request. The query and the
+// body do not say whose list this is. A request that was not put to this
+// person is refused as one that does not exist.
 //
-// The rows live on this instance. Nothing here writes the standing
-// policy or a hold. complete() spends one approval by calling
-// approvals.redeem and does not call ask. It is not an account
-// operation and not an HTTP door.
+// AN AGENT NEVER ANSWERS. A token issued to an agent's own client, or one
+// that names an agent or a delegation, is refused whoever its subject is: a
+// delegation can carry `account:manage`, and the subject of its token is the
+// very person who has to approve.
+//
+// AN APPROVAL NEEDS A RECENT SIGN-IN, and a phishing-resistant one where the
+// delegation says `webauthn`. What the session proved is read from the
+// sign-on session, never from the request. A denial needs neither: it stops
+// something, and nobody should have to sign in again to do that.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import PortalProperties = require('./properties');
+import HttpStatus = require('../common/http_status');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -38,15 +39,17 @@ type AccountCaller = import('../types/account-api').AccountCaller;
 
 const PER_PAGE = PortalProperties.PER_PAGE;
 
+// The standing approvals the page draws.
+const STANDING_SHOWN = 50;
+
 interface ApprovalDeps {
   log: { debug(message: string): void };
-}
-
-interface ApprovalRow {
-  id: string;
-  subject: string;
-  summary: string;
-  at: string;
+  approvals: () => Json;
+  standing: () => Json;
+  agents: () => Json;
+  stepUp: () => Json;
+  authn: () => Json;
+  setting: (key: string) => number;
 }
 
 // The query the served account document will state, once
@@ -69,13 +72,9 @@ function querySchema(operationId: string): Json {
 }
 
 /**
- * The approval tasks and the notifications of the signed-in person
- * (#3028). Each list is its own account operation.
+ * The approval tasks of the signed-in person (#3028).
  */
 class PortalAgentApprovals {
-  private readonly tasks: ApprovalRow[] = [];
-  private readonly notices: ApprovalRow[] = [];
-
   /**
    * Builds the module over its logger.
    *
@@ -96,139 +95,16 @@ class PortalAgentApprovals {
       "Entering PortalAgentApprovals.defaultDeps().");
     helpers.log.debug(
       "Leaving PortalAgentApprovals.defaultDeps().");
-    return { log: helpers.log };
-  }
-
-  /**
-   * Keeps one row for a person the server already named. An empty
-   * subject is not stored: it would match a caller the gate did not
-   * resolve.
-   *
-   * @param list - the tasks or the notices
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`, when the caller has them
-   * @returns the row that was kept, or an empty row
-   */
-  private keep(list: ApprovalRow[], subject: string,
-               fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.keep().");
-    const who = String(subject || '').trim();
-    if (!who) {
-      log.debug("Leaving PortalAgentApprovals.keep(). No subject.");
-      return { id: '', subject: '', summary: '', at: '' };
-    }
-    const given = fields && typeof fields.id === 'string' ?
-      fields.id.trim() : '';
-    const row: ApprovalRow = {
-      id: given || nodeCrypto.randomUUID(),
-      subject: who,
-      summary: String((fields && fields.summary) || '').slice(0, 256),
-      at: new Date().toISOString()
+    return {
+      log: helpers.log,
+      approvals: (): Json => require('../common/agent_approvals'),
+      standing: (): Json => require('../common/agent_standing'),
+      agents: (): Json => require('../common/agents'),
+      stepUp: (): Json => require('../oauth-oidc/step_up'),
+      authn: (): Json => require('../authn/authn'),
+      setting: (key: string): number =>
+        Number(require('../common/config').value(key))
     };
-    list.push(row);
-    log.debug("Leaving PortalAgentApprovals.keep().");
-    return row;
-  }
-
-  /**
-   * Records one approval task for a person. Not an HTTP door.
-   *
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`
-   * @returns the row
-   */
-  recordTask(subject: string, fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.recordTask().");
-    const row = this.keep(this.tasks, subject, fields || {});
-    log.debug("Leaving PortalAgentApprovals.recordTask().");
-    return row;
-  }
-
-  /**
-   * Records one notification for a person. Not an HTTP door.
-   *
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`
-   * @returns the row
-   */
-  recordNotice(subject: string, fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.recordNotice().");
-    const row = this.keep(this.notices, subject, fields || {});
-    log.debug("Leaving PortalAgentApprovals.recordNotice().");
-    return row;
-  }
-
-  /**
-   * Spends one approval. The approver is `caller.subject` — empty
-   * when the gate did not resolve one, and never the username and
-   * never a presented approver. The amr is the ceremony the portal
-   * already verified. The transaction fields are the ones presented,
-   * not a stored task, notice or approval. This calls
-   * approvals.redeem and does not call ask. It is not an account
-   * operation and not an HTTP door.
-   *
-   * @param caller - `{ subject, username }`, and `credential` when
-   *   the gate resolved one
-   * @param ceremony - `{ amr }` from that verified ceremony
-   * @param presented - the transaction fields the person presented
-   * @returns the promise redeem returns
-   */
-  complete(caller: Json, ceremony: Json, presented: Json):
-      Promise<Json> {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.complete().");
-    let approvals: Json = null;
-    try {
-      // Method-local so a missing store is this call's refusal,
-      // not a failure to load the portal module.
-      approvals = require('../common/agent_approvals');
-    } catch (e) {
-      log.debug("Caught in PortalAgentApprovals.complete(): " +
-        ((e && e.message) || e));
-      const refusal = {
-        ok: false,
-        errors: ['The approval does not match the transaction.']
-      };
-      log.debug("Leaving PortalAgentApprovals.complete().");
-      return Promise.resolve(refusal);
-    }
-    let given: Json = {};
-    if (presented && typeof presented === 'object' &&
-        !Array.isArray(presented)) {
-      given = presented;
-    }
-    // Absent stays absent. Nothing is copied off a stored row, and
-    // the presented approver and amr are not evidence.
-    const body: Json = {
-      approvalId: given.approvalId,
-      paymentId: given.paymentId,
-      amount: given.amount,
-      payee: given.payee,
-      agentId: given.agentId,
-      relationshipId: given.relationshipId,
-      delegator: given.delegator,
-      operation: given.operation,
-      resource: given.resource
-    };
-    let subject = '';
-    if (caller && typeof caller.subject === 'string') {
-      subject = caller.subject;
-    }
-    let credential: Json = undefined;
-    if (caller) {
-      credential = caller.credential;
-    }
-    const evidence = {
-      approver: subject,
-      amr: ceremony && ceremony.amr,
-      credential: credential
-    };
-    const pending = approvals.redeem(body, evidence);
-    log.debug("Leaving PortalAgentApprovals.complete().");
-    return pending;
   }
 
   /**
@@ -253,37 +129,271 @@ class PortalAgentApprovals {
   /**
    * One page of the rows that name this person, and nobody else.
    *
-   * @param kind - `tasks` or `notices`
    * @param caller - the signed-in person
    * @param query - `page`
    * @returns `{ kind, rows, paging }`
    */
-  private page(kind: string, caller: AccountCaller | null,
-               query: Json): Json {
+  private page(caller: AccountCaller | null, query: Json): Json {
     const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.page(). " + kind);
+    log.debug("Entering PortalAgentApprovals.page().");
     const username = caller ? String(caller.username || '') : '';
-    const sub = caller ? String(caller.sub || '') : '';
-    const source = kind === 'notices' ? this.notices : this.tasks;
-    let mine: ApprovalRow[] = [];
-    if (username || sub) {
-      mine = source.filter(function (row: ApprovalRow): boolean {
-        return row.subject === username ||
-          (sub !== '' && row.subject === sub);
-      });
-    }
+    const mine: Json[] = username
+      ? this.deps.approvals().waitingFor(username) : [];
     const pages = Math.max(1, Math.ceil(mine.length / PER_PAGE));
     const asked = this.pageOf(query);
     const at = Math.min(pages, asked);
-    const shown = mine.slice((at - 1) * PER_PAGE, at * PER_PAGE);
+    const self = this;
+    const shown = mine.slice((at - 1) * PER_PAGE, at * PER_PAGE)
+      .map(function (row: Json): Json {
+        return self.task(row);
+      });
+    const standing = username
+      ? this.repeating(username) : [];
     log.debug("Leaving PortalAgentApprovals.page(). " +
       mine.length + " row(s).");
-    return {
-      kind: kind,
+    return Object.assign({
+      kind: 'tasks',
       rows: shown,
       paging: { page: at, pages: pages, per: PER_PAGE,
                 total: mine.length }
+    }, {
+      standing: standing.slice(0, STANDING_SHOWN).map(
+        function (row: Json): Json {
+          return self.standingRow(row);
+        }),
+      standingTotal: standing.length
+    });
+  }
+
+  /**
+   * One request, with the agent's name and what may be let repeat.
+   *
+   * @param row - the request
+   * @returns the row the page draws
+   */
+  private task(row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.task().");
+    const repeat = row.state === 'pending'
+      ? this.deps.approvals().offer(row.agentId) : null;
+    log.debug("Leaving PortalAgentApprovals.task().");
+    return Object.assign({ agentName: this.nameOf(row.agentId) }, row,
+      repeat ? { repeat: repeat } : {});
+  }
+
+  /**
+   * The standing approvals still good that a person gave, or that let an
+   * agent act for them.
+   *
+   * @param username - the person
+   * @returns the approvals, newest first
+   */
+  private repeating(username: string): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.repeating().");
+    const out = this.deps.standing().listFor(username).filter(
+      function (row: Json): boolean {
+        return row.state === 'active';
+      });
+    log.debug("Leaving PortalAgentApprovals.repeating(). " + out.length);
+    return out;
+  }
+
+  // The members the portal shows of a standing approval.
+  private standingRow(row: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.standingRow().");
+    log.debug("Leaving PortalAgentApprovals.standingRow().");
+    return {
+      id: row.id, agentId: row.agentId, agentName: this.nameOf(row.agentId),
+      relationshipId: row.relationshipId, operation: row.operation,
+      resource: row.resource, limits: row.limits, scopes: row.scopes,
+      audiences: row.audiences, chosenBy: row.chosenBy, runs: row.runs,
+      maxRuns: row.maxRuns, at: row.at, endsAt: row.endsAt
     };
+  }
+
+  /**
+   * The name an agent is registered under, or ''. The row carries its id.
+   *
+   * @param agentId - the agent
+   * @returns the name
+   */
+  private nameOf(agentId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.nameOf().");
+    let out = '';
+    try {
+      const found = this.deps.agents().list({
+        agent: String(agentId).replace(/^urn:uuid:/i, '') });
+      out = String((found && found.agent && found.agent.displayName) || '');
+    } catch (e) {
+      // The row is drawn by the agent's id.
+      log.debug("Caught in PortalAgentApprovals.nameOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving PortalAgentApprovals.nameOf().");
+    return out;
+  }
+
+  /**
+   * Whether the caller's token is a person's own. A register that cannot
+   * say which client is an agent's is a no.
+   *
+   * @param caller - the gate's caller
+   * @returns true for a person signed in through an ordinary client
+   */
+  private isPersonsOwn(caller: AccountCaller): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.isPersonsOwn().");
+    let yes = false;
+    try {
+      const owner = caller.clientId
+        ? this.deps.agents().agentForOauthClient(caller.clientId) : null;
+      yes = !!owner && owner.ok === true && !owner.agentId &&
+        caller.delegated === false;
+    } catch (e) {
+      log.debug("Caught in PortalAgentApprovals.isPersonsOwn(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving PortalAgentApprovals.isPersonsOwn(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The sign-in an approval needs, or null when the session proved it.
+   *
+   * @param request - the request, as `requestFor()` answers it
+   * @param signOn - the sign-on session behind the token, or null
+   * @returns `{ acrValues, prompt, maxAge }`, or null
+   */
+  private signInNeeded(request: Json, signOn: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.signInNeeded().");
+    const acr = request.approval === 'webauthn' ? ['phr'] : [];
+    const maxAge = this.deps.setting('agents.approvalAuthenticationAgeS');
+    // No session proves nothing, whatever the policy asks.
+    const met = !!signOn && this.deps.stepUp().assessSession(
+      { acrValues: acr, maxAge: maxAge }, signOn).met === true;
+    log.debug("Leaving PortalAgentApprovals.signInNeeded(). " + !met);
+    return met ? null
+      : { acrValues: acr.join(' '), prompt: 'login', maxAge: maxAge };
+  }
+
+  /**
+   * POST: revokes a standing approval of the person's.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param id - the standing approval
+   * @returns the answer
+   */
+  private async revoke(ctx: AccountContext, res: Json,
+                       caller: AccountCaller, id: string):
+                       Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.revoke().");
+    const mine = this.repeating(caller.username).some(
+      function (row: Json): boolean {
+        return row.id === id;
+      });
+    // What is somebody else's is not there, for this person.
+    const done = await this.deps.standing().revoke(mine ? id : '',
+      caller.username);
+    if (done.ok !== true) {
+      log.debug("Leaving PortalAgentApprovals.revoke(). Refused.");
+      const code = ctx.errorCodes.codeOf(done) || 'STS-AGENT-0206';
+      // error-code: none — the engine's own code, read off the refusal
+      return ctx.refuse(res, code === 'STS-AGENT-0213'
+        ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST, code,
+        done.errors);
+    }
+    log.debug("Leaving PortalAgentApprovals.revoke().");
+    return ctx.json(res, 200, { ok: true,
+      message: ctx.translatorFor(caller.username)
+        .text('portalAgents.standing.revoked') });
+  }
+
+  /**
+   * What a person asked to let repeat, or null. A form sends text: a whole
+   * number becomes one, and anything else stays what it was, to be refused.
+   *
+   * @param body - the checked body
+   * @returns `{ days, runs, limits }`, or null
+   */
+  private repeatOf(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.repeatOf().");
+    const whole = function (value: Json): Json {
+      return value === undefined || value === '' ? undefined
+        : (/^[0-9]{1,8}$/.test(String(value)) ? Number(value) : value);
+    };
+    log.debug("Leaving PortalAgentApprovals.repeatOf().");
+    return body.standing === 'yes' ? { days: whole(body.days),
+      runs: whole(body.runs), limits: body.limits } : null;
+  }
+
+  /**
+   * POST: the person's answer to one request.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body: `action` and `id`
+   * @returns the answer
+   */
+  private async answer(ctx: AccountContext, res: Json,
+                       caller: AccountCaller, body: Json):
+                       Promise<unknown> {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentApprovals.answer().");
+    if (!this.isPersonsOwn(caller)) {
+      log.debug("Leaving PortalAgentApprovals.answer(). An agent's token.");
+      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0504',
+        'An agent cannot answer. Sign in to the user portal yourself.');
+    }
+    if (body.action === 'revoke') {
+      log.debug("Leaving PortalAgentApprovals.answer(). A revocation.");
+      return this.revoke(ctx, res, caller, body.id);
+    }
+    const approvals = this.deps.approvals();
+    const approve = body.action === 'approve';
+    const request = approve
+      ? approvals.requestFor(body.id, caller.username) : null;
+    const needed = request ? this.signInNeeded(request, caller.signOn)
+      : null;
+    if (needed) {
+      log.debug("Leaving PortalAgentApprovals.answer(). Sign in again.");
+      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0503',
+        'Approving this transaction needs a recent sign-in' +
+        (needed.acrValues ? ' with a passkey or a security key' : '') +
+        '. Sign in again, then approve it.', { stepUp: needed });
+    }
+    const proved = this.deps.authn().sessionView(caller.signOn || {});
+    const answered = await approvals.answer(body.id, caller.username,
+      approve, { amr: proved.methods || [],
+                 standing: this.repeatOf(body) });
+    if (answered.ok !== true) {
+      const code = ctx.errorCodes.codeOf(answered) || 'STS-AGENT-0499';
+      const unsaved = code === 'STS-AGENT-0501';
+      if (unsaved) {
+        res.set('Retry-After',
+          String(PortalProperties.ANSWER_RETRY_AFTER_S));
+      }
+      log.debug("Leaving PortalAgentApprovals.answer(). Refused.");
+      // error-code: none — the engine's own code, read off the refusal
+      return ctx.refuse(res, unsaved ? HttpStatus.SERVICE_UNAVAILABLE
+        : HttpStatus.BAD_REQUEST, code, answered.errors);
+    }
+    const t = ctx.translatorFor(caller.username);
+    log.debug("Leaving PortalAgentApprovals.answer(). " + answered.state);
+    const given = answered.standing;
+    return ctx.json(res, 200, { ok: true, message: given
+      ? t.text('portalAgents.standing.given', { runs: given.maxRuns,
+        until: t.date(Date.parse(given.endsAt)) }) : approve
+      ? t.text('portalAgents.approvals.approved')
+      : t.text('portalAgents.approvals.denied') });
   }
 
   /**
@@ -306,18 +416,16 @@ class PortalAgentApprovals {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return ctx.json(res, 200,
-            self.page('tasks', caller, query));
+            self.page(caller, query));
         } },
-      { method: 'GET', path: ctx.BASE + '/agent-notifications',
-        operationId: 'getAgentNotifications',
-        tag: 'Notifications', access: 'person',
-        mirrors: 'GET ' + ctx.PORTAL + '/agent-notifications',
-        query: querySchema('getAgentNotifications'),
-        handler: function (req, res, caller, input): unknown {
-          const query = (input && input.query) ||
-            (req && req.query) || {};
-          return ctx.json(res, 200,
-            self.page('notices', caller, query));
+      { method: 'POST', path: ctx.BASE + '/agent-approvals',
+        operationId: 'answerAgentApproval',
+        tag: 'Approval tasks', access: 'person',
+        mirrors: 'POST ' + ctx.PORTAL + '/agent-approvals',
+        body: ModelZod.body('account', 'answerAgentApproval'),
+        handler: function (_req, res, caller, input): unknown {
+          return self.answer(ctx, res, caller as AccountCaller,
+            (input && input.body) || {});
         } }
     ];
     log.debug("Leaving PortalAgentApprovals.accountOperations().");
@@ -334,7 +442,7 @@ const slot = new InstanceSlot<PortalAgentApprovals>(
 slot.buildNowUnlessDeferred();
 
 /**
- * Approval tasks and notifications for the signed-in person (#3028).
+ * Approval tasks for the signed-in person (#3028).
  * @namespace
  */
 export = {

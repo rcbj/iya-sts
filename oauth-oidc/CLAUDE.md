@@ -6999,24 +6999,55 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**The transaction to approve is the request's `authorization_details`, never
+a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
+accepted at the token exchange alone, and `withoutStrayTransaction()` refuses
+one that no approval covered, because the token would carry it as if one had.
+
+**A person's own grant to an agent's client is an exchange in effect.** The
+code, device and CIBA grants, and `cibaPushTokens()`, ask
+`agentPersonGrant()` before they spend what they redeem; consent is not a
+delegation. `AgentRenewal.personRefusal()` stops the person earlier (rcbj,
+2026-12-23): at the authorization endpoint above consent, on the device page
+and its approval, and at `bc-authorize`. `refuseUndelegated()` in `issue()` is the backstop: a grant that
+names no relationship mints an agent's client nothing but its own
+client-credentials token, so a new grant is refused until it asks.
+
 **A renewal is decided again** (`agent_renewal.ts`). `agent_binding`, inside
 the refresh token's JWE, names the relationship and what the first token said
 of the agent; GNAP's rotation and release ask the same class. Where an
 approval was spent there is no refresh token, because the approval was for one
-transaction. An execution session this process does not hold is not a
-refusal there: those sessions are one process's memory.
+transaction. An execution session that has ended refuses, and the same class
+answers introspection and every door a derived token comes back to (`ended()`).
+**A token has what its delegator still holds**: introspection and this
+service's own resource endpoints read the scope claim through
+`AgentRenewal.use()`, and a token with no scope left, or for no API left, has ended. RFC 7662
+section 2.2 lets the answer differ from the token. A permission is matched
+under its bare name only on a token for its own API.
+
+**What the delegation allows is the PDP's to answer** (`xacml/CLAUDE.md`, *THE
+TWO AGENT POLICIES*). A grant checks that its request is whole and in time, and
+asks `common/agent_issuance.ts` for the rest: `agent_projection.ts` binds the
+subject token, `agent_workload_grant.ts` and `agent_identity_assertion.ts` read
+theirs, and none compares a scope with a delegation. An agent's own
+`client_credentials` token asks too, and carries `sts_agent`, so that a later
+use can be decided. **A hold stops a live token while it stands**, and the
+same token is good again once it is lifted.
 
 **An agent acting for an agent is issued on the stored row between them**
-(`onwardDelegation()`). The presented token's `relationshipId` says which row
-it was issued on; the next row must be live, have that one as its parent, and
-lead back to a delegation the subject made. Only a token this realm signed is
-asked (`ownSubject`): development reads others unverified. The `act` chain is
-not read for it, because the chain is not authority.
+(`agent_exchange.ts`, `onward()`, at every door). The presented token's
+`relationshipId` says which row it was issued on; the next row must be live,
+have that one as its parent, and lead back to a delegation the subject made.
+Only a token this realm signed is asked (`ownSubject`): development reads
+others unverified. The `act` chain is not read for it, because the chain is
+not authority.
 
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
 through `parent`. The first live delegation that happens to name the presenter
-(`issuedAct()`) is only for the doors that hold no relationship id. A refresh
-that carries a scope, an audience or a resource the delegation no longer
-passes on is refused rather than narrowed (`AgentRenewal`, `STS-AGENT-0352`),
-so a client learns that it lost something.
+(`issuedAct()`) is only for a token with no relationship id. GNAP's `act` is
+still the chain of deriving clients, each agent's own client named as the agent
+(`gnap/CLAUDE.md`). A refresh or a GNAP rotation that carries a scope, an
+audience or a resource the delegation no longer passes on is refused rather
+than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
+lost something.

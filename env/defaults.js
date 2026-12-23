@@ -834,6 +834,7 @@ var config = {
     paranoidSpiffeAttestation: true,                                                                                                       // Paranoid: a SPIFFE node attestor's certificate
     paranoidPkinit: true,                                                                                                                  // Paranoid: a PKINIT client certificate
     paranoidPivAttestation: true,                                                                                                          // Paranoid: a YubiKey PIV key attestation chain
+    paranoidOpenpgpAttestation: true,                                                                                                      // Paranoid: a YubiKey OpenPGP key attestation chain
     paranoidPivCard: true,                                                                                                                 // Paranoid: an outside PIV or CAC card mapped by card UUID
     paranoidEnrollmentCredential: true,                                                                                                    // Paranoid: a certificate presented to enroll or renew
     paranoidVcKeyAttestation: true,                                                                                                        // Paranoid: an OpenID4VCI key attestation chain
@@ -949,6 +950,8 @@ var config = {
     challengeLifetimeS: 600,                                                                                                                                                                                                                                                                                                                        // Registration challenge lifetime (seconds)
     signatureSkewS: 300,                                                                                                                                                                                                                                                                                                                            // Proof signature clock skew (seconds)
     algorithms: "ML-DSA-65+Ed25519,ML-DSA-87+Ed448,SLH-DSA-SHAKE-128s,SLH-DSA-SHAKE-128f,SLH-DSA-SHAKE-256s,ML-KEM-768+X25519,ML-KEM-1024+X448,ed25519,ed448,eddsaLegacy/ed25519Legacy,ecdsa/nistP256,ecdsa/nistP384,ecdsa/nistP521,rsaSign,rsaEncryptSign,x25519,x448,ecdh/curve25519Legacy,ecdh/nistP256,ecdh/nistP384,ecdh/nistP521,rsaEncrypt", // Algorithms accepted
+    requireAttestation: false,                                                                                                                                                                                                                                                                                                                      // Require a device attestation for OpenPGP keys
+    attestationAnchors: "",                                                                                                                                                                                                                                                                                                                         // OpenPGP attestation roots (PEM)
     pqcOnly: false,                                                                                                                                                                                                                                                                                                                                 // Register post-quantum keys only
     pqcAlongsideClassical: false,                                                                                                                                                                                                                                                                                                                   // Post-quantum key alongside a classical one
     minRsaBits: 3072                                                                                                                                                                                                                                                                                                                                // Smallest RSA OpenPGP key
@@ -2182,7 +2185,10 @@ var config = {
 
   // --- Agents ----------------------------------------------------------
   agents: {
-    requireAttestation: false  // Require a current attestWorkload digest
+    requireAttestation: false,       // Require a current attestWorkload digest
+    approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
+    approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
+    approvedTokenLifetimeS: 300      // Approved transaction token lifetime (seconds)
   },
 };
 

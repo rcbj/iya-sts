@@ -52,7 +52,8 @@ const applications = require('../common/applications');
 const adminActions = require('../admin-core/admin_actions');
 const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
-const toolPolicy = require('../xacml/agent_tool_policy');
+const verdicts = require('../xacml/agent_verdicts');
+const question = require('../common/agent_question');
 const xacmlStore = require('../xacml/xacml_store');
 const RevokingWrites = require('../common/revoking_writes');
 const merge = require('../persistence/directory_merge');
@@ -129,6 +130,7 @@ function grant(from, to, sponsor, extra) {
   log.debug('Entering grant().');
   const made = delegations.grant(Object.assign({
     delegator: from, delegate: to, sponsor: sponsor,
+    operations: ['read'],
     scopes: ['openid'], expiresAt: FUTURE
   }, extra || {}));
   log.debug('Leaving grant().');
@@ -310,7 +312,8 @@ function family(who, extra) {
   const parent = grant(who.dn, a, who.dn, Object.assign({
     depth: 2, delegates: [b] }, extra || {}));
   const child = grant(a, b, who.dn, { parent: idOf(parent),
-    scopes: (extra || {}).scopes || ['openid'] });
+    scopes: (extra || {}).scopes || ['openid'],
+    operations: (extra || {}).operations || ['read'] });
   log.debug('Leaving family().');
   return { a: a, b: b, parent: idOf(parent), child: idOf(child),
            made: [parent, child] };
@@ -490,9 +493,10 @@ function permissions(t) {
 
 function judged(kin) {
   log.debug('Entering judged().');
-  const answer = toolPolicy.judge({ subject: kin.a, operation: PAY,
-    resource: 'ledger', relationshipId: kin.parent, capabilities: [],
-    realm: realms.currentId(), high: false });
+  const got = verdicts.ask({ action: verdicts.ACTION.STAND,
+    about: question.gather({ relationshipId: kin.parent, only: 'chain' }),
+    questions: [{ operation: PAY, resource: 'ledger' }] });
+  const answer = got.ok ? null : got.refused;
   log.debug('Leaving judged().');
   return answer;
 }
@@ -518,8 +522,8 @@ function roleLost(t) {
   const full = delegations.live(kin.a, kin.b);
   t.check(full.ok && full.relationship.scopes.join() === [PAY, VIEW].join(),
     '8. with the role the child carries both', JSON.stringify(kin.made));
-  t.check(judged(kin).ok === true,
-    '10. the tool policy permits the operation while it is held',
+  t.check(judged(kin) === null,
+    '10. the agent decision allows the operation while it is held',
     JSON.stringify(judged(kin)));
   t.check(member(who, false), 'fixture: the role is taken away');
   const parent = delegations.live(who.dn, kin.a);
@@ -538,23 +542,18 @@ function roleLost(t) {
     { scopes: [PAY], heldScopes: [PAY] }).ok,
     '8. a caller that says it is held does not bring it back');
   refused(t, grant(kin.a, kin.b, who.dn, { parent: kin.parent,
-    scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
+    operations: ['run'], scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
   t.equal(delegations.read(kin.parent).relationship.scopes.join(),
     [PAY, VIEW].join(), '8. the stored row is as it was granted');
   t.log.info('=== 10. what the other doors use ===');
-  t.check(judged(kin).ok === false,
+  t.check(!!judged(kin),
     '10. and denies it once it is not', JSON.stringify(judged(kin)));
   const gnap = require('../gnap/gnap_grants');
   const grants = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps());
   const derived = grants.relationshipFor(kin.a, who.name, '');
   t.check(!!derived && derived.scopes.join() === VIEW,
     '10. GNAP derives from what is held', JSON.stringify(derived));
-  const authzen = require('../authzen/authzen');
-  const surface = new authzen.AuthzenSurface(
-    authzen.AuthzenSurface.defaultDeps());
-  const facts = surface.agentServerFacts(kin.a, PAY, '',
-    realms.currentId());
-  const asked = facts.delegations.read(kin.parent);
+  const asked = delegations.liveById(kin.parent);
   t.check(asked.ok && asked.relationship.operations.join() === 'run',
     '10. AuthZEN decides on what is held', JSON.stringify(asked));
   t.check(member(who, true) && delegations.live(only.a, only.b).ok,
@@ -720,7 +719,7 @@ function renewed(t, id, delegate, code) {
   log.debug('Entering renewed().');
   const ask = function (targetsNow) {
     const out = AgentRenewal.refusal({ relationshipId: id, agentId: delegate,
-      renews: { scopes: ['openid'], targets: targetsNow } }, ['none']);
+      renews: { scopes: [], targets: targetsNow } }, ['none']);
     return out ? out.code : null;
   };
   // Neither agent is registered, so a renewal that gets past the lists is
@@ -802,7 +801,6 @@ async function run(t) {
   outgrown(t, who);
   longest(t, who);
   permissions(t);
-  await toolPolicy.install(realms.currentId());
   await xacmlStore.settleRevisions();
   roleLost(t);
   kinds(t, who);

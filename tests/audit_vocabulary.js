@@ -110,6 +110,17 @@ function xacmlOwners(suffixes) {
 }
 
 const BUILT = {
+  // ---- common/agent_approvals.ts: `record()`, whose answer builds its own.
+  'common/agent_approvals.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.approval.' + state"],
+    values: ['agent.approval.approved', 'agent.approval.denied',
+             'agent.approval.cancelled'] },
+  // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
+  'common/agent_standing.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.standing.' + state"],
+    values: ['agent.standing.ended', 'agent.standing.revoked'] },
   // ---- common/agents.ts: the register's one audit helper, `recorded()`.
   'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core
@@ -220,6 +231,8 @@ const BUILT = {
           { call: 'spiffeAuditDirectory', arg: 0 },
           { call: 'writeGroupOwners', arg: 3 }] },
   // ---- mgmt-api: an agent's session and hold (#3028).
+  'common/agent_sessions.ts|action': {
+    via: { call: 'this.audited', arg: 0 } },
   'mgmt-api/agent_sessions_api.ts|action': {
     values: ['agent.session.opened', 'agent.session.terminated'] },
   "mgmt-api/agent_hosts_api.ts|'agent.host.' + action": {

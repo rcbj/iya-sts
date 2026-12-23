@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "硬件令牌已报告丢失，其凭据已停用"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "管理员解除了对丢失或被盗硬件令牌的封锁"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "某个硬件令牌已从某人的条目中移除，其在该令牌上的凭据也已离开登记簿"
@@ -670,6 +674,10 @@
   "audit.actions.openpgp.key-refused.label": {
     "en": "f1e7e3c6808ba33b",
     "text": "OpenPGP 密钥未被注册"
+  },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "已记录设备对 OpenPGP 密钥的证明"
   },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",

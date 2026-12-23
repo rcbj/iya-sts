@@ -6,354 +6,288 @@
 // File: agent_portal_approval.js
 //
 // ===========================================================================
-// THE PORTAL SPENDS ONE APPROVAL (#3028), in process.
+// THE PERSON'S ANSWER ON THE PORTAL (#3028, section 12), in process.
 //
-// complete() hands redeem the transaction fields it was given, and
-// the approver and the amr from the caller and the ceremony. A
-// presented approver or amr is not that evidence. The username is
-// not substituted for an empty subject. complete does not call ask.
-// Nothing here posts to /account-api or /portal, and no route is
-// mounted.
+// The real `POST /account-api/agent-approvals` handler with the real step-up
+// assessment, over an engine that records what it was asked.
+//
+//   A  an agent's token is refused, whoever its subject is
+//   B  an approval needs a recent sign-in, and a phishing-resistant one
+//      where the delegation says webauthn; a denial needs neither
+//   C  the engine's refusal is answered as one, with no code in it
+//   D  how an approval may be repeated, as the form sent it
+//   E  the page draws that choice, and what still repeats
+//   F  a person revokes what repeats, and only their own
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
-const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
-const approvals = require('../common/agent_approvals');
+const HttpStatus = require('../common/http_status');
 const portal = require('../portal/portal_agent_approvals');
+const PortalPages = require('../portal/web_portal_pages');
 
-const log = require('bunyan').createLogger({
-  name: 'agent-portal-approval',
-  level: process.env.LOG_LEVEL || 'info'
-});
+const log = require('bunyan').createLogger({ name: 'agent_portal_approval',
+  level: process.env.LOG_LEVEL || 'info' });
 
-const MISMATCH = 'STS-AGENT-0136';
-const SPENT = 'STS-AGENT-0137';
-const AGENT_CODE = 'STS-AGENT-0140';
-const AMR_CODE = 'STS-AGENT-0200';
-const MISMATCH_TEXT = 'The approval does not match the transaction.';
-const SPENT_TEXT = 'That approval was already spent.';
-const AGENT_TEXT = 'An agent cannot approve its own action.';
-const AMR_TEXT = 'The approval requires a WebAuthn authentication.';
-const FUTURE = '2099-01-01T00:00:00Z';
-const PERSON = 'ada-portal-3028';
-const AGENT = 'payroll-bot';
-const OWN = 'payroll-own-bot';
-const CLIENT = 'portal-own-3028';
-const OTHER = 'urn:uuid:someone-else';
+const NOW = Math.floor(Date.now() / 1000);
 
-let seq = 0;
-let book = null;
-
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
-  log.debug('Leaving codeOf().');
-  return code;
+function signOn(methods, age) {
+  log.debug('Entering signOn().');
+  const at = NOW - (age || 0);
+  log.debug('Leaving signOn().');
+  return { id: 's', authTime: at, amr: methods, acr: '1',
+           user: { username: 'alice' },
+           events: [{ at: at, authTime: at, amr: methods }] };
 }
 
-function clean(result) {
-  log.debug('Entering clean().');
-  const text = JSON.stringify(result);
-  log.debug('Leaving clean().');
-  return text.indexOf('STS-') < 0;
+function standingRow(id, state) {
+  log.debug('Entering standingRow().');
+  log.debug('Leaving standingRow().');
+  return { id: id, state: state, agentId: 'urn:uuid:b',
+    relationshipId: 'rel', operation: 'delete',
+    resource: 'https://a.example/r', scopes: ['s'], audiences: ['a'],
+    limits: [{ name: 'reason', value: '<i>old', limit: 'exact' }],
+    chosenBy: 'alice', runs: 3, maxRuns: 100,
+    at: new Date().toISOString(), endsAt: new Date().toISOString() };
 }
 
-function expect(t, result, code, sentence, what) {
-  log.debug('Entering expect().');
-  const errors = result && result.errors;
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    clean(result), what, JSON.stringify(result));
-  log.debug('Leaving expect().');
-}
-
-function nid() {
-  log.debug('Entering nid().');
-  seq += 1;
-  const out = 'appr-portal-3028-' + seq + '-' +
-    nodeCrypto.randomBytes(3).toString('hex');
-  log.debug('Leaving nid().');
-  return out;
-}
-
-function fields(over) {
-  log.debug('Entering fields().');
-  const id = nid();
-  const body = {
-    approvalId: id,
-    delegator: PERSON,
-    agentId: AGENT,
-    relationshipId: 'rel-' + id,
-    paymentId: 'pay-' + id,
-    amount: 400,
-    payee: 'contractor',
-    expiresAt: FUTURE,
-    requiredAmr: 'webauthn'
+function draw(view) {
+  log.debug('Entering draw().');
+  const t = {
+    html: function (key, values) {
+      return key + (values && values.value ? '=' + String(values.value)
+        .replace(/</g, '&lt;') : '');
+    },
+    text: function (key) {
+      return key;
+    },
+    date: function (ms) {
+      return String(ms);
+    }
   };
-  const extra = over || {};
-  const out = Object.assign(body, extra);
-  if (!Object.prototype.hasOwnProperty.call(extra, 'relationship')) {
-    out.relationship = {
-      delegator: out.delegator,
-      delegate: out.agentId,
-      status: 'active',
-      expiresAt: FUTURE
-    };
+  log.debug('Leaving draw().');
+  return PortalPages.render('/portal/agent-approvals', view,
+    { t: t, query: {} });
+}
+
+async function repeated(t) {
+  log.debug('Entering repeated().');
+  const w = world('ciba');
+  w.result = { ok: true, state: 'approved', standing: { maxRuns: 7,
+    endsAt: new Date().toISOString() } };
+  let sent = await w.send('approve', {}, { standing: 'yes', days: '30',
+    runs: '7', limits: ['exact:reason', 'up-to:size'] });
+  t.equal(JSON.stringify([sent.status, w.answers[0].facts.standing]),
+    JSON.stringify([200, { days: 30, runs: 7,
+      limits: ['exact:reason', 'up-to:size'] }]),
+    'D. an approval says how it may be repeated');
+  await w.send('approve', {}, { days: '30', runs: '7' });
+  t.equal(w.answers[0].facts.standing, null,
+    'D. and is for once where that is not ticked');
+  await w.send('approve', {}, { standing: 'yes', days: '1e2', runs: '' });
+  t.equal(JSON.stringify(w.answers[0].facts.standing),
+    JSON.stringify({ days: '1e2' }),
+    'D. what is no whole number is left to be refused');
+  const page = await w.page();
+  t.check(page.rows[0].repeat && page.standing.length === 1 &&
+    page.standing[0].id === 'st-1' && page.standingTotal === 1,
+  'E. the page lists what still repeats', JSON.stringify(page));
+  let html = draw(page);
+  t.check(html.indexOf('name="standing"') >= 0 &&
+    html.indexOf('value="up-to:size"') >= 0 &&
+    html.indexOf('value="up-to:reason"') < 0 &&
+    html.indexOf('value="any:reason"') >= 0 &&
+    html.indexOf('data-id="st-1"') >= 0 &&
+    html.indexOf('data-act="revoke"') >= 0 && html.indexOf('<i>old') < 0,
+  'E. draws the choice, a ceiling only on a number, and what an agent sent ' +
+    'escaped', html);
+  w.offer = null;
+  html = draw(await w.page());
+  t.check(html.indexOf('name="standing"') < 0 &&
+    html.indexOf('data-act="approve"') >= 0,
+  'E. and no choice where the policy allows none', html);
+  sent = await w.send('revoke', {}, { id: 'st-1' });
+  t.check(sent.status === HttpStatus.OK &&
+    w.revoked[0].join() === 'st-1,alice' &&
+    !w.answers.length, 'F. a person revokes their own',
+  JSON.stringify([sent, w.revoked]));
+  for (const id of ['st-2', 'st-9']) {
+    sent = await w.send('revoke', {}, { id: id });
+    t.check(sent.status === HttpStatus.BAD_REQUEST &&
+      sent.code === 'STS-AGENT-0206',
+      'F. and not one that is not theirs or has ended: ' + id,
+    JSON.stringify(sent));
   }
-  log.debug('Leaving fields().');
-  return out;
+  w.owner = { ok: true, agentId: 'urn:uuid:b' };
+  w.revoked.length = 0;
+  sent = await w.send('revoke', {}, { id: 'st-1' });
+  t.check(sent.code === 'STS-AGENT-0504' && !w.revoked.length,
+    'F. nor may an agent', JSON.stringify(sent));
+  log.debug('Leaving repeated().');
 }
 
-function askOf(over) {
-  log.debug('Entering askOf().');
-  const body = fields(over);
-  const asked = approvals.ask(body);
-  log.debug('Leaving askOf().');
-  return { body: body, asked: asked };
-}
-
-function opened(t, made, what) {
-  log.debug('Entering opened().');
-  t.check(made.asked.ok === true && clean(made.asked), what,
-    JSON.stringify(made.asked));
-  log.debug('Leaving opened().');
-}
-
-function presented(body, extra) {
-  log.debug('Entering presented().');
-  const out = {
-    approvalId: body.approvalId,
-    paymentId: body.paymentId,
-    amount: body.amount,
-    payee: body.payee,
-    agentId: body.agentId,
-    relationshipId: body.relationshipId,
-    delegator: body.delegator
-  };
-  const more = extra || {};
-  Object.keys(more).forEach(function (key) {
-    out[key] = more[key];
+function world(policy) {
+  log.debug('Entering world().');
+  const w = { answers: [], owner: { ok: true, agentId: '' },
+              result: { ok: true, state: 'approved' }, sent: null,
+              headers: {}, offer: { days: 90, runs: 100, choose: true },
+              row: { id: 'r', state: 'pending', agentId: 'urn:uuid:b',
+                     operation: 'delete', resource: 'https://a.example/r',
+                     details: [{ name: 'reason', value: '<i>old' },
+                               { name: 'size', value: '40' }],
+                     approvers: [], scopes: [], audiences: [],
+                     expiresAt: new Date().toISOString() },
+              standing: [standingRow('st-1', 'active'),
+                         standingRow('st-2', 'revoked')], revoked: [] };
+  const deps = Object.assign(portal.PortalAgentApprovals.defaultDeps(), {
+    approvals: function () {
+      return {
+        requestFor: function () {
+          return { id: 'r', approval: policy };
+        },
+        answer: function (id, who, approve, facts) {
+          w.answers.push({ id: id, who: who, approve: approve,
+                           facts: facts });
+          return Promise.resolve(w.result);
+        },
+        waitingFor: function () {
+          return [w.row];
+        },
+        offer: function () {
+          return w.offer;
+        }
+      };
+    },
+    standing: function () {
+      return {
+        listFor: function (who) {
+          return who === 'alice' ? w.standing : [];
+        },
+        revoke: function (id, who) {
+          w.revoked.push([id, who]);
+          return Promise.resolve(id ? { ok: true } : errorCodes.mark(
+            { ok: false, errors: ['None.'] }, 'STS-AGENT-0206'));
+        }
+      };
+    },
+    agents: function () {
+      return { agentForOauthClient: function () {
+        if (w.owner === 'throws') {
+          throw new Error('unreadable');
+        }
+        return w.owner;
+      } };
+    }
   });
-  log.debug('Leaving presented().');
-  return out;
-}
-
-function person(credential) {
-  log.debug('Entering person().');
-  const caller = {
-    subject: PERSON,
-    username: 'ada-name-3028'
+  const ctx = {
+    BASE: '/account-api', PORTAL: '/portal', errorCodes: errorCodes,
+    json: function (_res, status, body) {
+      w.sent = { status: status, body: body };
+    },
+    refuse: function (_res, status, code, errors, extra) {
+      w.sent = { status: status, code: code,
+                 body: Object.assign({ errors: errors }, extra || {}) };
+    },
+    translatorFor: function () {
+      return { text: function (key) {
+        return key;
+      }, date: String };
+    }
   };
-  if (credential) {
-    caller.credential = credential;
-  }
-  log.debug('Leaving person().');
-  return caller;
-}
-
-function oauthCaller() {
-  log.debug('Entering oauthCaller().');
-  const caller = person({
-    kind: 'oauth-client',
-    clientId: CLIENT
-  });
-  log.debug('Leaving oauthCaller().');
-  return caller;
-}
-
-function webauthn() {
-  log.debug('Entering webauthn().');
-  const ceremony = { amr: ['webauthn'] };
-  log.debug('Leaving webauthn().');
-  return ceremony;
-}
-
-function poisoned(body) {
-  log.debug('Entering poisoned().');
-  const out = presented(body, {
-    approver: 'cn=attacker',
-    amr: ['pwd']
-  });
-  log.debug('Leaving poisoned().');
-  return out;
-}
-
-function spent(t, result, what) {
-  log.debug('Entering spent().');
-  t.check(result && result.ok === true && clean(result), what,
-    JSON.stringify(result));
-  log.debug('Leaving spent().');
-}
-
-function installAskSpy() {
-  log.debug('Entering installAskSpy().');
-  const saved = approvals.ask;
-  const state = { calls: 0, saved: saved };
-  approvals.ask = function (input) {
-    state.calls += 1;
-    return saved.call(approvals, input);
+  const operations = new portal.PortalAgentApprovals(deps)
+    .accountOperations(ctx);
+  const operation = operations.filter(function (one) {
+    return one.method === 'POST';
+  })[0];
+  w.page = async function () {
+    await operations[0].handler({}, {}, { username: 'alice' },
+      { query: {} });
+    return w.sent.body;
   };
-  log.debug('Leaving installAskSpy().');
-  return state;
-}
-
-function restoreAsk(state) {
-  log.debug('Entering restoreAsk().');
-  approvals.ask = state.saved;
-  log.debug('Leaving restoreAsk().');
-}
-
-function stubAgent(agentId) {
-  log.debug('Entering stubAgent().');
-  const agents = require('../common/agents');
-  const saved = agents.agentForOauthClient;
-  agents.agentForOauthClient = function () {
-    return { ok: true, agentId: agentId };
+  w.send = async function (action, caller, body) {
+    w.sent = null;
+    w.answers.length = 0;
+    await operation.handler({}, { set: function (name, value) {
+      w.headers[name] = value;
+    } }, Object.assign({ username: 'alice', sub: 'urn:uuid:a',
+      clientId: 'sts-user-portal', delegated: false,
+      signOn: signOn(['pwd']) }, caller || {}),
+    { body: Object.assign({ action: action, id: 'r' }, body || {}) });
+    return w.sent;
   };
-  const installed = { agents: agents, saved: saved };
-  log.debug('Leaving stubAgent().');
-  return installed;
+  log.debug('Leaving world().');
+  return w;
 }
 
-function restoreAgent(installed) {
-  log.debug('Entering restoreAgent().');
-  installed.agents.agentForOauthClient = installed.saved;
-  log.debug('Leaving restoreAgent().');
-}
-
-function ignoredBody(t) {
-  log.debug('Entering ignoredBody().');
-  const made = askOf();
-  opened(t, made, '1. the approval is stored');
-  const shown = poisoned(made.body);
-  const work = book.complete(person(), webauthn(), shown)
-    .then(function (first) {
-      spent(t, first,
-        '1. ceremony webauthn spends once; body approver and amr ' +
-        'were ignored');
-      return book.complete(person(), webauthn(), shown);
-    }).then(function (again) {
-      expect(t, again, SPENT, SPENT_TEXT,
-        '1. a second complete of the same fields is already spent');
-      log.debug('Leaving ignoredBody().');
-    });
-  log.debug('Leaving ignoredBody(). Pending.');
-  return work;
-}
-
-function passwordAmr(t) {
-  log.debug('Entering passwordAmr().');
-  const made = askOf();
-  opened(t, made, '2. the WebAuthn approval is stored');
-  const shown = presented(made.body, { amr: ['webauthn'] });
-  const work = book.complete(person(), { amr: ['pwd'] }, shown)
-    .then(function (refused) {
-      expect(t, refused, AMR_CODE, AMR_TEXT,
-        '2. a password ceremony is refused; presented webauthn is ' +
-        'not the ceremony');
-      return book.complete(person(), webauthn(), shown);
-    }).then(function (first) {
-      spent(t, first,
-        '2. the password ceremony did not spend the approval');
-      log.debug('Leaving passwordAmr().');
-    });
-  log.debug('Leaving passwordAmr(). Pending.');
-  return work;
-}
-
-function ownClient(t) {
-  log.debug('Entering ownClient().');
-  const made = askOf({ agentId: OWN });
-  opened(t, made, '3. the own-agent approval is stored');
-  const installed = stubAgent(OWN);
-  const shown = poisoned(made.body);
-  const work = book.complete(oauthCaller(), webauthn(), shown)
-    .then(function (refused) {
-      expect(t, refused, AGENT_CODE, AGENT_TEXT,
-        '3. the agent\'s own client cannot approve its action');
-      return book.complete(person(), webauthn(), shown);
-    }).then(function (first) {
-      spent(t, first,
-        '3. the own-client refusal did not spend the approval');
-      log.debug('Leaving ownClient().');
-    }).finally(function () {
-      restoreAgent(installed);
-    });
-  log.debug('Leaving ownClient(). Pending.');
-  return work;
-}
-
-function otherClient(t) {
-  log.debug('Entering otherClient().');
-  const made = askOf();
-  opened(t, made, '4. the other-agent approval is stored');
-  const installed = stubAgent(OTHER);
-  const shown = poisoned(made.body);
-  const work = book.complete(oauthCaller(), webauthn(), shown)
-    .then(function (first) {
-      spent(t, first,
-        '4. another agent\'s client does not by itself refuse');
-      log.debug('Leaving otherClient().');
-    }).finally(function () {
-      restoreAgent(installed);
-    });
-  log.debug('Leaving otherClient(). Pending.');
-  return work;
-}
-
-function missingPayee(t) {
-  log.debug('Entering missingPayee().');
-  const made = askOf();
-  opened(t, made, '5. the payee approval is stored');
-  const shown = presented(made.body);
-  delete shown.payee;
-  const state = installAskSpy();
-  const before = state.calls;
-  const work = book.complete(person(), webauthn(), shown)
-    .then(function (refused) {
-      expect(t, refused, MISMATCH, MISMATCH_TEXT,
-        '5. a presented object with no payee does not match');
-      t.check(state.calls === before,
-        '5. complete did not call ask', String(state.calls));
-      return book.complete(person(), webauthn(), presented(made.body));
-    }).then(function (first) {
-      spent(t, first,
-        '5. the missing payee did not spend the approval');
-      t.check(state.calls === before,
-        '5. the later complete did not call ask',
-        String(state.calls));
-      log.debug('Leaving missingPayee().');
-    }).finally(function () {
-      restoreAsk(state);
-    });
-  log.debug('Leaving missingPayee(). Pending.');
-  return work;
-}
-
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
-  book = new portal.PortalAgentApprovals(
-    portal.PortalAgentApprovals.defaultDeps());
-  const done = ignoredBody(t).then(function () {
-    return passwordAmr(t);
-  }).then(function () {
-    return ownClient(t);
-  }).then(function () {
-    return otherClient(t);
-  }).then(function () {
-    return missingPayee(t);
-  }).then(function () {
-    log.debug('Leaving run().');
-  });
-  log.debug('Leaving run(). Pending.');
-  return done;
+  let w = world('ciba');
+  const ok = await w.send('approve');
+  t.check(ok.status === HttpStatus.OK && w.answers.length === 1 &&
+    w.answers[0].who === 'alice' && w.answers[0].approve === true &&
+    w.answers[0].facts.amr.join() === 'pwd',
+  'B. a recent sign-in approves, and what it proved is recorded',
+  JSON.stringify([ok, w.answers]));
+  for (const action of ['approve', 'deny']) {
+    w.owner = { ok: true, agentId: 'urn:uuid:b' };
+    let sent = await w.send(action);
+    t.check(sent.status === HttpStatus.FORBIDDEN &&
+      sent.code === 'STS-AGENT-0504' &&
+      !w.answers.length, 'A. an agent\'s own client cannot ' + action,
+    JSON.stringify(sent));
+    w.owner = { ok: false };
+    sent = await w.send(action);
+    t.equal(sent.code, 'STS-AGENT-0504', 'A. nor a client the register ' +
+      'cannot say about (' + action + ')');
+    w.owner = 'throws';
+    sent = await w.send(action);
+    t.equal(sent.code, 'STS-AGENT-0504', 'A. nor when it cannot be read (' +
+      action + ')');
+    w.owner = { ok: true, agentId: '' };
+    sent = await w.send(action, { delegated: true });
+    t.equal(sent.code, 'STS-AGENT-0504', 'A. nor a token issued through a ' +
+      'delegation (' + action + ')');
+  }
+  let sent = await w.send('approve', { signOn: signOn(['pwd'], 4000) });
+  t.check(sent.code === 'STS-AGENT-0503' && !w.answers.length &&
+    sent.body.stepUp.prompt === 'login' && sent.body.stepUp.maxAge === 300,
+  'B. an old sign-in is asked to sign in again', JSON.stringify(sent));
+  sent = await w.send('approve', { signOn: null });
+  t.equal(sent.code, 'STS-AGENT-0503', 'B. and so is no session at all');
+  sent = await w.send('deny', { signOn: signOn(['pwd'], 4000) });
+  t.check(sent.status === HttpStatus.OK && w.answers[0].approve === false,
+    'B. a denial does not need one', JSON.stringify(sent));
+  w = world('webauthn');
+  for (const methods of [['pwd'], ['pwd', 'otp', 'mfa']]) {
+    sent = await w.send('approve', { signOn: signOn(methods) });
+    t.check(sent.code === 'STS-AGENT-0503' && !w.answers.length &&
+      sent.body.stepUp.acrValues === 'phr',
+    'B. webauthn refuses ' + methods.join(' and '), JSON.stringify(sent));
+  }
+  sent = await w.send('deny');
+  t.equal(sent.status, HttpStatus.OK, 'B. and still lets a password deny');
+  w = world('ciba');
+  w.result = errorCodes.mark({ ok: false, errors: ['Gone.'] },
+    'STS-AGENT-0500');
+  sent = await w.send('approve');
+  t.check(sent.status === HttpStatus.BAD_REQUEST &&
+    sent.code === 'STS-AGENT-0500' &&
+    JSON.stringify(sent.body).indexOf('STS-') < 0,
+  'C. the engine\'s refusal is the answer', JSON.stringify(sent));
+  w.result = errorCodes.mark({ ok: false, errors: ['Again.'] },
+    'STS-AGENT-0501');
+  sent = await w.send('approve');
+  t.check(sent.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    !!w.headers['Retry-After'],
+    'C. a store that cannot be asked is a 503', JSON.stringify(sent));
+  await repeated(t);
+  log.debug('Leaving run().');
 }
 
 module.exports = {
-  name: 'agent-portal-approval',
-  describe: 'Portal complete spends one approval through redeem ' +
-    '(#3028): ceremony amr, caller subject, and no ask',
+  name: 'agent_portal_approval',
+  describe: 'who may answer an agent\'s transaction on the portal, and the ' +
+            'sign-in an approval needs (#3028)',
   run: run
 };

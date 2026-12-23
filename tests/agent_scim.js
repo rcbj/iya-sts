@@ -28,6 +28,7 @@
 delete process.env.CONFIG_FILE;
 
 const fs = require("fs");
+const HttpStatus = require('../common/http_status');
 const path = require("path");
 const nodeCrypto = require("crypto");
 const ldap = require("../ldap/ldap_server");
@@ -77,7 +78,7 @@ function ask(fields, dn) {
 function refused(t, result, what) {
   log.debug("Entering refused().");
   const text = JSON.stringify(result);
-  t.check(!!result && result.status === 403 &&
+  t.check(!!result && result.status === HttpStatus.FORBIDDEN &&
     result.message === NOT_ADMIN &&
     codeOf(result) === "STS-AGENT-0004" &&
     text.indexOf("STS-") < 0, what,
