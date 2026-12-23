@@ -133,10 +133,11 @@ function grant(k, from, to, terms) {
   return made.relationship;
 }
 
-function session(k, urn, relationshipId) {
+function session(k, urn, relationshipId, audience) {
   log.debug('Entering session().');
   const made = must(k.sessions.open({ agentId: urn,
-    delegationId: relationshipId, audience: RESOURCE }), 'session');
+    delegationId: relationshipId, audience: audience || RESOURCE }),
+  'session');
   log.debug('Leaving session().');
   return made.session.id;
 }

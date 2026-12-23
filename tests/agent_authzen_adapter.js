@@ -99,7 +99,7 @@ function twoPeople(t, k, w) {
     '3. a session names its delegation', JSON.stringify(c));
   const only = world.grant(k, world.person(k, 'adapter-carol').dn, urn,
     { resources: [OTHER], audiences: [OTHER], operations: ['list'] });
-  world.session(k, urn, only.id);
+  world.session(k, urn, only.id, OTHER);
   const d = world.ask(k, urn, { resource: OTHER, operation: 'list' });
   t.check(d.permit && d.facts.relationshipId === only.id,
     '3. one that alone covers the question needs no name',

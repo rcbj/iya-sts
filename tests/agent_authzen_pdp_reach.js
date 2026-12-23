@@ -81,7 +81,7 @@ function run(t) {
     const mine = { named: { delegation: w.relationship } };
     const id = hold(k, w.owner.dn, w.agent.host);
     const held = world.ask(k, urn, mine);
-    says(t, held, 'STS-AGENT-0216', '3. held');
+    says(t, held, 'STS-AGENT-0223', '3. held');
     says(t, world.ask(k, urn, { named: { delegation: theirs.id } }), '',
       '4. for somebody else at that host, it is not');
     world.must(k.holds.restore({ holdId: id,
@@ -97,7 +97,7 @@ function run(t) {
     world.session(k, below.urn, link.id);
     says(t, world.ask(k, below.urn), '', '5. with no hold');
     hold(k, w.owner.dn, below.host);
-    says(t, world.ask(k, below.urn), 'STS-AGENT-0216',
+    says(t, world.ask(k, below.urn), 'STS-AGENT-0223',
       '5. the person at its beginning is held at the last one\'s host');
     t.log.info('=== 6. two hosts ===');
     const both = world.ready(k);
@@ -109,7 +109,7 @@ function run(t) {
       owners: [both.owner.dn], clientId: second }), 'host').host.id;
     says(t, world.ask(k, both.agent.urn), '', '6. with no hold');
     hold(k, both.owner.dn, host);
-    says(t, world.ask(k, both.agent.urn), 'STS-AGENT-0216',
+    says(t, world.ask(k, both.agent.urn), 'STS-AGENT-0223',
       '6. held at either');
   });
 }
