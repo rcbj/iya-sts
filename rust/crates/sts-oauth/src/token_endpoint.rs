@@ -280,6 +280,9 @@ pub struct TokenEndpoint {
     /// subject is asked for, so the directory creates the person where
     /// this service creates people; `None` records nothing.
     pub records: Option<Arc<dyn sts_authn::ports::Records>>,
+    /// What the registers say of whoever a token is about; `None` adds
+    /// nothing.
+    pub configured: Option<Arc<dyn crate::configured_claims::ConfiguredClaims>>,
     /// OIDC Core 5.5's claims request (`requestedClaimsOf()`), answered
     /// into the ID Token; `None` answers no claims request.
     pub requested: Option<Arc<crate::requested_claims::RequestedClaims>>,
@@ -3212,6 +3215,19 @@ impl TokenEndpoint {
         }
         for (name, value) in &opts.asserted {
             payload.entry(name.clone()).or_insert_with(|| value.clone());
+        }
+        if let Some(configured) = &self.configured {
+            let person = if opts.grant == "client_credentials" {
+                ""
+            } else {
+                &opts.username
+            };
+            let about =
+                crate::configured_claims::ClaimContext::of(person, &payload);
+            crate::configured_claims::add_under(
+                &mut payload,
+                configured.jwt_claims("access_token", &about),
+            );
         }
         let signed = self
             .signer

@@ -48,6 +48,8 @@ pub struct CoreIdTokens {
     /// The client-facing subject; `None` tells every client the public
     /// one.
     pub pairwise: Option<Arc<crate::pairwise::PairwiseSubjects>>,
+    /// What the registers say of the person; `None` adds nothing.
+    pub configured: Option<Arc<dyn crate::configured_claims::ConfiguredClaims>>,
 }
 
 /// `fapi.defaultSigningAlg()`: PS256 under FAPI 1.0 Advanced.
@@ -247,6 +249,16 @@ impl CoreIdTokens {
                     p.insert(k.clone(), v.clone());
                 }
             }
+        }
+        if let Some(configured) = &self.configured {
+            let about = crate::configured_claims::ClaimContext::of(
+                &s(user.get("username")),
+                &p,
+            );
+            crate::configured_claims::add_under(
+                &mut p,
+                configured.jwt_claims("id_token", &about),
+            );
         }
         // A claim THIS CLIENT asked for by name (OIDC Core 5.5's `id_token`
         // member) is the most specific statement of all, so it wins over
