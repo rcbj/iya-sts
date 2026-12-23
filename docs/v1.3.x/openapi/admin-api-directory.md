@@ -1183,6 +1183,7 @@ Scope: `admin:read`.
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `tokens[].sameSerial[]` | string |  |  |
+| `tokens[].sameSerialCheck` | one of empty, `more`, `unchecked` | yes | What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now. |
 | `tokens[].serial` | string | yes |  |
 | `tokens[].shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
@@ -1864,6 +1865,7 @@ Scope: `admin:write`.
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `token.sameSerial[]` | string |  |  |
+| `token.sameSerialCheck` | one of empty, `more`, `unchecked` | yes | What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now. |
 | `token.serial` | string | yes |  |
 | `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |
@@ -2472,6 +2474,7 @@ Scope: `admin:write`.
 | `token.registeredAt` | string | yes |  |
 | `token.sameSerial` | list | yes | For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too. |
 | `token.sameSerial[]` | string |  |  |
+| `token.sameSerialCheck` | one of empty, `more`, `unchecked` | yes | What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now. |
 | `token.serial` | string | yes |  |
 | `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |

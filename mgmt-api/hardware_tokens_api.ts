@@ -1041,7 +1041,13 @@ class HardwareTokensApi {
                   ? ' The same serial number is also recorded, in use, ' +
                     'under another maker: ' +
                     result.token.sameSerial.join(', ') + '. If it is the ' +
-                    'same device, report that one too.' : ''),
+                    'same device, report that one too.' : '') +
+                (result.token.sameSerialCheck === 'more'
+                  ? ' That number is on more records than were read: ' +
+                    'search the list for it.' : '') +
+                (result.token.sameSerialCheck === 'unchecked'
+                  ? ' Whether another maker\'s device with that serial ' +
+                    'number is in use could not be checked just now.' : ''),
               token: result.token,
               // NO ERROR CODE IN THE ANSWER (the root CLAUDE.md's rule): a
               // credential not retired says why in English; its code is on

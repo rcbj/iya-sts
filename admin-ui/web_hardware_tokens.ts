@@ -149,6 +149,11 @@ class HardwareTokensPage {
         ((r.sameSerial || []).length ? '<br><strong>' +
           t.html('consoleHardwareTokens.sameSerial',
                  { keys: r.sameSerial.join(', ') }) + '</strong>' : '') +
+        (r.sameSerialCheck === 'more' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialMore') + '</small>' : '') +
+        (r.sameSerialCheck === 'unchecked' ? '<br><small>' +
+          t.html('consoleHardwareTokens.sameSerialUnchecked') + '</small>'
+          : '') +
         '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
