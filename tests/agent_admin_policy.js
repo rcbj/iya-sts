@@ -179,7 +179,7 @@ const RULES = [
   ['agent', 'unrestrict', OWNER, { relations: ['owner'] }, 'Permit'],
   ['agent', 'unrestrict', OWNER, {}, WRITE],
   ['agent', 'runDrill', OWNER, { relations: ['operator'] },
-   'STS-AGENT-0064', 'owner-only'],
+   'STS-AGENT-0712', 'owner-only'],
   // A review is somebody else's, and how often is an administrator's.
   ['agent', 'review', ADMIN, {}, 'Permit'],
   ['agent', 'review', ADMIN, { relations: ['owner'] }, 'STS-AGENT-0720',
@@ -189,7 +189,7 @@ const RULES = [
   ['agent', 'review', OWNER, { relations: ['owner'] }, WRITE],
   ['agent', 'update', ADMIN, { attributes: ['review'] }, 'Permit'],
   ['agent', 'update', OWNER, { relations: ['owner'],
-    attributes: ['review'] }, WRITE, 'review-interval'],
+    attributes: ['review'] }, 'STS-AGENT-0712', 'review-interval'],
   ['agent', 'update', OWNER, { relations: ['owner'],
     attributes: ['pauseRules'] }, 'Permit'],
   ['agent', 'update', OWNER, { relations: ['operator'],

@@ -144,8 +144,10 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'operator-owner': NO_OPERATOR,
     'operator-operators': NO_OPERATOR,
     'operator-limits': NO_OPERATOR,
-    'owner-only': NO_OPERATOR,
-    'review-interval': NEEDS_WRITE,
+    'owner-only': ['STS-AGENT-0712',
+      'An operator does not run a shutdown drill.'],
+    'review-interval': ['STS-AGENT-0712',
+      'An administrator says how often an agent is reviewed.'],
     'own-review': ['STS-AGENT-0720', 'Somebody else reviews an agent: not ' +
       'its owner, its deputy or an operator.'],
     'quarantine': ['STS-AGENT-0700', 'The agent is in quarantine. Only an ' +

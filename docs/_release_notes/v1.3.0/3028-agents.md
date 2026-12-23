@@ -7,8 +7,9 @@ issue: 3028
 An agent is an entry under `ou=agents`. It is not a person, an application,
 a service account or a device. It starts pending. An administrator moves it
 with an explicit act: activate, suspend, resume, restrict, unrestrict,
-expire, revoke or terminate. The owner and the sponsor are a person, a group, or an
-application in the same realm. An agent cannot own or sponsor an agent.
+expire, revoke or terminate. The owner is a person, a group, or an
+application in the same realm, and the sponsor is one enabled person in it.
+An agent cannot own or sponsor an agent.
 A disabled owner can still be replaced by an active person, a group, or
 an application, and the agent can still be revoked or terminated.
 
@@ -62,8 +63,9 @@ portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **A person can let an approved action repeat**, where a Security Administrator
-allows it. The new [agent approval policy](policies.md#agent-approval-policy)
-is off by default. The person fixes the details, gives a number a ceiling, and
+allows it. The XACML policy
+[`agent-approval`](agent-approvals.md#the-policy) decides it, and a realm has
+none until one is made. The person fixes the details, gives a number a ceiling, and
 chooses for how long and how often, up to 90 days and 100 runs unless the
 policy says otherwise. It ends early on a new kind of error or on high risk,
 and anything outside its limits asks the person again.
@@ -167,3 +169,8 @@ delegations, one named person signs the accountability record, and an agent's
 history can be exported as a signed chain, which is off unless it is switched
 on. [Governance of agents](agent-governance.md) says which of these follow a
 published source.
+
+**Four MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
+project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the
+configuration of each and what each one cannot do.

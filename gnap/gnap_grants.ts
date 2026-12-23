@@ -2908,10 +2908,13 @@ class GnapGrants {
       await require('../common/agent_standing').noteError(
         claims.relationshipId, String(refused.errorCode || ''));
     }
+    // The policies give a delegation that is over before a hold, so a hold
+    // as their reason too is one on a delegation that stands. A session that
+    // ended behind it ends the grant at the first request after the hold.
+    const held = require('../common/agent_holds').constructor.CODE_HELD;
     const waits = grant.agentApproval === true && claims.sessionId &&
-      refused.errorCode === require('../common/agent_holds')
-        .constructor.CODE_HELD &&
-      require('../oauth-oidc/agent_renewal').ended(claims) === null;
+      refused.errorCode === held && [null, held].includes(
+      require('../oauth-oidc/agent_renewal').ended(claims));
     if (waits) {
       const out = this.keepGrant(req, grant, refused);
       log.debug("Leaving GnapGrants.refuseAgent(). Held.");

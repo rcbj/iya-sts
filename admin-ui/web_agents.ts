@@ -251,6 +251,9 @@ class AgentsPage {
         AgentsPage.stateText(t, agent.effectiveLifecycle)) +
       AgentsPage.row(t.html('consoleAgents.expires'),
         esc(agent.expiresAt || '—')) +
+      AgentsPage.row(t.html('consoleAgents.approvalPolicy'),
+        '<code>' + esc(agent.approvalPolicy || 'agent-approval') +
+        '</code>') +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
         esc(agent.createdBy || '—') +
         (agent.createdAt ? ' <code>' + esc(agent.createdAt) + '</code>' :
@@ -267,7 +270,26 @@ class AgentsPage {
       (c.write ? AgentsPage.updateForm(t, agent) +
         AgentsPage.acts(t, agent) +
         GovernancePage.forms(t, agent, live) +
-        AgentsPage.credentialForms(t, agent) : '');
+        AgentsPage.credentialForms(t, agent) : '') +
+      (c.security ? AgentsPage.policyForm(t, agent) : '');
+  }
+
+  /**
+   * Which policy decides the agent's standing approvals: a Security
+   * Administrator's to say. A name, because a realm can hold as many
+   * policies as applications, and the operation refuses one it lacks.
+   *
+   * @param t - the translator
+   * @param agent - the agent
+   * @returns the HTML
+   */
+  static policyForm(t: Json, agent: Json): string {
+    return WebKit.frame(AgentsPage.form(String(agent.id || ''),
+      'setApprovalPolicy', AgentsPage.textRow('agents-approval-policy',
+        'policy', t.html('consoleAgents.approvalPolicy'),
+        agent.approvalPolicy || '', 64) + '<p>' +
+        t.html('consoleAgents.approvalPolicyHelp') + '</p>',
+      t.html('consoleAgents.setApprovalPolicy')));
   }
 
   /**

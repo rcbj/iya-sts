@@ -52,9 +52,10 @@ const SAME = {
 };
 
 // What a page draws as an identifier in every language: the credential
-// kinds the management API takes.
+// kinds the management API takes, and the name of the policy entry that
+// decides an agent's standing approvals when it names none.
 const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe',
-  'workload'];
+  'workload', 'agent-approval'];
 
 // A view for each agent page, its data digits only.
 const PAGING = { page: 1, pages: 3, per: 1, perPage: 1, total: 3,
@@ -96,6 +97,10 @@ const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
   payee: '7', amount: '8', currency: '13', scopes: ['9'],
   audiences: ['10'], risk: 'LOW', answeredBy: '', at: '11',
   expiresAt: '12' };
+const STANDING = { id: '1', state: 'active', reason: 'risk', agentId: '2',
+  operation: '3', resource: '4', chosenBy: '5', runs: 1, maxRuns: 2,
+  at: '6', endsAt: '7', limits: [{ name: '8', value: '9',
+                                   limit: 'exact' }] };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
     rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
@@ -178,7 +183,12 @@ const VIEWS = {
           pauseRules: ['8'], signed: signed,
           reach: [{ operations: ['9'], approvers: ['1'] }] };
       }) },
-    { record: { valid: false }, rows: [] }]
+    { record: { valid: false }, rows: [] }],
+  '/admin/agent-standing': [
+    { standing: ['active', 'revoked', 'ended'].map(function (state) {
+      return Object.assign({}, STANDING, { state: state });
+    }), paging: PAGING },
+    { standing: [] }]
 };
 
 // Every message about agents: { tag, name, en, text }.

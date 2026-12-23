@@ -411,7 +411,7 @@ function switches(t) {
   const kind = function (path, action, body, overridden) {
     const change = SecurityOperations.classify({ method: 'POST', path: path,
       action: action, body: body }, {
-      settingOverridden: function () {
+      resetAllClears: function () {
         return overridden === true;
       }
     });

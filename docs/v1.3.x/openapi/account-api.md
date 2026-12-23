@@ -1767,7 +1767,7 @@ Scope: `account:manage`.
 
 **Approves or denies one agent transaction, or revokes a standing approval**
 
-`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
 
 The door of the portal's `POST /portal/agent-approvals`.
 
@@ -1787,6 +1787,7 @@ Scope: `account:manage`.
 |---|---|---|---|
 | `action` | one of `approve`, `deny`, `revoke` | yes |  |
 | `days` | string |  | For how many days, where the person may choose. Left out, the policy's. |
+| `endSession` | one of `yes` |  | With `deny`: end the request's execution session too. |
 | `id` | string | yes | The request's id, or the standing approval's. |
 | `limits` | list, or string |  |  |
 | `limits[]` | string |  |  |
@@ -1797,9 +1798,9 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `go` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `sessionEnded` | boolean |  | Only where `endSession` was asked: whether the execution session has ended. False means that it may still be running. |
 
 **400**: The request did not validate, no such request waits for this person, or it was answered or has ended.
 

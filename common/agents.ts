@@ -2376,7 +2376,8 @@ class Agents {
    * agent's owner and its operators are not one by that.
    *
    * @param held - the agent
-   * @param form - the body: `policy`, empty or `default` for the realm's
+   * @param form - the body: `policy`, an enabled entry of `ou=policies`, or
+   *   empty or `default` for the entry named `agent-approval`
    * @param actor - the token's subject
    * @returns the result
    */
@@ -2385,7 +2386,7 @@ class Agents {
     log.debug("Entering Agents.namePolicy().");
     let refused: Json = null;
     const asked = String(form.policy == null ? '' : form.policy)
-      .trim().toLowerCase();
+      .trim();
     const name = asked === 'default' ? '' : asked;
     if (held.lifecycle === 'quarantined') {
       refused = this.refuse('STS-AGENT-0700', QUARANTINED);
@@ -2393,7 +2394,8 @@ class Agents {
       refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
         'that way.');
-    } else if (name && !require('./agent_approval_policy').holds(name)) {
+    } else if (name && !require('../xacml/agent_tool_policy')
+        .load(name).policy) {
       refused = this.refuse('STS-AGENT-0513',
         'This realm holds no approval policy of that name.');
     } else if (!this.write(Object.assign({}, held,

@@ -80,7 +80,11 @@ interface Verdict {
   refused: Refused | null;
   // The realm's document that was asked.
   policy: PolicyRef;
+  // What the policies said beside their Permits. None of it permits.
+  advice: Advice[];
 }
+
+type Advice = ReturnType<typeof toolPolicy.judge>['advice'][number];
 
 interface VerdictDeps {
   log: typeof helpers.log;
@@ -109,7 +113,7 @@ const KINDS: ReadonlyArray<keyof Question> = Object.freeze(['scope',
 
 // What the realm's policy is asked about.
 const REALM = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.USE,
-               ACTION.ACT] as string[];
+               ACTION.ACT, ACTION.LET_REPEAT, ACTION.REPEAT] as string[];
 
 const DENIED = 'STS-AGENT-0122';
 const UNKNOWN = 'STS-AGENT-0123';
@@ -607,7 +611,7 @@ class AgentVerdicts {
     const questions = asked.questions && asked.questions.length
       ? asked.questions : [{}];
     const out: Verdict = { ok: false, kept: [], dropped: [], refused: null,
-      policy: { name: '', id: '', revision: 0, digest: '' } };
+      policy: { name: '', id: '', revision: 0, digest: '' }, advice: [] };
     const drop = function (question: Question, why: Refused): void {
       out.dropped.push(Object.assign({ question: question }, why));
     };
@@ -719,12 +723,14 @@ class AgentVerdicts {
             : AgentVerdicts.acting([{ operation: acts,
               ...(one.resource === undefined ? {}
                 : { resource: one.resource }) }]),
-          approvedFor: facts.approvedFor ? AgentVerdicts.acting(
+          approvedActs: facts.approvedFor ? AgentVerdicts.acting(
             [{ operation: facts.approvedFor.operation,
                resource: facts.approvedFor.resource }]) : [] }));
         if (!said.permit) {
           out.dropped.push({ question: one, reason: said.reason || 'policy',
                              code: said.code, why: said.why });
+        } else {
+          out.advice.push(...(said.advice || []));
         }
         return said.permit;
       });

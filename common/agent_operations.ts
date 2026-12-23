@@ -33,8 +33,6 @@
 
 import helpers = require('./helpers');
 
-type Json = any;
-
 /** One class somebody gave one operation. */
 interface OperationClass {
   // `realm`, or the agent or the delegation that says it.

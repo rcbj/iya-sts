@@ -289,6 +289,12 @@ const JOBS = [
   // token exchange, client credentials, introspection and AuthZEN.
   // `local: true`: the register is ours. The realm is removed.
   { file: 'sts_agent_governance.js',     browser: false, local: true },
+  // THE SAME TWO OVER GNAP (#3028, sections 12 and 13): one grant, whose
+  // client asks for one action after another on it (RFC 9635 section 5.3).
+  // Approved and denied in the portal, repeated inside a standing approval,
+  // pending again outside it, and a derived grant (RFC 9767). `local: true`:
+  // the right and the register are ours. The realm is removed.
+  { file: 'sts_agent_gnap_approval.js',  browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent
@@ -1972,6 +1978,18 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
+  // THE MCP GATEWAYS (#3028, section 19): four gateways nobody here wrote,
+  // unmodified, in front of tools, with this service issuing every token and
+  // making every decision. `agentGateway` is the exclusion `samlPeer` is,
+  // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
+  { file: 'sts_agent_gateway_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgateway', timeoutMs: 600000 },
+  { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
+    agentGateway: 'contextforge', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_bifrost.js', browser: false, local: true,
+    agentGateway: 'bifrost', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
+    agentGateway: 'obot', timeoutMs: 900000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
@@ -3815,6 +3833,10 @@ const LOCAL_HELPERS = [
   // THE SCIM AND THE CREDENTIAL JOB'S REALM (#3028): its people, their
   // tokens, and applications with a secret. Not a job.
   'agent_door_kit.js',
+  // #3028, section 19: a realm set up for one real MCP gateway, and the tool
+  // servers behind it.
+  'agent_gateway_kit.js',
+  'agent_gateway_tools.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

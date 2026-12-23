@@ -134,6 +134,8 @@ class HardwareTokensPage {
       const lost = r.status === 'lost';
       return '<tr><td>' + esc(r.model || r.vendor) + '<br><small><code>' +
         esc(r.key) + '</code></small></td><td>' + esc(r.holder || '—') +
+        (r.shared ? '<br><strong>' + t.html('consoleHardwareTokens.shared') +
+          '</strong>' : '') +
         '</td><td>' + esc((r.evidenceSources || []).join(', ')) +
         '</td><td>' + HardwareTokensPage.credentialsCell(t, r) + '</td><td>' +
         (lost ? t.html('consoleHardwareTokens.' +
@@ -189,12 +191,13 @@ class HardwareTokensPage {
       'value="' + esc(v.q || '') + '"><label for="hwt-status">' +
       t.html('consoleHardwareTokens.status') + '</label>' +
       '<select id="hwt-status" name="status">' +
-      ['', 'active', 'lost'].map(function (s: string): string {
+      ['', 'active', 'lost', 'shared'].map(function (s: string): string {
         return '<option value="' + s + '"' + (s === (v.status || '')
           ? ' selected' : '') + '>' + (s === 'active'
             ? t.html('consoleHardwareTokens.active')
             : (s === 'lost' ? t.html('consoleHardwareTokens.lost')
-                            : t.html('consoleHardwareTokens.any'))) +
+              : (s === 'shared' ? t.html('consoleHardwareTokens.shared')
+                                : t.html('consoleHardwareTokens.any')))) +
           '</option>';
       }).join('') + '</select><button type="submit">' +
       t.html('consoleHardwareTokens.filter') + '</button></div></form>';

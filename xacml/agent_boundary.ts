@@ -141,12 +141,17 @@ const ACTION = Object.freeze({
   USE: 'use',
   ACT: 'act',
   // The scheduler's: may a running agent go on (`common/agent_watch.ts`).
-  CONTINUE: 'continue'
+  CONTINUE: 'continue',
+  // A standing approval's: may a person let this agent repeat an action, on
+  // this schedule, and may it repeat it now.
+  LET_REPEAT: 'let-repeat',
+  REPEAT: 'repeat'
 });
 
 const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
                           ACTION.ACT];
-const RUNS: string[] = HOSTED.concat([ACTION.RUN, ACTION.USE]);
+const RUNS: string[] = HOSTED.concat([ACTION.RUN, ACTION.USE,
+                                       ACTION.REPEAT]);
 const GRANTS: string[] = [ACTION.DELEGATE, ACTION.REDELEGATE];
 
 /** The obligation that carries the reason, and its one assignment. */

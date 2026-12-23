@@ -198,7 +198,7 @@ function exchange(w, over, method) {
     grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
     clientId: w.agent.client, ownSubject: true,
     subject: { sub: w.owner.name, username: w.owner.name,
-               jti: 'jti-' + Math.random() },
+               jti: 'jti-' + nodeCrypto.randomUUID() },
     scope: 'openid', audiences: [RESOURCE],
     resources: [RESOURCE] }, over || {}));
 }
@@ -223,7 +223,7 @@ function doorsOf(w) {
         .projectDerived({ client: { identifier: w.agent.client,
           instanceId: w.agent.client } }, app,
         { sub: w.owner.name, username: w.owner.name,
-          jti: 'jti-' + Math.random() },
+          jti: 'jti-' + nodeCrypto.randomUUID() },
         [{ access: [{ type: 'api', actions: ['openid'],
                       locations: [RESOURCE] }] }], {}, '');
       return got.ok ? '' : got.code;

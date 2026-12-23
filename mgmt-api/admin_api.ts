@@ -7307,7 +7307,8 @@ class AdminApi {
           log.debug("Entering the management API configuration action " +
                     "endpoint.");
           const body = parseBody(req);
-          const result = adminActions.configAction(self.withAction(req, body));
+          const result = adminActions.configAction(
+            self.withAction(req, body), self.settingsKeptFrom(req));
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0038');
           }
@@ -12727,6 +12728,32 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // WHAT A `reset-all` KEEPS (#3175). Its body names no setting, so
+  // `realmTokenRefusal()` has none to refuse: the caller's own realm decides
+  // here, as the act runs. An approved act's replay carries its requester's
+  // realm (`replayHeld()`), so it is held to the same.
+  // ---------------------------------------------------------------------------
+  /**
+   * Returns the test for a setting this request's caller may not change.
+   *
+   * @param req - the request, past the gate
+   * @returns the test for a realm's own caller, or undefined for the service's
+   */
+  settingsKeptFrom(req): ((key: string) => boolean) | undefined {
+    const { log, adminScope, realms } = this.deps;
+    log.debug("Entering AdminApi.settingsKeptFrom().");
+    const realm = String((req.adminApiCaller || {}).realm || '');
+    if (!realm || realm === realms.DEFAULT_ID) {
+      log.debug("Leaving AdminApi.settingsKeptFrom(). The service's caller.");
+      return undefined;
+    }
+    log.debug("Leaving AdminApi.settingsKeptFrom(). A realm's caller.");
+    return function (key: string): boolean {
+      return adminScope.settingIsServiceOnly(key);
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // AN OWNER'S QUESTION ABOUT AN AGENT OR AN AGENT HOST (#3028).
   // ---------------------------------------------------------------------------
   /**
@@ -12839,15 +12866,17 @@ class AdminApi {
         log.debug("Leaving groupValues().");
         return rbac.groupValues(group, attribute, realm);
       },
-      settingOverridden: function (key) {
-        log.debug("Entering settingOverridden().");
-        log.debug("Leaving settingOverridden().");
-        return ['realm', 'override'].indexOf(config.sourceOf(key)) >= 0;
-      },
       fieldsCoveredBy: function (given) {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      // A named realm's `reset-all` clears that realm's values only.
+      resetAllClears: function (setting) {
+        log.debug("Entering resetAllClears().");
+        log.debug("Leaving resetAllClears().");
+        return config.sourceOf(setting) ===
+          (realm === realms.DEFAULT_ID ? 'override' : 'realm');
       }
     });
     log.debug("Leaving AdminApi.securityChangeOf(). " +

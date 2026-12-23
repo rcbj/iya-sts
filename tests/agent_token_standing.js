@@ -16,6 +16,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_token_standing',
@@ -25,7 +26,7 @@ async function cases(t, k, state) {
   log.debug('Entering cases().');
   const claimed = async function (w, over) {
     return world.exchange(w, Object.assign({ subject: { sub: w.owner.name,
-      username: w.owner.name, jti: 'jti-' + Math.random(),
+      username: w.owner.name, jti: 'jti-' + nodeCrypto.randomUUID(),
       standingApprovalId: 'stand-1' } }, over || {}), 'agentProjection');
   };
   const w = world.ready(k, { approval: 'ciba' });

@@ -74,9 +74,27 @@ interface Facts {
   principalKind?: string;
   approvalKind?: string;
   // The classes of the operation, what is asked for and what was approved.
+  // Not `approvedFor`: a caller that passes `AgentFacts` whole has one, of
+  // another shape.
   operationClasses?: string[];
   asksFor?: string[];
-  approvedFor?: string[];
+  approvedActs?: string[];
+  // The schedule or the run of a standing approval that is asked about.
+  repeat?: Repeat | null;
+}
+
+/** What is asked of a standing approval. See `AGENT_ATTRIBUTE.REPEAT_*`. */
+interface Repeat {
+  days: number;
+  runs: number;
+  chosenBy: string;
+  newError: boolean;
+}
+
+/** One advice of the policy: its id, and its values by attribute. */
+interface Advice {
+  id: string;
+  values: Record<string, string>;
 }
 
 /** Which document decided. The digest names it whatever its number is. */
@@ -102,6 +120,8 @@ interface Verdict {
   reason: string;
   why: string;
   policy: PolicyRef;
+  // What came with the decision. Nothing is permitted by it.
+  advice: Advice[];
 }
 
 interface PolicyDeps {
@@ -289,10 +309,39 @@ class AgentToolPolicy {
       .environment(AGENT.APPROVAL_KIND, one(facts.approvalKind || ''))
       .action(AGENT.OPERATION_CLASS, facts.operationClasses || [])
       .environment(AGENT.ASKS_FOR, facts.asksFor || [])
-      .environment(AGENT.APPROVED_FOR, facts.approvedFor || [])
-      .build();
+      .environment(AGENT.APPROVED_FOR, facts.approvedActs || []);
+    if (facts.repeat) {
+      const { days, runs, chosenBy, newError } = facts.repeat;
+      request.environment(AGENT.REPEAT_DAYS, [days], model.TYPE.INTEGER)
+        .environment(AGENT.REPEAT_RUNS, [runs], model.TYPE.INTEGER)
+        .environment(AGENT.REPEAT_CHOSEN_BY, one(chosenBy))
+        .environment(AGENT.REPEAT_NEW_ERROR, [newError],
+                     model.TYPE.BOOLEAN);
+    }
     log.debug("Leaving AgentToolPolicy.buildRequest().");
-    return request;
+    return request.build();
+  }
+
+  /**
+   * The advice of an answer, each value as text.
+   *
+   * @param answer - the engine's result
+   * @returns the advice, in the engine's order
+   */
+  private advised(answer: Json): Advice[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.advised().");
+    const out = [].concat((answer && answer.advice) || []).map(
+      function (one: Json): Advice {
+        const values: Record<string, string> = {};
+        [].concat(one.assignments || []).forEach(function (said: Json) {
+          values[String(said.attributeId)] = String(
+            said.lexical !== undefined ? said.lexical : said.value);
+        });
+        return { id: String(one.id), values: values };
+      });
+    log.debug("Leaving AgentToolPolicy.advised(). " + out.length);
+    return out;
   }
 
   // Whether a Deny says that a person could approve this. Another rule that
@@ -375,7 +424,7 @@ class AgentToolPolicy {
     if (!loaded.policy) {
       log.debug("Leaving AgentToolPolicy.judgeWith(). No policy.");
       return { permit: false, code: loaded.code, why: loaded.why,
-               reason: 'policy', policy: loaded.ref };
+               reason: 'policy', policy: loaded.ref, advice: [] };
     }
     let answer: Json = null;
     try {
@@ -403,7 +452,7 @@ class AgentToolPolicy {
               (read.code || 'Permitted.'));
     return { permit: !read.code, code: read.code, why: read.why,
              reason: read.reason,
-             policy: loaded.ref };
+             policy: loaded.ref, advice: this.advised(answer) };
   }
 }
 

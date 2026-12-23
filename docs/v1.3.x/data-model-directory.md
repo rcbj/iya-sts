@@ -39,14 +39,13 @@ Do not edit it by hand.
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
 | [Operational attributes](#operational-attributes) | `Operational` |  | 8 |
 | [Person](#person) | `Person` | ou=users | 145 |
-| [Agent approval policy](#agent-approval-policy) | `PolicyAgentApproval` | ou=agentApprovalPolicies | 8 |
 | [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
 | [Authentication policy](#authentication-policy) | `PolicyAuthn` | ou=authnPolicies | 33 |
 | [Authentication policy on a person](#authentication-policy-on-a-person) | `PolicyAuthnOnPerson` | on the person | 2 |
 | [Locale policy](#locale-policy) | `PolicyLocale` | ou=localePolicies | 4 |
 | [Locale policy on a person](#locale-policy-on-a-person) | `PolicyLocaleOnPerson` | on the person | 1 |
-| [Passkey policy](#passkey-policy) | `PolicyPasskey` | ou=passkeyPolicies | 30 |
+| [Passkey policy](#passkey-policy) | `PolicyPasskey` | ou=passkeyPolicies | 31 |
 | [Passkey policy on a person](#passkey-policy-on-a-person) | `PolicyPasskeyOnPerson` | on the person | 2 |
 | [Password policy](#password-policy) | `PolicyPassword` | ou=passwordPolicies | 16 |
 | [Password policy on a person](#password-policy-on-a-person) | `PolicyPasswordOnPerson` | on the person | 2 |
@@ -92,7 +91,6 @@ answers. The list is the model's `@protectedField`.
 | OpenID Federation entry | ou=oidfed | none |
 | Operational attributes | every entry | `memberOf` (The back-link of group membership (#1622). The directory writes it; no client may, administrator included.)<br>`stsMemberOfRole` (The back-link of role membership (#1622). The directory writes it; no client may, administrator included.) |
 | Person | ou=users | `uid` (It names the entry and is what every sign-in finds the person by.)<br>`cn` (On person's MUST list (RFC 4519), and released as the name claim.)<br>`sn` (On person's MUST list (RFC 4519), and released as the family_name claim.) |
-| Agent approval policy | ou=agentApprovalPolicies | none |
 | Attribute policy | ou=attributePolicies | none |
 | Authentication policy | ou=authnPolicies | none |
 | Locale policy | ou=localePolicies | none |
@@ -1038,27 +1036,6 @@ No SCHEMA export. One person is one entry, RDN uid.
 | `x509subject` | several | this service | `1.3.6.1.4.1.67607.1.1.714` | On the entries a TLS client certificate seeds. There is no standard attribute type for "the DN inside the certificate", and the standard one that does exist — `userCertificate`, which is binary — is not what these are; certificatePlan() says the rest. |
 | `x509svidsIssued` | one | this service | `1.3.6.1.4.1.67607.1.1.715` | THE SAME SIX ARE NOW ALSO WRITTEN BY THE SPIFFE ISSUING AUTHORITY, onto the entry of every identity it mints an X509-SVID for — the same names on purpose, because a certificate is a certificate however it arrived and a second set spelt `svid*` would mean a filter written for one path silently misses the other. The three below go with them and exist only on that path: an SVID is minted afresh every half-lifetime, so the six above are ASSIGNED rather than appended there and these are what is left to say how many times and since when. See applySpiffeCertificate(). |
 
-## Agent approval policy
-
-TypeSpec model `PolicyAgentApproval`.
-Container `ou=agentApprovalPolicies`.
-A policy profile, kind `agentApproval`.
-
-| Class | Origin | OID | Kind | Superior | Description |
-|---|---|---|---|---|---|
-| `stsAgentApprovalPolicy` | this service | `1.3.6.1.4.1.67607.1.2.30` | structural | top | This service's class for a standing-approval policy: whether a person may let an agent repeat what they approved, and how often. Named by the PROFILE (`cn=default`, or a named profile an agent names). |
-
-| Attribute | Values | Origin | OID | Description |
-|---|---|---|---|---|
-| `description` | several | RFC | `2.5.4.13` | What the profile is for, for the next person. |
-| `stsAgentApprovalAdministratorChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1734` | OFF BY DEFAULT. On, an administrator may shorten a standing approval. Nobody can lengthen one. An administrator can revoke one either way. |
-| `stsAgentApprovalEndAtRisk` | one | this service | `1.3.6.1.4.1.67607.1.1.1738` | The risk level at which a standing approval ends. HIGH ends it at HIGH; MEDIUM ends it at MEDIUM or HIGH. An unknown level gives no run. |
-| `stsAgentApprovalEndOnNewError` | one | this service | `1.3.6.1.4.1.67607.1.1.1737` | ON BY DEFAULT. A standing approval ends when a request under its delegation is refused for a reason not seen before. An administrator can restore it, and the same reason does not end it again. |
-| `stsAgentApprovalMaxDays` | one | this service | `1.3.6.1.4.1.67607.1.1.1735` | Counted from the day the person approved. Lowering it also ends the standing approvals already older than that. |
-| `stsAgentApprovalMaxRuns` | one | this service | `1.3.6.1.4.1.67607.1.1.1736` | The transaction the person approved is the first run. |
-| `stsAgentApprovalPersonChooses` | one | this service | `1.3.6.1.4.1.67607.1.1.1733` | OFF BY DEFAULT. On, the person chooses for how many days and runs, up to the limits below. Off, they get exactly those limits. |
-| `stsAgentApprovalStanding` | one | this service | `1.3.6.1.4.1.67607.1.1.1732` | OFF BY DEFAULT. On, a person who approves a transaction may let the agent repeat it, within the limits below. Off, every transaction asks, and a standing approval already given is not used. |
-
 ## Attribute policy
 
 TypeSpec model `PolicyAttributes`.
@@ -1188,6 +1165,7 @@ A policy profile, kind `passkey`.
 | `description` | several | RFC | `2.5.4.13` | What the profile is for, for the next person. |
 | `stsPasskeyAdminEnrolment` | one | this service | `1.3.6.1.4.1.67607.1.1.591` | `off` BY DEFAULT. `on` lets an administrator holding the Admin Write console role enrol a passkey for a person this profile applies to, from the person's page on the console or /admin-api: the registration ceremony runs in the administrator's own browser, against an authenticator they hold (a security key to be handed over, say), under the person's user handle, and is verified exactly as the person's own registration is — attestation, algorithms and this policy's registration rules. Nothing made elsewhere can be imported. The key records which administrator enrolled it and when, and the person is told. Left out of a save, the built-in default is kept. |
 | `stsPasskeyAggregateDevices` | one | this service | `1.3.6.1.4.1.67607.1.1.592` | ON BY DEFAULT: one "Use passkey" step whose request lists every one of the person's passkeys, and the browser offers whichever is present. Off, a person with more than one is shown a choice per passkey, by its name, and the request names only that one. |
+| `stsPasskeyAllowSharedDevices` | one | this service | `1.3.6.1.4.1.67607.1.1.1624` | OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept. |
 | `stsPasskeyAllowUsernameless` | one | this service | `1.3.6.1.4.1.67607.1.1.593` | ON BY DEFAULT. On, the sign-in screen offers *Sign in with a passkey* and the username field's autofill, which ask the browser for any discoverable credential of this realm (WebAuthn Level 3 section 5.4, `allowCredentials` empty) and sign in the account its user handle names, with user verification required and checked. Off, neither is offered and a sign-in always names the person first. Replaces the setting webauthn.usernameless. |
 | `stsPasskeyAttestationAlgorithms` | one | this service | `1.3.6.1.4.1.67607.1.1.594` | `none` BY DEFAULT: an attestation is accepted whatever it is signed with. Otherwise a list from post-quantum, ml-dsa-44, ml-dsa-65, ml-dsa-87, slh-dsa and composite-ml-dsa: a passkey registers only with a TRUSTED attestation that carries a certificate, whose statement signature and the signature on every certificate of its chain, from the leaf to the trust anchor, are each one the list allows (`post-quantum` allows any ML-DSA, SLH-DSA or composite ML-DSA signature). Self and none attestation are refused, having no certificate. With enforceAttestationAtSignIn on, every sign-in holds the passkey to it by what its registration recorded, so a passkey registered before the rule stops working. This is the attestation's algorithm, not the passkey's own (postQuantumRequired). Left out of a save, the built-in default is kept. |
 | `stsPasskeyBackupEligibility` | one | this service | `1.3.6.1.4.1.67607.1.1.595` | `allow` (the default) accepts any passkey. `disallow` accepts only DEVICE-BOUND ones: a passkey whose authenticator says it may be backed up or synced (the BE flag, WebAuthn Level 3 section 6.1) is refused when it is registered and when it signs somebody in, so a synced passkey enrolled before the realm said no stops working too. BE never changes for a credential. |

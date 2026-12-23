@@ -114,6 +114,8 @@ interface AgentFacts {
   classes: ReturnType<typeof operations.classesOf>;
   // What the scheduler job asks about, `agent_watch.ts`'s alone.
   pause?: PauseFacts;
+  // The schedule or the run of a standing approval, or null.
+  repeat: Repeat | null;
 }
 
 /** The conditions of an agent's pause rules, and where each stands. */
@@ -124,6 +126,14 @@ interface PauseFacts {
   refusals?: number;
   reviewDue?: string;
   drillDue?: string;
+}
+
+/** What is asked of a standing approval (`AGENT_ATTRIBUTE.REPEAT_*`). */
+interface Repeat {
+  days: number;
+  runs: number;
+  chosenBy: string;
+  newError: boolean;
 }
 
 /** What somebody approved. */
@@ -158,6 +168,8 @@ interface Asking {
   // What was approved, once it was. The boundary compares it with what is
   // asked, so an approval of one action is none of another.
   approval?: Approved | null;
+  // The schedule or the run, for `let-repeat` and `repeat`.
+  repeat?: Repeat | null;
 }
 
 type Gathered = { ok: true, facts: AgentFacts } |
@@ -614,7 +626,7 @@ class AgentQuestion {
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
-      allowedSemantics: [],
+      allowedSemantics: [], repeat: asking.repeat || null,
       chain: [], holders: [], parties: [], standing: [],
       forbidden: { operations: [], resources: [] }, classes: [] };
     let out: Gathered;

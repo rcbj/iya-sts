@@ -5417,7 +5417,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
 | `STS-AGENT-0182` | Name the relationship (#3028). | — |
 | `STS-AGENT-0200` *(retired)* | The approval requires a WebAuthn authentication (#3028). | — |
-| `STS-AGENT-0201` | A person asked for a standing approval of an agent's payment, or an administrator restored one, and the agent's policy allows none (#3028). | — |
+| `STS-AGENT-0201` | A person asked for a standing approval of an agent's action, or an administrator restored one, and no policy permits it (#3028). | — |
 | `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
 | `STS-AGENT-0203` | Name the caller (#3028). | — |
 | `STS-AGENT-0204` | A schedule for a standing approval went beyond the days or the runs the agent's policy allows (#3028). | — |
@@ -5594,12 +5594,15 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0506` | A person or an administrator chose the schedule of a standing approval, which the agent's policy does not let them do (#3028). | — |
 | `STS-AGENT-0507` | A standing approval was refused because the delegation has as many as it may have (#3028). | — |
 | `STS-AGENT-0508` | A person asked for a standing approval with a limit that names no detail of the transaction, or a ceiling on one that is not a number (#3028). | — |
-| `STS-AGENT-0509` | An agent approval policy profile was named in a way no profile can be (#3028). | — |
-| `STS-AGENT-0510` | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
-| `STS-AGENT-0511` | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
-| `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
+| `STS-AGENT-0509` *(retired)* | An agent approval policy profile was named in a way no profile can be (#3028). | — |
+| `STS-AGENT-0510` *(retired)* | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
+| `STS-AGENT-0511` *(retired)* | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
+| `STS-AGENT-0512` *(retired)* | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0515` | A person denied an agent's transaction and asked to end its execution session, which they may not end. The denial stands (#3028). | — |
+| `STS-AGENT-0516` | A person denied an agent's transaction and asked to end its execution session, which could not be found or ended. The denial stands (#3028). | — |
+| `STS-AGENT-0517` | An answer to an agent's transaction was refused because it asked to end the execution session without denying (#3028). | — |
 | `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
 | `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
 | `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
@@ -5633,6 +5636,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0709` | The operations of a delegation were to be listed and are there already, or another request listed them first. A stored list is never changed: end the delegation and make another (#3028). | — |
 | `STS-AGENT-0710` | An agent asked for an operation or a resource that the realm, the agent or an agent above it may never use. No delegation and no approval changes that (#3028). | — |
 | `STS-AGENT-0711` | An agent asked to do alone what a person has to approve: the operation's class is not one the agent-authorization policy lets an agent run alone, or agents.operationClasses gives it none (#3028). | — |
+| `STS-AGENT-0712` | An operator started a shutdown drill of an agent, or somebody who is no administrator changed how often one is reviewed (#3028). | HTTP 403 |
 | `STS-AGENT-0713` | An agent's risk is one its own pause rule stops it for (#3028). | — |
 | `STS-AGENT-0714` | More decisions about an agent were refusals than its own pause rule allows (#3028). | — |
 | `STS-AGENT-0715` | An agent's review is overdue, and its own pause rule stops it for that (#3028). | — |
@@ -5693,7 +5697,10 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
 | `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen meanwhile, or for which that could no longer be checked. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it. Its key is refused at a sign-in, and where the device could not be checked, revoking it lifts that, as its expiry does (#3147). | — |
 | `STS-HWTOKEN-0024` | A certificate was revoked, and the block on its key, made only because its device could not be checked, could not be read or lifted. The key stays refused until the certificate would have expired; revoke the certificate again to retry (#3147). | — |
-| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0, could not read the register or commit a page of blocks. Its next run goes on from the last page finished (#3147). | — |
+| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0 and lists the ones several people held, could not read the register or commit a page. Its next run goes on from the last page finished (#3147, #3168). | — |
+| `STS-HWTOKEN-0026` | A credential was refused on a hardware device that holds another person's credential in the realm: product mode, with allowSharedDevices off in the realm's default passkey policy. What the door had already written was taken back (#3168). | — |
+| `STS-HWTOKEN-0027` | A credential was refused on a hardware device because whether somebody else holds the device could not be settled: another registration on it was under way, or the store could not be asked (#3168). | — |
+| `STS-HWTOKEN-0028` | A named passkey policy was not saved: allowSharedDevices is the realm's, set in the default profile only (#3168). | — |
 
 ## STS-OATH
 

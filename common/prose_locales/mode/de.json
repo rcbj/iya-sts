@@ -1571,6 +1571,18 @@
     "en": "928ac21f7148b553",
     "text": "Ein solcher Knoten lehnt Anmeldungen und Registrierungen mit einem Passkey, einem Clientzertifikat oder einem importierten Code-Token ab, bis er die Änderungen der anderen wieder liest (STS-HWTOKEN-0019). Eine Liste gesperrter Geräte, die nicht gelesen werden kann, führt in beiden Modi zur Ablehnung."
   },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "Ein Hardware-Gerät trägt die Credentials einer Person"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Mehrere Personen dürfen Credentials auf einem Sicherheitsschlüssel oder einer Smartcard registrieren."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "Ein Gerät, dessen Attestierung die Seriennummer nennt, wird einer zweiten Person verweigert, solange ein Credential einer anderen Person darauf liegt (STS-HWTOKEN-0026), sofern allowSharedDevices in der Standard-Passkey-Richtlinie des Realms nicht eingeschaltet ist. Ein Gerät, das schon mehrere Personen nutzten, funktioniert für sie weiter und nimmt niemanden Neuen auf."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Eine TPM-Schlüsselattestierung in einer Gerätezertifikatsanfrage muss frisch sein"

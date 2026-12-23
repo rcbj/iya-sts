@@ -293,6 +293,13 @@ model AgentPortalSponsorshipAnswered {
   `view`: AgentPortalSponsorshipList;
 }
 
+model AgentPortalAnswered {
+  `ok`: boolean;
+  `message`: string;
+  @js(#{`description`:"Only where `endSession` was asked: whether the execution session has ended. False means that it may still be running."})
+  `sessionEnded`?: boolean;
+}
+
 @endpoint("/account-api/agent-approvals",
   "get",
   #{
@@ -366,7 +373,7 @@ op getAgentApprovalTasks(
     `operationId`:"answerAgentApproval",
     `tags`:#["Approval tasks"],
     `summary`:"Approves or denies one agent transaction, or revokes a standing approval",
-    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
+    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. With `endSession` a denial also ends the execution session the request was made in: its tokens stop working, and the delegation and its other sessions stay. The denial stands even where the session could not be ended, and `sessionEnded` says which. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
     `parameters`:#[
 
     ],
@@ -409,6 +416,8 @@ op answerAgentApproval(
     `action`: "approve" | "deny" | "revoke";
     @js(#{`description`:"The request's id, or the standing approval's.",`maxLength`:64})
     `id`: string;
+    @js(#{`description`:"With `deny`: end the request's execution session too."})
+    `endSession`?: "yes";
     @js(#{`description`:"With `approve`: let the agent repeat it."})
     `standing`?: "yes";
     @js(#{`description`:"For how many days, where the person may choose. Left out, the policy's.",`maxLength`:8})
@@ -418,7 +427,7 @@ op answerAgentApproval(
     @js(#{`description`:"What a run may say for a detail: `exact:`, `up-to:` or `any:` and its name. A payment's payee and currency stay fixed, and its amount is a ceiling unless it is made exact."})
     `limits`?: string | string[];
   },
-  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  `responses/200/content/application~1json/schema`: AgentPortalAnswered,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,

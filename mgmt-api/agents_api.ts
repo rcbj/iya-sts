@@ -67,7 +67,8 @@ interface AgentsApiDeps {
 // The refusals that are about WHO asked, which are audited, and those of
 // them that are a 403. The rest have always been a 400.
 const FORBIDDEN = Object.freeze(['STS-AGENT-0071', 'STS-AGENT-0514',
-  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0720']);
+  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0712',
+  'STS-AGENT-0720']);
 const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
   'STS-AGENT-0064', 'STS-AGENT-0350', 'STS-AGENT-0370',
   'STS-AGENT-0371']));
