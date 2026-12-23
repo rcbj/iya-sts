@@ -118,6 +118,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
@@ -138,6 +140,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// And federation's, filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Where the sign-in asks whether a session may start.
     pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
@@ -397,7 +401,15 @@ impl Shared {
             &deps.registry,
             &deps.audit,
             &registers,
+            &deps.watch,
         ));
+        deps.watch.number(crate::policy_watch::Numbering {
+            store: engines.store.clone(),
+            door: door.clone(),
+            persistence: deps.persistence.clone(),
+            claims: deps.claims.clone(),
+            threads: deps.threads.clone(),
+        });
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);

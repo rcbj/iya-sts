@@ -242,6 +242,8 @@ pub struct Views {
     pub roles: Arc<super::roles::ConsoleRoles>,
     /// The claim sets' views and actions (`admin_claims.rs`).
     pub claims: super::claims::ConsoleClaims,
+    /// The policy repository and its editor (`admin_xacml.rs`).
+    pub xacml: super::xacml::ConsoleXacml,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
     /// The service accounts (`admin_service_accounts.rs`).
@@ -376,6 +378,13 @@ impl Views {
             }
             _ if asked.family == "logout" => {
                 return Some(self.sessions.logout_act(&self.with_action(asked)))
+            }
+            _ if asked.family == "xacml" => {
+                return self.xacml.answer(
+                    asked,
+                    setup,
+                    &self.with_action(asked),
+                )
             }
             _ if asked.family == "policies" => {
                 let o = self
@@ -2095,6 +2104,15 @@ impl Views {
                                 "registryKeeps": MAX_USERS }));
         };
         let subject = self.dir.with(|t| t.subject_for_name(&realm_id, &wanted));
+        let entry = self.dir.with(|t| {
+            let r = t.realms().iter().position(|x| x.id == realm_id)?;
+            t.locate(r, &wanted).cloned()
+        });
+        let (links, paging) = crate::family_federation::people::links_of(
+            &self.dir,
+            entry.as_ref(),
+            asked.query,
+        );
         let mut out = json!({
             "known": true,
             "user": row,
@@ -2102,6 +2120,8 @@ impl Views {
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
             "serviceAccount": self.service_accounts.one(&wanted),
+            "federationLinks": links,
+            "federationLinksPaging": paging,
         });
         let key = out["user"]["key"].as_str().unwrap_or(&wanted).to_string();
         if let Some(gnap) = self.gnap.person_page(&key, asked.query) {

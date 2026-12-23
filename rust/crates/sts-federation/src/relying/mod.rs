@@ -17,6 +17,7 @@
 //! | [`oauth`] | the answer's parameters, the token response, a plain OAuth 2.0 token |
 //! | [`sign_in`] | what every protocol ends in |
 //! | [`signout`] | a Logout Token of a partner's |
+//! | [`slo`] | a sign-out that a browser carries, in both directions |
 //!
 //! Nothing here opens a connection, reads a store or draws a page.
 
@@ -34,6 +35,7 @@ pub mod material;
 pub mod oauth;
 pub mod sign_in;
 pub mod signout;
+pub mod slo;
 
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;

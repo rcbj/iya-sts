@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-pap"
+version = "0.1.0"
+description = "The policy administration point: the policy editor, the ALFA reader and writer, the policy templates, and the acts on the policy repository, over sts-xacml and sts-pdp."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+indexmap.workspace = true
+serde_json.workspace = true
+sts-core.workspace = true
+sts-pdp.workspace = true
+sts-xacml.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -368,12 +368,16 @@ impl IdentityFunnel {
                 .position(|t| t.id == realm_id)
                 .unwrap_or(0)
         };
+        // Who a partner brings is stamped with the relationship; a link is
+        // written onto an entry there is, which stays this service's own.
+        let brought =
+            federation.map(|of| format!("federation:{}", text(of, "id")));
         let key = match tree.put_entry(
             r,
             &plan.dn,
             &attributes,
             Some("authentication"),
-            None,
+            brought.as_deref(),
         ) {
             Ok(key) => key,
             Err(e) => {
