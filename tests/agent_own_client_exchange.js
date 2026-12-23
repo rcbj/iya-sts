@@ -1,0 +1,456 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_own_client_exchange.js
+//
+// ===========================================================================
+// AN AGENT'S OWN OAUTH CLIENT STILL NEEDS A LIVE RELATIONSHIP (#3028).
+//
+// projectTokenExchange, the agent register, grant, live, evaluate
+// and the host store are the real modules. Nothing here replaces
+// evaluate, live, directHop, agentForOauthClient or hostForClient.
+//
+// With no actor token, the one agent that stores the authenticated
+// client is the actor. A person subject and no relationship is a
+// refusal, and that refusal is the missing relationship, reached
+// before any hold. STS-AGENT-0215 would mean the relationship was
+// skipped and only the hold ran. A client id nobody stores is still
+// today's exchange. Two agents storing one client are a refusal, not
+// a choice. An actor token names the actor: the client is not looked
+// up as well. A skip on the first case would mean the client was
+// ignored.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const nodeCrypto = require('crypto');
+const ldap = require('../ldap/ldap_server');
+const applications = require('../common/applications');
+const agents = require('../common/agents');
+const delegations = require('../common/agent_delegations');
+const hosts = require('../common/agent_hosts');
+const credentials = require('../common/credentials');
+const oauth2 = require('../oauth-oidc/oauth2');
+
+const log = require('bunyan').createLogger({
+  name: 'agent_own_client_exchange',
+  level: process.env.LOG_LEVEL || 'info'
+});
+
+const CLIENT = 'own-client-3028';
+const CLIENT_B = 'own-client-3028-b';
+const CLIENT_NONE = 'own-client-3028-none';
+const HOST_NAME = 'host-own-client-3028';
+const HOST_NAME_B = 'host-own-client-3028-b';
+const AUDIENCE = 'https://api.example/own-3028';
+const SCOPE = 'own.read';
+const EXTRA = 'own.extra';
+const SID = 'sid-own-client-3028';
+const FUTURE = '2099-01-01T00:00:00Z';
+const GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
+const CODE = 'STS-AGENT-0105';
+const HOLD = 'STS-AGENT-0215';
+const NAME_REL = 'Name the relationship.';
+const OUTSIDE = 'The exchange is outside the delegation.';
+const ACTOR = 'own-client-3028-admin';
+
+function detail(value) {
+  log.debug('Entering detail().');
+  const text = JSON.stringify(value);
+  log.debug('Leaving detail().');
+  return text;
+}
+
+function attempt(fn) {
+  log.debug('Entering attempt().');
+  let thrown = '';
+  let result = null;
+  try {
+    result = fn();
+  } catch (e) {
+    // One case that throws is that case's failure. The later cases
+    // still run, and the message is the detail.
+    log.debug('Caught in attempt(): ' + ((e && e.message) || e));
+    thrown = (e && e.message) || String(e);
+  }
+  log.debug('Leaving attempt().');
+  return { thrown: thrown, result: result };
+}
+
+function serverOf() {
+  log.debug('Entering serverOf().');
+  const server = new oauth2.OAuth2Server(
+    oauth2.OAuth2Server.defaultDeps());
+  log.debug('Leaving serverOf().');
+  return server;
+}
+
+function personOf(name) {
+  log.debug('Entering personOf().');
+  const made = ldap.createUser(name, {
+    invent: false,
+    attributes: {
+      givenName: 'Own',
+      sn: 'Client',
+      mail: name + '@example.test',
+      cn: 'Own Client'
+    }
+  });
+  log.debug('Leaving personOf().');
+  return made;
+}
+
+function agentOf(owner, sponsor, purpose) {
+  log.debug('Entering agentOf().');
+  const made = agents.act('create', {
+    owner: owner,
+    sponsor: sponsor,
+    purpose: purpose,
+    displayName: purpose
+  }, ACTOR);
+  log.debug('Leaving agentOf().');
+  return made;
+}
+
+function activate(id) {
+  log.debug('Entering activate().');
+  const made = agents.act('activate', { id: id }, ACTOR);
+  log.debug('Leaving activate().');
+  return made;
+}
+
+function issueClient(id, clientId) {
+  log.debug('Entering issueClient().');
+  const made = agents.act('issueCredential', {
+    id: id,
+    kind: 'oauth-client',
+    ref: clientId
+  }, ACTOR);
+  log.debug('Leaving issueClient().');
+  return made;
+}
+
+function activeClient(agent, clientId) {
+  log.debug('Entering activeClient().');
+  const rows = (agent && agent.credentials) || [];
+  let found = false;
+  rows.forEach(function (row) {
+    if (row && row.kind === 'oauth-client' &&
+        row.ref === clientId && row.status === 'active') {
+      found = true;
+    }
+  });
+  log.debug('Leaving activeClient().');
+  return found;
+}
+
+function grantTo(personDn, urn, sponsorDn) {
+  log.debug('Entering grantTo().');
+  const made = delegations.grant({
+    delegator: personDn,
+    delegate: urn,
+    sponsor: sponsorDn,
+    scopes: [SCOPE],
+    heldScopes: [SCOPE],
+    audiences: [AUDIENCE],
+    expiresAt: FUTURE,
+    approval: 'none'
+  });
+  log.debug('Leaving grantTo().');
+  return made;
+}
+
+function hostFor(clientId, ownerDn, displayName) {
+  log.debug('Entering hostFor().');
+  const made = hosts.create({
+    administrator: true,
+    name: ACTOR,
+    realm: 'example'
+  }, {
+    displayName: displayName,
+    owners: [ownerDn],
+    clientId: clientId
+  });
+  log.debug('Leaving hostFor().');
+  return made;
+}
+
+function credentialText(attributes) {
+  log.debug('Entering credentialText().');
+  let text = '';
+  Object.keys(attributes || {}).forEach(function (name) {
+    if (name.toLowerCase() === 'stsagentcredential') {
+      const values = attributes[name];
+      if (Array.isArray(values) && values.length) {
+        text = String(values[0] || '');
+      }
+    }
+  });
+  log.debug('Leaving credentialText().');
+  return text;
+}
+
+function copyCredential(fromId, toId) {
+  log.debug('Entering copyCredential().');
+  const source = credentials.agentStore('readAgentEntry', [fromId]);
+  const target = credentials.agentStore('readAgentEntry', [toId]);
+  const sourceAttrs = (source && source.attributes) || {};
+  const targetAttrs = (target && target.attributes) || {};
+  const text = credentialText(sourceAttrs);
+  const next = {};
+  Object.keys(targetAttrs).forEach(function (name) {
+    const values = targetAttrs[name];
+    if (Array.isArray(values)) {
+      next[name] = values.slice();
+    }
+  });
+  let wrote = false;
+  if (text) {
+    next.stsagentcredential = [text];
+    wrote = !!credentials.agentStore('writeAgentEntry', [toId, next]);
+  }
+  log.debug('Leaving copyCredential().');
+  return wrote;
+}
+
+function exchangeOf(spec) {
+  log.debug('Entering exchangeOf().');
+  const subject = { sub: spec.personDn };
+  if (spec.sid) {
+    subject.sid = spec.sid;
+  }
+  const body = {
+    grant: GRANT,
+    clientId: spec.clientId,
+    subject: subject,
+    scope: SCOPE + ' ' + EXTRA,
+    audiences: [AUDIENCE]
+  };
+  if (Object.prototype.hasOwnProperty.call(spec, 'actorClaims')) {
+    body.actorClaims = spec.actorClaims;
+  }
+  log.debug('Leaving exchangeOf().');
+  return body;
+}
+
+function project(server, spec) {
+  log.debug('Entering project().');
+  const watched = attempt(function () {
+    return server.projectTokenExchange(exchangeOf(spec));
+  });
+  log.debug('Leaving project().');
+  return watched;
+}
+
+function prepare(t) {
+  log.debug('Entering prepare().');
+  const stamp = String(process.pid) + 'x' +
+    nodeCrypto.randomBytes(3).toString('hex');
+  const ada = 'own3028a' + stamp;
+  const bob = 'own3028b' + stamp;
+  const madeAda = personOf(ada);
+  const madeBob = personOf(bob);
+  const personDn = madeAda && madeAda.dn ? madeAda.dn : '';
+  const sponsorDn = madeBob && madeBob.dn ? madeBob.dn : '';
+  const app = applications.createApplication({ identifier: CLIENT });
+  const made = agentOf(ada, bob, 'own-client-3028 primary');
+  const agentId = made && made.agent ? made.agent.id : '';
+  const turned = agentId ? activate(agentId) : null;
+  const issued = agentId ? issueClient(agentId, CLIENT) : null;
+  const urn = agentId ? 'urn:uuid:' + agentId : '';
+  t.check(madeAda && madeAda.ok === true &&
+    personDn.indexOf('ou=users') > 0 &&
+    madeBob && madeBob.ok === true &&
+    sponsorDn.indexOf('ou=users') > 0 &&
+    app && app.ok === true &&
+    made && made.ok === true && !!agentId &&
+    turned && turned.ok === true &&
+    issued && issued.ok === true &&
+    activeClient(issued.agent, CLIENT) &&
+    urn.indexOf(CLIENT) < 0,
+    'the person, the sponsor, the client and the one agent exist',
+    detail({
+      ada: madeAda, bob: madeBob, app: app, made: made,
+      turned: turned, issued: issued
+    }));
+  log.debug('Leaving prepare().');
+  return {
+    server: serverOf(),
+    personDn: personDn,
+    sponsorDn: sponsorDn,
+    sponsorName: bob,
+    agentId: agentId,
+    urn: urn
+  };
+}
+
+function missingRelationship(t, ctx) {
+  log.debug('Entering missingRelationship().');
+  const watched = project(ctx.server, {
+    clientId: CLIENT,
+    personDn: ctx.personDn
+  });
+  const result = watched.result;
+  t.check(!watched.thrown && result &&
+    result.refused === true && result.skip !== true &&
+    result.code === CODE && result.code !== HOLD &&
+    result.sentence === NAME_REL &&
+    result.sentence !== OUTSIDE,
+    '1. the agent\'s own client, with no relationship, is refused ' +
+      'before the hold',
+    detail(watched));
+  log.debug('Leaving missingRelationship().');
+}
+
+function liveOverlap(t, ctx) {
+  log.debug('Entering liveOverlap().');
+  const made = grantTo(ctx.personDn, ctx.urn, ctx.sponsorDn);
+  const hop = delegations.live(ctx.personDn, ctx.urn);
+  const bound = hostFor(CLIENT, ctx.personDn, HOST_NAME);
+  const hostId = bound && bound.host ? bound.host.id : '';
+  const found = hosts.hostForClient(CLIENT);
+  t.check(made && made.ok === true && hop && hop.ok === true &&
+    bound && bound.ok === true &&
+    typeof found === 'string' && found === hostId && !!found,
+    'the relationship is live and exactly one host stores the client',
+    detail({ made: made, hop: hop, bound: bound, found: found }));
+  const watched = project(ctx.server, {
+    clientId: CLIENT,
+    personDn: ctx.personDn,
+    sid: SID
+  });
+  const result = watched.result;
+  const scope = result && result.scope;
+  t.check(!watched.thrown && result &&
+    result.skip === false && result.refused === false &&
+    result.code !== HOLD && scope === SCOPE &&
+    String(scope).indexOf(EXTRA) < 0 &&
+    result.subject === ctx.personDn &&
+    result.subject !== ctx.urn &&
+    result.subject !== CLIENT &&
+    result.agentId !== CLIENT &&
+    result.actor !== CLIENT &&
+    result.situation === 'agent-for-person',
+    '2. a live grant issues the overlap, and the subject stays ' +
+      'the person',
+    detail(watched));
+  log.debug('Leaving liveOverlap().');
+}
+
+function unboundClient(t, ctx) {
+  log.debug('Entering unboundClient().');
+  const owner = agents.agentForOauthClient(CLIENT_NONE);
+  const watched = project(ctx.server, {
+    clientId: CLIENT_NONE,
+    personDn: ctx.personDn,
+    actorClaims: null
+  });
+  const result = watched.result;
+  const keys = result ? Object.keys(result) : [];
+  t.check(owner && owner.ok === true && owner.agentId === '' &&
+    !watched.thrown && result && result.skip === true &&
+    result.refused !== true && keys.length === 1 &&
+    keys[0] === 'skip',
+    '3. a client id no agent stores is today\'s exchange',
+    detail({ owner: owner, watched: watched }));
+  log.debug('Leaving unboundClient().');
+}
+
+function twoAgents(t, ctx) {
+  log.debug('Entering twoAgents().');
+  const app = applications.createApplication({
+    identifier: CLIENT_B
+  });
+  const left = agentOf(ctx.sponsorName, ctx.sponsorName,
+    'own-client-3028 left');
+  const right = agentOf(ctx.sponsorName, ctx.sponsorName,
+    'own-client-3028 right');
+  const leftId = left && left.agent ? left.agent.id : '';
+  const rightId = right && right.agent ? right.agent.id : '';
+  const leftOn = leftId ? activate(leftId) : null;
+  const rightOn = rightId ? activate(rightId) : null;
+  const issued = leftId ? issueClient(leftId, CLIENT_B) : null;
+  const copied = (issued && issued.ok === true && rightId) ?
+    copyCredential(leftId, rightId) : false;
+  const owner = agents.agentForOauthClient(CLIENT_B);
+  const urn = leftId ? 'urn:uuid:' + leftId : '';
+  const made = (leftId && copied) ?
+    grantTo(ctx.personDn, urn, ctx.sponsorDn) : null;
+  const hop = made && made.ok === true ?
+    delegations.live(ctx.personDn, urn) : null;
+  const bound = hostFor(CLIENT_B, ctx.personDn, HOST_NAME_B);
+  const hostId = bound && bound.host ? bound.host.id : '';
+  const found = hosts.hostForClient(CLIENT_B);
+  t.check(app && app.ok === true &&
+    leftOn && leftOn.ok === true &&
+    rightOn && rightOn.ok === true &&
+    issued && issued.ok === true &&
+    activeClient(issued.agent, CLIENT_B) &&
+    copied === true && owner && owner.ok === false &&
+    made && made.ok === true && hop && hop.ok === true &&
+    bound && bound.ok === true && found === hostId && !!found,
+    'two agents store the second client, and one live grant and ' +
+      'one host would otherwise accept',
+    detail({
+      app: app, left: left, right: right, issued: issued,
+      copied: copied, owner: owner, made: made, hop: hop,
+      bound: bound, found: found
+    }));
+  const watched = project(ctx.server, {
+    clientId: CLIENT_B,
+    personDn: ctx.personDn,
+    sid: SID
+  });
+  const result = watched.result;
+  t.check(!watched.thrown && result &&
+    result.refused === true && result.skip !== true &&
+    result.code === CODE && result.code !== HOLD &&
+    result.sentence === OUTSIDE &&
+    result.sentence !== NAME_REL,
+    '4. two agents storing the client are refused, not skipped',
+    detail(watched));
+  log.debug('Leaving twoAgents().');
+}
+
+function actorToken(t, ctx) {
+  log.debug('Entering actorToken().');
+  const watched = project(ctx.server, {
+    clientId: CLIENT,
+    personDn: ctx.personDn,
+    sid: SID,
+    actorClaims: {
+      sub: ctx.sponsorDn,
+      username: ctx.sponsorName
+    }
+  });
+  const result = watched.result;
+  const keys = result ? Object.keys(result) : [];
+  t.check(!watched.thrown && result && result.skip === true &&
+    result.refused !== true && keys.length === 1 &&
+    keys[0] === 'skip' && result.subject !== ctx.urn &&
+    result.agentId !== ctx.urn && result.agentId !== CLIENT,
+    '5. an actor token that names a person does not look the ' +
+      'client up',
+    detail(watched));
+  log.debug('Leaving actorToken().');
+}
+
+function run(t) {
+  log.debug('Entering run().');
+  const ctx = prepare(t);
+  missingRelationship(t, ctx);
+  liveOverlap(t, ctx);
+  unboundClient(t, ctx);
+  twoAgents(t, ctx);
+  actorToken(t, ctx);
+  log.debug('Leaving run().');
+}
+
+module.exports = {
+  name: 'agent_own_client_exchange',
+  describe: 'An agent authenticating as its own OAuth client, with ' +
+    'no actor token, still needs a live relationship (#3028)',
+  run: run
+};

@@ -3809,6 +3809,68 @@ class Agents {
   }
 
   /**
+   * The one agent that stores this OAuth client, or none.
+   *
+   * An empty id, and a client urn, are not looked up: the urn is
+   * not stripped and the rest is not an agent. A credential counts
+   * only when it is an oauth-client of this exact id and its status
+   * is active or inactive. Suspended and revoked do not. Two
+   * credentials on one agent are that one agent, including a revoked
+   * row beside an active one. Two agents are a refusal. This grants
+   * nothing, resolves no username and issues no token. A client id
+   * is not an agent id.
+   *
+   * @param clientId - the client the caller already authenticated
+   * @returns `{ ok: true, agentId }` or `{ ok: false }`
+   */
+  agentForOauthClient(clientId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.agentForOauthClient().");
+    const ref = String(clientId || '').trim();
+    const clientUrn = ref.toLowerCase().indexOf('urn:sts:client:') === 0;
+    if (!ref || clientUrn) {
+      const none = { ok: true, agentId: '' };
+      log.debug("Leaving Agents.agentForOauthClient(). Not a client.");
+      return none;
+    }
+    const ids: string[] = [];
+    this.entries().forEach(function (held: Held): void {
+      const bundle = Agents.bundle(held.records);
+      if (!bundle) {
+        return;
+      }
+      let counts = false;
+      bundle.credentials.forEach(function (cred: Cred): void {
+        if (cred.kind !== 'oauth-client' || cred.ref !== ref) {
+          return;
+        }
+        if (cred.status === 'active' || cred.status === 'inactive') {
+          counts = true;
+        }
+      });
+      if (!counts || !held.identifier) {
+        return;
+      }
+      if (ids.indexOf(held.identifier) < 0) {
+        ids.push(held.identifier);
+      }
+    });
+    if (ids.length === 0) {
+      const none = { ok: true, agentId: '' };
+      log.debug("Leaving Agents.agentForOauthClient(). None.");
+      return none;
+    }
+    if (ids.length > 1) {
+      const several = { ok: false };
+      log.debug("Leaving Agents.agentForOauthClient(). Several.");
+      return several;
+    }
+    const out = { ok: true, agentId: 'urn:uuid:' + ids[0] };
+    log.debug("Leaving Agents.agentForOauthClient().");
+    return out;
+  }
+
+  /**
    * A person entry was written. Disabling or deleting a sponsor
    * suspends every live delegation that names them as sponsor.
    * Re-enabling suspends nothing and resumes nothing. A uid change
@@ -4109,6 +4171,7 @@ export = {
   recordDigest: slot.forward('recordDigest'),
   delegate: slot.forward('delegate'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
+  agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),
   sponsorWent: slot.forward('sponsorWent'),
   signal: slot.forward('signal'),

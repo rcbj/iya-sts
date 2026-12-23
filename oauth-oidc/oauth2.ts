@@ -9103,7 +9103,11 @@ class OAuth2Server {
    *
    * `skip` means no party is an agent: the caller issues the token
    * it already decided. A registered OAuth client is not an agent,
-   * and its client id is not passed as `agentId`. A refusal carries
+   * and its client id is not passed as `agentId`. When no actor
+   * token was presented, the one agent that stores this client as
+   * an OAuth credential is the actor. No such agent is still no
+   * agent. Two agents, or a register that cannot be read, refuses
+   * and does not skip. A refusal carries
    * the projection's sentence and the code it already marked.
    * An acceptance carries the projected lists, and situation,
    * subject, actor and relationshipId when each is already a
@@ -9129,10 +9133,50 @@ class OAuth2Server {
     const subjectAgent = this.exchangeAgentId([
       String(subject.sub || ''), String(subject.username || '')
     ], clientId);
-    const actorAgent = actorClaims ? this.exchangeAgentId([
-      String(actorClaims.sub || ''),
-      String(actorClaims.username || '')
-    ], clientId) : '';
+    // An actor token names the actor. With none, the authenticated
+    // client is asked which one agent stores it. The client id is
+    // not passed to exchangeAgentId and is not written as the agent.
+    let actorAgent = '';
+    if (actorClaims) {
+      actorAgent = this.exchangeAgentId([
+        String(actorClaims.sub || ''),
+        String(actorClaims.username || '')
+      ], clientId);
+    } else {
+      let owner: Json = null;
+      try {
+        const agents = require('../common/agents');
+        owner = agents.agentForOauthClient(clientId);
+      } catch (e) {
+        // The register could not be asked. An unbound client would
+        // skip. A throw is not that skip: nothing is issued.
+        log.debug("Caught in OAuth2Server.projectTokenExchange(): " +
+          ((e && e.message) || e));
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+          "Refused.");
+        return {
+          skip: false,
+          refused: true,
+          code: 'STS-AGENT-0105',
+          sentence: 'The exchange is outside the delegation.'
+        };
+      }
+      if (!owner || owner.ok !== true) {
+        // Two agents stored this client. That is not an ordinary
+        // client, and it is not a choice of one of them.
+        log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+          "Refused.");
+        return {
+          skip: false,
+          refused: true,
+          code: 'STS-AGENT-0105',
+          sentence: 'The exchange is outside the delegation.'
+        };
+      }
+      if (typeof owner.agentId === 'string' && owner.agentId) {
+        actorAgent = owner.agentId;
+      }
+    }
     let agentId = '';
     if (actorAgent) {
       agentId = actorAgent;

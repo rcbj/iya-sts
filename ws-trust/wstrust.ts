@@ -4515,11 +4515,19 @@ class WsTrust {
    * `protocol` is `wstrust` and `element` is the element the request
    * carried. A client id is not an agent id. A person's `urn:uuid:` is
    * handed over as a directory DN, so the exchange's form check does
-   * not treat every person as an agent. When an agent is a party, the
-   * client id `clientIdOf` already computed is asked of the host
-   * index. One host is `evaluate`'s second argument. None, or two, is
-   * today's call with no host. A request with no agent party does not
-   * ask. A SOAP element is not a host. Read `ok` before `applies`: a
+   * not treat every person as an agent. A requester that is already an
+   * agent DN or urn stays that agent, and the register is not asked.
+   * Otherwise the client id `clientIdOf` already returned — not a
+   * value read from SOAP, the RST or the AppliesTo — is asked of the
+   * register. One agent holding that OAuth credential is the
+   * delegate and the person is the delegator. The client id stays
+   * the credential. No holder is today's issuance. Two holders, or a
+   * lookup that cannot be read, refuse before `evaluate`, because
+   * falling through would issue as though no agent had authenticated.
+   * When an agent was named, that same client id is asked of the
+   * host index. One host is `evaluate`'s second argument. None, or
+   * two, is today's call with no host. A SOAP element is not a host.
+   * Read `ok` before `applies`: a
    * refusal has `applies` true and is not issued. `applies === false`
    * keeps today's token. The confirmation is the intersection. The
    * situation, the subject, the actor and the relationship id are
@@ -4560,8 +4568,49 @@ class WsTrust {
     const requesterAgent = this.agentParty(requester) &&
       requester !== clientId;
     const subjectAgent = this.agentParty(subject) && subject !== clientId;
+    // The requester's OAuth client id is a credential, not an agent.
+    // It is the id clientIdOf already took from the registered
+    // application, not a value read from SOAP, the RST or the
+    // AppliesTo. An agent DN or urn already named stays that agent,
+    // so this lookup does not run. One holder is the delegate and
+    // the person is the delegator. None leaves today's issuance.
+    // Two holders, or a lookup that throws, refuse before evaluate.
+    // Falling through would issue as though no agent had
+    // authenticated.
+    let oauthAgent = '';
+    let ownerRefused = false;
+    if (!requesterAgent && clientId) {
+      try {
+        const agents = require('../common/agents');
+        const owner = agents.agentForOauthClient(clientId);
+        if (!owner || owner.ok !== true) {
+          ownerRefused = true;
+        } else if (typeof owner.agentId === 'string') {
+          const named = owner.agentId.trim();
+          if (named) {
+            oauthAgent = named;
+          }
+        }
+      } catch (e) {
+        // The register could not say whether this client is an
+        // agent's credential. That is not an ordinary requester.
+        log.debug("Caught in WsTrust.projectDelegation(): " +
+          ((e && e.message) || e));
+        ownerRefused = true;
+      }
+    }
+    if (ownerRefused) {
+      const refused: AgentProjectionAnswer = {
+        ok: false, applies: true, errorCode: 'STS-AGENT-0105',
+        why: 'The agent projection refused this request.',
+        confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). Refused.");
+      return refused;
+    }
     const agentId = requesterAgent ? requester
-      : (subjectAgent ? subject : '');
+      : (oauthAgent ? oauthAgent
+        : (subjectAgent ? subject : ''));
     let delegator = '';
     let delegate = '';
     if (agentId && agentId === subject) {

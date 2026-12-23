@@ -2988,11 +2988,21 @@ class GnapGrants {
    * The agent projection of a derived GNAP access token (#3028).
    *
    * `protocol` is `gnap`. A client instance id is the client, never
-   * `agentId`, and it is not looked up as an agent. A person's
-   * `urn:uuid:` is an agent only when the register holds that id, so
-   * today's derivation is unchanged when no party is an agent. When
-   * an agent is a party, that instance id is asked of the host
-   * index. One host is `evaluate`'s second argument. None, or two,
+   * `agentId`. When neither the subject nor the username names an
+   * agent, that instance id — the first id `clientIdsOf` prefers —
+   * is asked of `agentForOauthClient`. One agent holding it as an
+   * active or inactive oauth-client credential becomes the agent,
+   * and the live relationship is required. The client id is not
+   * passed to `registeredAgentId`, `relationshipFor` or `evaluate`
+   * as the agent, and it is not resolved under ou=agents to grant
+   * authority. No holder leaves today's derivation. Two holders, or
+   * a throw, refuses and does not continue as an ordinary client.
+   * A subject or a username that already names an agent is not
+   * replaced by that lookup. A person's `urn:uuid:` is an agent
+   * only when the register holds that id, so today's derivation is
+   * unchanged when no party is an agent and no agent holds the
+   * client. When an agent is a party, that instance id is asked of
+   * the host index. One host is `evaluate`'s second argument. None, or two,
    * is today's call with no host. A request with no agent party
    * does not ask. A host id on the request is not read. The caller
    * branches on `applies` and `ok`. When that call applies and has
@@ -3039,7 +3049,41 @@ class GnapGrants {
     const username = existing ? existing.username : '';
     const agentFromSub = this.registeredAgentId(sub, clientIds);
     const agentFromName = this.registeredAgentId(username, clientIds);
-    const agentId = agentFromSub || agentFromName;
+    let agentId = agentFromSub || agentFromName;
+    // The subject did not name an agent. The authenticated client
+    // may still be one agent's own credential. The client id is not
+    // the agent, and a subject that already named one is not replaced.
+    if (!agentId) {
+      const agents = require('../common/agents');
+      let owner = null;
+      let failed = false;
+      try {
+        owner = agents.agentForOauthClient(instanceId);
+      } catch (e) {
+        // A fault cannot be told from two holders. Either way this
+        // is not an ordinary client, and evaluate is not asked with
+        // no agent.
+        log.debug("Caught in GnapGrants.projectDerived(): " +
+          ((e && e.message) || e));
+        failed = true;
+      }
+      const named = owner && typeof owner.agentId === 'string' ?
+        owner.agentId.trim() : '';
+      if (failed || !owner || owner.ok !== true) {
+        log.debug("Leaving GnapGrants.projectDerived(). applies=" +
+          "true ok=false");
+        return {
+          applies: true,
+          ok: false,
+          code: 'STS-AGENT-0105',
+          why: 'the agent projection refused the derived token',
+          scopes: []
+        };
+      }
+      if (named) {
+        agentId = named;
+      }
+    }
     const sessionId = String(
       (originalRo && originalRo.sessionId) || '');
     const input: Record<string, any> = {
