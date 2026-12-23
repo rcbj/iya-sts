@@ -410,19 +410,24 @@ impl Credentials for Replay {
             json!([name, disabled, options]),
         )
     }
-    fn generate_password(&self, name: &str) -> String {
-        self.answer("credentials", "generatePassword", json!([name]))
+    fn generate_password(&self, name: &str) -> Result<String, String> {
+        Ok(self
+            .answer("credentials", "generatePassword", json!([name]))
             .as_str()
             .unwrap_or("")
-            .to_string()
+            .to_string())
+    }
+    fn note_recovery(&self, name: &str, door: &str) -> bool {
+        self.answer("credentials", "noteRecovery", json!([name, door]))
+            == json!(true)
     }
     fn set_password(
         &self,
         name: &str,
         password: &str,
         options: &Value,
-    ) -> Value {
-        self.answer(
+    ) -> Marked {
+        self.marked(
             "credentials",
             "setPassword",
             json!([name, password, options]),

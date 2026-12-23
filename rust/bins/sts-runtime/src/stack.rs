@@ -928,11 +928,17 @@ impl Stack {
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
+        let callbacks = crate::surface_callbacks::SurfaceCallbacks::new(
+            registry.clone(),
+            settings.clone(),
+            mode.clone(),
+        );
         surfaces.set_gates(Arc::new(realm_chooser::RealmChooser {
             registry: registry.clone(),
             settings: settings.clone(),
             sessions: signin.sessions.clone(),
             surfaces: surfaces.shells().surfaces.clone(),
+            callbacks: callbacks.clone(),
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
@@ -1025,6 +1031,7 @@ impl Stack {
                 oauth: oauth.clone(),
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
+                webauthn: signin.signin.webauthn.clone(),
                 facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
@@ -1042,6 +1049,14 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The address a surface is reached at, on its own client's entry.
+        callbacks.over(
+            crate::family::Door::new(
+                admin_stack.dir.clone(),
+                admin_stack.serial.clone(),
+            ),
+            admin_stack.registers.applications.clone(),
+        );
         // The directory's daily repair of the links its groups and roles
         // left on their members (`ldap.back-link-repair`, #1622).
         let back_links = crate::admin_api::back_links::BackLinkRepair::declare(

@@ -78,6 +78,8 @@ pub trait CredentialDirectory: Send + Sync {
     }
     /// `readPasswordReset(name)`: `pwdReset`.
     fn read_password_reset(&self, name: &str) -> Hook<bool>;
+    /// `writePasswordReset(name, required)`: `pwdReset` set, or removed.
+    fn write_password_reset(&self, name: &str, required: bool) -> Hook<bool>;
     /// `readPasswordHistory(name)`: the previous hashes, newest first.
     fn read_password_history(&self, name: &str) -> Hook<Vec<String>>;
     /// `isPerson(name)`.
@@ -206,15 +208,31 @@ pub trait Policies: Send + Sync {
     fn password_hash_spec(&self, profile: &Json) -> Json;
     /// `passwordPolicy.problemsWith(password, profile)`.
     fn password_problems(&self, password: &str, profile: &Json) -> Vec<String>;
+    /// `passwordPolicy.generate(profile)`: a password the profile accepts,
+    /// or why none could be made (STS-AUTHN-0111, already logged).
+    fn generate_password(&self, profile: &Json) -> Result<String, String>;
     /// `passwordPolicy.historyValue(hash)`: a `pwdHistory` value stamped
     /// now (RFC draft-behera-ldap-password-policy's form).
     fn password_history_value(&self, hash: &str) -> String;
     /// `breached_passwords.enabled()`: whether a new password is screened
     /// against Pwned Passwords.
     fn breach_screening(&self) -> bool;
-    /// `breached_passwords.verdictOf(password)`: `Some(breached)`, or none
-    /// where it was not screened in time.
-    fn breach_verdict(&self, password: &str) -> Option<bool>;
+    /// `breachVerdictOf(password)`: what the door's screen said.
+    fn breach_verdict(&self, password: &str) -> Breach;
+}
+
+/// What is known about a password and the data breaches (#3040).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Breach {
+    /// On the bundled list, or the range API knows it.
+    Breached,
+    /// The range API was asked and does not know it.
+    Clean,
+    /// The range API could not be asked: refused under
+    /// `risk.breachCheckFailClosed`, and set otherwise.
+    Unanswered,
+    /// The door did not screen it: a door's mistake, logged.
+    Unscreened,
 }
 
 /// The service-account register and its policy (`service_accounts.ts`,

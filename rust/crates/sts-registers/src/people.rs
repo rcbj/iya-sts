@@ -538,6 +538,7 @@ impl People {
                 Some(self.switch(body, action == "disable", via, actor))
             }
             "set-pseudonyms" => Some(self.set_pseudonyms(body, via, actor)),
+            "set-password" => Some(self.set_password(body, via, actor)),
             known if USERS_ACTIONS.contains(&known) => None,
             _ => Some(refused(
                 codes::STS_ADMIN_0500,
@@ -548,6 +549,115 @@ impl People {
                 )],
             )),
         }
+    }
+
+    // `setPasswordAction()`. NO PASSWORD AND NO HASH in the audit row or the
+    // log, and only a GENERATED one in the answer: the caller holds the one
+    // it typed.
+    fn set_password(&self, body: &Value, via: &str, actor: &str) -> Outcome {
+        let d = &self.deps;
+        let who = js::trim(&match js::or_empty(body.get("user")) {
+            u if u.is_empty() => js::or_empty(body.get("username")),
+            u => u,
+        })
+        .to_string();
+        if who.is_empty() {
+            return refused(
+                codes::STS_ADMIN_0518,
+                vec!["Name the person whose password to set.".to_string()],
+            );
+        }
+        let wanted = js::or_empty(body.get("password"));
+        let generate = form_truthy(body.get("generate"));
+        if wanted.is_empty() && !generate {
+            return refused(
+                codes::STS_ADMIN_0523,
+                vec!["Send `password` with the password to set, or \
+                      `generate` to have one made up and returned once."
+                    .to_string()],
+            );
+        }
+        // Checked where one was sent, and not required.
+        if !generate
+            && body
+                .get("passwordConfirm")
+                .is_some_and(|c| js::string(c) != wanted)
+        {
+            return refused(
+                codes::STS_ADMIN_0524,
+                vec!["The two passwords do not match. Nothing was changed."
+                    .to_string()],
+            );
+        }
+        let password = if generate {
+            match d.credentials.generate_password(&who) {
+                Ok(made) => made,
+                Err(why) => return refused(codes::STS_ADMIN_0525, vec![why]),
+            }
+        } else {
+            wanted
+        };
+        let set = d.credentials.set_password(
+            &who,
+            &password,
+            &json!({"generated": generate}),
+        );
+        // The credential store's own code wins (`refusedBy()`).
+        if !set.value.get("ok").is_some_and(js::truthy) {
+            return Outcome {
+                code: Some(set.code.unwrap_or(codes::STS_ADMIN_0525)),
+                answer: set.value,
+            };
+        }
+        // The administrator knows a typed one as well as a generated one
+        // (`typedPasswordIsTemporary()`), so it is changed at first use
+        // where a password is checked; a service account chooses nothing.
+        let temporary = generate
+            || (d.mode.verifies_credentials()
+                && !d.service_accounts.is_service_account_name(&who));
+        if temporary {
+            d.credentials.set_password_reset_required(&who, true);
+        }
+        d.credentials.note_recovery(&who, "admin-password");
+        d.signals.credential_changed(&json!({
+            "username": who, "credentialType": "password",
+            "changeType": "update", "via": via,
+            "reasonAdmin":
+                format!("An administrator set the password of {who}."),
+            "reasonUser": "Your password was changed by an administrator.",
+        }));
+        d.audit.record(&json!({
+            "category": "authentication", "action": "password.set",
+            "actor": actor, "target": who, "outcome": "success",
+            "summary":
+                format!("a password was set for {who} by an administrator"),
+            "detail": {"generated": generate, "mustChange": temporary},
+        }));
+        let mut answer = json!({"ok": true, "username": who,
+            "generated": generate});
+        if generate {
+            answer["password"] = json!(password);
+        }
+        answer["message"] = json!(if generate {
+            format!(
+                "A password for {who} has been generated and set. IT IS \
+                 SHOWN ONCE — this service stores a scrypt hash and cannot \
+                 produce it again, only replace it. It must be changed at \
+                 the next sign-in."
+            )
+        } else {
+            format!(
+                "The password for {who} is set. It is stored as a hash and \
+                 cannot be shown again.{}",
+                if temporary {
+                    " It is a temporary password: they must choose their \
+                     own at their next sign-in."
+                } else {
+                    ""
+                }
+            )
+        });
+        Outcome { answer, code: None }
     }
 
     fn switch(
@@ -862,16 +972,24 @@ impl People {
                 error = "The two passwords do not match, so none was set."
                     .to_string();
             } else {
-                let password = if generated {
+                let made = if generated {
                     d.credentials.generate_password(&user)
                 } else {
-                    typed_password
+                    Ok(typed_password)
                 };
-                let set = d.credentials.set_password(
-                    &user,
-                    &password,
-                    &json!({"generated": generated}),
-                );
+                let password = made.clone().unwrap_or_default();
+                let set = match made {
+                    Ok(password) => {
+                        d.credentials
+                            .set_password(
+                                &user,
+                                &password,
+                                &json!({"generated": generated}),
+                            )
+                            .value
+                    }
+                    Err(why) => json!({"ok": false, "errors": [why]}),
+                };
                 if !set.get("ok").is_some_and(js::truthy) {
                     let errors: Vec<String> = set
                         .get("errors")

@@ -292,6 +292,49 @@ function newUserFormTables() {
 }
 
 /**
+ * `CreateForms.fieldsOf()` of every object it describes.
+ *
+ * @returns {any} the fields, by object
+ */
+function createFormTables() {
+  log.debug("Entering createFormTables().");
+  const forms = require(path.join(ROOT, 'admin-core', 'create_forms'));
+  const out = {};
+  forms.objects().forEach(function (object) {
+    out[object] = forms.fieldsOf(object);
+  });
+  log.debug("Leaving createFormTables().");
+  return out;
+}
+
+/**
+ * `GET /admin-api/applications/new`'s constant members: the vocabularies,
+ * the field grid and its groups. What a realm or a setting decides — the
+ * container, the counts, the store, the mode's import rules and each
+ * override's `described` — is left out, and the Rust view answers it.
+ *
+ * @returns {any} the form
+ */
+function newApplicationFormTables() {
+  log.debug("Entering newApplicationFormTables().");
+  const form = require(path.join(ROOT, 'admin-core',
+                                 'admin_views')).newApplicationJson(null);
+  const out = {};
+  ['createFields', 'kinds', 'protocols', 'declarations', 'fieldGroups',
+   'familyChoices', 'longTextAttributes', 'editable'].forEach(
+    function (name) {
+      out[name] = form[name];
+    });
+  out.fields = form.fields.map(function (row) {
+    // `null` keeps the member's place in the row.
+    return row.described ? Object.assign({}, row, { described: null }) : row;
+  });
+  out.wellKnown = form.resourceMetadataImport.wellKnown;
+  log.debug("Leaving newApplicationFormTables().");
+  return out;
+}
+
+/**
  * The tables, as the Rust crate reads them.
  *
  * @returns {any} the export
@@ -464,6 +507,12 @@ function tables() {
                                             'inetorgperson')).CLASSES,
     familyViews: familyViewTables(),
     newUserForm: newUserFormTables(),
+    // Every create page's fields and which are required
+    // (`admin-core/create_forms.ts`), and the kinds of member a role takes.
+    createForms: createFormTables(),
+    newApplicationForm: newApplicationFormTables(),
+    roleMemberKinds: require(path.join(ROOT, 'admin-core',
+                                       'admin_actions')).ROLE_MEMBER_KINDS,
     settingsOperations: settingsOperations,
     // `GET /admin-api/tokens`' constant members (the `apis5` slice): the
     // issued families and the kinds the console offers to revoke.

@@ -83,6 +83,7 @@ mod signature_policy_tests;
 mod solo;
 mod stack;
 mod store;
+mod surface_callbacks;
 mod threads;
 mod trust;
 #[cfg(test)]
