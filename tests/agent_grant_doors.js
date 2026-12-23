@@ -323,7 +323,7 @@ function childMain() {
     note(coded('STS-AGENT-0600') === kinds.length * 2, '1. each is ' +
       'recorded under STS-AGENT-0600', coded('STS-AGENT-0600'));
     const claimed = await present(jwtFor({ typ: 'oauth-id-jag+jwt' }));
-    note(claimed.status === 200 && !claimsOf(claimed).sts_agent,
+    note(claimed.status === HttpStatus.OK && !claimsOf(claimed).sts_agent,
       '1. a typ in the payload declares nothing', brief(claimed));
 
     // The same assertions as the tokens of an exchange.
@@ -368,7 +368,8 @@ function childMain() {
     }
     const person = await swap({ subject_token: jwtFor(),
       subject_token_type: JWT_TYPE });
-    note(person.status === 200, '1. and still takes a person\'s from an ' +
+    note(person.status === HttpStatus.OK,
+      '1. and still takes a person\'s from an ' +
       'ordinary client', brief(person));
 
     // --- 2. A delegation that requires an approval nobody gave.
