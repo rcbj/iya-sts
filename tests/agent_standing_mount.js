@@ -65,11 +65,7 @@ const HOSTS = [
   { path: '/admin-api/agent-holds/check',
     operationId: 'checkAgentHold' },
   { path: '/admin-api/agent-evidence/offer',
-    operationId: 'offerAgentEvidence' },
-  { path: '/admin-api/agent-evidence/reveal',
-    operationId: 'revealAgentEvidence' },
-  { path: '/admin-api/agent-evidence/submit',
-    operationId: 'submitAgentEvidence' }
+    operationId: 'offerAgentEvidence' }
 ];
 
 function pathOf(entry) {

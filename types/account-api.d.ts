@@ -103,6 +103,9 @@ export interface AccountOperationRow {
   // line on the device grant). Each is protected and declared like
   // `account:manage`; a token holding only one is refused everywhere else.
   scopes?: string[];
+  // A signed-in GET that also reads an emailed link's token from
+  // `X-Link-Token` (#3028). An `access: 'link'` GET always may.
+  linkToken?: boolean;
   // A POST the gate still counts as a read (#2447): `account:read` reaches
   // it, and the handler challenges the scope the body names. Create is the
   // one operation that sets this.
@@ -188,6 +191,9 @@ export interface PortalPage {
   // `public`: drawn for nobody, with no column, from an operation that takes
   // no token.
   access?: 'person' | 'link' | 'public';
+  // A signed-in page an emailed link opens (#3028): the token in the
+  // address's fragment goes to the operation in `X-Link-Token`.
+  linkToken?: boolean;
   // The page's body: the cards inside the frame, or for a page drawn for
   // nobody, the whole of it.
   render(view: any, ctx: PortalRenderContext): string;

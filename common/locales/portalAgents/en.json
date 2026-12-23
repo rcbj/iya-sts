@@ -72,5 +72,16 @@
   "delegation.granted": "Delegated.",
   "delegation.suspended": "Suspended.",
   "delegation.resumed": "Resumed.",
-  "delegation.revoked": "Revoked."
+  "delegation.revoked": "Revoked.",
+  "evidence.heading": "Workload evidence",
+  "evidence.lead": "Say in your own words what runs behind this agent's credential, and how you know. The record keeps a digest of your text and not the text itself.",
+  "evidence.linkExpires": "This link expires",
+  "evidence.credential": "SPIFFE credential",
+  "evidence.text": "Your evidence",
+  "evidence.textHint": "At most 4096 characters. Keep a copy if you need the words again.",
+  "evidence.days": "Days the evidence counts",
+  "evidence.submit": "Submit evidence",
+  "evidence.recorded": "Your evidence is recorded.",
+  "evidence.done": "Your evidence is recorded, and the link is used up.",
+  "evidence.again": "Ask whoever sent the link for a new one if you still need it."
 }

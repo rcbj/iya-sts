@@ -270,6 +270,7 @@ not drawn.
 | Agent notifications (#3028) | `/portal/agent-notifications` |
 | What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
 | Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
+| Workload evidence for an agent, from a mailed link (#3028) | `/portal/agent-evidence` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
 | Add a credential to your wallet, and the ones issued to you | `/portal/wallet` |
@@ -329,6 +330,16 @@ and the owners, except the last owner. An operator can change roles
 and cannot assign operators. Creating, deleting and renaming a host
 are not done here. A security-administrator policy is not changed
 here.
+
+#### The workload-evidence page
+
+`/portal/agent-evidence` is the page a workload-evidence link opens. It is
+not in the column. Sign in as the person the message was sent to. The page
+names the agent and its SPIFFE credentials. Choose one, write what runs
+behind it, and say for how many days the evidence counts, up to 365. The
+service records a digest of the text and not the text, so keep a copy if you
+need the words again. The link works once, for fifteen minutes
+([Agents](agents.md#the-workload-evidence-link)).
 
 **Resources I own** is a section of the portal's column with four pages. Each
 lists the roles, groups, service accounts or applications whose owners name

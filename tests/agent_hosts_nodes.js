@@ -185,12 +185,40 @@ async function linkCases(t, node) {
   const links = require('../common/agent_evidence_mail');
   const Links = links.constructor;
   const sent = [];
+  // The register is not what crosses the nodes here, and this child has no
+  // agent: `tests/agent_evidence_mail.js` asks the real one.
+  let recorded = 0;
   const here = new Links({ mail: { send: function (req) {
     sent.push(req.links.link);
     return { ok: true, queued: [{}], refused: [] };
-  } } });
-  const offered = here.offer({ agentId: 'agent-1', realm: 'default',
-    digest: 'a'.repeat(64), addresseeDn: ALICE, addresseeRole: 'owner' });
+  } }, agents: function () {
+    return {
+      evidenceSubject: function (id) {
+        return { ok: true, agent: id, name: '', credentials: [] };
+      },
+      evidenceRefusal: function () {
+        return null;
+      },
+      person: function (dn) {
+        return { kind: 'person', dn: dn };
+      },
+      list: function () {
+        return { kind: 'one', agent: { owner: ALICE, operators: [] } };
+      },
+      act: function () {
+        recorded += 1;
+        return { ok: true };
+      }
+    };
+  }, ownership: function () {
+    return {
+      identityOf: function () {
+        return { keys: [ALICE] };
+      },
+      dnKey: String
+    };
+  } });
+  const offered = here.offer({ agentId: 'agent-1', addresseeDn: ALICE });
   await node.minted.flush();
   const id = offered.offerId;
   const token = decodeURIComponent(
@@ -203,11 +231,10 @@ async function linkCases(t, node) {
   await node.arrives(LINKS, id);
   const again = await here.submit({ token: token, text: 'x',
                                     actorDn: ALICE });
-  t.check(again.ok === false, 'E. a link spent at the other node is spent ' +
-          'here', JSON.stringify(again));
+  t.check(again.ok === false && recorded === 0, 'E. a link spent at the ' +
+          'other node is spent here', JSON.stringify(again));
   settles(t, Links.LINK_ROWS.mergeRow, [row,
-    Object.assign({}, row, { spent: true }),
-    Object.assign({}, row, { revealedHash: 'b' })], 'two link rows');
+    Object.assign({}, row, { spent: true })], 'two link rows');
   log.debug("Leaving linkCases().");
 }
 

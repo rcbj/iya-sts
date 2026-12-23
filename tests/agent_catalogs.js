@@ -106,6 +106,11 @@ const VIEWS = {
       { status: 'suspended', mayResume: true }), onward: [] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
       { status: 'suspended', scopes: [] }), onward: [] }],
+  '/portal/agent-evidence': [
+    { kind: 'evidence', agent: '1', agentName: '2', token: '3',
+      credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
+    { kind: 'evidence', submitted: true },
+    { kind: 'evidence', refused: '7' }],
   '/admin/agents': [
     { found: true, agent: AGENT },
     { found: true, agent: Object.assign({}, AGENT,
