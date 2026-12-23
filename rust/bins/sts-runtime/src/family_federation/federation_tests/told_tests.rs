@@ -346,3 +346,73 @@ async fn a_partner_brings_no_more_people_than_it_may() {
     assert_eq!(comes("s-1").await, 303);
     run.stop().await;
 }
+
+async fn signed_out(units: bool) {
+    let run = Run::start(units, json!({})).await;
+    let at = format!("/federation/backchannel-logout/{FED}");
+    let mut browser = Browser::default();
+    let sent = run.begun(&mut browser, "").await;
+    let token = run.id_token(&sent, &json!({ "sid": "their-1" })).await;
+    run.code("c", json!({ "id_token": token }));
+    let done = browser.ask(&run, "GET", &run.back("", &sent, "c")).await;
+    assert_eq!(done.status, 303, "{}", done.text);
+    let live = || {
+        let store = run.stack.signin.sessions.store().in_realm("default");
+        store.pick(|_, row| !row["user"].is_null()).len()
+    };
+    let event = "http://schemas.openid.net/event/backchannel-logout";
+    let says = async |by: &str, jti: &str, more: Json| {
+        let mut claims = json!({ "events": { event: {} }, "jti": jti,
+                                 "sid": "their-1", "nonce": null });
+        for (name, value) in more.as_object().unwrap() {
+            claims[name] = value.clone();
+        }
+        run.signed(by, &sent, &claims).await
+    };
+    let post = async |token: &str| {
+        let form = format!("logout_token={token}");
+        Browser::default().send(&run, "POST", &at, &form).await
+    };
+    // The sign-in's own ID Token signs nobody out.
+    assert_eq!(post(&token).await.status, 400);
+    for (by, more) in [
+        ("acme", json!({})),
+        (THEIRS, json!({ "aud": "another" })),
+        (THEIRS, json!({ "iss": "https://evil.example" })),
+        (THEIRS, json!({ "iat": 1000 })),
+        (THEIRS, json!({ "nonce": "n" })),
+        (THEIRS, json!({ "sid": null, "sub": null })),
+    ] {
+        let no = post(&says(by, "1", more.clone()).await).await;
+        assert_eq!(no.status, 400, "{more}");
+        let said: Json = serde_json::from_str(&no.text).unwrap();
+        assert_eq!(said["error"], "invalid_request");
+    }
+    // One that verifies and names nobody here is answered as done.
+    let other = says(THEIRS, "2", json!({ "sid": "their-2" })).await;
+    assert_eq!(post(&other).await.status, 200);
+    let other = says(THEIRS, "3", json!({ "sub": "s-2" })).await;
+    assert_eq!(post(&other).await.status, 200);
+    assert_eq!(live(), 1);
+    // A partner whose sign-out is not taken.
+    run.relationship("default", json!({ "fedAcceptSignout": "FALSE" }));
+    let whole = says(THEIRS, "4", json!({})).await;
+    assert_eq!(post(&whole).await.status, 400);
+    assert_eq!(live(), 1);
+    run.relationship("default", json!({}));
+    let (one, two) = tokio::join!(post(&whole), post(&whole));
+    let both = (one.status.min(two.status), one.status.max(two.status));
+    assert_eq!(both, (200, 400));
+    assert_eq!(live(), 0);
+    run.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_partner_signs_its_own_session_out_once() {
+    signed_out(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_partner_signs_its_own_session_out_once_in_units() {
+    signed_out(true).await;
+}

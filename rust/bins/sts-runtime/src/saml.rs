@@ -196,7 +196,8 @@ fn through_root(chain: &[String], root: Option<&str>) -> Vec<String> {
 /// `IssuerNames.issuer(base)` through `oauth2.issuerOf()`: a pinned
 /// `oauth2.issuer` wins — upgraded to `https://` on an HTTPS listener —
 /// and otherwise the base (#523).
-fn issuer_of(settings: &Settings, base: &str) -> String {
+// A hot path: no span.
+pub(crate) fn issuer_of(settings: &Settings, base: &str) -> String {
     let pinned = settings.value_of("oauth2.issuer").as_str().to_string();
     if pinned.is_empty() {
         return base.to_string();

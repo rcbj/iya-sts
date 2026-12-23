@@ -31,6 +31,7 @@ mod pages;
 mod ports;
 mod refresh;
 mod saml_answer;
+mod signout;
 mod start;
 mod stores;
 mod wire;
@@ -459,6 +460,11 @@ impl Family for Federation {
             .route(
                 &one("atprotoClient"),
                 get(at(|turn| turn.atproto_document())).fallback(none),
+            )
+            .route(
+                &one("backchannelLogout"),
+                axum::routing::post(at(|turn| turn.back_channel_logout()))
+                    .fallback(none),
             )
             .route(
                 &one("notifications"),

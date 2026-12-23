@@ -10,7 +10,7 @@ use super::*;
 
 /// A provider that registers clients and renews its tokens.
 #[derive(Default)]
-struct Provider {
+pub(super) struct Provider {
     issuer: Mutex<String>,
     keys: Mutex<Json>,
     registered: Mutex<Vec<Json>>,
@@ -25,6 +25,18 @@ struct Provider {
 type At = State<Arc<Provider>>;
 
 impl Provider {
+    /// How many clients it has.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn registered(&self) -> usize {
+        self.registered.lock().unwrap().len()
+    }
+
+    /// What a code or a refresh token stands for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn answers(&self, name: &str, tokens: Json) {
+        self.tokens.lock().unwrap().insert(name.into(), tokens);
+    }
+
     fn broken(&self, at: &str) -> Option<axum::http::StatusCode> {
         let all = self.broken.lock().unwrap();
         let status = *all.get(at)?;
@@ -89,7 +101,11 @@ async fn renewed(
 
 impl Run {
     /// A stack whose partner is a provider of this kind.
-    async fn beside(units: bool, more: Json) -> (Run, Arc<Provider>) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn beside(
+        units: bool,
+        more: Json,
+    ) -> (Run, Arc<Provider>) {
         let mut run = Run::start(units, more).await;
         let op = Arc::new(Provider::default());
         *op.keys.lock().unwrap() = run.partner.keys.lock().unwrap().clone();

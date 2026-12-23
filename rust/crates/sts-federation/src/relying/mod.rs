@@ -16,6 +16,7 @@
 //! | [`material`] | `federation_encryption.ts`, `federation_client_certificate.ts` and the metadata |
 //! | [`oauth`] | the answer's parameters, the token response, a plain OAuth 2.0 token |
 //! | [`sign_in`] | what every protocol ends in |
+//! | [`signout`] | a Logout Token of a partner's |
 //!
 //! Nothing here opens a connection, reads a store or draws a page.
 
@@ -32,6 +33,7 @@ pub mod jwt;
 pub mod material;
 pub mod oauth;
 pub mod sign_in;
+pub mod signout;
 
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;

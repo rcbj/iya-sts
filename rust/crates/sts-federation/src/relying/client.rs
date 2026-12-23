@@ -212,6 +212,8 @@ pub fn registration(
         (None, "") => "client_secret_basic",
         (None, method) => method,
     };
+    // Node names an address for Front-Channel Logout and one to return to
+    // from a sign-out too. A partner is told of what answers here.
     let mut out = json!({
         "application_type": "web",
         "client_name": format!("iya-sts {}", record.label()),
@@ -219,11 +221,8 @@ pub fn registration(
         "response_types": [shaped.response_type()],
         "grant_types": grants,
         "token_endpoint_auth_method": method,
-        "post_logout_redirect_uris": [asks::slo_url(base, record)],
         "backchannel_logout_uri": at("backchannelLogout"),
         "backchannel_logout_session_required": true,
-        "frontchannel_logout_uri": at("frontchannelLogout"),
-        "frontchannel_logout_session_required": true,
     });
     let scope = shaped.trimmed("fedScope");
     if !scope.is_empty() {

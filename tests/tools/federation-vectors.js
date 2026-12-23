@@ -418,6 +418,92 @@ const PROVIDED = [
  * @param {string} ROOT - the service's tree
  * @returns {any} the document
  */
+// What a person typed, for WebFinger.
+const TYPED = [
+  '', ' ', 'ann@op.test', ' ann@op.test ', 'op.test', 'op.test:8443',
+  'op.test/ann', 'op.test/ann#f', 'https://op.test/ann?x=1#f',
+  'http://op.test', 'HTTPS://OP.test/', 'acct:ann@op.test',
+  'ACCT:ann@op.test', 'acct:ann', 'mailto:ann@op.test', 'ann@b@op.test',
+  '@op.test', 'ann@', 'ann@op.test/path', 'ann@op.test?x', 'ann@[::1]',
+  'https://[::1]/', 'https://u:p@op.test/', 'ann@op.test:99999',
+  'ann@op.test:123456', 'ann@op test', 'ann@\u00f6p.test',
+  'https://\u00f6p.test/', 'ann+x&y=z@op.test', 'op.test:8443/ann',
+  'javascript:alert(1)', 'https://', 'https://127.1/', 'ann@op.test\n'
+];
+
+// An issuer that was found, and the partner it has to lie within.
+const WITHIN = [
+  ['https://op.test', 'https://op.test'],
+  ['https://op.test/', 'https://op.test'],
+  ['https://op.test/a', 'https://op.test'],
+  ['https://op.test/a', 'https://op.test/a/'],
+  ['https://op.test/a/b', 'https://op.test/a'],
+  ['https://op.test/ab', 'https://op.test/a'],
+  ['https://op.test/A', 'https://op.test/a'],
+  ['https://op.test/a/../b', 'https://op.test/a'],
+  ['https://op.test/a/%2e%2e/b', 'https://op.test/a'],
+  ['https://op.test/a/..%2fb', 'https://op.test/a'],
+  ['https://op.test\\@evil.test/', 'https://op.test'],
+  ['https://op.test:443', 'https://op.test'],
+  ['https://op.test:444', 'https://op.test'],
+  ['http://op.test', 'https://op.test'],
+  ['http://op.test:80/x', 'http://op.test'],
+  ['https://OP.TEST', 'https://op.test'],
+  ['https://op.test.evil.test', 'https://op.test'],
+  ['https://op.test@evil.test', 'https://op.test'],
+  ['https://u@op.test', 'https://op.test'],
+  ['https://op.test?x', 'https://op.test'],
+  ['https://op.test?', 'https://op.test'],
+  ['https://op.test#', 'https://op.test'],
+  ['ftp://op.test', 'ftp://op.test'],
+  ['', ''], ['x', 'https://op.test'], ['https://op.test', '']
+];
+
+const HELD = [
+  { relationship: 'p', protocol: 'oidc', sid: 'a', sub: 's' },
+  { relationship: 'p', protocol: 'oidc', sid: '', sub: 's' },
+  { relationship: 'p', protocol: 'oidc', sub: 's' },
+  { relationship: 'p', protocol: 'oidc' },
+  { relationship: 'p', protocol: 'saml2', sid: 'a', sub: 's' }
+];
+
+const NAMED = [
+  ['a', 's'], ['a', ''], ['', 's'], ['', ''], ['b', 's'], ['a', 'x'],
+  ['A', ''], ['', 'S']
+];
+
+// The relying side's rules that are functions of what they are given.
+function relyingRules(mod) {
+  const sp = mod('federation/federation_sp');
+  const slo = mod('federation/federation_slo');
+  const atproto = mod('federation/atproto_client');
+  return {
+    typed: TYPED.map(function (typed) {
+      return { typed: typed, target: sp.FederationSp.webfingerTarget(typed) };
+    }),
+    within: WITHIN.map(function (one) {
+      return { issuer: one[0], peer: one[1],
+               within: sp.issuerWithin(one[0], one[1]) };
+    }),
+    signedOut: NAMED.map(function (one) {
+      const match = slo.FederationSlo.matcherOf(
+        { protocol: 'oidc', sid: one[0], sub: one[1] });
+      return { sid: one[0], sub: one[1], held: HELD.map(function (held) {
+        return { row: held, is: match(held) };
+      }) };
+    }),
+    proofs: [undefined, [], ['ES256'], ['ES384', 'EdDSA'],
+             ['ES384', 'ES256']].map(function (listed) {
+      const server = { dpop_signing_alg_values_supported: listed };
+      return { listed: listed === undefined ? null : listed,
+               problems: ['ES256', 'ES384', 'EdDSA'].map(function (alg) {
+                 return { alg: alg, problem:
+                   atproto.dpopAlgProblem(server, { alg: alg }) };
+               }) };
+    })
+  };
+}
+
 function build(ROOT) {
   const mod = function (name) {
     return require(path.join(ROOT, name));
@@ -708,6 +794,7 @@ function build(ROOT) {
   federation.recordFailure('p', '');
   out.failed = counted.readFederation('p').attributes;
   global.Date = RealDate;
+  out.relying = relyingRules(mod);
   return out;
 }
 

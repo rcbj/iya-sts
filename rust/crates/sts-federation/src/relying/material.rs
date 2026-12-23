@@ -36,7 +36,6 @@ const XENC: &str = "http://www.w3.org/2001/04/xmlenc#";
 const XENC11: &str = "http://www.w3.org/2009/xmlenc11#";
 const SAMLP: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
 const SAMLP11: &str = "urn:oasis:names:tc:SAML:1.1:protocol";
-const REDIRECT: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect";
 const POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 const FED: &str = "http://docs.oasis-open.org/wsfed/federation/200706";
 
@@ -394,25 +393,19 @@ pub fn metadata(
         return entity(base, record, &role);
     }
     let two = record.protocol() == "saml2";
-    let (protocol, encryption, logout) = if two {
-        let slo = escape_attr(&asks::slo_url(base, record));
-        let one = |binding: &str| {
-            format!(
-                "<md:SingleLogoutService Binding=\"{binding}\" \
-                 Location=\"{slo}\"/>"
-            )
-        };
-        let logout = one(REDIRECT) + &one(POST);
-        (SAMLP, key_descriptor(record), logout)
+    // No SingleLogoutService is named, as Node names one: nothing here
+    // answers it yet, and a partner would send people to it.
+    let (protocol, encryption) = if two {
+        (SAMLP, key_descriptor(record))
     } else {
-        (SAMLP11, String::new(), String::new())
+        (SAMLP11, String::new())
     };
     let role = format!(
         "<md:SPSSODescriptor AuthnRequestsSigned=\"{}\" \
          WantAssertionsSigned=\"true\" \
          protocolSupportEnumeration=\"{protocol}\"><md:KeyDescriptor \
          use=\"signing\"><ds:KeyInfo>{signing}</ds:KeyInfo>\
-         </md:KeyDescriptor>{encryption}{logout}<md:NameIDFormat>{}\
+         </md:KeyDescriptor>{encryption}<md:NameIDFormat>{}\
          </md:NameIDFormat><md:AssertionConsumerService Binding=\"{POST}\" \
          Location=\"{acs}\" index=\"0\" isDefault=\"true\"/>\
          </md:SPSSODescriptor>",
@@ -511,10 +504,7 @@ mod tests {
         let rows = rotated(&record, key("a<b"), 0.0, 0.0);
         write_keys(&mut record, &rows);
         for (protocol, holds) in [
-            (
-                "saml2",
-                vec!["SPSSODescriptor", "use=\"encryption\"", "Logout"],
-            ),
+            ("saml2", vec!["SPSSODescriptor", "use=\"encryption\""]),
             ("saml11", vec!["SPSSODescriptor", "SAML:1.1:protocol"]),
             (
                 "wsfed",
@@ -526,6 +516,8 @@ mod tests {
             assert!(sts_xml::dom::Document::parse(&xml).is_ok(), "{xml}");
             assert!(xml.contains("https://sts/federation/acs/p"), "{xml}");
             assert!(!xml.contains("a<b"), "{xml}");
+            // Nothing here answers a sign-out in this protocol.
+            assert!(!xml.contains("Logout"), "{xml}");
             for one in holds {
                 assert!(xml.contains(one), "{protocol}: {one}");
             }

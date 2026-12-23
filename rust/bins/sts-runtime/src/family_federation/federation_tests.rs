@@ -30,6 +30,7 @@ mod fapi_tests;
 mod key_tests;
 mod saml_tests;
 mod told_tests;
+mod two_tests;
 
 const FED: &str = "partner";
 /// The realm whose keys the partner signs with.
@@ -238,6 +239,10 @@ impl Run {
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         for id in [THEIRS, "acme"] {
+            // One the store kept, or another node made.
+            if stack.registry.get(id).is_some() {
+                continue;
+            }
             let none = Map::new();
             let made = stack.lifecycle.create(id, "", "", "", &none, false);
             assert!(made.is_ok(), "{:?}", made.err());
