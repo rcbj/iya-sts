@@ -836,7 +836,11 @@ const RECENT_SIGN_IN_ACTIONS = {
     'set-delegation-semantics', 'answer-ciba-request'],
   '/tokens/:action': ['restore', 'restore-artifact', 'restore-set'],
   '/logout/:action': ['restore-token', 'restore-kerberos'],
-  '/mail/:action': ['save-template']
+  '/mail/:action': ['save-template'],
+  // #3174: a run by hand does what the job's own page does, and most of the
+  // pages with such an act are in a family above. Every job, rather than a
+  // list of them a new one would be missing from.
+  '/scheduler/:action': ['run']
 };
 
 class AdminApi {

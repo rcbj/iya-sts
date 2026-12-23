@@ -283,6 +283,11 @@ interface JobSpec {
   off?: (realmId: string) => string;
   // Whether an administrator may run it now.
   manual?: boolean;
+  // What an administrator's Run now lacks to run with these params, as a
+  // refusal `{ errorCode, why }`, or null (#3174). A job whose own page asks
+  // for a typed confirmation asks for the same here, or Run now would be the
+  // way round it. Its owner's own requests are not asked.
+  unconfirmed?: (params: Json) => Json | null;
   timeoutS?: number | (() => number);
   // WHY A CLUSTER JOB MUST RUN ON THE FRONT PROCESS'S THREAD (#408), or
   // absent: every other cluster job's `run()` is handed to a request worker.

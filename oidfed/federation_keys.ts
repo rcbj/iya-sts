@@ -800,6 +800,15 @@ class FederationKeys {
                 'compromised and replaces them.',
       owner: 'oidfed/federation_keys.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      // What `rotate-key` asks of an emergency, asked of Run now (#3174).
+      unconfirmed: function (params: Json): Json | null {
+        return params.emergency && String(params.confirm || '') !==
+            'compromised'
+          ? { errorCode: 'STS-OIDFED-0045',
+              why: 'An emergency rotation revokes the current and next keys ' +
+                   'as compromised; confirm it by sending confirm: ' +
+                   '"compromised".' } : null;
+      },
       run: function (ctx: Json): Promise<Json> {
         const p = (ctx && ctx.params) || {};
         return self.rotate({ emergency: !!p.emergency,

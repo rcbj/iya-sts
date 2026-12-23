@@ -244,6 +244,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Importing a CA, and adding or removing a client-certificate or signer trust anchor | always |
 | Rotating signing keys on demand or as compromised, importing (pinning) a signing key, retiring (unpinning) one | always |
 | Rotating the key-encryption key | always |
+| Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
 
 **What the first administrator sees.** The console says the act is waiting. A

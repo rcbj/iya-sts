@@ -243,6 +243,14 @@ function readsOn(value: unknown): boolean {
   return v === 'true' || v === '1' || v === 'on' || v === 'yes';
 }
 
+// THE SCHEDULER'S JOBS THAT DO WHAT A HELD ACT DOES (#3174). The held act only
+// queues a run of its job, so an administrator's Run now of the job is the
+// same act through another door, and is held with it. A held act that comes
+// to queue another job owes it here; `tests/dual_control.js` fails on an
+// on-demand job nobody has decided about.
+const HELD_JOBS: ReadonlyArray<string> = Object.freeze([
+  'signing.rotate-now', 'keys.kek-rotate-now']);
+
 // A setting write that would leave the control off or change its lifetime.
 function settingWrite(body: Json): boolean {
   log.debug("Entering settingWrite().");
@@ -336,6 +344,16 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'unpinPkiKeyPair', what: 'Retire an imported signing key' },
   // THE KEY-ENCRYPTION KEY.
   { operationId: 'rotateKek', what: 'Rotate the key-encryption key' },
+  // THE SAME TWO ACTS AT THE SCHEDULER. The run may name another realm than
+  // the one the request is in, whose own setting then holds it too.
+  { operationId: 'runSchedulerJob',
+    what: 'Rotate keys by running their scheduler job',
+    when: function (body: Json): boolean {
+      return HELD_JOBS.indexOf(String((body || {}).job || '').trim()) >= 0;
+    },
+    alsoIn: function (body: Json): string {
+      return String((body || {}).realm || '').trim();
+    } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting.
   { operationId: 'setSetting',
     what: 'Turn two-person approval off, or change its lifetime',

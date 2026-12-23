@@ -803,10 +803,18 @@ scheduler.register({
   // or everyMs: () => n, or cron: '0 3 * * *' (UTC, croner), or manualOnly
   off: (realmId) => '',               // why it is off now, or ''
   manual: true,                       // may an administrator Run now
+  unconfirmed: (params) => null,      // what Run now lacks: { errorCode, why }
   timeoutS: 600,                      // default scheduler.runTimeoutS
   run: async (ctx) => ({ summary })   // ctx.stillOwner(), ctx.nowMs(), …
 });
 ```
+
+**RUN NOW IS A SECOND DOOR TO WHAT A JOB'S OWN OPERATION DOES** (#3174), so
+it asks what that operation asks. A job whose operation needs a typed
+confirmation gives `unconfirmed`; one whose operation two-person approval
+holds is named in `admin-core/dual_control.ts`'s `HELD_JOBS`; and a person is
+asked for a recent sign-in for every job
+(`mgmt-api/admin_api.ts`, `RECENT_SIGN_IN_ACTIONS`).
 
 A registration missing a member is refused WHOLE and thrown
 (`STS-SCHED-0009`). A setting of 0 for an interval means OFF, and the page

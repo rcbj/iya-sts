@@ -372,6 +372,13 @@ class SchedulerAdmin {
           'params is not JSON: ' + ((e && e.message) || e)] };
       }
     }
+    const lacking = job && job.unconfirmed && params &&
+      typeof params === 'object' ? job.unconfirmed(params) : null;
+    if (lacking) {
+      log.debug("Leaving SchedulerAdmin.schedulerAction(). Unconfirmed.");
+      return { ok: false, errorCode: lacking.errorCode,
+               errors: [lacking.why] };
+    }
     const answer = scheduler.requestRun(jobId, {
       realm: wanted, params: params && typeof params === 'object'
         ? params : null,

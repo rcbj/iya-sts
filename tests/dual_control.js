@@ -487,6 +487,67 @@ async function run(t) {
             'J. turning admin.dualControl off is held itself; another ' +
             'setting is not', JSON.stringify({ offHeld: offHeld,
                                                otherHeld: otherHeld }));
+
+    // L. THE SAME ACT AT THE SCHEDULER (#3174): Run now of a job a held act
+    // queues is held as that act is.
+    const pressed = function (body) {
+      const req = requestOf('run', body);
+      const built = responseFor(req, callerOf(alice));
+      const answered = adminApi.holdForSecondAdministrator(
+        entryFor('/admin-api/scheduler/:action'),
+        '/admin-api/scheduler/:action', req, built.res);
+      return { answered: answered, got: parsed(built.captured) };
+    };
+    ['signing.rotate-now', ' keys.kek-rotate-now '].forEach(function (job) {
+      const one = pressed({ job: job, params: { emergency: true } });
+      t.check(one.answered && one.got.status === HttpStatus.ACCEPTED &&
+              one.got.body.pending === true && !one.got.body.runId &&
+              modelProblem('DualControlHeld', one.got.body) === '',
+              'L1. Run now of ' + job.trim() + ' waits for a second ' +
+              'administrator', JSON.stringify(one));
+    });
+    t.check(!pressed({ job: 'scheduler.history-purge' }).answered,
+            'L2. Run now of a job no held act queues does not');
+    config.setOverride('admin.dualControl', false);
+    const seenIn = [];
+    const elsewhere = new dualControl.DualControl(Object.assign(
+      dualControl.DualControl.defaultDeps(), { requests: memoryStore() }));
+    elsewhere.on = function (realmId) {
+      seenIn.push(realmId);
+      return realmId === 'dc-other';
+    };
+    t.check(elsewhere.heldRowFor('runSchedulerJob',
+              { job: 'signing.rotate-now', realm: 'dc-other' }) &&
+            !elsewhere.heldRowFor('runSchedulerJob',
+              { job: 'signing.rotate-now', realm: 'dc-third' }),
+            'L3. a run in another realm is held by that realm\'s setting',
+            JSON.stringify(seenIn));
+    // Every job only a person starts is decided about here, so a new one
+    // that does what a held act does is not missed.
+    const scheduler = require('../cluster/scheduler');
+    require('../common/signing_rotation');
+    require('../common/data_key_rotation');
+    require('../common/service_account_rotation');
+    require('../common/token_entries').installScheduler();
+    require('../kerberos/krb5_krbtgt_rotation');
+    require('../oidfed/federation_keys');
+    const manual = scheduler.jobIds().filter(function (id) {
+      const job = scheduler.job(id);
+      return job.manualOnly && !job.askedAt;
+    }).sort();
+    const HELD = ['keys.kek-rotate-now', 'signing.rotate-now'];
+    const NOT_HELD = [
+      // Their own operations are not held either.
+      'keys.data-key-rotate-now', 'krb5.krbtgt-rotate-now',
+      'oidfed.key-rotate-now', 'service-accounts.rotate-now',
+      // They change no key.
+      'hardware-tokens.rebuild-index',
+      'hardware-tokens.block-old-losses-again'];
+    t.check(HELD.every(function (id) { return manual.indexOf(id) >= 0; }) &&
+            manual.every(function (id) {
+              return HELD.concat(NOT_HELD).indexOf(id) >= 0;
+            }), 'L4. every on-demand job is held, or decided not to be',
+            JSON.stringify(manual));
   } finally {
     config.setOverride('admin.dualControl', before === true);
     dualControl.resetForTests();

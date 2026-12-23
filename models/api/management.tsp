@@ -14824,7 +14824,7 @@ op `getScheduler`(@js(#{`minimum`:1}) `parameters/0/schema`: integer,
   #{
     `operationId`:"runSchedulerJob",
     `summary`:"Queue a run of one job now",
-    `description`:"Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm.\n\n**Mirrors** `POST /admin/scheduler` on the admin console.",
+    `description`:"Writes a queued run of `job` (in `realm`, for a realm-scoped job) that the scheduler's leader starts at its next tick, wherever this request was answered — 202 with its `runId` and `href`. A second request while one is queued answers the same run (`alreadyQueued`). Refused 404 for an unknown job, 400 for a job that runs on its schedule only, is off (with the reason: its setting, scheduler.enabled, or development mode), or names a realm that does not exist; 403 to a realm administrator for a service job or another realm. A person must have signed in recently. Where the job's own operation needs a confirmation, `params.confirm` must carry it; where that operation is held by two-person approval, so is this, and the 202 says `pending`.\n\n**Mirrors** `POST /admin/scheduler` on the admin console.",
     `tags`:#["Service"],
     `responses`:#{
       `200`:#{
@@ -14859,7 +14859,7 @@ op `runSchedulerJob`(@js(#{`examples`:#[#{`job`:"pki.crl-directory-refresh"}]}) 
     }) `params`?: {}
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors14`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors14`,
+  `responses/202/content/application~1json/schema`: `WithOkMessageErrors14` | `DualControlHeld`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors14`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -20768,6 +20768,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "runSchedulerJob",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -21037,6 +21038,7 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
+        "runSchedulerJob",
         "setSetting",
         "setSettings",
         "resetSetting",
