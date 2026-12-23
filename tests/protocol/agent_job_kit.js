@@ -177,10 +177,11 @@ async function soapPermission(base, tier, target, name) {
   await admin(base, '/applications/add', { application: target.identifier,
     attribute: 'oauthPermission', value: name });
   for (const one of [tier, target]) {
-    for (const attribute of ['oauthAllowedScope', 'wstrustJwtScope']) {
-      await admin(base, '/applications/add', { application: one.identifier,
-        attribute: attribute, value: right });
-    }
+    await admin(base, '/applications/add', { application: one.identifier,
+      attribute: 'oauthAllowedScope', value: right });
+    // Alone: a scope the kit gave it is one the delegation does not have.
+    await admin(base, '/applications/set', { application: one.identifier,
+      attribute: 'wstrustJwtScope', value: right });
   }
   log.debug('Leaving soapPermission().');
   return right;

@@ -906,8 +906,8 @@ async function dnOf(username) {
 async function delegation(id, sponsor, extra) {
   log.debug('Entering delegation().');
   const made = await kit.delegate(site(), await dnOf(ALICE),
-    'urn:uuid:' + id, sponsor, Object.assign({ scopes: ['agt.read'],
-      heldScopes: ['agt.read'], audiences: ['https://agt.example.com'] },
+    'urn:uuid:' + id, sponsor, Object.assign({ scopes: ['openid'],
+      heldScopes: ['openid'], audiences: ['https://agt.example.com'] },
     extra || {}));
   log.debug('Leaving delegation().');
   return made.id;
@@ -1038,7 +1038,7 @@ async function cascades() {
     delegates: ['urn:uuid:' + below] });
   const childBody = { delegator: 'urn:uuid:' + id,
     delegate: 'urn:uuid:' + below, sponsor: sponsor, parent: parent,
-    scopes: ['agt.read'], audiences: ['https://agt.example.com'],
+    scopes: ['openid'], audiences: ['https://agt.example.com'],
     resources: ['https://agt.example.com'], operations: ['read'],
     expiresAt: '2098-01-01T00:00:00Z', depth: 1 };
   const child = (await kit.admin(site(), '/agent-delegations/grant',
@@ -1067,7 +1067,7 @@ async function cascades() {
   });
   await act('restrict', { id: id });
   const further = await call('POST', '/admin-api/agent-delegations/grant',
-    Object.assign({}, childBody, { scopes: ['agt.read'] }));
+    Object.assign({}, childBody, { scopes: ['openid'] }));
   check('a restricted agent delegates no further', function () {
     noCode(further.text);
     assert.strictEqual(further.status, HttpStatus.BAD_REQUEST,
@@ -1241,6 +1241,12 @@ async function main() {
   prefix = '/realm/' + REALM;
   await person(ALICE);
   await person(BOB);
+  // The API the delegations are for.
+  await kit.admin(site(), '/applications/create', {
+    identifier: 'agt-api-' + STAMP, kind: 'oauth2-client',
+    name: 'agt-api-' + STAMP, protocols: ['oauth2'],
+    fields: { oauthClientId: ['agt-api-' + STAMP],
+              oauthAudience: ['https://agt.example.com'] } });
 
   const unnamed = await act('create', {});
   check('a create with no owner names an owner', function () {

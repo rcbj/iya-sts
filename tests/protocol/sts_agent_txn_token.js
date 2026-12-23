@@ -1191,7 +1191,10 @@ async function main() {
 
   const agent = await working(w, 'worker');
   const stranger = await working(w, 'stranger');
+  // The tool's own client is the gateway in front of it.
   const gateway = w.tool;
+  await kit.admin(BASE, '/applications/add', { application: gateway,
+    attribute: 'oauthGrantType', value: EXCHANGE });
   await kit.host(BASE, w.dn, gateway);
   await whatItSays(w, agent);
   await whatTheCallerAdds(w, agent);

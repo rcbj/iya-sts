@@ -867,18 +867,24 @@ async function ownClient() {
     function () {
       assert.strictEqual(gone.active, false, JSON.stringify(gone));
     });
-  const front = await fetch(BASE + '/oauth2/authorize?' +
-    new URLSearchParams({ client_id: agent.client, response_type: 'token',
-      redirect_uri: redirectUri, scope: READ, state: 's' }),
-  { redirect: 'manual' });
+  // Sent back to the client in development. In product a person who has not
+  // signed in is sent nowhere by a refusal (RFC 9700 section 4.11.2).
+  await kit.refusedAs(BASE, 'STS-AGENT-0399', async function () {
+    const front = await fetch(BASE + '/oauth2/authorize?' +
+      new URLSearchParams({ client_id: agent.client, response_type: 'token',
+        redirect_uri: redirectUri, scope: READ, state: 's' }),
+    { redirect: 'manual' });
+    return { status: front.status, json: {},
+             text: String(front.headers.get('location') || '') };
+  }, function (r) {
+    return r.text ? /error=unauthorized_client/.test(r.text)
+      : r.status === HttpStatus.BAD_REQUEST;
+  });
   job.check('12. the authorization endpoint issues it no token',
-    function () {
-      assert.ok(/error=unauthorized_client/.test(
-        front.headers.get('location') || ''), front.status + ' ' +
-        front.headers.get('location'));
-    });
+    function () {});
+  // For no API, so that nothing but whose it is can refuse it.
   const self = issued(await token(world.a.client, {
-    grant_type: 'client_credentials', scope: 'openid', resource: AUDIENCE }),
+    grant_type: 'client_credentials', scope: 'openid' }),
   'the agent\'s own token');
   const reused = [await exchange(world.a.client, self),
     await exchange(world.b.client, self)];
