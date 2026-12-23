@@ -356,6 +356,20 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RegisterAtFederationPartner
         | Operation::RotateFederationKey
         | Operation::DeleteFederationRelationship
+        | Operation::DiscoverFederationSignals
+        | Operation::CreateFederationSignalsStream
+        | Operation::ReadFederationSignalsStream
+        | Operation::UpdateFederationSignalsStream
+        | Operation::ReplaceFederationSignalsStream
+        | Operation::DeleteFederationSignalsStream
+        | Operation::ReadFederationSignalsStatus
+        | Operation::VerifyFederationSignalsStream
+        | Operation::PollFederationSignals
+        | Operation::SetFederationSignalsStatus
+        | Operation::AddFederationSignalsSubject
+        | Operation::RemoveFederationSignalsSubject
+        | Operation::UnblockFederationSignals
+        | Operation::GetPartnerSignals
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders

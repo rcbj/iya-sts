@@ -158,19 +158,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::DiscoverFederationSignals
-        | Operation::CreateFederationSignalsStream
-        | Operation::ReadFederationSignalsStream
-        | Operation::UpdateFederationSignalsStream
-        | Operation::ReplaceFederationSignalsStream
-        | Operation::DeleteFederationSignalsStream
-        | Operation::ReadFederationSignalsStatus
-        | Operation::VerifyFederationSignalsStream
-        | Operation::PollFederationSignals
-        | Operation::SetFederationSignalsStatus
-        | Operation::AddFederationSignalsSubject
-        | Operation::RemoveFederationSignalsSubject
-        | Operation::UnblockFederationSignals
         | Operation::GetAuthorizationServers
         | Operation::CreateAuthorizationServer
         | Operation::SetAuthorizationServerMember
@@ -395,7 +382,6 @@ macro_rules! not_yet_ported {
         | Operation::RetryCommandDelivery
         | Operation::GetOutboundDeliveries
         | Operation::RetryOutboundDelivery
-        | Operation::GetPartnerSignals
         | Operation::GetMalwareScanning
         | Operation::TestMalwareScanning
         | Operation::GetApiExplorer
