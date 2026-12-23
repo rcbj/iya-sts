@@ -337,8 +337,10 @@ impl Account {
             "hotp-resync" => self.resynchronised(asked),
             "generate-codes" => self.generate_codes(asked),
             "confirm-codes" => self.keep_codes(asked),
-            "discard-codes" | "yubiotp-claim" | "email-factor-on"
-            | "email-factor-off" => return None,
+            "discard-codes" => self.discard_codes(asked),
+            "yubiotp-claim" | "email-factor-on" | "email-factor-off" => {
+                return None
+            }
             _ => self.mfa_refused(
                 asked,
                 400,
@@ -559,11 +561,19 @@ impl Account {
             ));
             row["detail"]["errors"] = stored.value["errors"].clone();
             self.record(asked, row);
-            // Node draws the set again where it is still held; the
-            // credential store does not answer that yet, so the person is
-            // told to generate another.
-            let or = (code, "They could not be stored.");
-            return self.mfa_refused(asked, 400, &stored, or);
+            // The set is still held where the write failed, and the person
+            // may have written it down: it is drawn again.
+            let handle = asked.said("handle");
+            let held =
+                credentials
+                    .pending_backup_codes_for(who, &handle)
+                    .map(|set| {
+                        json!({ "ok": true, "handle": handle,
+                            "codes": set["codes"] })
+                    });
+            let why = why(&stored.value, "They could not be stored.");
+            let view = self.mfa_view(who, asked.base, held.as_ref());
+            return refuse(400, code, why, json!({ "view": view }));
         }
         tracing::info!("risc: the recovery codes of {who} were generated.");
         self.record(asked, row);
@@ -571,6 +581,27 @@ impl Account {
         let message = format!(
             "{} {}",
             self.text(who, "portal.done.codesSaved", &[("n", &many)]),
+            self.said(who, "portal.done.endOthers")
+        );
+        Out::ok(json!({ "ok": true, "message": message }))
+    }
+
+    fn discard_codes(&self, asked: &Asked<'_>) -> Out {
+        let who = asked.who();
+        let credentials = &self.shared.deps.credentials;
+        credentials.discard_backup_codes(who, &asked.said("handle"));
+        self.record(
+            asked,
+            json!({
+                "action": "portal.mfa.backup-codes.discarded",
+                "summary": format!("{who} threw away a set of recovery codes \
+                                    without storing it"),
+                "detail": {},
+            }),
+        );
+        let message = format!(
+            "{} {}",
+            self.said(who, "portal.done.codesDiscarded"),
             self.said(who, "portal.done.endOthers")
         );
         Out::ok(json!({ "ok": true, "message": message }))

@@ -740,6 +740,10 @@ impl Families {
         };
         match reply {
             Some(r) => r.into_response(),
+            // ACME and EST refuse a method in their own words.
+            None if crate::scep::Scep::routed(&req.path).is_some() => {
+                sts_http::method_refusal::refused(&["GET", "POST"])
+            }
             None => {
                 let path = original.unwrap_or_else(|| uri.path().to_string());
                 sts_http::not_found(method, path.parse().unwrap_or(uri), None)
