@@ -929,9 +929,11 @@ impl Stack {
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
+            units.clone(),
         ))?;
         scheduler.register(sts_authn::job::account_set_expiry_job(
             signin.sessions.clone(),
+            units.clone(),
         ))?;
         // THE AUTHORIZATION SERVER (`9`, #444 phase 5): its stores declared
         // before the store opens, over the sign-in stack's session core and
@@ -1178,6 +1180,7 @@ impl Stack {
                 .filter(|r| !r.domain.is_empty())
                 .map(|r| (r.id.clone(), r.domain.clone()))
                 .collect(),
+            self.trust.authorities_changed(),
         );
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();

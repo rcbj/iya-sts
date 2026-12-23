@@ -25,7 +25,7 @@ use super::{normal_host_name, Core, Outcome, Refusal};
 /// The smallest RSA modulus a certificate request may carry, in bits, in
 /// every mode (`cert_enrollment.ts`'s `MIN_RSA_BITS`, #35): the floor an
 /// ACME account key is held to.
-const MIN_RSA_BITS: usize = 2048;
+pub(super) const MIN_RSA_BITS: usize = 2048;
 
 const UPN_OID: &str = "1.3.6.1.4.1.311.20.2.3";
 const ATTESTATION_OID: &str = "1.2.840.113549.1.9.16.2.59";

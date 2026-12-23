@@ -469,21 +469,15 @@ sleep loop outside `sts-cluster`.
 ### 4.4a A protocol family in the runtime is one file (2026-12-22)
 
 `bins/sts-runtime/src/family_<name>.rs` implements its crate's ports and the
-trait `Family` (`family.rs`): `routes()`, `jobs()`, `listeners()`, and
-`admin()` for its console page's operations. **Adding one is that file, a
-line in `family::declare()`, a `mod` in `main.rs` and its crate in
-`Cargo.toml`**; `stack.rs` names no family. `FamilyDeps` is what it is given,
-and `Shared` adds the registers, the access policy (`family_gate.rs`) and
-the directory. A write to the directory is ONE `Door::act`: the closure
-refuses first, then writes, and runs again where another door wrote
-meanwhile. A request that reaches `act` runs on the blocking pool, never on
-a crypto or a request thread. A port nothing implements yet refuses.
-What must be one person's (a name, a federated subject) is looked for again
-inside the act that writes it, and a name being made is taken in
-`Shared::names` before the store's claim. For the console, move the page's
-operations from `not_yet_ported.rs` to `Handler::Family` in `routing.rs`;
-its settings block is `asked.setup.page_settings()`. The family's fixed
-sentences are exported from Node (`tests/tools/export-scim-surface.js`).
+trait `Family`. **Adding one is that file, a line in `family::declare()`, a
+`mod` in `main.rs` and its crate in `Cargo.toml`.** A handler does its work in
+`Shared::waiting()`, which carries the request's unit, realm and audit row. A
+write to the directory is ONE `Door::act()`: the closure looks (a name, a
+federated subject, what a caller compared), refuses, and only then writes; it
+runs again where another door wrote. Writes that stand or fall together are
+one `unit::savepoint_blocking()`. A port nothing implements refuses. Its
+console operations move from `not_yet_ported.rs` to `Handler::Family`; its
+fixed sentences are exported from Node (`tests/tools/export-scim-surface.js`).
 
 ### 4.4b Certificate trust, and the one way out
 
@@ -533,6 +527,13 @@ since the request a refusal is counted in is the one undone, and
 `tls.presentedChains`, since what a handshake presented is a fact. A row of the
 second completes the chain of a resumed session or lowers it to unverified; it
 never verifies one.
+
+**What a listener verifies a client with** is what the `tls-client` use case was
+assigned, or else the client truststore, this service's Root and every realm's
+Intermediate and client Issuing CAs, so that a client holding only its leaf
+verifies. The certificate authority says when one of its rows is written
+(`Trust::authorities_changed()`), and the listeners are given a new context when
+what they would name has changed.
 
 ### 4.5 Code style in Rust
 

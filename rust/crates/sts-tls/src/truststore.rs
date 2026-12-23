@@ -295,13 +295,14 @@ impl Truststore {
 
     /// `secureContextOptions(policy).ca`: the runtime anchors (and the
     /// service's file anchors, unless the listener names its own file),
-    /// the listener's own file, and the service Root where `trust_issued`.
-    #[tracing::instrument(level = "debug", skip(self, root_pem))]
+    /// the listener's own file, and this service's own authorities, the Root
+    /// first, where `trust_issued`.
+    #[tracing::instrument(level = "debug", skip(self, issued))]
     pub fn ca_for(
         &self,
         own_file: &str,
         trust_issued: bool,
-        root_pem: Option<&str>,
+        issued: &[String],
     ) -> Vec<String> {
         let mut out: Vec<String> = self
             .held()
@@ -314,14 +315,18 @@ impl Truststore {
         }
         // `issuedClientCertificateAnchor()`: read live, not added twice if
         // somebody POSTed it.
-        if let (true, Some(root)) = (trust_issued, root_pem) {
+        if trust_issued {
             let body = |p: &str| {
                 p.lines()
                     .filter(|l| !l.starts_with("-----"))
                     .collect::<String>()
             };
-            if !out.iter().any(|p| body(p) == body(root)) {
-                out.push(root.to_string());
+            let mut there: std::collections::HashSet<String> =
+                out.iter().map(|p| body(p)).collect();
+            for one in issued {
+                if there.insert(body(one)) {
+                    out.push(one.clone());
+                }
             }
         }
         out
@@ -370,10 +375,13 @@ mod tests {
     fn the_root_is_added_once_where_trusted() {
         let t = Truststore::default();
         let root = pem();
-        assert_eq!(t.ca_for("", true, Some(&root)).len(), 1);
-        assert!(t.ca_for("", false, Some(&root)).is_empty());
+        let (issued, tier) = ([root.clone()], pem());
+        assert_eq!(t.ca_for("", true, &issued).len(), 1);
+        assert!(t.ca_for("", false, &issued).is_empty());
         t.add(&root, true, Source::Runtime);
-        assert_eq!(t.ca_for("", true, Some(&root)).len(), 1);
+        assert_eq!(t.ca_for("", true, &issued).len(), 1);
+        let issued = [root, tier.clone(), tier];
+        assert_eq!(t.ca_for("", true, &issued).len(), 2);
     }
 
     #[test]
