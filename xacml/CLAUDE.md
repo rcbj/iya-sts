@@ -4477,3 +4477,19 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## One change of a realm's policies at a time (2026-12-23)
+
+An edit loads a document, changes it and stores the whole, and a root is a flag
+moved from one row to another. Where the store is shared, `oneChange()` in
+`xacml_admin.ts` runs each act under a lock of the realm's repository
+(`common/holder_lock.js`, `STS-XACML-0356` to `0358`); alone, an act runs from
+its read to its write without giving way and takes none. `set-root` clears the
+flag of EVERY other row, a disabled one included, and gives it back when the
+promotion is refused. `tests/shared_register_locks.js`, `tests/xacml_pap.js`.
+
+ALFA refuses what it would drop: a rule in a policyset, a policy in a policy.
+ALFA and XML are refused past `MAX_ALFA_DEPTH` and `MAX_XML_DEPTH`, counted
+before anything follows the document down; the remote PEP's reader counts the
+same (`rust/crates/sts-xacml/src/xml/reader.rs`, `is_too_deep()`), for policies,
+for a PDP's answer and for an assertion in a proxied request.
