@@ -83,6 +83,7 @@ impl Ssf {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let stores = Stores::declare(&shared.deps);
+        shared.partner_blocks.get_or_init(|| stores.blocks.clone());
         let ssf = Arc::new(Ssf {
             stores,
             pushes: Arc::new(Pushes::through(Arc::new(Door(

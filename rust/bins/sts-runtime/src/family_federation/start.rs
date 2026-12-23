@@ -1,0 +1,317 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `GET /federation/login/{id}` (`loginEndpoint()`): a browser sent to a
+//! partner.
+
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
+use sts_core::time::now_ms_f64;
+use sts_crypto::{b64, random, secrets};
+use sts_federation::record::Record;
+use sts_federation::relying::asks;
+use sts_federation::relying::flow::{self, Flow, Started};
+use sts_federation::relying::{Refused, Said};
+use sts_federation::{providers, surface};
+
+use super::dial::Dial;
+use super::ports::{relationship, Rules};
+use super::wire::Arrived;
+use super::{failed, Step, Turn};
+
+/// The flow cookies' names: this, the time it was made, and a random part.
+const FLOW_COOKIE: &str = "sts_fed_flow_";
+
+/// What this runtime does not do yet of a relationship: '' for nothing. A
+/// relationship that asks for any of it signs nobody in, because leaving it
+/// out would ask the partner for less than was configured.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn not_served(record: &Record) -> &'static str {
+    const ADAPTERS: [(&str, &str); 5] = [
+        ("apple-client-secret", "Apple's signed client secret"),
+        ("steam-openid2", "Steam's OpenID 2.0"),
+        (
+            "query-access-token",
+            "an access token in a profile's address",
+        ),
+        ("discourse-connect", "DiscourseConnect"),
+        ("atproto-oauth", "the AT Protocol's OAuth profile"),
+    ];
+    let set = |name: &str| !record.trimmed(name).is_empty();
+    if !matches!(record.protocol(), "oidc" | "oauth2") {
+        return "a partner of this protocol";
+    }
+    if set("fedFapi") {
+        return "a FAPI profile";
+    }
+    if record.text("fedTokenAuth") == "private_key_jwt" {
+        return "private_key_jwt";
+    }
+    if record.registers() {
+        return "dynamic client registration";
+    }
+    if record.protocol() == "oidc"
+        && matches!(record.text("fedRequestObject"), "request" | "request_uri")
+    {
+        return "a signed request object";
+    }
+    if record.text("fedResponseMode") == "jwt" {
+        return "a response in a JWT";
+    }
+    ADAPTERS
+        .iter()
+        .find(|(id, _)| providers::adapts(record, id))
+        .map_or("", |(_, what)| *what)
+}
+
+/// The refusal of a relationship this runtime cannot use, where it cannot.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn served(record: &Record) -> Result<(), Box<Refused>> {
+    if record.is_anchored() {
+        return Err(Refused::new(
+            502,
+            codes::STS_FED_0148,
+            said("refusals.federation.what.opNotTrusted"),
+            "Its trust anchor cannot be asked: this service does not \
+             resolve an OpenID Federation trust chain yet.",
+        ));
+    }
+    let what = not_served(record);
+    if what.is_empty() {
+        return Ok(());
+    }
+    Err(Refused::new(
+        501,
+        codes::STS_FED_0006,
+        said("refusals.federation.what.relationshipNotUsable"),
+        format!("It asks for {what}, which this service does not do yet."),
+    ))
+}
+
+fn said(key: &'static str) -> Said {
+    Said::Message(key, Vec::new())
+}
+
+// When a flow cookie was made, from its name; 0 for one of no such shape.
+fn made_at(name: &str) -> u64 {
+    let width = surface::number("FLOW_COOKIE_TIME_WIDTH") as usize;
+    let rest = name.strip_prefix(FLOW_COOKIE).unwrap_or("");
+    match rest.get(..width) {
+        Some(time) if rest.len() > width => {
+            u64::from_str_radix(time, 36).unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+fn base36(mut n: u64) -> String {
+    let mut out = Vec::new();
+    while n > 0 {
+        out.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
+        n /= 36;
+    }
+    let width = surface::number("FLOW_COOKIE_TIME_WIDTH") as usize;
+    let text: String = out.iter().rev().collect();
+    format!("{text:0>width$}")
+}
+
+/// `flowCookieClearLine(name)`.
+// A hot path: no span.
+pub(super) fn cleared(name: &str) -> String {
+    format!("{name}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0")
+}
+
+/// The flow cookies too many, the oldest first, where one more is made.
+// A hot path: no span.
+fn too_many(arrived: &Arrived) -> Vec<String> {
+    let most = surface::number("MAX_LIVE_FLOW_COOKIES") as usize;
+    let mut live: Vec<String> = arrived
+        .cookies()
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| name.starts_with(FLOW_COOKIE))
+        .collect();
+    live.sort_by_key(|name| made_at(name));
+    let over = live.len().saturating_sub(most.saturating_sub(1));
+    live.truncate(over);
+    live
+}
+
+impl Turn<'_> {
+    /// How long a cookie of a flow is kept, in seconds.
+    // A hot path: no span.
+    pub fn cookie_age(&self) -> i64 {
+        ((self.fed.stores.ttl_ms() / 1000.0).floor() as i64).max(60)
+    }
+
+    // `bindFlowToBrowser()`.
+    fn bind(&mut self, flow: &mut Flow) -> Step<()> {
+        if !self
+            .deps()
+            .mode
+            .predicate("bindsSignInSteps")
+            .unwrap_or(true)
+        {
+            return Ok(());
+        }
+        for name in too_many(&self.arrived) {
+            self.out.append_cookie(cleared(&name));
+        }
+        let random = |n| random::random_bytes(n).map(|b| b64::encode(&b));
+        let value = random(24).map_err(failed)?;
+        let name = format!(
+            "{FLOW_COOKIE}{}{}",
+            base36(now_ms_f64() as u64),
+            random(8).map_err(failed)?
+        );
+        flow.browser_binding =
+            secrets::credential_digest(&value).map_err(failed)?;
+        self.out.append_cookie(format!(
+            "{name}={value}; Path=/; HttpOnly; Secure; SameSite=None; \
+             Max-Age={}",
+            self.cookie_age()
+        ));
+        flow.browser_cookie = name;
+        Ok(())
+    }
+
+    /// `loginEndpoint()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn login(&mut self) -> Step<Response> {
+        self.surface = true;
+        if !self.fed.enabled() {
+            return Ok(self.not_here(json!({ "kind": "off" })));
+        }
+        let id = self.arrived.last_segment();
+        let Some(record) = relationship(&self.fed.shared, &id) else {
+            let view = json!({ "kind": "noRelationship", "id": id });
+            return Ok(self.not_here(view));
+        };
+        if record.is_relying() {
+            // The other side's row is not this sign-in's to write on.
+            self.record = Some(record.clone());
+        }
+        asks::may_start(&Rules(self.deps()), &record)?;
+        served(&record)?;
+        let mut flow = Flow::begin(&record).map_err(failed)?;
+        let to = match self.arrived.asked("returnTo") {
+            "" => self.arrived.asked("return_to"),
+            to => to,
+        };
+        flow.return_to = flow::return_to(to);
+        let step = match self.arrived.asked("authn") {
+            "" => self.arrived.step(),
+            step => step.to_string(),
+        };
+        if flow::is_step(&step) {
+            let waiting = self.deps().signin.pending_for(&step);
+            let again = waiting.is_some_and(|one| {
+                sts_registers::js::truthy(&one["reauthentication"])
+            });
+            if again {
+                flow.reauth_asked_at = (now_ms_f64() / 1000.0).floor();
+            }
+            flow.authn_pending = step;
+        }
+        let most = self
+            .deps()
+            .settings
+            .value_of("federation.maxApplicationLength")
+            .as_int();
+        flow.application = self
+            .arrived
+            .asked("application")
+            .chars()
+            .take(usize::try_from(most).unwrap_or(0))
+            .collect();
+        self.send(record, flow)
+    }
+
+    // A flow of a relationship that may start one, begun.
+    fn send(&mut self, mut record: Record, mut flow: Flow) -> Step<Response> {
+        self.bind(&mut flow)?;
+        if record.discovers() {
+            let dial = Dial {
+                deps: self.deps(),
+                rt: self.rt,
+            };
+            let found = dial.discovered(&record).map_err(|(code, why)| {
+                let what = "refusals.federation.what.opConfigurationUnusable";
+                Refused::new(502, code, said(what), why)
+            })?;
+            overlay(&mut record, &found);
+            flow.discovered = Some(found);
+        }
+        let nonce = record.protocol() == "oidc";
+        let started = flow.start(nonce).map_err(failed)?;
+        self.fed.stores.put(&started).map_err(failed)?;
+        let Started {
+            handle,
+            flow,
+            nonce,
+        } = &started;
+        let mut asked = asks::authorization(
+            &self.arrived.base,
+            &record,
+            flow,
+            handle,
+            nonce,
+        );
+        asks::finish_authorization(&record, &mut asked);
+        let to = asked.after(record.text("fedSsoUrl"));
+        Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
+    }
+}
+
+/// The endpoints a partner's document named, over the relationship's own.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn overlay(record: &mut Record, found: &Json) {
+    for (name, value) in found.as_object().into_iter().flatten() {
+        record.set(name, value.as_str().unwrap_or(""));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flow_cookie_says_when_it_was_made() {
+        let at = 1_798_000_000_123;
+        let name = format!("{FLOW_COOKIE}{}abcdefgh", base36(at));
+        assert_eq!(made_at(&name), at);
+        assert_eq!(made_at("sts_fed_flow_short"), 0);
+        assert_eq!(made_at("another"), 0);
+    }
+
+    #[test]
+    fn what_is_not_done_is_refused_and_the_rest_is_served() {
+        let of = |more: Json| {
+            let mut all = json!({
+                "fedId": "p", "fedProtocol": "oidc",
+                "fedRole": "service-provider",
+            });
+            for (name, value) in more.as_object().into_iter().flatten() {
+                all[name] = value.clone();
+            }
+            served(&Record::from_json(&all)).map_err(|no| no.status)
+        };
+        assert_eq!(of(json!({})), Ok(()));
+        assert_eq!(of(json!({ "fedProvider": "tiktok" })), Ok(()));
+        for more in [
+            json!({ "fedProtocol": "saml2" }),
+            json!({ "fedFapi": "2-security" }),
+            json!({ "fedTokenAuth": "private_key_jwt" }),
+            json!({ "fedRequestObject": "request" }),
+            json!({ "fedResponseMode": "jwt" }),
+            json!({ "fedProvider": "apple" }),
+            json!({ "fedProvider": "steam" }),
+        ] {
+            assert_eq!(of(more.clone()), Err(501), "{more}");
+        }
+        let anchored = json!({ "fedTrustAnchor": "https://ta.example" });
+        assert_eq!(of(anchored), Err(502));
+    }
+}

@@ -42,6 +42,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::funnel::{self, NotAPerson};
 use sts_directory::{Directory, Field, LiveIndex};
+use sts_federation::person;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
@@ -205,6 +206,23 @@ impl IdentityFunnel {
         self.auto_create_user(&realm_id, &base, &identity.key, &event, record)
     }
 
+    /// `applyFederatedAttributes()`, onto somebody who is here.
+    fn federated(
+        &self,
+        realm_id: &str,
+        was: StoredEntry,
+        federation: &Json,
+    ) -> Option<StoredEntry> {
+        let (mut entry, stamp) = (was.clone(), now());
+        if !person::apply(&mut entry, federation, false, &stamp).changed {
+            return Some(entry);
+        }
+        entry
+            .attributes
+            .insert("modifytimestamp".into(), vec![stamp]);
+        self.write(realm_id, Some(&was), entry)
+    }
+
     /// `autoCreateUser(detail)`.
     fn auto_create_user(
         &self,
@@ -261,10 +279,10 @@ impl IdentityFunnel {
             .and_then(|f| f.get("create"))
             .is_some_and(|c| c == &Json::Bool(true));
         if !creates && !federation_creates {
-            // The federated attributes a provisioned entry is given here
-            // (`applyFederatedAttributes()`) are federation's, which this
-            // runtime does not serve yet.
-            return existing;
+            // Nobody is made and nothing else is recorded: what a partner
+            // said of somebody who is here is.
+            let (was, federation) = (existing?, federation?);
+            return self.federated(realm_id, was, federation);
         }
         if existing.is_none() && federation.is_some() && !federation_creates {
             return None;
@@ -299,6 +317,10 @@ impl IdentityFunnel {
                 &mut entry, &amr, &acr, &stamp,
             ) {
                 changed = true;
+            }
+            if let Some(federation) = federation {
+                changed |= person::apply(&mut entry, federation, false, &stamp)
+                    .changed;
             }
             if changed {
                 entry
@@ -360,6 +382,9 @@ impl IdentityFunnel {
             give_claim_values(&mut created, name);
         }
         funnel::apply_authentication_factors(&mut created, &amr, &acr, &stamp);
+        if let Some(federation) = federation {
+            person::apply(&mut created, federation, true, &stamp);
+        }
         let created = self.write(realm_id, None, created)?;
         tracing::info!(
             "audit: user.create {} because {} {} (created by this service, \

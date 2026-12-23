@@ -10,12 +10,13 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
+use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
@@ -314,6 +315,10 @@ pub struct Shared {
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
     pub names: Names,
+    /// The accounts a partner's Shared Signals said are not to be let in
+    /// through it (`federation.signalBlocks`): that family's store, which
+    /// federation reads. Unset until the family declares it.
+    pub partner_blocks: OnceLock<RealmMap<Json>>,
 }
 
 impl Shared {
@@ -337,6 +342,7 @@ impl Shared {
             registers,
             access,
             names: Names::default(),
+            partner_blocks: OnceLock::new(),
         })
     }
 
@@ -413,7 +419,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
-        crate::family_oid4vc::Vc::family(shared),
+        crate::family_oid4vc::Vc::family(shared.clone()),
+        crate::family_federation::Federation::family(shared),
     ]))
 }
 

@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! FEDERATION, wired: this service as the relying side of a relationship
+//! (`federation/federation_sp.ts`). The rules are `sts-federation`'s; here
+//! are the realm's stores, the partner on the wire, the person and their
+//! session.
+//!
+//! What is here signs somebody in through an OpenID Connect or a plain
+//! OAuth 2.0 partner. **WHAT IS NOT HERE REFUSES**, before a browser is sent
+//! anywhere and again when an answer arrives:
+//!
+//! * SAML 2.0, SAML 1.1, WS-Federation and WS-Trust partners;
+//! * a FAPI profile, a request object, private_key_jwt, a registration at
+//!   the partner, a response in a JWT, and the providers whose protocol is
+//!   their own (`start::not_served()`);
+//! * a relationship under a trust anchor: OpenID Federation is not there to
+//!   resolve a chain;
+//! * a sign-in whose risk has to be decided on: there is no risk engine;
+//! * a group a partner names: nobody is put into one.
+
+mod answer;
+mod dial;
+mod finish;
+mod pages;
+mod ports;
+mod start;
+mod stores;
+mod wire;
+
+#[cfg(test)]
+mod federation_tests;
+
+use std::sync::{Arc, PoisonError};
+
+use axum::extract::Request as HttpRequest;
+use axum::http::{header, HeaderValue};
+use axum::response::Response;
+use serde_json::{json, Value as Json};
+use sts_authn::ports as authn;
+use sts_core::errors::codes;
+use sts_core::log::tag;
+use sts_core::realm;
+use sts_core::time::now_ms_f64;
+use sts_core::unit;
+use sts_federation::record::Record;
+use sts_federation::relying::{sign_in, Refused};
+use sts_federation::{rules, surface, usage};
+use sts_oauth::signin::{EveryMechanism, PendingSignIns};
+use tokio::runtime::Handle;
+
+use self::pages::Pages;
+use self::ports::{entry_of, record_of, relationships, Rules};
+use self::stores::Stores;
+use self::wire::Arrived;
+use crate::admin_api::LiveDir;
+use crate::family::{Family, FamilyDeps, Shared};
+
+/// An answer, or the refusal a page is drawn of.
+type Step<T> = Result<T, Box<Refused>>;
+
+type Work = for<'a, 'b> fn(&'a mut Turn<'b>) -> Step<Response>;
+
+/// Something of this service's own went wrong: the reason is logged.
+fn failed(why: impl std::fmt::Display) -> Box<Refused> {
+    tracing::error!("{}federation: {why}", tag(codes::STS_FED_0042));
+    Refused::new(
+        500,
+        codes::STS_FED_0042,
+        "This service failed while handling the sign-in",
+        "The log says what went wrong. Start the sign-in again.",
+    )
+}
+
+/// The family.
+pub struct Federation {
+    shared: Arc<Shared>,
+    stores: Stores,
+    /// A sign-in here, for an account that is to be linked.
+    begin: PendingSignIns,
+}
+
+/// One request's work.
+struct Turn<'a> {
+    fed: &'a Arc<Federation>,
+    rt: &'a Handle,
+    arrived: Arrived,
+    /// The cookies an answer sets.
+    out: authn::Response,
+    /// Whose refusals are written down.
+    record: Option<Record>,
+    /// What was asked for, where there is no such relationship.
+    named: String,
+    /// The page is this service's own, and is drawn by its surface.
+    surface: bool,
+}
+
+impl Turn<'_> {
+    fn deps(&self) -> &FamilyDeps {
+        &self.fed.shared.deps
+    }
+
+    fn pages(&self) -> Pages<'_> {
+        Pages {
+            deps: self.deps(),
+            arrived: &self.arrived,
+        }
+    }
+
+    // `notHereView()`: a 404 of the surface's.
+    fn not_here(&self, view: Json) -> Response {
+        let code = if view["kind"] == "off" {
+            codes::STS_FED_0001
+        } else {
+            codes::STS_FED_0002
+        };
+        sts_http::mark(self.pages().view(404, view, "", ""), code)
+    }
+
+    // `refuse()`.
+    fn refused(&self, no: &Refused) -> Response {
+        let id = match &self.record {
+            Some(record) => {
+                let pages = self.pages();
+                let (what, why) =
+                    (pages.english(&no.what), pages.english(&no.why));
+                let said = format!("{what}: {why}");
+                self.fed.not_used(self.rt, record.id(), said, no.status);
+                record.id()
+            }
+            None => self.named.as_str(),
+        };
+        let page = if self.surface {
+            self.pages().refused_view(id, no)
+        } else {
+            self.pages().refusal(id, self.record.as_ref(), no)
+        };
+        sts_http::mark(page, no.code)
+    }
+
+    // `indexEndpoint()`.
+    fn index(&mut self) -> Step<Response> {
+        self.surface = true;
+        let facts = Rules(self.deps());
+        let (mut consuming, mut asserting) = (Vec::new(), Vec::new());
+        for entry in relationships(&self.fed.shared).iter() {
+            let record = record_of(entry);
+            let protocol = sign_in::protocol_name(&record);
+            if record.is_asserting() {
+                asserting.push(json!({
+                    "id": record.id(), "protocol": protocol,
+                    "application": record.text("fedApplication"),
+                    "release": record.list("fedRelease"),
+                }));
+            }
+            if !record.is_relying() {
+                continue;
+            }
+            let usable = rules::usable(&facts, &record);
+            // One this runtime cannot use yet is not called ready.
+            let unserved = record.signs_in() && start::served(&record).is_err();
+            let state = match (usable, record.enabled()) {
+                (true, _) if !unserved => "ready",
+                (_, true) => "incomplete",
+                _ => "disabled",
+            };
+            let missing = if usable {
+                Vec::new()
+            } else {
+                rules::missing(&facts, &record)
+            };
+            consuming.push(json!({
+                "id": record.id(), "protocol": protocol,
+                "peer": record.text("fedPeer"), "state": state,
+                "missing": missing,
+                // Its metadata is not published yet.
+                "metadata": false,
+            }));
+        }
+        let buttons = self.deps().settings.value_of("federation.loginButtons");
+        let view = json!({
+            "kind": "index",
+            "base": self.arrived.base,
+            "loginButtons": buttons.as_bool(),
+            "consuming": consuming,
+            "asserting": asserting,
+            "paths": {
+                "login": surface::path("login"),
+                "acs": surface::path("acs"),
+                "metadata": surface::path("metadata"),
+                "slo": surface::path("slo"),
+                "backchannel": surface::path("backchannelLogout"),
+                "frontchannel": surface::path("frontchannelLogout"),
+            },
+        });
+        Ok(self.pages().view(200, view, "", ""))
+    }
+}
+
+impl Federation {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
+        let deps = &shared.deps;
+        let begin = PendingSignIns {
+            sessions: deps.sessions.clone(),
+            pending: deps.signin.stores.pending.clone(),
+            settings: deps.settings.clone(),
+            mechanisms: Arc::new(EveryMechanism),
+            random_id: Arc::new(crate::oauth::random_id),
+            now_ms: Arc::new(now_ms_f64),
+        };
+        pages::register_script(deps);
+        Arc::new(Federation {
+            stores: Stores::declare(deps),
+            begin,
+            shared,
+        })
+    }
+
+    fn enabled(&self) -> bool {
+        let settings = &self.shared.deps.settings;
+        settings.value_of("federation.enabled").as_bool()
+    }
+
+    // A relationship's own row, changed as it stands now.
+    fn note(&self, id: &str, change: impl Fn(&mut Record, &str)) {
+        let shared = &self.shared;
+        let now =
+            sts_oauth::consent::ConsentRegister::generalized_time(now_ms_f64());
+        let kept = shared.door.act(
+            |dir| {
+                let all = relationships(shared);
+                let Some(entry) = entry_of(&all, id) else {
+                    return Ok(());
+                };
+                let mut record = record_of(entry);
+                change(&mut record, &now);
+                let here = realm::current_id();
+                let mut tree =
+                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
+                let r = LiveDir::realm_index(&tree, &here)
+                    .ok_or("the realm has no directory")?;
+                let origin = entry.origin.as_deref().or(Some("federation"));
+                let written = record.attributes();
+                tree.put_entry(r, &entry.dn, &written, origin, None)
+                    .map_err(|e| e.message)?;
+                if let Some(created) = &entry.created_at {
+                    tree.restamp_created(r, &entry.dn, created);
+                }
+                Ok(())
+            },
+            || "the directory never held still".to_string(),
+        );
+        if let Err(why) = kept {
+            tracing::error!(
+                "{}federation: the register could not record what became of \
+                 a sign-in through {id}, and that was ignored: {why}",
+                tag(codes::STS_FED_0059)
+            );
+        }
+    }
+
+    // `recordUse()`. Which applications a relationship is configured for is
+    // not asked yet, so no use is counted for one.
+    fn used(&self, id: &str, user: &str) {
+        let most = self
+            .shared
+            .deps
+            .settings
+            .value_of("federation.maxApplicationUse")
+            .as_int();
+        let most = usize::try_from(most).unwrap_or(0);
+        self.note(id, |record, now| {
+            usage::signed_in(record, user, "", most, now);
+        });
+    }
+
+    // `recordFailure()`. A refusal of the 500s takes back what its request
+    // wrote, and this is to stay: it is then written for itself.
+    fn not_used(
+        self: &Arc<Self>,
+        rt: &Handle,
+        id: &str,
+        why: String,
+        status: u16,
+    ) {
+        if status < 500 || !unit::inside() {
+            self.note(id, |record, now| usage::refused(record, &why, now));
+            return;
+        }
+        let (me, id) = (self.clone(), id.to_string());
+        let one = realm::current();
+        let _in = rt.enter();
+        unit::background("why a federated sign-in was refused", async move {
+            let pool = me.shared.deps.threads.blocking.clone();
+            let done = pool.run(move || {
+                realm::run_sync(one, || {
+                    me.note(&id, |record, now| {
+                        usage::refused(record, &why, now);
+                    });
+                });
+            });
+            if let Err(e) = done.await {
+                tracing::warn!("federation: a refusal was not noted: {e}");
+            }
+        });
+    }
+
+    async fn serve(
+        self: Arc<Self>,
+        request: HttpRequest,
+        work: Work,
+    ) -> Response {
+        let deps = &self.shared.deps;
+        deps.oauth.reload_directory();
+        deps.oauth.ensure_keys().await;
+        let arrived = Arrived::of(deps, &request);
+        let address = arrived.address.clone();
+        let (me, rt) = (self.clone(), Handle::current());
+        let done = self.shared.waiting(address, move || {
+            let mut turn = Turn {
+                fed: &me,
+                rt: &rt,
+                arrived,
+                out: authn::Response::default(),
+                record: None,
+                named: String::new(),
+                surface: false,
+            };
+            let mut response = match work(&mut turn) {
+                Ok(response) => response,
+                Err(no) => turn.refused(&no),
+            };
+            let headers = response.headers_mut();
+            for line in &turn.out.cookies {
+                match HeaderValue::from_str(line) {
+                    Ok(line) => {
+                        headers.append(header::SET_COOKIE, line);
+                    }
+                    Err(e) => {
+                        tracing::warn!("federation: a cookie was not sent: {e}")
+                    }
+                }
+            }
+            headers
+                .entry(header::CACHE_CONTROL)
+                .or_insert(HeaderValue::from_static("no-store"));
+            response
+        });
+        done.await.unwrap_or_else(|why| {
+            tracing::error!(
+                "{}federation: a request ended without an answer: {why}",
+                tag(codes::STS_FED_0042)
+            );
+            let mut out = sts_http::html("Internal Server Error".to_string());
+            *out.status_mut() = axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+            sts_http::mark(out, codes::STS_FED_0042)
+        })
+    }
+}
+
+impl Family for Federation {
+    fn name(&self) -> &'static str {
+        "federation"
+    }
+
+    fn routes(self: Arc<Self>) -> axum::Router {
+        use axum::routing::get;
+        let me = &self;
+        let at = |work: Work| {
+            let me = me.clone();
+            move |request: HttpRequest| me.clone().serve(request, work)
+        };
+        let one = |name: &str| format!("{}/{{id}}", surface::path(name));
+        let none = crate::oauth::unrouted;
+        axum::Router::new()
+            .route(
+                surface::path("base"),
+                get(at(|turn| turn.index())).fallback(none),
+            )
+            .route(&one("login"), get(at(|turn| turn.login())).fallback(none))
+            .route(
+                &one("acs"),
+                get(at(|turn| turn.acs()))
+                    .post(at(|turn| turn.acs()))
+                    .fallback(none),
+            )
+            .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
+            .route(
+                surface::path("fragmentScript"),
+                get(|| async { pages::fragment_script() }).fallback(none),
+            )
+    }
+}

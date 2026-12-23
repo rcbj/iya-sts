@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! THE BACK CHANNEL (`federation_http.ts`'s `fetchJson()` and
+//! `fetchDiscovery()`, and what `federation_sp.ts` reads through them): a
+//! partner's token endpoint, its profile, its keys and its discovery
+//! document, through the runtime's one way out.
+//!
+//! An address dialled is an attribute of a relationship, or was read from
+//! the document of one; nothing a request carries is dialled.
+
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use serde_json::{json, Value as Json};
+use sts_core::errors::{codes, ErrorCode};
+use sts_federation::record::Record;
+use sts_federation::relying::id_token::Keys;
+use sts_federation::relying::oauth::{form_encoded, TokenRequest};
+use sts_registers::js;
+use sts_trust::outbound::hosts::Exemption;
+use sts_trust::outbound::policy::FEDERATION;
+use tokio::runtime::Handle;
+
+use crate::family::FamilyDeps;
+use crate::outbound::{Answer, Ask, Effect, How, Unanswered};
+
+/// What came of a request.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Fetched {
+    pub ok: bool,
+    /// `Null` where the answer was not JSON.
+    pub json: Json,
+    /// What it answered, JSON or not.
+    pub text: String,
+    pub url: String,
+    pub code: Option<ErrorCode>,
+    pub why: String,
+}
+
+impl Fetched {
+    fn failed(url: &str, code: ErrorCode, why: impl Into<String>) -> Fetched {
+        Fetched {
+            url: url.to_string(),
+            code: Some(code),
+            why: why.into(),
+            ..Fetched::default()
+        }
+    }
+
+    /// The document, where the answer was good and is one.
+    // A hot path: no span.
+    pub fn document(&self) -> Option<&Json> {
+        (self.ok && !self.json.is_null()).then_some(&self.json)
+    }
+
+    /// The code of a failure, or the caller's own.
+    // A hot path: no span.
+    pub fn code_or(&self, own: ErrorCode) -> ErrorCode {
+        self.code.unwrap_or(own)
+    }
+
+    /// The partner's own error and its description.
+    // A hot path: no span.
+    pub fn partner_error(&self) -> (String, String) {
+        (
+            js::or_empty(self.json.get("error")),
+            js::or_empty(self.json.get("error_description")),
+        )
+    }
+}
+
+/// What a request carries beside its address.
+#[derive(Default)]
+struct With {
+    form: Option<String>,
+    authorization: Option<String>,
+}
+
+/// The way out, for one request's work.
+pub(super) struct Dial<'a> {
+    pub deps: &'a FamilyDeps,
+    pub rt: &'a Handle,
+}
+
+impl Dial<'_> {
+    fn number(&self, key: &str) -> i64 {
+        self.deps.settings.value_of(key).as_int()
+    }
+
+    // `dial()`.
+    fn dial(&self, name: &str, url: &str, with: With) -> Fetched {
+        let timeout = self.number("federation.outboundTimeoutMs");
+        let cap = self.number("federation.maxResponseBytes");
+        let mut headers = vec![("accept", "application/json".to_string())];
+        let method = if with.form.is_some() {
+            let kind = "application/x-www-form-urlencoded".to_string();
+            headers.push(("content-type", kind));
+            Method::POST
+        } else {
+            Method::GET
+        };
+        if let Some(value) = with.authorization {
+            headers.push(("authorization", value));
+        }
+        let ask = Ask {
+            family: &FEDERATION,
+            url,
+            method,
+            headers,
+            body: with.form.unwrap_or_default().into_bytes(),
+            agent: "federation",
+            timeout: Duration::from_millis(
+                u64::try_from(timeout).unwrap_or(0).max(1),
+            ),
+            cap: usize::try_from(cap).unwrap_or(0),
+            ca: Vec::new(),
+            identity: None,
+            exemption: Exemption::default(),
+            signed_artifact: false,
+            effect: Effect::Asks,
+        };
+        match self.rt.block_on(self.deps.trust.outbound.send(ask)) {
+            Ok(answer) => read(url, &answer),
+            Err(no) => unanswered(name, url, &no, timeout, cap),
+        }
+    }
+
+    // `fetchJson()`, of an attribute that holds an address.
+    fn fetch(&self, record: &Record, name: &str, with: With) -> Fetched {
+        self.dial(name, record.text(name), with)
+    }
+
+    /// The token endpoint, asked for what a code stands for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn token(&self, record: &Record, asked: &TokenRequest) -> Fetched {
+        let authorization = asked.basic.as_ref().map(|(user, secret)| {
+            let both =
+                format!("{}:{}", form_encoded(user), form_encoded(secret));
+            format!("Basic {}", STANDARD.encode(both))
+        });
+        let with = With {
+            form: Some(asked.form.encoded()),
+            authorization,
+        };
+        self.fetch(record, "fedTokenUrl", with)
+    }
+
+    /// A profile, asked for with the access token it is about.
+    #[tracing::instrument(level = "debug", skip(self, record, token))]
+    pub fn profile(&self, record: &Record, name: &str, token: &str) -> Fetched {
+        let with = With {
+            authorization: Some(format!("Bearer {token}")),
+            ..With::default()
+        };
+        self.fetch(record, name, with)
+    }
+
+    /// `discovered(record)`: the endpoints the partner's document names, as
+    /// the attributes of the relationship they stand in for.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn discovered(
+        &self,
+        record: &Record,
+    ) -> Result<Json, (ErrorCode, String)> {
+        let peer = record.trimmed("fedPeer");
+        let url = format!(
+            "{}/.well-known/openid-configuration",
+            peer.trim_end_matches('/')
+        );
+        let name = "the discovery document of fedPeer";
+        let answer = self.dial(name, &url, With::default());
+        let Some(doc) = answer.document().filter(|d| d.is_object()) else {
+            let why = match answer.why.as_str() {
+                "" => "it is not a JSON object",
+                why => why,
+            };
+            return Err((
+                codes::STS_FED_0203,
+                format!(
+                    "The discovery document at {url} could not be read: {why}"
+                ),
+            ));
+        };
+        let named = |name: &str| js::or_empty(doc.get(name));
+        if named("issuer") != peer {
+            return Err((
+                codes::STS_FED_0204,
+                format!(
+                    "The discovery document names the issuer \"{}\", and \
+                     this relationship is with \"{peer}\". OpenID Connect \
+                     Discovery 1.0 section 4.3 requires them to be \
+                     identical, so nothing in the document is used: a \
+                     configuration another issuer published is how one \
+                     provider would impersonate another.",
+                    named("issuer")
+                ),
+            ));
+        }
+        let lacking: Vec<&str> = ["authorization_endpoint", "jwks_uri"]
+            .into_iter()
+            .filter(|name| named(name).is_empty())
+            .collect();
+        if !lacking.is_empty() {
+            return Err((
+                codes::STS_FED_0203,
+                format!(
+                    "The discovery document names no {}, which OpenID \
+                     Connect Discovery 1.0 section 3 requires.",
+                    lacking.join(" and ")
+                ),
+            ));
+        }
+        Ok(json!({
+            "fedSsoUrl": named("authorization_endpoint"),
+            "fedTokenUrl": named("token_endpoint"),
+            "fedUserinfoUrl": named("userinfo_endpoint"),
+            "fedJwksUri": named("jwks_uri"),
+            "fedRegistrationUrl": named("registration_endpoint"),
+            "fedParUrl": named("pushed_authorization_request_endpoint"),
+        }))
+    }
+
+    /// `keysFor(record)`: the partner's keys. The relationship's own where
+    /// the `federation-jwt` use case keeps them, and those of the key sets
+    /// bound to it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn keys(&self, record: &Record) -> Result<Keys, (ErrorCode, String)> {
+        let sources = self
+            .deps
+            .trust
+            .truststores
+            .key_sources("federation-jwt", "federation", record.id(), None)
+            .map_err(|fault| (codes::STS_FED_0042, fault.to_string()))?;
+        let mut keys = Vec::new();
+        let mut from: Vec<String> = Vec::new();
+        let mut first_no = None;
+        let own = if sources.registered {
+            self.registered(record)
+        } else {
+            Err((
+                codes::STS_FED_0031,
+                "the federation-jwt use case leaves this relationship's own \
+                 keys out, and no key set bound to it gave a key"
+                    .to_string(),
+            ))
+        };
+        match own {
+            Ok((own, name)) => {
+                keys.extend(own);
+                from.push(name.to_string());
+            }
+            Err(no) => first_no = Some(no),
+        }
+        for set in sources.sets {
+            let Some(uri) = &set.uri else {
+                keys.extend(set.keys.unwrap_or_default());
+                from.push(set.name);
+                continue;
+            };
+            let answer = self.dial("fedJwksUri", uri, With::default());
+            match answer.document().and_then(|d| d["keys"].as_array()) {
+                Some(all) => {
+                    keys.extend(all.iter().cloned());
+                    from.push(set.name);
+                }
+                None => {
+                    let why = format!(
+                        "the key set \"{}\" at {uri} could not be fetched: {}",
+                        set.name, answer.why
+                    );
+                    first_no.get_or_insert((
+                        answer.code_or(codes::STS_FED_0056),
+                        why,
+                    ));
+                }
+            }
+        }
+        match first_no {
+            Some(no) if keys.is_empty() => Err(no),
+            _ => Ok(Keys {
+                keys,
+                from: from.join(", "),
+            }),
+        }
+    }
+
+    // `registeredKeysFor(record)`.
+    fn registered(
+        &self,
+        record: &Record,
+    ) -> Result<(Vec<Json>, &'static str), (ErrorCode, String)> {
+        let pasted = record.trimmed("fedJwks");
+        if !pasted.is_empty() {
+            let parsed: Json = serde_json::from_str(pasted).map_err(|e| {
+                (
+                    codes::STS_FED_0030,
+                    format!("fedJwks on this relationship is not JSON: {e}"),
+                )
+            })?;
+            let keys = match parsed.get("keys").and_then(Json::as_array) {
+                Some(all) => all.clone(),
+                None if parsed["kty"].is_string() => vec![parsed],
+                None => Vec::new(),
+            };
+            return Ok((keys, "fedJwks"));
+        }
+        if record.trimmed("fedJwksUri").is_empty() {
+            return Err((
+                codes::STS_FED_0031,
+                "neither fedJwks nor fedJwksUri is configured, so there is \
+                 no key to verify the token with"
+                    .to_string(),
+            ));
+        }
+        let answer = self.fetch(record, "fedJwksUri", With::default());
+        let Some(document) = answer.document() else {
+            return Err((
+                answer.code_or(codes::STS_FED_0056),
+                format!(
+                    "the JWKS at {} could not be fetched: {}",
+                    answer.url, answer.why
+                ),
+            ));
+        };
+        let keys = document["keys"].as_array().cloned().unwrap_or_default();
+        Ok((keys, "fedJwksUri"))
+    }
+}
+
+// An answer, whatever its status. A partner's error is JSON too, and is
+// what the page shows.
+fn read(url: &str, answer: &Answer) -> Fetched {
+    let status = answer.status;
+    let location = answer.header("location");
+    if (300..400).contains(&status) && !location.is_empty() {
+        return Fetched::failed(
+            url,
+            codes::STS_FED_0049,
+            format!(
+                "it answered {status} redirecting to \"{location}\", and \
+                 this service does not follow a redirect on a back-channel \
+                 request — the credential in the Authorization header would \
+                 go wherever that pointed"
+            ),
+        );
+    }
+    let json = serde_json::from_slice(&answer.body).unwrap_or(Json::Null);
+    let ok = StatusCode::from_u16(status).is_ok_and(|s| s.is_success());
+    let mut out = Fetched {
+        ok,
+        text: String::from_utf8_lossy(&answer.body).into_owned(),
+        url: url.to_string(),
+        json,
+        ..Fetched::default()
+    };
+    if !ok {
+        let error = out.partner_error().0;
+        let space = if error.is_empty() { "" } else { " " };
+        out.code = Some(codes::STS_FED_0051);
+        out.why = format!("it answered {status}{space}{error}");
+    }
+    out
+}
+
+fn unanswered(
+    name: &str,
+    url: &str,
+    no: &Unanswered,
+    timeout: i64,
+    cap: i64,
+) -> Fetched {
+    let (own, why) = match no.how {
+        How::Off => (
+            codes::STS_FED_0047,
+            "federation.outbound is off, so this service makes no \
+             back-channel request at all. SAML, SAML 1.1 and WS-Federation \
+             need none; an OIDC partner can be used with \
+             fedResponseType=id_token and its keys in fedJwks"
+                .to_string(),
+        ),
+        How::Url => (
+            codes::STS_FED_0048,
+            format!("{name} cannot be dialled: {}", no.why),
+        ),
+        How::Host => (
+            codes::STS_FED_0255,
+            format!("{name} cannot be dialled: {}", no.why),
+        ),
+        How::TooLarge => (
+            codes::STS_FED_0050,
+            format!(
+                "it answered with more than {cap} bytes \
+                 (federation.maxResponseBytes), which is not a token \
+                 response, a UserInfo document or a JWKS"
+            ),
+        ),
+        How::TimedOut => (
+            codes::STS_FED_0054,
+            format!(
+                "it did not answer within {timeout}ms \
+                 (federation.outboundTimeoutMs). A browser is waiting on \
+                 this request, which is why the wait is short"
+            ),
+        ),
+        How::Build | How::InUnit => (
+            codes::STS_FED_0053,
+            format!("the request could not be built: {}", no.why),
+        ),
+        How::Peer | How::Network => (codes::STS_FED_0055, no.why.clone()),
+    };
+    Fetched::failed(url, no.code.unwrap_or(own), why)
+}
