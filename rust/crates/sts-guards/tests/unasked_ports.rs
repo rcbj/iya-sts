@@ -1,0 +1,1191 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! GUARD. A PORT THAT ANSWERS WITHOUT LOOKING IS WRITTEN DOWN.
+//!
+//! A crate asks its questions through ports, and a binary fills them. A port
+//! filled with one that always says yes compiles, passes every test of the
+//! crate that asks, and lets everybody in: the sign-in's issuance gate was
+//! filled that way, so an application's required role refused nobody at the
+//! sign-in. Nothing at run time shows it, because the answer is a proper
+//! one.
+//!
+//! So this finds every method of an implementation (and every default of a
+//! trait) that reads neither its arguments nor itself, and holds it to the
+//! list below with what that answer lets through. **A refusal is not on the
+//! list**: an `Err`, `missing(…)`, `not_ported(…)` and `"ok": false` stop
+//! the caller, which is what a port with nothing behind it does. A method
+//! that answers nothing at all is here too, since a signal sent to it is
+//! lost.
+//!
+//! A new entry says who asks and why the answer is right for them, or what
+//! is missing until it is filled (`UNTIL FILLED`).
+//!
+//! THE SECOND LIST IS OF SLOTS. A port may be filled after its reader is
+//! built, or never, and then the reader answers for it. Every function that
+//! reads a slot and does not refuse where it is empty is in `UNFILLED`, with
+//! why that answer is safe.
+
+#![allow(clippy::unwrap_used)] // tests
+
+use regex::Regex;
+use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
+
+/// `file|Trait for Type`, the methods that answer without looking, and why.
+const UNASKED: &[(&str, &str, &str)] = &[
+    (
+        "bins/sts-runtime/src/admin_policies.rs|PolicyDirectory for ConsolePolicies",
+        "installed",
+        "The tree is made with its containers.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_policies.rs|PolicyEnvironment for ConsolePolicies",
+        "destination_count passkey_clients_act",
+        "The first is `not known`, which draws no warning; the second refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_api.rs|Applications for RegApps",
+        "owner_protected",
+        "UNTIL FILLED: an owner list is not marked protected.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_api.rs|ServiceAccounts for NoServiceAccounts",
+        "write_refusal check of is_service_account_name",
+        "UNTIL FILLED: a create takes the service-account fields unchecked. \
+         The doors do not ask this one.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
+        "note_revoking_write mail_account_disabled",
+        "UNTIL FILLED: no mail to a disabled person, and the write that \
+         revokes is not noted.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_api.rs|GatePorts for Gate",
+        "realm_refusal",
+        "None hands the question to the crate's own `admin_scope`, which \
+         refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
+        "listeners_of advertised_base",
+        "Addresses drawn on a page.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_identity.rs|Records for IdentityRecords",
+        "revoke_session_tokens",
+        "`SessionTokens` wraps this one and revokes.",
+    ),
+    (
+        "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
+        "photo_path custom_attributes",
+        "A photo and custom attributes, drawn as none.",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
+        "current_device note_admin_allowed kerberos_service_of",
+        "UNTIL FILLED: no device is recognised, which refuses where one is \
+         required.",
+    ),
+    (
+        "bins/sts-runtime/src/family_kerberos.rs|TrustRecords for NoTrusts",
+        "open",
+        "No trust is held, so a cross-realm ticket is refused.",
+    ),
+    (
+        "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
+        "risk current_device note_admin_allowed mechanisms_of \
+         second_factors_of",
+        "UNTIL FILLED: no risk, device or factor is reported; a policy that \
+         needs one refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
+        "certificate",
+        "UNTIL FILLED: a certificate names nobody, which refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/family_kerberos/register.rs|RoleDirectory for RoleEntries",
+        "write_role delete_role resolve_owner ensure_group",
+        "The write half of a port asked here for reads; nothing is written.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|People for Directory",
+        "proven enrolled owner_of",
+        "UNTIL FILLED: nobody enrolled a DID, so no proof matches one.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|KemRecipients for NoKem",
+        "fits need",
+        "UNTIL FILLED: no such key is offered, and none fits.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|HostedKeys for NoneHosted",
+        "proof_key",
+        "UNTIL FILLED: a proof by a did:web published here is refused.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|RevokedArtifacts for NoArtifacts",
+        "revoked",
+        "UNTIL FILLED: a credential revoked as an artifact alone still \
+         stands; its status is asked beside this.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|RealmDids for OwnDids",
+        "hosted",
+        "UNTIL FILLED: a person's did:web is not found.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/ports.rs|Withdrawn for ByStatus",
+        "artifact",
+        "UNTIL FILLED: as `NoArtifacts`, for the verifier.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|IssuerSignatures for IssuerKeys",
+        "hosted_key",
+        "None sends the caller to the published document.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|SubjectRegister for NoSubjects",
+        "owner_of list pin",
+        "UNTIL FILLED: no self-issued subject is anybody's, so none signs in.",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|WebDids for OthersDids",
+        "hosted_key",
+        "None sends the caller to the published document.",
+    ),
+    (
+        "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for Reads",
+        "write delete groups_naming_policy people_naming_policy holders",
+        "The write half of a port asked here for reads; a write says that it \
+         was not made.",
+    ),
+    (
+        "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for Reads",
+        "by_client_id by_identifier naming_policy",
+        "No application names an attribute policy.",
+    ),
+    (
+        "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for Reads",
+        "recovers_weaker_than_passkeys mail_available destination_count \
+         service_account_reference service_accounts_naming is_service_account \
+         offers_post_quantum passkey_clients_act",
+        "Facts the attribute policy never asks for.",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/gate.rs|Credentials for Asking",
+        "still_held narrow_scope",
+        "Of a grant's and a certificate's caller, and both are answered \
+         absent above.",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/own.rs|SurfaceRealm for Here",
+        "end_sessions",
+        "The surfaces are static and hold no session.",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/partner.rs|PartnerRealm for Here",
+        "device",
+        "UNTIL FILLED: a partner's event names a device nobody knows.",
+    ),
+    (
+        "bins/sts-runtime/src/family_ws_trust/ports.rs|Claims for Asking",
+        "access_token saml2 saml11",
+        "UNTIL FILLED: no configured claim is added to a token.",
+    ),
+    (
+        "bins/sts-runtime/src/listeners.rs|AdvertisedBase for AdvertisedListeners",
+        "advertised_base",
+        "No address is configured on this listener.",
+    ),
+    (
+        "bins/sts-runtime/src/oauth.rs|RoleDirectory for RoleEntries",
+        "write_role delete_role resolve_owner ensure_group",
+        "The write half of a port asked here for reads; nothing is written.",
+    ),
+    (
+        "bins/sts-runtime/src/realm_chooser.rs|SurfaceGates for RealmChooser",
+        "elsewhere",
+        "There is no other cell to send a browser to.",
+    ),
+    (
+        "bins/sts-runtime/src/solo.rs|Cluster for SoloCluster",
+        "step_down",
+        "One node has no lead to give up.",
+    ),
+    (
+        "crates/sts-audit/src/export/mod.rs|SecretBox for NoSealing",
+        "seal open",
+        "An error, in a type of its own.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|PolicyDirectory for PasskeyProfiles",
+        "write delete groups_naming_policy group_references \
+         people_naming_policy holders",
+        "The write half and the listings, which no door asks for.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|ApplicationRegister for PasskeyProfiles",
+        "naming_policy",
+        "A listing for a page; no door asks for it.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|PolicyEnvironment for PasskeyProfiles",
+        "mail_available destination_count service_account_reference \
+         service_accounts_naming is_service_account offers_post_quantum \
+         offered_attributes passkey_clients_act",
+        "Facts a save is judged by; `service_accounts.rs` reads the reference \
+         from the entry.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|KeyPorts for KeyStore",
+        "learned_entry lookup_authenticator android_registration",
+        "UNTIL FILLED: no metadata, so an authenticator is unknown; what \
+         requires a known one refuses.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|Metadata for NoMetadata",
+        "lookup_authenticator_by",
+        "UNTIL FILLED: as `KeyPorts for KeyStore`.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|AndroidStatus for NoMetadata",
+        "lookup_attestation_serials",
+        "`checked: false`; a mode that wants the check refuses.",
+    ),
+    (
+        "crates/sts-authn-api/src/passkey_wiring.rs|Revocation for NoMetadata",
+        "verdict_for",
+        "UNTIL FILLED: an attestation certificate's revocation is not asked, \
+         and null refuses nothing.",
+    ),
+    (
+        "crates/sts-authn-api/src/ports.rs|trait SignInFacts",
+        "keyed_digest",
+        "a default: no digest, and no record is kept under one.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|SignInPolicy for Unconfigured",
+        "post_login_next",
+        "UNTIL FILLED: no post-login step follows a sign-in.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|Devices for Unconfigured",
+        "recognize client_hello",
+        "UNTIL FILLED: no device is recognised.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|Records for Unconfigured",
+        "revoke_session_tokens",
+        "Only where the binary gives no register; the runtime gives one.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|DeviceBinding for Unconfigured",
+        "offer honours note_skipped binding_of",
+        "UNTIL FILLED: no session is bound to a device.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|Observers for Unconfigured",
+        "password",
+        "UNTIL FILLED: a refused password is counted by the limiter alone.",
+    ),
+    (
+        "crates/sts-authn-api/src/wiring.rs|SignInFacts for Facts",
+        "client_display",
+        "A name for the screen; empty draws the id.",
+    ),
+    (
+        "crates/sts-cache/src/registry.rs|trait Descriptor",
+        "eject tally",
+        "a default: a cache with nothing to eject or count.",
+    ),
+    (
+        "crates/sts-cluster/src/scheduler.rs|trait Cluster",
+        "lease",
+        "a default: no lease to show.",
+    ),
+    (
+        "crates/sts-cluster/src/scheduler.rs|trait Claims",
+        "is_claimed",
+        "a default: an error, in a boxed future.",
+    ),
+    (
+        "crates/sts-cluster/src/scheduler.rs|trait RunHistory",
+        "newest_runs",
+        "a default: no runs to show.",
+    ),
+    (
+        "crates/sts-cluster/src/scheduler/load.rs|trait Loads",
+        "note_lag",
+        "a default: nobody keeps the figure.",
+    ),
+    (
+        "crates/sts-core/src/cells.rs|Settle for Checked",
+        "settle",
+        "The later unit is refused, whatever the row.",
+    ),
+    (
+        "crates/sts-core/src/cells.rs|Settle for LaterStands",
+        "settle",
+        "Declared per store, with its reason.",
+    ),
+    (
+        "crates/sts-core/src/realm_lifecycle.rs|trait Retirer",
+        "mark announce deliver",
+        "a default: no other node to tell.",
+    ),
+    (
+        "crates/sts-core/src/realm_store.rs|trait Reconcile",
+        "remove",
+        "a default: nothing kept outside the store.",
+    ),
+    (
+        "crates/sts-core/src/secrets/aws.rs|RemoteKek for AwsKms",
+        "is_stale",
+        "KMS names the key in the ciphertext, so none is stale.",
+    ),
+    (
+        "crates/sts-core/src/windows.rs|SharedWindows for Unshared",
+        "count peek clear",
+        "One process counts alone and says so; the runtime shares the store's.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|ApprovalPorts for World",
+        "owner_is_here",
+        "UNTIL FILLED by the cells: a request may wait where its owner never sees it. Nothing is granted by it.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|Service for World",
+        "device_thumbprints session_facts",
+        "UNTIL FILLED by the device register: a lost device takes no grant with it, and a policy is told of no risk and no device; where risk decides, `may_issue` refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|SubjectPorts for World",
+        "verify_own_assertion",
+        "Refused: an assertion presented for a subject is not read.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|BiscuitEngine for NoEngine",
+        "mint authorize attenuate",
+        "Refused, by the function each calls.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|ZcapEngine for NoEngine",
+        "delegate verify method",
+        "Refused, by the function each calls.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|TokenDoor for Door",
+        "configured_claims",
+        "UNTIL FILLED: a token without the claims a realm configured for it.",
+    ),
+    (
+        "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
+        "entry_uuids read_password_reset_expiry",
+        "a default: overridden by `DirectoryPorts`.",
+    ),
+    (
+        "crates/sts-credentials/src/ports.rs|trait AccountSignals",
+        "credential_changed credential_compromised",
+        "a default: nobody listens.",
+    ),
+    (
+        "crates/sts-credentials/src/ports.rs|trait Observers",
+        "hashed",
+        "a default: nobody listens.",
+    ),
+    (
+        "crates/sts-credentials/src/webauthn/enrolment.rs|trait KeyPorts",
+        "user_handle_owner",
+        "a default: overridden by `KeyStore`.",
+    ),
+    (
+        "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
+        "person_attribute_values client_rule_for",
+        "a default: no rule matches; `Source` answers the attributes.",
+    ),
+    (
+        "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",
+        "paranoid_path",
+        "a default: none leaves the baseline check, which decides.",
+    ),
+    (
+        "crates/sts-crypto/src/algorithms.rs|SignaturePolicy for AcceptAll",
+        "accept_cause",
+        "Until `Stack::build` installs the realm's; the algorithm's own rules \
+         hold.",
+    ),
+    (
+        "crates/sts-directory/src/ports.rs|PersonRules for DefaultPersonRules",
+        "population_language service_account_reference_refusal \
+         service_account_requires_owner",
+        "UNTIL FILLED: a policy reference that names nothing is not refused \
+         at the write.",
+    ),
+    (
+        "crates/sts-enroll/src/monitor.rs|RemoteRows for Alone",
+        "remote_rows",
+        "One process has no other's rows.",
+    ),
+    (
+        "crates/sts-http/src/cors.rs|CorsApplications for NoApplications",
+        "origins_for_client",
+        "No origin is allowed.",
+    ),
+    (
+        "crates/sts-http/src/lib.rs|trait Routes",
+        "methods",
+        "a default: the router asks each route.",
+    ),
+    (
+        "crates/sts-http/src/shell.rs|LocaleDefaults for EnglishDefault",
+        "default_locale_for",
+        "A language.",
+    ),
+    (
+        "crates/sts-http/src/surfaces.rs|SurfaceGates for NoGates",
+        "before_shell callback_refused elsewhere",
+        "A surface built without gates; the runtime installs `RealmChooser`.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|StatsPort for TokensPort",
+        "artifact_by_key revoke_artifact issued_artifacts_of_kind",
+        "UNTIL FILLED: a sign-out cannot disown an assertion.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|FrontChannelPort for Unported",
+        "notifications_for render frame_origins_of",
+        "UNTIL FILLED: no front-channel notice at a sign-out.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|BackchannelPort for Unported",
+        "plan dispatch deliveries_for summarize render",
+        "UNTIL FILLED: no back-channel notice at a sign-out.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|WsFedPort for Unported",
+        "cleanup_targets_for",
+        "UNTIL FILLED: no WS-Federation clean-up at a sign-out.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|FederationSloPort for Unported",
+        "render_partner_logouts",
+        "UNTIL FILLED: no partner is told of a sign-out.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|OAuth2Port for Unported",
+        "outstanding_codes_for drop_code",
+        "UNTIL FILLED: a sign-out drops no outstanding code.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|Oid4vcPort for Unported",
+        "delete_pre_authorized_code withdraw_sign_in rows_for_subject disown",
+        "UNTIL FILLED: a sign-out withdraws no wallet sign-in or offer.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|Krb5Port for Unported",
+        "signed_out_at find sign_out",
+        "UNTIL FILLED: a sign-out ends no ticket.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|LdapPort for Unported",
+        "drop_connections_for sign_out_across_cluster",
+        "There is no LDAP connection to drop.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|GnapPort for Unported",
+        "is_live grants_held_by live_tokens_of end_grant holder_key_of",
+        "UNTIL FILLED: a sign-out ends no grant.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|UmaPort for Unported",
+        "pcts_of delete_pct",
+        "UNTIL FILLED: a sign-out drops no persisted claims token.",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|HostPort for Host",
+        "subject_terminated person_signed_out",
+        "UNTIL FILLED: nobody else hears that a person signed out.",
+    ),
+    (
+        "crates/sts-mgmt-api/src/tls_connection.rs|ConnectionReads for NoConnections",
+        "presented",
+        "Nothing is said of a certificate: a page, and no door.",
+    ),
+    (
+        "crates/sts-mgmt-api/src/gate.rs|trait GatePorts",
+        "is_service_account write_grants",
+        "a default: no program and no grant, the stricter reading of both.",
+    ),
+    (
+        "crates/sts-policy/src/ports.rs|trait PolicyEnvironment",
+        "draws_locale",
+        "A default: a warning about a page's language.",
+    ),
+    (
+        "crates/sts-oauth/src/assertion_grant.rs|trait AssertionIssuers",
+        "relying_party consumer_services",
+        "Defaults: overridden by the realm's issuers, and an audience or a \
+         recipient nobody registered is not accepted.",
+    ),
+    (
+        "crates/sts-oauth/src/assertion_grant.rs|AssertionIssuers for NoIssuers",
+        "issuer",
+        "No issuer is declared, so every assertion is refused.",
+    ),
+    (
+        "crates/sts-oauth/src/authorize.rs|trait SignOn",
+        "take_launch",
+        "a default: overridden by the sessions.",
+    ),
+    (
+        "crates/sts-oauth/src/authorize.rs|GatedScopes for NoGatedScopes",
+        "asks_for_gated asks_for",
+        "An endpoint built without a console; the runtime gives \
+         `ConsoleClaim`.",
+    ),
+    (
+        "crates/sts-oauth/src/client_auth.rs|trait AssertionHistory",
+        "live",
+        "a default: a count for a page.",
+    ),
+    (
+        "crates/sts-oauth/src/client_auth.rs|trait AssertionKeys",
+        "keys_of published open_xml registered_certificate names_client",
+        "a default: what holds nothing refuses; the runtime overrides it.",
+    ),
+    (
+        "crates/sts-oauth/src/clients.rs|trait Clients",
+        "sighting allowed_response_modes_of allowed_scopes_of holds_permission \
+         permission_defined_by permission_row permission_of is_client_id \
+         registered_target seeded setting_for declared_audiences \
+         registered_by global_consents_of global_withdrawals_of ciba_mode_of \
+         registered_client_name",
+        "a default: overridden by `RegisterClients`.",
+    ),
+    (
+        "crates/sts-oauth/src/delegation_policy.rs|DelegationDirectory for NoDelegationDirectory",
+        "get for_client_id for_audience for_applies_to is_resource_server \
+         required_roles_of roles_of delegation_facts",
+        "Nobody is known, so nobody may delegate.",
+    ),
+    (
+        "crates/sts-oauth/src/dpop.rs|trait ProofContext",
+        "future_refusal",
+        "a default: no profile is on; `DpopStores` overrides it.",
+    ),
+    (
+        "crates/sts-oauth/src/logout_endpoint.rs|trait LogoutChannels",
+        "deliveries_for render_deliveries notifications_for \
+         render_notifications content_security_policy_for",
+        "a default: UNTIL FILLED: no notice is drawn or sent at a sign-out.",
+    ),
+    (
+        "crates/sts-oauth/src/secret_limit.rs|SharedWindows for Unshared",
+        "count peek clear",
+        "One process counts alone and says so; the runtime shares the store's.",
+    ),
+    (
+        "crates/sts-oauth/src/jwks.rs|trait CertificateSources",
+        "credential_signer",
+        "A default: a key without a certificate. The realm's sources override \
+         it, and leave a distrusted one out.",
+    ),
+    (
+        "crates/sts-oauth/src/signin.rs|trait MechanismPolicy",
+        "missing_for",
+        "A default: overridden by the realm's policies, which name a policy \
+         that is not held.",
+    ),
+    (
+        "crates/sts-oauth/src/signin.rs|MechanismPolicy for EveryMechanism",
+        "allowed_for",
+        "UNTIL FILLED: every mechanism is OFFERED; what an application allows \
+         is asked at the session's start and at issue.",
+    ),
+    (
+        "crates/sts-oauth/src/used_assertions.rs|UsedStore for NoStore",
+        "claim settle find",
+        "An error, in a boxed future: nothing can be claimed.",
+    ),
+    (
+        "crates/sts-oauth/src/used_assertions.rs|Sealer for NoSealer",
+        "seal open",
+        "An error, in a type of its own.",
+    ),
+    (
+        "crates/sts-oauth/src/userinfo.rs|ClaimDirectory for NoDirectory",
+        "values_of",
+        "No claim is answered.",
+    ),
+    (
+        "crates/sts-registers/src/port.rs|trait AccountSignals",
+        "credential_change_required credential_compromised recovery_activated",
+        "UNTIL FILLED: an administrator's reset sends no signal.",
+    ),
+    (
+        "crates/sts-registers/src/port.rs|trait Credentials",
+        "consume_password_reset recovery_hold_required",
+        "Defaults: overridden by the realm's credentials.",
+    ),
+    (
+        "crates/sts-registers/src/applications/actions.rs|ActionPorts for NoActionPorts",
+        "scope_warnings check_claim_names claim_selection",
+        "UNTIL FILLED: warnings, drawn as none. The runtime has claims, and \
+         without them no name is one.",
+    ),
+    (
+        "crates/sts-registers/src/applications/checks/values.rs|ValueSources for NoSources",
+        "check_claim_entries check_claim_names permission_claims_problem \
+         policy_names",
+        "UNTIL FILLED: claim rows and policy names are saved unchecked.",
+    ),
+    (
+        "crates/sts-registers/src/applications/env.rs|AppEnv for CoreEnv",
+        "seal open",
+        "None is `not sealed`; the runtime gives `SealingEnv`.",
+    ),
+    (
+        "crates/sts-registers/src/applications/env.rs|AppEffects for NoEffects",
+        "audit failure credential_changed certificate_changed \
+         application_removed end_gnap_grants claims_fan_out scope_kept \
+         certificate_registration_problem \
+         xml_rsa_floor_problem dial_problem ssf_event_known \
+         kerberos_accepts_realm",
+        "Behind `AuditedEffects`, which answers the certificate. UNTIL \
+         FILLED: a removed application ends no grant, and no signal is sent.",
+    ),
+    (
+        "crates/sts-saml/src/sp_signature.rs|PinnedDoor for NoDoor",
+        "pinned",
+        "For a crate's tests; the runtime's is `Trust`.",
+    ),
+    (
+        "crates/sts-scim/src/endpoint.rs|Cells for OneCell",
+        "place",
+        "One cell places everybody.",
+    ),
+    (
+        "crates/sts-store/src/driver.rs|trait Driver",
+        "adopt_data_keys load_minted read_minted_many read_minted_newest \
+         purge_tombstones purge_expired_minted purge_minted \
+         ensure_shared_secret advance_counter count_window peek_window \
+         clear_window claim_used_assertion settle_used_assertion \
+         find_used_assertion purge_used_assertions",
+        "a default: a driver with no such table; both databases override it.",
+    ),
+    (
+        "crates/sts-store/src/memory.rs|Driver for MemoryDriver",
+        "save_directory save_realms save_overrides",
+        "Memory is the store.",
+    ),
+    (
+        "crates/sts-store/src/replication.rs|trait Applier",
+        "prefetch",
+        "a default: nothing to read ahead.",
+    ),
+    (
+        "crates/sts-ws-trust/src/verification.rs|trait Directory",
+        "met",
+        "a default: nobody is made as they arrive.",
+    ),
+    (
+        "crates/sts-xacml/src/datatypes.rs|trait DataType",
+        "compare",
+        "a default: a type with no order.",
+    ),
+];
+
+/// `file|function`, the slots it reads that may be empty, and why the answer
+/// it gives then lets nobody in.
+const UNFILLED: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/account_events.rs|credential_compromised",
+        "its answer is whether anybody hears, and nobody does",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|heard",
+        "whether anybody hears, asked before a signal is made",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|say",
+        "the listener is set as the runtime is built; without one no signal is sent, and nobody is let in",
+    ),
+    (
+        "bins/sts-runtime/src/solo.rs|end_gnap_grants",
+        "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|tell",
+        "the observer is set as the runtime is built; without one a write is not announced, and is written all the same",
+    ),
+    (
+        "bins/sts-runtime/src/application_documents.rs|sp_metadata",
+        "filled with the SAML family: without it a document is not consumed, and the answer says so",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|bootstrap_name",
+        "nobody is left out of the administrators' second factor",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|console_roles_of",
+        "whoever cannot be asked about is taken for an administrator, so the second factor is asked of them",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|device_requirement",
+        "a compliant device is required",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/keys.rs|certificate_header",
+        "a credential is signed with no certificate named in its header",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/keys.rs|ensure_certificate",
+        "the key stays without a certificate until the authority is there",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/keys.rs|trust_of",
+        "an authority that has not started has certified no key of this realm, so none is revoked; it is set before a listener binds",
+    ),
+    (
+        "bins/sts-runtime/src/family_oid4vc/keys.rs|x5c_of",
+        "no chain is published",
+    ),
+    (
+        "bins/sts-runtime/src/key_certification.rs|certify",
+        "asked before the authority started: the next ask certifies",
+    ),
+    (
+        "bins/sts-runtime/src/store.rs|restore",
+        "a run row is taken as the store has it, and the scheduler reads it when it starts",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|anchor_pems",
+        "no anchor, so no certificate is trusted by one",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|bundle",
+        "no bundle, so no SVID verifies",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|federated",
+        "no foreign trust domain is known",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|rows",
+        "no authority of this service's own, so no certificate is its own",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|trust_anchors",
+        "no anchor, so no certificate is trusted by one",
+    ),
+    (
+        "bins/sts-runtime/src/trust.rs|trust_domain",
+        "no trust domain, which no SVID is in",
+    ),
+    (
+        "crates/sts-authn/src/sessions.rs|notify",
+        "the observer of a session's life: UNTIL FILLED no family is told that a session ended by itself",
+    ),
+    (
+        "crates/sts-core/src/mode.rs|report",
+        "a description of the mode, which decides nothing",
+    ),
+    (
+        "crates/sts-core/src/secrets.rs|reconnector",
+        "copies what is filled to the store's second reader",
+    ),
+    (
+        "crates/sts-core/src/settings.rs|ambient_realm",
+        "before there are realms there is no ambient one",
+    ),
+    (
+        "crates/sts-core/src/settings.rs|management_api_base_url",
+        "the process's own base address",
+    ),
+    (
+        "crates/sts-core/src/settings.rs|reset_override",
+        "before there are realms the write is the process's, which `default_realm_only_problem` was asked about",
+    ),
+    (
+        "crates/sts-core/src/settings.rs|set_override",
+        "the gate's own refusal is added to `check_override`'s, which is always asked; UNTIL FILLED at the start no request can write",
+    ),
+    (
+        "crates/sts-http/src/branding.rs|logo_response",
+        "404: there is no logo",
+    ),
+    (
+        "crates/sts-http/src/branding.rs|theme",
+        "the screen has no logo",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_addresses_for",
+        "no SAML party is told of a sign-out where the SAML family is not built",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_targets_for",
+        "no SAML party is told of a sign-out where the SAML family is not built",
+    ),
+    (
+        "crates/sts-registers/src/applications/mod.rs|fga_hook",
+        "UNTIL FILLED an application made or removed changes no fine-grained rule",
+    ),
+    (
+        "crates/sts-registers/src/applications/mod.rs|fga_lifecycle_installed",
+        "says that nothing is installed",
+    ),
+    (
+        "crates/sts-registers/src/cascade.rs|person_gone",
+        "UNTIL FILLED a removed person's GNAP approvals are kept",
+    ),
+    (
+        "crates/sts-registers/src/cascade.rs|unfilled",
+        "says which are not filled",
+    ),
+    (
+        "crates/sts-store/src/mariadb.rs|codec",
+        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
+    ),
+    (
+        "crates/sts-store/src/minted.rs|note",
+        "the row is in the journal, and the timer's flush writes it",
+    ),
+    (
+        "crates/sts-store/src/minted.rs|set_scheduler",
+        "fills it",
+    ),
+    (
+        "crates/sts-store/src/postgres.rs|codec",
+        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
+    ),
+    (
+        "bins/sts-runtime/src/stack.rs|router",
+        "the listener's certificate has no route of its own until the listeners are built",
+    ),
+    (
+        "bins/sts-runtime/src/store.rs|adopt",
+        "nobody is told of an origin lost before the cluster's node is made; the store refuses that origin's writes itself",
+    ),
+    (
+        "crates/sts-authn-api/src/door.rs|browser_binding",
+        "a consent belongs to no browser where there is no consent screen, and its operations answer that they are not there",
+    ),
+    (
+        "crates/sts-store/src/minted.rs|restore",
+        "the rows are in the journal, and the timer's flush writes them",
+    ),
+];
+
+/// The implementation, or the trait, a function is written in.
+fn owner(f: &SourceFile, at: usize) -> Option<String> {
+    let (open, _) = f.enclosing(at).into_iter().next()?;
+    let header = f.header(open).split_whitespace().collect::<Vec<_>>();
+    let header = header.join(" ");
+    let plain = Regex::new(r"<[^<>]*>").unwrap();
+    let mut bare = header;
+    loop {
+        let next = plain.replace_all(&bare, "").to_string();
+        if next == bare {
+            break;
+        }
+        bare = next;
+    }
+    let of = Regex::new(
+        r"\bimpl ?(?:[a-z_0-9]+::)*([A-Za-z0-9_]+) for &?(?:[a-z_0-9]+::)*([A-Za-z0-9_]+)",
+    )
+    .unwrap();
+    let is = Regex::new(r"\btrait ([A-Za-z0-9_]+)").unwrap();
+    if let Some(c) = of.captures(&bare) {
+        return Some(format!("{} for {}", &c[1], &c[2]));
+    }
+    is.captures(&bare).map(|c| format!("trait {}", &c[1]))
+}
+
+/// The arguments a function names, less its receiver; None when it has none.
+fn arguments(signature: &str) -> Option<Vec<String>> {
+    let open = signature.find('(')?;
+    let (mut depth, mut angle) = (0i32, 0i32);
+    let mut out = vec![String::new()];
+    let mut before = ' ';
+    for c in signature[open..].chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '<' => angle += 1,
+            '>' if before != '-' => angle -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            break;
+        }
+        if c == ',' && depth == 1 && angle == 0 {
+            out.push(String::new());
+        } else if !(c == '(' && depth == 1 && before == ' ') {
+            if let Some(last) = out.last_mut() {
+                last.push(c);
+            }
+        }
+        before = c;
+    }
+    let named: Vec<String> = out
+        .iter()
+        .map(|a| a.trim_start_matches('(').trim())
+        .filter(|a| !a.is_empty())
+        .map(|a| a.split(':').next().unwrap_or("").trim().to_string())
+        .filter(|a| !a.split_whitespace().any(|w| w.ends_with("self")))
+        .collect();
+    if named.is_empty() {
+        None
+    } else {
+        Some(named)
+    }
+}
+
+/// Every `file|owner|method` that answers without looking.
+fn unasked(f: &SourceFile) -> Vec<String> {
+    let word = Regex::new(r"\bself\b").unwrap();
+    let refuses = Regex::new(r"^(?:Err|missing|not_ported)\s*\(").unwrap();
+    let mut out = Vec::new();
+    for g in f.functions() {
+        let Some((open, close)) = g.body else {
+            continue;
+        };
+        let Some(owner) = owner(f, g.at) else {
+            continue;
+        };
+        let Some(named) = arguments(&f.code[g.at..open]) else {
+            continue;
+        };
+        if !named.iter().all(|a| a.starts_with('_')) {
+            continue;
+        }
+        let body = f.code[open + 1..close].trim();
+        let raw = f.raw.get(open + 1..close).unwrap_or("");
+        if word.is_match(body)
+            || refuses.is_match(body)
+            || raw.contains("\"ok\": false")
+        {
+            continue;
+        }
+        out.push(format!("{}|{owner}|{}", f.rel, g.name));
+    }
+    out
+}
+
+#[test]
+fn a_port_that_answers_without_looking_is_on_the_list() {
+    let read: Vec<SourceFile> = Workspace::here()
+        .sources()
+        .unwrap()
+        .into_iter()
+        .filter(|f| is_service_code(&f.rel))
+        .filter(|f| !f.rel.starts_with("bins/xacml-pep/"))
+        .filter(|f| !f.rel.ends_with("_tests.rs"))
+        .collect();
+    assert!(read.len() > 50, "the walk found the source files it checks");
+    let found: Vec<String> = read.iter().flat_map(unasked).collect();
+    let allowed: Vec<String> = UNASKED
+        .iter()
+        .flat_map(|(at, methods, _)| {
+            methods.split_whitespace().map(move |m| format!("{at}|{m}"))
+        })
+        .collect();
+    let (new, stale) = ratchet(found, allowed.iter().map(String::as_str));
+    assert!(
+        new.is_empty() && stale.is_empty(),
+        "a port that answers without reading its question is listed in \
+         UNASKED with what it lets through\n  not on the list: {}\n  on the \
+         list and gone (delete it): {}",
+        listed(&new),
+        listed(&stale)
+    );
+    for (at, _, why) in UNASKED {
+        assert!(!why.trim().is_empty(), "{at} says why");
+    }
+}
+
+/// The guard finds the gate it was written for, and leaves a refusal alone.
+#[test]
+fn a_gate_that_always_says_yes_is_found() {
+    let f = SourceFile::new(
+        "crates/x/src/lib.rs".into(),
+        "impl ports::Gate for Open<'_> {\n    fn check(&self, _ask: \
+         &Map<String, Json>) -> Json {\n        json!({ \"allowed\": true \
+         })\n    }\n    fn told(&self, _what: &str) {}\n    fn no(&self, \
+         _who: &str) -> Result<(), String> {\n        Err(\"\".into())\n    \
+         }\n    fn asks(&self, who: &str) -> bool {\n        \
+         who.is_empty()\n    }\n}\ntrait P {\n    fn may(&self, _a: (u8, \
+         u8)) -> bool {\n        true\n    }\n}\n"
+            .into(),
+    );
+    assert_eq!(
+        unasked(&f),
+        [
+            "crates/x/src/lib.rs|Gate for Open|check",
+            "crates/x/src/lib.rs|Gate for Open|told",
+            "crates/x/src/lib.rs|trait P|may",
+        ]
+    );
+}
+
+/// How a file's slots are read: a field or a newtype that holds a port once
+/// it is filled.
+fn slot_reads(f: &SourceFile) -> Vec<Regex> {
+    // One that is given a value when it is made is not empty, and what a
+    // lock holds of a concrete type is state and no port.
+    let port = concat!(
+        r"(?:[\w:]+::)?(?:",
+        r"Once(?:Lock|Cell)\s*<\s*(?:[\w:]+::)?(?:Arc|Weak|Box)\b",
+        r"|(?:RwLock|Mutex)\s*<\s*(?:Option\s*<\s*(?:[\w:]+::)?",
+        r"(?:Arc|Weak|Box)\s*<\s*dyn\b|(?:[\w:]+::)?Weak\b))",
+    );
+    let field = Regex::new(&format!(r"(\w+)\s*:\s*{port}")).unwrap();
+    let newtype = Regex::new(&format!(
+        r"struct\s+\w+\s*\(\s*(?:pub(?:\([^)]*\))?\s+)?(?:Arc\s*<\s*)?{port}"
+    ))
+    .unwrap();
+    let mut names: Vec<String> = field
+        .captures_iter(&f.code)
+        .map(|c| c[1].to_string())
+        .collect();
+    if newtype.is_match(&f.code) {
+        names.push("0".to_string());
+    }
+    names
+        .iter()
+        .map(|name| {
+            Regex::new(&format!(
+                r"\bself\s*\.\s*(?:\w+\s*\.\s*)?{name}\s*\.\s*(?:get|read|lock)\s*\(\s*\)"
+            ))
+            .unwrap()
+        })
+        .collect()
+}
+
+/// What a function says where the slot read at `at` is empty: the `else` of
+/// the statement, or the statement.
+fn when_empty(f: &SourceFile, at: usize, end: usize) -> &str {
+    let mut depth = 0i32;
+    for (i, c) in f.code[at..end].char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '{' if depth <= 0 => {
+                let open = at + i;
+                let close = f.close_of(open).unwrap_or(end);
+                if f.code[at..open].trim_end().ends_with("else") {
+                    return &f.code[open..close];
+                }
+                let after = f.code[close + 1..end].trim_start();
+                if !after.starts_with("else") {
+                    return &f.code[at..close];
+                }
+                return after;
+            }
+            ';' if depth <= 0 => return &f.code[at..at + i],
+            _ => {}
+        }
+    }
+    &f.code[at..end]
+}
+
+/// Every `file|function` that reads a slot and refuses nothing where it is
+/// empty.
+fn unfilled(f: &SourceFile) -> Vec<String> {
+    let mut reads = slot_reads(f);
+    if reads.is_empty() {
+        return Vec::new();
+    }
+    let refuses = Regex::new(
+        r"\b(?:Err|Unported|missing|not_ported|ok_or|ok_or_else|refused?\w*|unavailable\w*)\s*\(|_UNAVAILABLE\b",
+    )
+    .unwrap();
+    let functions = f.functions();
+    let mut out = Vec::new();
+    let mut seen = 0;
+    // A function that hands on what it found, or nothing, leaves the answer
+    // to whoever calls it.
+    while seen < reads.len() {
+        let read = reads[seen].clone();
+        seen += 1;
+        for g in &functions {
+            let Some((open, close)) = g.body else {
+                continue;
+            };
+            let signature = &f.code[g.at..open];
+            let hands_on = signature.contains("-> Option<");
+            for m in read.find_iter(&f.code[open..close]) {
+                let key = format!("{}|{}", f.rel, g.name);
+                if hands_on {
+                    let call = format!(r"\bself\s*\.\s*{}\s*\(\s*\)", g.name);
+                    if !reads.iter().any(|r| r.as_str() == call) {
+                        reads.push(Regex::new(&call).unwrap());
+                    }
+                } else if !refuses.is_match(when_empty(
+                    f,
+                    open + m.start(),
+                    close,
+                )) && !out.contains(&key)
+                {
+                    out.push(key);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_slot_whose_empty_answer_refuses_nobody_is_on_the_list() {
+    let read: Vec<SourceFile> = Workspace::here()
+        .sources()
+        .unwrap()
+        .into_iter()
+        .filter(|f| is_service_code(&f.rel))
+        .filter(|f| !f.rel.starts_with("bins/xacml-pep/"))
+        .filter(|f| !f.rel.ends_with("_tests.rs"))
+        .collect();
+    let found: Vec<String> = read.iter().flat_map(unfilled).collect();
+    let (new, stale) = ratchet(found, UNFILLED.iter().map(|(at, _)| *at));
+    assert!(
+        new.is_empty() && stale.is_empty(),
+        "a function that answers for a slot nobody filled is listed in \
+         UNFILLED with why that lets nobody in\n  not on the list: {}\n  on \
+         the list and gone (delete it): {}",
+        listed(&new),
+        listed(&stale)
+    );
+    for (at, why) in UNFILLED {
+        assert!(!why.trim().is_empty(), "{at} says why");
+    }
+}
+
+/// The guard finds an empty slot that says yes, through a helper too, and
+/// leaves one that refuses alone.
+#[test]
+fn an_empty_slot_that_says_yes_is_found() {
+    let f = SourceFile::new(
+        "crates/x/src/lib.rs".into(),
+        "struct Slot(OnceLock<Weak<Shared>>);\nimpl Slot {\n    fn \
+         asked(&self) -> Option<Arc<Shared>> {\n        \
+         self.0.get().and_then(Weak::upgrade)\n    }\n    fn may(&self) -> \
+         bool {\n        self.asked().map_or(true, |s| s.may())\n    }\n    \
+         fn told(&self) {\n        if let Some(s) = self.0.get() {\n            \
+         s.told();\n        }\n    }\n    fn check(&self) -> \
+         Result<(), String> {\n        let Some(s) = self.asked() else {\n            \
+         return Err(String::new());\n        };\n        s.check()\n    }\n    \
+         fn open(&self) -> bool {\n        let Some(s) = self.0.get() else \
+         {\n            return true;\n        };\n        s.open()\n    }\n}\n"
+            .into(),
+    );
+    assert_eq!(
+        unfilled(&f),
+        [
+            "crates/x/src/lib.rs|told",
+            "crates/x/src/lib.rs|open",
+            "crates/x/src/lib.rs|may",
+        ]
+    );
+}

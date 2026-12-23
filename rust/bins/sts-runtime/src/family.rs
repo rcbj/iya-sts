@@ -140,6 +140,8 @@ pub struct FamilyDeps {
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
     /// And federation's, filled by its family.
     pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
+    /// Where the sign-in asks whether a session may start.
+    pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
     pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
@@ -383,6 +385,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            trust: deps.trust.door.clone(),
             forgetters: deps.forgetters.clone(),
             gnap: deps.oauth.gnap.clone(),
         });
@@ -413,6 +416,7 @@ impl Shared {
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
         }
+        shared.deps.signin_gate.set(&shared);
         shared
     }
 
