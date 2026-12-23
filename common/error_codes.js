@@ -9069,7 +9069,8 @@ const CODES = [
       'a reset link the person asked for, a recovery code or an emailed ' +
       'code or link at sign-in — was refused for a person who holds a ' +
       'passkey or a PIV card (#3149): the passkey policy\'s ' +
-      'recoveryAssurance is operator-only (#724), decided by the issuance policy (recover-account).',
+      'recoveryAssurance is operator-only (#724), decided by the ' +
+      'issuance policy (recover-account).',
     spec: 'none — the forgot-password form answers its one sentence; the ' +
       'reset link and the sign-in screen say why' },
   { code: 'STS-AUTHN-0381',
@@ -9078,7 +9079,8 @@ const CODES = [
       'a recovery code or an emailed code or link at this sign-in), was ' +
       'not started because no passkey or PIV card answered: the passkey ' +
       'policy\'s recoveryAssurance is not-weaker or operator-only ' +
-      '(#724). At the sign-in screen the person is asked to register a passkey instead.',
+      '(#724). At the sign-in screen the person is asked to register ' +
+      'a passkey instead.',
     spec: 'none — no session; the set-up step, or the refusal' },
   { code: 'STS-AUTHN-0382',
     summary: 'A pending account recovery (stsRecoveryPending) could not be ' +
