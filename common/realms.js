@@ -4142,7 +4142,10 @@ function map(options) {
   // store refuses what it does not find, so a read that fails answers
   // absent; here it THROWS out of `get()`, and the caller says what not
   // knowing means. An index question (`lookup()`) is not strict: such a
-  // store is asked by key.
+  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
+  // key-resident: until `loadResidentKeys()` has run, every key is absent.
+  // `server.js` restores before it binds a listener, and a request worker
+  // before it takes a request.
   // -------------------------------------------------------------------------
   const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0

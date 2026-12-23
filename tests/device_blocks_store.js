@@ -25,7 +25,9 @@
 //       though this process had been told no;
 //   S6. a device released is not refused, and is again once another node
 //       reports it again;
-//   S7. an ordinary on-demand store still answers absent for a failed read.
+//   S7. an ordinary on-demand store still answers absent for a failed read;
+//   S8. the change follower says it is behind once its pulls have failed for
+//       a minute, and not once one completes.
 //
 // In a child process: it installs a reader for the whole process.
 // ===========================================================================
@@ -226,6 +228,35 @@ function child() {
     }
     note(answer === undefined,
          'S7. an ordinary on-demand store still answers absent', answer);
+    // S8. The follower this process hears the others through.
+    let deafened = true;
+    const follower = require(ROOT + '/persistence/persistence_replication')
+      .createReplication('dbs');
+    await follower.start({
+      latestChangeSeq: function () {
+        return Promise.resolve(1);
+      },
+      changesSince: function () {
+        return deafened ? Promise.reject(new Error('the store is away'))
+                        : Promise.resolve([]);
+      }
+    }, {});
+    const clock = Date.now;
+    const limit = 60000;
+    const fresh = follower.isBehind(limit);
+    Date.now = function () {
+      return clock() + 61000;
+    };
+    await follower.syncNow();
+    const deaf = follower.isBehind(limit);
+    deafened = false;
+    await follower.syncNow();
+    const caughtUp = follower.isBehind(limit);
+    Date.now = clock;
+    await follower.stop();
+    note(!fresh && deaf && !caughtUp,
+         'S8. A FOLLOWER WHOSE PULLS FAIL is behind after a minute, and is ' +
+         'not once one completes', [fresh, deaf, caughtUp].join(' '));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);

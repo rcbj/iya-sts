@@ -4635,10 +4635,15 @@ class Credentials {
             return String(one.credentialId) !==
                    String(upgrading.credentialId);
           });
-          directory.replaceWebauthn(name, rest.concat([upgrading])
+          // In the same turn as the write above, so nothing came between.
+          if (!directory.replaceWebauthn(name, rest.concat([upgrading])
             .map(function (one) {
               return JSON.stringify(one);
-            }));
+            }))) {
+            log.error(errorCodes.tag('STS-AUTHN-0068') + 'credentials: the ' +
+                      'passkey an upgrade was to replace could not be put ' +
+                      'back for ' + name + '.');
+          }
         }
         log.debug("Leaving Credentials.addKey(). Blocked since.");
         return since;
@@ -7313,10 +7318,13 @@ class Credentials {
    *
    * @param username - the person
    * @param kind - `totp`, `hotp` or `yubico-otp`
+   * @param token - the token about to be installed, as its record names it
    * @returns a function that puts it back as it was, or removes what is
-   *   there when there was none; it answers whether it could
+   *   there when there was none; it answers whether it could. It does
+   *   nothing once the token is no longer what is there: somebody has reset
+   *   or replaced it since, and that stands
    */
-  codeCredentialCopy(username, kind) {
+  codeCredentialCopy(username, kind, token) {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug("Entering Credentials.codeCredentialCopy(). " + kind);
@@ -7331,7 +7339,13 @@ class Credentials {
     return () => {
       const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
       try {
-        directory[doors[1]](name, raw);
+        const there = JSON.parse(directory[doors[0]](name) || 'null');
+        if (!there || String(there.token || '') !== String(token)) {
+          return true;
+        }
+        if (!directory[doors[1]](name, raw)) {
+          return false;
+        }
       } catch (e) {
         log.debug("Caught in Credentials.codeCredentialCopy(): " +
                   ((e && e.message) || e));

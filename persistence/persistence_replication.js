@@ -259,6 +259,9 @@ function createReplication(label) {
   // a request whose barrier was met by a pull that started before the
   // request arrived was met too early, and only the instant can show it.
   let lastCompletedStartedAt = 0;
+  // When this process last knew what the others had written: the start, and
+  // then each pull that completed, by when it began. `isBehind()`.
+  let heardAt = 0;
 
   // Holes older than HOLE_EXPIRE_MS, and the oldest beyond MAX_HOLES, are given
   // up on. ONE log line per pass however many went, with the count, because a
@@ -464,6 +467,7 @@ function createReplication(label) {
       log.debug('Leaving start(). This driver does not coordinate.');
       return Promise.resolve({ coordinating: false });
     }
+    heardAt = Date.now();
     if (!config.value('persistence.coordinate')) {
       log.info('persistence: cross-process coordination is OFF ' +
                '(persistence.coordinate). This process will not see ' +
@@ -1213,6 +1217,7 @@ function createReplication(label) {
       if (startNo > lastCompletedStartNo) {
         lastCompletedStartNo = startNo;
         lastCompletedStartedAt = cost.startedAt;
+        heardAt = cost.startedAt;
       }
       lastPullAt = new Date().toISOString();
       lastError = '';
@@ -2598,6 +2603,22 @@ function createReplication(label) {
   }
 
   /**
+   * Tells whether this process has gone too long without a completed pull,
+   * so what another process wrote may be missing here (#3147). Not one
+   * failed pull: the next is a poll away.
+   *
+   * @param limitMs - how long is too long; never under three polls
+   * @returns true when it coordinates and has heard nothing for that long
+   */
+  function isBehind(limitMs) {
+    log.debug("Entering isBehind().");
+    const out = enabled() &&
+      Date.now() - heardAt > Math.max(Number(limitMs) || 0, 3 * intervalMs());
+    log.debug("Leaving isBehind(). " + out);
+    return out;
+  }
+
+  /**
    * Describes this process's coordination for the console.
    * @returns the counters, positions, retention state and a note on what
    * coordination does not share
@@ -2669,6 +2690,7 @@ function createReplication(label) {
     pullsStarted = 0;
     lastCompletedStartNo = 0;
     lastCompletedStartedAt = 0;
+    heardAt = 0;
     groupsExtended = 0;
     stopped = false;
     running = false;
@@ -2741,6 +2763,7 @@ function createReplication(label) {
     remoteKeys: remoteKeys,
     origins: origins,
     status: status,
+    isBehind: isBehind,
     reset: reset
   };
 }

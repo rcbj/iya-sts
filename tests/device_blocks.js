@@ -410,6 +410,21 @@ async function checkOathPutBack(t, kind, number) {
           'AFTER IT WAS INSTALLED puts back the one it replaced',
           JSON.stringify([key, code(refused), during !== was,
                           held() === was]));
+  // Reset by somebody while it was being installed: that stands.
+  const set = kind === 'hotp' ? 'removeHotp' : 'removeTotp';
+  tokens.recordAttested = function () {
+    credentials[set](ANN);
+    return errorCodes.mark({ ok: false, status: 403, why: 'lost',
+                             errors: ['lost'] }, BLOCKED);
+  };
+  try {
+    refused = await oath.assign({ key: key, username: ANN, actor: ADMIN,
+                                  via: 'api' });
+  } finally {
+    tokens.recordAttested = record;
+  }
+  t.check(code(refused) === BLOCKED && held() === 'null', number + 'l-ii. ' +
+          'AND NOT ONE AN ADMINISTRATOR RESET MEANWHILE', held().slice(0, 80));
   const other = await oath.assign({ key: key, username: BEN, actor: ADMIN,
                                     via: 'api' });
   t.check(other.ok, number + 'm. and it can be assigned later',
@@ -488,11 +503,6 @@ async function checkOath(t, kind, number) {
             JSON.stringify(next));
   }
   await checkOathPutBack(t, kind, number);
-  if (kind === 'hotp') {
-    credentials.removeHotp(ANN);
-  } else {
-    credentials.removeTotp(ANN);
-  }
   log.debug("Leaving checkOath().");
 }
 
@@ -623,6 +633,44 @@ async function checkOldLoss(t, before) {
   const had = live();
   t.check(code(await issue(BEN)) === BLOCKED && live() === had,
           '8f-iv. a new certificate on it is refused, and none is left valid');
+  // A question that cannot be answered, and a revocation that fails too.
+  const revokes = revocation.revoke;
+  const asksOf = piv.recordToken;
+  const unknown = errorCodes.mark({ ok: false, status: 503, why: 'unread',
+    errors: ['unread'] }, 'STS-HWTOKEN-0019');
+  revocation.revoke = function () {
+    return { ok: false, errors: ['the CA did not answer'] };
+  };
+  piv.recordToken = function () {
+    return unknown;
+  };
+  let unsure = null;
+  try {
+    unsure = await issue(BEN);
+  } finally {
+    revocation.revoke = revokes;
+    piv.recordToken = asksOf;
+  }
+  const doubtful = enrollment.enrolledOf({ kind: 'person', id: BEN })
+    .filter(function (one) {
+      return one.status === 'valid';
+    })[0];
+  const doubtKeys = blocks.DeviceBlocks.certificateKeys(
+    enrollment.findEnrolled(doubtful.serialHex).record.certificatePem);
+  const refusedAs = code(blocks.refusalFor({ keys: doubtKeys }));
+  await enrollment.revokeEnrolled(doubtful.serialHex, 'cessationOfOperation',
+                                  ADMIN);
+  t.equal([code(unsure), refusedAs,
+           code(blocks.refusalFor({ keys: doubtKeys }))].join(' '),
+          'STS-HWTOKEN-0019 STS-HWTOKEN-0019 ',
+          '8f-iv-a. A KEY REFUSED ONLY BECAUSE NOBODY COULD CHECK is let go ' +
+          'once its certificate is revoked');
+  blocks.block({ reason: 'unchecked', keys: doubtKeys });
+  blocks.block({ reason: 'stolen', keys: doubtKeys,
+                 at: '2020-01-01T00:00:00.000Z' });
+  blocks.releaseUnchecked(doubtKeys);
+  t.equal(code(blocks.refusalFor({ keys: doubtKeys })), BLOCKED,
+          '8f-iv-a2. but not one that was reported');
   // The same with a revocation that does not work.
   const revoke = revocation.revoke;
   revocation.revoke = function () {
@@ -774,6 +822,33 @@ async function checkAcross(t) {
           code(credentials.addKey(BEN, retail)) === BLOCKED,
           '8d. A PASSKEY WHOSE DEVICE GAVE NO SERIAL is reported by itself: ' +
           'removed, and refused from then on', JSON.stringify(gone));
+  // A person's reports block so many of these a year.
+  const Limited = tokens.HardwareTokens;
+  let counted = 20;
+  const limited = new Limited(Object.assign(Limited.defaultDeps(), {
+    loadCounters: function () {
+      return { countInWindow: function () {
+        counted += 1;
+        return Promise.resolve({ ok: true, count: counted });
+      } };
+    } }));
+  const one = await passkey('');
+  const two = await passkey('');
+  const reportOne = async function (which, key) {
+    log.debug("Entering reportOne().");
+    credentials.addKey(ANN, key);
+    const answer = await which.markPasskeyLost({ username: ANN,
+      credentialId: key.credentialId, actor: ANN, onlyHolder: ANN });
+    log.debug("Leaving reportOne().");
+    return answer.ok && !holdsPasskey(ANN, key.credentialId) + ' ' +
+      code(blocks.refusalFor({ keys: blocks.DeviceBlocks.fidoKeys(
+        key.credentialId) }));
+  };
+  counted = 19;
+  t.equal([await reportOne(limited, one), await reportOne(limited, two)]
+    .join('; '), 'true ' + BLOCKED + '; true ',
+          '8d-ii. PAST THE YEAR\'S LIMIT the passkey is removed and no key ' +
+          'is kept');
   // The sign-in door's own question, for one still on the entry.
   t.equal(code(credentials.Credentials.lostDeviceRefusal(anns)), BLOCKED,
           '8e. a passkey a report could not remove is refused at sign-in');
@@ -845,6 +920,16 @@ async function checkAcross(t) {
   t.equal(code(broken.refusalFor({ vendor: MAKER, serial: 'any' })),
           'STS-HWTOKEN-0019',
           '8l. A REGISTER THAT CANNOT BE READ REFUSES');
+  const deaf = new Blocks(Object.assign(Blocks.defaultDeps(), {
+    behind: function () {
+      return true;
+    } }));
+  t.equal([code(deaf.refusalFor({ keys: ['fido:nobody'] })),
+           code(deaf.refusalFor({ vendor: MAKER, serial: 'nobody' })),
+           code(deaf.refusalFor({}))].join(' '),
+          'STS-HWTOKEN-0019 STS-HWTOKEN-0019 ',
+          '8l-ii. A PROCESS THAT HAS NOT HEARD THE OTHERS REFUSES, and only ' +
+          'where a device or key is named');
   const stolen = (await tokens.tokensOf(ANN)).concat(
     await tokens.tokensOf(BEN)).filter(function (r) {
     return r.blocked;

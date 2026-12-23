@@ -5372,11 +5372,11 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0016` | The hardware-tokens.entries job, or the manual rebuild of the token indexes from the entries, could not read a store or the directory; nothing more was done this run (#2051). | none — logged |
 | `STS-HWTOKEN-0017` | A hardware, OATH or YubiKey OTP token value written onto a person's entry by a door other than its own module was not what the index recorded for them, so it was put back as recorded or taken off, and audited with the writer: a serial is recorded only from attestation and a token assigned only by its inventory (#2051). | none — audited |
 | `STS-HWTOKEN-0018` | A credential was refused, at a registration or a sign-in, because the device it is on, or the key itself, was reported lost or stolen in this realm. An administrator can unblock a recovered device; the keys that were on it stay refused (#3147). | HTTP 403 (or the door's own refusal) |
-| `STS-HWTOKEN-0019` | Whether a device or key was reported lost or stolen could not be read from the store, so the credential was refused rather than taken unchecked, or the unblock not made (#3147). | HTTP 503 (or the door's own refusal) |
+| `STS-HWTOKEN-0019` | Whether a device or key was reported lost or stolen could not be read from the store, so the credential was refused rather than taken unchecked, or the unblock not made (#3147). Also: this process has heard nothing of other processes' reports for a minute; the check at a TLS or PKINIT certificate sign-in failed unexpectedly; or a key's certificate was issued unchecked and is not revoked yet. | HTTP 503 (or the door's own refusal) |
 | `STS-HWTOKEN-0020` | A report of a lost device gave a reason that is neither `lost` nor `stolen` (#3147). | HTTP 400 |
 | `STS-HWTOKEN-0021` | An administrator asked to unblock a device and gave no reason (#3147). | HTTP 400 |
 | `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
-| `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen while it was being issued. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it (#3147). | — |
+| `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen meanwhile, or for which that could no longer be checked. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it. Its key is refused at a sign-in, and where the device could not be checked, revoking it lifts that (#3147). | — |
 
 ## STS-OATH
 
@@ -5396,7 +5396,7 @@ Raised from: common/hotp.ts, common/credentials.ts, common/pskc.ts, common/oath_
 | `STS-OATH-0008` | An HOTP enrolment or a token claim was refused because the authentication policy has one-time code tokens (hotp) off (#1955). | — |
 | `STS-OATH-0009` | An HOTP enrolment was confirmed after it had expired, or none was pending (#1955). | — |
 | `STS-OATH-0010` | An HOTP secret could not be sealed under the key-encryption key, so it was not written (#1955). | — |
-| `STS-OATH-0011` | The credential store threw or refused while an HOTP credential was read or written (#1955). | — |
+| `STS-OATH-0011` | The credential store threw or refused while an HOTP credential was read or written (#1955), or while an HOTP or TOTP token refused after it was installed was taken back (#3147). | — |
 | `STS-OATH-0012` | No credential store is installed, so an HOTP credential could not be enrolled or kept (#1955). | — |
 | `STS-OATH-0013` | An HOTP enrolment was asked for no name, or for a name holding a control character, which no person has (#1955). | — |
 | `STS-OATH-0014` | In product mode an HOTP enrolment was refused for a name with no directory entry (#1955). | — |

@@ -3288,7 +3288,9 @@ class CertEnrollment {
         }
         if (!undone || !undone.ok) {
           if (!known) {
-            blocks.block({ reason: 'lost', keys: keys });
+            // Until somebody revokes it: `revokeEnrolled()` lifts this one.
+            blocks.block({ reason: blocks.DeviceBlocks.UNCHECKED,
+                           keys: keys });
           }
           audit.record({
             category: 'protocol', action: 'enrollment.revoke',
@@ -3975,6 +3977,17 @@ class CertEnrollment {
       return self.refuse(errorCodes.codeOf(done) || 'STS-ENROLL-0072', 400,
                          String(((done && done.errors) || [])[0] ||
                                 'The revocation was refused.'));
+    }
+    // ITS KEY MAY BE BLOCKED only because nobody could check its device and
+    // this revocation failed then (#3147): done now, so that is lifted.
+    try {
+      const blocks = require('./device_blocks');
+      blocks.releaseUnchecked(blocks.DeviceBlocks.certificateKeys(
+        found.record.certificatePem));
+    } catch (e) {
+      log.debug("Caught in CertEnrollment.revokeEnrolled(): " +
+                ((e && e.message) || e));
+      // Still blocked; the certificate is revoked all the same.
     }
     const values = self.readAttribute(found.entry, 'certificate') || [];
     const at = new Date().toISOString();

@@ -640,7 +640,7 @@ class OathTokens {
         'by another request just now, so it cannot be assigned.');
     }
     const putBack = this.deps.loadCredentials().codeCredentialCopy(
-      username, row.kind);
+      username, row.kind, key);
     const installed = await this.deps.loadCredentials().installImportedOath(
       username, { key: key, kind: row.kind, secret: secret,
                   algorithm: row.algorithm, digits: row.digits,

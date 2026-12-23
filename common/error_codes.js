@@ -25834,7 +25834,11 @@ const CODES = [
   { code: 'STS-HWTOKEN-0019',
     summary: 'Whether a device or key was reported lost or stolen could ' +
       'not be read from the store, so the credential was refused rather ' +
-      'than taken unchecked, or the unblock not made (#3147).',
+      'than taken unchecked, or the unblock not made (#3147). Also: this ' +
+      'process has heard nothing of other processes\' reports for a ' +
+      'minute; the check at a TLS or PKINIT certificate sign-in failed ' +
+      'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
+      'not revoked yet.',
     spec: 'HTTP 503 (or the door\'s own refusal)' },
   { code: 'STS-HWTOKEN-0020',
     summary: 'A report of a lost device gave a reason that is neither ' +
@@ -25850,9 +25854,11 @@ const CODES = [
     spec: 'HTTP 409' },
   { code: 'STS-HWTOKEN-0023',
     summary: 'A certificate was issued on a device that was reported lost ' +
-      'or stolen while it was being issued. The request was refused, and ' +
-      'the certificate could not be revoked, so it is still valid: revoke ' +
-      'it (#3147).',
+      'or stolen meanwhile, or for which that could no longer be checked. ' +
+      'The request was refused, and the certificate could not be revoked, ' +
+      'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
+      'and where the device could not be checked, revoking it lifts that ' +
+      '(#3147).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
@@ -25904,7 +25910,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-OATH-0011',
     summary: 'The credential store threw or refused while an HOTP ' +
-      'credential was read or written (#1955).',
+      'credential was read or written (#1955), or while an HOTP or TOTP ' +
+      'token refused after it was installed was taken back (#3147).',
     spec: '' },
   { code: 'STS-OATH-0012',
     summary: 'No credential store is installed, so an HOTP credential ' +

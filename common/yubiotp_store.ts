@@ -558,7 +558,7 @@ class YubiOtpStore {
       return opened;
     }
     const putBack = this.deps.loadCredentials().codeCredentialCopy(
-      username, 'yubico-otp');
+      username, 'yubico-otp', 'yubi:' + serial);
     const installed = await this.deps.loadCredentials().installImportedYubi(
       username, {
         serial: serial, publicId: row.publicId, k: secret.k, p: secret.p,

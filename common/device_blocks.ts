@@ -65,8 +65,19 @@
 // serial alone, a key, and not through an index. The cost is one digest for
 // each row in each process, and the rows grow with reports, not sign-ins. A
 // report made in another process is known here when its change is applied,
-// as a revocation is; `hardware_tokens.ts`'s entries job retires what a
-// registration slipped in before that.
+// as a revocation is: at once with the store's nudge, and otherwise within
+// one `persistence.pollInterval` (five seconds, or one on a store that sends
+// no nudge). `hardware_tokens.ts`'s entries job retires what a registration
+// slipped in before that. **A PROCESS THAT HAS HEARD NOTHING FOR A MINUTE
+// REFUSES** (0019) what it would have answered "not blocked"
+// (`persistence.globalChangesBehind()`; three polls where that is longer):
+// it cannot know. In every mode, as an unreadable row does.
+//
+// **A KEY BLOCKED BECAUSE NOBODY COULD CHECK** has the reason `unchecked`:
+// a certificate was issued, the second question could not be answered, and
+// the revocation failed too. Its device was reported by nobody, so revoking
+// the certificate lifts it (`releaseUnchecked()`), and a real report of the
+// key always stands over it.
 //
 // **TWO NODES' WRITES OF ONE DEVICE ARE MERGED** (`mergeRow`), by the loss
 // they are about: `at` is the instant of the loss on the token's record, so
@@ -83,6 +94,7 @@ import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import cacheRegistry = require('./cache_registry');
 import stsCrypto = require('./crypto');
+import CommonProperties = require('./properties');
 
 type Json = any;
 
@@ -90,6 +102,9 @@ const HELD = 5000;
 
 /** What a report may say happened to a device. */
 const REASONS = ['lost', 'stolen'];
+
+/** A key's block that no report made (header). */
+const UNCHECKED = 'unchecked';
 
 const blocks = realms.map({
   persist: 'hardware_tokens.blocks',
@@ -139,6 +154,8 @@ interface DeviceBlocksDeps {
   errorCodes: typeof errorCodes;
   crypto: typeof stsCrypto;
   now: () => number;
+  // Whether another process's report may be missing here.
+  behind: () => boolean;
   // `hardware_tokens.HardwareTokens`, for its maker comparison.
   makerOf: (vendor: unknown) => string;
 }
@@ -156,6 +173,9 @@ interface BlockQuestion {
  */
 class DeviceBlocks {
   static readonly REASONS = REASONS;
+  static readonly UNCHECKED = UNCHECKED;
+  private unread = 0;
+  private unreadSaidAt = 0;
 
   /**
    * Builds the register over its dependencies.
@@ -178,6 +198,10 @@ class DeviceBlocks {
     return {
       log: helpers.log, errorCodes: errorCodes, crypto: stsCrypto,
       now: Date.now,
+      behind: function (): boolean {
+        return require('../persistence/persistence').globalChangesBehind(
+          CommonProperties.DEVICE_BLOCKS_BEHIND_MS);
+      },
       makerOf: function (vendor: unknown): string {
         return require('./hardware_tokens').HardwareTokens.makerOf(vendor);
       }
@@ -296,10 +320,25 @@ class DeviceBlocks {
       const device = this.deviceRow(q);
       const key = device ? null : (q.keys || []).map(function (one) {
         return blocks.get('k:' + one);
-      }).filter(Boolean)[0] || null;
+      }).filter(function (row) {
+        return row && row.status === 'blocked';
+      })[0] || null;
       if (!device && !key) {
+        if ((q.serial || (q.keys || []).length) && this.deps.behind()) {
+          throw new Error('this process has not heard what the others wrote ' +
+                          'for too long');
+        }
         log.debug("Leaving DeviceBlocks.refusalFor(). Not blocked.");
         return null;
+      }
+      if (!device && key.reason === UNCHECKED) {
+        const unsure = 'Whether the device this key is on was reported lost ' +
+          'could not be checked when its certificate was issued. Ask an ' +
+          'administrator to revoke that certificate, then enrol again.';
+        log.debug("Leaving DeviceBlocks.refusalFor(). Unchecked.");
+        return codes.mark({ ok: false, status: 403, error: unsure,
+                            why: unsure, reason: 'device-unknown',
+                            errors: [unsure] }, 'STS-HWTOKEN-0019');
       }
       const why = (device
         ? 'This device was reported ' : 'This key was on a device reported ') +
@@ -312,9 +351,7 @@ class DeviceBlocks {
                           reason: 'device-blocked', errors: [why] },
                         'STS-HWTOKEN-0018');
     } catch (e) {
-      log.error(codes.tag('STS-HWTOKEN-0019') + 'device_blocks: whether a ' +
-                'device or key is blocked could not be read, so it was ' +
-                'refused: ' + ((e && e.message) || e));
+      this.noteUnread((e && e.message) || e);
       const why = 'Whether this device was reported lost or stolen could ' +
         'not be checked just now. Try again.';
       log.debug("Leaving DeviceBlocks.refusalFor(). Unreadable.");
@@ -322,6 +359,23 @@ class DeviceBlocks {
                           reason: 'device-unknown', errors: [why] },
                         'STS-HWTOKEN-0019');
     }
+  }
+
+  // One line a minute, with how many it stands for: every sign-in asks, so a
+  // stalled store would write one for each.
+  private noteUnread(why: string): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering DeviceBlocks.noteUnread(). " + why);
+    this.unread += 1;
+    if (this.deps.now() - this.unreadSaidAt >= 60000) {
+      log.error(codes.tag('STS-HWTOKEN-0019') + 'device_blocks: whether a ' +
+                'device or key is blocked could not be told, so it was ' +
+                'refused (' + this.unread + ' since this was last said): ' +
+                why);
+      this.unread = 0;
+      this.unreadSaidAt = this.deps.now();
+    }
+    log.debug("Leaving DeviceBlocks.noteUnread().");
   }
 
   /**
@@ -370,14 +424,14 @@ class DeviceBlocks {
    *
    * @param spec - `{ vendor?, serial?, aaguids?, keys?, reason, at? }`; with
    *   no serial only the keys are blocked; `at` is the instant of the loss,
-   *   now when it is not given
+   *   now when it is not given. `UNCHECKED` is a reason for keys alone
    */
   block(spec: Json): void {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.block().");
     const s = spec || {};
     const at = String(s.at || '') || new Date(this.deps.now()).toISOString();
-    const reason = REASONS.indexOf(String(s.reason)) >= 0
+    const reason = REASONS.concat(UNCHECKED).indexOf(String(s.reason)) >= 0
       ? String(s.reason) : 'lost';
     if (s.serial) {
       this.writeDevices(String(s.serial), [{
@@ -386,11 +440,46 @@ class DeviceBlocks {
           return String(one).toLowerCase();
         }), reason: reason, status: 'blocked', at: at }]);
     }
-    (s.keys || []).forEach(function (one: string) {
-      blocks.set('k:' + one, { reason: reason, status: 'blocked', at: at });
+    (s.keys || []).forEach((one: string) => {
+      this.writeKey(one, { reason: reason, status: 'blocked', at: at });
     });
     log.debug("Leaving DeviceBlocks.block(). " + (s.keys || []).length +
               " key(s).");
+  }
+
+  /**
+   * Lifts what blocked a key because nobody could check it: its certificate
+   * is revoked. A key a report blocked stays blocked.
+   *
+   * @param keys - the key's identities
+   */
+  releaseUnchecked(keys: string[]): void {
+    const { log } = this.deps;
+    log.debug("Entering DeviceBlocks.releaseUnchecked().");
+    (keys || []).forEach((one) => {
+      const row = blocks.get('k:' + one);
+      if (row && row.reason === UNCHECKED && row.status === 'blocked') {
+        this.writeKey(one, Object.assign({}, row, { status: 'released',
+          releasedAt: new Date(this.deps.now()).toISOString() }));
+      }
+    });
+    log.debug("Leaving DeviceBlocks.releaseUnchecked().");
+  }
+
+  // One key's row, merged with the one there, as a device's is.
+  private writeKey(key: string, row: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering DeviceBlocks.writeKey().");
+    let held: Json = null;
+    try {
+      held = blocks.get('k:' + key) || null;
+    } catch (e) {
+      log.debug("Caught in DeviceBlocks.writeKey(): " +
+                ((e && e.message) || e));
+      held = blocks.peek('k:' + key) || null;
+    }
+    blocks.set('k:' + key, DeviceBlocks.mergeRow(row, held));
+    log.debug("Leaving DeviceBlocks.writeKey().");
   }
 
   // One serial's row, merged with the one there. A store that cannot be read
@@ -427,7 +516,9 @@ class DeviceBlocks {
       return mine || theirs;
     }
     const rank = function (row: Json): string {
-      return String(row.at || '') + (row.status === 'released' ? '1' : '0') +
+      // A report stands over a block nobody reported, whichever is later.
+      return (row.reason === UNCHECKED ? '0' : '1') +
+        String(row.at || '') + (row.status === 'released' ? '1' : '0') +
         String(row.releasedAt || '') + String(row.reason || '');
     };
     if (!mine.devices || !theirs.devices) {
@@ -508,5 +599,6 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   refusalFor: slot.forward('refusalFor'),
   block: slot.forward('block'),
-  release: slot.forward('release')
+  release: slot.forward('release'),
+  releaseUnchecked: slot.forward('releaseUnchecked')
 };

@@ -336,6 +336,7 @@ interface HardwareTokensDeps {
   loadSignals: () => Json;
   loadLogout: () => Json;
   loadBlocks: () => Json;
+  loadCounters: () => Json;
 }
 
 /**
@@ -391,6 +392,9 @@ class HardwareTokens {
       },
       loadBlocks: function (): Json {
         return require('./device_blocks');
+      },
+      loadCounters: function (): Json {
+        return require('../cluster/cluster_counters');
       }
     };
   }
@@ -1897,6 +1901,26 @@ class HardwareTokens {
   // credential blocked. A NEW passkey made on that device cannot be told
   // from any other device's, and is not refused.
   // -------------------------------------------------------------------------
+  // WHETHER ONE MORE OF A PERSON'S PASSKEYS WITH NO SERIAL IS BLOCKED. A
+  // blocked key is kept for good and its digest is held by every process,
+  // and anybody can make passkeys in software and report them, so a person's
+  // reports block `SERIALLESS_BLOCKS` a year. Past that the passkey is still
+  // removed, and refused only while it could not be. A device WITH a serial
+  // is attested hardware, which nobody makes up. Counted in the store every
+  // node shares; without one (a single process) there is no limit, and a
+  // store that cannot be asked does not weaken a report.
+  private async mayBlockSerialless(holder: string): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.mayBlockSerialless().");
+    const answer = await this.deps.loadCounters().countInWindow({
+      scope: 'hardware-tokens.serialless', key: holder,
+      windowMs: CommonProperties.SERIALLESS_BLOCKS_WINDOW_MS });
+    const out = !answer || !answer.ok ||
+      Number(answer.count) <= CommonProperties.SERIALLESS_BLOCKS;
+    log.debug("Leaving HardwareTokens.mayBlockSerialless(). " + out);
+    return out;
+  }
+
   /**
    * Reports the device of one passkey lost or stolen: the whole token when
    * the passkey is on a registered one, and the passkey alone otherwise.
@@ -1935,9 +1959,15 @@ class HardwareTokens {
       return this.markLost(Object.assign({}, s, { key: token }));
     }
     const actor = String(s.actor || username);
-    this.deps.loadBlocks().block({ reason: reason,
-      keys: this.identitiesOf({ kind: 'fido', ref: ref }) });
     const holder = this.holderOf(username);
+    const block = () => {
+      this.deps.loadBlocks().block({ reason: reason,
+        keys: this.identitiesOf({ kind: 'fido', ref: ref }) });
+    };
+    const within = await this.mayBlockSerialless(holder);
+    if (within) {
+      block();
+    }
     const credential: Json = { kind: 'fido', ref: ref, holder: holder };
     const recoveries = this.noteLossRecoveries({ holder: holder,
       credentials: [credential] }, '');
@@ -1945,6 +1975,10 @@ class HardwareTokens {
       lost: { reason: reason } }, credential as TokenCredential, {
       username: username, actor: actor, via: String(s.via || ''),
       initiatingEntity: s.initiatingEntity === 'admin' ? 'admin' : 'user' });
+    if (!within && !answer.ok) {
+      // Still on the entry, so it has to be refused at a sign-in.
+      block();
+    }
     const row = { kind: 'fido', ref: ref, label: 'FIDO credential',
                   ok: !!answer.ok, errorCode: String(answer.errorCode || ''),
                   why: String(answer.why || ''),
@@ -1954,6 +1988,7 @@ class HardwareTokens {
       ': the passkey was ' + (row.ok ? '' : 'NOT ') + 'removed',
       { reason: reason, via: String(s.via || ''),
         retired: row.ok ? [row] : [], notRetired: row.ok ? [] : [row],
+        keyBlocked: within || !answer.ok,
         recoveryNoted: recoveries, errorCode: row.errorCode || undefined });
     log.debug("Leaving HardwareTokens.markPasskeyLost(). " + row.ok);
     const now = this.nowIso();
