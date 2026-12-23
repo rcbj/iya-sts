@@ -35,6 +35,7 @@ const approvals = require('../common/agent_approvals');
 const standing = require('../common/agent_standing');
 const holds = require('../common/agent_holds');
 const renewal = require('../oauth-oidc/agent_renewal');
+const issuance = require('../common/agent_issuance');
 const store = require('../gnap/gnap_store');
 const request = require('../gnap/gnap_request');
 const Grants = require('../gnap/gnap_grants').GnapGrants;
@@ -156,7 +157,8 @@ function engine() {
   made.projectDerived = function (grant, app, existing) {
     state.existing = existing;
     const out = { applies: true, ok: true, code: '', why: '',
-      scopes: ['read'], situation: 'agent-for-person',
+      kept: { scopes: ['read'], targets: ['https://crm.test'] },
+      situation: 'agent-for-person',
       relationshipId: state.rel, sessionId: 'session-1' };
     return state.approval === 'none' ? out : Object.assign(out, {
       approval: { relationship: { id: state.rel, approval: state.approval },
@@ -173,7 +175,7 @@ function surround() {
   // The files after this one in the process have the real ones back.
   const before = { deps: Object.assign({}, approvals.deps),
     policy: standing.deps.policy, root: renewal.root, ended: renewal.ended,
-    hold: renewal.hold };
+    mayIssue: issuance.mayIssue };
   state.rel = 'rel-gnap-' + Date.now();
   Object.assign(approvals.deps, {
     covers: function () {
@@ -207,7 +209,8 @@ function surround() {
   renewal.ended = function () {
     return state.alive;
   };
-  renewal.hold = function () {
+  // What may still be issued at the spend: `agent_token_approval.js`.
+  issuance.mayIssue = function () {
     return null;
   };
   log.debug('Leaving surround().');
@@ -215,8 +218,8 @@ function surround() {
     Object.assign(approvals.deps, before.deps);
     standing.deps.policy = before.policy;
     delete standing.noteError;
-    Object.assign(renewal, { root: before.root, ended: before.ended,
-                             hold: before.hold });
+    Object.assign(renewal, { root: before.root, ended: before.ended });
+    issuance.mayIssue = before.mayIssue;
   };
 }
 
@@ -332,6 +335,31 @@ async function once(t, grants) {
     state.minted.length === 1, 'B. it is spent once');
   log.debug('Leaving once().');
   return grant;
+}
+
+// What a resource server is told of the token, by what the delegation still
+// passes on.
+function told(t, grants) {
+  log.debug('Entering told().');
+  const id = next();
+  const access = [right(), transaction(id)];
+  const kept = function (scopes, targets) {
+    return JSON.stringify(grants.accessWithin(access,
+      { scopes: scopes, targets: targets }));
+  };
+  t.equal(kept(['read'], ['https://crm.test']), JSON.stringify(access),
+    'B. a resource server is told what was approved');
+  t.equal(kept(['write'], ['https://crm.test']), '[]',
+    'B. and nothing once no right is left beside it');
+  t.equal(kept(['read'], ['https://other.test']), '[]',
+    'B. nor when the right is for another place');
+  t.equal(JSON.stringify(grants.accessWithin([transaction(id)],
+    { scopes: ['export'], targets: ['https://crm.test/contacts'] })), '[]',
+  'B. an action is not a scope');
+  t.equal(JSON.stringify(grants.accessWithin(['read', 'write'],
+    { scopes: ['read'], targets: [] })), '["read"]',
+  'B. a right that is a reference is kept or not');
+  log.debug('Leaving told().');
 }
 
 async function another(t, grants, grant) {
@@ -457,6 +485,7 @@ async function run(t) {
     const grants = engine();
     requests(t);
     const grant = await once(t, grants);
+    told(t, grants);
     await another(t, grants, grant);
     const standingId = await repeats(t, grants, grant);
     await strays(t, grants);

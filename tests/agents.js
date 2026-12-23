@@ -1157,6 +1157,7 @@ function grantBody(delegator, delegate, sponsor, extra) {
     delegate: delegate,
     sponsor: sponsor,
     expiresAt: FUTURE,
+    operations: ['read'],
     scopes: ['payroll.read'],
     audiences: ['https://payroll.example'],
     resources: ['acct:1'],

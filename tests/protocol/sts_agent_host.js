@@ -334,7 +334,8 @@ async function setUp() {
   await done('/admin-api/agent-delegations/grant', {
     delegator: cast.alice, delegate: 'urn:uuid:' + cast.agent,
     sponsor: cast.bob, scopes: [SCOPE], heldScopes: [SCOPE],
-    audiences: [AUDIENCE], expiresAt: '2099-01-01T00:00:00Z',
+    audiences: [AUDIENCE], operations: ['read'],
+    expiresAt: '2099-01-01T00:00:00Z',
     approval: 'none'
   });
   const granted = await kit.authorizationCode(site(), {

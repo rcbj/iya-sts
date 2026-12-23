@@ -281,7 +281,7 @@ async function grant(from, agentId, audiences, expiresAt) {
     delegate: 'urn:uuid:' + agentId, sponsor: from,
     expiresAt: expiresAt || FUTURE,
     scopes: [READ], heldScopes: [READ], audiences: audiences,
-    resources: audiences });
+    resources: audiences, operations: ['read'] });
   log.debug('Leaving grant().');
   return made.relationship.id;
 }

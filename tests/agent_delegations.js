@@ -278,6 +278,9 @@ function oneWay(t) {
     '1. live refuses the reverse direction');
   expect(t, backHop, DIRECTION_CODE, DIRECTION,
     '1. directHop refuses the reverse direction');
+  expect(t, grant(eng, { delegator: AGENT_A, delegate: PERSON }),
+    DIRECTION_CODE, DIRECTION,
+    '1. nor may one be granted that way, or be told of the other');
   const grouped = grant(eng, { delegator: GROUP, delegate: AGENT_B });
   const app = grant(eng, { delegator: APP, delegate: AGENT_C });
   const dn = grant(eng, { delegate: agentDn(AGENT_D) });
@@ -572,9 +575,8 @@ function expiry(t) {
     status: 'revoked'
   });
   const still = eng.intersect(stale, { scopes: ['payroll.read'] });
-  t.check(still.ok === true && still.authority === false &&
-    still.scopes.length === 1 && still.scopes[0] === 'payroll.read',
-    '7. intersect does not apply expiry or revocation',
+  t.check(still.ok === false && still.authority !== true && !still.scopes,
+    '7. intersect passes on nothing of one that has expired',
     JSON.stringify(still));
   log.debug('Leaving expiry().');
 }

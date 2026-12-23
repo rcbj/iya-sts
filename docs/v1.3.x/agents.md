@@ -352,9 +352,21 @@ decides as it does for everybody:
 
 1. **The delegation.** A live delegation to the agent names the operation and
    the resource. Nothing else can add one: not a capability, not a policy and
-   not the request.
+   not the request. This rule is a policy built into the service, which nobody
+   can edit.
 2. **The policy `agent-authorization`** of the realm. It can refuse an action
    that a delegation covers.
+
+**The same two policies decide an agent's tokens**: whether one is issued, with
+what in it, whether it is renewed, and whether it is still good each time it
+is used, at introspection, at UserInfo and at the service's own APIs. So an
+edit of `agent-authorization` that denies an agent stops the tokens it already
+holds, and they are good again if the edit is undone before they expire. This
+covers token exchange, a person's sign-in to the agent, assertion grants, the
+agent's own client credentials, GNAP and WS-Trust. A client that is not an
+agent's is not asked about. An agent that asks for its own token acts for
+nobody, so it needs no delegation and no host. Its lifecycle, its workload
+evidence, its risk and a hold at any host it has still decide.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution
@@ -526,7 +538,9 @@ agents on another host, carry on.
 `POST /admin-api/agent-holds/place` takes `userId` and `hostId`, and holds
 every agent acting for that person there. The person has to be in the realm's
 directory and the host in its register. From the moment it is answered, a
-request for a token is refused by every process and every node. `restore`
+request for a token is refused by every process and every node, and a token
+the agent already holds is not active. It is active again once the hold is
+lifted, if it has not expired. A hold on any host of the agent stops it. `restore`
 takes the `holdId` and clears it. A hold already restored is refused, and of
 several restores at once one succeeds. `check` answers whether an agent may
 proceed; a check that names no user is refused while anybody is held on that

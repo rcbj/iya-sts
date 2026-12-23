@@ -61,16 +61,7 @@ import AgentStore = require('./agent_store');
 
 const NO_RELATIONSHIP = 'Name the relationship.';
 
-const NOT_ACTIVE = 'The relationship is not active.';
-
-const EXPIRED = 'The relationship has expired.';
-
-const EMPTY = 'The intersection of the request and the relationship ' +
-  'is empty.';
-
 const NAME_AGENT = 'Name the agent.';
-
-const NOT_DELEGATE = 'That agent is not the delegate.';
 
 const WRONG_AGENT = 'That agent is not the agent of this exchange.';
 
@@ -85,10 +76,6 @@ const WRONG_AUDIENCE =
 const ACT = 'The act chain is not the grant.';
 
 const HUMAN = 'A human token is not accepted at the tool.';
-
-const ON_BEHALF = 'OnBehalfOf requires impersonation.';
-
-const SCOPE = 'The requested scope is outside the relationship.';
 
 const URN_PREFIX = 'urn:uuid:';
 
@@ -109,11 +96,6 @@ interface ProjectionDeps {
   errorCodes: ProjectionCodes;
   now(): number;
   exchanges: AgentStore<ExchangeRow>;
-  sessions(): SessionSource;
-}
-
-interface SessionSource {
-  resolve(input: object): { ok: true, session: { id: string } } | Refused;
 }
 
 interface Refused {
@@ -127,12 +109,7 @@ interface Granted {
   audiences: string[];
   resources: string[];
   operations: string[];
-  sessionId?: string;
-}
-
-interface ScopeGranted {
-  ok: true;
-  scopes: string[];
+  sessionId: string;
 }
 
 interface Allowed {
@@ -146,22 +123,6 @@ interface ExchangeRow {
   audience: string;
   boundAt: number;
   expiresAt: number;
-}
-
-interface LiveRel {
-  ok: true;
-  body: Record<string, unknown>;
-  expiresAt: number;
-}
-
-interface DeadRel {
-  ok: false;
-  sentence: string;
-}
-
-interface Narrowed {
-  issued: string[];
-  blocked: boolean;
 }
 
 interface Ava {
@@ -263,10 +224,7 @@ class AgentProjection {
       now: function (): number {
         return Date.now();
       },
-      exchanges: sharedExchanges,
-      sessions: function (): SessionSource {
-        return require('./agent_sessions');
-      }
+      exchanges: sharedExchanges
     };
     logger.debug("Leaving AgentProjection.defaultDeps().");
     return deps;
@@ -349,55 +307,6 @@ class AgentProjection {
   }
 
   /**
-   * The string members of an array, trimmed, in order, without
-   * duplicates. Anything that is not an array is no members.
-   *
-   * @param value - the caller's list
-   * @returns the strings
-   */
-  private strings(value: unknown): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.strings().");
-    const out: string[] = [];
-    if (Array.isArray(value)) {
-      let i = 0;
-      while (i < value.length) {
-        const item = this.text(value[i]);
-        if (item && out.indexOf(item) < 0) {
-          out.push(item);
-        }
-        i += 1;
-      }
-    }
-    log.debug("Leaving AgentProjection.strings(). " + out.length);
-    return out;
-  }
-
-  /**
-   * A scope list. An array is its strings. A string is the
-   * whitespace-separated scopes, which is how a grant names one
-   * scope or several.
-   *
-   * @param value - the requested scope
-   * @returns the scopes
-   */
-  private scopeList(value: unknown): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.scopeList().");
-    let out: string[] = [];
-    if (Array.isArray(value)) {
-      out = this.strings(value);
-    } else {
-      const text = this.text(value);
-      if (text) {
-        out = this.strings(text.split(/\s+/));
-      }
-    }
-    log.debug("Leaving AgentProjection.scopeList(). " + out.length);
-    return out;
-  }
-
-  /**
    * Whether `expiresAt` is absent, unreadable, or an instant.
    *
    * A number at or above 1e12 is milliseconds. A smaller finite
@@ -422,49 +331,6 @@ class AgentProjection {
       }
     }
     log.debug("Leaving AgentProjection.expiryOf(). " + out.kind);
-    return out;
-  }
-
-  /**
-   * The relationship when it can still be projected.
-   *
-   * Missing, not an object, not `active`, or already expired are
-   * refusals. The sentence says which. The code is the caller's.
-   *
-   * @param input - the relationship the caller passed
-   * @returns the body and its expiry, or the sentence
-   */
-  private live(input: unknown): LiveRel | DeadRel {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.live().");
-    const body = this.record(input);
-    if (!body) {
-      const missing: DeadRel = { ok: false, sentence: NO_RELATIONSHIP };
-      log.debug("Leaving AgentProjection.live(). Missing.");
-      return missing;
-    }
-    if (this.text(body.status) !== 'active') {
-      const idle: DeadRel = { ok: false, sentence: NOT_ACTIVE };
-      log.debug("Leaving AgentProjection.live(). Not active.");
-      return idle;
-    }
-    const read = this.expiryOf(body.expiresAt);
-    if (read.kind === 'bad') {
-      const bad: DeadRel = { ok: false, sentence: EXPIRED };
-      log.debug("Leaving AgentProjection.live(). Bad expiry.");
-      return bad;
-    }
-    let expiresAt = 0;
-    if (read.kind === 'at') {
-      if (read.at <= this.now()) {
-        const past: DeadRel = { ok: false, sentence: EXPIRED };
-        log.debug("Leaving AgentProjection.live(). Expired.");
-        return past;
-      }
-      expiresAt = read.at;
-    }
-    const out: LiveRel = { ok: true, body: body, expiresAt: expiresAt };
-    log.debug("Leaving AgentProjection.live().");
     return out;
   }
 
@@ -627,28 +493,6 @@ class AgentProjection {
   }
 
   /**
-   * The delegate's agent id, when the delegate is an agent.
-   *
-   * `urn:uuid:` of the id is one. A DN parented by `ou=agents` is
-   * the other. A bare id is not, and neither is a DN under an OU
-   * that only contains the word.
-   *
-   * @param value - the relationship's delegate
-   * @returns the id, or ''
-   */
-  private delegateId(value: unknown): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.delegateId().");
-    const text = this.text(value);
-    let id = this.urnId(text);
-    if (!id) {
-      id = this.agentLeaf(text);
-    }
-    log.debug("Leaving AgentProjection.delegateId().");
-    return id;
-  }
-
-  /**
    * The agent id a caller named, for comparison with the delegate.
    *
    * A URN and an agent DN contribute the id they carry. Any other
@@ -670,87 +514,6 @@ class AgentProjection {
     }
     log.debug("Leaving AgentProjection.canonical().");
     return id;
-  }
-
-  /**
-   * The members of `asked` that `allowed` also names, in the order
-   * asked. The comparison is the whole string.
-   *
-   * A non-empty ask that hits nothing is blocked. An empty ask is
-   * not blocked and issues nothing: the relationship's list is not
-   * copied in its place.
-   *
-   * @param asked - what was requested
-   * @param allowed - what the relationship names
-   * @returns the intersection, and whether a non-empty ask missed
-   */
-  private narrow(asked: string[], allowed: string[]): Narrowed {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.narrow().");
-    const issued: string[] = [];
-    let i = 0;
-    while (i < asked.length) {
-      const item = asked[i];
-      if (allowed.indexOf(item) >= 0 && issued.indexOf(item) < 0) {
-        issued.push(item);
-      }
-      i += 1;
-    }
-    const blocked = asked.length > 0 && issued.length === 0;
-    log.debug("Leaving AgentProjection.narrow(). " + issued.length);
-    return { issued: issued, blocked: blocked };
-  }
-
-  /**
-   * The intersection of the request and the relationship.
-   *
-   * The exchange audience is part of the ask when the request names
-   * no audiences, and it has to be one of the audiences issued. A
-   * dimension that was asked and missed blocks the whole projection.
-   * So does an intersection that issued nothing.
-   *
-   * @param body - the live relationship
-   * @param requested - the caller's requested sets
-   * @param audience - the exchange audience
-   * @returns the four issued lists, or null when nothing may be
-   */
-  private project(body: Record<string, unknown>, requested: unknown,
-      audience: string): Granted | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.project().");
-    const asked = this.record(requested) || {};
-    const scopes = this.narrow(this.strings(asked.scopes),
-      this.strings(body.scopes));
-    let audienceAsk = this.strings(asked.audiences);
-    if (audienceAsk.length === 0) {
-      audienceAsk = [audience];
-    }
-    const audiences = this.narrow(audienceAsk,
-      this.strings(body.audiences));
-    const resources = this.narrow(this.strings(asked.resources),
-      this.strings(body.resources));
-    const operations = this.narrow(this.strings(asked.operations),
-      this.strings(body.operations));
-    let blocked = scopes.blocked || audiences.blocked ||
-      resources.blocked || operations.blocked;
-    if (audiences.issued.indexOf(audience) < 0) {
-      blocked = true;
-    }
-    const any = scopes.issued.length + audiences.issued.length +
-      resources.issued.length + operations.issued.length;
-    let out: Granted | null = null;
-    if (!blocked && any > 0) {
-      out = {
-        ok: true,
-        scopes: scopes.issued,
-        audiences: audiences.issued,
-        resources: resources.issued,
-        operations: operations.issued
-      };
-    }
-    log.debug("Leaving AgentProjection.project(). " + (out ? 'Yes.' :
-      'Empty.'));
-    return out;
   }
 
   /**
@@ -904,44 +667,39 @@ class AgentProjection {
   }
 
   /**
-   * Projects one accept onto the relationship.
+   * Checks one accept against what its subject token was first used for, has
+   * it decided, and binds the token to it.
    *
    * `exchangeId` keys the agent, the session and the audience. A
    * blank id is not a shared key: unrelated calls must not look like
-   * substitutions of each other. The issued lists are the
-   * intersection. `payroll.pay` against `payroll.read` is empty and
-   * is refused.
+   * substitutions of each other. What is issued is `issue`'s answer.
    *
    * @param input - `exchangeId`, `expiresAt` (the subject token's),
    *   `agentId`, `sessionId` (the one the request names, if any),
    *   `priorSessionId` (the one the subject token itself was issued in),
-   *   `audience`, `relationship`, `requested`, and `gate`, asked after
-   *   everything but the session, whose refusal is returned as it is
-   * @returns the intersection and its `sessionId`, or a refusal
+   *   `audience`, `relationship`, and `issue`, which is given `sessionId`
+   *   and `priorSessionId` and answers as `agent_issuance.ts` does
+   * @returns `issue`'s answer, or a refusal
    */
   accept(input: unknown): Granted | Refused {
     const { log } = this.deps;
     log.debug("Entering AgentProjection.accept().");
     const body = this.record(input) || {};
-    const lived = this.live(body.relationship);
-    if (lived.ok === false) {
-      const refused = this.refuse('STS-AGENT-0105', lived.sentence);
+    if (!this.record(body.relationship)) {
       log.debug("Leaving AgentProjection.accept(). Relationship.");
-      return refused;
+      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
     }
     const named = this.text(body.agentId);
     if (!named) {
-      const refused = this.refuse('STS-AGENT-0107', NAME_AGENT);
       log.debug("Leaving AgentProjection.accept(). No agent.");
-      return refused;
+      return this.refuse('STS-AGENT-0107', NAME_AGENT);
     }
     const agentId = this.canonical(named).toLowerCase();
     const sessionId = this.text(body.sessionId);
     const audience = this.text(body.audience);
     if (!audience) {
-      const refused = this.refuse('STS-AGENT-0109', NAME_AUDIENCE);
       log.debug("Leaving AgentProjection.accept(). No audience.");
-      return refused;
+      return this.refuse('STS-AGENT-0109', NAME_AUDIENCE);
     }
     const exchangeId = this.text(body.exchangeId);
     const prior = this.exchange(exchangeId);
@@ -953,43 +711,18 @@ class AgentProjection {
     }
     const issuedIn = this.text(body.priorSessionId);
     if (issuedIn && sessionId && sessionId !== issuedIn) {
-      const refused = this.refuse('STS-AGENT-0108', WRONG_SESSION);
-      log.debug("Leaving AgentProjection.accept(). Another session's.");
-      return refused;
+      log.debug("Leaving AgentProjection.accept(). Another session.");
+      return this.refuse('STS-AGENT-0108', WRONG_SESSION);
     }
-    const delegate = this.delegateId(lived.body.delegate);
-    if (!delegate || agentId !== delegate.toLowerCase()) {
-      const refused = this.refuse('STS-AGENT-0107', NOT_DELEGATE);
-      log.debug("Leaving AgentProjection.accept(). Not the delegate.");
-      return refused;
+    const issued = (body.issue as (at: object) => Granted | Refused)({
+      sessionId: sessionId, priorSessionId: prior ? prior.sessionId
+        : issuedIn });
+    if (issued.ok === true) {
+      this.remember(exchangeId, agentId, issued.sessionId, audience,
+        body.expiresAt);
     }
-    const projected = this.project(lived.body, body.requested, audience);
-    if (!projected) {
-      const refused = this.refuse('STS-AGENT-0106', EMPTY);
-      log.debug("Leaving AgentProjection.accept(). Empty.");
-      return refused;
-    }
-    const stopped = typeof body.gate === 'function' ? body.gate() : null;
-    if (stopped) {
-      log.debug("Leaving AgentProjection.accept(). The gate.");
-      return stopped as Refused;
-    }
-    const session = this.deps.sessions().resolve({
-      agentId: named,
-      delegationId: lived.body.id,
-      audience: audience,
-      named: sessionId,
-      prior: prior ? prior.sessionId : issuedIn
-    });
-    if (session.ok !== true) {
-      log.debug("Leaving AgentProjection.accept(). The session.");
-      return session;
-    }
-    this.remember(exchangeId, agentId, session.session.id, audience,
-      body.expiresAt);
-    projected.sessionId = session.session.id;
-    log.debug("Leaving AgentProjection.accept().");
-    return projected;
+    log.debug("Leaving AgentProjection.accept(). " + issued.ok);
+    return issued;
   }
 
   /**
@@ -1098,71 +831,6 @@ class AgentProjection {
     }
     const out: Allowed = { ok: true };
     log.debug("Leaving AgentProjection.toolAccept().");
-    return out;
-  }
-
-  /**
-   * Allows OnBehalfOf only when the relationship says impersonation.
-   *
-   * Delegation without that semantic is not OnBehalfOf. A missing,
-   * inactive or expired relationship is refused before the semantic
-   * is read.
-   *
-   * @param input - `relationship`
-   * @returns `{ ok: true }`, or a refusal
-   */
-  onBehalfOf(input: unknown): Allowed | Refused {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.onBehalfOf().");
-    const body = this.record(input) || {};
-    const lived = this.live(body.relationship);
-    if (lived.ok === false) {
-      const refused = this.refuse('STS-AGENT-0105', lived.sentence);
-      log.debug("Leaving AgentProjection.onBehalfOf(). Relationship.");
-      return refused;
-    }
-    const semantics = this.strings(lived.body.semantics);
-    if (semantics.indexOf('impersonation') < 0) {
-      const refused = this.refuse('STS-AGENT-0112', ON_BEHALF);
-      log.debug("Leaving AgentProjection.onBehalfOf(). Semantic.");
-      return refused;
-    }
-    const out: Allowed = { ok: true };
-    log.debug("Leaving AgentProjection.onBehalfOf().");
-    return out;
-  }
-
-  /**
-   * The workload grant's scope, which is the intersection.
-   *
-   * `write` against `read` is empty and is refused. A wider request
-   * issues only the overlap. The requested scope is not copied out
-   * as the grant, and neither is the relationship's whole list.
-   *
-   * @param input - `relationship` and `requestedScope`
-   * @returns the issued scopes, or a refusal
-   */
-  workloadGrant(input: unknown): ScopeGranted | Refused {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.workloadGrant().");
-    const body = this.record(input) || {};
-    const lived = this.live(body.relationship);
-    if (lived.ok === false) {
-      const refused = this.refuse('STS-AGENT-0105', lived.sentence);
-      log.debug("Leaving AgentProjection.workloadGrant(). " +
-        "Relationship.");
-      return refused;
-    }
-    const asked = this.scopeList(body.requestedScope);
-    const allowed = this.strings(lived.body.scopes);
-    const issued = this.narrow(asked, allowed);
-    if (issued.blocked || issued.issued.length === 0) {
-      const refused = this.refuse('STS-AGENT-0113', SCOPE);
-      log.debug("Leaving AgentProjection.workloadGrant(). Scope.");
-      return refused;
-    }
-    const out: ScopeGranted = { ok: true, scopes: issued.issued };
-    log.debug("Leaving AgentProjection.workloadGrant().");
     return out;
   }
 }

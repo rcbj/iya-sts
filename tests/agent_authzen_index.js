@@ -17,6 +17,7 @@
 delete process.env.CONFIG_FILE;
 
 const world = require('./tools/agent_authz_world');
+const question = require('../common/agent_question');
 
 const log = require('bunyan').createLogger({ name: 'agent_authzen_index',
   level: process.env.LOG_LEVEL || 'info' });
@@ -78,16 +79,23 @@ function unreadable(t, k, w) {
     return k.errorCodes.mark({ ok: false, errors: ['no'] }, 'STS-AGENT-0330');
   };
   const without = function (name, change) {
+    // The question's registers, and the few the decision reads itself.
     const deps = k.decision.AgentDecision.defaultDeps();
-    const real = deps[name]();
-    deps[name] = function () {
-      return change ? Object.assign(Object.create(real), change) : down();
-    };
+    const facts = question.AgentQuestion.defaultDeps();
+    [deps, facts].forEach(function (some) {
+      if (some[name]) {
+        const real = some[name]();
+        some[name] = function () {
+          return change ? Object.assign(Object.create(real), change) : down();
+        };
+      }
+    });
+    deps.question = new question.AgentQuestion(facts);
     return world.ask(k, w.agent.urn, {
       decision: new k.decision.AgentDecision(deps) });
   };
-  ['agents', 'delegations', 'sessions', 'hosts', 'renewal', 'approvals',
-    'risk'].forEach(function (name) {
+  ['agents', 'delegations', 'sessions', 'hosts', 'holds', 'authority',
+    'approvals', 'risk'].forEach(function (name) {
     const got = without(name, null);
     t.check(got && got.permit === false && got.code === 'STS-AGENT-0442',
       '2. ' + name, JSON.stringify(got));
@@ -108,11 +116,12 @@ function unreadable(t, k, w) {
     t.check(got && got.permit === false && got.code === row[2],
       '2. ' + row[3] + ' (' + row[2] + ')', JSON.stringify(got));
   });
-  const level = k.decision.riskLevel;
-  t.check(level({ ok: true, sequence: null }) === 'LOW' &&
-    level({ ok: true, sequence: 1, level: 'HIGH' }) === 'HIGH' &&
-    level({ ok: false, sequence: null }) === '' && level(null) === '',
-  '2. only an agent nobody reported on is LOW by default');
+  const unreported = without('risk', { evaluate: function () {
+    return { ok: true, sequence: null, level: 'HIGH' };
+  } });
+  t.check(unreported && unreported.permit === true &&
+    unreported.facts.risk === 'LOW',
+  '2. an agent nobody reported on is LOW', JSON.stringify(unreported));
   log.debug('Leaving unreadable().');
 }
 

@@ -107,6 +107,16 @@ the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
 
+**The same policy decides an agent's tokens**, with one built into the service
+that holds an agent to its delegation: every issue, renewal and use, in every
+grant, GNAP and WS-Trust. A hold, a denial by the policy, a HIGH risk or a
+sponsor who is disabled stops a token the agent already has, and it is good
+again once that ends. An agent's own client credentials token is decided too,
+and its client has to be on an agent host. **A delegation that lists no
+operations is issued no token.** A resource in a delegation covers the
+addresses beneath it, and an empty list covers nothing. An approval counts for
+the one operation and resource that was approved.
+
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The

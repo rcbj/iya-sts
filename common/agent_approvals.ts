@@ -346,68 +346,29 @@ class AgentApprovals {
     return AgentStore.local<ApprovalRow>(APPROVAL_ROWS);
   }
 
-  // The delegation, the agent and the session a request rests on, read now.
+  // Why the agent may not act on what a request rests on any more, or null:
+  // the policies' answer about the delegation, the agent and the session.
   private static endedNow(row: ApprovalRow): Json {
     helpers.log.debug("Entering AgentApprovals.endedNow().");
-    const live = require('./agent_delegations').liveById(row.relationshipId);
-    let out: Json = live && live.ok === true
-      ? require('./agents').issuanceRefusal(row.agentId, live.relationship)
-      : (live || { ok: false, errors: [ENDED] });
-    if (!out) {
-      const held = require('./agent_sessions').get(row.sessionId);
-      out = held.ok === true && held.session.live === true ? null
-        : { ok: false, errors: [ENDED] };
-    }
+    const verdicts = require('../xacml/agent_verdicts');
+    const verdict = verdicts.ask({ action: verdicts.ACTION.RUN,
+      about: require('./agent_question').gather({ agentId: row.agentId,
+        relationshipId: row.relationshipId, sessionId: row.sessionId }) });
+    const out = verdict.ok ? null : verdicts.refusal(verdict, ENDED);
     helpers.log.debug("Leaving AgentApprovals.endedNow(). " + !!out);
     return out;
   }
 
-  // Whether a resource is part of one a delegation lists: an address under
-  // that address, which has no query. Both are as a URL parser writes them,
-  // so nothing climbs out with a dot segment or an escaped slash.
-  private static beneath(value: string, listed: string): boolean {
-    helpers.log.debug("Entering AgentApprovals.beneath().");
-    const base = listed.replace(/\/$/, '');
-    let yes = /^https?:\/\/[^?#]+$/.test(base) &&
-      value.indexOf(base + '/') === 0 && !/%2f|%5c/i.test(value);
-    try {
-      yes = yes && new URL(value).href === value &&
-        new URL(base + '/').href === base + '/';
-    } catch (e) {
-      helpers.log.debug("Caught in AgentApprovals.beneath(): " +
-        ((e && (e as Error).message) || e));
-      yes = false;
-    }
-    helpers.log.debug("Leaving AgentApprovals.beneath(). " + yes);
-    return yes;
-  }
-
-  // Whether a delegation covers one operation on one resource. A list it was
-  // granted without is its parent's, up the chain, and limits nothing only
-  // where no link has one. The link's STORED list says that it is limited
-  // and its live one says to what, so a delegator who no longer holds an
-  // operation cannot be read as one who was never limited.
+  // Whether a delegation covers one operation on one resource, as the policy
+  // says it. A list that is empty covers nothing.
   private static coversNow(relationshipId: string, operation: string,
       resource: string): boolean {
     helpers.log.debug("Entering AgentApprovals.coversNow().");
-    const register = require('./agent_delegations');
-    const within = function (key: string, value: string): boolean {
-      let link = register.read(relationshipId);
-      while (link.ok === true && link.relationship[key].length === 0 &&
-             link.relationship.parent) {
-        link = register.read(link.relationship.parent);
-      }
-      const live = link.ok === true && link.relationship[key].length
-        ? register.liveById(link.relationship.id) : link;
-      return live.ok === true && (live === link ||
-        live.relationship[key].some(function (one: string) {
-          return one === value ||
-            (key === 'resources' && AgentApprovals.beneath(value, one));
-        }));
-    };
-    // Asked first: it refuses a chain that has ended, or that has no end.
-    const yes = register.liveById(relationshipId).ok === true &&
-      within('operations', operation) && within('resources', resource);
+    const verdicts = require('../xacml/agent_verdicts');
+    const yes = verdicts.ask({ action: verdicts.ACTION.STAND,
+      about: require('./agent_question').gather({
+        relationshipId: relationshipId, only: 'chain' }),
+      questions: [{ operation: operation, resource: resource }] }).ok;
     helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
     return yes;
   }
@@ -707,7 +668,9 @@ class AgentApprovals {
    * asks the same.
    *
    * @param issue - `agentId`, the live `relationship`, `sessionId`,
-   *   `scopes`, `audiences`, `transaction`, `risk` and `hostId`
+   *   `scopes`, `audiences`, `transaction`, `risk`, `hostId`, `door` and
+   *   `grant`; and `lastRefusal`, whatever else can still refuse the token,
+   *   asked before the approval is spent
    * @returns a promise of `{ ok: true }`, or `{ ok: false, code, error,
    *   sentence }`
    */
@@ -726,14 +689,22 @@ class AgentApprovals {
         approval: issue.relationship.approval,
         subject: renewal.root(relationshipId),
         risk: String(issue.risk || ''), hostId: hostId,
-        // Read again at the spend. The person can take an hour, and a
+        // Asked again at the spend. The person can take an hour, and a
         // delegation, an agent or a session can end, or be held, meanwhile.
+        // Whether this was approved is the row's to say, and it is read
+        // beside this: what the policy is told is what would be spent.
         refusal: function (): Json {
-          const code = renewal.ended({ relationshipId: relationshipId,
-            sessionId: issue.sessionId, sts_agent: issue.agentId });
-          return code ? errorCodes.mark({ ok: false, errors: [
-            'The delegation, the agent or its session has ended.'] }, code)
-            : renewal.hold(issue.agentId, relationshipId, hostId);
+          return require('./agent_issuance').mayIssue({
+            agentId: issue.agentId, relationshipId: relationshipId,
+            sessionId: issue.sessionId, audience: issue.audiences[0],
+            // A GNAP location is on either list of a delegation.
+            [issue.door === 'gnap' ? 'targets' : 'audiences']:
+              issue.audiences, scopes: issue.scopes,
+            hostIds: hostId ? [hostId] : [], door: issue.door,
+            grant: issue.grant, approval: issue.transaction && {
+              operation: issue.transaction.actions[0],
+              resource: issue.transaction.identifier } }) ||
+            (issue.lastRefusal ? issue.lastRefusal() : null);
         }
       });
     } catch (e) {

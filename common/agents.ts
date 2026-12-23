@@ -322,9 +322,6 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 
 const AGENT_NOT_ACTIVE = 'That agent is not active.';
 
-// More hops than any delegation's depth allows, so a loop ends.
-const CHAIN_MAX = 64;
-
 const CANNOT_DELEGATE =
   'A restricted agent cannot delegate further.';
 
@@ -4486,68 +4483,53 @@ class Agents {
   issuanceRefusal(agentId: unknown, relationship: Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering Agents.issuanceRefusal().");
-    const delegations = require('./agent_delegations');
-    const self = this;
-    const live = function (party: unknown): boolean {
-      const now = self.lifecycleOf(party);
-      return now === 'active' || now === 'restricted';
-    };
-    let ok = live(agentId);
-    let row = relationship;
-    let hops = 0;
-    while (ok && row) {
-      hops += 1;
-      ok = hops <= CHAIN_MAX && (!self.lifecycleOf(row.delegator) ||
-        live(row.delegator));
-      if (ok && row.parent) {
-        const above = delegations.read(String(row.parent));
-        row = above && above.ok === true ? above.relationship : null;
-        ok = !!row;
-      } else {
-        row = null;
-      }
-    }
-    const out = ok ? this.attestationRefusal(agentId) :
-      this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
+    const verdicts = require('../xacml/agent_verdicts');
+    const verdict = verdicts.ask({ action: verdicts.ACTION.RUN,
+      about: require('./agent_question').gather({
+        agentId: String(agentId || ''),
+        relationshipId: String((relationship && relationship.id) || ''),
+        only: 'agent' }) });
+    const code = verdict.refused ? verdict.refused.code : '';
+    const out = verdict.ok ? null : this.refuse(code,
+      code === 'STS-AGENT-0372' ? STALE_USE : AGENT_NOT_ACTIVE);
     log.debug("Leaving Agents.issuanceRefusal(). " + !out);
     return out;
   }
 
   /**
-   * Whether the agent's workload evidence is too old for a use, or missing
-   * where this realm's security administrator requires it.
+   * An agent's credentials and what its workload evidence is worth now.
    *
-   * With a digest stored, one of them must still be fresh, whatever the
-   * option says; with none stored the option decides. A digest of a revoked
-   * credential does not count as fresh. An option or a record that cannot
-   * be read refuses. The relationship is not changed by any of this.
-   *
-   * @param agentId - the agent using it, as a urn or a DN
-   * @returns the refusal, or null
+   * @param held - the agent's record
+   * @returns the credentials; `none` where no digest is stored, `fresh` where
+   *   one of a credential nobody revoked is current, and `stale` otherwise;
+   *   and whether the realm requires one. Null when either cannot be read
    */
-  attestationRefusal(agentId: unknown): Json | null {
+  evidenceOf(held: Held): { credentials: Cred[], state: string,
+      required: boolean } | null {
     const { log } = this.deps;
-    log.debug("Entering Agents.attestationRefusal().");
-    let ok = false;
+    log.debug("Entering Agents.evidenceOf().");
+    const bundle = Agents.bundle(held.records);
+    let required: boolean | Json = null;
     try {
-      const named = require('./agent_delegations').AgentDelegations
-        .party(agentId);
-      const held = named && named.kind === 'agent' ?
-        this.one(String(named.identity).slice('agent:'.length)) : null;
-      const bundle = held ? Agents.bundle(held.records) : null;
-      const now = Date.now();
-      ok = !!bundle && (bundle.attestations.length > 0 ?
-        bundle.credentials.some(function (cred: Cred): boolean {
-          return cred.status !== 'revoked' &&
-            Agents.currentDigest(bundle, cred.id, now);
-        }) : this.attestationRequired() === false);
+      required = this.attestationRequired();
     } catch (e) {
-      log.debug("Caught in Agents.attestationRefusal(): " +
+      // Null below: what cannot be read is not the option being off.
+      log.debug("Caught in Agents.evidenceOf(): " +
         ((e && (e as Error).message) || e));
-      ok = false;
     }
-    const out = ok ? null : this.refuse('STS-AGENT-0372', STALE_USE);
-    log.debug("Leaving Agents.attestationRefusal(). " + ok);
+    if (!bundle || typeof required !== 'boolean') {
+      log.debug("Leaving Agents.evidenceOf(). Unreadable.");
+      return null;
+    }
+    const now = Date.now();
+    const fresh = bundle.credentials.some(function (cred: Cred): boolean {
+      return cred.status !== 'revoked' &&
+        Agents.currentDigest(bundle, cred.id, now);
+    });
+    const out = { credentials: bundle.credentials, required: required,
+      state: !bundle.attestations.length ? 'none'
+        : (fresh ? 'fresh' : 'stale') };
+    log.debug("Leaving Agents.evidenceOf(). " + out.state);
     return out;
   }
 
@@ -4733,7 +4715,8 @@ class Agents {
     known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
       if (!bundle) {
-        return;
+        // It may hold this client, and nobody can say.
+        throw new Error('the credentials of an agent could not be read');
       }
       let counts = false;
       bundle.credentials.forEach(function (cred: Cred): void {
@@ -5109,7 +5092,7 @@ export = {
   lifecycleOf: slot.forward('lifecycleOf'),
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
-  attestationRefusal: slot.forward('attestationRefusal'),
+  evidenceOf: slot.forward('evidenceOf'),
   ownership: slot.forward('ownership'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
