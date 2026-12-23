@@ -75,6 +75,7 @@ impl sts_oauth::signin::MechanismPolicy for NamedPolicies {
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    pub signals: crate::account_events::Signals,
     /// THE SERVICE'S claims, the ones every family is handed
     /// (`FamilyDeps.claims`): a code, a rotated refresh token, a proof's
     /// `jti`, a device code and a pushed request are each used once
@@ -144,6 +145,10 @@ pub struct OAuthStack {
     pub console_claim: Arc<crate::admin_api::ConsoleClaim>,
     /// `/oauth2/logout` (RP-Initiated Logout 1.0).
     pub logout: Arc<sts_oauth::logout_endpoint::LogoutEndpoint>,
+    /// The subject each client is told (OpenID Connect Core section 8).
+    pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
+    /// What the rest of the service asks of GNAP, declared after it.
+    pub gnap: crate::family_gnap::Seam,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
 }
@@ -879,6 +884,7 @@ impl OAuthStack {
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
         let directory = Arc::new(Mutex::new(Directory::new(&root)));
+        let gnap = crate::family_gnap::Seam::default();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {
@@ -888,7 +894,11 @@ impl OAuthStack {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            crate::solo::AuditedEffects::new(parts.audit.clone()),
+            crate::solo::AuditedEffects::new(
+                parts.audit.clone(),
+                parts.signals.clone(),
+                gnap.clone(),
+            ),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =
@@ -1142,7 +1152,11 @@ impl OAuthStack {
                 parts.claims.clone(),
                 Arc::new(sts_core::time::now_ms_f64),
                 Arc::new(UserCodeOf(parts.directory_ports.clone())),
-                crate::solo::AuditedEffects::new(parts.audit.clone()),
+                crate::solo::AuditedEffects::new(
+                    parts.audit.clone(),
+                    parts.signals.clone(),
+                    gnap.clone(),
+                ),
             )),
             consents: Some(consents.clone()),
             offers: Default::default(),
@@ -1268,6 +1282,8 @@ impl OAuthStack {
             ),
             console_claim,
             logout,
+            pairwise,
+            gnap,
             used,
             settings,
             mode,

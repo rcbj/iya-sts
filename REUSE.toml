@@ -177,6 +177,8 @@ SPDX-License-Identifier = "MIT"
 path = [
   "common/crypto_impl/contexts/credentials_v1.json",
   "common/crypto_impl/contexts/credentials_v2.json",
+  "rust/crates/sts-crypto/contexts/credentials_v1.json",
+  "rust/crates/sts-crypto/contexts/credentials_v2.json",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "World Wide Web Consortium (W3C)"

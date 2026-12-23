@@ -281,6 +281,8 @@ pub struct NewSignIn {
     /// The digest of the cookie that binds it to one browser.
     pub binding_digest: String,
     pub complete_path: String,
+    /// The DIDs this realm issues credentials under.
+    pub issuer_dids: Vec<String>,
     pub formats: Vec<String>,
     pub response_mode: String,
     pub ttl_ms: i64,
@@ -356,6 +358,10 @@ pub struct SignIn {
     pub complete_path: String,
     pub enrol: String,
     pub did_act: String,
+    /// Every identifier this realm issues credentials under, one of which
+    /// an `ldp_vc` must disclose as its issuer.
+    #[serde(default)]
+    pub issuers: Vec<String>,
     pub dc_api: Option<DcApi>,
     /// The digest of the code the browser returns with, or empty.
     pub response_code_digest: String,
@@ -540,6 +546,9 @@ impl Requests<'_> {
             expires_ms: new.now_ms + ttl_ms,
             verdict: None,
             sign_in: new.sign_in.map(|one| SignIn {
+                issuers: std::iter::once(new.base.to_string())
+                    .chain(one.issuer_dids)
+                    .collect(),
                 authn_id: one.authn_id,
                 mfa_id: one.mfa_id,
                 binding_digest: one.binding_digest,

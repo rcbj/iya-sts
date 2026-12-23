@@ -104,6 +104,25 @@ pub mod transfer {
         ["hold", "relay", "serve", "refuse", "release", "withhold"];
 }
 
+/// `GNAP_RIGHT_ATTRIBUTE`: the question about one GNAP access right.
+pub mod gnap_right {
+    pub const ACTION: &str = "issue-gnap-right";
+    pub const OBLIGATION: &str = "urn:sts:xacml:obligation:gnap-right";
+    pub const VERDICT: &str = "urn:sts:xacml:gnap-right-verdict";
+    pub const CODE: &str = "urn:sts:xacml:gnap-right-code";
+    pub const DROP_ACTION: &str = "urn:sts:xacml:gnap-right-drop-action";
+    pub const DROP_LOCATION: &str = "urn:sts:xacml:gnap-right-drop-location";
+    pub const DROP_DATATYPE: &str = "urn:sts:xacml:gnap-right-drop-datatype";
+    pub const DROP_PRIVILEGE: &str = "urn:sts:xacml:gnap-right-drop-privilege";
+    pub const MAX_LIFETIME: &str = "urn:sts:xacml:gnap-right-max-lifetime";
+    pub const INTERACTION: &str = "urn:sts:xacml:gnap-right-interaction";
+    pub const REQUIRED_ACR: &str = "urn:sts:xacml:gnap-right-acr";
+    /// The least demanding first.
+    pub const INTERACTIONS: [&str; 3] = ["none", "skippable", "always"];
+    /// The least severe first.
+    pub const VERDICTS: [&str; 3] = ["keep", "narrow", "refuse"];
+}
+
 /// `PASSKEY_ATTRIBUTE`: the passkey question and its obligation.
 pub mod passkey {
     pub const REGISTER_ACTION: &str = "register-passkey";
@@ -292,6 +311,45 @@ pub mod signal_response {
 
 /// Every row above, as `(table, member, value)`, for the comparison.
 pub const TABLES: &[(&str, &str, &str)] = &[
+    ("GNAP_RIGHT_ATTRIBUTE", "ACTION", gnap_right::ACTION),
+    ("GNAP_RIGHT_ATTRIBUTE", "OBLIGATION", gnap_right::OBLIGATION),
+    ("GNAP_RIGHT_ATTRIBUTE", "VERDICT", gnap_right::VERDICT),
+    ("GNAP_RIGHT_ATTRIBUTE", "CODE", gnap_right::CODE),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "DROP_ACTION",
+        gnap_right::DROP_ACTION,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "DROP_LOCATION",
+        gnap_right::DROP_LOCATION,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "DROP_DATATYPE",
+        gnap_right::DROP_DATATYPE,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "DROP_PRIVILEGE",
+        gnap_right::DROP_PRIVILEGE,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "MAX_LIFETIME",
+        gnap_right::MAX_LIFETIME,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "INTERACTION",
+        gnap_right::INTERACTION,
+    ),
+    (
+        "GNAP_RIGHT_ATTRIBUTE",
+        "REQUIRED_ACR",
+        gnap_right::REQUIRED_ACR,
+    ),
     ("ISSUANCE_ATTRIBUTE", "SCOPE_GATED", issuance::SCOPE_GATED),
     (
         "ISSUANCE_ATTRIBUTE",

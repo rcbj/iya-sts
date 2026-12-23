@@ -44,6 +44,15 @@ impl Checks {
         self.0.extend_from_slice(&more.0);
     }
 
+    /// The same, each under a name that says whose check it is.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn extend_named(&mut self, prefix: &str, more: &Checks) {
+        self.0.extend(more.0.iter().map(|one| Check {
+            name: Cow::Owned(format!("{prefix}{}", one.name)),
+            ..one.clone()
+        }));
+    }
+
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn ok(&self) -> bool {
         !self.0.is_empty() && self.0.iter().all(|one| one.ok)
