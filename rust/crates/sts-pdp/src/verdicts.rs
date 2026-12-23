@@ -4,8 +4,9 @@
 //! The verdicts the issuance policy gives besides Permit and Deny, each in
 //! an obligation: what to do with a scope, whether a token may be exchanged
 //! and as what, whether a session may be held or served across a
-//! jurisdiction, whether a passkey may be registered or used
-//! (`xacml/xacml_{scope,exchange,transfer,passkey}_verdicts.js`).
+//! jurisdiction, whether a passkey may be registered or used, and which
+//! GNAP access rights are issued
+//! (`xacml/xacml_{scope,exchange,transfer,passkey,gnap_right}_verdicts`).
 //!
 //! **THE POLICY IN FORCE IS ASKED FIRST, THEN THE BUILT-IN ONE.** A realm's
 //! own policy written before a question existed says nothing about it, and
@@ -28,7 +29,9 @@ use crate::js::{self, get, strings, text, truthy};
 use crate::passkey_rules;
 use crate::request;
 use crate::store::Snapshot;
-use crate::vocabulary::{exchange as ex, passkey as pk, scope, transfer as tr};
+use crate::vocabulary::{
+    exchange as ex, gnap_right as gr, passkey as pk, scope, transfer as tr,
+};
 
 /// Whose verdict it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -656,4 +659,201 @@ pub fn passkey(panel: &Panel<'_>, q: &Value) -> PasskeyVerdict {
         answer.verdict
     );
     answer
+}
+
+// ---- GNAP access rights ---------------------------------------------------
+
+/// What to do with one access right.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GnapRightVerdict {
+    pub id: String,
+    /// `keep`, `narrow` or `refuse`.
+    pub verdict: String,
+    pub code: String,
+    /// The values taken off `actions`, `locations`, `datatypes` and
+    /// `privileges`.
+    pub drop: [Vec<String>; 4],
+    pub max_lifetime_s: Option<f64>,
+    /// `none`, `skippable`, `always`, or empty where nothing said.
+    pub interaction: String,
+    /// The levels the approving session must meet, every one.
+    pub acr: Vec<String>,
+    pub decided_by: DecidedBy,
+}
+
+/// The dimensions of [`GnapRightVerdict::drop`], in order.
+pub const DROPPED: [&str; 4] =
+    ["actions", "locations", "datatypes", "privileges"];
+
+impl GnapRightVerdict {
+    /// What is answered where no policy decided: a right is not issued
+    /// because the engine broke.
+    pub fn undecided(id: String) -> GnapRightVerdict {
+        GnapRightVerdict {
+            id,
+            verdict: "refuse".to_string(),
+            code: codes::STS_GNAP_0816.to_string(),
+            drop: Default::default(),
+            max_lifetime_s: None,
+            interaction: String::new(),
+            acr: Vec::new(),
+            decided_by: DecidedBy::Nothing,
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        let drop: js::Object = DROPPED
+            .iter()
+            .zip(&self.drop)
+            .map(|(name, values)| (name.to_string(), json!(values)))
+            .collect();
+        json!({
+            "id": self.id, "verdict": self.verdict, "code": self.code,
+            "drop": drop,
+            "maxLifetimeS": self.max_lifetime_s.map(js::json_number),
+            "interaction": self.interaction, "acr": self.acr,
+            "decidedBy": self.decided_by.as_str(),
+        })
+    }
+}
+
+/// `requestFor(question, facts)` of the access right question.
+pub fn gnap_right_request(q: &Value, facts: &Value) -> Request {
+    let subject = get(q, "subject");
+    let mut req = new_request();
+    let name = text(subject.and_then(|s| get(s, "name")));
+    let id = text(get(facts, "right").and_then(|r| get(r, "id")));
+    req.principal(&name, Some(kind_of(subject)))
+        .target(&id, None)
+        .requested_action(gr::ACTION);
+    request::gnap_right(&mut req, facts);
+    req.category(category::ENVIRONMENT);
+    let of = |name: &str| text(get(q, name));
+    let protocol = of("protocol");
+    if !protocol.is_empty() {
+        req.protocol(Some(&protocol));
+    }
+    let mode = of("mode");
+    if !mode.is_empty() {
+        req.mode(Some(&mode));
+    }
+    let stage = of("stage");
+    if !stage.is_empty() {
+        req.stage(Some(&stage));
+    }
+    if let Some(settings) = get(q, "settings").and_then(Value::as_object) {
+        for (key, value) in settings {
+            request::setting(&mut req, key, Some(value));
+        }
+    }
+    req.build()
+}
+
+/// `verdictOf()`: every obligation about the right, merged — the most
+/// severe verdict, the values dropped together, the shortest lifetime, the
+/// most demanding interaction and every level asked for. A word nobody
+/// knows refuses, or asks the person.
+fn gnap_right_verdict_of(answer: &Response) -> Option<GnapRightVerdict> {
+    let mut out = GnapRightVerdict::undecided(String::new());
+    out.verdict = "keep".to_string();
+    out.code = String::new();
+    let rank = |word: &str| {
+        gr::VERDICTS
+            .iter()
+            .position(|one| *one == word)
+            .unwrap_or(2)
+    };
+    let asking =
+        |word: &str| gr::INTERACTIONS.iter().position(|one| *one == word);
+    let mut found = false;
+    let about = answer
+        .obligations
+        .iter()
+        .filter(|one| one.id == gr::OBLIGATION);
+    for obligation in about {
+        found = true;
+        let mut verdict = assigned(obligation, gr::VERDICT).to_string();
+        let mut code = assigned(obligation, gr::CODE).to_string();
+        if !gr::VERDICTS.contains(&verdict.as_str()) {
+            verdict = "refuse".to_string();
+            if code.is_empty() {
+                code = codes::STS_GNAP_0815.to_string();
+            }
+        }
+        if rank(&verdict) > rank(&out.verdict) {
+            out.verdict = verdict;
+            out.code = code;
+        } else if verdict == out.verdict && out.code.is_empty() {
+            out.code = code;
+        }
+    }
+    if !found {
+        return None;
+    }
+    let every = |id: &str| all_assigned(answer, gr::OBLIGATION, id);
+    for (into, id) in out.drop.iter_mut().zip([
+        gr::DROP_ACTION,
+        gr::DROP_LOCATION,
+        gr::DROP_DATATYPE,
+        gr::DROP_PRIVILEGE,
+    ]) {
+        for value in every(id) {
+            if !into.contains(&value) {
+                into.push(value);
+            }
+        }
+    }
+    for said in every(gr::INTERACTION) {
+        let known = asking(&said).is_some();
+        let wanted = if known { said } else { "always".to_string() };
+        if out.interaction.is_empty()
+            || asking(&wanted) > asking(&out.interaction)
+        {
+            out.interaction = wanted;
+        }
+    }
+    for level in every(gr::REQUIRED_ACR) {
+        if !level.is_empty() && !out.acr.contains(&level) {
+            out.acr.push(level);
+        }
+    }
+    for said in every(gr::MAX_LIFETIME) {
+        let seconds =
+            js::number_of_text(&said).filter(|n| n.fract() == 0.0 && *n > 0.0);
+        if let Some(seconds) = seconds {
+            let held = out.max_lifetime_s.unwrap_or(f64::INFINITY);
+            out.max_lifetime_s = Some(held.min(seconds));
+        }
+    }
+    if out.verdict == "keep" && out.drop.iter().any(|one| !one.is_empty()) {
+        out.verdict = "narrow".to_string();
+    }
+    Some(out)
+}
+
+/// `decide()` of the access right question: a verdict for every right, and
+/// a right nobody decided on is refused.
+pub fn gnap_rights(panel: &Panel<'_>, q: &Value) -> Vec<GnapRightVerdict> {
+    let rights = get(q, "rights").and_then(Value::as_array);
+    let each = rights.into_iter().flatten().map(|facts| {
+        let id = text(get(facts, "right").and_then(|r| get(r, "id")));
+        let request = gnap_right_request(q, facts);
+        match panel.ask(&request, gnap_right_verdict_of) {
+            Some((found, decided_by)) => GnapRightVerdict {
+                id,
+                decided_by,
+                ..found
+            },
+            None => {
+                tracing::warn!(
+                    "{}xacml: no issuance policy, not even the built-in one, \
+                     gave a verdict on the GNAP access right \"{id}\"; it is \
+                     REFUSED.",
+                    tag(codes::STS_XACML_0168),
+                );
+                GnapRightVerdict::undecided(id)
+            }
+        }
+    });
+    each.collect()
 }

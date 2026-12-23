@@ -105,6 +105,10 @@ fn every_verdict_is_nodes() {
             }
             "exchange" => verdicts::exchange(panel, q).to_json(),
             "transfer" => verdicts::transfer(panel, q).to_json(),
+            "gnap" => {
+                let all = verdicts::gnap_rights(panel, q);
+                json!(all.iter().map(|v| v.to_json()).collect::<Vec<_>>())
+            }
             _ => verdicts::passkey(panel, q).to_json(),
         };
         let name = "role-issuance";
@@ -147,6 +151,13 @@ fn every_verdict_is_nodes() {
                 request_json(&request)
             }
             "transfer" => request_json(&verdicts::transfer_request(q)),
+            "gnap" => {
+                let rights = q["rights"].as_array().unwrap().iter();
+                let each = rights.map(|facts| {
+                    request_json(&verdicts::gnap_right_request(q, facts))
+                });
+                json!(each.collect::<Vec<_>>())
+            }
             _ => request_json(&verdicts::passkey_request(q)),
         };
         d.check(&format!("{what} request"), &request, &row["request"]);

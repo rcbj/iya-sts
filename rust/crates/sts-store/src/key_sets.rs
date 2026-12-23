@@ -33,6 +33,7 @@ use openssl::sha::sha256;
 use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_crypto::bbs;
 use sts_crypto::keys::JwsKey;
 use sts_crypto::secrets::dek_id_of;
 
@@ -309,6 +310,7 @@ pub fn joined_members(stored: &Json, offered: &Json) -> Option<Json> {
 }
 
 const CREDENTIAL_SIGNERS: &str = "credentialSigners";
+const BBS_KEY: &str = "bbsKey";
 
 fn signer_rows(blob: &Json) -> &[Json] {
     blob.get(CREDENTIAL_SIGNERS)
@@ -496,6 +498,51 @@ impl KeySets {
         Ok(kept)
     }
 
+    /// `bbsKeyFor()`: the realm's set WITH its BBS key, made on first use
+    /// and joined as [`KeySets::with_pq_keys`] joins those: a pair this
+    /// process made and another's was stored before is dropped, because
+    /// every node signs with, and publishes, one key.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn with_bbs_key(&self, realm: &str) -> Result<KeySet, String> {
+        let set = self.open_or_make(realm).await?;
+        if set.bbs_key().is_some() {
+            return Ok(set);
+        }
+        let _one = self.making.lock().await;
+        // The store first: another process may have made it meanwhile.
+        if self.durable() {
+            self.adopt(&dek_realm(realm)).await?;
+        }
+        let set = self
+            .open(realm)
+            .ok_or("no key set is held for this realm")?;
+        if set.bbs_key().is_some() {
+            return Ok(set);
+        }
+        let made = tokio::task::spawn_blocking(bbs::generate_key_pair)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        let mut offered = set.blob;
+        offered[BBS_KEY] = serde_json::json!({
+            "secretKey": STANDARD.encode(&made.secret),
+            "publicKey": STANDARD.encode(&made.public),
+        });
+        let kept = self.join(realm, &offered).await?;
+        let held = kept.bbs_key().ok_or("the BBS key was not kept")?;
+        tracing::info!(
+            "The \"{}\" realm signs with the BBS key {}{}.",
+            dek_realm(realm),
+            bbs::kid_of(&held.public),
+            if held.public == made.public {
+                ", which was made here"
+            } else {
+                ": another process made it first"
+            }
+        );
+        Ok(kept)
+    }
+
     /// `joinCredentialSigners()`: the realm's dedicated credential signers
     /// gain `rows`. A slot another process filled first keeps that
     /// process's key, so the caller signs with what is answered and not
@@ -615,6 +662,10 @@ impl KeySets {
     /// Opens a stored row, or says why it will not open — THE MOST
     /// IMPORTANT ERROR HERE: the likely cause is the wrong key-encryption
     /// key, and the wrong response is to make a new signing key.
+    ///
+    /// One row of the table the key sets and the certificate authorities
+    /// share, by its key, which says which of the two it is: each is sealed
+    /// under a data key of its own class, and read as the class it is.
     fn open_row(&self, realm: &str, cipher: &str) -> Result<Json, String> {
         if dek_id_of(cipher).is_none() {
             return Err(format!(
@@ -625,7 +676,12 @@ impl KeySets {
                 realm
             ));
         }
-        let plain = self.keys.open(cipher, LABEL).ok_or_else(|| {
+        let label = if realm.starts_with(PKI_ROW_PREFIX) {
+            PKI_LABEL
+        } else {
+            LABEL
+        };
+        let plain = self.keys.open(cipher, label).ok_or_else(|| {
             format!(
                 "{}the stored key material for the \"{}\" realm could not be decrypted. The key-encryption key is \
                  almost certainly not the one it was encrypted with (provider: file). This service will NOT start \
@@ -1454,17 +1510,105 @@ impl KeySet {
         Ok((key, kid))
     }
 
+    /// `deserialiseBbsKey()`: the pair the realm signs `ldp_vc` with now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bbs_key(&self) -> Option<bbs::BbsKeyPair> {
+        let half = |name: &str| {
+            let text = self.blob.get(BBS_KEY)?.get(name)?.as_str()?;
+            STANDARD.decode(text).ok().filter(|held| !held.is_empty())
+        };
+        Some(bbs::BbsKeyPair {
+            secret: half("secretKey")?,
+            public: half("publicKey")?,
+        })
+    }
+
+    /// The BBS keys that are not the current one and still verify, as
+    /// `bbsGenerations()` lists them: kid, role and public half.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn standby_bbs_keys(
+        &self,
+        now_ms: f64,
+    ) -> Vec<(String, String, Vec<u8>)> {
+        let text = |one: &Json, name: &str| {
+            one.get(name).and_then(Json::as_str).map(str::to_string)
+        };
+        self.live_standby_rows(now_ms, |one| one["unit"] == "bbs:BBS")
+            .into_iter()
+            .filter_map(|one| {
+                let public = text(one, "publicKeyB64")?;
+                Some((
+                    text(one, "kid")?,
+                    text(one, "role")?,
+                    STANDARD.decode(public).ok()?,
+                ))
+            })
+            .collect()
+    }
+
     /// `standbyOf()` filtered by `standbyLive()`: a `next` key, and a
     /// retired one still within its grace, of one unit (`jose:RS256`,
     /// `jose:ES256:P-256`), `next` first and then the most recently retired.
     fn live_standby(&self, unit: &str, now_ms: f64) -> Vec<(String, String)> {
+        self.live_standby_rows(now_ms, |one| one["unit"] == unit)
+            .into_iter()
+            .filter_map(|one| {
+                Some((
+                    one.get("kid")?.as_str()?.to_string(),
+                    one.get("certPem")?.as_str()?.to_string(),
+                ))
+            })
+            .collect()
+    }
+
+    /// The other live generations of the realm's XML key
+    /// (`ownRsaCertificates('xml')`), by kid and the certificate each was
+    /// made with: `next` is published before it signs, and a retired one
+    /// for as long as something it signed may still be read.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn standby_xml_certificates(
+        &self,
+        now_ms: f64,
+    ) -> Vec<(String, String)> {
+        self.live_standby("xml:RS256", now_ms)
+    }
+
+    /// `ownRsaDecryptionKeys('xml')`: the private keys that may open what a
+    /// partner encrypted to this realm, as PEM: the XML key, the signing
+    /// key, then each live generation of either, so that something encrypted
+    /// to a certificate fetched before a rotation still opens.
+    ///
+    /// Not here yet: the XML group's key and the pinned ones, which no set
+    /// this runtime makes holds.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn xml_decryption_keys(&self, now_ms: f64) -> Vec<String> {
+        let current = ["/xmlKey/privateKeyPem", "/privateKeyPem"]
+            .into_iter()
+            .filter_map(|at| self.blob.pointer(at));
+        let standby = self
+            .live_standby_rows(now_ms, |one| one["kind"] == "rsa")
+            .into_iter()
+            .filter_map(|one| one.get("privateKeyPem"));
+        current
+            .chain(standby)
+            .filter_map(Json::as_str)
+            .filter(|pem| !pem.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn live_standby_rows(
+        &self,
+        now_ms: f64,
+        wanted: impl Fn(&Json) -> bool,
+    ) -> Vec<&Json> {
         let mut out: Vec<&Json> = self
             .blob
             .pointer("/generations/standby")
             .and_then(Json::as_array)
             .into_iter()
             .flatten()
-            .filter(|one| one.get("unit").and_then(Json::as_str) == Some(unit))
+            .filter(|one| wanted(one))
             .filter(|one| {
                 let until = one
                     .get("retiredUntil")
@@ -1492,14 +1636,7 @@ impl KeySet {
                     .unwrap_or(std::cmp::Ordering::Equal),
             )
         });
-        out.into_iter()
-            .filter_map(|one| {
-                Some((
-                    one.get("kid")?.as_str()?.to_string(),
-                    one.get("certPem")?.as_str()?.to_string(),
-                ))
-            })
-            .collect()
+        out
     }
 
     /// `ownRsaCertificates('jose')`: the set's RSA key, then its live

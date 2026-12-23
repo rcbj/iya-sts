@@ -67,6 +67,7 @@ pub mod qr;
 pub mod repeats;
 pub mod scripts;
 pub mod shell;
+pub mod step_address;
 pub mod surfaces;
 
 use std::sync::{Arc, Mutex, RwLock};
@@ -102,6 +103,27 @@ pub struct RequestRealm(pub Arc<sts_core::realm::Realm>);
 pub fn mark(mut response: Response, code: ErrorCode) -> Response {
     response.extensions_mut().insert(code);
     response
+}
+
+/// On a 5xx that is a protocol's REFUSAL and no failure of this service (a
+/// SOAP fault, which SOAP 1.1 section 6.2 sends with a 500): what the
+/// request recorded is kept, as it is for a 4xx (`noteRefusal()`).
+#[derive(Clone, Copy, Debug)]
+struct RefusedInFull;
+
+/// Marks an answer as a refusal, whatever its status.
+// A hot path: every such refusal; no span.
+pub fn refused_in_full(mut response: Response) -> Response {
+    response.extensions_mut().insert(RefusedInFull);
+    response
+}
+
+/// Whether what a request wrote is undone with this answer: it failed, and
+/// was not refused.
+// A hot path: every response; no span.
+pub fn undoes(response: &Response) -> bool {
+    response.status().is_server_error()
+        && response.extensions().get::<RefusedInFull>().is_none()
 }
 
 /// The error code a response was marked with.
@@ -626,6 +648,7 @@ pub struct HttpLayer {
     /// row, as before the audit slice.
     audit: RwLock<Option<Arc<sts_audit::AuditLog>>>,
     actors: RwLock<Option<Arc<dyn call_log::ActorResolver>>>,
+    steps: RwLock<Option<Arc<dyn step_address::StepApplications>>>,
     repeat_doors: repeats::Doors,
     csp_reports: csp_reports::CspReports,
     refusals: method_refusal::Told,
@@ -668,6 +691,7 @@ impl HttpLayer {
             }),
             audit: RwLock::new(None),
             actors: RwLock::new(None),
+            steps: RwLock::new(None),
             repeat_doors: repeats::Doors::default(),
             csp_reports: csp_reports::CspReports::default(),
             refusals: method_refusal::Told::default(),
@@ -686,6 +710,15 @@ impl HttpLayer {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_actor_resolver(&self, r: Arc<dyn call_log::ActorResolver>) {
         if let Ok(mut slot) = self.actors.write() {
+            *slot = Some(r);
+        }
+    }
+
+    /// Fills what names the application a sign-in step is for
+    /// (`authn.stepApplication()`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_steps(&self, r: Arc<dyn step_address::StepApplications>) {
+        if let Ok(mut slot) = self.steps.write() {
             *slot = Some(r);
         }
     }
@@ -956,18 +989,23 @@ async fn serve(
     let query = call_log::query_map(request.uri().query().unwrap_or(""));
     let peer = request.extensions().get::<client_address::Peer>().copied();
     let address = layer.client_address_of(request.headers(), peer.as_ref());
-    let (actor, session) = layer
-        .actors
-        .read()
-        .ok()
-        .and_then(|a| a.clone())
-        .map(|r| r.actor_of(request.headers()))
-        .unwrap_or_default();
     let realm = layer
         .registry
         .match_path(request.uri().path())
         .map(|found| found.realm.clone());
-    let state = call_log::CallState::new(Some(log.clone()));
+    let resolver = layer.actors.read().ok().and_then(|a| a.clone());
+    let asker = resolver.map(|resolver| {
+        let mut headers = request.headers().clone();
+        let over_tls =
+            request.extensions().get::<cookie_wire::OverTls>().is_some();
+        cookie_wire::on_request(&mut headers, layer.wire_rules(over_tls));
+        call_log::Asker {
+            resolver,
+            headers,
+            realm: realm.clone(),
+        }
+    });
+    let state = call_log::CallState::new(Some(log.clone()), asker);
     let response = call_log::CALL
         .scope(
             state.clone(),
@@ -983,6 +1021,11 @@ async fn serve(
         .ok()
         .and_then(|b| b.clone())
         .map_or((String::new(), None), |(t, b)| (t, Some(b)));
+    let (actor, session) = state
+        .asker
+        .as_ref()
+        .map(call_log::Asker::who)
+        .unwrap_or_default();
     let exchange = sts_audit::HttpExchange {
         method,
         original_url,
@@ -1023,7 +1066,11 @@ async fn serve_inner(
     request.extensions_mut().insert(OriginalPath(path.clone()));
     let found = layer.registry.match_path(&path);
     let response = match found {
-        None => inner(layer.clone(), request, next).await,
+        None => {
+            let mut response = inner(layer.clone(), request, next).await;
+            layer.hide_step(&mut response);
+            response
+        }
         Some(found) => {
             let query = request
                 .uri()
@@ -1045,8 +1092,10 @@ async fn serve_inner(
             let registry = layer.registry.clone();
             let layer = layer.clone();
             realm::run(realm, async move {
-                let response = inner(layer, request, next).await;
-                put_prefix_back(&registry, response).await
+                let answered = inner(layer.clone(), request, next).await;
+                let mut response = put_prefix_back(&registry, answered).await;
+                layer.hide_step(&mut response);
+                response
             })
             .await
         }

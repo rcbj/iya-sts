@@ -166,6 +166,16 @@ impl LiveCopy {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Has the next refill put back everything the copy shows of an
+    /// operation that has not ended, before it lays the caller's own over
+    /// it. For a copy several operations look at in turn, none of which may
+    /// see what another has not committed.
+    // A hot path (every token issued), so it carries no span.
+    pub fn forget_uncommitted(&self) {
+        let shown: Vec<_> = self.uncommitted().iter().cloned().collect();
+        self.undone.add(shown);
+    }
+
     // A hot path (every access decision), so it carries no span.
     /// Whether any entry a test holds of, by realm and key, is not as it is
     /// committed: written here and not yet taken back, or by an operation

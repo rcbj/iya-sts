@@ -1962,8 +1962,9 @@ fn type_name_problem(value: &Value) -> String {
     String::new()
 }
 
-// `authorizationDetailsLocationProblem(value)`.
-fn location_problem(value: &Value) -> String {
+/// `authorizationDetailsLocationProblem(value)`, empty for none.
+#[tracing::instrument(level = "debug")]
+pub fn location_problem(value: &Value) -> String {
     let Some(text) = value.as_str().filter(|s| !s.is_empty()) else {
         return "a location is not a non-empty string".into();
     };
@@ -2574,6 +2575,27 @@ pub fn authorization_details_type_of(value: &str) -> Definition {
         }
     }
     out
+}
+
+/// `authorizationDetailsTypeOf(value)` for a reader of the type: the
+/// definition's own members, or why it declares nothing.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn access_type_of(value: &str) -> Result<Map<String, Value>, String> {
+    let checked = authorization_details_type_of(value);
+    if !checked.problem.is_empty() {
+        return Err(checked.problem);
+    }
+    let text = trimmed(value);
+    let mut out = if text.starts_with('{') {
+        parse_like_json(&text)?
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        Map::new()
+    };
+    out.insert("type".into(), Value::String(checked.type_name));
+    Ok(out)
 }
 
 /// `authorizationDetailsAttributeProblem(attribute, value)`.

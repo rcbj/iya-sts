@@ -14,10 +14,14 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_crypto::algorithms::Surface;
+use sts_crypto::data_integrity::bbs2023;
 use sts_crypto::jws_alg::Hash;
+use sts_oid4vc::data_integrity::{sign_document, NewProof};
 use sts_oid4vc::did::{self, RealmDid};
 use sts_oid4vc::js;
+use sts_oid4vc::ldp_vc::BbsKeys as _;
 use sts_oid4vc::mdoc_issue::{post_quantum_algs, MdocIssuer};
+use sts_oid4vc::multikey::{bbs_multikey_of, multikey_of, public_jwk_of};
 use sts_oid4vc::ports::HeldKey;
 use sts_oid4vc::status::{self, Statuses};
 use sts_oid4vc::status_codec::{
@@ -29,7 +33,8 @@ use sts_oid4vc::{VcError, VcResult};
 use super::keys::CREDENTIAL;
 use super::ports::{NoArtifacts, OneApplication, OwnDids, RealmKeys};
 use super::{
-    answer, last_segment, now_ms, plain, pretty, Arrived, Vc, JSON, NO_STORE,
+    answer, compact, last_segment, now_ms, plain, pretty, Arrived, Vc, JSON,
+    NO_STORE,
 };
 
 const DID_JSON: &str = "application/did+json";
@@ -486,11 +491,7 @@ impl Vc {
             self.bitstring_jwt(&asked.base, &asked.origin(), &purpose)
                 .await
         } else {
-            // A Data Integrity proof over RDF is not made here.
-            Err(NoList::Failed(VcError::new(
-                "a list with an embedded Data Integrity proof is not signed \
-                 by this service yet; ask for application/vc+jwt.",
-            )))
+            self.bitstring_ldp(&asked.base, &purpose).await
         };
         let as_type = if form == "jwt" { VC_JWT_TYPE } else { form };
         self.list_answer(as_type, made, true)
@@ -537,10 +538,101 @@ impl Vc {
         self.served(&kind, &bytes, make).await
     }
 
-    /// `GET /bbs/keys/:id`. A key set made here holds no BBS key.
+    /// `bitstringLdp()`: the same list as JSON-LD, with an embedded proof by
+    /// the realm's Ed25519 key, whose did:key is its issuer.
+    async fn bitstring_ldp(
+        &self,
+        base: &str,
+        purpose: &str,
+    ) -> Result<Bytes, NoList> {
+        let settings = &*self.shared.deps.settings;
+        let bytes = self.statuses().bitstring(purpose)?;
+        let make = async {
+            let key = self.keys.ed25519().await?;
+            let jwk = key.public_jwk()?;
+            let multikey = multikey_of(&public_jwk_of(&jwk)?)?;
+            let did = format!("did:key:{multikey}");
+            let uri = status::bitstring_uri(base, purpose);
+            let now = now_ms();
+            let until = now + status::lifetime_s(settings) * 1000;
+            // To the second.
+            let at = |ms: i64| js::iso(ms - ms.rem_euclid(1000));
+            let at = |ms| at(ms).replace(".000Z", "Z");
+            let subject = bitstring_subject(
+                &format!("{uri}#list"),
+                purpose,
+                &encoded_list(&bytes)?,
+                Some(status::ttl_s(settings) * 1000),
+            );
+            let credential = json!({
+                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "id": uri,
+                "type": ["VerifiableCredential",
+                         "BitstringStatusListCredential"],
+                "issuer": did,
+                "validFrom": at(now),
+                "validUntil": at(until),
+                "credentialSubject": subject,
+            });
+            let work = async move {
+                let policy = sts_crypto::signature_policy::installed();
+                let new = NewProof {
+                    cryptosuite: Some("eddsa-rdfc-2022"),
+                    verification_method: Some(&format!("{did}#{multikey}")),
+                    purpose: Some("assertionMethod"),
+                    ..NewProof::default()
+                };
+                sign_document(&credential, &jwk, &key, &new, &*policy, now)
+                    .await
+            };
+            let pool = &self.shared.deps.threads.crypto;
+            let signed = crate::family_kerberos::on_pool(pool, work)
+                .await
+                .map_err(VcError::new)??;
+            let text = serde_json::to_string_pretty(&signed);
+            let text = text.map_err(|e| VcError::new(e.to_string()))?;
+            Ok(Bytes::from(text))
+        };
+        let kind = format!("bsl-ldp-{purpose}");
+        self.served(&kind, &bytes, make).await
+    }
+
+    /// `GET /bbs/keys/:id`: a generation of the realm's BBS key as a
+    /// Multikey, by its kid; `1` is the current one.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn bbs_key(&self, asked: &Arrived) -> Response {
         let id = last_segment(&asked.path);
+        let made = self.keys.generations().await.and_then(|all| {
+            let one = all
+                .into_iter()
+                .enumerate()
+                .find(|(at, one)| one.kid == id || (id == "1" && *at == 0));
+            let Some((_, one)) = one else {
+                return Ok(None);
+            };
+            Ok(Some(json!({
+                "@context": "https://w3id.org/security/multikey/v1",
+                "id": format!("{}/bbs/keys/{id}", asked.base),
+                "type": "Multikey",
+                "controller": asked.base,
+                "cryptosuite": bbs2023::CRYPTOSUITE,
+                "publicKeyMultibase": bbs_multikey_of(&one.public)?,
+                "state": one.role,
+            })))
+        });
+        match made {
+            Ok(Some(body)) => return compact(200, &body),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::error!(
+                    "{}the BBS key could not be read: {e}",
+                    tag(codes::STS_VC_0044)
+                );
+                let (error, said) = ("server_error", e.to_string());
+                let no = codes::STS_VC_0044;
+                return super::refused(500, no, error, &said, &[NO_STORE]);
+            }
+        }
         let said = format!("this realm holds no BBS key \"{id}\"");
         let no = codes::STS_VC_0087;
         super::refused(404, no, "not_found", &said, &[NO_STORE])

@@ -143,7 +143,7 @@ impl Unsigned {
 /// A COSE_Sign1 as COSE_Sign1_Tagged bytes.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn tagged(signed: Cbor) -> VcResult<Vec<u8>> {
-    encode(&Cbor::tagged(TAG_COSE_SIGN1, signed))
+    Ok(encode(&Cbor::tagged(TAG_COSE_SIGN1, signed))?)
 }
 
 /// A COSE_Sign1 whose signature verified.

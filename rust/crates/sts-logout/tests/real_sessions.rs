@@ -360,7 +360,7 @@ fn world_at(product: bool, later_ms: i64) -> World {
         frontchannel: unported.clone(),
         backchannel: unported.clone(),
         wsfed: unported.clone(),
-        saml2: unported.clone(),
+        saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
         federation_slo: unported.clone(),
         oauth2: unported.clone(),
         oid4vc: unported.clone(),

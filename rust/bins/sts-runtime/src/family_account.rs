@@ -16,6 +16,7 @@ mod activation;
 mod certificates;
 mod claim_locales;
 mod factors;
+mod gnap;
 mod grants;
 mod lacking;
 mod offers;
@@ -596,6 +597,8 @@ impl AccountPorts for Account {
             "findDelegateCandidates" => self.delegate_candidates(asked),
             "getDeviceRequest" => self.device_request(asked),
             "answerDeviceRequest" => self.answer_device(asked),
+            "getGnapGrants" => return self.gnap_grants(asked),
+            "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),

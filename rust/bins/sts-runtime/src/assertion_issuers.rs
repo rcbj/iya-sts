@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_authn::ports::People;
+use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_directory::{Directory, Field, LiveIndex};
 use sts_oauth::assertion_grant::{AssertionIssuers, Party, Person, Profile};
@@ -30,6 +31,7 @@ pub struct RealmIssuers {
     pub registry: Arc<RealmRegistry>,
     pub people: Arc<dyn People>,
     pub trust: Arc<Trust>,
+    pub mode: Arc<Mode>,
 }
 
 /// Where a profile's facts are held.
@@ -245,6 +247,42 @@ impl AssertionIssuers for RealmIssuers {
                 issuers: vec![username.to_string()],
                 ..Person::default()
             }))
+    }
+
+    /// In product only a REGISTERED one: an entry development's sighting
+    /// filed is not an application registered in this realm.
+    fn relying_party(&self, audience: &str) -> String {
+        let applications = &self.applications;
+        applications
+            .for_audience(audience)
+            .or_else(|| applications.for_client_id(audience))
+            .or_else(|| applications.for_applies_to(audience))
+            .or_else(|| applications.get(audience))
+            .filter(|row| {
+                self.mode.issues_to_unregistered_applications()
+                    || !text(row, "registeredBy").is_empty()
+            })
+            .map(|row| text(&row, "identifier"))
+            .unwrap_or_default()
+    }
+
+    fn consumer_services(&self, client_id: &str) -> Vec<String> {
+        let row = self
+            .applications
+            .for_client_id(client_id)
+            .or_else(|| self.applications.get(client_id));
+        let held = row
+            .map(|row| row["fields"]["samlAssertionConsumerService"].clone());
+        match held {
+            Some(Json::String(one)) if !one.is_empty() => vec![one],
+            Some(Json::Array(all)) => all
+                .iter()
+                .filter_map(Json::as_str)
+                .filter(|one| !one.is_empty())
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     fn is_self(&self, person: &Person, subject: &str) -> bool {

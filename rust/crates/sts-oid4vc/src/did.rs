@@ -20,7 +20,7 @@ use crate::algorithms::Algorithms;
 use crate::configs::{config, Format};
 use crate::js;
 use crate::jws::{header, sign_compact};
-use crate::multikey::{multibase_encode, Multibase};
+use crate::multikey::bbs_multikey_of;
 use crate::ports::{
     DidApplication, DidApplications, DidKeys, HeldKey, RsaPublished,
 };
@@ -552,7 +552,7 @@ impl RealmDid {
                 "id": format!("{}#{}", did, kid),
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": bbs_multikey(&key)?,
+                "publicKeyMultibase": bbs_multikey_of(&key)?,
             }));
         }
         Ok(())
@@ -646,16 +646,4 @@ impl RealmDid {
             || self.algorithms.settings().flag(setting);
         by_did.then(|| realm_did(base))
     }
-}
-
-/// `bbs2023.publicKeyMultibase()`: a BLS12-381 G2 key as a Multikey.
-fn bbs_multikey(key: &[u8]) -> VcResult<String> {
-    if key.len() != 96 {
-        return Err(VcError::new(format!(
-            "a BLS12-381 G2 public key is 96 bytes; got {}.",
-            key.len()
-        )));
-    }
-    let bytes = [&[0xeb, 0x01][..], key].concat();
-    Ok(multibase_encode(&bytes, Multibase::Base58Btc))
 }

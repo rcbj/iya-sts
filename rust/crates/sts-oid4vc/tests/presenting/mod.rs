@@ -238,6 +238,7 @@ fn transaction_of(v: &Json) -> Transaction {
         expires_ms: v["expires"].as_i64().unwrap(),
         verdict: None,
         sign_in: sign_in.map(|one| SignIn {
+            issuers: Vec::new(),
             authn_id: or_text(&one["authnId"]),
             mfa_id: or_text(&one["mfaId"]),
             binding_digest: or_text(&one["bindingHash"]),
@@ -320,6 +321,7 @@ async fn requests_are_built_as_nodes_are() {
                             .unwrap_or_default(),
                         response_mode: or_text(&one["responseMode"]),
                         ttl_ms: one["ttlMs"].as_i64().unwrap_or(0),
+                        issuer_dids: texts(&one["issuerDids"]),
                         ..NewSignIn::default()
                     }),
                     signed: (by_reference || sign_in.is_some())
@@ -349,7 +351,13 @@ async fn requests_are_built_as_nodes_are() {
                 })
                 .collect();
             t.same(&what, objects.to_string(), case["signed"].to_string());
-            let theirs = transaction_of(&case["tx"]);
+            let mut theirs = transaction_of(&case["tx"]);
+            // `[base].concat(signIn.issuerDids)`, which the vectors leave
+            // out of what they keep of a sign-in.
+            if let (Some(ours), Some(one)) = (&mut theirs.sign_in, sign_in) {
+                ours.issuers = vec![BASE.to_string()];
+                ours.issuers.extend(texts(&one["issuerDids"]));
+            }
             t.same(&what, tx.request.to_string(), theirs.request.to_string());
             t.same(&what, &tx, &theirs);
             let query = |web| vp_request::request_query(BASE, &tx, web);
@@ -1279,6 +1287,7 @@ fn sign_in_transaction() -> Transaction {
         expires_ms: T + 60_000,
         verdict: None,
         sign_in: Some(SignIn {
+            issuers: Vec::new(),
             authn_id: "a".to_string(),
             mfa_id: String::new(),
             binding_digest: key_of("b").unwrap(),
@@ -1327,6 +1336,7 @@ async fn browsers_come_back_as_nodes_do() {
         tx.verdict = answered.then(Verdict::default);
         let held = Some(&node["signIn"]).filter(|one| one.is_object());
         tx.sign_in = held.map(|held| SignIn {
+            issuers: Vec::new(),
             authn_id: or_text(&held["authnId"]),
             mfa_id: or_text(&held["mfaId"]),
             binding_digest: or_text(&held["bindingHash"]),
