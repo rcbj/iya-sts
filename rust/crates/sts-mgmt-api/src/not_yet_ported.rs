@@ -52,7 +52,6 @@ macro_rules! not_yet_ported {
         | Operation::SetDeviceStatus
         | Operation::ReportDeviceCompliance
         | Operation::GetDevicesMonitor
-        | Operation::GetServiceAccounts
         | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob

@@ -245,15 +245,15 @@ impl<'a> PolicyReads<'a> {
 }
 
 impl PolicyDirectory for PolicyReads<'_> {
-    fn installed(&self, container: Container) -> bool {
-        ou_of(container).is_some()
+    fn installed(&self, _: Container) -> bool {
+        true
     }
     fn entries(
         &self,
         realm: &str,
         container: Container,
     ) -> Option<Vec<PolicyEntry>> {
-        let ou = ou_of(container)?;
+        let ou = ou_of(container);
         let one = |e: &Entry| PolicyEntry {
             name: e.first("cn").map_or_else(
                 || Directory::username_of_dn(&e.dn),

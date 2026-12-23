@@ -65,6 +65,8 @@ mod policies;
 mod realm_seed;
 #[path = "admin_roles.rs"]
 mod roles;
+#[path = "admin_service_accounts.rs"]
+mod service_accounts_views;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_views.rs"]
@@ -3019,6 +3021,14 @@ impl AdminStack {
                         mode: mode.clone(),
                         audit: parts.audit.clone(),
                     },
+                    service_accounts:
+                        service_accounts_views::ConsoleServiceAccounts {
+                            accounts: service_accounts.clone(),
+                            ownership: ownership.clone(),
+                            dir: dir.clone(),
+                            settings: settings.clone(),
+                            mode: mode.clone(),
+                        },
                     policies: policies::ConsolePolicies {
                         dir: dir.clone(),
                         apps: apps.clone(),

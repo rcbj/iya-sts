@@ -190,6 +190,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
+        | Operation::GetServiceAccounts
         | Operation::SetOwnerProtected
         | Operation::GetNewRoleForm
         | Operation::SetRoleMembershipMode

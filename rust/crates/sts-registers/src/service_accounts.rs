@@ -667,6 +667,12 @@ impl ServiceAccountRegister {
         }
     }
 
+    /// `names()`: the realm's service accounts, by username.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn names(&self) -> Vec<String> {
+        self.deps.directory.names()
+    }
+
     /// `policyReference(username)`: the profile the account names, or ''.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn policy_reference(&self, username: &str) -> String {
