@@ -41,10 +41,10 @@ async function cases(t, k, asked, state) {
     t.equal(await doors[name](), '', '1. ' + name + ' with a LOW risk');
     t.check(asked.length > 0 && asked.every(function (one) {
       return one.length === 1 && one[0].subject === w.agent.urn &&
-        one[0].own === '' &&
+        one[0].own === '' && one[0].noted === false &&
         one[0].relationshipId === w.relationship &&
         Object.keys(one[0]).sort().join() ===
-          'own,relationshipId,sessionId,subject';
+          'noted,own,relationshipId,sessionId,subject';
     }), '1. ' + name + ' asks about the agent, and says nothing of its risk',
     JSON.stringify(asked));
     state.answer = function () {
