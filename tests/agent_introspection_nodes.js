@@ -398,7 +398,10 @@ function startNode(store, env) {
                error: String((e && e.message) || e) };
     }).then(function (reply) {
       if (child.connected) {
-        child.send(reply);
+        // The node may be stopped with a statement of its own under way.
+        child.send(reply, function (e) {
+          log.debug('Sent in startNode(): ' + ((e && e.message) || 'ok'));
+        });
       }
     });
   });

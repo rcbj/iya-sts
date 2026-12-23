@@ -242,6 +242,8 @@ async function assertion(G, cast) {
   const passing = await delegate();
   const begun = await cast.webapp.client.send('POST', G.h.GRANT, {
     json: G.h.grantBody(cast.webapp.client, {
+      // Always on the page: what they agreed to before does not cover it.
+      subject: { sub_id_formats: ['opaque'] },
       access_token: { access: chain.rightsFor(cast, cast.gateway) } }) });
   const browser = G.h.browser();
   const page = await G.h.reachApproval(browser, begun.json.interact.redirect,
