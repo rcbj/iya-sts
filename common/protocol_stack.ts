@@ -368,6 +368,10 @@ class ProtocolStack {
     // the three token modules reach at the moment of use.
     this.build('common/token_entries', require('./token_entries'),
                'TokenEntries');
+    // #3147: the lost and stolen devices a realm refuses, a library the
+    // token register writes and every credential door asks.
+    this.build('common/device_blocks', require('./device_blocks'),
+               'DeviceBlocks');
     this.build('common/hardware_tokens', require('./hardware_tokens'),
                'HardwareTokens');
     // #1955 P3: the per-realm SSH user CA's policy and hardware-token

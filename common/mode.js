@@ -2387,6 +2387,27 @@ function refusesUncheckedAttestationRevocation() {
          config.value('devices.androidRevocationRequired') === true;
 }
 
+// Is a hardware credential refused while this process has not heard what the
+// others wrote, so that a device reported lost at another node may be missing
+// here (#3147; rcbj, 2026-12-23)? Product says yes: not knowing whether a
+// device was stolen is not knowing that it was not. Development says no and
+// answers from what it holds, so an outage does not stop a client under
+// test. A block register that CANNOT BE READ refuses in both modes and is
+// not this question. `common/device_blocks.ts` asks it, and
+// `mgmt-api/hardware_tokens_api.ts` for the page that says so.
+/**
+ * Tells whether a passkey, client certificate or imported code token is
+ * refused while this process cannot tell which devices were reported lost at
+ * other nodes.
+ *
+ * @returns true in product mode
+ */
+function refusesWhileDeviceReportsUnheard() {
+  log.debug("Entering refusesWhileDeviceReportsUnheard().");
+  log.debug("Leaving refusesWhileDeviceReportsUnheard().");
+  return isProduct();
+}
+
 // May a password alone open a PASSWORD-ONLY DOOR for a person who holds, or
 // is required to hold, a second factor (#101, 2026-09-22)? An LDAP simple
 // bind, a WS-Security UsernameToken, SCIM and SSF HTTP Basic and EST Basic
@@ -5127,6 +5148,19 @@ const REQUIREMENTS = [
              'is then refused (STS-DEVICE-0024) and a WebAuthn android-key ' +
              'statement untrusted.',
     where: 'common/attestation_revocation.ts' },
+  // 2026-12-23 (#3147).
+  { id: 'device-reports-heard',
+    what: 'A hardware credential is refused while this node cannot tell ' +
+          'which devices were reported lost at other nodes',
+    development: 'A node that has read none of the other nodes\' changes ' +
+                 'for a minute, or whose change-log pull is switched off, ' +
+                 'answers from the reports it holds, so a device reported ' +
+                 'lost elsewhere since then still signs in here.',
+    product: 'Such a node refuses sign-ins and enrolments with a passkey, a ' +
+             'client certificate or an imported code token until it reads ' +
+             'the others\' changes again (STS-HWTOKEN-0019). A list of ' +
+             'blocked devices that cannot be read refuses in both modes.',
+    where: 'common/device_blocks.ts' },
   // 2026-10-06 (#257).
   { id: 'fresh-key-attestation',
     what: 'A TPM key attestation in a device certificate request must be ' +
@@ -5828,6 +5862,7 @@ module.exports = {
   acceptsUnverifiedAttestation: acceptsUnverifiedAttestation,
   acceptsUnattestedDeviceKeys: acceptsUnattestedDeviceKeys,
   refusesUncheckedAttestationRevocation: refusesUncheckedAttestationRevocation,
+  refusesWhileDeviceReportsUnheard: refusesWhileDeviceReportsUnheard,
   requiresFreshKeyAttestation: requiresFreshKeyAttestation,
   acceptsPasswordAloneFromSecondFactorAccounts:
     acceptsPasswordAloneFromSecondFactorAccounts,

@@ -4136,6 +4136,18 @@ function map(options) {
   // is not walked for what it holds, and `lookup()` asks the index.
   // -------------------------------------------------------------------------
   const onDemand = !!(options && options.onDemand);
+  // -------------------------------------------------------------------------
+  // STRICT (#3147): `onDemand: { strict: true }`, for a store whose row is a
+  // REFUSAL, where "not there" lets something in. Every other on-demand
+  // store refuses what it does not find, so a read that fails answers
+  // absent; here it THROWS out of `get()`, and the caller says what not
+  // knowing means. An index question (`lookup()`) is not strict: such a
+  // store is asked by key. NOT ASKED BEFORE THE RESTORE where it is also
+  // key-resident: until `loadResidentKeys()` has run, every key is absent.
+  // `server.js` restores before it binds a listener, and a request worker
+  // before it takes a request.
+  // -------------------------------------------------------------------------
+  const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
     ? Math.floor(Number(options.onDemand.maxEntries)) : 20000;
   function demandOn() {
@@ -4240,7 +4252,7 @@ function map(options) {
     } else if (absentKnown(k)) {
       return undefined;
     }
-    const found = onDemandReader.read(handleName, realmId, k);
+    const found = onDemandReader.read(handleName, realmId, k, strict);
     if (!found || !found.present) {
       // A FAILED read is not remembered: only the store's own "absent".
       if (found && found.present === false) {

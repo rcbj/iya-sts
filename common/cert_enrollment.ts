@@ -3054,6 +3054,19 @@ class CertEnrollment {
                 "refused it.");
       return auditRefusal(piv);
     }
+    // A DEVICE OR KEY REPORTED LOST OR STOLEN (#3147), before anything is
+    // issued: by the request's key, and by the device a PIV attestation
+    // names.
+    const blocks = require('./device_blocks');
+    const refusedDevice = blocks.refusalFor({
+      vendor: piv.facts ? 'yubico' : '',
+      serial: piv.facts ? String(piv.facts.serial || '') : '',
+      keys: asked.keySource === 'server' ? []
+        : blocks.DeviceBlocks.spkiKeys(asked.publicKeyPem) });
+    if (refusedDevice) {
+      log.debug("Leaving CertEnrollment.issue(). A blocked device.");
+      return auditRefusal(refusedDevice);
+    }
     const nowMs = Date.now();
     const existing = self.parseJsonValues(
       self.heldValues(resolved, 'certificate'));
@@ -3239,12 +3252,62 @@ class CertEnrollment {
     // PIV profile for an application; a non-PIV profile's attestation is
     // still the person's key).
     if (piv.facts && kind === 'person') {
-      pivAttestation.recordToken({ username: resolved.entry.id,
+      const noted = pivAttestation.recordToken({
+        username: resolved.entry.id,
         serialHex: record.serialHex, thumbprint: record.thumbprint,
         family: family,
         profile: record.profile, facts: piv.facts,
         actor: asked.principal ? String(asked.principal.id) : '',
         via: record.via });
+      // REPORTED LOST SINCE THE CHECK ABOVE (#3147), or before the block
+      // register existed: the certificate is taken back and the request
+      // refused.
+      const since = blocks.DeviceBlocks.isRefusal(noted) ? noted
+        : blocks.refusalFor({ vendor: 'yubico',
+                              serial: String(piv.facts.serial || '') });
+      if (since) {
+        const by = asked.principal ? String(asked.principal.id) : '';
+        const known = errorCodes.codeOf(since) === 'STS-HWTOKEN-0018';
+        const keys = blocks.DeviceBlocks.certificateKeys(
+          issued.certificatePem);
+        // ITS KEY IS BLOCKED FIRST where the device is known to be lost, so
+        // the sign-in doors refuse it whether or not the revocation works.
+        if (known) {
+          blocks.block({ reason: 'lost', keys: keys });
+        }
+        let undone: any = null;
+        try {
+          undone = await self.revokeEnrolled(record.serialHex,
+            // Not a compromise where nobody has said the device is lost.
+            known ? 'keyCompromise' : 'cessationOfOperation', by,
+            { quiet: true });
+        } catch (e) {
+          log.debug("Caught in CertEnrollment.issue(): " +
+                    ((e && e.message) || e));
+          undone = { ok: false, errors: [String((e && e.message) || e)] };
+        }
+        if (!undone || !undone.ok) {
+          if (!known) {
+            // Until it is revoked (`revokeEnrolled()` lifts this one) or
+            // expires, when its record may be dropped.
+            blocks.block({ reason: blocks.DeviceBlocks.UNCHECKED,
+                           keys: keys, until: record.notAfter });
+          }
+          audit.record({
+            category: 'protocol', action: 'enrollment.revoke',
+            protocol: FAMILY_LABELS[family], outcome: 'failure',
+            errorCode: 'STS-HWTOKEN-0023', actor: by,
+            target: self.entryUri(resolved.entry),
+            summary: 'a certificate refused after it was issued could NOT ' +
+                     'be revoked, so it is still valid: ' +
+                     String(((undone && undone.errors) || [])[0] ||
+                            'no answer').slice(0, 300),
+            detail: { serialHex: record.serialHex, family: family }
+          });
+        }
+        log.debug("Leaving CertEnrollment.issue(). Blocked since.");
+        return auditRefusal(since);
+      }
     }
     // A PERSON's certificate is one of their credentials, and CAEP says so
     // with its issuer and serial (#145); an APPLICATION's is one of its own,
@@ -3915,6 +3978,19 @@ class CertEnrollment {
       return self.refuse(errorCodes.codeOf(done) || 'STS-ENROLL-0072', 400,
                          String(((done && done.errors) || [])[0] ||
                                 'The revocation was refused.'));
+    }
+    // ITS KEY MAY BE BLOCKED only because nobody could check its device and
+    // this revocation failed then (#3147): done now, so that is lifted.
+    try {
+      const blocks = require('./device_blocks');
+      blocks.releaseUnchecked(blocks.DeviceBlocks.certificateKeys(
+        found.record.certificatePem));
+    } catch (e) {
+      // The certificate is revoked all the same.
+      log.error(errorCodes.tag('STS-HWTOKEN-0024') + 'cert_enrollment: ' +
+                'the certificate serial ' + found.record.serialHex +
+                ' was revoked, and the block on its key could not be ' +
+                'lifted: ' + ((e && e.message) || e));
     }
     const values = self.readAttribute(found.entry, 'certificate') || [];
     const at = new Date().toISOString();
