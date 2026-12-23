@@ -15,8 +15,8 @@
 // THE ACCOUNT API IS THE ONLY DOOR, and the person is the token's subject.
 // WHAT THEY MAY DO IS THE ACCESS-CONTROL POLICY'S (`portal_agent_door.ts`):
 // an owner changes the operators, the roles and the owners, and never leaves
-// a host with none or with only themselves; an operator changes
-// none of the three; nobody creates, deletes, renames or binds a host here, or sets what
+// a host with none or with only themselves; an operator changes none of the
+// three; nobody creates, deletes, renames or binds a host here, or sets what
 // a Security Administrator decides. The caller is never an administrator
 // here, so one who is not an owner does not change a host in the portal.
 //

@@ -52,9 +52,10 @@ const SAME = {
 };
 
 // What a page draws as an identifier in every language: the credential
-// kinds the management API takes.
+// kinds the management API takes, and the name of the policy entry that
+// decides an agent's standing approvals when it names none.
 const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe',
-  'workload'];
+  'workload', 'agent-approval'];
 
 // A view for each agent page, its data digits only.
 const PAGING = { page: 1, pages: 3, per: 1, perPage: 1, total: 3,
