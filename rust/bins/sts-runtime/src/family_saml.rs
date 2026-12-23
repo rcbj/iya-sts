@@ -201,6 +201,7 @@ impl Saml {
     }
 
     // `config.value(key)` of the realm.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn number(&self, key: &str) -> f64 {
         js::number(&self.apps().setting_for("", key))
     }
