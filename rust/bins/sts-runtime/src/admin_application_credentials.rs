@@ -7,16 +7,15 @@
 //! profile, and the message-signing certificates. Never a secret, and never
 //! a private key: whether one is held is all that is said.
 //!
-//! Absent rather than empty, because this runtime does not read them yet:
-//! `mtls` (the TLS client certificates the console issues), `stored` (the
-//! certificates of an outside authority) and `wstrustDecryption`.
+//! Absent rather than empty, because this runtime does not read it yet:
+//! `wstrustDecryption`.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value as Json};
 use sts_crypto::jws_alg::Hash;
-use sts_enroll::message_signing::{Kind, MessageSigning};
+use sts_enroll::holder_certificates::Kind;
 use sts_pki::listener::split_pem_certificates;
 use sts_pki::path::entry::name_lines;
 use sts_pki::x509::keys::pem_to_der;
@@ -200,11 +199,84 @@ fn key_pair(purpose: &Purpose, fields: &Json) -> Json {
     })
 }
 
+/// `certificate_subject.MEMBERS`: the subject a `tls_client_auth` client
+/// registers, one of these.
+const SUBJECTS: [(&str, &str, &str); 5] = [
+    (
+        "tls_client_auth_subject_dn",
+        "oauthTlsClientAuthSubjectDn",
+        "Subject DN",
+    ),
+    (
+        "tls_client_auth_san_dns",
+        "oauthTlsClientAuthSanDns",
+        "SAN dNSName",
+    ),
+    (
+        "tls_client_auth_san_uri",
+        "oauthTlsClientAuthSanUri",
+        "SAN uniformResourceIdentifier",
+    ),
+    (
+        "tls_client_auth_san_ip",
+        "oauthTlsClientAuthSanIp",
+        "SAN iPAddress",
+    ),
+    (
+        "tls_client_auth_san_email",
+        "oauthTlsClientAuthSanEmail",
+        "SAN rfc822Name",
+    ),
+];
+
+/// `applicationMtlsState()` beside the certificates issued: how the
+/// application authenticates with one, and whether its tokens are bound.
+fn merge_mtls(out: &mut Json, fields: &Json, ca_available: bool) {
+    const BOUND: &str = "oauthTlsClientCertificateBoundAccessTokens";
+    let one = |name: &str| values(fields, name).join("\n");
+    let methods = values(fields, "oauthTokenEndpointAuthMethod");
+    let methods: Vec<&str> = methods
+        .iter()
+        .flat_map(|one| one.split('\n'))
+        .filter(|one| !one.is_empty())
+        .collect();
+    let certificate = methods.iter().find(|one| {
+        matches!(**one, "tls_client_auth" | "self_signed_tls_client_auth")
+    });
+    let subjects = SUBJECTS.map(|(member, attribute, label)| {
+        json!({ "member": member, "attribute": attribute, "label": label,
+                "value": one(attribute) })
+    });
+    let registered: Vec<&Json> = subjects
+        .iter()
+        .filter(|one| one["value"] != json!(""))
+        .map(|one| &one["member"])
+        .collect();
+    let bound = one(BOUND).eq_ignore_ascii_case("true");
+    out["authMethod"] = match certificate {
+        Some(one) => json!(one),
+        None => json!(methods.join(", ")),
+    };
+    out["certificateMethod"] = json!(certificate.is_some());
+    out["registeredSubject"] = json!(registered);
+    out["subjects"] = json!(subjects);
+    out["boundTokensAttribute"] = json!(BOUND);
+    out["boundTokens"] = json!(bound);
+    // The management API's tokens are issued and taken only bound to the
+    // certificate then.
+    out["adminApiBound"] = json!(certificate.is_some() || bound);
+    out["selfSignedThumbprint"] =
+        json!(one("oauthTlsClientCertificateThumbprint"));
+    // The listener asks every client for a certificate.
+    out["bindingAvailable"] = json!(true);
+    out["caAvailable"] = json!(ca_available);
+}
+
 /// The section, of an application's own view.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn state(
     apps: &ApplicationRegistry,
-    signing: Option<&MessageSigning>,
+    enroll: Option<&sts_enroll::wiring::Families>,
     ca_available: bool,
     max_secrets: i64,
     row: &Json,
@@ -240,9 +312,19 @@ pub(super) fn state(
         "oauthDeclared": speaks("oauth2") || speaks("oidc"),
         "sources": KEY_SOURCES,
     });
-    if let Some(signing) = signing {
+    if let Some(enroll) = enroll {
         let holder = row["identifier"].as_str().unwrap_or_default();
-        let mut held = signing.standing(Kind::Application, holder);
+        let mut mtls = enroll.tls_client.standing(Kind::Application, holder);
+        merge_mtls(&mut mtls, fields, ca_available);
+        // The view says whose page it is; only a person's repeats it.
+        if let Some(members) = mtls.as_object_mut() {
+            for repeated in ["ok", "kind", "holder"] {
+                members.remove(repeated);
+            }
+        }
+        out["mtls"] = mtls;
+        let mut held =
+            enroll.message_signing.standing(Kind::Application, holder);
         held["wstrustDeclared"] = json!(speaks("wstrust"));
         held["caAvailable"] = json!(ca_available);
         out["signing"] = held;

@@ -25,6 +25,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_enroll::core::trust::{extended_key_usages, san_uris};
 use sts_enroll::core::{normal_serial, Core};
+use sts_enroll::wiring::Families;
 use sts_oauth::client_auth::{
     CertificateDoor, IssuedIdentity, PeerCertificate,
 };
@@ -199,8 +200,8 @@ impl Trust {
     /// The enrollment records, once the enrollment core is made. Until then
     /// no enrolled certificate is held by anybody.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn enrolled_by(&self, core: Arc<Core>) {
-        if self.enrolled.set(core).is_err() {
+    pub fn enrolled_by(&self, all: Arc<Families>) {
+        if self.enrolled.set(all).is_err() {
             tracing::debug!("trust: the enrollment core was already given");
         }
     }
@@ -208,6 +209,13 @@ impl Trust {
     /// The enrollment core, once it is made.
     // A hot path (an accessor), so it carries no span.
     pub(crate) fn enrollment(&self) -> Option<&Arc<Core>> {
+        self.enrolled.get().map(|all| &all.core)
+    }
+
+    /// The three servers, and the keys and certificates people and
+    /// applications hold, once they are made.
+    // A hot path (an accessor), so it carries no span.
+    pub(crate) fn families(&self) -> Option<&Arc<Families>> {
         self.enrolled.get()
     }
 
@@ -306,8 +314,8 @@ impl Trust {
         // The caller has seen that the certificate's realm is this one.
         self.enrolled
             .get()
-            .and_then(|core| {
-                core.find_enrolled(&who.serial, Some(&who.authority))
+            .and_then(|all| {
+                all.core.find_enrolled(&who.serial, Some(&who.authority))
             })
             .is_some_and(|found| {
                 found.entry.kind == who.kind && found.entry.id == who.name

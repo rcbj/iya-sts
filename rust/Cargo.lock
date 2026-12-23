@@ -5324,6 +5324,7 @@ dependencies = [
 name = "sts-directory"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "indexmap 2.14.2",
  "regex",
  "serde",
