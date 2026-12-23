@@ -110,10 +110,14 @@ function runs(r, what) {
 
 async function policy(changed) {
   log.debug('Entering policy().');
-  await kit.admin(BASE, '/policies/save-agentApproval-policy',
-    Object.assign({ profile: POLICY, standing: true, personChooses: true,
-      administratorChooses: true, maxDays: DAYS, maxRuns: RUNS,
-      endOnNewError: true, endAtRisk: 'HIGH' }, changed || {}));
+  const answers = Object.assign({ personChooses: 'yes',
+    administratorChooses: 'yes', maxDays: DAYS, maxRuns: RUNS },
+  changed || {});
+  const body = { template: 'agent-approval', name: POLICY };
+  Object.keys(answers).forEach(function (name) {
+    body['p_' + name] = String(answers[name]);
+  });
+  await kit.admin(BASE, '/xacml/create-from-template', body);
   log.debug('Leaving policy().');
 }
 
@@ -489,8 +493,8 @@ async function ended(w, alice, bob, agent) {
   const third = await agentFor(w, 'third', true);
   await started(alice, third);
   runs(await third.act(), '13. one more runs');
-  await policy({ standing: false });
-  asks(await third.act(), '13. until the policy no longer allows it');
+  await kit.admin(BASE, '/xacml/delete-policy', { name: POLICY });
+  asks(await third.act(), '13. until there is no such policy');
   log.debug('Leaving ended().');
 }
 

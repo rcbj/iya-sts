@@ -54078,7 +54078,7 @@ op `restoreAgentStanding`(
   #{
     `operationId`:"scheduleAgentStanding",
     `summary`:"Shorten a standing approval (#3028)",
-    `description`:"Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.\n\n**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.",
+    `description`:"Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent-approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.\n\n**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"Its new schedule applies from the next run.",`content`:#{`application/json`:#{`schema`:null}}},

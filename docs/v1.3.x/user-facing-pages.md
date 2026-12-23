@@ -300,7 +300,7 @@ answer it. An approval may ask the person to sign in again, with a passkey
 where the delegation requires one. One that is approved and not used yet can
 be withdrawn. See [Approving one transaction](agents.md#approving-one-transaction).
 
-Where the realm's [agent approval policy](policies.md#agent-approval-policy)
+Where the [`agent-approval` policy](agent-approvals.md#the-policy)
 allows it, an approval has **Let this repeat**, with how long, how many runs
 and which details may differ. What still repeats is listed below the tasks,
 each with **Revoke**. See

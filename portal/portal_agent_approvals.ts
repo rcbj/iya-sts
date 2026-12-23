@@ -431,6 +431,13 @@ class PortalAgentApprovals {
         handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
+          const administration = self.deps.administration();
+          const refusal = administration.decide({ kind: 'agent-approval',
+            id: '', act: 'list',
+            caller: administration.fromPortal(caller) });
+          if (refusal) {
+            return self.refused(ctx, res, refusal);
+          }
           return ctx.json(res, 200,
             self.page(caller, query));
         } },

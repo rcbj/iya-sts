@@ -42,6 +42,7 @@ const AGENT = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
+const CALLER = { kind: 'person', name: 'alice' };
 const PAYMENT = { transaction_id: 'inv-1', actions: ['pay'],
                   identifier: 'https://bank.example/accounts/1',
                   payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
@@ -61,6 +62,13 @@ function world(over) {
     who: { person: 'alice', group: '' }, group: ['bob', 'carol'],
     ended: null, refused: null, outside: false,
     rel: 'rel-' + run + '-' + Date.now(),
+    // The access-control policy's part, which `agent_portal_approval.js` has
+    // the real one play.
+    decided: null, permits: function (question) {
+      return question.relations.join() === 'approver' &&
+        question.state.join() === 'session-of-request' &&
+        question.caller === CALLER;
+    },
     claimsDown: false, claimed: [], ran: [], sessions: {
       'session-1': { id: 'session-1', live: true, endedAt: '',
         delegationId: '', agentId: AGENT.replace('urn:uuid:', '') } }
@@ -114,6 +122,13 @@ function world(over) {
           return w.terminated || { ok: true, session: { live: false } };
         }
       };
+    },
+    administration: function () {
+      return { decide: function (question) {
+        w.decided = question;
+        return w.permits(question) ? null : errorCodes.mark(
+          { ok: false, errors: ['No.'] }, 'STS-AGENT-0499');
+      } };
     },
     mail: function () {
       return { send: function (message) {
@@ -554,7 +569,7 @@ async function stopping(t) {
     log.debug('Entering stop().');
     await w.settle();
     const said = await w.book.answer(w.id(), 'alice', false,
-      Object.assign({ endSession: true }, facts || {}));
+      Object.assign({ endSession: true, caller: CALLER }, facts || {}));
     log.debug('Leaving stop().');
     return said;
   };
@@ -580,17 +595,19 @@ async function stopping(t) {
   JSON.stringify(said));
   w = world();
   await w.settle();
-  said = await w.book.answer(w.id(), 'alice', true, { endSession: true });
+  said = await w.book.answer(w.id(), 'alice', true,
+    { endSession: true, caller: CALLER });
   t.check(said.ok === true && !w.ran.length && !row(w) &&
     !('sessionEnded' in said), 'L. nor does an approval',
     JSON.stringify(said));
-  said = await w.book.answer(w.id(), 'alice', false, { endSession: true });
+  said = await w.book.answer(w.id(), 'alice', false,
+    { endSession: true, caller: CALLER });
   t.check(said.state === 'cancelled' && w.ran.length === 1,
     'L. withdrawing one can', JSON.stringify(said));
   w = world();
   await w.settle();
   said = await w.book.answer(w.id(), 'mallory', false,
-                             { endSession: true });
+                             { endSession: true, caller: CALLER });
   t.check(said.ok === false && !w.ran.length,
     'L. somebody who was not asked ends nothing', JSON.stringify(said));
 
@@ -626,19 +643,13 @@ async function stopping(t) {
     t.equal(one.ran.length, 0, 'L. which goes on');
   }
   const refused = await stands(function (one) {
-    one.book.mayEndSession = function (facts) {
-      one.asked = facts;
+    one.permits = function () {
       return false;
     };
-  }, 'STS-AGENT-0515', 'the person may not end it');
-  t.check(refused.ran.length === 0 && JSON.stringify(refused.asked) ===
-    JSON.stringify({ approver: true, denied: true, sessionOfRequest: true }),
-  'L. which one function decides, on what the records say',
-  JSON.stringify(refused.asked));
-  ['approver', 'denied', 'sessionOfRequest'].forEach(function (name) {
-    t.check(!approvals.mayEndSession(Object.assign({}, refused.asked,
-      { [name]: false })), 'L. and each fact is needed: ' + name);
-  });
+  }, 'STS-AGENT-0515', 'the policy says no');
+  t.check(refused.ran.length === 0 && refused.decided.act ===
+    'endSession' && refused.decided.kind === 'agent-approval',
+  'L. which the policy decides', JSON.stringify(refused.decided));
   w = world();
   w.sessions['session-1'].endedAt = 'then';
   said = await stop(w);

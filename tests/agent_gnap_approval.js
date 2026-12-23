@@ -33,6 +33,7 @@ delete process.env.CONFIG_FILE;
 const errorCodes = require('../common/error_codes');
 const approvals = require('../common/agent_approvals');
 const standing = require('../common/agent_standing');
+const kit = require('./tools/agent_standing_kit');
 const holds = require('../common/agent_holds');
 const renewal = require('../oauth-oidc/agent_renewal');
 const store = require('../gnap/gnap_store');
@@ -157,6 +158,7 @@ function engine() {
     state.existing = existing;
     const out = { applies: true, ok: true, code: '', why: '',
       scopes: ['read'], situation: 'agent-for-person',
+      kept: { scopes: ['read'], targets: ['https://crm.test'] },
       relationshipId: state.rel, sessionId: 'session-1' };
     return state.approval === 'none' ? out : Object.assign(out, {
       approval: { relationship: { id: state.rel, approval: state.approval },
@@ -172,8 +174,8 @@ function surround() {
   log.debug('Entering surround().');
   // The files after this one in the process have the real ones back.
   const before = { deps: Object.assign({}, approvals.deps),
-    policy: standing.deps.policy, root: renewal.root, ended: renewal.ended,
-    hold: renewal.hold };
+    standing: Object.assign({}, standing.deps), root: renewal.root,
+    ended: renewal.ended, hold: renewal.hold };
   state.rel = 'rel-gnap-' + Date.now();
   Object.assign(approvals.deps, {
     covers: function () {
@@ -191,11 +193,7 @@ function surround() {
       return { send: function () {} };
     }
   });
-  standing.deps.policy = function () {
-    return { standing: true, personChooses: true, administratorChooses: true,
-             maxDays: 90, maxRuns: 100, endOnNewError: true,
-             endAtRisk: 'HIGH' };
-  };
+  Object.assign(standing.deps, kit.deps({ policy: kit.CHOOSING }));
   const note = standing.noteError.bind(standing);
   standing.noteError = function (id, code) {
     state.noted.push(code);
@@ -213,7 +211,7 @@ function surround() {
   log.debug('Leaving surround().');
   return function () {
     Object.assign(approvals.deps, before.deps);
-    standing.deps.policy = before.policy;
+    Object.assign(standing.deps, before.standing);
     delete standing.noteError;
     Object.assign(renewal, { root: before.root, ended: before.ended,
                              hold: before.hold });

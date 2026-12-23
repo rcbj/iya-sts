@@ -92,8 +92,8 @@ without reading. A **standing approval** covers one recurring activity
 instead: one agent, under one delegation, doing one operation on one resource,
 within limits.
 
-It is **off by default**. A security administrator allows it with an
-[agent approval policy](policies.md#agent-approval-policy).
+It is **off by default**. A security administrator allows it with the policy
+[`agent-approval`](#the-policy).
 
 **Only a person's own approval starts one.** When the policy allows it, the
 request on **Agent approvals** has a second choice: *Let this repeat*. The
@@ -131,6 +131,43 @@ policy is made stricter, or is switched off, that counts from the next run.
 
 **A run outside the limits is not refused. It asks the person** about that one
 transaction, as if there were no standing approval.
+
+### The policy
+
+`agent-approval` is an [XACML](xacml.md) policy in the realm's repository. A
+realm has none until a security administrator makes one from the template
+*Agent approval (AI agents)*, on the console or with
+`POST /admin-api/xacml/create-from-template`. Missing, disabled or damaged, it
+allows no standing approval.
+
+| The template asks | It means | Default |
+|---|---|---|
+| `personChooses` | The person chooses how long and how many runs. Off, they get exactly the limits below | no |
+| `administratorChooses` | An administrator may shorten a schedule | no |
+| `maxDays` | The longest it may last, 1 to 366 days | 90 |
+| `maxRuns` | The most runs it may cover, 1 to 1000 | 100 |
+| `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
+| `endAtRisk` | The risk level that ends it, `HIGH` or `MEDIUM` | `HIGH` |
+
+One agent can have another policy. A security administrator names it with
+`POST /admin-api/agents/setApprovalPolicy`,
+`{"id": "…", "policy": "monthly"}`, and the agent's owner and its operators
+cannot. An agent whose named policy is gone may repeat nothing.
+
+**The realm's policy [`agent-authorization`](agents.md#the-policy) is asked as
+well, and both have to permit.** They are asked twice: with the action
+`let-repeat` when a person approves, and with `repeat` before every run. Each
+sees the attributes every agent policy sees, and these:
+
+| Attribute | What it holds |
+|---|---|
+| `urn:sts:xacml:agent:repeat-days` | For how many days, an integer |
+| `urn:sts:xacml:agent:repeat-runs` | How many runs, or the number of the run that is asked about |
+| `urn:sts:xacml:agent:repeat-chosen-by` | `policy`, `person` or `administrator`: who chose the schedule |
+| `urn:sts:xacml:agent:repeat-new-error` | Whether a new kind of error was met |
+
+A policy of your own states its limits in the advice of its Permit, as the
+template does. A Permit that states none allows nothing.
 
 ### Ending one
 

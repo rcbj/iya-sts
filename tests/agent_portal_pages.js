@@ -273,6 +273,14 @@ function lists(t) {
   const held = { alice: [], bob: [waiting('task-bob')] };
   const book = new approvals.PortalAgentApprovals(Object.assign(
     approvals.PortalAgentApprovals.defaultDeps(), {
+      // Who may read the page is `agent_portal_approval.js`'s.
+      administration: function () {
+        return { fromPortal: function (caller) {
+          return caller;
+        }, decide: function () {
+          return null;
+        } };
+      },
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];

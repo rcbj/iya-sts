@@ -59,8 +59,9 @@ portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
 **A person can let an approved action repeat**, where a Security Administrator
-allows it. The new [agent approval policy](policies.md#agent-approval-policy)
-is off by default. The person fixes the details, gives a number a ceiling, and
+allows it. The XACML policy
+[`agent-approval`](agent-approvals.md#the-policy) decides it, and a realm has
+none until one is made. The person fixes the details, gives a number a ceiling, and
 chooses for how long and how often, up to 90 days and 100 runs unless the
 policy says otherwise. It ends early on a new kind of error or on high risk,
 and anything outside its limits asks the person again.
