@@ -653,6 +653,7 @@ impl Directory for People {
                 let made = PersonWriter {
                     dir: dir.clone(),
                     mode: self.shared.deps.mode.clone(),
+                    selected: self.shared.deps.selected.clone(),
                 }
                 .create(person.user_name, &options);
                 match made.value["dn"].as_str() {
@@ -724,7 +725,10 @@ impl Directory for People {
                 );
                 let mut held = stored.attributes.clone();
                 for (name, value) in
-                    sts_registers::persona::Persona::generated_for(&key)
+                    sts_registers::persona::Persona::generated_for(
+                        &key,
+                        &self.shared.deps.selected.names(),
+                    )
                 {
                     if held.get(&name).is_none_or(Vec::is_empty) {
                         held.insert(name, vec![value]);

@@ -355,6 +355,16 @@ pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
 }
 
+/// What other protocols hold in a person's name and give up when the person
+/// is gone.
+pub trait Approvals: Send + Sync {
+    /// `gnap_signals.forgetApprover(name)`, in the ambient realm. It is
+    /// asked with the directory's lock released and inside the act that
+    /// deleted the person, and may take neither that lock nor the
+    /// management API's turn.
+    fn forget_approver(&self, name: &str);
+}
+
 /// `AdminActions.mailedLink(kind, who, token, body, actor, via)`: an
 /// activation or reset link mailed, `{ok, mailedTo}` / `{ok: false,
 /// errors}`, or null with no mail channel.

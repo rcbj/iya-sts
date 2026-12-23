@@ -136,11 +136,39 @@ pub trait CredentialDirectory: Send + Sync {
     }
 }
 
+/// `ssf/account_signals.ts`: what a credential's change or compromise is
+/// said to. ONE PORT for every door that changes one, so that a door cannot
+/// be told apart from the others by who hears it. Said once the change is
+/// written, perhaps inside a unit of work that may still be put back: the
+/// listener keeps it until the unit is committed.
+pub trait AccountSignals: Send + Sync {
+    /// `credentialChanged(facts)`: CAEP's credential-change.
+    fn credential_changed(&self, _facts: &Json) {}
+    /// `credentialCompromised(facts)`: RISC's credential-compromise, and
+    /// whether anybody was there to be told.
+    fn credential_compromised(&self, _facts: &Json) -> bool {
+        false
+    }
+    /// Whether anybody listens. [`NoSignals`] alone says no.
+    fn heard(&self) -> bool {
+        true
+    }
+}
+
+/// A runtime without Shared Signals: it is said to nobody.
+pub struct NoSignals;
+
+impl AccountSignals for NoSignals {
+    fn heard(&self) -> bool {
+        false
+    }
+}
+
 /// What the passkey policy and its neighbours decide at a session's start
 /// (`passkey_policy.ts`'s issuance questions, which the XACML engine
 /// answers; `webauthn_ceremonies.ts`'s rows; `ssf/account_signals.ts`;
 /// the audit log).
-pub trait PasskeyRules: Send + Sync {
+pub trait PasskeyRules: AccountSignals {
     /// `passkeyPolicy.refusalFor(at, facts)`: `{ code, why, reason }` or
     /// none.
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json>;
@@ -150,8 +178,6 @@ pub trait PasskeyRules: Send + Sync {
     fn requires_post_quantum(&self, at: &str) -> bool;
     /// `webauthnCeremonies.algorithmMismatch(row)`: may throw.
     fn algorithm_mismatch(&self, row: &Json) -> Hook<()>;
-    /// `accountSignals.credentialChanged(facts)`.
-    fn credential_changed(&self, facts: &Json);
     /// `audit.audit(row)`.
     fn audit(&self, row: &Json);
 }

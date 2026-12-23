@@ -95,6 +95,7 @@ pub struct Seeder {
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     pub secrets: Arc<ClusterSecrets>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl Seeder {
@@ -352,6 +353,7 @@ impl Seeder {
             let writer = super::PersonWriter {
                 dir: self.dir.clone(),
                 mode: self.mode.clone(),
+                selected: self.selected.clone(),
             };
             let made = writer.create_user(
                 &name,

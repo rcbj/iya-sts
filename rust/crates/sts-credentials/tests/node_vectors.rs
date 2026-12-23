@@ -48,8 +48,8 @@ use sts_credentials::limits::{BucketStore, Limit, MemoryBuckets, RateLimiter};
 use sts_credentials::mail_factor::{MailFactor, MailFactorPorts, PersonValues};
 use sts_credentials::phishing::PhishingResistance;
 use sts_credentials::ports::{
-    Breach, CredentialDirectory, Environment, Hook, Keystore, Observers,
-    PasskeyRules, People, Policies, ServiceAccounts,
+    AccountSignals, Breach, CredentialDirectory, Environment, Hook, Keystore,
+    Observers, PasskeyRules, People, Policies, ServiceAccounts,
 };
 use sts_credentials::session_checks::SessionChecks;
 use sts_credentials::totp::Totp;
@@ -511,6 +511,16 @@ impl Observers for Tape {
     }
 }
 
+impl AccountSignals for Tape {
+    fn credential_changed(&self, facts: &Json) {
+        self.observe(json!({ "kind": "changed", "facts": facts }));
+    }
+    fn credential_compromised(&self, facts: &Json) -> bool {
+        self.observe(json!({ "kind": "compromised", "facts": facts }));
+        true
+    }
+}
+
 impl PasskeyRules for Tape {
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
         Some(self.ask(vec![s("passkey.refusalFor"), s(at), facts.clone()]))
@@ -526,9 +536,6 @@ impl PasskeyRules for Tape {
     fn algorithm_mismatch(&self, row: &Json) -> Hook<()> {
         self.observe(json!({ "kind": "mismatch", "row": row }));
         Ok(())
-    }
-    fn credential_changed(&self, facts: &Json) {
-        self.observe(json!({ "kind": "changed", "facts": facts }));
     }
     fn audit(&self, row: &Json) {
         self.observe(json!({ "kind": "audit", "row": row }));
@@ -574,12 +581,6 @@ impl MailFactorPorts for Tape {
     }
     fn audit(&self, row: &Json) {
         self.observe(json!({ "kind": "audit", "row": row }));
-    }
-    fn credential_changed(&self, facts: &Json) {
-        self.observe(json!({ "kind": "changed", "facts": facts }));
-    }
-    fn credential_compromised(&self, facts: &Json) {
-        self.observe(json!({ "kind": "compromised", "facts": facts }));
     }
     fn send(&self, message: &Json) {
         self.observe(json!({ "kind": "send", "message": message }));

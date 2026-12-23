@@ -44,7 +44,7 @@ mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
 #[path = "admin_first_start.rs"]
-mod first_start;
+pub(crate) mod first_start;
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]
@@ -178,6 +178,10 @@ pub struct AdminParts {
     /// This node's name, and whether it is one of several.
     pub node_name: String,
     pub clustered: bool,
+    /// What the realm's credentials assert (`/admin/vc`).
+    pub selected: crate::family_oid4vc::SelectedClaims,
+    /// Who else holds something in a person's name.
+    pub forgetters: sts_registers::cascade::Forgetters,
 }
 
 /// The registers' directory, over the live one.
@@ -1041,6 +1045,8 @@ impl rp::RosterRoles for RosterRoles {
 pub(crate) struct PersonWriter {
     pub(crate) dir: Arc<LiveDir>,
     pub(crate) mode: Arc<Mode>,
+    /// What the realm's credentials assert, which an entry is given.
+    pub(crate) selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl PersonWriter {
@@ -1264,7 +1270,10 @@ impl PersonWriter {
             // credential claim set asks for and the entry does not hold.
             if invent {
                 for (attribute, value) in
-                    sts_registers::persona::Persona::generated_for(&key)
+                    sts_registers::persona::Persona::generated_for(
+                        &key,
+                        &self.selected.names(),
+                    )
                 {
                     if attributes.get(&attribute).is_none_or(Vec::is_empty) {
                         attributes.insert(attribute, vec![value]);
@@ -2418,6 +2427,7 @@ struct Account {
     credentials: Arc<sts_credentials::credentials::Credentials>,
     facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     catalogs: Arc<sts_http::i18n::Catalogs>,
+    selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl sts_mgmt_api::account::AccountPorts for Account {
@@ -2539,6 +2549,7 @@ impl sts_mgmt_api::account::AccountPorts for Account {
             &PersonWriter {
                 dir: self.dir.clone(),
                 mode: self.mode.clone(),
+                selected: self.selected.clone(),
             },
             username,
             op,
@@ -2593,6 +2604,7 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub forgetters: sts_registers::cascade::Forgetters,
 }
 
 /// The registers over one copy of the live directory: the applications, the
@@ -2605,6 +2617,7 @@ pub(crate) struct Registers {
     pub roles: Arc<sts_registers::roles::Roles>,
     pub ownership: Arc<sts_registers::ownership::Ownership>,
     pub roster: Arc<RosterRoles>,
+    forgetters: sts_registers::cascade::Forgetters,
 }
 
 impl Registers {
@@ -2686,8 +2699,10 @@ impl Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
+            forgetters: parts.forgetters.clone(),
         });
         Registers {
+            forgetters: parts.forgetters.clone(),
             dir,
             apps,
             clients,
@@ -2719,6 +2734,7 @@ impl Registers {
             roles: self.roles.clone(),
             applications: self.apps.clone(),
             audit: kept.clone(),
+            forgetters: self.forgetters.clone(),
         };
         let realms = &self.dir.copy.registry;
         let out = registers.act(&self.dir.tree, realms, work);
@@ -2794,6 +2810,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            forgetters: parts.forgetters.clone(),
         });
         let console_roles = Arc::new(roles::ConsoleRoles::new(
             &settings,
@@ -2810,6 +2827,7 @@ impl AdminStack {
             roles,
             ownership,
             roster,
+            forgetters,
         } = registers;
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
@@ -2848,6 +2866,7 @@ impl AdminStack {
                 people: Some(Arc::new(PersonWriter {
                     dir: dir.clone(),
                     mode: mode.clone(),
+                    selected: parts.selected.clone(),
                 })),
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
@@ -2886,11 +2905,13 @@ impl AdminStack {
             credentials: parts.credentials.clone(),
             secrets: parts.persistence.cluster_secrets(),
             audit: parts.audit.clone(),
+            selected: parts.selected.clone(),
         });
         let registers = sts_registers::cascade::Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
+            forgetters,
         };
         let first = first_start::FirstStart {
             builder: builder.clone(),
@@ -3051,6 +3072,7 @@ impl AdminStack {
         let account = Arc::new(sts_mgmt_api::account::AccountApi {
             services: services.clone(),
             ports: Arc::new(Account {
+                selected: parts.selected.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 dir: dir.clone(),

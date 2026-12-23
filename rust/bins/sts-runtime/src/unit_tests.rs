@@ -574,6 +574,10 @@ async fn first_sign_ins_at_once_make_one_person() {
         registry: stack.registry.clone(),
         settings: stack.settings.clone(),
         mode: stack.mode.clone(),
+        selected: crate::family_oid4vc::SelectedClaims::new(
+            &stack.lifecycle,
+            &sts_core::realm_store::StoreHandles::new(),
+        ),
         inner: None,
     });
     for round in 0..40 {

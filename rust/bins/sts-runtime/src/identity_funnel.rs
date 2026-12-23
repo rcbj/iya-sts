@@ -55,6 +55,8 @@ pub struct IdentityFunnel {
     pub registry: Arc<RealmRegistry>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
+    /// What the realm's credentials assert, which an entry is given.
+    pub selected: crate::family_oid4vc::SelectedClaims,
     /// The identity register's recording, handed every record after.
     pub inner: Option<Arc<dyn Records>>,
 }
@@ -75,10 +77,15 @@ fn now() -> String {
 /// number), drawn for the invented person behind the name, so that the
 /// entry an LDAP client reads and the claims a relying party is sent say
 /// one thing. An attribute the entry carries is never touched.
-fn give_claim_values(entry: &mut StoredEntry, name: &str) -> bool {
+fn give_claim_values(
+    entry: &mut StoredEntry,
+    name: &str,
+    selected: &[String],
+) -> bool {
     use sts_registers::persona::{plain_identity_key, Persona};
     let mut given = false;
-    for (attribute, value) in Persona::generated_for(&plain_identity_key(name))
+    for (attribute, value) in
+        Persona::generated_for(&plain_identity_key(name), selected)
     {
         let held = entry.attributes.get(&attribute);
         if held.is_none_or(Vec::is_empty) {
@@ -292,7 +299,9 @@ impl IdentityFunnel {
                     changed = true;
                 }
             }
-            if invents && give_claim_values(&mut entry, name) {
+            if invents
+                && give_claim_values(&mut entry, name, &self.selected.names())
+            {
                 changed = true;
             }
             if funnel::apply_authentication_factors(
@@ -357,7 +366,7 @@ impl IdentityFunnel {
         };
         let mut created = tree.get(r, &key).cloned()?;
         if invents {
-            give_claim_values(&mut created, name);
+            give_claim_values(&mut created, name, &self.selected.names());
         }
         funnel::apply_authentication_factors(&mut created, &amr, &acr, &stamp);
         let created = self.write(realm_id, None, created)?;

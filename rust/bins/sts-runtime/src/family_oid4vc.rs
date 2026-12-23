@@ -42,6 +42,7 @@ use sts_trust::rules::Rules;
 use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
 use keys::{Keys, RealmJose};
+pub use stores::SelectedClaims;
 use stores::{Once, Stores};
 
 pub(crate) const JSON: &str = "application/json";
@@ -167,7 +168,12 @@ impl Vc {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let d = &shared.deps;
-        let stores = Stores::new(d.settings.clone(), &d.lifecycle, &d.handles);
+        let stores = Stores::new(
+            d.settings.clone(),
+            d.selected.clone(),
+            &d.lifecycle,
+            &d.handles,
+        );
         let fetched = fetched::Fetched::default();
         fetched.register(&d.caches);
         let keys = Arc::new(Keys {

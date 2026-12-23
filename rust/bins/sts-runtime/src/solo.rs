@@ -170,6 +170,7 @@ impl AuditedEffects {
         let roles = Arc::downgrade(&registers.roles);
         let applications = Arc::downgrade(&registers.applications);
         let audit = registers.audit.clone();
+        let forgetters = registers.forgetters.clone();
         let filled = self.gone.set(Box::new(move |identifier, via| {
             let (Some(roles), Some(applications)) =
                 (roles.upgrade(), applications.upgrade())
@@ -180,6 +181,7 @@ impl AuditedEffects {
                 roles,
                 applications,
                 audit: audit.clone(),
+                forgetters: forgetters.clone(),
             }
             .application_gone(identifier, via);
         }));

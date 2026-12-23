@@ -2755,6 +2755,13 @@ impl SignIn {
             "authn: \"{}\" chose a new password; the sign-in continues.",
             username
         );
+        self.facts.credential_changed(&json!({
+            "username": username, "credentialType": "password",
+            "changeType": "update", "initiatingEntity": "user",
+            "via": "sign-in",
+            "reasonAdmin": format!("{username} changed a password they were \
+                required to change at sign-in."),
+            "reasonUser": "You changed your password." }));
         let record = step.get("authn").cloned().unwrap_or(Json::Null);
         self.finish_password_sign_in(
             call,

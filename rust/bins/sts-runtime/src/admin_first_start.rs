@@ -428,4 +428,4 @@ impl Seeder {
 
 #[cfg(test)]
 #[path = "admin_first_start_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
