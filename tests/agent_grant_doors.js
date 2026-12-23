@@ -302,7 +302,8 @@ function childMain() {
       '1. each is recorded under STS-AGENT-0601', coded('STS-AGENT-0601'));
     const STRANGER = 'agd-stranger-' + stamp;
     await present(jwtFor({ sub: STRANGER }), bearerAgent.client);
-    note(!ldap.locateEntry(STRANGER), '1. a refused assertion creates nobody');
+    note(!ldap.locateEntry(STRANGER).stored,
+      '1. a refused assertion creates nobody');
     const kinds = ['oauth-wag+jwt', 'oauth-id-jag+jwt',
       'application/oauth-wag+jwt', 'OAuth-ID-JAG+JWT'];
     for (const typ of kinds) {
@@ -414,8 +415,8 @@ function childMain() {
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });
     note(refusedAs(apart, 400, 'invalid_request') &&
-      coded('STS-AGENT-0108') === 1, '3. a session that is not the ' +
-      'agent\'s is refused', brief(apart));
+      coded('STS-AGENT-0091') === 1, '3. a session nobody ' +
+      'opened is refused', brief(apart));
     const hidden = await exchange(renewing.client, 'access_token',
       { exchange_semantics: 'impersonation' });
     note(refusedAs(hidden, 400, 'invalid_request') &&
