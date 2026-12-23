@@ -112,7 +112,8 @@ function entry(params, enabled) {
     throw new Error(JSON.stringify(built));
   }
   log.debug('Leaving entry().');
-  return { enabled: enabled !== false, document: xml.writePolicy(built.policy) };
+  return { enabled: enabled !== false,
+           document: xml.writePolicy(built.policy) };
 }
 
 function policy(t) {

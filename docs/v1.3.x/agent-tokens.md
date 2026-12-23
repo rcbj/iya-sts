@@ -189,9 +189,11 @@ token of its own. A Transaction Token is refused wherever an access token, a
 client assertion, an actor token or an ID Token hint is expected.
 
 **Nobody is issued one until you say who may ask.** By default that is a client
-bound to an [agent host](agents.md). The policy
-`transaction-token-issuance` can name other clients. A disabled policy refuses
-everybody.
+bound to an [agent host](agents.md). The [policy](xacml.md)
+`transaction-token-issuance` can name other clients, and says how often a token
+may be replaced. A disabled policy refuses everybody. Where an agent acts, the
+realm's `agent-authorization` policy has to permit it too, as it does an access
+token.
 
 `request_details` and `request_context` are JSON objects of at most 4096 bytes.
 They are carried as `tctx.requested` and `rctx.requested`: the caller's word,
@@ -211,7 +213,8 @@ apart from what the realm knows. A credential in either is refused.
 A service can exchange a Transaction Token for another, for example to pass on
 less. Send it as the `subject_token` with the type `txn_token`. The new one
 keeps `txn`, `sub`, `aud` and the context, may only narrow the scope, and ends
-no later than the one it replaces. One transaction can be replaced eight times.
+no later than the one it replaces. One transaction can be replaced eight times,
+unless the policy's `maximumReplacements` says otherwise.
 
 A token lives for at most five minutes (`agents.transactionTokenLifetimeS`).
 None is issued or replaced once the session or the delegation has ended, the
