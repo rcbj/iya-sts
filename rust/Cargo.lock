@@ -5653,6 +5653,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-pap"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "serde_json",
+ "sts-core",
+ "sts-pdp",
+ "sts-xacml",
+ "tracing",
+]
+
+[[package]]
 name = "sts-pdp"
 version = "0.1.0"
 dependencies = [

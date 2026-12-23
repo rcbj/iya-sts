@@ -1,0 +1,896 @@
+{
+ "serviceOwn": {
+  "issuance": {
+   "key": "issuance",
+   "label": "Issuance",
+   "decides": "whether this service issues anything at all — the nine issuance sites: a session, an access token, an ID Token, a refresh token, an authorization code, a SAML assertion, a WS-Federation token, a WS-Trust token and a Kerberos ticket.",
+   "asked": "`common/issuance_gate.js`, from all nine",
+   "remote": false
+  },
+  "access": {
+   "key": "access",
+   "label": "Access control",
+   "decides": "whether a subject reaches a gated surface — the admin console, the management API, the User Portal, SCIM and the SPIRE Server API.",
+   "asked": "`common/access_gate.ts` — from the admin console, the User Portal, SCIM, the SPIRE Server API, and the management API in PRODUCT MODE (that surface is open in development, so there is no subject to decide about).",
+   "remote": false
+  }
+ },
+ "askers": [
+  {
+   "id": "issuance",
+   "label": "The issuance PEP",
+   "kind": "embedded",
+   "where": "common/issuance_gate.js, from nine issuance sites",
+   "module": "xacml/xacml_role_pep.ts",
+   "guards": "Everything this service MINTS: an access token, an ID token, a refresh token, a SAML 2.0 or 1.1 assertion, a WS-Federation or WS-Trust token, a Kerberos ticket, a verifiable credential, a sign-on session.",
+   "enforces": true,
+   "bias": "deny-biased (fixed)",
+   "obligations": false
+  },
+  {
+   "id": "access",
+   "label": "The access PEP",
+   "kind": "embedded",
+   "where": "common/access_gate.ts, from five gated surfaces",
+   "module": "xacml/xacml_access_pep.ts",
+   "guards": "The admin console, the user portal, /scim/v2, the SPIRE Server API, and /admin-api in product mode.",
+   "enforces": true,
+   "bias": "deny-biased (fixed)",
+   "obligations": false
+  },
+  {
+   "id": "fga",
+   "label": "The fine-grained authorization PEP",
+   "kind": "embedded",
+   "where": "common/fga_gate.ts, from the authorization, PAR and token endpoints",
+   "module": "xacml/fga_pep.ts",
+   "guards": "Every RFC 9396 authorization detail whose type belongs to an application that enforces fine-grained authorization, decided against that application's own policy.",
+   "enforces": true,
+   "bias": "deny-biased (fixed)",
+   "obligations": false
+  },
+  {
+   "id": "pdp",
+   "label": "The PDP endpoint",
+   "kind": "endpoint",
+   "where": "POST /xacml/pdp",
+   "module": "xacml/xacml.ts",
+   "guards": "NOTHING. Somebody else's Policy Enforcement Point asked this service a question and enforced the answer in their own process. This service saw the decision and never the enforcement.",
+   "enforces": false,
+   "bias": null,
+   "obligations": false
+  },
+  {
+   "id": "authzen",
+   "label": "The AuthZEN endpoints",
+   "kind": "endpoint",
+   "where": "POST /access/v1/evaluation, POST /access/v1/evaluations",
+   "module": "authzen/authzen.ts",
+   "guards": "NOTHING. An AuthZEN Policy Enforcement Point asked a question and enforced the true or false it was told in its own process. Counted once per evaluation, a batch's one by one.",
+   "enforces": false,
+   "bias": null,
+   "obligations": false
+  },
+  {
+   "id": "uma",
+   "label": "The UMA PEP",
+   "kind": "embedded",
+   "where": "POST /oauth2/token with the uma-ticket grant",
+   "module": "uma/uma_pep.ts",
+   "guards": "Every UMA 2.0 permission an RPT would carry: the realm's uma-authorization policy, then the resource owner's own document. Absence of an owner document is NotApplicable, which refuses.",
+   "enforces": true,
+   "bias": "deny-biased (fixed)",
+   "obligations": true
+  }
+ ],
+ "categories": [
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:subject-category:access-subject",
+   "label": "access-subject"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:attribute-category:resource",
+   "label": "resource"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:attribute-category:action",
+   "label": "action"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:attribute-category:environment",
+   "label": "environment"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:subject-category:recipient-subject",
+   "label": "recipient-subject"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:subject-category:intermediary-subject",
+   "label": "intermediary-subject"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:subject-category:codebase",
+   "label": "codebase"
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:subject-category:requesting-machine",
+   "label": "requesting-machine"
+  }
+ ],
+ "ruleAlgorithms": [
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-unless-permit",
+   "label": "deny-unless-permit",
+   "what": "Anything not permitted is denied. Cannot return NotApplicable or Indeterminate, so the answer never depends on the PEP's bias."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:permit-unless-deny",
+   "label": "permit-unless-deny",
+   "what": "Anything not denied is permitted. The mirror, and the one to think twice about."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides",
+   "label": "deny-overrides",
+   "what": "One Deny outranks any number of Permits. Stops at the first Deny, so a later rule's obligations are never collected."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:permit-overrides",
+   "label": "permit-overrides",
+   "what": "One Permit outranks any number of Denies."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:first-applicable",
+   "label": "first-applicable",
+   "what": "The first rule that decides anything wins. Order matters."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:ordered-deny-overrides",
+   "label": "ordered-deny-overrides",
+   "what": "deny-overrides with the evaluation order fixed. Identical here, because this PDP always evaluates in document order."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:ordered-permit-overrides",
+   "label": "ordered-permit-overrides",
+   "what": "permit-overrides with the evaluation order fixed."
+  }
+ ],
+ "policyAlgorithms": [
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:deny-unless-permit",
+   "label": "deny-unless-permit",
+   "what": "Anything not permitted is denied. Cannot return NotApplicable or Indeterminate, so the answer never depends on the PEP's bias."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:permit-unless-deny",
+   "label": "permit-unless-deny",
+   "what": "Anything not denied is permitted. The mirror, and the one to think twice about."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:deny-overrides",
+   "label": "deny-overrides",
+   "what": "One Deny outranks any number of Permits."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:permit-overrides",
+   "label": "permit-overrides",
+   "what": "One Permit outranks any number of Denies."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:policy-combining-algorithm:first-applicable",
+   "label": "first-applicable",
+   "what": "The first child that decides anything wins. Order matters."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:1.0:policy-combining-algorithm:only-one-applicable",
+   "label": "only-one-applicable",
+   "what": "Exactly one child may apply. Two applicable children is Indeterminate rather than a decision — the way to say that a set is meant to be disjoint and to hear about it when it is not. There is no rule-combining algorithm of this name."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:ordered-deny-overrides",
+   "label": "ordered-deny-overrides",
+   "what": "deny-overrides with the evaluation order fixed. Identical here, because this PDP always evaluates in document order."
+  },
+  {
+   "uri": "urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:ordered-permit-overrides",
+   "label": "ordered-permit-overrides",
+   "what": "permit-overrides with the evaluation order fixed."
+  }
+ ],
+ "additions": {
+  "policy": [
+   {
+    "action": "add-rule",
+    "label": "Rule",
+    "help": "A Permit or Deny with its own Target and Condition."
+   },
+   {
+    "action": "add-variable",
+    "label": "Variable definition",
+    "help": "Names an expression so that several rules can share it — and so it is evaluated once per request rather than once per use. Its scope is THIS policy: a sibling policy in the same set cannot see it."
+   },
+   {
+    "action": "add-policy-obligation",
+    "label": "Obligation",
+    "help": "Something the PEP must do when this policy decides. It MUST honour it or refuse the request."
+   },
+   {
+    "action": "add-policy-advice",
+    "label": "Advice",
+    "help": "Something the PEP may do. It is allowed to ignore this, which is the whole difference from an obligation."
+   },
+   {
+    "action": "add-target-anyof",
+    "label": "Target clause",
+    "help": "Narrows what this whole policy applies to. Every clause must match — they are ANDed."
+   }
+  ],
+  "policySet": [
+   {
+    "action": "add-policy",
+    "label": "Policy",
+    "help": "A policy of its own, inside this set. It gets its own rule-combining algorithm — the set combines the POLICIES and each policy combines its own rules."
+   },
+   {
+    "action": "add-policyset",
+    "label": "Policy set",
+    "help": "A nested set. There is no depth limit."
+   },
+   {
+    "action": "add-policy-reference",
+    "label": "PolicyIdReference",
+    "help": "Names a policy stored SEPARATELY in the repository by its PolicyId. This is how a PDP reaches more than one document: the root is evaluated and references are resolved from the repository at decision time."
+   },
+   {
+    "action": "add-policyset-reference",
+    "label": "PolicySetIdReference",
+    "help": "The same, naming a policy set."
+   },
+   {
+    "action": "add-target-anyof",
+    "label": "Target clause",
+    "help": "Narrows what this whole set applies to. Every clause must match — they are ANDed."
+   },
+   {
+    "action": "add-policy-obligation",
+    "label": "Obligation",
+    "help": "Something the PEP must do when this SET decides. It MUST honour it or refuse the request."
+   },
+   {
+    "action": "add-policy-advice",
+    "label": "Advice",
+    "help": "Something the PEP may do. It is allowed to ignore this."
+   }
+  ],
+  "rule": [
+   {
+    "action": "add-target-anyof",
+    "label": "Target clause",
+    "help": "Narrows what this rule applies to. Clauses are ANDed."
+   },
+   {
+    "action": "add-condition",
+    "label": "Condition",
+    "help": "A boolean expression evaluated after the Target matches. Only one per rule."
+   },
+   {
+    "action": "add-rule-obligation",
+    "label": "Obligation",
+    "help": "Fires when this rule's Effect is the decision."
+   },
+   {
+    "action": "add-rule-advice",
+    "label": "Advice"
+   }
+  ],
+  "target": [
+   {
+    "action": "add-target-anyof",
+    "label": "Target clause",
+    "help": "Another clause. All of them must match."
+   }
+  ],
+  "anyOf": [
+   {
+    "action": "add-allof",
+    "label": "Alternative",
+    "help": "Another alternative within this clause. ANY of them matching satisfies it — they are ORed."
+   }
+  ],
+  "allOf": [
+   {
+    "action": "add-match",
+    "label": "Match",
+    "help": "A test of one attribute against one value. Every Match in an alternative must hold."
+   }
+  ],
+  "expression": [
+   {
+    "action": "set-expression-apply",
+    "label": "Function call",
+    "help": "Apply a function to arguments."
+   },
+   {
+    "action": "set-expression-value",
+    "label": "Literal value"
+   },
+   {
+    "action": "set-expression-designator",
+    "label": "Attribute",
+    "help": "Reads an attribute out of the request, or out of the directory through the PIP. Returns a BAG — most functions need one-and-only around it."
+   },
+   {
+    "action": "set-expression-selector",
+    "label": "Attribute selector",
+    "help": "Reads an XPath over the CONTENT of a request category, rather than a named attribute. Also a bag. The bindings for any prefixes in the path travel with it."
+   },
+   {
+    "action": "set-expression-function",
+    "label": "Function reference",
+    "help": "Names a function WITHOUT applying it — the first argument of a higher-order function such as any-of or map. It is a value here, not a call."
+   },
+   {
+    "action": "set-expression-variable",
+    "label": "Variable reference",
+    "help": "Uses a VariableDefinition declared on this policy. Offered only where there is one to name."
+   }
+  ],
+  "match": [],
+  "obligation": [
+   {
+    "action": "add-assignment",
+    "label": "Attribute assignment",
+    "help": "A value handed to the PEP along with the obligation."
+   }
+  ],
+  "assignment": [],
+  "variable": [
+   {
+    "action": "set-expression-apply",
+    "label": "Function call",
+    "help": "Apply a function to arguments."
+   },
+   {
+    "action": "set-expression-value",
+    "label": "Literal value"
+   },
+   {
+    "action": "set-expression-designator",
+    "label": "Attribute",
+    "help": "Reads an attribute out of the request, or out of the directory through the PIP. Returns a BAG — most functions need one-and-only around it."
+   },
+   {
+    "action": "set-expression-selector",
+    "label": "Attribute selector",
+    "help": "Reads an XPath over the CONTENT of a request category, rather than a named attribute. Also a bag. The bindings for any prefixes in the path travel with it."
+   },
+   {
+    "action": "set-expression-function",
+    "label": "Function reference",
+    "help": "Names a function WITHOUT applying it — the first argument of a higher-order function such as any-of or map. It is a value here, not a call."
+   },
+   {
+    "action": "set-expression-variable",
+    "label": "Variable reference",
+    "help": "Uses a VariableDefinition declared on this policy. Offered only where there is one to name."
+   }
+  ],
+  "reference": [],
+  "combinerParameter": [],
+  "combinerParameterGroup": []
+ },
+ "templates": [
+  {
+   "id": "role-issuance",
+   "label": "Role-based issuance (this service's own)",
+   "blurb": "The policy the embedded PEP asks before this service issues anything: the party being authenticated must hold one of the roles the application requires, and the authentication must not be too risky (#62).",
+   "what": "Produces ONE Permit rule whose condition is an intersection test between the roles the subject holds and the roles the resource requires — plus the same test against the roles found in a PRESENTED TOKEN's claim, and a permit for an application that requires nothing at all — and, with `decideRisk`, three Deny rules on the risk of the authentication (HIGH refused, MEDIUM refused until a step-up), each carrying an obligation that says what to ask for. The combining algorithm is ordered-deny-overrides with the risk rules and deny-unless-permit without, so either way anything the role rule does not permit is refused rather than left to the PEP's bias, and a risk Deny wins over a role Permit. Because the requirement travels in the REQUEST rather than being written into the policy, this one document decides for every application, and narrowing an application is editing its entry rather than editing a policy.",
+   "parameters": [
+    {
+     "name": "decideScopes",
+     "label": "Decide which requested scopes are issued (#304)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the policy answers the embedded PEP's per-scope question (action-id issue-scope): a scope its resource application gates by role is DROPPED unless the subject holds a role that authorizes it, and every other scope is kept. No leaves the rules out — and the PEP then asks the BUILT-IN policy about scopes instead, so role gating is never switched off by rebuilding this document."
+    },
+    {
+     "name": "decideGnapRights",
+     "label": "Decide each GNAP access right (#432)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the policy answers the GNAP grant engine's per-right question (action-id issue-gnap-right): a bearer token the realm (gnap.bearerTokens) or the client (gnapBearerTokens) refuses, one of this service's protected scopes the client does not declare, a right its gnapAllowedAccess does not list, an unregistered reference where gnap.unknownAccessReferences refuses one, and — in product mode — a type the access-type catalogue does not declare are REFUSED; a type declaring bearer: false refuses a bearer token; a type declaring maxLifetimeS caps the token; a type's interaction (never, always) and consentActions say whether its resource owner must be asked, and its acr what their session must meet (#432 phase 6); everything else is kept. No leaves the rules out — and the grant engine then asks the BUILT-IN policy instead, so the rules are never switched off by rebuilding this document."
+    },
+    {
+     "name": "decideTransfers",
+     "label": "Decide where a traveller's session may be held (#98)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the policy answers the two questions a cell asks when the service is deployed as cells: hold-session (a session of a person homed in another jurisdiction is HELD here only when it is the same jurisdiction or the realm lists the transfer in cells.permittedTransfers — otherwise every request is relayed to their home cell) and serve-request (refused only while cells.hardGeofence is on, for a transfer the realm does not list), and release-attributes (another cell's residents are released to a reader here only on the same terms as hold-session). No leaves the rules out — and the cell then asks the BUILT-IN policy instead, so the strict default is never switched off by rebuilding this document."
+    },
+    {
+     "name": "decidePasskeys",
+     "label": "Decide which passkeys may be registered and used (#536)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the policy answers the two questions a passkey is asked under the selected passkey policy: register-passkey (refused when the realm takes only device-bound passkeys and the key is backup eligible, when it reports a minimum PIN shorter than the policy's or none where one is required, or when the policy binds security keys to the serials on the person's entry and the attestation names none of theirs) and use-passkey (the same backup-eligible and PIN rules at sign-in, and — while the policy holds sign-ins to attestation — a model the FIDO Metadata Service reports compromised, an untrusted statement where trust is demanded, an AAGUID off the list, a certification level or FIPS certification not met, or metadata that could not be read); and, at both, a passkey whose signature algorithm is not post-quantum (ML-DSA) where the policy's postQuantumRequired requires one at that stage (#718); and recover-account (#724: under the passkey policy's recoveryAssurance, a self-service recovery refused for a person holding a passkey under operator-only, and a session after any recovery limited to registering a passkey under not-weaker and operator-only). No leaves the rules out — and the passkey doors then ask the BUILT-IN policy instead, so the rules are never switched off by rebuilding this document."
+    },
+    {
+     "name": "decideExchanges",
+     "label": "Decide who may act for whom (#186)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the policy answers the two questions an RFC 8693 token exchange, a WS-Trust OnBehalfOf / ActAs and a Kerberos S4U request ask: which semantics (the request's choice, else the actor's default, else the subject's, else delegation.defaultSemantics), and whether the act is allowed — the subject's authority, the delegation relationship between the two applications, the protected subjects, the semantics each party allows and may_act. No leaves the rules out — and the doors then ask the BUILT-IN policy instead, so the rules are never switched off by rebuilding this document."
+    },
+    {
+     "name": "allowTokenRoles",
+     "label": "Also accept roles found in a presented token",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, a role named in the roles claim of a token the caller presented counts as held. THAT IS WEAKER THAN THE REGISTER and the policy says so in its own description: this service does not verify access tokens it did not issue, so a claim is evidence about a token rather than about a person. It is on by default because reading the claim back is the thing most people come here to watch."
+    },
+    {
+     "name": "permitWhenNothingRequired",
+     "label": "Permit when the application requires no role at all",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. An application that names no required role is given EVERYBODY by the registry, so this arm is a belt-and- braces answer for a request that carries no requirement at all — a PEP written by somebody else, or this one after a future change. Saying no makes such a request a Deny."
+    },
+    {
+     "name": "decideRisk",
+     "label": "Decide on the risk of the authentication (#62)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, the three risk rules are in the document: HIGH is refused, and MEDIUM is refused until the authentication carries the step-up the obligation names. Saying no builds the roles-only policy this was before risk scoring decided anything — assessments are still recorded."
+    },
+    {
+     "name": "neverLockOut",
+     "label": "Applications risk may step up but never refuse (#226)",
+     "dflt": "sts-admin-console",
+     "type": "string",
+     "help": "Application handles, comma separated. For these, a HIGH or MEDIUM authentication is never refused on risk: it is asked for a security key when the person holds one, a second factor when they hold only that, and PERMITTED WITH AN ALARM when they hold neither — the one place a step-up the person cannot answer is not a refusal. The default is the console, because a console nobody can sign in to is a cluster nobody can repair: that is how #226 locked every administrator out on one listed address. `none` puts every application under the three rules above (an empty answer is the default, as for every parameter here)."
+    },
+    {
+     "name": "refuseEmailFactor",
+     "label": "Refuse a session that stands on an emailed code or link (#64)",
+     "dflt": "no",
+     "type": "string",
+     "help": "yes or no. When yes, a session whose authentication used an emailed code or sign-in link — as its first factor or its second — is refused, whatever the authentication policy on Directory > Policies allows. NIST SP 800-63B-4 section 3.1.3.1 does not count email as an authenticator; this is the policy an operator writes when an application must not rest on one."
+    },
+    {
+     "name": "requirePhishingResistant",
+     "label": "Applications that require a phishing-resistant sign-in (phr, #723)",
+     "dflt": "",
+     "type": "string",
+     "help": "Application handles, comma separated. A browser issuance to one of these is refused unless the authentication behind it was phishing-resistant in the sense of OpenID Connect EAP ACR Values 1.0 — a passkey or security key already registered, or a TLS client certificate — whatever the client asked for. Empty adds no rule. Set the application's default acr values (oauthDefaultAcrValues) to phr as well, so the sign-in screen asks for the key rather than refusing a password afterwards."
+    },
+    {
+     "name": "requireHardwareProtected",
+     "label": "Applications that require a hardware-protected key (phrh, #723)",
+     "dflt": "",
+     "type": "string",
+     "help": "Application handles, comma separated. As the row above, and the key must also be hardware-protected: a passkey whose attestation this realm trusts and whose backup-eligible flag is clear. A synced passkey, an unattested key and a client certificate are refused. Empty adds no rule."
+    },
+    {
+     "name": "decideDevices",
+     "label": "Decide on the registered device (#164)",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, two Deny rules read the registered device an issuance came from, each switched by a setting the request carries: a COMPROMISED device is refused while devices.refuseCompromised is on (the default), and — only while devices.requireCompliantDevice is on, OFF by default in both modes — anything but the subject's own (or an application's) compliant, uncompromised device, attested too where devices.compliantDeviceAttested says so. A third rule (#2179) asks the same of a person's credential for the administrative surface while devices.requireCompliantDeviceForAdmin is in force (on in product) and armed. No builds the policy with no device rule at all."
+    },
+    {
+     "name": "decideProtocols",
+     "label": "Refuse a protocol the application is not declared for",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, in product mode, an issuance to an application through a protocol family it is not declared for (appAllowedProtocol) is refused: an ID Token to an application declared for OAuth 2.0 alone, a SAML assertion to one declared for OpenID Connect. An application declared for nothing is never refused by it. Development mode is not refused. No builds the policy without the rule."
+    },
+    {
+     "name": "decideMfaMechanisms",
+     "label": "Require a second factor the application allows",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, in both modes, a browser sign-in to an application that lists the second factors it allows (the second factors of the authentication policy it names, appAuthnPolicy) is denied when the person's session gave a second factor and none of them is listed, with an obligation the sign-in door reads as \"sign in again with one of these\". A session on one factor is not denied by it, and a policy that lists none leaves the realm's second factors. No builds the policy without the rule."
+    },
+    {
+     "name": "decideAuthnMechanisms",
+     "label": "Require a sign-in mechanism the application allows",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. When yes, in both modes, a browser sign-in to an application that lists the mechanisms it allows (the first factors of the authentication policy it names, appAuthnPolicy) is denied unless the person's session satisfies one of them, with an obligation the sign-in door reads as \"sign in again with one of these\". A policy that lists none allows every one. No builds the policy without the rule."
+    },
+    {
+     "name": "deviceExempt",
+     "label": "Applications the compliant-device rule never refuses",
+     "dflt": "sts-admin-console, sts-user-portal",
+     "type": "string",
+     "help": "Application handles, comma separated, that devices.requireCompliantDevice does not apply to. The console, because a console nobody can reach is a service nobody can repair (#226's lesson); the portal, because it is where a person REGISTERS a device, and a rule that refused them there would leave nobody able to meet it. A compromised device is refused everywhere, these included. `none` exempts nothing."
+    },
+    {
+     "name": "keySignals",
+     "label": "Signals that demand a SECURITY KEY at MEDIUM",
+     "dflt": "automated-client, new-tls-stack",
+     "type": "string",
+     "help": "The risk signals, comma separated, that are about the DEVICE or the TLS client rather than the network. At MEDIUM with one of them, a second factor is not enough: an attacker relaying a person's one-time code from another machine passes a code, and cannot pass a WebAuthn ceremony bound to this origin. A MEDIUM that is the TLS stack alone (risk-tls-only) is not stepped up by these rules: the stack stays in this list, so a companion signal still asks for a key. A stored policy that lists new-tls-stack and does not exclude that attribute keeps the old step-up until it is rebuilt. Empty makes every MEDIUM a second-factor step-up, still excepting a TLS-only rise."
+    },
+    {
+     "name": "stepUpSignals",
+     "label": "Signals that demand a SECOND FACTOR below MEDIUM",
+     "dflt": "tor-exit, reputation, operator-deny",
+     "type": "string",
+     "help": "The risk signals, comma separated, that ask for a second factor at LOW, where the level alone asks for nothing (#503). The score is a likelihood ratio and the MEDIUM line is set for the whole population (risk.mediumScorePercent, 300 by default), so one signal lifts a familiar sign-in over it less often than it did when the line was 1: a Tor exit (×5) needs a model score of 0.6. A list the operator loaded is a statement about the ADDRESS, not about this person's habits, so what to do about it is decided here, as policy, rather than by rescaling the factors. At MEDIUM and HIGH the level's own rules decide. `none` builds no such rule."
+    },
+    {
+     "name": "refuseSignals",
+     "label": "Signals that REFUSE whatever the level",
+     "dflt": "",
+     "type": "string",
+     "help": "The risk signals, comma separated, that refuse the issuance outright at any level, as HIGH does (#503). Empty by default: a refusal on an address signal is what locked every administrator out on #226, which is why a known context caps such evidence at MEDIUM. The applications neverLockOut names are stepped up instead, as at HIGH."
+    }
+   ]
+  },
+  {
+   "id": "risk-response",
+   "label": "Risk response (this service's own)",
+   "blurb": "What happens when a person's risk level changes: announced over CAEP, everything they hold ended at HIGH, RISC told when the evidence is about a credential, and — only if you set a score — the account disabled.",
+   "what": "Produces one Permit rule per reaction, each for its own action-id (risk-announce, risk-end-sessions, risk-credential-compromise, risk-disable), under deny-unless-permit. The embedded PEP asks one question per reaction with the person as the subject and the change — the level, the level before, the score and the signals — as the environment.",
+   "parameters": [
+    {
+     "name": "credentialSignals",
+     "label": "Signals that are evidence about a CREDENTIAL",
+     "dflt": "account-failures, authenticator-compromised, reported-not-me",
+     "type": "string",
+     "help": "Comma separated. Crossing into HIGH with one of them sends RISC credential-compromise: the password is being guessed or has been, or the security key's model is reported compromised in the FIDO metadata, and relying parties should stop trusting it."
+    },
+    {
+     "name": "disableFromScore",
+     "label": "Disable the account from this score (empty: never)",
+     "dflt": "",
+     "type": "string",
+     "help": "A number. Empty builds no disable rule at all, which is the default: an attacker who can make somebody's sign-ins look risky could otherwise lock them out. With a value, crossing into HIGH at that score or above disables the account, with RISC reason hijacking."
+    }
+   ]
+  },
+  {
+   "id": "signal-response",
+   "label": "Signal response (received CAEP and RISC events)",
+   "blurb": "What a verified CAEP or RISC event leads to. This service's own console and portal end their own sessions for the person it names. A federation partner's events end the sessions that partner started, revoke the person's GNAP and OAuth grants and tokens, and block its sign-ins of the person, and a signals-only partner's are recorded — except a device's compliance, which is set.",
+   "what": "Produces Permit rules under deny-unless-permit, one per reaction and list. The embedded PEP asks once per reaction with the received event's short name, namespace, receiving surface, current_level and — from a federation partner — the relationship kind (sign-in or signals-only) as the environment.",
+   "parameters": [
+    {
+     "name": "endSessionEvents",
+     "label": "Events that end the receiving surface's sessions",
+     "dflt": "session-revoked, credential-change, account-disabled, account-purged, account-credential-change-required, sessions-revoked, credential-compromise",
+     "type": "string",
+     "help": "This service's own console and portal receivers only. Comma separated short names. CAEP session-revoked and credential-change; RISC account-disabled, account-purged, account-credential-change-required, sessions-revoked and credential-compromise."
+    },
+    {
+     "name": "endSessionsOnRiskLevels",
+     "label": "risk-level-change levels that end them",
+     "dflt": "HIGH",
+     "type": "string",
+     "help": "Comma separated current_level values of CAEP risk-level-change. Empty builds no such rule."
+    },
+    {
+     "name": "partnerEndSessionEvents",
+     "label": "A partner's events that end the sessions it started",
+     "dflt": "session-revoked, credential-change, sessions-revoked, credential-compromise, account-purged",
+     "type": "string",
+     "help": "Comma separated short names, from a sign-in relationship. The sessions that relationship started for the person end — the one a complex subject's session names, else every one; a local sign-in is untouched. Empty builds no such rule."
+    },
+    {
+     "name": "partnerBlockEvents",
+     "label": "A partner's events that block its sign-ins of the person",
+     "dflt": "account-disabled",
+     "type": "string",
+     "help": "Comma separated short names. The person's sign-ins through that relationship are refused until it lifts them; other ways of signing in are unaffected."
+    },
+    {
+     "name": "partnerUnblockEvents",
+     "label": "A partner's events that lift that block",
+     "dflt": "account-enabled",
+     "type": "string",
+     "help": "Comma separated short names. Only a block the same relationship's event put there is lifted."
+    },
+    {
+     "name": "partnerRevokeGrantEvents",
+     "label": "A partner's events that revoke the person's grants and tokens",
+     "dflt": "session-revoked, account-disabled, account-purged, credential-compromise",
+     "type": "string",
+     "help": "Comma separated short names, from a sign-in relationship. Every GNAP grant the person approved and every OAuth grant, token and code held for them is revoked — for a session-revoked, only what was issued on the sessions that relationship started. ssf.signalsRevokeGrants turns it off. Empty builds no such rule."
+    },
+    {
+     "name": "signalsOnlyRevokeGrantEvents",
+     "label": "A signals-only partner's events that revoke them",
+     "dflt": "",
+     "type": "string",
+     "help": "Comma separated short names, from an ssf relationship. Empty — the default, #374's rule that such a partner's word is recorded — revokes nothing."
+    },
+    {
+     "name": "partnerGlobalSignOutEvents",
+     "label": "A partner's events that end EVERY session the person holds",
+     "dflt": "",
+     "type": "string",
+     "help": "Comma separated short names. Empty — the default — lets no partner end a sign-in it did not start."
+    },
+    {
+     "name": "signalsOnlyEndSessionEvents",
+     "label": "A signals-only partner's events that end every session",
+     "dflt": "",
+     "type": "string",
+     "help": "Comma separated short names, from an ssf relationship. Empty — the default — records them and ends nothing."
+    },
+    {
+     "name": "signalsOnlyDisableEvents",
+     "label": "A signals-only partner's events that disable the account",
+     "dflt": "",
+     "type": "string",
+     "help": "Comma separated short names. Empty — the default — lets no such partner disable anybody here."
+    },
+    {
+     "name": "signalsOnlyEnableEvents",
+     "label": "A signals-only partner's events that enable it again",
+     "dflt": "account-enabled",
+     "type": "string",
+     "help": "Comma separated short names. Only a lock the same relationship's event put there is lifted."
+    },
+    {
+     "name": "deviceComplianceEvents",
+     "label": "Events that set a device's compliance",
+     "dflt": "device-compliance-change",
+     "type": "string",
+     "help": "From any federation relationship: the device the subject names is marked as the partner says (#164). Empty builds no such rule."
+    }
+   ]
+  },
+  {
+   "id": "access-control",
+   "label": "Access control (this service's own)",
+   "blurb": "The policy the embedded PEP asks before a subject reaches the admin console, the management API, the User Portal, SCIM or the SPIRE Server API.",
+   "what": "Produces ONE Permit rule whose condition conjoins three questions: does the subject satisfy the resource's ROLE requirement (holding one it names, or it naming none), does it hold EVERY role the resource names as required-all (#454; none named asks nothing), AND does it satisfy the resource's OWNERSHIP requirement (the resource naming no owner, or the subject being that owner). Both must hold, so ownership is a constraint rather than a way round the roles. The combining algorithm is deny-unless-permit, so anything not permitted is refused rather than left to the PEP's bias. Because the requirement and the owner both travel in the REQUEST, one document decides for every surface — and adding a helpdesk role that may manage somebody else's account is a SECOND RULE in this policy rather than a change to this one or to any handler. Since #607 there is such a second rule: an OWNER holding OWNER_READ or OWNER_WRITE may administer, through the management API, a role, group, service account or application they own, within the actions listed for its kind, never one closed to its owners and never removing its last owner. Since #1030 a third rule decides the report API's rows: a report administrator reaches any definition or job, a report user one shared with a group they are in, for the listed actions; an owner reaches their own through the first rule, and an application only those. Since #2126 a report over a source for administrators (auditEvents, authActivity, credentialHolders, and any listed below) is permitted, by both rules, only to a subject holding REPORT_ADMIN.",
+   "parameters": [
+    {
+     "name": "permitOwner",
+     "label": "Permit a subject to act on a resource they own",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. This is the User Portal's rule: a person may manage their own account and nobody else's. It is a CONSTRAINT rather than an alternative — a resource that names an owner is reachable only by that owner, whatever roles are held. Saying no leaves only the ownerless surfaces reachable, so the portal refuses everybody including its owner, which is a useful thing to be able to demonstrate and a terrible thing to leave on."
+    },
+    {
+     "name": "permitWhenNothingRequired",
+     "label": "Permit when the resource requires no role at all",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. A surface nobody has narrowed then behaves as it did before there was a policy. Saying no denies every request that carries no requirement, which is how to see what a fully closed deployment looks like."
+    },
+    {
+     "name": "requireAuthenticated",
+     "label": "Refuse a subject that did not authenticate",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. An unauthenticated session — the sign-in screen's \"continue without signing in\" — is a real subject here, and this conjunct keeps it out of every gated surface without anybody having to name it in a role."
+    },
+    {
+     "name": "permitOwnerAdministration",
+     "label": "Permit an owner to administer what they own",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. The SECOND rule (#607): a person holding OWNER_READ or OWNER_WRITE may read or change, through /admin-api, a role, group, service account or application whose owner values name them or a group they are in — only with the actions listed below for its kind, never one closed to its owners, and never removing its last owner. No builds only the first rule, and an owner's token then reaches nothing."
+    },
+    {
+     "name": "ownerRoleActions",
+     "label": "What an owner may do to a role",
+     "dflt": "read, describe-role, add-member, remove-member, add-owner, remove-owner",
+     "type": "list",
+     "help": "Comma- or newline-separated: `read`, or the actions of POST /admin-api/roles/{action}. Never create-role or delete-role, and add-permission would let an owner make the role authorize more."
+    },
+    {
+     "name": "ownerGroupActions",
+     "label": "What an owner may do to a group",
+     "dflt": "read, add-member, add-owner, remove-owner",
+     "type": "list",
+     "help": "Comma- or newline-separated: `read`, or the actions of POST /admin-api/groups/{action}. Never create."
+    },
+    {
+     "name": "ownerServiceAccountActions",
+     "label": "What an owner may do to a service account",
+     "dflt": "read, add-service-account-owner, remove-service-account-owner, set-service-account-destination, rotate-password",
+     "type": "list",
+     "help": "Comma- or newline-separated: `read`, or the service-account actions of POST /admin-api/users/{action}. Never set-service-account, which could make the account a person again or replace its owners whole."
+    },
+    {
+     "name": "ownerApplicationActions",
+     "label": "What an owner may do to an application",
+     "dflt": "read, set, add, remove, update-fields, add-owner, remove-owner, regenerate-secret, rotate-secret, add-secret, remove-secret, owner-share, owner-unshare, owner-approve, owner-refuse",
+     "type": "list",
+     "help": "Comma- or newline-separated: `read`, or the actions of POST /admin-api/applications/{action}, and the four owner-* actions of POST /admin-api/uma/{action} on the application's UMA document (#1195). The four that write attributes are held to the next list. Never create or forget, and never reveal-secret."
+    },
+    {
+     "name": "ownerApplicationAttributes",
+     "label": "The application attributes an owner may write",
+     "dflt": "appName, description, appHomePageUrl, appCorsOrigin, oauthRedirectUri, oauthPostLogoutRedirectUri, oauthFrontchannelLogoutUri, oauthBackchannelLogoutUri, samlAssertionConsumerService, samlSingleLogoutService, oauthAllowedTokenResponseTypes",
+     "type": "list",
+     "help": "Comma- or newline-separated attribute names. set, add, remove and update-fields are permitted only when EVERY attribute they write is listed. Leave out what turns an application into a bigger credential: its scopes, roles, grant types, keys and delegation. oauthAllowedTokenResponseTypes is in the default by rcbj's decision on #1296: an owner may enable a token response type their realm allows, and the registry refuses one it does not."
+    },
+    {
+     "name": "permitReportSharing",
+     "label": "Permit report administrators and shared groups on the report API",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. The THIRD rule (#1030): a PERSON holding REPORT_ADMIN reaches every report definition and job in the realm, and a person holding REPORT_USE reaches one shared with a group they are in, for the actions listed below. An owner reaches their own rows through the first rule whatever this says, and an application holding either role reaches only what it defined. No leaves every row to its owner."
+    },
+    {
+     "name": "reportSharedActions",
+     "label": "What a shared group's member may do with a definition",
+     "dflt": "read, run",
+     "type": "list",
+     "help": "Comma- or newline-separated: `read` (see the definition and its jobs, download a result), `run` (run it), `write` (change, share or delete it, which the default leaves to the owner and a report administrator)."
+    },
+    {
+     "name": "reportAdminSources",
+     "label": "Further report sources only a report administrator may query",
+     "dflt": "",
+     "type": "list",
+     "help": "Comma- or newline-separated catalog source ids (#2126). A report over one of them — defined, run, previewed, scheduled or downloaded — is permitted only to a subject holding REPORT_ADMIN, as it always is for the sources the catalog marks for administrators (auditEvents, authActivity, credentialHolders), which this list cannot open. Empty adds none."
+    },
+    {
+     "name": "permitAccessRequestApproval",
+     "label": "Permit the approvers an AuthZEN access request names",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. The FOURTH rule (#1180): a person the denying policy's advice named — holding its approver role, in its approver group, or an owner of the application — may approve, deny or revoke that access request (actions approve-access-request and revoke-access-request on resource authzen-access-request). No refuses every approver, so no request is ever approved. The first rule never permits this resource."
+    },
+    {
+     "name": "permitAdministratorApproval",
+     "label": "Permit an Admin Write administrator to decide any access request",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. With yes, a person holding ADMIN_WRITE who acts through the management API (the console) may decide an access request the advice did not name them for. The self-approval rule below still holds for them."
+    },
+    {
+     "name": "forbidSelfApproval",
+     "label": "Refuse an approver who is the request's subject or requester",
+     "dflt": "yes",
+     "type": "string",
+     "help": "yes or no. With yes, a person any of whose names — username, DN, mail, urn:uuid: subject — is the access request's subject or the PEP that asked is refused the decision, whatever role they hold. A separation-of-duties rule of your own is a further Deny rule over the same facts."
+    }
+   ]
+  },
+  {
+   "id": "rbac",
+   "label": "Role-based (RBAC)",
+   "blurb": "A permission is granted to a ROLE, and the role is an attribute of the subject. The shape most deployments already have.",
+   "what": "Produces one Permit rule per role, each matching a role value against a subject attribute and — where the role is limited to certain actions — those actions too. The combining algorithm is deny-unless-permit, so anything not granted is denied and the answer never depends on the PEP's bias.",
+   "parameters": [
+    {
+     "name": "roleAttribute",
+     "label": "The subject attribute holding the role",
+     "dflt": "employeeType",
+     "type": "string",
+     "help": "A bare directory attribute name is read off the person's own entry by the PIP. `employeeType` is what the seeded people here carry."
+    },
+    {
+     "name": "adminRoles",
+     "label": "Roles that may do anything",
+     "dflt": "admin",
+     "type": "list",
+     "help": "Comma- or newline-separated. Each gets a rule with no action restriction."
+    },
+    {
+     "name": "readerRoles",
+     "label": "Roles limited to certain actions",
+     "dflt": "staff",
+     "type": "list",
+     "help": "Each gets a rule that also matches the actions below."
+    },
+    {
+     "name": "readerActions",
+     "label": "The actions those roles may perform",
+     "dflt": "GET, HEAD",
+     "type": "list",
+     "help": "Matched against the standard action-id attribute."
+    }
+   ]
+  },
+  {
+   "id": "abac",
+   "label": "Attribute-based (ABAC)",
+   "blurb": "A permission is granted on what is TRUE about the subject, the resource and the action — no roles anywhere.",
+   "what": "Produces one Permit rule whose Target selects the resource and whose Condition is the conjunction of every attribute test you ask for. This is the shape that shows what XACML is actually for: the condition is an expression rather than a lookup, so a rule can compare two attributes with each other rather than each against a constant.",
+   "parameters": [
+    {
+     "name": "resource",
+     "label": "The resource this applies to",
+     "dflt": "https://example.test/records",
+     "type": "string",
+     "help": "Matched against the standard resource-id attribute. Leave it empty to apply to every resource."
+    },
+    {
+     "name": "actions",
+     "label": "The actions it permits",
+     "dflt": "GET",
+     "type": "list",
+     "help": "Comma- or newline-separated. Empty means any action."
+    },
+    {
+     "name": "subjectAttribute",
+     "label": "A subject attribute to test",
+     "dflt": "departmentNumber",
+     "type": "string",
+     "help": "A bare directory attribute name, read off the person's own entry by the PIP."
+    },
+    {
+     "name": "subjectValue",
+     "label": "The value it must equal",
+     "dflt": "42",
+     "type": "string",
+     "help": "Compared as a string."
+    },
+    {
+     "name": "clearanceAttribute",
+     "label": "A numeric subject attribute (optional)",
+     "dflt": "",
+     "type": "string",
+     "help": "If set, the rule additionally requires this attribute to be at least the level below. This is the part RBAC cannot express without a role per level."
+    },
+    {
+     "name": "clearanceMinimum",
+     "label": "The minimum it must reach",
+     "dflt": "3",
+     "type": "string",
+     "help": "An integer."
+    }
+   ]
+  },
+  {
+   "id": "fga-default",
+   "label": "Application fine-grained authorization (default)",
+   "blurb": "The default policy an application owns for the details of its own authorization_details types: one rule permitting every detail. Every application gets one when it is created; edit its rule to narrow what the application allows.",
+   "what": "Produces a Policy whose PolicyId is derived from the application's identifier, with one Permit rule and no Target, under deny-unless-permit. It is a real decision rather than a fallback: removing the rule makes the policy deny. A policy created from this template here is an ordinary policy; the one an application owns is created with the application.",
+   "parameters": [
+    {
+     "name": "application",
+     "label": "The application's identifier",
+     "dflt": "example-application",
+     "type": "string",
+     "help": "Its client_id, entityID, wtrealm, AppliesTo or service principal name. The PolicyId is derived from it, with every character outside letters, digits and -._~ percent-encoded."
+    }
+   ]
+  },
+  {
+   "id": "uma-authorization",
+   "label": "User-Managed Access authorization (this service's own)",
+   "blurb": "The realm's layer of every UMA 2.0 permission: which resource servers, clients and claim issuers may take part, that a requesting party must be known (or claims are asked for), and that an owner may always reach their own resources. The resource owner's own document and the resource server's fine-grained policy are asked after it.",
+   "what": "Produces a Policy under deny-overrides: three Deny rules, one per gate (an undeclared resource server, a client without the UMA grant type, an undeclared claim issuer); a rule whose MustBePresent subject-id turns \"nobody is known\" into an Indeterminate over a missing attribute, which the UMA endpoint answers as need_info; and two Permits, one for the owner asking about their own resource and one for any known requesting party. A Deny a realm adds wins over both. The Target is protocol == uma.",
+   "parameters": []
+  },
+  {
+   "id": "uma-owner-default",
+   "label": "User-Managed Access, a resource owner's document (default)",
+   "blurb": "What a resource owner's own UMA document is before they have shared anything: one rule letting the owner reach their own resources, under deny-unless-permit. Every share the portal form saves is a further rule in it.",
+   "what": "Produces a Policy whose PolicyId is derived from the owner's key, with one Permit rule, owner-self (the requesting party is the owner), under deny-unless-permit. It shares nothing by itself. A policy created from this template here is an ordinary policy; the one an owner holds lives in the UMA store and is written by /portal/shared.",
+   "parameters": [
+    {
+     "name": "owner",
+     "label": "The owner's key",
+     "dflt": "urn:uuid:00000000-0000-4000-8000-000000000000",
+     "type": "string",
+     "help": "A person's subject (urn:uuid:<entryUUID>), or an application's identifier where the application owns resources (umaOwnsResources). The PolicyId is derived from it."
+    }
+   ]
+  },
+  {
+   "id": "blank",
+   "label": "Blank (for the brave)",
+   "blurb": "An empty document with nothing in it: a name, a version and a combining algorithm. IT DENIES EVERYTHING until you add a rule, because deny-unless-permit over nothing at all is a Deny — so build it before you make it the root.",
+   "what": "Produces a Policy with no rules, or a PolicySet with no policies. No Target, so it applies to every request; deny-unless-permit, so it refuses every one of them until you say otherwise. This is the starting point for writing a policy in the editor rather than editing one somebody else shaped, and it is the only way to create a PolicySet here without importing ALFA. The combining algorithm is a dropdown on the document's own row in the editor, so it is not a parameter here.",
+   "parameters": [
+    {
+     "name": "kind",
+     "label": "Policy or PolicySet",
+     "dflt": "policy",
+     "type": "string",
+     "help": "policy or policyset. A Policy holds RULES and a PolicySet holds POLICIES — a nested one, or a PolicyIdReference naming another entry in this repository, which is how a PDP reaches more than one document. ANYTHING BUT \"policyset\" MEANS A POLICY, which is the reading `yes` and `no` get everywhere else on these forms; the Kind column on this page says which you got before you have clicked anything else."
+    }
+   ]
+  }
+ ]
+}
