@@ -881,7 +881,8 @@ async function test() {
                        JSON.stringify(asApp.job));
     assert.strictEqual(asApp.job.error, "forbidden",
                        JSON.stringify(asApp.job));
-    assert.ok(asApp.result.status >= 400 && !(asApp.result.json || {}).rows,
+    assert.ok(asApp.result.status >= HttpStatus.BAD_REQUEST &&
+              !(asApp.result.json || {}).rows,
               brief(asApp.result));
   });
 
