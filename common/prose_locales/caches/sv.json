@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "en signatur som redan setts, så begäran nekades"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Spärrade enheter och nycklar"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "De maskinvarutokens som anmälts förlorade eller stulna i den här sfären och nycklarna som fanns på dem; de nekas vid varje registrering och inloggning. En rad namnger ingen person och innehåller ingen hemlighet."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Upprätthållen: raderna en process håller är en cache på 5 000 per sfär; de äldsta släpps och läses från lagret igen när de efterfrågas nästa gång."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Behålls: en enhet tills en administratör häver spärren, en nyckel för alltid."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Register över maskinvarutokens"

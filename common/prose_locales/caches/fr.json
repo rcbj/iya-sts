@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "une signature déjà vue, si bien que la requête a été refusée"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Appareils et clés bloqués"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "Les jetons matériels déclarés perdus ou volés dans ce domaine et les clés qu’ils contenaient, refusés à chaque enregistrement et à chaque connexion. Une ligne ne nomme personne et ne contient aucun secret."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Appliquée : les lignes qu’un processus détient forment un cache de 5 000 par domaine ; les plus anciennes sont écartées et relues depuis le magasin à la prochaine demande."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Conservés : un appareil jusqu’à ce qu’un administrateur le débloque, une clé définitivement."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Registre des jetons matériels"
