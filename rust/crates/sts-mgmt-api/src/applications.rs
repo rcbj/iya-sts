@@ -72,7 +72,7 @@ fn families_of_choices(values: &[String]) -> Vec<String> {
 /// `GET /admin-api/applications`: the list, or one application's
 /// drill-down with `?application=` (`applicationsJson(req)`), in part.
 #[tracing::instrument(level = "debug", skip(setup, query))]
-pub fn list(setup: &Setup<'_>, query: &Query) -> Option<Answered> {
+pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
     let registry = setup.ports.applications()?;
     let one = query.get("application").map(js_string).unwrap_or_default();
     let q: Map<String, Json> =
@@ -85,7 +85,7 @@ pub fn list(setup: &Setup<'_>, query: &Query) -> Option<Answered> {
     } else {
         // `String(req.query.application || '').trim()`.
         let one = one.trim();
-        let mut body = registry.application_detail_json(&q, one);
+        let mut body = registry.application_detail_json(&q, one, base);
         let held = registry
             .get(one)
             .and_then(|row| setup.ports.application_credentials(&row));

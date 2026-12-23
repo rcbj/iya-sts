@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! The request builders of the embedded enforcement points that the engine
-//! crate's `AuthorizationRequest` does not have: `transfer()`, `exchange()`
-//! and `passkey()` of `xacml/xacml_request.js`.
+//! crate's `AuthorizationRequest` does not have: `transfer()`, `exchange()`,
+//! `passkey()` and `gnapRight()` of `xacml/xacml_request.js`.
 //!
 //! Each reads the question as Node does, and the ORDER of the attributes is
 //! Node's too, so that a request compared member by member says the same
@@ -523,4 +523,150 @@ fn passkey_settings(req: &mut AuthorizationRequest, settings: &Value) {
     count(req, ENVIRONMENT, v::PASSKEY_REQUIRED_RANK, rank);
     let fips = is_true(get(settings, "requireFips"));
     req.setting("webauthn.attestationRequireFips", Some(Fact::Boolean(fips)));
+}
+
+/// `gnapRight(facts)`: one GNAP access right, the token it would go in, the
+/// client asking and the person approving.
+pub fn gnap_right(req: &mut AuthorizationRequest, facts: &Value) {
+    let right = part(facts, "right");
+    let catalogue = part(facts, "catalogue");
+    let owner = part(facts, "owner");
+    let token = part(facts, "token");
+    let client = part(facts, "client");
+    let session = part(facts, "session");
+    let risk = part(facts, "risk");
+    let device = part(facts, "device");
+    let list = |of: &Value, name: &str| named_strings(get(of, name));
+    let single = |of: &Value, name: &str| one(get(of, name));
+    // A number only where the question carries one: a text is none.
+    let number = |of: &Value, name: &str| -> Vec<String> {
+        get(of, name)
+            .filter(|v| v.is_number())
+            .and_then(Value::as_f64)
+            .map(js_number_string)
+            .into_iter()
+            .collect()
+    };
+
+    put(req, RESOURCE, v::GNAP_RIGHT_KIND, single(right, "kind"));
+    put(req, RESOURCE, v::GNAP_RIGHT_ACTION, list(right, "actions"));
+    let locations = list(right, "locations");
+    put(req, RESOURCE, v::GNAP_RIGHT_LOCATION, locations);
+    let datatypes = list(right, "datatypes");
+    put(req, RESOURCE, v::GNAP_RIGHT_DATATYPE, datatypes);
+    let identifier = single(right, "identifier");
+    put(req, RESOURCE, v::GNAP_RIGHT_IDENTIFIER, identifier);
+    let privileges = list(right, "privileges");
+    put(req, RESOURCE, v::GNAP_RIGHT_PRIVILEGE, privileges);
+    for (id, name) in [
+        (v::GNAP_RIGHT_LISTED, "listed"),
+        (v::GNAP_REFERENCE_REGISTERED, "referenceRegistered"),
+        (v::GNAP_PROTECTED, "protected"),
+        (v::GNAP_PROTECTED_DECLARED, "protectedDeclared"),
+    ] {
+        stated(req, RESOURCE, id, get(right, name));
+    }
+
+    let limits = part(right, "limits");
+    if truthy(Some(limits)) {
+        put(req, RESOURCE, v::GNAP_LIMITS, single(limits, "json"));
+        req.attribute(
+            RESOURCE,
+            v::GNAP_LIMIT_AMOUNT,
+            number(limits, "amount"),
+            Some(types::DOUBLE),
+        );
+        let currency = single(limits, "currency");
+        put(req, RESOURCE, v::GNAP_LIMIT_CURRENCY, currency);
+        req.attribute(
+            RESOURCE,
+            v::GNAP_LIMIT_COUNT,
+            number(limits, "count"),
+            Some(types::INTEGER),
+        );
+        let receivers = list(limits, "receivers");
+        put(req, RESOURCE, v::GNAP_LIMIT_RECEIVER, receivers);
+        for (id, name) in [
+            (v::GNAP_LIMIT_INTERVAL, "interval"),
+            (v::GNAP_LIMIT_NOT_BEFORE, "notBefore"),
+            (v::GNAP_LIMIT_NOT_AFTER, "notAfter"),
+        ] {
+            put(req, RESOURCE, id, single(limits, name));
+        }
+    }
+
+    stated(req, RESOURCE, v::GNAP_OWNER_KNOWN, get(owner, "known"));
+    put(req, RESOURCE, v::GNAP_OWNER, single(owner, "owner"));
+    put(req, RESOURCE, v::GNAP_OWNER_SOURCE, single(owner, "source"));
+    let unresolved = get(owner, "unresolved");
+    stated(req, RESOURCE, v::GNAP_OWNER_UNRESOLVED, unresolved);
+    stated(req, RESOURCE, v::GNAP_OWNER_MATCHES, get(owner, "matches"));
+
+    let catalogued = get(catalogue, "catalogued");
+    stated(req, RESOURCE, v::GNAP_CATALOGUED, catalogued);
+    put(
+        req,
+        RESOURCE,
+        v::GNAP_TYPE_OWNER,
+        single(catalogue, "owner"),
+    );
+    stated(req, RESOURCE, v::GNAP_TYPE_BEARER, get(catalogue, "bearer"));
+    req.attribute(
+        RESOURCE,
+        v::GNAP_TYPE_MAX_LIFETIME,
+        number(catalogue, "maxLifetimeS"),
+        Some(types::INTEGER),
+    );
+    for (id, values) in [
+        (v::GNAP_TYPE_ACR, single(catalogue, "acr")),
+        (v::GNAP_TYPE_INTERACTION, single(catalogue, "interaction")),
+        (
+            v::GNAP_TYPE_CONSENT_ACTION,
+            list(catalogue, "consentActions"),
+        ),
+        (
+            v::GNAP_TYPE_DERIVABLE_FROM,
+            list(catalogue, "derivableFrom"),
+        ),
+        (
+            v::GNAP_TYPE_INTROSPECTION_CLAIM,
+            list(catalogue, "introspectionClaims"),
+        ),
+    ] {
+        put(req, RESOURCE, id, values);
+    }
+
+    put(req, ACTION, v::GNAP_TOKEN_LABEL, single(token, "label"));
+    stated(req, ACTION, v::GNAP_TOKEN_BEARER, get(token, "bearer"));
+    put(req, ACTION, v::GNAP_TOKEN_FORMAT, single(token, "format"));
+    put(req, ACTION, v::GNAP_TOKEN_TARGET, list(token, "targets"));
+
+    put(req, SUBJECT, v::CLIENT_ID, single(client, "id"));
+    put(req, SUBJECT, v::GNAP_CLIENT_CLASS, single(client, "class"));
+    let has_allowed = get(client, "hasAllowedAccess");
+    stated(req, SUBJECT, v::GNAP_CLIENT_HAS_ALLOWED_ACCESS, has_allowed);
+    let refused = get(client, "bearerRefused");
+    stated(req, SUBJECT, v::GNAP_CLIENT_BEARER_REFUSED, refused);
+
+    for (id, values) in [
+        (v::GNAP_APPROVER, single(facts, "approver")),
+        (v::GNAP_APPROVAL, single(facts, "approval")),
+        (v::GNAP_SESSION_ACR, single(session, "acr")),
+        (v::GNAP_SESSION_AMR, list(session, "amr")),
+        (v::GNAP_RISK_LEVEL, single(risk, "level")),
+        (v::GNAP_RISK_SIGNAL, list(risk, "signals")),
+    ] {
+        put(req, ENVIRONMENT, id, values);
+    }
+    let recognized = get(device, "recognized");
+    stated(req, ENVIRONMENT, v::GNAP_DEVICE_RECOGNIZED, recognized);
+    for (id, name) in [
+        (v::GNAP_DEVICE_STATUS, "status"),
+        (v::GNAP_DEVICE_COMPLIANCE, "compliance"),
+        (v::GNAP_DEVICE_ATTESTATION, "attestation"),
+    ] {
+        put(req, ENVIRONMENT, id, single(device, name));
+    }
+    let matches = get(device, "ownerMatches");
+    stated(req, ENVIRONMENT, v::GNAP_DEVICE_OWNER_MATCHES, matches);
 }

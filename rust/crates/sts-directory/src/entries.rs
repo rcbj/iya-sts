@@ -27,7 +27,9 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use sts_core::ordered::Ordered;
+use sts_crypto::wss_keys::wss_certificate_handles;
 use sts_ldap::service_dn::normalize_dn;
+use sts_store::codec::{certificate_digests_of, CERTIFICATE_ATTRIBUTES};
 
 use crate::directory::Directory;
 use crate::entry::{Entry, EntryExt};
@@ -69,49 +71,43 @@ pub enum Field {
     ClientId,
     /// A `cn`, trimmed and lower-cased; where the entry has none, its DN's.
     CommonName,
+    /// The named policy a group or a person names, by the attribute it names
+    /// it in ([`POLICY_REFERENCES`], `Directory::policy_reference_key()`).
+    PolicyReference,
     /// The normalised DN of a container above the entry, for the
     /// containers a register lists. Not `ou=users` or `ou=groups`: a list
     /// of every person is as long as the directory, and each delete would
     /// walk it.
     Container,
+    /// The SHA-256, lower-case hex, of each certificate the entry stores in
+    /// `userCertificate` or `userCertificate;binary` (Node's
+    /// `usercertificatesha256`).
+    CertificateDigest,
+    /// A handle a WS-Security message names an application's decryption
+    /// certificate by (`wssCertificateHandles()`, Node's
+    /// `byDecryptionKey`).
+    DecryptionKey,
     /// A name a person signs assertions under (`stsAssertionIssuer`,
     /// `stsSamlAssertionIssuer`), as written, behind the prefix of its
     /// profile ([`ASSERTION_ISSUERS`]).
     AssertionIssuer,
-    /// A certificate stored in `userCertificate`, by the SHA-256 of its DER
-    /// ([`certificate_digest`]), whatever it is written as.
-    Certificate,
 }
 
-const FIELDS: usize = 17;
+const FIELDS: usize = 19;
 
-/// The attributes [`Field::Certificate`] files, in the order they are read.
-pub const CERTIFICATE_ATTRIBUTES: [&str; 2] =
-    ["usercertificate;binary", "usercertificate"];
+/// The attribute [`Field::DecryptionKey`] files.
+const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
 
-/// `certificateDerOf()`: the DER of a certificate stored as PEM or as
-/// base64; `None` for what is neither.
-#[tracing::instrument(level = "trace", skip_all)]
-pub fn certificate_der_of(value: &str) -> Option<Vec<u8>> {
-    use base64::Engine;
-    const END: &str = "-----END CERTIFICATE-----";
-    let body = match value.split_once("-----BEGIN CERTIFICATE-----") {
-        Some((_, after)) => after.split_once(END)?.0,
-        None => value,
-    };
-    let body: String = body.split_whitespace().collect();
-    let der = base64::engine::general_purpose::STANDARD
-        .decode(body)
-        .ok()?;
-    // A certificate is a SEQUENCE.
-    (der.len() > 16 && der[0] == 0x30).then_some(der)
-}
-
-/// The SHA-256 of a certificate's DER, in lower-case hexadecimal.
-#[tracing::instrument(level = "trace", skip_all)]
-pub fn certificate_digest(der: &[u8]) -> String {
-    sts_crypto::content_hash::sha256_hex(der)
-}
+/// The attributes [`Field::PolicyReference`] files (#1235).
+const POLICY_REFERENCES: [&str; 7] = [
+    "stspasswordpolicy",
+    "stsauthnpolicy",
+    "stspasskeypolicy",
+    "stslocalepolicy",
+    "stsattributepolicy",
+    "stspostloginpolicy",
+    "stsserviceaccountpolicy",
+];
 
 /// The attributes [`Field::AssertionIssuer`] files.
 const ASSERTION_ISSUERS: [(&str, &str); 2] = [
@@ -306,6 +302,28 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for v in entry.values("oauthclientid") {
         put(Field::ClientId, v.clone());
     }
+    for a in POLICY_REFERENCES {
+        if let Some(v) = entry.first(a).filter(|v| !v.trim().is_empty()) {
+            put(
+                Field::PolicyReference,
+                Directory::policy_reference_key(a, v),
+            );
+        }
+    }
+    // Read only where one is held: nearly every entry holds none.
+    if CERTIFICATE_ATTRIBUTES
+        .iter()
+        .any(|a| !entry.values(a).is_empty())
+    {
+        for digest in certificate_digests_of(&entry.attributes) {
+            put(Field::CertificateDigest, digest);
+        }
+    }
+    if let Some(one) = entry.first(DECRYPTION_CERTIFICATE) {
+        for handle in wss_certificate_handles(one) {
+            put(Field::DecryptionKey, handle);
+        }
+    }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));
     for dn in above(&key).filter(|dn| dn.starts_with("ou=")) {
@@ -316,12 +334,6 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for (a, prefix) in ASSERTION_ISSUERS {
         for v in entry.values(a) {
             put(Field::AssertionIssuer, format!("{prefix}{v}"));
-        }
-    }
-    for a in CERTIFICATE_ATTRIBUTES {
-        for der in entry.values(a).iter().filter_map(|v| certificate_der_of(v))
-        {
-            put(Field::Certificate, certificate_digest(&der));
         }
     }
     for (a, prefix) in ROLE_MEMBERS {

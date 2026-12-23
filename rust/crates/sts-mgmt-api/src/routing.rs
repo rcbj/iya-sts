@@ -19,6 +19,7 @@ pub enum Handler {
     ConsoleOpenApi,
     Config,
     ConfigAction,
+    TlsConnection,
     Mode,
     Realms,
     RealmsAction,
@@ -91,7 +92,21 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddApplicationClientSecret
         | Operation::RemoveApplicationClientSecret
         | Operation::RevealApplicationSecret
-        | Operation::DeleteApplication => Some(Handler::ApplicationsAction),
+        | Operation::DeleteApplication
+        | Operation::SetApplicationCustomClaim
+        | Operation::RemoveApplicationCustomClaim
+        | Operation::SetApplicationClaimAttributes
+        | Operation::SetApplicationClaimSelections
+        | Operation::InheritApplicationClaimAttributes
+        | Operation::SetApplicationPermissionClaims
+        | Operation::ClearApplicationPermissionClaims
+        | Operation::SetApplicationAccessType
+        | Operation::RemoveApplicationAccessType
+        | Operation::SetApplicationAccessTypeRow
+        | Operation::RemoveApplicationAccessTypeRow
+        | Operation::SetApplicationAccessTypeNotForPolicy => {
+            Some(Handler::ApplicationsAction)
+        }
         Operation::GetMe => Some(Handler::Me),
         Operation::GetConsoleShell => Some(Handler::ConsoleShell),
         Operation::GetConsoleDashboard => Some(Handler::ConsoleDashboard),
@@ -100,9 +115,22 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DisableUserAccount
         | Operation::EnableUserAccount
         | Operation::SetUserPassword
+        | Operation::ResetUserPassword
+        | Operation::IssuePasswordResetLink
+        | Operation::ClearUserAuthenticatorApp
+        | Operation::ClearUserBackupCodes
+        | Operation::ClearUserSecurityKey
+        | Operation::RenameUserPasskey
+        | Operation::ClearUserHotpToken
+        | Operation::ClearUserYubiOtp
+        | Operation::ClearHotpToken
+        | Operation::ClearYubiOtp
+        | Operation::ClearAuthenticatorApp
+        | Operation::ClearSecurityKey
         | Operation::SetUserPseudonyms => Some(Handler::UsersAction),
         Operation::GetGroups
         | Operation::GetUsers
+        | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
         | Operation::CollectGarbage
@@ -144,6 +172,12 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDirectoryEntries
         | Operation::GetDirectoryService
         | Operation::GetAudit
+        | Operation::GetSessions
+        | Operation::RevokeSession
+        | Operation::EndAllSessions
+        | Operation::GetLiveSessions
+        | Operation::GlobalLogout
+        | Operation::EndLiveSessions
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
@@ -155,9 +189,51 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::TestRoleEligibility
         | Operation::GetNewApplicationForm
         | Operation::GetConsoleNewApplicationForm
-        | Operation::GetAuditIntegrity => Some(Handler::View),
+        | Operation::GetAuditIntegrity
+        | Operation::GetClaims
+        | Operation::AddClaim
+        | Operation::AddAttributeClaim
+        | Operation::RemoveClaim
+        | Operation::ClearClaims
+        | Operation::ReplaceClaims
+        | Operation::SetClaimAttributes
+        | Operation::SelectAllClaimAttributes
+        | Operation::ClearClaimAttributes
+        | Operation::GetUserInfoClaims
+        | Operation::AddUserInfoClaim
+        | Operation::AddUserInfoAttributeClaim
+        | Operation::RemoveUserInfoClaim
+        | Operation::ClearUserInfoClaims
+        | Operation::ReplaceUserInfoClaims
+        | Operation::SetUserInfoClaimAttributes
+        | Operation::SelectAllUserInfoClaimAttributes
+        | Operation::ClearUserInfoClaimAttributes
+        | Operation::SavePasswordPolicy
+        | Operation::ResetPasswordPolicy
+        | Operation::SaveAuthnPolicy
+        | Operation::ResetAuthnPolicy
+        | Operation::SaveNamedAuthnPolicy
+        | Operation::DeleteNamedAuthnPolicy
+        | Operation::SaveServiceAccountPolicy
+        | Operation::ResetServiceAccountPolicy
+        | Operation::SavePasskeyPolicy
+        | Operation::ResetPasskeyPolicy
+        | Operation::SaveLocalePolicy
+        | Operation::ResetLocalePolicy
+        | Operation::SaveAttributesPolicy
+        | Operation::ResetAttributesPolicy
+        | Operation::DefinePersonAttribute
+        | Operation::UpdatePersonAttribute
+        | Operation::RemovePersonAttribute
+        | Operation::SavePostLoginPolicy
+        | Operation::ResetPostLoginPolicy
+        | Operation::GetPolicies
+        | Operation::GetConfigDump => Some(Handler::View),
+        Operation::GetTlsConnection => Some(Handler::TlsConnection),
         Operation::CreateGroup
         | Operation::AddGroupMember
+        | Operation::SetGroupMail
+        | Operation::SetGroupPolicy
         | Operation::AddGroupOwner
         | Operation::RemoveGroupOwner => Some(Handler::GroupsAction),
         Operation::BuildPkiChain
@@ -213,6 +289,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScepMonitor
         | Operation::GetScim
         | Operation::GetScimMonitor
+        | Operation::GetGnap
+        | Operation::GetGnapMonitor
+        | Operation::RevokeGnapGrant
+        | Operation::DeleteGnapResourceSet
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -258,7 +338,35 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::BanSpiffeAgent
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
+        | Operation::CreateSpiffeJoinToken
+        | Operation::GetSaml11RelyingParties
+        | Operation::RegisterSaml11RelyingParty
+        | Operation::GetSaml2ServiceProviders
+        | Operation::RegisterSaml2ServiceProvider
+        | Operation::AddSaml2LogoutService
+        | Operation::RemoveSaml2LogoutService
+        | Operation::SetSaml2SigningCertificate
+        | Operation::RemoveSaml2SigningCertificate
+        | Operation::ConfirmSaml2SigningCertificate
+        | Operation::DiscardSaml2SigningCertificate
+        | Operation::SetSaml2MetadataSigningCertificate
+        | Operation::RefreshSaml2Metadata
+        | Operation::ImportSaml2MetadataFromMdq
+        | Operation::UploadSaml2Metadata
+        | Operation::UploadApplicationWsTrustDecryptionKey
+        | Operation::RemoveApplicationWsTrustDecryptionKey
+        | Operation::GetSamlIdpInitiatedApplications
+        | Operation::GetCredentialStatus
+        | Operation::SuspendCredential
+        | Operation::ReinstateCredential
+        | Operation::RevokeCredential
+        | Operation::PublishStatusList
+        | Operation::GetCredentialClaims
+        | Operation::SelectCredentialClaims
+        | Operation::AddCredentialClaim
+        | Operation::RemoveCredentialClaim
+        | Operation::ResetCredentialClaims
+        | Operation::PopulateDirectory => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -277,12 +385,18 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/permissions/:action"
         | "/admin-api/ownership/:action"
         | "/admin-api/claims/:action"
+        | "/admin-api/policies/:action"
+        | "/admin-api/sessions/:action"
+        | "/admin-api/logout/:action"
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
+        | "/admin-api/gnap/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
+        | "/admin-api/vc-status/:action"
+        | "/admin-api/credential-claims/:action"
         | "/admin-api/ssf/:action"
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"
@@ -291,7 +405,9 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
-        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
+        | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/saml11/:action"
+        | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,
     }
 }

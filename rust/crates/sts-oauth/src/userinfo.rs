@@ -38,9 +38,10 @@
 //! registration that cannot be honoured is a 500 with its sentence
 //! (`STS-OAUTH-0177`). `Cache-Control: no-store` throughout.
 //!
-//! WHAT IS NOT HERE, and how this endpoint answers meanwhile: the
-//! configured UserInfo claim set (`/admin/userinfo-claims`,
-//! `stats.jwtClaims('userinfo')`, which the claim-set slice owns), a claims
+//! THE GROUPS ENDPOINT ([`Userinfo::groups`], `/oauth2/groups`, #2247)
+//! answers the groups claim a token was too small for, to that token.
+//!
+//! WHAT IS NOT HERE, and how this endpoint answers meanwhile: a claims
 //! request sent on THIS request (its `claims` and `claim` parameters are
 //! ignored rather than refused; the token's request is answered, through
 //! [`crate::requested_claims`], `verified_claims` among it), the Claims
@@ -95,6 +96,9 @@ pub struct UserinfoAsk {
     pub token_in_query: bool,
     /// The connection's client certificate, DER.
     pub peer_der: Option<Vec<u8>>,
+    /// Whether the token may be for any audience: the groups endpoint's,
+    /// which answers the reference the token itself carries.
+    pub any_audience: bool,
 }
 
 /// The token a request presented, as `presentedAccessToken()` answers it.
@@ -364,8 +368,15 @@ impl UserInfo {
             let rule = crate::jwt_access_token::JwtAccessTokens::new(
                 self.tokens.settings.clone(),
             );
+            let any = crate::jwt_access_token::AudienceRule {
+                names: &|_| true,
+                label: "any audience (the groups endpoint answers a \
+                        reference its own token made)",
+            };
+            let audience = ask.any_audience.then_some(&any);
             if let Some(p) = held.refused(|claims| {
-                rule.resource_server_refusal(&token, claims, &ask.base, None)
+                let (token, base) = (&token, &ask.base);
+                rule.resource_server_refusal(token, claims, base, audience)
             }) {
                 return Err(invalid(p.code, p.error, &p.description));
             }
@@ -490,60 +501,6 @@ impl UserInfo {
         )
     }
 
-    /// `claimsNamed(user, wanted)`: the person object first, then the
-    /// directory entry through the catalogue's rows.
-    fn claims_named(&self, user: &Json, wanted: &[&str]) -> Map<String, Json> {
-        let mut out = Map::new();
-        let mut missing: Vec<&str> = Vec::new();
-        for claim in wanted {
-            match user.get(*claim) {
-                None | Some(Json::Null) => missing.push(claim),
-                Some(Json::String(t)) if t.is_empty() => missing.push(claim),
-                Some(v) => {
-                    out.insert(claim.to_string(), v.clone());
-                }
-            }
-        }
-        let username = s(user.get("username"));
-        let directory = self.directory.as_ref();
-        if !username.is_empty() && !missing.is_empty() {
-            let mut address = Map::new();
-            for (path, attr) in ROWS {
-                if attr.is_empty() || !missing.contains(&path[0]) {
-                    continue;
-                }
-                let Some(value) = first_value(directory, &username, attr)
-                else {
-                    continue;
-                };
-                let value = to_claim(attr, value);
-                if path.len() > 1 {
-                    address.insert(path[1].to_string(), json!(value));
-                } else {
-                    out.insert(path[0].to_string(), json!(value));
-                }
-            }
-            if !address.is_empty() {
-                out.insert("address".into(), Json::Object(address));
-            }
-            if missing.contains(&"updated_at") {
-                if let Some(at) =
-                    first_value(directory, &username, "modifyTimestamp")
-                        .and_then(|t| generalized_seconds(&t))
-                {
-                    out.insert("updated_at".into(), json!(at));
-                }
-            }
-        }
-        if wanted.contains(&"phone_number_verified")
-            && out.contains_key("phone_number")
-            && !out.contains_key("phone_number_verified")
-        {
-            out.insert("phone_number_verified".into(), Json::Bool(false));
-        }
-        out
-    }
-
     /// `scopeClaimsOf(user, scope)`: every claim of the section 5.4 scopes
     /// granted.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -559,7 +516,7 @@ impl UserInfo {
                 wanted.extend_from_slice(claims);
             }
         }
-        self.claims_named(user, &wanted)
+        claims_named(self.directory.as_ref(), user, &wanted)
     }
 
     /// `userinfoResponse(req, res)`.
@@ -681,17 +638,25 @@ impl UserInfo {
             .name_for_subject(&sub)
             .unwrap_or_else(|| s(claims.get("username")));
         let user = self.tokens.people.user_for(&name);
-        let mut body = self.scope_claims_of(&user, &scope);
-        if let (Some(configured), Some(token)) =
-            (&self.tokens.configured, claims.as_object())
-        {
-            let about =
-                crate::configured_claims::ClaimContext::of(&name, token);
-            crate::configured_claims::add_under(
+        // The configured set lowest, then the scopes' claims.
+        let context = crate::custom_claims::context_of(
+            &ask.base,
+            &claims.as_object().cloned().unwrap_or_default(),
+            &user,
+            "",
+            &s(claims.get("sid")),
+        );
+        let mut body = Map::new();
+        if let Some(custom) = &self.tokens.custom {
+            body = custom.jwt_claims("userinfo", &context);
+            sts_registers::claim_rows::gate(
                 &mut body,
-                configured.jwt_claims("userinfo", &about),
+                &scope,
+                "UserInfo response",
+                &[],
             );
         }
+        body.extend(self.scope_claims_of(&user, &scope));
         // OIDC Core 5.5's `userinfo` member, as the access token carries
         // the request the authorization endpoint understood
         // (`mergedUserinfoRequest()`), `verified_claims` among it. A claim
@@ -703,11 +668,17 @@ impl UserInfo {
                     None,
                 );
             if request.is_some() {
-                for (k, v) in
-                    requested.answer(request.as_ref(), "userinfo", &name, &user)
-                {
-                    body.insert(k, v);
+                let mut asked = requested.answer(
+                    request.as_ref(),
+                    "userinfo",
+                    &name,
+                    &user,
+                );
+                // A partner cannot ASK for what it is not released.
+                if let Some(custom) = &self.tokens.custom {
+                    custom.release(&mut asked, &context, "requested claim(s)");
                 }
+                body.extend(asked);
             }
         }
         let client_id = s(claims.get("client_id"));
@@ -766,6 +737,167 @@ impl UserInfo {
                     &why,
                 )
             }
+        }
+    }
+
+    /// `groupsResponse(req, res)` (#2247): THE DISTRIBUTED SOURCE OF A
+    /// GROUPS CLAIM PAST ITS CAP (OIDC Core section 5.6.2), as a signed JWT.
+    /// Only a token that carries the reference may redeem it, for the list it
+    /// would have carried itself; its audience is not UserInfo's, because it
+    /// was issued for the resource it points here from.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn groups(&self, ask: &UserinfoAsk) -> Answer {
+        let presented = match self.presented(ask, "the groups endpoint").await {
+            Ok(p) => p,
+            Err(a) => return a,
+        };
+        let scheme = if presented.scheme == "dpop" {
+            "DPoP"
+        } else {
+            "Bearer"
+        };
+        let refuse = |code: ErrorCode, description: &str| {
+            let mut a =
+                Answer::refusal(code, 401, "invalid_token", description);
+            let challenge = format!("{scheme} error=\"invalid_token\"");
+            a.set("WWW-Authenticate", &challenge);
+            a
+        };
+        if !presented.verified {
+            return refuse(
+                codes::STS_OAUTH_1017,
+                "The groups endpoint answers for an access token this \
+                 service issued and can verify, and this one is not.",
+            );
+        }
+        let claims = &presented.claims;
+        let jti = s(claims.get("jti"));
+        if claims["typ"] != json!("Bearer")
+            || self.tokens.register.is_revoked(&jti)
+        {
+            return refuse(
+                codes::STS_OAUTH_1018,
+                "This is not a live access token: it is another kind of \
+                 token, or it was revoked.",
+            );
+        }
+        let (sub, about) = (s(claims.get("sub")), s(claims.get("username")));
+        if !about.is_empty()
+            && self.tokens.people.subject_is_gone(&sub)
+            && self.tokens.mode.refuses_token_for_gone_subject()
+        {
+            return refuse(
+                codes::STS_OAUTH_1031,
+                "The person this access token was issued for no longer \
+                 exists.",
+            );
+        }
+        if about.is_empty() {
+            return refuse(
+                codes::STS_OAUTH_1019,
+                "This access token has no person behind it, so there are no \
+                 groups to answer.",
+            );
+        }
+        let name = self.tokens.people.name_for_subject(&sub).unwrap_or(about);
+        const SOURCE: &str = "sts-groups";
+        let endpoint =
+            format!("{}/oauth2/groups", ask.base.trim_end_matches('/'));
+        let named = claims["_claim_names"].as_object().and_then(|names| {
+            let found = names.iter().find(|(_, of)| **of == json!(SOURCE));
+            found.map(|(name, _)| name.clone())
+        });
+        let here =
+            claims["_claim_sources"][SOURCE]["endpoint"] == json!(endpoint);
+        let (Some(claim), true, Some(custom)) =
+            (named, here, &self.tokens.custom)
+        else {
+            return refuse(
+                codes::STS_OAUTH_1021,
+                "This access token carries no reference to this endpoint: \
+                 its groups claim was not over the cap, or it was issued \
+                 without one. There is nothing here it did not already \
+                 carry.",
+            );
+        };
+        let mut context = crate::custom_claims::context_of(
+            &ask.base,
+            &claims.as_object().cloned().unwrap_or_default(),
+            &json!({ "username": name }),
+            "",
+            "",
+        );
+        context["groups_uncapped"] = json!(true);
+        let mut computed = custom.jwt_claims("access_token", &context);
+        let scope = s(claims.get("scope"));
+        sts_registers::claim_rows::gate(
+            &mut computed,
+            &scope,
+            "groups endpoint",
+            &[],
+        );
+        let client_id = s(claims.get("client_id"));
+        let session = match s(claims.get("sid")) {
+            sid if !sid.is_empty() => sid,
+            _ => self.session_of(&jti),
+        };
+        let unsigned = |why: &str| {
+            tracing::error!(
+                "{}groups endpoint: {why}",
+                sts_core::log::tag(codes::STS_OAUTH_1020)
+            );
+            Answer::refusal(
+                codes::STS_OAUTH_1020,
+                500,
+                "server_error",
+                "The groups could not be signed.",
+            )
+        };
+        let told = match &self.pairwise {
+            None => Ok(sub.clone()),
+            Some(p) => p.subject_for(&client_id, &sub, &session),
+        };
+        let told = match told {
+            Ok(told) => told,
+            Err(why) => return unsigned(&why),
+        };
+        let settings = &self.tokens.settings;
+        let issuer =
+            crate::jwt_access_token::JwtAccessTokens::new(settings.clone())
+                .issuer_for(&ask.base);
+        let now = self.tokens.clock.now_s();
+        let mut payload = Map::new();
+        payload.insert("iss".into(), json!(issuer));
+        payload.insert("sub".into(), json!(told));
+        let audience = if client_id.is_empty() {
+            &issuer
+        } else {
+            &client_id
+        };
+        payload.insert("aud".into(), json!(audience));
+        payload.insert("iat".into(), json!(now));
+        payload.insert("exp".into(), json!(now + 300));
+        if let Some(groups) = computed.shift_remove(&claim) {
+            if groups.as_array().is_some_and(|list| !list.is_empty()) {
+                payload.insert(claim, groups);
+            }
+        }
+        let registered = self.tokens.clients.client_config_of(&client_id);
+        let alg = match s(registered.get("id_token_signed_response_alg")) {
+            alg if !alg.is_empty() => alg,
+            _ => match crate::id_token::fapi_default_alg(settings) {
+                "" => "RS256".to_string(),
+                alg => alg.to_string(),
+            },
+        };
+        match self.signed(&payload, &alg, &registered).await {
+            Ok(token) => {
+                let mut a = Answer::new(200, Body::Raw(token));
+                a.set("Content-Type", "application/jwt; charset=utf-8");
+                a.set("Cache-Control", "no-store");
+                a
+            }
+            Err(why) => unsigned(&why),
         }
     }
 
@@ -916,6 +1048,16 @@ impl UserInfo {
                 payload.insert(k, v);
             }
         }
+        self.signed(&payload, alg, registered).await
+    }
+
+    /// The signature: an HMAC with the client's secret, or the realm's key.
+    async fn signed(
+        &self,
+        payload: &Map<String, Json>,
+        alg: &str,
+        registered: &Json,
+    ) -> Result<String, String> {
         if alg.starts_with("HS") {
             let secret = s(registered.get("client_secret"));
             if secret.is_empty() {
@@ -931,7 +1073,7 @@ impl UserInfo {
             }))
             .map_err(|e| e.to_string())?;
             return sts_crypto::jws::sign_jws(
-                &payload,
+                payload,
                 &key,
                 &sts_crypto::jws::SignOptions {
                     algorithm: Some(alg.to_string()),
@@ -940,8 +1082,65 @@ impl UserInfo {
             )
             .map_err(|e| e.to_string());
         }
-        self.tokens.signer.sign(&payload, "JWT", alg).await
+        self.tokens.signer.sign(payload, "JWT", alg).await
     }
+}
+
+/// `claimsNamed(user, wanted)`: the person object first, then the
+/// directory entry through the catalogue's rows.
+#[tracing::instrument(level = "debug", skip(directory, user))]
+pub fn claims_named(
+    directory: &dyn ClaimDirectory,
+    user: &Json,
+    wanted: &[&str],
+) -> Map<String, Json> {
+    let mut out = Map::new();
+    let mut missing: Vec<&str> = Vec::new();
+    for claim in wanted {
+        match user.get(*claim) {
+            None | Some(Json::Null) => missing.push(claim),
+            Some(Json::String(t)) if t.is_empty() => missing.push(claim),
+            Some(v) => {
+                out.insert(claim.to_string(), v.clone());
+            }
+        }
+    }
+    let username = s(user.get("username"));
+    if !username.is_empty() && !missing.is_empty() {
+        let mut address = Map::new();
+        for (path, attr) in ROWS {
+            if attr.is_empty() || !missing.contains(&path[0]) {
+                continue;
+            }
+            let Some(value) = first_value(directory, &username, attr) else {
+                continue;
+            };
+            let value = to_claim(attr, value);
+            if path.len() > 1 {
+                address.insert(path[1].to_string(), json!(value));
+            } else {
+                out.insert(path[0].to_string(), json!(value));
+            }
+        }
+        if !address.is_empty() {
+            out.insert("address".into(), Json::Object(address));
+        }
+        if missing.contains(&"updated_at") {
+            if let Some(at) =
+                first_value(directory, &username, "modifyTimestamp")
+                    .and_then(|t| generalized_seconds(&t))
+            {
+                out.insert("updated_at".into(), json!(at));
+            }
+        }
+    }
+    if wanted.contains(&"phone_number_verified")
+        && out.contains_key("phone_number")
+        && !out.contains_key("phone_number_verified")
+    {
+        out.insert("phone_number_verified".into(), Json::Bool(false));
+    }
+    out
 }
 
 /// `^(Bearer|DPoP)\s+(\S+)\s*$`, case-insensitively: the scheme lower-cased

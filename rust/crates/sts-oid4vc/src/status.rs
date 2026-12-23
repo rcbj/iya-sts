@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
@@ -36,6 +37,9 @@ pub const BITSTRING_PATH: &str = "/oid4vci/status-lists/bitstring";
 pub const PURPOSES: [&str; 2] = ["revocation", "suspension"];
 
 const TRIES: usize = 32;
+const CHANGE_SCOPE: &str = "oid4vci.status-change";
+/// `Oid4vcProperties.STATUS_CHANGE_CLAIM_MS`.
+const CHANGE_CLAIM_MS: i64 = 5 * 60 * 1000;
 const DEFAULT_STATUS_MS: i64 = 365 * DAY_MS;
 const HOUR_MS: i64 = 3_600_000;
 /// An earlier allocation with no end, in the merge's record of it
@@ -208,10 +212,50 @@ impl Row {
 
 /// `vc_status.entries`: this realm's rows, by index. `put` is a merge
 /// between processes, not a replacement.
+#[async_trait]
 pub trait Entries: Send + Sync {
     fn get(&self, index: &str) -> Option<Row>;
     fn put(&self, index: &str, row: Row);
     fn each(&self, read: &mut dyn FnMut(&str, &Row));
+    /// Changes a row in one step, no other change in between: `true` if
+    /// `edit` said it was changed, and `false` for a row there is not.
+    fn change(
+        &self,
+        index: &str,
+        edit: &mut (dyn FnMut(&mut Row) -> bool + Send),
+    ) -> bool;
+    /// The same, KEPT WHATEVER BECOMES OF THE OPERATION that asked
+    /// (`writeScope.independent()`).
+    async fn change_for_good(
+        &self,
+        index: &str,
+        edit: RowEdit,
+    ) -> Result<bool, String>;
+}
+
+/// An edit of a row that is made on its own.
+pub type RowEdit = Box<dyn FnOnce(&mut Row) -> bool + Send>;
+
+/// Why a status was not changed (`changeStatus()`'s reasons).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotChanged {
+    /// No such row, or it has that status.
+    Unchanged,
+    /// It is revoked, which is final.
+    Revoked,
+    /// Another change of it was first.
+    Raced,
+    /// Whether another was first could not be asked, or the change not kept.
+    Store(String),
+}
+
+/// How many live credentials have each status (`counts()`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub allocated: usize,
+    pub valid: usize,
+    pub invalid: usize,
+    pub suspended: usize,
 }
 
 /// `artifactRevokedByKey()`: whether the issued register revoked what was
@@ -353,18 +397,137 @@ impl Statuses<'_> {
     /// `attach()`: what the credential turned out to be, once signed.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn attach(&self, idx: u64, artifact_key: &str, expires_at_ms: i64) {
-        let key = idx.to_string();
-        if let Some(row) = self.entries.get(&key) {
-            let expires_at = later_expiry(row.expires_at, expires_at_ms);
-            self.entries.put(
-                &key,
-                Row {
-                    artifact_key: artifact_key.to_string(),
-                    expires_at,
-                    ..row
-                },
-            );
+        let known = self.entries.change(&idx.to_string(), &mut |row| {
+            row.artifact_key = artifact_key.to_string();
+            row.expires_at = later_expiry(row.expires_at, expires_at_ms);
+            true
+        });
+        if !known {
+            tracing::debug!("vc_status: index {idx} has no row to name.");
         }
+    }
+
+    /// `changeStatus()`: of two changes made from one status at the same
+    /// moment, on any nodes, one is made and the other is refused. A
+    /// REVOCATION IS NEVER REFUSED FOR ANOTHER CHANGE, nor for a claim store
+    /// that cannot be asked: it stands whatever else was made.
+    ///
+    /// The claim is of the row AS IT WAS, so one that is refused after it
+    /// needs no giving back: the row has moved on, and nobody asks for that
+    /// claim again.
+    #[tracing::instrument(level = "debug", skip(self, once))]
+    pub async fn change(
+        &self,
+        index: &str,
+        wanted: u64,
+        via: &str,
+        once: &dyn OneTimeValues,
+    ) -> Result<(), NotChanged> {
+        let revoking = wanted == status::INVALID;
+        let Some(before) = self.entries.get(index) else {
+            return Err(NotChanged::Unchanged);
+        };
+        if revoking && before.status == status::INVALID {
+            return Ok(());
+        }
+        if !revoking && self.value_of(&before) == status::INVALID {
+            return Err(NotChanged::Revoked);
+        }
+        if before.status == wanted {
+            return Err(NotChanged::Unchanged);
+        }
+        let seen = (before.allocated_at, before.generation.unwrap_or(0));
+        let one = format!("{index}|{}|{}", seen.0, seen.1);
+        match once.claim(CHANGE_SCOPE, &one, CHANGE_CLAIM_MS).await {
+            Claimed::First => {}
+            _ if revoking => {}
+            Claimed::Used => return Err(NotChanged::Raced),
+            Claimed::Unavailable(why) => return Err(NotChanged::Store(why)),
+        }
+        let (now, via) = (self.now_ms, via.to_string());
+        let mut set = move |row: &mut Row| {
+            if row.status == status::INVALID || row.status == wanted {
+                return false;
+            }
+            // What another node changed can have arrived while the claim
+            // was asked.
+            let as_seen = seen
+                == (row.allocated_at, row.generation.unwrap_or(0))
+                && row.status == before.status;
+            if !revoking && !as_seen {
+                return false;
+            }
+            row.status = wanted;
+            row.changed_at = now;
+            row.via.clone_from(&via);
+            row.generation = Some(row.generation.unwrap_or(0) + 1);
+            true
+        };
+        let changed = if revoking {
+            // It stands though the operation that asked for it fails: it is
+            // only ever the safe answer, and whoever asked may not ask
+            // again.
+            self.entries
+                .change_for_good(index, Box::new(set))
+                .await
+                .map_err(NotChanged::Store)?
+        } else {
+            self.entries.change(index, &mut set)
+        };
+        if !changed {
+            let now = self.entries.get(index).map(|row| row.status);
+            return match now {
+                // Somebody else revoked it at the same moment.
+                Some(status::INVALID) if revoking => Ok(()),
+                _ if revoking => Err(NotChanged::Unchanged),
+                _ => Err(NotChanged::Raced),
+            };
+        }
+        tracing::info!(
+            "vc_status: status-list index {index} is now {}.",
+            name_of(wanted)
+        );
+        Ok(())
+    }
+
+    /// Every live row by its index, newest allocated first, and how many
+    /// have each status: `counts()` and what `newestRows()` pages.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn live(&self) -> (Counts, Vec<(u64, i64)>) {
+        let (mut counts, mut rows) = (Counts::default(), Vec::new());
+        self.entries.each(&mut |index, row| {
+            let Ok(idx) = index.parse::<u64>() else {
+                return;
+            };
+            if row.live_until(self.settings) <= self.now_ms {
+                return;
+            }
+            counts.allocated += 1;
+            match self.value_of(row) {
+                status::INVALID => counts.invalid += 1,
+                status::SUSPENDED => counts.suspended += 1,
+                _ => counts.valid += 1,
+            }
+            rows.push((idx, row.allocated_at));
+        });
+        // Those of one millisecond by their index, so that a page is the
+        // same page each time.
+        rows.sort_by_key(|(idx, at)| (std::cmp::Reverse(*at), *idx));
+        (counts, rows)
+    }
+
+    /// `rowOf()`: one row as the console draws it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn row_view(&self, idx: u64) -> Option<Json> {
+        let row = self.entries.get(&idx.to_string())?;
+        Some(json!({
+            "idx": idx, "format": row.format, "configId": row.config_id,
+            "artifactKey": row.artifact_key,
+            "status": name_of(self.value_of(&row)),
+            "explicit": name_of(row.status),
+            "expiresAt": row.expires_at, "allocatedAt": row.allocated_at,
+            "changedAt": row.changed_at, "via": row.via,
+        }))
     }
 
     fn value_of(&self, row: &Row) -> u64 {
@@ -382,7 +545,13 @@ impl Statuses<'_> {
     /// `statusOf()`: an index nothing is known of is INVALID.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn status_of(&self, idx: u64) -> u64 {
-        let row = self.entries.get(&idx.to_string());
+        self.status_at(&idx.to_string())
+    }
+
+    /// The same, of an index as somebody wrote it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn status_at(&self, index: &str) -> u64 {
+        let row = self.entries.get(index);
         row.map_or(status::INVALID, |row| self.value_of(&row))
     }
 
@@ -544,8 +713,6 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    use async_trait::async_trait;
-
     use super::*;
     use crate::ports::SystemRandom;
 
@@ -569,6 +736,7 @@ mod tests {
     #[derive(Default)]
     struct Held(Mutex<HashMap<String, Row>>);
 
+    #[async_trait]
     impl Entries for Held {
         fn get(&self, index: &str) -> Option<Row> {
             self.0.lock().unwrap().get(index).cloned()
@@ -580,6 +748,20 @@ mod tests {
             for (key, row) in self.0.lock().unwrap().iter() {
                 read(key, row);
             }
+        }
+        fn change(
+            &self,
+            index: &str,
+            edit: &mut (dyn FnMut(&mut Row) -> bool + Send),
+        ) -> bool {
+            self.0.lock().unwrap().get_mut(index).is_some_and(edit)
+        }
+        async fn change_for_good(
+            &self,
+            index: &str,
+            edit: RowEdit,
+        ) -> Result<bool, String> {
+            Ok(self.0.lock().unwrap().get_mut(index).is_some_and(edit))
         }
     }
 
@@ -712,5 +894,112 @@ mod tests {
         let held = Held::default();
         held.put("1", merged);
         assert_eq!(statuses(&held).status_of(1), status::INVALID);
+    }
+
+    /// Nobody can be asked.
+    struct Away;
+
+    #[async_trait]
+    impl OneTimeValues for Away {
+        async fn claim(&self, _: &str, _: &str, _: i64) -> Claimed {
+            Claimed::Unavailable("away".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_status_changes_as_far_as_a_revocation_allows() {
+        let held = Held::default();
+        held.put("7", row(NOW, status::VALID));
+        let of = statuses(&held);
+        let once = Once(Mutex::new(0));
+        let set = |to| of.change("7", to, "a test", &once);
+        assert_eq!(set(status::SUSPENDED).await, Ok(()));
+        assert_eq!(of.status_of(7), status::SUSPENDED);
+        assert_eq!(set(status::SUSPENDED).await, Err(NotChanged::Unchanged));
+        assert_eq!(set(status::VALID).await, Ok(()));
+        assert_eq!(set(status::INVALID).await, Ok(()));
+        assert_eq!(set(status::INVALID).await, Ok(()));
+        assert_eq!(set(status::VALID).await, Err(NotChanged::Revoked));
+        let kept = held.get("7").unwrap();
+        assert_eq!((kept.generation, kept.via.as_str()), (Some(3), "a test"));
+        let nobody = of.change("8", status::INVALID, "a test", &once).await;
+        assert_eq!(nobody, Err(NotChanged::Unchanged));
+    }
+
+    #[tokio::test]
+    async fn only_a_revocation_is_made_without_its_claim() {
+        let held = Held::default();
+        held.put("7", row(NOW, status::VALID));
+        let of = statuses(&held);
+        let taken = Once(Mutex::new(9));
+        let raced = of.change("7", status::SUSPENDED, "", &taken).await;
+        assert_eq!(raced, Err(NotChanged::Raced));
+        let away = of.change("7", status::SUSPENDED, "", &Away).await;
+        assert_eq!(away, Err(NotChanged::Store("away".to_string())));
+        assert_eq!(of.status_of(7), status::VALID);
+        assert_eq!(of.change("7", status::INVALID, "", &Away).await, Ok(()));
+        assert_eq!(of.status_of(7), status::INVALID);
+    }
+
+    /// Changes the row while its claim is asked for, as another node would.
+    struct Between<'a>(&'a Held, u64);
+
+    #[async_trait]
+    impl OneTimeValues for Between<'_> {
+        async fn claim(&self, _: &str, _: &str, _: i64) -> Claimed {
+            let changed = self.0.change("7", &mut |row| {
+                row.status = self.1;
+                row.generation = Some(1);
+                true
+            });
+            assert!(changed);
+            Claimed::First
+        }
+    }
+
+    #[tokio::test]
+    async fn what_changed_while_the_claim_was_asked_is_not_written_over() {
+        for (theirs, mine, answer, ends) in [
+            (
+                status::INVALID,
+                status::SUSPENDED,
+                Err(NotChanged::Raced),
+                status::INVALID,
+            ),
+            (status::INVALID, status::INVALID, Ok(()), status::INVALID),
+            (status::SUSPENDED, status::INVALID, Ok(()), status::INVALID),
+        ] {
+            let held = Held::default();
+            held.put("7", row(NOW, status::VALID));
+            let of = statuses(&held);
+            let said = of.change("7", mine, "", &Between(&held, theirs)).await;
+            assert_eq!((said, of.status_of(7)), (answer, ends));
+        }
+    }
+
+    #[test]
+    fn the_live_ones_are_counted_and_the_newest_come_first() {
+        let held = Held::default();
+        held.put("1", row(NOW - 2, status::VALID));
+        held.put("2", row(NOW - 1, status::SUSPENDED));
+        held.put("3", row(NOW, status::INVALID));
+        held.put(
+            "4",
+            Row {
+                expires_at: NOW - 1,
+                format: "ldp_vc".to_string(),
+                ..row(NOW, status::VALID)
+            },
+        );
+        let (counts, rows) = statuses(&held).live();
+        let wanted = Counts {
+            allocated: 3,
+            valid: 1,
+            invalid: 1,
+            suspended: 1,
+        };
+        assert_eq!(counts, wanted);
+        let order: Vec<u64> = rows.into_iter().map(|(idx, _)| idx).collect();
+        assert_eq!(order, [3, 2, 1]);
     }
 }

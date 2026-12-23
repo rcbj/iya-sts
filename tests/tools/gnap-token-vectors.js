@@ -292,6 +292,16 @@ async function biscuitVectors(at, tools) {
   const biscuit = at('gnap/token_biscuit');
   const errorCodes = at('common/error_codes');
   const read = reader(errorCodes);
+  // THE ENGINE IS A NATIVE MODULE an image build compiles
+  // (`build-native.sh`). Without it every mint is refused, and the vectors
+  // would stop further on over a token that was never made.
+  try {
+    await crypto.biscuitReady();
+  } catch (e) {
+    throw new Error('gnap-token-vectors: this tree has no biscuit engine ' +
+                    '(common/crypto_impl/biscuit/biscuit.node, which ' +
+                    'build-native.sh makes): ' + ((e && e.message) || e));
+  }
   const pair = require('crypto').generateKeyPairSync('ed25519');
   const other = require('crypto').generateKeyPairSync('ed25519');
   const seen = {};

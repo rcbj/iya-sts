@@ -3,8 +3,9 @@
 
 //! SHARED SIGNALS IN THE RUNTIME (`ssf/`: SSF 1.0, CAEP and RISC): the
 //! transmitter's endpoints, this service's own receivers, a federation
-//! partner's push, the events of a session, and the jobs behind them, over
-//! `sts-ssf` and the runtime's directory, registers, sessions and stores.
+//! partner's push, the events of a session, an account, a credential and an
+//! issued token's scope, and the jobs behind them, over `sts-ssf` and the
+//! runtime's directory, registers, sessions and stores.
 //!
 //! **A REQUEST RUNS ON THE BLOCKING POOL**, as SCIM's does and for its
 //! reasons (`family_scim.rs`), in the request's unit of work. A signature is
@@ -17,13 +18,17 @@
 //!   signals operations, discovery among them): each is a request to the
 //!   partner that the act waits for, and an act of the management API may
 //!   not dial while it holds that API's one-at-a-time lock;
-//! * a GNAP access token and a client certificate (`gate.rs`): refused;
+//! * a client certificate (`gate.rs`): refused;
 //! * GNAP's grants, the register of devices and conditional access, which
 //!   this runtime does not have: they name nobody and nothing;
-//! * the events of an account, a credential and a claim: what changes them
-//!   tells nobody here yet.
+//! * a credential the person themself changed, and the claims an entry, a
+//!   group or a role gives a person: what changes them tells nobody here
+//!   yet. An application's credentials, scopes and end, a password an
+//!   administrator sets, and every write of a person's entry do
+//!   (`changes.rs`).
 
 mod admin;
+mod changes;
 mod dial;
 mod gate;
 mod here;
@@ -72,6 +77,7 @@ pub struct Ssf {
     pushes: Arc<Pushes>,
     partners: Arc<Partners>,
     taking: Arc<once::Taking>,
+    lines: Arc<changes::Lines>,
     /// The realms whose own receivers this process has seeded.
     seeded: Mutex<HashSet<String>>,
     last_why: jobs::LastWhy,
@@ -90,11 +96,13 @@ impl Ssf {
             )))),
             partners: Arc::default(),
             taking: Arc::default(),
+            lines: Arc::default(),
             seeded: Mutex::default(),
             last_why: jobs::LastWhy::default(),
             shared,
         });
         observe::watch(&ssf);
+        changes::listen(&ssf);
         let lifecycle = &ssf.shared.deps.lifecycle;
         let gone = Arc::downgrade(&ssf);
         lifecycle.on_remove(Arc::new(move |id: &str| {
@@ -114,6 +122,7 @@ impl Ssf {
             pushes: self.pushes.clone(),
             partners: self.partners.clone(),
             taking: self.taking.clone(),
+            lines: self.lines.clone(),
             channel,
         }
     }

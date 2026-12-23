@@ -172,6 +172,42 @@ pub fn mask_row(row: &Json) -> Json {
     Json::Object(out)
 }
 
+/// `ConfigDump.row()`: a described setting as a dump carries it, no prose.
+fn dump_row(described: &Json) -> Json {
+    let shown = mask_row(described);
+    let carried = [
+        "key",
+        "group",
+        "type",
+        "value",
+        "default",
+        "source",
+        "env",
+        "overridden",
+        "editable",
+        "masked",
+    ];
+    carried
+        .into_iter()
+        .filter_map(|name| Some((name.to_string(), shown.get(name)?.clone())))
+        .collect::<Map<String, Json>>()
+        .into()
+}
+
+/// How many values of a dump's rows were masked.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn masked_in(rows: &[Json]) -> usize {
+    rows.iter()
+        .filter(|row| row.get("masked").is_some())
+        .count()
+}
+
+/// The mask, as a dump names it.
+#[tracing::instrument(level = "debug")]
+pub fn mask() -> &'static str {
+    MASK
+}
+
 /// `maskKeyed()`.
 #[tracing::instrument(level = "debug", skip(value))]
 pub fn mask_keyed(key: &str, value: &Json) -> Json {
@@ -404,6 +440,27 @@ impl ConfigView<'_> {
                 );
                 Json::Object(one)
             })
+            .collect()
+    }
+
+    /// Every setting as a dump carries it, group by group.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn dump(&self) -> Vec<Json> {
+        self.groups()
+            .iter()
+            .filter_map(|group| group["settings"].as_array())
+            .flatten()
+            .map(dump_row)
+            .collect()
+    }
+
+    /// The settings named, as a dump carries a realm's own.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn dump_keys(&self, keys: &[String]) -> Vec<Json> {
+        keys.iter()
+            .map(|key| self.describe_key(key))
+            .filter(|described| !described.is_null())
+            .map(|described| dump_row(&described))
             .collect()
     }
 

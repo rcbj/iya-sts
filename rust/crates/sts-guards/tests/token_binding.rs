@@ -22,6 +22,28 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|function`, once for each call, and what is verified there.
 const VERIFIES: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_ws_trust/ports.rs|claims_of",
+        "a JWT inside a WS-Trust message; as the requester's own credential \
+         its binding is asked next, inside ActAs or OnBehalfOf it is evidence \
+         from an authenticated requester (the token exchange's case)",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|id_token",
+        "the ID Token GNAP has just made, to record it",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|verify_own_id_token",
+        "an ID Token a client presents as an assertion",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|own_jws",
+        "the port itself: its callers are here",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|verify_own_jws",
+        "the port of sts-gnap's verify_jwt, which is here",
+    ),
+    (
         "bins/sts-runtime/src/oauth.rs|verify_own",
         "the port itself: its callers are here",
     ),
@@ -126,9 +148,11 @@ fn compare(found: Vec<String>, allowed: &[(&str, &str)], rule: &str) {
 
 #[test]
 fn a_door_reads_a_token_through_the_one_check_of_its_binding() {
-    let verifies =
-        Regex::new(r"\.\s*verify_own(?:_jws|_signature|_compact)?\s*\(")
-            .unwrap();
+    // GNAP's port is a function, so it is called with no receiver.
+    let verifies = Regex::new(
+        r"\.\s*verify_own(?:_jws|_signature|_compact)?\s*\(|\bown_jws\s*\(",
+    )
+    .unwrap();
     let door = Regex::new(r"AccessToken::verified\s*\(").unwrap();
     let mut found = Vec::new();
     for f in sources() {
@@ -137,6 +161,9 @@ fn a_door_reads_a_token_through_the_one_check_of_its_binding() {
             continue;
         }
         for m in verifies.find_iter(&f.code) {
+            if f.code[..m.start()].ends_with("fn ") {
+                continue;
+            }
             // Inside the closure a door hands over: opened before the call,
             // and closed after it.
             let handed = door

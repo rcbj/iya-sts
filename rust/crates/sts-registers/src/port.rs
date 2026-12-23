@@ -24,7 +24,7 @@
 //! [`Marked`], so the register that hands it up keeps the owner's code,
 //! as `errorCodes.codeOf()` does.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use sts_core::errors::ErrorCode;
 pub use sts_directory::AccountLock;
 
@@ -174,6 +174,10 @@ pub trait Mode: Send + Sync {
     fn verifies_credentials(&self) -> bool;
     /// `mode.refusesTokenForGoneSubject()`.
     fn refuses_token_for_gone_subject(&self) -> bool;
+    /// `mode.requiresEvidenceToClearFactor()`.
+    fn requires_evidence_to_clear_factor(&self) -> bool {
+        true
+    }
 }
 
 /// `common/bootstrap_name.ts`: the bootstrap administrator's username.
@@ -212,8 +216,50 @@ pub trait Credentials: Send + Sync {
     /// `noteRecovery(name, door)` (#724): a pending recovery written where
     /// the person holds a passkey and the policy holds a recovery to it.
     fn note_recovery(&self, name: &str, door: &str) -> bool;
+    /// `recoveryHoldRequired(name)`: whether a recovery must be recorded.
+    fn recovery_hold_required(&self, _name: &str) -> bool {
+        false
+    }
+    /// `issuePasswordReset(name)` for an operator: `{ok, token, expiresAt}`
+    /// or a marked refusal.
+    fn issue_password_reset(&self, _name: &str) -> Marked {
+        Marked::plain(json!({"ok": false,
+            "errors": ["No password reset link can be issued here."]}))
+    }
+    /// `removePassword(name)`: `{ok, removed}` or a marked refusal.
+    fn remove_password(&self, _name: &str) -> Marked {
+        Marked::plain(json!({"ok": false,
+            "errors": ["A password cannot be removed here."]}))
+    }
+    /// `consumePasswordReset(name)`: a link outstanding is withdrawn.
+    fn consume_password_reset(&self, _name: &str) -> bool {
+        false
+    }
+    /// `removeTotp(name)` and its like, by the kind a session's factor
+    /// has; `id` is a key's.
+    fn remove_factor(&self, _name: &str, _kind: &str, _id: &str) -> Removed {
+        Removed {
+            said: Marked::plain(json!({"ok": false,
+                "errors": ["No credential store is installed."]})),
+            gone: Value::Null,
+        }
+    }
+    /// `renameKey(name, id, label)`: `{ok, label, previous}` or a marked
+    /// refusal.
+    fn rename_key(&self, _name: &str, _id: &str, _label: &str) -> Marked {
+        Marked::plain(json!({"ok": false,
+            "errors": ["No credential store is installed."]}))
+    }
     /// `issueActivation(name)`: `{ok, token, expiresAt}` or `{ok, errors}`.
     fn issue_activation(&self, name: &str) -> Value;
+}
+
+/// A factor taken away: what the store said, and for a key what it was
+/// (`credentialType`, `aaguid`, `label`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Removed {
+    pub said: Marked,
+    pub gone: Value,
 }
 
 /// `admin_stats.identityKeyOf(name)`: the one key a person is counted
@@ -227,6 +273,16 @@ pub trait IdentityKeys: Send + Sync {
 pub trait Logout: Send + Sync {
     fn terminate(&self, key: &str, selection: &Value, options: &Value)
         -> Value;
+    /// `endFactorSessions(name, factor, options)`: `{sessionsEnded,
+    /// failed}`.
+    fn end_factor_sessions(
+        &self,
+        _name: &str,
+        _factor: &Value,
+        _options: &Value,
+    ) -> Value {
+        json!({"ok": false, "sessionsEnded": 0, "failed": 0})
+    }
 }
 
 /// The side effects of an account change that are not this register's:
@@ -353,6 +409,12 @@ pub trait RolePolicies: Send + Sync {
 /// change.
 pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
+    /// RISC's account-credential-change-required.
+    fn credential_change_required(&self, _change: &Value) {}
+    /// RISC's recovery-activated.
+    fn recovery_activated(&self, _change: &Value) {}
+    /// RISC's credential-compromise.
+    fn credential_compromised(&self, _change: &Value) {}
 }
 
 /// What other protocols hold in a person's name and give up when the person

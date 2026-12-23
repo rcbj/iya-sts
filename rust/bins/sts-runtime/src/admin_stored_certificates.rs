@@ -19,9 +19,8 @@ use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::settings::{SettingValue, Settings};
-use sts_directory::entries::{
-    certificate_der_of, certificate_digest, Field, CERTIFICATE_ATTRIBUTES,
-};
+use sts_crypto::content_hash::sha256_hex;
+use sts_directory::entries::Field;
 use sts_directory::LiveIndex;
 use sts_enroll::ports::EntryRead;
 use sts_mgmt_api::setup::Answered;
@@ -29,6 +28,7 @@ use sts_pki::fields::{certificate_facts, CertificateFacts};
 use sts_pki::path::entry::name_lines;
 use sts_pki::x509::read::Certificate;
 use sts_registers::applications::ApplicationRegistry;
+use sts_store::codec::{certificate_der_of, CERTIFICATE_ATTRIBUTES};
 
 use super::{ok, refused, text};
 
@@ -80,7 +80,7 @@ fn held_by(entry: &EntryRead) -> Vec<(String, Vec<u8>)> {
         .iter()
         .flat_map(|name| entry.values(name))
         .filter_map(|value| certificate_der_of(&value))
-        .map(|der| (certificate_digest(&der), der))
+        .map(|der| (sha256_hex(&der), der))
         .collect()
 }
 
@@ -90,7 +90,7 @@ fn described(der: Option<&[u8]>) -> Json {
         let facts = certificate_facts(der).ok()?;
         Some((Certificate::from_der(der).ok()?, facts))
     });
-    let sha256 = der.map(certificate_digest).unwrap_or_default();
+    let sha256 = der.map(sha256_hex).unwrap_or_default();
     let Some((cert, facts)) = read else {
         return json!({ "sha256": sha256, "subject": "", "issuer": "",
                        "serialNumber": "", "notBefore": "", "notAfter": "",
@@ -330,7 +330,7 @@ impl StoredCertificates<'_> {
                     .into()],
             );
         };
-        let sha256 = certificate_digest(&der);
+        let sha256 = sha256_hex(&der);
         let held = held_by(entry);
         let already = held.iter().any(|(one, _)| *one == sha256);
         if !already {
@@ -341,7 +341,7 @@ impl StoredCertificates<'_> {
         let realm = sts_core::realm::current_id();
         let elsewhere: Vec<String> = self
             .index
-            .holding(&realm, Field::Certificate, &sha256)
+            .holding(&realm, Field::CertificateDigest, &sha256)
             .into_iter()
             .map(|(_, one)| one.dn)
             .filter(|dn| !dn.eq_ignore_ascii_case(&entry.dn))
@@ -418,7 +418,7 @@ impl StoredCertificates<'_> {
             let mut kept = values.clone();
             kept.retain(|value| {
                 certificate_der_of(value)
-                    .is_none_or(|der| certificate_digest(&der) != sha256)
+                    .is_none_or(|der| sha256_hex(&der) != sha256)
             });
             if kept.len() != values.len()
                 && !self.write(whose, who, name, &kept)
@@ -459,7 +459,7 @@ impl StoredCertificates<'_> {
         added: bool,
         changed: bool,
     ) -> Answered {
-        let sha256 = certificate_digest(der);
+        let sha256 = sha256_hex(der);
         let entry = self.read(whose, who).unwrap_or_default();
         let (verb, on) = if added {
             ("stored", "on")

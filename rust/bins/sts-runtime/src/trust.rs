@@ -60,6 +60,10 @@ use sts_trust::truststores::{Sources, Truststores};
 use sts_trust::Fault;
 
 mod clients;
+mod signers;
+
+pub(crate) use clients::Identity;
+pub(crate) use signers::{alone, hex_of, NamedBy, SignedBy, StoredOn, Unknown};
 
 use crate::outbound::{
     LibraryBuilds, OutboundDoor, Parts as OutboundParts, RootStore,
@@ -828,8 +832,11 @@ pub struct TrustParts<'a> {
 pub struct Trust {
     pub door: Arc<Door>,
     pub outbound: Arc<OutboundDoor>,
+    /// Whether the full checks hold for a purpose.
+    pub rules: Arc<Rules>,
     pub pins: Arc<Pins>,
     pub truststores: Arc<Truststores>,
+    directory: Arc<TrustDirectory>,
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
     bundles: Arc<HeldBundles>,
@@ -876,7 +883,7 @@ impl Trust {
         let truststores = Arc::new(Truststores::new(Sources {
             rules: rules.clone(),
             clock: clock.clone(),
-            directory: Some(directory),
+            directory: Some(directory.clone()),
             own: own.clone(),
             signers,
             client: client.clone(),
@@ -947,7 +954,7 @@ impl Trust {
         revocation.register_caches(from.caches);
         door.register_caches(from.caches);
         from.settings
-            .add_write_rule(Arc::new(ParanoidWriteRule(rules)));
+            .add_write_rule(Arc::new(ParanoidWriteRule(rules.clone())));
         from.settings
             .add_write_rule(Arc::new(InternalHostsWriteRule));
         from.settings.add_write_rule(Arc::new(HostListRule));
@@ -959,7 +966,9 @@ impl Trust {
             pins: Arc::new(Pins::new(door.clone(), not_yet)),
             door,
             outbound,
+            rules,
             truststores,
+            directory: directory.clone(),
             authority: own,
             client,
             bundles,

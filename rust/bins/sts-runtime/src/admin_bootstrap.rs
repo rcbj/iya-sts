@@ -31,7 +31,8 @@
 //! NOT PORTED: CAEP's `credential-change` for the bootstrap password
 //! (`noteBootstrapPassword()` — no transmitter in this runtime).
 
-use std::sync::{Arc, PoisonError};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
@@ -485,56 +486,124 @@ impl Seeder {
 /// The console client's id (`CONSOLE_CLIENT_ID`).
 const CONSOLE_CLIENT_ID: &str = "sts-admin-console";
 
-/// What the authorization endpoint hands the claim.
-type Claimer = dyn Fn(&str, &[String], &str) + Send + Sync;
-
-/// THE BOOTSTRAP ADMINISTRATOR'S CLAIM AT THE AUTHORIZATION ENDPOINT
-/// (`role_permissions.ts`'s and `admin_rbac.ts`'s `noteConsoleSignIn()`):
-/// the port the authorization endpoint asks, made before the admin API
-/// exists and handed its claim when it is built. THE SCOPES A RESOURCE
-/// GATES BY ROLE (rule 3bq, `role_permissions.ts`) are the admin API's
-/// role permissions, handed in the same way: until they are, no gated
-/// permission is granted to anybody.
+/// WHAT THE AUTHORIZATION AND TOKEN ENDPOINTS ASK OF THE ROLES: the
+/// bootstrap administrator's claim (`role_permissions.ts`'s and
+/// `admin_rbac.ts`'s `noteConsoleSignIn()`) and the scopes a resource gates
+/// by role (rule 3bq, `role_permissions.ts`). The port is made before the
+/// registers it asks, and handed them when the admin API is built.
+///
+/// **IT REFUSES WHERE IT CANNOT ASK.** With no registers yet, or no
+/// directory for the realm, it is not known which permissions are gated, so
+/// nothing that names a scope is granted.
 #[derive(Default)]
 pub struct ConsoleClaim {
-    claim: std::sync::OnceLock<Box<Claimer>>,
-    permissions: std::sync::OnceLock<Gating>,
+    gating: std::sync::OnceLock<Gating>,
 }
 
-/// The role permissions the narrowing asks, and the hook that makes sure
-/// the registers' directory holds the ambient realm before it does.
-pub struct Gating {
-    pub permissions: Arc<sts_registers::role_permissions::RolePermissions>,
-    pub filled: Box<dyn Fn() + Send + Sync>,
+/// The roles as the live directory has them, for a token about to be issued.
+///
+/// **REGISTERS OF ITS OWN, BROUGHT UP TO DATE BEFORE EVERY LOOK**, so a role
+/// given or taken away through any door, or by another node once the store
+/// has brought it here, decides the next token. The management API's
+/// registers are that API's: they are written by the request that holds its
+/// one-at-a-time lock, which no token waits for.
+///
+/// One look at a time, never across an await. What a look shows is what is
+/// committed and what the caller's own operation wrote: the claim just made
+/// counts, and an operation still running elsewhere does not.
+pub(crate) struct Gating {
+    pub(crate) permissions:
+        Arc<sts_registers::role_permissions::RolePermissions>,
+    /// Over the same registers.
+    pub(crate) seeder: Seeder,
+    pub(crate) one: Mutex<()>,
+    /// The administrators whose claim this process has recorded, by the
+    /// identity of their entry: one for each realm. No act opens a console
+    /// that was claimed, so an identity is claimed once.
+    pub(crate) recorded: Arc<Mutex<HashSet<String>>>,
+}
+
+/// The bootstrap administrator's claim, as a sign-in made it.
+struct Claimed {
+    dn: String,
+    uuid: String,
+    at: String,
+}
+
+impl Gating {
+    /// `None` where the ambient realm has no directory to ask.
+    // A hot path (every token), so it carries no span.
+    fn look<R>(&self, ask: impl FnOnce(&Gating) -> R) -> Option<R> {
+        let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = &self.seeder.dir;
+        dir.copy.forget_uncommitted();
+        dir.reload();
+        let id = realm::current_id();
+        let held = dir.with(|t| {
+            LiveDir::realm_index(t, &id)
+                .is_some_and(|r| !t.realms()[r].entries.is_empty())
+        });
+        if !held {
+            tracing::error!(
+                "{}oauth2: the realm \"{id}\" has no directory to read its \
+                 roles from, so no scope is granted.",
+                sts_core::log::tag(codes::STS_ADMIN_0822)
+            );
+            return None;
+        }
+        Some(ask(self))
+    }
+}
+
+impl Gating {
+    /// `noteConsoleSignIn()` and its audit row, ONE FOR EACH CLAIM. Two
+    /// sign-ins whose units overlap each find the console unclaimed and
+    /// each claim it, so the row is written once the claim is stored, and
+    /// by the first of them to be. Two nodes that are signed in to at once
+    /// each record what was done there, as Node's do.
+    fn claim(&self, username: &str, amr: &[String], authority: &str) {
+        let seeder = &self.seeder;
+        let Some(made) = seeder.note_console_sign_in(username, amr, authority)
+        else {
+            return;
+        };
+        let (audit, recorded) = (seeder.audit.clone(), self.recorded.clone());
+        let name = username.to_string();
+        sts_core::unit::after_commit(move || {
+            let first = recorded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(format!("{} {}", made.dn, made.uuid));
+            if !first {
+                return;
+            }
+            super::LogAudit(audit).audit(&json!({
+                "action": "admin.console.bootstrap", "outcome": "success",
+                "actor": name, "target": made.dn, "channel": "internal",
+                "summary": format!(
+                    "The bootstrap administrator \"{name}\" signed in to the \
+                     console; it is enforced from now on"
+                ),
+                "detail": { "event": "claimed", "username": name,
+                            "at": made.at },
+            }));
+        });
+    }
 }
 
 impl ConsoleClaim {
-    /// The claim, once the admin API is built.
+    /// The registers, once the admin API is built.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn install(&self, claim: Box<Claimer>) {
-        if self.claim.set(claim).is_err() {
-            tracing::debug!("admin: the console claim was installed already.");
-        }
-    }
-
-    /// The role permissions, once the admin API is built.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn install_gating(&self, gating: Gating) {
-        if self.permissions.set(gating).is_err() {
+    pub(crate) fn install(&self, gating: Gating) {
+        if self.gating.set(gating).is_err() {
             tracing::debug!("admin: the scope gating was installed already.");
         }
     }
-}
 
-/// A scope without its gated permissions, where it names one: what is
-/// granted while no role can be asked about.
-fn ungated_part(scope: &str) -> Option<String> {
-    let native = sts_registers::role_permissions::RolePermissions::is_native;
-    let kept: Vec<&str> = scope
-        .split_whitespace()
-        .filter(|one| !native(one))
-        .collect();
-    (kept.len() < scope.split_whitespace().count()).then(|| kept.join(" "))
+    // A hot path (every token), so it carries no span.
+    fn look<R>(&self, ask: impl FnOnce(&Gating) -> R) -> Option<R> {
+        self.gating.get()?.look(ask)
+    }
 }
 
 fn who_is(
@@ -550,19 +619,13 @@ fn who_is(
 impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
     // `rolePermissions.asksForGated(scope)`.
     fn asks_for_gated(&self, scope: &str) -> bool {
-        let Some(g) = self.permissions.get() else {
-            return ungated_part(scope).is_some();
-        };
-        (g.filled)();
-        g.permissions.asks_for_gated(scope)
+        self.look(|g| g.permissions.asks_for_gated(scope))
+            .unwrap_or(!scope.trim().is_empty())
     }
     // `rolePermissions.asksFor(scope, subject)`.
     fn asks_for(&self, scope: &str, subject: &IssuanceSubject) -> bool {
-        let Some(g) = self.permissions.get() else {
-            return ungated_part(scope).is_some();
-        };
-        (g.filled)();
-        g.permissions.asks_for(scope, &who_is(subject))
+        self.look(|g| g.permissions.asks_for(scope, &who_is(subject)))
+            .unwrap_or(!scope.trim().is_empty())
     }
     // `rolePermissions.narrowScope(scope, person, {clientId, grant})`.
     fn narrow(
@@ -572,18 +635,16 @@ impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
         client_id: &str,
         grant: &str,
     ) -> Json {
-        let Some(g) = self.permissions.get() else {
-            let kept = ungated_part(scope).unwrap_or(scope.to_string());
-            return json!({ "scope": kept, "emptied": kept.is_empty(),
-                "why": "the roles that authorize a gated permission cannot \
-                        be read" });
-        };
-        (g.filled)();
-        g.permissions.narrow_scope(
-            scope,
-            &who_is(subject),
-            &json!({ "clientId": client_id, "grant": grant }),
-        )
+        let context = json!({ "clientId": client_id, "grant": grant });
+        self.look(|g| {
+            g.permissions
+                .narrow_scope(scope, &who_is(subject), &context)
+        })
+        .unwrap_or_else(|| {
+            json!({ "scope": "", "emptied": true,
+                    "why": "the roles that authorize a permission cannot \
+                            be read" })
+        })
     }
     fn note_console_sign_in(
         &self,
@@ -599,9 +660,7 @@ impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
         {
             return;
         }
-        if let Some(claim) = self.claim.get() {
-            claim(username.trim(), amr, authority);
-        }
+        self.look(|g| g.claim(username.trim(), amr, authority));
     }
 }
 
@@ -610,18 +669,18 @@ impl Seeder {
     /// one the sign-in came from): the bootstrap administrator closes the
     /// window by signing in to the console — in product, only with a
     /// password verified here (`passwordSignIn()`: a local authority, `pwd`
-    /// and no `federated`). True when this call closed it.
+    /// and no `federated`). What it wrote, when this call closed it.
     #[tracing::instrument(level = "debug", skip(self, amr))]
-    pub fn note_console_sign_in(
+    fn note_console_sign_in(
         &self,
         username: &str,
         amr: &[String],
         authority: &str,
-    ) -> bool {
+    ) -> Option<Claimed> {
         let wanted = bootstrap_name(&self.settings, &self.mode, &self.secrets);
         if wanted.is_empty() || username.to_lowercase() != wanted.to_lowercase()
         {
-            return false;
+            return None;
         }
         let realm_id = realm::current_id();
         let opens =
@@ -634,13 +693,13 @@ impl Seeder {
                 "A sign-in as the bootstrap administrator that is not a \
                  password verified here claims nothing in product mode."
             );
-            return false;
+            return None;
         }
-        let Some((_, true, claimed)) = self.flags(&realm_id, &wanted) else {
-            return false;
+        let Some((dn, true, claimed)) = self.flags(&realm_id, &wanted) else {
+            return None;
         };
         if !claimed.is_empty() {
-            return false;
+            return None;
         }
         let now = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
         self.write_flag(&realm_id, &wanted, "stsConsoleClaimedAt", &now);
@@ -651,7 +710,15 @@ impl Seeder {
             username,
             realm_id
         );
-        true
+        let uuid = self.dir.with(|t| {
+            let r = LiveDir::realm_index(t, &realm_id)?;
+            Some(t.locate(r, &wanted)?.entry_uuid())
+        });
+        Some(Claimed {
+            dn,
+            uuid: uuid.unwrap_or_default(),
+            at: now,
+        })
     }
 }
 
@@ -661,19 +728,20 @@ mod tests {
     use sts_oauth::authorize::{GatedScopes, IssuanceSubject};
 
     #[test]
-    fn no_gated_permission_is_granted_while_no_role_can_be_asked_about() {
+    fn no_scope_is_granted_while_no_role_can_be_asked_about() {
         let gate = ConsoleClaim::default();
         let who = IssuanceSubject {
             application: true,
             name: "a client".into(),
             authenticated: true,
         };
-        assert!(!gate.asks_for("openid profile", &who));
-        assert!(gate.asks_for("openid ssf.read", &who));
-        let some = gate.narrow("openid ssf.read", &who, "a client", "g");
-        assert_eq!(some["scope"], "openid");
-        assert_eq!(some["emptied"], false);
-        let none = gate.narrow("ssf.manage admin:write", &who, "c", "g");
-        assert_eq!(none["emptied"], true);
+        assert!(!gate.asks_for("", &who));
+        for scope in ["openid profile", "openid ssf.read", "a:permission"] {
+            assert!(gate.asks_for(scope, &who));
+            assert!(gate.asks_for_gated(scope));
+            let none = gate.narrow(scope, &who, "a client", "g");
+            assert_eq!(none["scope"], "");
+            assert_eq!(none["emptied"], true);
+        }
     }
 }

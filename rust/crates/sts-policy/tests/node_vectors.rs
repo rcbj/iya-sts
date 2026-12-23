@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
+use sts_policy::describe::describe;
 use sts_policy::js::Object;
 use sts_policy::kinds::attributes::{AttributePolicy, Subject};
 use sts_policy::kinds::authn::AuthnPolicy;
@@ -407,6 +408,13 @@ impl PolicyEnvironment for Tape {
             == Some(json!(true))
     }
 
+    fn draws_locale(&self, tag: &str) -> bool {
+        ["default", "acme"].iter().any(|realm| {
+            let asked = vec![s("i18n.answers"), s(realm), s(tag)];
+            self.map.get(&key(asked)) == Some(&json!(true))
+        })
+    }
+
     fn canonical_locale(&self, tag: &str) -> String {
         // `i18n.canonical()` is recorded in the realm it was asked in.
         let found = self
@@ -531,6 +539,12 @@ fn run(case: &Value, ports: Ports) -> Answer {
     let args: Vec<Value> = case["args"].as_array().cloned().unwrap_or_default();
     let body = obj(&arg(&args, 1));
     let list = |v: Vec<Value>| plain(Value::Array(v));
+    if method == "describe" {
+        let id = case["kind"].as_str().unwrap();
+        let kind = sts_policy::registry::by_id(id).unwrap().id;
+        let said = describe(ports, realm, kind, &arg(&args, 0));
+        return plain(json!(said));
+    }
     match (case["kind"].as_str().unwrap(), method) {
         ("password", m) => {
             let k = PasswordPolicy::new(ports);

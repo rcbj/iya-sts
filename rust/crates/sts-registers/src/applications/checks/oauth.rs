@@ -2286,7 +2286,8 @@ fn fixed_member_problem(name: &str) -> String {
 }
 
 // `FgaMap.parseRow(value, where)`.
-fn parse_row(value: &Value, at: &str) -> Result<FgaRow, String> {
+#[tracing::instrument(level = "debug", skip(value))]
+pub(crate) fn parse_row(value: &Value, at: &str) -> Result<FgaRow, String> {
     let Some(given) = value.as_object() else {
         return Err(format!(
             "{} is not a JSON object of path, attributeId, and optionally \

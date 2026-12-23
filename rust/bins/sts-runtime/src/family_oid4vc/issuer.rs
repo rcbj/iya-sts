@@ -29,6 +29,7 @@ use sts_oid4vc::did_resolver::Resolver;
 use sts_oid4vc::issued::{Issued, IssuedCredential, NewIssued};
 use sts_oid4vc::issuer_metadata::{metadata, IssuerFacts, IssuerRules};
 use sts_oid4vc::jwt_vc::{self, NewJwtVc};
+use sts_oid4vc::ldp_vc::{self, NewLdpVc};
 use sts_oid4vc::mdoc_issue::{
     element_for_oidc, name_of, post_quantum_algs, MdocIssuer, NewMdoc,
 };
@@ -84,8 +85,8 @@ impl Token {
 
 /// A credential that was built.
 struct Built {
-    /// As it is sent.
-    credential: String,
+    /// As it is sent: text, or a JSON document.
+    credential: Json,
     /// What the register knows it by.
     recorded: String,
     subject: String,
@@ -488,6 +489,7 @@ impl Vc {
         let has = |name: &str| asked.param(name).is_some();
         let dpop = asked.header("dpop");
         let ask = sts_oauth::userinfo::UserinfoAsk {
+            any_audience: false,
             htu: format!("{}{}", asked.base, asked.path),
             base: asked.base.clone(),
             method: asked.method.clone(),
@@ -777,10 +779,8 @@ impl Vc {
             return Ok(cose);
         }
         if format == Format::LdpVc {
-            return Err(VcError::new(
-                "an ldp_vc credential is signed with bbs-2023, which this \
-                 service does not make yet.",
-            ));
+            listed(chosen)?;
+            return Ok(0);
         }
         const SETTING: &str = "oid4vci.credentialSigningAlgorithm";
         let configured = self.text(SETTING);
@@ -839,6 +839,9 @@ impl Vc {
         let sub = js::or_empty(order.claims.get("sub"));
         let mut built = if format == Format::MsoMdoc {
             self.mdoc(base, order, holder, cose, status.idx).await?
+        } else if format == Format::LdpVc {
+            let listed = status.credential_status.clone();
+            self.ldp(base, order, holder, listed, now).await?
         } else {
             let did = self.realm_did().await?;
             let issuer = did
@@ -888,7 +891,7 @@ impl Vc {
                 (made.credential.clone(), made.credential, made.payload)
             };
             Built {
-                credential,
+                credential: Json::String(credential),
                 recorded,
                 subject: js::or_empty(payload.get("sub")),
                 status_key: String::new(),
@@ -903,6 +906,58 @@ impl Vc {
         built.status_key = status.idx.to_string();
         statuses.attach(status.idx, "", built.expires_at);
         Ok(built)
+    }
+
+    /// `buildLdpVc()`, on a crypto thread.
+    async fn ldp(
+        &self,
+        base: &str,
+        order: &Order<'_>,
+        holder: &Bound,
+        credential_status: Option<Json>,
+        now_ms: i64,
+    ) -> VcResult<Built> {
+        let did = self.realm_did().await?;
+        let config_id = order.config.id;
+        let issuer_did = did.issuer_did(config_id, base);
+        let pair = self.keys.bbs_pair().await?;
+        let members = ldp_vc::subject_members(&self.selected(), order.claims);
+        let settings = self.shared.deps.settings.clone();
+        let base = base.to_string();
+        let (jwk, kid) = (holder.jwk.clone(), holder.kid.clone());
+        let work = move || {
+            let new = NewLdpVc {
+                config_id,
+                base: &base,
+                issuer_did: issuer_did.as_deref(),
+                holder: if kid.is_empty() {
+                    Holder::Jwk(&jwk)
+                } else {
+                    Holder::Kid(&kid)
+                },
+                members,
+                credential_status: credential_status.as_ref(),
+                now_ms,
+            };
+            let signer = ldp_vc::Signer {
+                secret: &pair.secret,
+                public: &pair.public,
+                kid: &sts_crypto::bbs::kid_of(&pair.public),
+            };
+            let policy = sts_crypto::signature_policy::installed();
+            ldp_vc::issue(new, signer, &*settings, &*policy)
+        };
+        let made = self.shared.deps.threads.crypto.run(work).await;
+        let made = made.map_err(sts_crypto::CryptoError::from)??;
+        Ok(Built {
+            recorded: made.credential.to_string(),
+            credential: made.credential,
+            subject: made.subject,
+            status_key: String::new(),
+            expires_at: made.expires_at_ms,
+            valid_from: made.valid_from,
+            valid_until: made.valid_until,
+        })
     }
 
     async fn mdoc(
@@ -942,7 +997,7 @@ impl Vc {
         };
         let made = issuer.issue(new, &pair.signer).await?;
         Ok(Built {
-            credential: made.credential,
+            credential: Json::String(made.credential),
             recorded: made.signed_object,
             subject: String::new(),
             status_key: String::new(),
@@ -1058,6 +1113,13 @@ impl Vc {
                 sts_credentials::credentials::Credentials::key_algorithm(
                     &json!({ "publicKeyJwk": holder.jwk }),
                 );
+            // An `ldp_vc`'s subject is its holder's DID either way.
+            let holder_did = if order.config.format == Format::LdpVc {
+                one.subject.clone()
+            } else {
+                let did = holder.kid.split(['?', '#']).next();
+                did.unwrap_or("").to_string()
+            };
             let kept = register.record(NewIssued {
                 credential: &one.recorded,
                 format: order.config.format,
@@ -1072,12 +1134,7 @@ impl Vc {
                     key_storage: holder.storage.clone(),
                     user_authentication: holder.authentication.clone(),
                     notification_id: notification_id.to_string(),
-                    holder_did: holder
-                        .kid
-                        .split(['?', '#'])
-                        .next()
-                        .unwrap_or("")
-                        .to_string(),
+                    holder_did,
                     holder_alg: js::or_empty(named.get("name")),
                     channel: channel.to_string(),
                     ..IssuedCredential::default()

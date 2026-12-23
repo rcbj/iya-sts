@@ -8,6 +8,7 @@
 //! * [`policy`]: every listener's TLS policy and the write rules over it;
 //! * [`definitions`]: the custom listeners an operator defines;
 //! * [`truststore`]: the client truststore;
+//! * [`key_exchange`]: the group a session's key was agreed with;
 //! * [`ConnectionFacts`]: what a request is told about the connection it
 //!   came on — the listener, the peer, and the TLS session with the client
 //!   certificate chain OpenSSL was shown and its verdict. `GET
@@ -22,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 pub mod definitions;
+pub mod key_exchange;
 pub mod policy;
 pub mod truststore;
 
@@ -47,6 +49,8 @@ pub struct TlsFacts {
     /// result (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`, …), when not authorized
     /// and a certificate was presented.
     pub authorization_error: Option<String>,
+    /// What the session's key was agreed with.
+    pub group: key_exchange::Group,
 }
 
 /// What every request is told about its connection (a request extension).

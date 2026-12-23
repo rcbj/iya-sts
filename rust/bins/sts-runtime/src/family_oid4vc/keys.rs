@@ -24,10 +24,12 @@ use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_crypto::algorithms::{Cause, Registry, Surface};
+use sts_crypto::bbs::{kid_of as kid_of_bbs, BbsKeyPair};
 use sts_crypto::cose::{cose_sign1_sign, CoseSigningKey, Sign1};
 use sts_crypto::jws_alg::{Hash, JwsAlg};
 use sts_crypto::keys::{JwsKey, Material};
 use sts_oauth::jwks::{JwksPolicy, CREDENTIAL_SLOT as PKI_SLOT, RECERTIFIABLE};
+use sts_oid4vc::ldp_vc::{BbsGeneration, BbsKeys};
 use sts_oid4vc::ports::{CoseSigner, HeldKey, JosePolicy};
 use sts_oid4vc::{VcError, VcResult};
 use sts_pki::authority::hierarchy::{ms_of, thumbprint_of, CertifySpec};
@@ -62,6 +64,22 @@ pub struct HeaderUse {
     setting: &'static str,
     otherwise: &'static str,
     without_root: bool,
+}
+
+impl HeaderUse {
+    /// Another family's signature.
+    // A constant: no span.
+    pub const fn new(
+        setting: &'static str,
+        otherwise: &'static str,
+        without_root: bool,
+    ) -> HeaderUse {
+        HeaderUse {
+            setting,
+            otherwise,
+            without_root,
+        }
+    }
 }
 
 pub const CREDENTIAL: HeaderUse = HeaderUse {
@@ -403,7 +421,52 @@ fn make_member(family: &KeyFamily, rsa_bits: u32) -> VcResult<Json> {
     Ok(row)
 }
 
+#[async_trait]
+impl BbsKeys for Keys {
+    async fn generations(&self) -> VcResult<Vec<BbsGeneration>> {
+        let set = self.bbs_set().await?;
+        let held = set
+            .bbs_key()
+            .ok_or_else(|| VcError::new("this realm holds no BBS key"))?;
+        let mut out = vec![BbsGeneration {
+            kid: kid_of_bbs(&held.public),
+            public: held.public.clone(),
+            role: "current".to_string(),
+        }];
+        let more = set.standby_bbs_keys(sts_core::time::now_ms_f64());
+        out.extend(more.into_iter().map(|(kid, role, public)| BbsGeneration {
+            kid,
+            public,
+            role,
+        }));
+        Ok(out)
+    }
+}
+
 impl Keys {
+    /// The realm's keys for one family; [`Keys::opened`] gives them the
+    /// certificate authority.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn over(d: &crate::family::FamilyDeps) -> Arc<Keys> {
+        Arc::new(Keys {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            registry: d.registry.clone(),
+            persistence: d.persistence.clone(),
+            threads: d.threads.clone(),
+            authority: OnceLock::new(),
+            certifying: Arc::default(),
+        })
+    }
+
+    /// The certificate authority, once it is open.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn opened(&self, services: &crate::family::Opened) {
+        if self.authority.set(services.pki.clone()).is_err() {
+            tracing::error!("a family's authority was opened twice.");
+        }
+    }
+
     fn say(&self, key: &str) -> String {
         self.settings.value_of(key).as_str().to_string()
     }
@@ -478,6 +541,33 @@ impl Keys {
         let set = set
             .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
         self.signer_of(&set, alg)
+    }
+
+    /// `realmKeyFor('Ed25519')`: the key embedded proofs of this realm are
+    /// made with, whatever curve its EdDSA tokens are signed on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn ed25519(&self) -> VcResult<Signing> {
+        let set = self.set(false).await?;
+        let (key, kid) =
+            set.signer_for("EdDSA", "Ed25519").map_err(VcError::new)?;
+        self.signing("EdDSA", key, &kid, "EdDSA:Ed25519".to_string())
+    }
+
+    /// `bbsKeyPair()`: the realm's BBS key, made on first use.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn bbs_pair(&self) -> VcResult<BbsKeyPair> {
+        let set = self.bbs_set().await?;
+        set.bbs_key()
+            .ok_or_else(|| VcError::new("this realm holds no BBS key"))
+    }
+
+    async fn bbs_set(&self) -> VcResult<KeySet> {
+        let sets = self
+            .persistence
+            .key_sets()
+            .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
+        let set = sets.with_bbs_key(&realm::current_id()).await;
+        set.map_err(VcError::new)
     }
 
     fn signer_of(&self, set: &KeySet, alg: &str) -> VcResult<Signing> {

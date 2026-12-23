@@ -82,6 +82,30 @@ pub trait CredentialDirectory: Send + Sync {
     fn write_password_reset(&self, name: &str, required: bool) -> Hook<bool>;
     /// `readPasswordHistory(name)`: the previous hashes, newest first.
     fn read_password_history(&self, name: &str) -> Hook<Vec<String>>;
+    /// `clearPassword(name, { history })`, only while the stored password
+    /// is still `seen`: `None` where another was written since.
+    fn clear_password(
+        &self,
+        _name: &str,
+        _seen: &str,
+        _history: &[String],
+    ) -> Hook<Option<bool>> {
+        Err("a password is not removed here".into())
+    }
+    /// `writePasswordResetLink(name, hash, expires, source)`: the three
+    /// written together, or cleared together.
+    fn write_password_reset_link(
+        &self,
+        _name: &str,
+        _link: Option<crate::credentials::ResetLink>,
+    ) -> Hook<bool> {
+        Err("no password reset link is kept here".into())
+    }
+    /// When the reset link the person holds runs out, in milliseconds;
+    /// `None` where they hold none.
+    fn read_password_reset_expiry(&self, _name: &str) -> Hook<Option<i64>> {
+        Ok(None)
+    }
     /// `isPerson(name)`.
     fn is_person(&self, name: &str) -> Hook<bool>;
     /// `personExists(name)`.
