@@ -3412,6 +3412,11 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
   });
 }
 
+// Who is being checked now, by principal and realm: the promise the next
+// guess at that principal waits for (`oneGuess()` in answerAsReq()). A row is
+// gone when its last guess is answered.
+const PREAUTH_TURNS = new Map();
+
 // The AS exchange proper. `fast` is null for an ordinary AS-REQ and the
 // provider's state for an armored one, whose INNER request `request` then is.
 async function answerAsReq(request, fast) {
@@ -3748,13 +3753,43 @@ async function answerAsReq(request, fast) {
   // PA-ENCRYPTED-CHALLENGE and PA-OTP-REQUEST.
   const websecurity = require('../common/websecurity');
   const preauthPrincipal = client.name.join('/') + '@' + asRealm;
-  const preauthLimit = {
-    failed: function () {
-      websecurity.doorFailed('krb5-preauth', null, preauthPrincipal);
-    },
-    succeeded: function () {
-      websecurity.doorSucceeded('krb5-preauth', null, preauthPrincipal);
-    }
+  // ONE GUESS AT A PRINCIPAL IS CHECKED AT A TIME, each asking the limit after
+  // the one before it was counted. A check waits for its key, so requests in
+  // flight together were all admitted before any of them had failed, and the
+  // right one is answered sooner than the wrong ones are: counting at the end
+  // does not hold it. Past the budget a waiting guess is refused unchecked.
+  const oneGuess = function (check, failedOn) {
+    log.debug("Entering oneGuess().");
+    const before = PREAUTH_TURNS.get(preauthPrincipal) || Promise.resolve();
+    const mine = before.then(async function () {
+      if (websecurity.doorBlocked('krb5-preauth', null, preauthPrincipal)) {
+        return { ok: false, code: 24, errorCode: 'STS-KRB-0255',
+                 eText: 'PREAUTH_FAILED' };
+      }
+      const result = await check();
+      if (result && !result.ok) {
+        if (failedOn(result)) {
+          websecurity.doorFailed('krb5-preauth', null, preauthPrincipal);
+        }
+      } else {
+        websecurity.doorSucceeded('krb5-preauth', null, preauthPrincipal);
+      }
+      return result;
+    });
+    // What the next one waits for never rejects; this one's caller is told.
+    const done = mine.then(function () {}, function (e) {
+      log.debug("Caught in oneGuess(): " + ((e && e.message) || e));
+    }).then(function () {
+      if (PREAUTH_TURNS.get(preauthPrincipal) === done) {
+        PREAUTH_TURNS.delete(preauthPrincipal);
+      }
+    });
+    PREAUTH_TURNS.set(preauthPrincipal, done);
+    log.debug("Leaving oneGuess().");
+    return mine;
+  };
+  const isPreauthFailed = function (result) {
+    return result.code === 24;
   };
   if ((encTimestamp || encChallenge || otpRequest) &&
       websecurity.doorBlocked('krb5-preauth', null, preauthPrincipal)) {
@@ -3786,44 +3821,39 @@ async function answerAsReq(request, fast) {
                 replyKey: result.replyKey, kdcPadata: result.kdcPadata,
                 pkinit: result };
   } else if (otpRequest) {
-    const result = await provider.checkOtpRequest(client, etype, otpRequest,
-                                                  fast);
+    const result = await oneGuess(function () {
+      return provider.checkOtpRequest(client, etype, otpRequest, fast);
+    }, isPreauthFailed);
     if (!result.ok) {
-      if (result.code === 24) {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(result);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-OTP-REQUEST inside FAST (password and an ' +
                         'authenticator code)',
                 indicators: result.indicators || [],
                 replyKey: result.replyKey, kdcPadata: [] };
   } else if (encChallenge) {
-    const result = await provider.checkEncryptedChallenge(client, etype,
-                                                          encChallenge, fast);
+    const result = await oneGuess(function () {
+      return provider.checkEncryptedChallenge(client, etype, encChallenge,
+                                              fast);
+    }, isPreauthFailed);
     if (!result.ok) {
-      if (result.code === 24) {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(result);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-ENCRYPTED-CHALLENGE inside FAST',
                 indicators: [], replyEtype: result.etype,
                 replyKey: null, kdcPadata: result.kdcPadata || [] };
   } else if (encTimestamp) {
-    const failure = await checkEncTimestamp(client, etype, encTimestamp);
+    const failure = await oneGuess(function () {
+      return checkEncTimestamp(client, etype, encTimestamp);
+    }, function (one) {
+      return one.errorCode === 'STS-KRB-0016';
+    });
     if (failure) {
-      if (failure.errorCode === 'STS-KRB-0016') {
-        preauthLimit.failed();
-      }
       log.debug("Leaving answerAsReq().");
       return preauthFailed(failure);
     }
-    preauthLimit.succeeded();
     preauth = { method: 'PA-ENC-TIMESTAMP' + (fast ? ' inside FAST' : ''),
                 indicators: [], replyKey: null, kdcPadata: [] };
   }

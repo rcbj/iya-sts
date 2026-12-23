@@ -481,6 +481,9 @@ async function productChild() {
       o.keep.armorKey = armorKey;
       o.keep.nonce = nonce;
     }
+    if (o.together) {
+      await o.together();
+    }
     const reply = await kdc.handleMessage(bytes);
     const openResponse = async function (padata) {
       const fx = (padata || []).filter(function (p) {
@@ -577,7 +580,7 @@ async function productChild() {
   const PW = 'Correct-Horse-Battery-9!';
   // The realm's attribute policy (#396) requires givenName, sn and mail of
   // every person in product mode.
-  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit',
+  ['kfotp', 'kfreq', 'kfrealm', 'kfnone', 'kflimit', 'kfburst',
    'kfotp20'].forEach(function (who) {
     directory.createUser(who, { invent: false, attributes: {
       givenName: 'Fast', sn: who, mail: who + '@example.test' } });
@@ -671,6 +674,27 @@ async function productChild() {
   out.fastGuesses = guesses;
   out.fastLimited = brief(await fastReq('kflimit',
                                         encChallenge('kflimit', PW)));
+  // Sent together once every one is built, the right one last: none has
+  // failed yet when it is admitted, and all eleven have when it is answered.
+  const built = [];
+  const inOrder = function (i) {
+    return function () {
+      return new Promise(function (resolve) {
+        built[i] = resolve;
+        if (built.filter(Boolean).length === 12) {
+          built.forEach(function (send) {
+            send();
+          });
+        }
+      });
+    };
+  };
+  out.fastBurst = (await Promise.all(Array.from({ length: 12 },
+    function (_one, i) {
+      return fastReq('kfburst', encChallenge('kfburst',
+                                             i === 11 ? PW : PW + i),
+                     { together: inOrder(i) });
+    }))).map(brief);
   out.fastHidden = brief(await fastReq('kfnone', async function () {
     return [];
   }, { fastOptions: [1] }));
@@ -1055,6 +1079,11 @@ function fastArmor(t, r) {
   }) && !r.fastLimited.ok && r.fastLimited.code === 24,
           'after five wrong challenges the right password is refused too',
           JSON.stringify([r.fastGuesses, r.fastLimited]));
+  t.check(r.fastBurst.length === 12 && r.fastBurst.every(function (g) {
+    return !g.ok && g.code === 24;
+  }), 'and so is the right one sent TOGETHER with eleven wrong ones: the ' +
+      'answer is decided on the count as it stands when the check ends',
+          JSON.stringify(r.fastBurst));
   t.check(r.fastNone.ok && r.fastNone.finishedOk && r.fastNone.nonceOk &&
           r.fastNone.strengthened && r.fastNone.kdcChallenge &&
           r.fastNone.flags.indexOf('pre-authent') !== -1,

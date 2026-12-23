@@ -1542,3 +1542,10 @@ a browser session. **A refused attempt is recorded under the requester's own
 UsernameToken** and never one inside an OnBehalfOf or a target.
 **Left as it was**: wrong client secrets have no failure limit of their own,
 and the person's (`websecurity.ts`) is read before a guess and counted after.
+
+## Guesses at a client secret (2026-12-23)
+
+`applicationSecretCredential()` asks and counts the `wstrust` door a person's
+password has (`STS-WSTRUST-0070`). It is synchronous from the question to the
+count, so guesses sent together each see the last.
+`tests/wstrust_client_secret_limit.js`.
