@@ -180,7 +180,7 @@ async function world() {
   it.server = await listen(function (req, res) {
     it.lab.handle(req, res).catch(function (e) {
       log.debug('Caught in world(): ' + ((e && e.stack) || e));
-      res.writeHead(500);
+      res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
       res.end('{}');
     });
   });
