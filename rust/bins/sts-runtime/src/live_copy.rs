@@ -215,6 +215,8 @@ impl LiveCopy {
         let domain = self.settings.value_of("global.domain");
         let mut fresh =
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
+                .with_settings(self.settings.clone())
+                .telling_registers()
                 .with_journal(self.touched.clone());
         if let Some(mut bases) = self.bases() {
             bases.clear();

@@ -415,8 +415,8 @@ impl MemoryDirectory {
                 let over = w.over(before.clone());
                 if over.wrote {
                     match &over.held {
-                        Some(e) => rows.insert(key.clone(), e.clone()),
-                        None => rows.shift_remove(&key),
+                        Some(e) => rows.insert(&key, e.clone()),
+                        None => rows.remove(&key),
                     };
                     self.log.wrote(realm, &key);
                     let after = over.held.clone();
@@ -457,8 +457,8 @@ impl MemoryDirectory {
                     return;
                 };
                 match after {
-                    Some(e) => rows.insert(key.to_string(), e),
-                    None => rows.shift_remove(key),
+                    Some(e) => rows.insert(key, e),
+                    None => rows.remove(key),
                 };
                 self.log.wrote(realm, key);
             }),

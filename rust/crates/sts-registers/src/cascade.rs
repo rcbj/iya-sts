@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! WHAT THE REGISTERS SAY OF SOMEBODY WHO IS GONE OR RENAMED
+//! (`ldap_server.js`'s `forgetOwnerReferences()`, `moveOwnerReferences()`
+//! and the registers' half of `noteApplicationRemoved()`): the roles that
+//! list them, and the roles and applications they own.
+//!
+//! **AFTER THE DIRECTORY'S LOCK, NEVER UNDER IT.** The directory finds out
+//! while it is being written, and both registers read the same directory.
+//! So a door writes through [`Registers::act`], which does the work, lets
+//! the directory go and settles what the work owes. `Directory::act` is
+//! the only maker of an [`Owed`], and a directory that tells its registers
+//! panics, in a debug build, when it is written any other way.
+//!
+//! **THE TWO ARE ONE CHANGE WHERE THE CALLER MAKES THEM ONE.** Both are
+//! writes of the same directory. In a unit of work
+//! (`persistence.atomicUnits`) they are stored together or not at all.
+//! Without units a process that stops in between can leave a role naming
+//! somebody who is gone, as Node can.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
+use sts_core::realm::{self, RealmRegistry};
+use sts_directory::ports::{Owed, Told};
+use sts_directory::Directory;
+
+use crate::applications::ApplicationRegistry;
+use crate::port::Audit;
+use crate::roles::Roles;
+
+/// The two registers, and where what they did is recorded. Every act is in
+/// the ambient realm.
+pub struct Registers {
+    pub roles: Arc<Roles>,
+    pub applications: Arc<ApplicationRegistry>,
+    pub audit: Arc<dyn Audit>,
+}
+
+impl Registers {
+    /// Works on a shared directory, then does to the registers what the
+    /// work owes them. The caller holds no lock on it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(
+        &self,
+        shared: &Mutex<Directory>,
+        realms: &RealmRegistry,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> R {
+        let (out, owed) = Directory::act(shared, work);
+        self.settle(owed, realms);
+        out
+    }
+
+    /// What a write owes, each in its realm, in the order it was told.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn settle(&self, owed: Owed, realms: &RealmRegistry) {
+        for told in owed {
+            let (Told::Gone { realm: id, .. }
+            | Told::Renamed { realm: id, .. }
+            | Told::Owner { realm: id, .. }) = &told;
+            let Some(one) = realms.get(id) else {
+                // The realm went, and its registers with it.
+                continue;
+            };
+            realm::run_sync(one, || match &told {
+                Told::Gone { kind, name, .. } => {
+                    self.roles.forget_member(kind, name);
+                }
+                Told::Renamed { kind, old, new, .. } => {
+                    self.roles.rename_member(kind, old, new);
+                }
+                Told::Owner {
+                    old, to, origin, ..
+                } => {
+                    self.owner_moved(old, to, origin);
+                }
+            });
+        }
+    }
+
+    fn row(&self, action: &str, target: &str, xacml: bool, detail: String) {
+        let mut row = json!({ "action": action, "actor": "",
+            "target": target, "channel": "internal", "detail": detail });
+        if xacml {
+            row["protocol"] = json!("XACML");
+        }
+        self.audit.audit(&row);
+    }
+
+    /// An owner's DN taken off every role and application (`to` empty), or
+    /// moved to the new one. The groups' and the service accounts' are
+    /// `Directory::rewrite_owner_references()`'s. Answers how many changed.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn owner_moved(&self, old: &str, to: &str, origin: &str) -> usize {
+        if !to.trim().is_empty() {
+            return self.roles.rename_owner(old, to).len()
+                + self.applications.rename_owner(old, to).len();
+        }
+        let why = format!(" (deleted by {origin})");
+        let roles = self.roles.forget_owner(old);
+        for role in &roles {
+            self.row(
+                "roles.remove-owner",
+                role,
+                true,
+                format!(
+                    "took {old} off the owners of the role \"{role}\"{why}"
+                ),
+            );
+        }
+        let applications = self.applications.forget_owner(old);
+        for one in &applications {
+            self.row(
+                "application.remove-owner",
+                one,
+                false,
+                format!("took {old} off the owners of {one}{why}"),
+            );
+        }
+        roles.len() + applications.len()
+    }
+
+    /// An application gone: the roles it owned go with it, and no other
+    /// role lists it or is conferred by it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn application_gone(&self, identifier: &str, origin: &str) {
+        // The owned roles first, so nothing rewrites a role about to go.
+        for role in self.roles.forget_application_roles(identifier) {
+            self.row(
+                "roles.delete",
+                &role,
+                true,
+                format!(
+                    "deleted the role \"{role}\": the application \
+                     \"{identifier}\" it belonged to was deleted by {origin}"
+                ),
+            );
+        }
+        self.roles.forget_member("applications", identifier);
+        for role in self.roles.forget_conferrer(identifier) {
+            self.row(
+                "roles.unconfer",
+                identifier,
+                true,
+                format!(
+                    "\"{identifier}\" no longer confers the role \"{role}\": \
+                     the application was deleted by {origin}"
+                ),
+            );
+        }
+    }
+}

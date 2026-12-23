@@ -41,6 +41,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value as Json;
 
+use crate::ordered::Ordered;
 use crate::sync::{Mutex, MutexGuard, RwLock};
 
 /// A row as it is held, or its absence.
@@ -56,13 +57,13 @@ fn same<V>(a: &Row<V>, b: &Row<V>) -> bool {
 
 /// The shared copy of one partition's rows, in the order they were put.
 pub struct Cells<V> {
-    rows: RwLock<IndexMap<String, Arc<V>>>,
+    rows: RwLock<Ordered<Arc<V>>>,
 }
 
 impl<V> Default for Cells<V> {
     fn default() -> Self {
         Cells {
-            rows: RwLock::new(IndexMap::new()),
+            rows: RwLock::new(Ordered::default()),
         }
     }
 }
@@ -91,12 +92,14 @@ impl<V> Cells<V> {
 
     pub fn keys(&self) -> Vec<String> {
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.keys().cloned().collect()
+        rows.keys().map(str::to_string).collect()
     }
 
     pub fn entries(&self) -> Vec<(String, Arc<V>)> {
         let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
-        rows.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        rows.iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
     }
 
     /// Puts a row, or takes it out, and answers the one it replaced. The
@@ -106,8 +109,8 @@ impl<V> Cells<V> {
         let mut rows =
             self.rows.write().unwrap_or_else(PoisonError::into_inner);
         let was = match row {
-            Some(v) => rows.insert(key.to_string(), v),
-            None => rows.shift_remove(key),
+            Some(v) => rows.insert(key, v),
+            None => rows.remove(key),
         };
         note();
         was
@@ -127,8 +130,8 @@ impl<V> Cells<V> {
             return false;
         }
         match row {
-            Some(v) => rows.insert(key.to_string(), v),
-            None => rows.shift_remove(key),
+            Some(v) => rows.insert(key, v),
+            None => rows.remove(key),
         };
         note();
         true
@@ -149,10 +152,10 @@ impl<V> Cells<V> {
         };
         match next {
             Some(v) => {
-                rows.insert(key.to_string(), v);
+                rows.insert(key, v);
             }
             None => {
-                rows.shift_remove(key);
+                rows.remove(key);
             }
         }
         note();
@@ -160,19 +163,21 @@ impl<V> Cells<V> {
 
     /// Several rows looked at and written as one step, under the lock every
     /// write of one takes: for work no unit holds, as [`Cells::put`] is.
-    pub fn together<R>(
-        &self,
-        f: impl FnOnce(&mut IndexMap<String, Arc<V>>) -> R,
-    ) -> R {
+    pub fn together<R>(&self, f: impl FnOnce(&mut Ordered<Arc<V>>) -> R) -> R {
         f(&mut self.rows.write().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Replaces every row at once.
+    /// Replaces every row at once. The new rows are put together, and the
+    /// old ones let go, while nobody waits for the lock.
     pub fn replace(&self, with: IndexMap<String, Arc<V>>, note: impl FnOnce()) {
-        let mut rows =
-            self.rows.write().unwrap_or_else(PoisonError::into_inner);
-        *rows = with;
-        note();
+        let mut with: Ordered<Arc<V>> = with.into_iter().collect();
+        {
+            let mut rows =
+                self.rows.write().unwrap_or_else(PoisonError::into_inner);
+            std::mem::swap(&mut *rows, &mut with);
+            note();
+        }
+        drop(with);
     }
 
     pub fn clear(&self) {
