@@ -108,7 +108,7 @@ A standing approval ends at the first of these:
 | Limit | Default | The policy may set |
 |---|---|---|
 | A date | 90 days after the approval | 1 to 366 days |
-| A number of runs | 100. The next one asks a person | 1 to 1000 |
+| A number of runs | 100, the approved action included. The next one asks a person | 1 to 1000 |
 | A new kind of error | The first refusal of a kind not seen before under this approval | Whether it ends one |
 | A rise in risk | A run whose risk level is HIGH | HIGH, or MEDIUM |
 

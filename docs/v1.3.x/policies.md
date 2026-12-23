@@ -332,8 +332,8 @@ both modes, and the built-in `default` allows none.
 | Field | Means | Built in |
 |---|---|---|
 | `standing` | A person may let an approval repeat | no |
-| `personChooses` | The person chooses how long and how many runs, within the limits below | yes |
-| `administratorChooses` | An administrator may shorten a schedule | yes |
+| `personChooses` | The person chooses how long and how many runs, within the limits below. Off, they get exactly those limits | no |
+| `administratorChooses` | An administrator may shorten a schedule | no |
 | `maxDays` | The longest it may last, 1 to 366 days | 90 |
 | `maxRuns` | The most runs it may cover, 1 to 1000 | 100 |
 | `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
