@@ -481,15 +481,53 @@ An owner or an operator is a person or a group in the realm's directory, by
 name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
 three need `admin:write` and are audited. A host's owners and operators who
-are not administrators work in the user portal, where an operator can
-change neither the owners nor the operators.
+are not administrators work in the user portal. An owner, or a member of a
+group that owns the host, changes its owners, operators and roles there. An
+operator sees the host and changes none of the three. A client id belongs to
+one host: a second host that names it is refused.
 
 `GET /admin-api/agent-hosts` lists the hosts with their session counters:
 `live` now, and `unique` over the host's life. `?host=<id>` is one host.
-A session is opened by the host's own authentication, so
-`open-session` always refuses. `end-session` ends one.
 
 A realm holds at most 1000 hosts.
+
+### Host sessions
+
+**A session opens when the host's own OAuth client authenticates**, by any
+method the client may use: a secret, a signed assertion, a client
+certificate, GNAP's key proof, or a WS-Trust credential in product mode. A
+client registered as public opens one with the device grant, where the
+person who approves the device is who authenticates. Nothing a request says
+opens one, so `open-session` always refuses.
+
+There is one session for each grant. A refresh continues it. It ends when
+its refresh token expires or is revoked. A grant with no refresh token ends
+a day after it was last used, or when its token is revoked. A host that
+exchanges other people's tokens works in the session it used last.
+`end-session` ends one, and revokes the refresh token and the access tokens
+it rests on. A host has at most 1000 live sessions: one more ends the one
+used longest ago. The last 5000 are kept, and `unique` counts them all.
+
+## Agent metrics
+
+`GET /admin-api/metrics` has the realm's agent figures in `agents`, and
+**Metrics → Agents** in the console draws the same ones. They are counters,
+kept as the service's other counters are. They decide nothing.
+
+- `unique` is how many different agents the service has seen. An agent
+  counts once, and still counts after it is revoked, terminated or deleted.
+- `present` is how many have not ended: not revoked, not terminated, not
+  expired. `peakPresent` is the highest it has been.
+- `registered` and `destroyed`, execution sessions started and ended,
+  delegations recorded and revoked, tokens issued and refused,
+  authentications accepted and refused, access evaluations permitted and
+  denied, approvals requested and spent, and risk decisions.
+- `hostSessions` lists the 200 newest host sessions, each with its own
+  figures. They stay after the session ends, and a later session does not
+  reset them.
+
+Only an agent is counted. A client id, a person and any other workload are
+not.
 
 ## Restriction holds
 

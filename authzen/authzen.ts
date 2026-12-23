@@ -577,6 +577,9 @@ class AuthzenSurface {
     }
     const gate: AgentGate = { id: agentExplanations.newId(), answer: answer,
                               denied: null };
+    require('../common/agent_metrics').record(
+      answer.verdict.permit === true ? 'permits' : 'denies',
+      evaluation.subject.id);
     if (answer.verdict.permit !== true) {
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
       self.keepAgent(gate, 'deny', batchId);
