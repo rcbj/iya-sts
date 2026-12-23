@@ -1620,15 +1620,18 @@ pub fn verify_signature_value(
         return false;
     }
     if matches!(method.family, Family::Rsa | Family::RsaPss) {
-        if let Ok(public) = PKey::public_key_from_der(
-            &key.public_key_to_der().unwrap_or_default(),
-        ) {
-            // An exponent or a modulus that makes a forgery. The SIZE floor
-            // is asked where each verifier resolves its key
-            // (`rsa_floor_problem`), under a code of its own.
-            if rsa_key_problem(&public, 0, KeyPolicy::LENIENT).is_some() {
-                return false;
-            }
+        let public = key
+            .public_key_to_der()
+            .and_then(|der| PKey::public_key_from_der(&der));
+        // A key that cannot be read again is one nobody has checked.
+        let Ok(public) = public else {
+            return false;
+        };
+        // An exponent or a modulus that makes a forgery. The SIZE floor
+        // is asked where each verifier resolves its key
+        // (`rsa_floor_problem`), under a code of its own.
+        if rsa_key_problem(&public, 0, KeyPolicy::LENIENT).is_some() {
+            return false;
         }
     }
     if method.family == Family::Ecdsa {
@@ -2039,7 +2042,10 @@ fn transform_octets(
         } else if alg == TRANSFORM_BASE64 {
             let mut text = String::new();
             text_of_node_set(doc, target, &exclude, &mut text);
-            octets = Some(decode_base64(&strip_ws(&text)).unwrap_or_default());
+            let read = decode_base64(&strip_ws(&text));
+            octets = Some(read.ok_or_else(|| {
+                CryptoError::new("The base64 transform's text is not base64.")
+            })?);
         } else if alg == TRANSFORM_XPATH {
             if !t.has_xpath {
                 return Err(CryptoError::new(
@@ -2953,18 +2959,18 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         verdict.code = Some(codes::STS_KEYS_0266);
         return verdict;
     }
-    let si_octets = canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None)
-        .unwrap_or_default();
-    let signature_bytes =
-        decode_base64(&strip_ws(&doc.text(sv))).unwrap_or_default();
-    let signature_valid = verify_signature_value(
-        method,
-        &key.key,
-        &si_octets,
-        &signature_bytes,
-        pss,
-        &o.policy,
-    );
+    let si_octets =
+        canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None).ok();
+    let signature_bytes = decode_base64(&strip_ws(&doc.text(sv)));
+    // What was not read is not checked as if it were empty.
+    let signature_valid =
+        si_octets
+            .zip(signature_bytes)
+            .is_some_and(|(octets, signature)| {
+                verify_signature_value(
+                    method, &key.key, &octets, &signature, pss, &o.policy,
+                )
+            });
 
     // The references.
     let mut references = Vec::new();
@@ -3186,15 +3192,17 @@ pub fn verify_query_string(
     let Some(method) = signature_method(sig_alg) else {
         return unusable(&algorithms.problem, codes::STS_KEYS_0061);
     };
-    let bytes = decode_base64(&signature).unwrap_or_default();
-    if verify_signature_value(
-        method,
-        &found.key,
-        query.as_bytes(),
-        &bytes,
-        None,
-        policy,
-    ) {
+    let verified = decode_base64(&signature).is_some_and(|bytes| {
+        verify_signature_value(
+            method,
+            &found.key,
+            query.as_bytes(),
+            &bytes,
+            None,
+            policy,
+        )
+    });
+    if verified {
         return QueryVerdict {
             ok: true,
             usable: true,

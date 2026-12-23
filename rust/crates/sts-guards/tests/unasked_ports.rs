@@ -34,6 +34,16 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "bins/sts-runtime/src/admin_policies.rs|PolicyDirectory for ConsolePolicies",
+        "installed",
+        "The tree is made with its containers.",
+    ),
+    (
+        "bins/sts-runtime/src/admin_policies.rs|PolicyEnvironment for ConsolePolicies",
+        "destination_count passkey_clients_act",
+        "The first is `not known`, which draws no warning; the second refuses.",
+    ),
+    (
         "bins/sts-runtime/src/admin_api.rs|Applications for RegApps",
         "owner_protected",
         "UNTIL FILLED: an owner list is not marked protected.",
@@ -48,11 +58,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "bins/sts-runtime/src/admin_api.rs|AccountSignals for NoSignals",
         "credential_changed",
         "UNTIL FILLED: a changed credential sends no signal.",
-    ),
-    (
-        "bins/sts-runtime/src/admin_api.rs|LinkMailer for NoMailer",
-        "mailed_link",
-        "Null is `not sent`, and the page says so.",
     ),
     (
         "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
@@ -368,7 +373,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
-        "entry_uuids",
+        "entry_uuids read_password_reset_expiry",
         "a default: overridden by `DirectoryPorts`.",
     ),
     (
@@ -436,7 +441,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-logout/src/wiring.rs|StatsPort for TokensPort",
-        "artifact_by_key revoke_artifact",
+        "artifact_by_key revoke_artifact issued_artifacts_of_kind",
         "UNTIL FILLED: a sign-out cannot disown an assertion.",
     ),
     (
@@ -481,7 +486,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-logout/src/wiring.rs|GnapPort for Unported",
-        "is_live grants_held_by live_tokens_of end_grant",
+        "is_live grants_held_by live_tokens_of end_grant holder_key_of",
         "UNTIL FILLED: a sign-out ends no grant.",
     ),
     (
@@ -495,9 +500,25 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: nobody else hears that a person signed out.",
     ),
     (
+        "crates/sts-mgmt-api/src/tls_connection.rs|ConnectionReads for NoConnections",
+        "presented",
+        "Nothing is said of a certificate: a page, and no door.",
+    ),
+    (
         "crates/sts-mgmt-api/src/gate.rs|trait GatePorts",
         "is_service_account write_grants",
         "a default: no program and no grant, the stricter reading of both.",
+    ),
+    (
+        "crates/sts-policy/src/ports.rs|trait PolicyEnvironment",
+        "draws_locale",
+        "A default: a warning about a page's language.",
+    ),
+    (
+        "crates/sts-oauth/src/assertion_grant.rs|trait AssertionIssuers",
+        "relying_party consumer_services",
+        "Defaults: overridden by the realm's issuers, and an audience or a \
+         recipient nobody registered is not accepted.",
     ),
     (
         "crates/sts-oauth/src/assertion_grant.rs|AssertionIssuers for NoIssuers",
@@ -557,6 +578,18 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "One process counts alone and says so; the runtime shares the store's.",
     ),
     (
+        "crates/sts-oauth/src/jwks.rs|trait CertificateSources",
+        "credential_signer",
+        "A default: a key without a certificate. The realm's sources override \
+         it, and leave a distrusted one out.",
+    ),
+    (
+        "crates/sts-oauth/src/signin.rs|trait MechanismPolicy",
+        "missing_for",
+        "A default: overridden by the realm's policies, which name a policy \
+         that is not held.",
+    ),
+    (
         "crates/sts-oauth/src/signin.rs|MechanismPolicy for EveryMechanism",
         "allowed_for",
         "UNTIL FILLED: every mechanism is OFFERED; what an application allows \
@@ -578,9 +611,20 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "No claim is answered.",
     ),
     (
+        "crates/sts-registers/src/port.rs|trait AccountSignals",
+        "credential_change_required credential_compromised recovery_activated",
+        "UNTIL FILLED: an administrator's reset sends no signal.",
+    ),
+    (
+        "crates/sts-registers/src/port.rs|trait Credentials",
+        "consume_password_reset recovery_hold_required",
+        "Defaults: overridden by the realm's credentials.",
+    ),
+    (
         "crates/sts-registers/src/applications/actions.rs|ActionPorts for NoActionPorts",
-        "scope_warnings",
-        "UNTIL FILLED: warnings, drawn as none.",
+        "scope_warnings check_claim_names claim_selection",
+        "UNTIL FILLED: warnings, drawn as none. The runtime has claims, and \
+         without them no name is one.",
     ),
     (
         "crates/sts-registers/src/applications/checks/values.rs|ValueSources for NoSources",
@@ -597,7 +641,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-registers/src/applications/env.rs|AppEffects for NoEffects",
         "audit failure credential_changed certificate_changed \
          application_removed end_gnap_grants claims_fan_out scope_kept \
-         certificate_registration_problem dial_problem ssf_event_known \
+         certificate_registration_problem \
+         xml_rsa_floor_problem dial_problem ssf_event_known \
          kerberos_accepts_realm",
         "Behind `AuditedEffects`, which answers the certificate. UNTIL \
          FILLED: a removed application ends no grant, and no signal is sent.",
@@ -663,16 +708,8 @@ const UNFILLED: &[(&str, &str)] = &[
         "whoever cannot be asked about is taken for an administrator, so the second factor is asked of them",
     ),
     (
-        "bins/sts-runtime/src/family_issuance.rs|declared_mechanisms",
-        "no limit is reported, and `check` of the same empty slot refuses the session",
-    ),
-    (
         "bins/sts-runtime/src/family_issuance.rs|device_requirement",
         "a compliant device is required",
-    ),
-    (
-        "bins/sts-runtime/src/family_issuance.rs|mfa_allowed",
-        "no limit is reported, and `check` of the same empty slot refuses the session",
     ),
     (
         "bins/sts-runtime/src/family_oid4vc/keys.rs|certificate_header",

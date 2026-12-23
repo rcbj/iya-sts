@@ -124,20 +124,6 @@ fn stack_over(
         }
         directory.put("default", e);
     }
-    for (ou, name, attributes) in more {
-        let mut e = StoredEntry {
-            dn: format!("cn={name},ou={ou},{base}"),
-            ..StoredEntry::default()
-        };
-        e.attributes.insert("cn".into(), vec![name.to_string()]);
-        for (key, value) in *attributes {
-            e.attributes
-                .entry(key.to_lowercase())
-                .or_default()
-                .push(value.to_string());
-        }
-        directory.put("default", e);
-    }
     SignInStack::declare(RuntimeParts {
         gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),

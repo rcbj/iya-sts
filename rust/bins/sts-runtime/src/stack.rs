@@ -1045,6 +1045,7 @@ impl Stack {
                 persistence: persistence.clone(),
                 live: directory.clone(),
                 audit: audit.clone(),
+                trust: trust.door.clone(),
                 forgetters: forgetters.clone(),
             },
             claim_sets.clone(),

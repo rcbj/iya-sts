@@ -1096,8 +1096,13 @@ impl ApplicationRegistry {
         attribute: &str,
         value: &str,
     ) -> Option<(String, ErrorCode)> {
-        let b64 = values::saml_certificate_base64(value);
-        let der = sts_crypto::b64::decode_loose(&b64).unwrap_or_default();
+        // One that is no base64 names nothing the door could judge.
+        let Some(der) = values::saml_certificate_der(value) else {
+            return Some((
+                "it is not an X.509 certificate".to_string(),
+                codes::STS_PKI_0238,
+            ));
+        };
         self.effects.certificate_registration_problem(
             if attribute == "samlEncryptionCertificate" {
                 "encryption-recipient"
@@ -2033,6 +2038,24 @@ impl ApplicationRegistry {
                     vec![format!(
                         "`{}` is refused: {}. Nothing was written.",
                         attribute, why
+                    )],
+                );
+            }
+        }
+        // UNDER THE REALM'S RSA FLOOR FOR XML SIGNATURES: refused by name,
+        // before the general check, so that whoever administers this reads
+        // which setting decides. The issuer of an RFC 7522 assertion signs
+        // XML as well.
+        if checks::XML_SIGNER_ATTRIBUTES.contains(&attribute.as_str())
+            && !value.is_empty()
+            && mode != "remove"
+        {
+            if let Some(weak) = self.under_the_xml_rsa_floor(&value) {
+                return refused(
+                    codes::STS_KEYS_0256,
+                    vec![format!(
+                        "`{}` is refused: {}. Nothing was written.",
+                        attribute, weak
                     )],
                 );
             }

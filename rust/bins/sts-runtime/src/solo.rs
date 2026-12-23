@@ -255,22 +255,15 @@ impl AppEffects for AuditedEffects {
         usage: &str,
         der: &[u8],
     ) -> Option<(String, sts_core::errors::ErrorCode)> {
-        // Under the realm's floor for a key that signs XML (#2404): asked
-        // first, so that the setting which decides is the one named.
-        if usage == "saml-signer" {
-            let policy = crate::saml::xml_policy(&self.settings, &self.mode);
-            let weak = sts_crypto::xmldsig::rsa_floor_registration_problem(
-                der, &policy,
-            );
-            if let Some(why) = weak {
-                return Some((why, sts_core::errors::codes::STS_KEYS_0256));
-            }
-        }
         // `certificateTrust.registrationProblem()`, in the ambient realm.
         let cert = sts_trust::material::Cert::Der(der.to_vec());
         let ask = sts_trust::checks::Ask::default();
         let found = self.trust.registration_problem(usage, &cert, &ask)?;
         Some((found.why, found.code))
+    }
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String> {
+        let policy = crate::saml::xml_policy(&self.settings, &self.mode);
+        sts_crypto::xmldsig::rsa_floor_registration_problem(der, &policy)
     }
     fn dial_problem(&self, url: &str) -> String {
         NoAppEffects.dial_problem(url)
