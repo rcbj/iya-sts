@@ -1182,6 +1182,7 @@ impl OAuthStack {
                 crate::solo::AuditedEffects::new(parts.audit.clone()),
             )),
             consents: Some(consents.clone()),
+            offers: Default::default(),
         });
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
