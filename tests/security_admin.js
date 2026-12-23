@@ -166,6 +166,35 @@ function classifier(t) {
   t.equal(kindOf('POST', '/admin/config', 'set',
                  { key: 'admin.writeGroup', value: 'x' }), null,
           'B8. another setting is Admin Write\'s');
+  // #3175: a reset is a change, by whichever member names the setting.
+  t.equal(kindOf('POST', '/admin/config', 'reset',
+                 { key: 'admin.securityGroup' }), 'role',
+          'B8a. a reset by `key`');
+  t.equal(kindOf('POST', '/admin/config', 'reset',
+                 { reset: 'admin.securityGroup' }), 'role',
+          'B8b. a reset by `reset`');
+  t.equal(kindOf('POST', '/admin/config', 'set',
+                 { key: 'admin.writeGroup', value: 'x',
+                   reset: ' admin.securityGroup ' }), 'role',
+          'B8c. `reset` beside a set of another setting');
+  t.equal(kindOf('POST', '/admin/config', 'reset',
+                 { reset: 'admin.writeGroup' }), null,
+          'B8d. a reset of another setting is Admin Write\'s');
+  const all = function (clears) {
+    const given = hooks();
+    given.resetAllClears = clears;
+    const change = SecurityOperations.classify({ method: 'POST',
+      path: '/admin/config', action: 'reset-all', body: {} }, given);
+    return change ? change.kind : null;
+  };
+  t.equal(all(function (setting) {
+    return setting === 'admin.securityGroup';
+  }), 'role', 'B8e. a reset of everything that would clear it');
+  t.equal(all(function () {
+    return false;
+  }), null, 'B8f. a reset of everything where it is not set');
+  t.equal(all(undefined), 'role',
+          'B8g. a reset of everything where nothing says');
   t.equal(kindOf('POST', '/admin/rbac', 'grant',
                  { username: 'x', role: 'security' }), 'role',
           'B9. a roster grant of the role');
