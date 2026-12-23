@@ -60,8 +60,9 @@ class AgentRenewal {
    * cannot be read refuses.
    *
    * @param bound - what the credential was issued on: `relationshipId`,
-   *   and where they were kept `agentId` and `sessionId`; and `renews`,
-   *   the scopes and the audiences or resources the renewal would carry
+   *   and where they were kept `agentId` and `sessionId`; `renews`, the
+   *   scopes and the audiences or resources the renewal would carry; and
+   *   `spends`, true where the caller settles an approval next
    * @param clientIds - the names of the client renewing, its own first
    * @returns `{ code, sentence }`, or null
    */
@@ -264,9 +265,11 @@ class AgentRenewal {
       log.debug("Leaving AgentRenewal.decide(). No longer held.");
       return AgentRenewal.outside();
     }
-    // An approval is spent by one transaction, and a renewal has none.
-    if (require('../common/agent_approvals').requiresApproval(
-        standing.relationship)) {
+    // An approval is spent by one transaction, and a renewal has none. Where
+    // the caller spends one next (`spends`), that is what decides.
+    if (bound.spends !== true &&
+        require('../common/agent_approvals').requiresApproval(
+          standing.relationship)) {
       log.debug("Leaving AgentRenewal.decide(). An approval.");
       return AgentRenewal.outside();
     }

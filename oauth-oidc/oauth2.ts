@@ -9591,11 +9591,9 @@ class OAuth2Server {
    */
   private async settleTokenExchangeApproval(input: Json, relationship: Json,
       finished: Json): Promise<Json> {
-    const { log, errorCodes } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering OAuth2Server.settleTokenExchangeApproval().");
     const approvals = require('../common/agent_approvals');
-    const renewal = require('./agent_renewal');
-    const clientId = String(input.clientId || '');
     const details = Array.isArray(input.details) ? input.details : [];
     // One token, one transaction: another detail beside it would be granted
     // on an approval that never showed it. A ticket, a WAG and an ID-JAG
@@ -9604,41 +9602,18 @@ class OAuth2Server {
       (!input.tokenType || input.tokenType ===
         'urn:ietf:params:oauth:token-type:access_token')
       ? approvals.readTransaction(details[0]) : {};
-    let settled: Json;
-    try {
-      settled = await approvals.settle({
-        agentId: finished.agentId, relationshipId: String(relationship.id),
-        sessionId: finished.sessionId, audiences: finished.audiences,
-        scopes: finished.scope.split(' ').filter(Boolean),
-        transaction: named.transaction, approval: relationship.approval,
-        subject: renewal.root(String(relationship.id)),
-        risk: String(finished.risk || ''),
-        hostId: require('../common/agent_hosts').hostForClient(clientId) || '',
-        // Read again at the spend. The person can take an hour, and a
-        // delegation, an agent or a session can end, or be held, meanwhile.
-        refusal: function (): Json {
-          const code = renewal.ended({ relationshipId: relationship.id,
-            sessionId: finished.sessionId, sts_agent: finished.agentId });
-          return code ? errorCodes.mark({ ok: false, errors: [
-            'The delegation, the agent or its session has ended.'] }, code)
-            : renewal.hold(finished.agentId, String(relationship.id),
-              require('../common/agent_hosts').hostForClient(clientId));
-        }
-      });
-    } catch (e) {
-      log.debug("Caught in OAuth2Server.settleTokenExchangeApproval(): " +
-        ((e && e.message) || e));
-      settled = null;
-    }
-    if (!settled || settled.ok !== true) {
+    const settled: Json = await approvals.settleIssuance({
+      agentId: finished.agentId, relationship: relationship,
+      sessionId: finished.sessionId, audiences: finished.audiences,
+      scopes: finished.scope.split(' ').filter(Boolean),
+      transaction: named.transaction, risk: finished.risk,
+      hostId: require('../common/agent_hosts').hostForClient(
+        String(input.clientId || ''))
+    });
+    if (settled.ok !== true) {
       log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). No.");
-      return {
-        skip: false, refused: true,
-        code: String(errorCodes.codeOf(settled) || 'STS-AGENT-0496'),
-        error: String((settled && settled.error) || 'invalid_request'),
-        sentence: String((settled && settled.errors && settled.errors[0]) ||
-          'The approval could not be confirmed unused.')
-      };
+      return { skip: false, refused: true, code: settled.code,
+               error: settled.error, sentence: settled.sentence };
     }
     log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). Spent.");
     // The token names the operation that was approved, and no other of the

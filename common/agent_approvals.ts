@@ -701,6 +701,57 @@ class AgentApprovals {
     return out;
   }
 
+  /**
+   * `settle()` for a door that issues a token: who the agent acts for and
+   * whether it may still act are read from the register here, so every door
+   * asks the same.
+   *
+   * @param issue - `agentId`, the live `relationship`, `sessionId`,
+   *   `scopes`, `audiences`, `transaction`, `risk` and `hostId`
+   * @returns a promise of `{ ok: true }`, or `{ ok: false, code, error,
+   *   sentence }`
+   */
+  async settleIssuance(issue: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.settleIssuance().");
+    const renewal = require('../oauth-oidc/agent_renewal');
+    const relationshipId = String(issue.relationship.id);
+    const hostId = String(issue.hostId || '');
+    let settled: Json = null;
+    try {
+      settled = await this.settle({
+        agentId: issue.agentId, relationshipId: relationshipId,
+        sessionId: issue.sessionId, audiences: issue.audiences,
+        scopes: issue.scopes, transaction: issue.transaction,
+        approval: issue.relationship.approval,
+        subject: renewal.root(relationshipId),
+        risk: String(issue.risk || ''), hostId: hostId,
+        // Read again at the spend. The person can take an hour, and a
+        // delegation, an agent or a session can end, or be held, meanwhile.
+        refusal: function (): Json {
+          const code = renewal.ended({ relationshipId: relationshipId,
+            sessionId: issue.sessionId, sts_agent: issue.agentId });
+          return code ? errorCodes.mark({ ok: false, errors: [
+            'The delegation, the agent or its session has ended.'] }, code)
+            : renewal.hold(issue.agentId, relationshipId, hostId);
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in AgentApprovals.settleIssuance(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const out = settled && settled.ok === true ? { ok: true } : {
+      ok: false,
+      code: String(errorCodes.codeOf(settled) ||
+                   AgentApprovals.CODE_UNCONFIRMED),
+      error: String((settled && settled.error) || 'invalid_request'),
+      sentence: String((settled && settled.errors && settled.errors[0]) ||
+                       UNCONFIRMED)
+    };
+    log.debug("Leaving AgentApprovals.settleIssuance(). " + out.ok);
+    return out;
+  }
+
   // Why a row cannot be spent, or null for one that is approved.
   private stateRefusal(row: ApprovalRow): Json {
     const { log, now } = this.deps;

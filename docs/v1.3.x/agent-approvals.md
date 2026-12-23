@@ -5,8 +5,7 @@ title: "Agent approvals"
 # Agent approvals
 
 > **Draft for 1.3.0.** Approval of one transaction and standing approvals are
-> in place for token exchange. A GNAP grant cannot use a delegation that
-> requires an approval yet.
+> in place for token exchange and for GNAP.
 > [Agent identity](agent-identity.md#status) lists the state of each part.
 
 Some actions should wait for a person. A delegation can say so with
@@ -142,6 +141,42 @@ Alice is asked about that one.
 Alice's assistant pays the same contractor 400 USD every Friday. She approves
 that once and lets it repeat. When the invoice is 450 USD, she is asked about
 that payment.
+
+## With GNAP
+
+A GNAP client asks for a transaction as an access right of type
+`agent_transaction`, with the same members, beside the rights the token is to
+carry:
+
+```json
+{
+  "access_token": {
+    "access": [
+      { "type": "crm", "actions": ["read"],
+        "locations": ["https://crm.example.com"] },
+      { "type": "agent_transaction", "transaction_id": "export-0412",
+        "actions": ["export"],
+        "identifier": "https://crm.example.com/contacts",
+        "details": { "format": "csv" } }
+    ]
+  }
+}
+```
+
+A request names one transaction, for one access token. While a person is
+asked, the answer holds only `continue`, and the client polls at the pace its
+`wait` gives. The approved token's access carries the transaction, and the
+token cannot be rotated.
+
+**The grant stays.** For the next transaction, the client modifies the same
+grant (RFC 9635, section 5.3) and names a new `transaction_id`. Inside a
+standing approval, the token is in that answer. Outside its limits, the grant
+is pending again and a person is asked. A transaction that is denied does not
+end the grant.
+
+A token derived from another one (RFC 9767, section 4) can wait for an approval
+too, for as long as the original token is active. An agent with a recurring
+activity needs a grant of its own, which the person approves once.
 
 ## In the user portal
 
