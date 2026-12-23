@@ -2,6 +2,7 @@
 title: "The scheduler's Run now asks for what the job's own operation asks for"
 kind: security
 issue: 3174
+pr: 3184
 backport: "1.2.x, 1.1.x"
 ---
 **Run now** on **Monitoring → Scheduler**, and `POST /admin-api/scheduler/run`,
