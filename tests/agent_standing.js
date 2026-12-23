@@ -6,783 +6,502 @@
 // File: agent_standing.js
 //
 // ===========================================================================
-// STANDING APPROVAL (#3028, section 13), in process.
+// THE STANDING APPROVAL OF AN ACTION THAT REPEATS (#3028, section 13).
 //
-// The real claim store and the real risk-fact store. Off until a
-// security administrator passes true. A later run matches on the
-// agent, the relationship, the operation, the resource and the
-// limits, with a different session and transaction. Runs 1..100
-// proceed and the 101st is refused, including two runs at once at
-// the boundary. An omitted end is 90 days. A new error class, HIGH
-// risk and a revoke each stop the next run. A field left off the
-// run does not turn a stored limit off. chosenBy is the caller's
-// name.
+// The register, with rows of its own, a clock and a policy this file sets.
+// The run counter is the real one.
+//
+//   A  the policy decides whether there is one, and bounds its schedule
+//   B  the activity is what is hashed: no session and no transaction id, and
+//      every other field. Each detail is fixed, a ceiling, or free
+//   C  the approved transaction is run 1; the last run proceeds and the next
+//      does not, however many ask at once and at whichever node
+//   D  what ends one: its day, its runs, a new error class, the risk level
+//   E  revoking stops a node that has not heard, and stays
+//   F  a restored one keeps its runs and the errors it met
+//   G  an administrator only shortens, where the policy lets them
+//   H  a hold finds a person's approvals on a host, and ends none
+//   I  two nodes' rows merge to the tighter one
+//   J  the audit row, the views and the clean-up
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
-const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
-const claims = require('../cluster/cluster_claims');
-const facts = require('../risk/agent_facts');
 const standing = require('../common/agent_standing');
 
-const log = require('bunyan').createLogger({ name: 'agent-standing',
+const log = require('bunyan').createLogger({ name: 'agent_standing',
   level: process.env.LOG_LEVEL || 'info' });
 
-const OFF = 'STS-AGENT-0201';
-const ROLE = 'STS-AGENT-0202';
-const NAME = 'STS-AGENT-0203';
-const LONG = 'STS-AGENT-0204';
-const END = 'STS-AGENT-0205';
-const ABSENT = 'STS-AGENT-0206';
-const OUTSIDE = 'STS-AGENT-0207';
-const RUNS = 'STS-AGENT-0208';
-const PAST = 'STS-AGENT-0209';
-const CLASS = 'STS-AGENT-0210';
-const RISK = 'STS-AGENT-0211';
-const REVOKED = 'STS-AGENT-0212';
-const CLAIM = 'STS-AGENT-0213';
-const LIMIT = 'STS-AGENT-0214';
-
-const OFF_TEXT = 'Standing approval is off.';
-const ROLE_TEXT = 'Only a security administrator can set standing ' +
-  'approval.';
-const SAY_ON = 'Standing approval is set with true or false.';
-const NAME_CALLER = 'Name the caller.';
-const NAME_APPROVAL = 'Name the approval.';
-const NAME_AGENT = 'Name the agent.';
-const NAME_RELATIONSHIP = 'Name the relationship.';
-const NAME_OPERATION = 'Name the operation.';
-const NAME_RESOURCE = 'Name the resource.';
-const NAME_CLASS = 'Name the error class.';
-const LONG_TEXT = 'The schedule is longer than 90 days.';
-const END_TEXT = 'The end must be an ISO-8601 instant in UTC, ' +
-  'and it must be after now.';
-const EXISTS = 'That standing approval already exists.';
-const NO_APPROVAL = 'No such standing approval.';
-const FULL = 'The list of standing approvals is full.';
-const OUTSIDE_TEXT = 'That run is outside the standing approval. ' +
-  'A one-transaction approval is required.';
-const RUNS_TEXT = 'That run is past the run limit. ' +
-  'A one-transaction approval is required.';
-const PAST_TEXT = 'That run is past the end of the standing ' +
-  'approval. A one-transaction approval is required.';
-const CLASS_TEXT = 'A new error class ended the standing approval.';
-const HIGH_TEXT = 'Risk level HIGH ended the standing approval.';
-const REVOKED_TEXT = 'The standing approval was revoked.';
-const UNCOUNTED = 'The run could not be counted.';
-const WIDEN = 'A stored limit cannot be turned off or raised.';
-
+const Standing = standing.constructor;
 const DAY = 24 * 60 * 60 * 1000;
-const SPAN = 90 * DAY;
-const SECURITY = {
-  name: 'sec-admin',
-  role: 'security-administrator'
-};
-const REALM_ADMIN = {
-  name: 'realm-admin',
-  role: 'realm-administrator'
-};
-const CONSOLE = { name: 'console-admin', role: 'SECURITY_ADMIN' };
-const USER = { name: 'ada', role: 'end-user' };
+const AGENT = 'urn:uuid:77777777-7777-4777-8777-777777777777';
+const ALICE = 'uid=stand-alice,ou=users,dc=example,dc=com';
+const ON = { standing: true, personChooses: true, administratorChooses: true,
+             maxDays: 90, maxRuns: 100, endOnNewError: true,
+             endAtRisk: 'HIGH' };
 
-let seq = 0;
-
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
-  log.debug('Leaving codeOf().');
-  return code;
-}
-
-function clean(result) {
-  log.debug('Entering clean().');
-  const text = JSON.stringify(result);
-  log.debug('Leaving clean().');
-  return text.indexOf('STS-') < 0;
-}
-
-function expect(t, result, code, sentence, what) {
-  log.debug('Entering expect().');
-  const errors = result && result.errors;
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    clean(result), what, JSON.stringify(result));
-  log.debug('Leaving expect().');
-}
-
-function nid(prefix) {
-  log.debug('Entering nid().');
-  seq += 1;
-  const out = prefix + '-' + seq + '-' +
-    nodeCrypto.randomBytes(3).toString('hex');
-  log.debug('Leaving nid().');
-  return out;
-}
-
-function iso(ms) {
-  log.debug('Entering iso().');
-  const text = new Date(ms).toISOString();
-  log.debug('Leaving iso().');
-  return text;
-}
-
-function clockAt(ms) {
-  log.debug('Entering clockAt().');
-  const clock = { at: ms };
-  log.debug('Leaving clockAt().');
-  return clock;
-}
-
-function make(clock, claimStore) {
-  log.debug('Entering make().');
-  const Type = standing.constructor;
-  const deps = Type.defaultDeps();
-  deps.now = function () {
-    return clock.at;
-  };
-  if (claimStore) {
-    deps.claims = claimStore;
-  }
-  const store = new Type(deps);
-  log.debug('Leaving make().');
-  return store;
-}
-
-function activity(over) {
-  log.debug('Entering activity().');
-  const body = {
-    approvalId: nid('ap'),
-    agentId: nid('agent'),
-    relationshipId: nid('rel'),
-    operation: 'payroll.pay',
-    resource: 'contractor-weekly'
-  };
-  const out = Object.assign(body, over || {});
-  log.debug('Leaving activity().');
-  return out;
-}
-
-function enable(store) {
-  log.debug('Entering enable().');
-  const turned = store.setEnabled(SECURITY, true);
-  log.debug('Leaving enable().');
-  return turned;
-}
-
-function opened(t, store, actor, input, what) {
-  log.debug('Entering opened().');
-  const granted = store.grant(actor, input);
-  t.check(granted.ok === true && clean(granted), what,
-    JSON.stringify(granted));
-  log.debug('Leaving opened().');
-  return granted;
-}
-
-async function once(store, actor, input) {
-  log.debug('Entering once().');
-  const result = await store.run(actor, input);
-  log.debug('Leaving once().');
-  return result;
-}
-
-async function gate(t) {
-  log.debug('Entering gate().');
-  const clock = clockAt(Date.UTC(2026, 0, 1));
-  const store = make(clock);
-  const input = activity({ enabled: true });
-  expect(t, store.grant(USER, input), OFF, OFF_TEXT,
-    '1. standing approval is off until it is set');
-  expect(t, store.setEnabled(REALM_ADMIN, true), ROLE, ROLE_TEXT,
-    '1. a realm administrator cannot turn it on');
-  expect(t, store.setEnabled(CONSOLE, true), ROLE, ROLE_TEXT,
-    '1. SECURITY_ADMIN is not the standing-approval role');
-  expect(t, store.grant(USER, input), OFF, OFF_TEXT,
-    '1. the refused roles left standing approval off');
-  expect(t, store.setEnabled(SECURITY, 'true'), ROLE, SAY_ON,
-    '1. the string true does not enable it');
-  expect(t, store.grant(USER, input), OFF, OFF_TEXT,
-    '1. a body flag and a string do not enable it');
-  const turned = enable(store);
-  t.check(turned.ok === true && turned.enabled === true &&
-    clean(turned),
-    '1. a security administrator turns it on',
-    JSON.stringify(turned));
-  const granted = opened(t, store, USER, input,
-    '1. a grant proceeds once it is on');
-  t.equal(granted.chosenBy, USER.name,
-    '1. the grant is chosen by the caller');
-  const ran = await once(store, USER, input);
-  t.check(ran.ok === true && ran.run === 1 && clean(ran),
-    '1. a run proceeds once it is on', JSON.stringify(ran));
-  const off = store.setEnabled(SECURITY, false);
-  t.check(off.ok === true && off.enabled === false && clean(off),
-    '1. a security administrator turns it off',
-    JSON.stringify(off));
-  expect(t, await once(store, USER, input), OFF, OFF_TEXT,
-    '1. a run is refused again once it is off');
-  enable(store);
-  const again = await once(store, USER, input);
-  t.check(again.ok === true && again.run === 2 && clean(again),
-    '1. turning it back on keeps the approval and the count',
-    JSON.stringify(again));
-  log.debug('Leaving gate().');
-}
-
-async function chosen(t) {
-  log.debug('Entering chosen().');
-  const store = make(clockAt(Date.UTC(2026, 0, 2)));
-  enable(store);
-  const input = activity({ chosenBy: 'mallory' });
-  const granted = opened(t, store, USER, input,
-    '2. the approval with a body chosenBy is stored');
-  t.equal(granted.chosenBy, 'ada',
-    '2. chosenBy is the caller, not the body');
-  t.check(JSON.stringify(granted).indexOf('mallory') < 0,
-    '2. the body chosenBy is not stored',
-    JSON.stringify(granted));
-  expect(t, store.grant({ role: 'end-user' }, activity()),
-    NAME, NAME_CALLER,
-    '2. a caller with no name is refused');
-  log.debug('Leaving chosen().');
-}
-
-async function schedule(t) {
-  log.debug('Entering schedule().');
-  const clock = clockAt(Date.UTC(2026, 0, 3));
-  const store = make(clock);
-  enable(store);
-  const omitted = activity({ now: clock.at + (365 * DAY) });
-  const granted = opened(t, store, USER, omitted,
-    '3. a grant with no end is stored');
-  t.equal(granted.endsAt, clock.at + SPAN,
-    '3. an omitted end is 90 days from the server clock');
-  t.equal(granted.maxRuns, 100,
-    '3. an omitted run limit is 100');
-  const exact = activity({ endsAt: iso(clock.at + SPAN) });
-  const onTheDay = opened(t, store, USER, exact,
-    '3. an end of exactly 90 days is stored');
-  t.equal(onTheDay.endsAt, clock.at + SPAN,
-    '3. exactly 90 days is the bound, not past it');
-  expect(t, store.grant(USER, activity({
-    endsAt: iso(clock.at + SPAN + 1)
-  })), LONG, LONG_TEXT,
-    '3. one millisecond past 90 days is refused');
-  expect(t, store.grant(USER, activity({
-    endsAt: iso(clock.at + (91 * DAY))
-  })), LONG, LONG_TEXT,
-    '3. a schedule of 91 days is refused');
-  expect(t, store.grant(USER, activity({ endsAt: 'tomorrow' })),
-    END, END_TEXT, '3. an end that is not an instant is refused');
-  expect(t, store.grant(USER, activity({ endsAt: null })),
-    END, END_TEXT, '3. a null end is not an omitted end');
-  expect(t, store.grant(USER, activity({
-    endsAt: iso(clock.at)
-  })), END, END_TEXT, '3. an end of now is refused');
-  const short = activity({
-    endsAt: iso(clock.at + (2 * DAY))
-  });
-  opened(t, store, USER, short, '3. a two-day end is stored');
-  clock.at += (2 * DAY) - 1;
-  const early = await once(store, USER, Object.assign({}, short, {
-    now: clock.at - DAY
-  }));
-  t.check(early.ok === true && early.run === 1 && clean(early),
-    '3. a run before the end proceeds, ignoring a body clock',
-    JSON.stringify(early));
-  clock.at += 1;
-  expect(t, await once(store, USER, Object.assign({}, short, {
-    now: clock.at - (3 * DAY)
-  })), PAST, PAST_TEXT,
-    '3. a run at the end is refused from the server clock');
-  log.debug('Leaving schedule().');
-}
-
-async function binding(t) {
-  log.debug('Entering binding().');
-  const store = make(clockAt(Date.UTC(2026, 0, 4)));
-  enable(store);
-  const input = activity({
-    maxAmount: 400,
-    payee: 'contractor',
-    session: 's1',
-    transaction: 't1',
-    paymentId: 'pay-1'
-  });
-  opened(t, store, USER, input,
-    '4. the bounded approval is stored');
-  const again = activity({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId,
-    operation: input.operation,
-    resource: input.resource,
-    maxAmount: 400,
-    payee: 'contractor',
-    session: 's2',
-    transaction: 't2',
-    paymentId: 'pay-2'
-  });
-  expect(t, store.grant(USER, again), ABSENT, EXISTS,
-    '4. a different session and transaction are the same binding');
-  const other = opened(t, store, USER, activity({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId,
-    operation: 'payroll.pay',
-    resource: input.resource,
-    maxAmount: 500,
-    payee: 'contractor'
-  }), '4. a different amount limit is a different binding');
-  t.check(other.ok === true, '4. the other limit was stored',
-    JSON.stringify(other));
-  const first = await once(store, USER, Object.assign({}, input, {
-    amount: 400,
-    session: 'session-a',
-    transaction: 'txn-a',
-    paymentId: 'payment-a'
-  }));
-  t.check(first.ok === true && first.run === 1 && clean(first),
-    '4. a matching run ignores session and transaction',
-    JSON.stringify(first));
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    amount: 401
-  })), OUTSIDE, OUTSIDE_TEXT,
-    '4. an amount over the limit needs a one-transaction approval');
-  const omittedAmount = Object.assign({}, input, { payee: 'contractor' });
-  delete omittedAmount.amount;
-  expect(t, await once(store, USER, omittedAmount), OUTSIDE,
-    OUTSIDE_TEXT,
-    '4. leaving the amount off does not remove the ceiling');
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    amount: 400,
-    payee: 'someone-else'
-  })), OUTSIDE, OUTSIDE_TEXT,
-    '4. a different payee is outside the standing approval');
-  const omittedPayee = Object.assign({}, input, { amount: 400 });
-  delete omittedPayee.payee;
-  expect(t, await once(store, USER, omittedPayee), OUTSIDE,
-    OUTSIDE_TEXT,
-    '4. leaving the payee off does not remove that limit');
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    amount: 400,
-    operation: 'payroll.read'
-  })), OUTSIDE, OUTSIDE_TEXT,
-    '4. a different operation does not match');
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    amount: 400,
-    resource: 'other-resource'
-  })), OUTSIDE, OUTSIDE_TEXT,
-    '4. a different resource does not match');
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    amount: 400,
-    agentId: nid('agent')
-  })), OUTSIDE, OUTSIDE_TEXT,
-    '4. a different agent does not match');
-  const second = await once(store, USER, Object.assign({}, input, {
-    amount: 399,
-    payee: 'contractor',
-    session: 'session-b',
-    transaction: 'txn-b',
-    paymentId: 'payment-b'
-  }));
-  t.check(second.ok === true && second.run === 2 && clean(second),
-    '4. the refused runs did not consume a run number',
-    JSON.stringify(second));
-  log.debug('Leaving binding().');
-}
-
-async function errorClass(t) {
-  log.debug('Entering errorClass().');
-  const store = make(clockAt(Date.UTC(2026, 0, 5)));
-  enable(store);
-  const input = activity();
-  const noted = store.noteError({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId,
-    errorClass: 'timeout'
-  });
-  t.check(noted.ok === true && clean(noted),
-    '5. an error class already seen is recorded',
-    JSON.stringify(noted));
-  opened(t, store, USER, input,
-    '5. the approval is stored after that class');
-  const kept = await once(store, USER, Object.assign({}, input, {
-    errorClass: 'brand-new',
-    endOnNewErrorClass: false
-  }));
-  t.check(kept.ok === true && kept.run === 1 && clean(kept),
-    '5. a known class, and a class on the body, do not end it',
-    JSON.stringify(kept));
-  const repeat = store.noteError({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId,
-    errorClass: 'timeout'
-  });
-  t.check(repeat.ok === true && clean(repeat),
-    '5. noting the same class again changes nothing',
-    JSON.stringify(repeat));
-  const still = await once(store, USER, input);
-  t.check(still.ok === true && still.run === 2 && clean(still),
-    '5. the repeated class is not a new class',
-    JSON.stringify(still));
-  const fresh = store.noteError({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId,
-    errorClass: 'refused'
-  });
-  t.check(fresh.ok === true && clean(fresh),
-    '5. a new error class is recorded by the server',
-    JSON.stringify(fresh));
-  expect(t, await once(store, USER, input), CLASS, CLASS_TEXT,
-    '5. the first new error class ends the approval');
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    endOnNewErrorClass: false
-  })), CLASS, CLASS_TEXT,
-    '5. leaving the end condition off the run does not clear it');
-  const claimed = await claims.claim({
-    scope: 'agent-standing',
-    value: input.approvalId + ':3',
-    ttlMs: 60000,
-    realm: 'default'
-  });
-  t.check(claimed.ok === true,
-    '5. the ended run did not take the next number',
-    JSON.stringify(claimed));
-  expect(t, store.noteError({
-    relationshipId: input.relationshipId,
-    errorClass: 'timeout'
-  }), NAME, NAME_AGENT, '5. an error class with no agent is refused');
-  expect(t, store.noteError({
-    agentId: input.agentId,
-    errorClass: 'timeout'
-  }), NAME, NAME_RELATIONSHIP,
-    '5. an error class with no relationship is refused');
-  expect(t, store.noteError({
-    agentId: input.agentId,
-    relationshipId: input.relationshipId
-  }), NAME, NAME_CLASS,
-    '5. a missing error class is refused');
-  log.debug('Leaving errorClass().');
-}
-
-async function risk(t) {
-  log.debug('Entering risk().');
-  const store = make(clockAt(Date.UTC(2026, 0, 6)));
-  enable(store);
-  const input = activity();
-  const realmBody = { subject: input.agentId, realm: 'default' };
-  facts.record(Object.assign({ score: 3 }, realmBody));
-  opened(t, store, USER, input, '6. the approval is stored at score 3');
-  const lied = await once(store, USER, Object.assign({}, input, {
-    level: 'HIGH',
-    risk: 'HIGH',
-    endOnHighRisk: false
-  }));
-  t.check(lied.ok === true && lied.run === 1 && clean(lied),
-    '6. a HIGH on the body is not the stored risk',
-    JSON.stringify(lied));
-  facts.record(Object.assign({ score: 9 }, realmBody));
-  const under = await once(store, USER, input);
-  t.check(under.ok === true && under.run === 2 && clean(under),
-    '6. a score under the HIGH line does not end it',
-    JSON.stringify(under));
-  facts.record({
-    subject: nid('other'),
-    score: 10,
-    realm: 'default'
-  });
-  const other = await once(store, USER, input);
-  t.check(other.ok === true && other.run === 3 && clean(other),
-    '6. another subject at HIGH does not end this approval',
-    JSON.stringify(other));
-  facts.record(Object.assign({ score: 10, realm: 'other-realm' }, {
-    subject: input.agentId
-  }));
-  const wrongRealm = await once(store, USER, input);
-  t.check(wrongRealm.ok === true && wrongRealm.run === 4 &&
-    clean(wrongRealm),
-    '6. HIGH in another realm is not this realm\'s fact',
-    JSON.stringify(wrongRealm));
-  facts.record(Object.assign({ score: 10 }, realmBody));
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    level: 'LOW'
-  })), RISK, HIGH_TEXT,
-    '6. stored HIGH ends the approval');
-  facts.record(Object.assign({ score: 1 }, realmBody));
-  expect(t, await once(store, USER, input), RISK, HIGH_TEXT,
-    '6. a later low score does not revive it');
-  const claimed = await claims.claim({
-    scope: 'agent-standing',
-    value: input.approvalId + ':5',
-    ttlMs: 60000,
-    realm: 'default'
-  });
-  t.check(claimed.ok === true,
-    '6. the HIGH run did not take the next number',
-    JSON.stringify(claimed));
-  log.debug('Leaving risk().');
-}
-
-async function revoke(t) {
-  log.debug('Entering revoke().');
-  const store = make(clockAt(Date.UTC(2026, 0, 7)));
-  enable(store);
-  const input = activity();
-  opened(t, store, USER, input, '7. the approval to revoke is stored');
-  const ran = await once(store, USER, input);
-  t.check(ran.ok === true && ran.run === 1 && clean(ran),
-    '7. the first run proceeds', JSON.stringify(ran));
-  const marked = store.revoke(USER, input.approvalId);
-  t.check(marked.ok === true && clean(marked),
-    '7. revoke accepts the caller', JSON.stringify(marked));
-  expect(t, await once(store, USER, input), REVOKED, REVOKED_TEXT,
-    '7. revoke stops the next run');
-  const claimed = await claims.claim({
-    scope: 'agent-standing',
-    value: input.approvalId + ':2',
-    ttlMs: 60000,
-    realm: 'default'
-  });
-  t.check(claimed.ok === true,
-    '7. the revoked run did not take the next number',
-    JSON.stringify(claimed));
-  expect(t, store.revoke(USER, nid('missing')), ABSENT, NO_APPROVAL,
-    '7. revoking an unknown approval is refused');
-  log.debug('Leaving revoke().');
-}
-
-async function countRuns(store, actor, input, count) {
-  log.debug('Entering countRuns().');
-  let failed = null;
-  for (let i = 1; i <= count; i++) {
-    const ran = await store.run(actor, input);
-    if (!(ran.ok === true && ran.run === i)) {
-      failed = ran;
-      break;
+function world(policy) {
+  log.debug('Entering world().');
+  const w = { now: Date.parse('2026-01-01T00:00:00Z'), rows: [],
+              policy: Object.assign({}, ON, policy || {}) };
+  w.deps = {
+    now: function () {
+      return w.now;
+    },
+    policy: function () {
+      if (w.policy === 'unreadable') {
+        throw new Error('no directory');
+      }
+      return w.policy;
+    },
+    audit: function () {
+      return { record: function (row) {
+        w.rows.push(row);
+      } };
     }
-  }
-  log.debug('Leaving countRuns().');
-  return failed;
+  };
+  w.store = Standing.localStore();
+  w.engine = new Standing(Object.assign({ store: w.store }, w.deps));
+  // Another node: rows of its own, and the same counters.
+  w.node = function () {
+    log.debug('Entering node().');
+    const store = Standing.localStore();
+    w.store.all().forEach(function (row) {
+      store.put(row.id, JSON.parse(JSON.stringify(row)));
+    });
+    log.debug('Leaving node().');
+    return { store: store,
+             engine: new Standing(Object.assign({ store: store }, w.deps)) };
+  };
+  log.debug('Leaving world().');
+  return w;
 }
 
-function numbersOf(list) {
-  log.debug('Entering numbersOf().');
-  const nums = list.map(function (one) {
+function asking(over) {
+  log.debug('Entering asking().');
+  const o = over || {};
+  log.debug('Leaving asking().');
+  return Object.assign({ id: 'approval-1', agentId: AGENT,
+    relationshipId: 'rel-1', sessionId: 'session-1', scopes: ['pay', 'read'],
+    audiences: ['https://bank.example'], subject: ALICE, hostId: 'host-1',
+    risk: 'LOW' }, o, { transaction: Object.assign({ transaction_id: 'one',
+    actions: ['pay'], identifier: 'https://bank.example/accounts/1',
+    payee: 'Contractor', amount: '400.00', currency: 'USD' },
+  o.transaction || {}) });
+}
+
+// Another transaction, by its number.
+let runs = 0;
+function another(over) {
+  log.debug('Entering another().');
+  runs += 1;
+  const o = over || {};
+  log.debug('Leaving another().');
+  return asking(Object.assign({}, o, { transaction: Object.assign(
+    { transaction_id: 'run-' + runs }, o.transaction || {}) }));
+}
+
+// An action that is no payment.
+function exporting(details, over) {
+  log.debug('Entering exporting().');
+  const out = another(over);
+  out.transaction = Object.assign({
+    transaction_id: out.transaction.transaction_id, actions: ['export'],
+    identifier: 'https://crm.example/contacts' },
+  details ? { details: details } : {}, (over || {}).transaction || {});
+  log.debug('Leaving exporting().');
+  return out;
+}
+
+function give(w, schedule) {
+  log.debug('Entering give().');
+  const request = asking();
+  const terms = w.engine.terms(request, schedule);
+  log.debug('Leaving give().');
+  return terms.ok ? w.engine.grant(request, terms, 'stand-alice') : terms;
+}
+
+async function takes(engine, id, times) {
+  log.debug('Entering takes().');
+  const all = await Promise.all(Array.from({ length: times }, function () {
+    return engine.take(id);
+  }));
+  log.debug('Leaving takes().');
+  return all.filter(function (one) {
+    return one.ok === true;
+  }).map(function (one) {
     return one.run;
   });
-  nums.sort(function (a, b) {
-    return a - b;
-  });
-  let sequence = nums.length === 100;
-  for (let i = 0; i < nums.length; i++) {
-    if (nums[i] !== i + 1) {
-      sequence = false;
-    }
-  }
-  log.debug('Leaving numbersOf().');
-  return sequence;
 }
 
-async function runs(t) {
-  log.debug('Entering runs().');
-  const store = make(clockAt(Date.UTC(2026, 0, 8)));
-  enable(store);
-  const input = activity();
-  const granted = opened(t, store, USER, input,
-    '8. the hundred-run approval is stored');
-  const failed = await countRuns(store, USER, input, 100);
-  t.check(failed === null,
-    '8. runs 1 through 100 proceed', JSON.stringify(failed));
-  expect(t, await once(store, USER, Object.assign({}, input, {
-    maxRuns: null,
-    endOnHighRisk: false,
-    endOnNewErrorClass: false
-  })), RUNS, RUNS_TEXT,
-    '8. the 101st is refused, and a body limit does not raise it');
-  const other = activity({ operation: 'payroll.read' });
-  opened(t, store, USER, other,
-    '8. a second approval does not share the count');
-  const separate = await once(store, USER, other);
-  t.check(separate.ok === true && separate.run === 1 &&
-    clean(separate),
-    '8. the second approval starts at run 1',
-    JSON.stringify(separate));
-  const used = await claims.claim({
-    scope: 'agent-standing',
-    value: granted.approvalId + ':1',
-    ttlMs: 60000,
-    realm: granted.realm
-  });
-  t.check(used.ok === false && used.reason === 'used',
-    '8. run 1 claimed approvalId:1', JSON.stringify(used));
-  const parallelInput = activity();
-  opened(t, store, USER, parallelInput,
-    '8. the parallel approval is stored');
-  const calls = [];
-  for (let i = 0; i < 101; i++) {
-    calls.push(store.run(USER, parallelInput));
-  }
-  const both = await Promise.all(calls);
-  const oks = both.filter(function (one) {
-    return one.ok === true;
-  });
-  const nos = both.filter(function (one) {
-    return one.ok !== true;
-  });
-  t.check(oks.length === 100 && nos.length === 1 &&
-    numbersOf(oks) && codeOf(nos[0]) === RUNS &&
-    nos[0].errors && nos[0].errors[0] === RUNS_TEXT &&
-    clean(nos[0]),
-    '8. one hundred and one runs at once yield one hundred',
-    JSON.stringify(nos));
-  const edge = activity();
-  opened(t, store, USER, edge, '8. the edge approval is stored');
-  const early = await countRuns(store, USER, edge, 99);
-  t.check(early === null, '8. ninety-nine runs proceed',
-    JSON.stringify(early));
-  const pair = await Promise.all([
-    store.run(USER, edge),
-    store.run(USER, edge)
-  ]);
-  const won = pair.filter(function (one) {
-    return one.ok === true;
-  });
-  const lost = pair.filter(function (one) {
-    return one.ok !== true;
-  });
-  t.check(won.length === 1 && won[0].run === 100 &&
-    lost.length === 1 && codeOf(lost[0]) === RUNS &&
-    lost[0].errors && lost[0].errors[0] === RUNS_TEXT,
-    '8. two runs at the boundary cannot both pass 100',
-    JSON.stringify(pair));
-  expect(t, store.grant(USER, activity({ maxRuns: 101 })),
-    LIMIT, WIDEN, '8. a run limit above 100 is refused');
-  expect(t, store.grant(USER, activity({ maxRuns: 0 })),
-    LIMIT, WIDEN, '8. a run limit of zero is refused');
-  expect(t, store.grant(USER, activity({ maxRuns: null })),
-    LIMIT, WIDEN, '8. a null run limit does not mean unlimited');
-  const tight = activity({ maxRuns: 2 });
-  opened(t, store, USER, tight, '8. a tighter run limit is stored');
-  const two = await countRuns(store, USER, tight, 2);
-  t.check(two === null, '8. the tighter limit allows its two runs',
-    JSON.stringify(two));
-  expect(t, await once(store, USER, tight), RUNS, RUNS_TEXT,
-    '8. the run past the tighter limit is refused');
-  expect(t, store.grant(USER, activity({ endOnHighRisk: false })),
-    LIMIT, WIDEN, '8. HIGH cannot be turned off at the grant');
-  expect(t, store.grant(USER, activity({
-    endOnNewErrorClass: false
-  })), LIMIT, WIDEN,
-    '8. the error-class end cannot be turned off at the grant');
-  log.debug('Leaving runs().');
-}
-
-async function missing(t) {
-  log.debug('Entering missing().');
-  const store = make(clockAt(Date.UTC(2026, 0, 9)));
-  enable(store);
-  const fields = [
-    ['approvalId', NAME_APPROVAL],
-    ['agentId', NAME_AGENT],
-    ['relationshipId', NAME_RELATIONSHIP],
-    ['operation', NAME_OPERATION],
-    ['resource', NAME_RESOURCE]
-  ];
-  for (let i = 0; i < fields.length; i++) {
-    const copy = activity();
-    delete copy[fields[i][0]];
-    expect(t, store.grant(USER, copy), NAME, fields[i][1],
-      '9. a grant without ' + fields[i][0] + ' is refused');
-  }
-  const input = activity();
-  opened(t, store, USER, input, '9. the run target is stored');
-  const bare = Object.assign({}, input);
-  delete bare.operation;
-  expect(t, await once(store, USER, bare), NAME, NAME_OPERATION,
-    '9. a run without an operation is refused');
-  expect(t, await once(store, USER, activity()), ABSENT, NO_APPROVAL,
-    '9. a run of an unknown approval is refused');
-  log.debug('Leaving missing().');
-}
-
-async function storeDown(t) {
-  log.debug('Entering storeDown().');
-  let failed = false;
-  const flaky = {
-    claim: function (opts) {
-      log.debug('Entering claim().');
-      if (!failed) {
-        failed = true;
-        log.debug('Leaving claim(). Store down.');
-        return Promise.resolve({ ok: false, reason: 'store' });
-      }
-      const out = claims.claim(opts);
-      log.debug('Leaving claim().');
-      return out;
-    }
+function policyCases(t) {
+  log.debug('Entering policyCases().');
+  const w = world();
+  const code = function (schedule) {
+    log.debug('Entering code().');
+    log.debug('Leaving code().');
+    return errorCodes.codeOf(w.engine.terms(asking(), schedule));
   };
-  const store = make(clockAt(Date.UTC(2026, 0, 10)), flaky);
-  enable(store);
-  const input = activity();
-  opened(t, store, USER, input, '10. the approval is stored');
-  expect(t, await once(store, USER, input), CLAIM, UNCOUNTED,
-    '10. a claim store failure does not count as a run');
-  const ran = await once(store, USER, input);
-  t.check(ran.ok === true && ran.run === 1 && clean(ran),
-    '10. the next run takes run 1 from the real claim store',
-    JSON.stringify(ran));
-  log.debug('Leaving storeDown().');
+  const plain = give(w);
+  t.check(plain.maxRuns === 100 && plain.endsAt ===
+    new Date(w.now + 90 * DAY).toISOString() && plain.runs === 1 &&
+    plain.chosenBy === 'stand-alice', 'A. a schedule left out is 90 days ' +
+    'and 100 runs', JSON.stringify(plain));
+  t.equal(code({ days: 91 }), 'STS-AGENT-0204', 'A. 91 days are refused');
+  t.equal(code({ runs: 101 }), 'STS-AGENT-0204', 'A. and 101 runs');
+  [0, -1, 1.5, '30', Infinity, {}].forEach(function (days) {
+    t.equal(code({ days: days }), 'STS-AGENT-0205',
+      'A. ' + JSON.stringify(days) + ' days are no schedule');
+  });
+  t.check(w.engine.terms(asking(), { days: 30, runs: 4 }).days === 30,
+    'A. a shorter one is taken');
+  w.policy.personChooses = false;
+  t.equal(code({ days: 30 }), 'STS-AGENT-0506',
+    'A. nobody chooses where the policy does not let them');
+  t.equal(w.engine.terms(asking(), {}).ok, true,
+    'A. who may still give one with the policy\'s own limits');
+  w.policy.standing = false;
+  t.equal(code({}), 'STS-AGENT-0201', 'A. off: none is given');
+  t.equal(w.engine.offer(AGENT), null, 'A. and none is offered');
+  w.policy = 'unreadable';
+  t.equal(code({}), 'STS-AGENT-0201', 'A. a policy nobody can read is off');
+  t.equal(errorCodes.codeOf(new Standing({ store: Standing.localStore() })
+    .terms(asking(), {})), 'STS-AGENT-0201',
+  'A. and so is every realm that changed nothing');
+  const full = world();
+  for (let i = 0; i < Standing.ACTIVE_CAP; i += 1) {
+    give(full);
+  }
+  t.equal(errorCodes.codeOf(give(full)), 'STS-AGENT-0507',
+    'A. a delegation has so many and no more');
+  log.debug('Leaving policyCases().');
 }
 
-async function cap(t) {
-  log.debug('Entering cap().');
-  const Type = standing.constructor;
-  const clock = clockAt(Date.UTC(2026, 0, 11));
-  const store = make(clock);
-  enable(store);
-  let stored = 0;
-  for (let i = 0; i < Type.ROW_CAP; i++) {
-    const granted = store.grant(USER, activity({
-      endsAt: iso(clock.at + 60000)
-    }));
-    if (granted.ok === true) {
-      stored += 1;
-    }
+async function activityCases(t) {
+  log.debug('Entering activityCases().');
+  const w = world();
+  const id = give(w).id;
+  t.equal(await w.engine.covering(asking()), '',
+    'B. the transaction that was approved is not a run again');
+  t.equal(await w.engine.covering(another({ sessionId: 'another' })), id,
+    'B. another payment in another session is covered');
+  t.equal(await w.engine.covering(another({ scopes: ['read', 'pay'],
+    transaction: { amount: '399.99' } })), id, 'B. and a smaller one');
+  const others = { payee: { transaction: { payee: 'Contractor.' } },
+    amount: { transaction: { amount: '400.00000001' } },
+    'long amount': { transaction: { amount: '1000' } },
+    currency: { transaction: { currency: 'EUR' } },
+    operation: { transaction: { actions: ['refund'] } },
+    resource: { transaction: { identifier: 'https://bank.example/a/2' } },
+    'detail beside it': { transaction: { details: { note: 'x' } } },
+    scopes: { scopes: ['pay'] }, 'more scopes': { scopes: ['pay', 'read',
+      'admin'] },
+    audience: { audiences: ['https://other.example'] },
+    delegation: { relationshipId: 'rel-2' },
+    agent: { agentId: AGENT.replace(/7$/, '8') },
+    risk: { risk: '' } };
+  for (const name of Object.keys(others)) {
+    t.equal(await w.engine.covering(another(others[name])), '',
+      'B. another ' + name + ' is not');
   }
-  t.equal(stored, Type.ROW_CAP,
-    '11. the cap holds that many live approvals');
-  expect(t, store.grant(USER, activity({
-    endsAt: iso(clock.at + 60000)
-  })), ABSENT, FULL, '11. the next live grant is refused');
-  clock.at += 120000;
-  const later = store.grant(USER, activity({
-    endsAt: iso(clock.at + DAY)
-  }));
-  t.check(later.ok === true && clean(later),
-    '11. expired rows are dropped so a new grant proceeds',
-    JSON.stringify(later));
-  log.debug('Leaving cap().');
+  w.policy.standing = false;
+  t.equal(await w.engine.covering(another()), '',
+    'B. nor is anything once the policy is off');
+  t.equal((await w.engine.take(id)).ok, false,
+    'B. which gives no run either');
+  log.debug('Leaving activityCases().');
+}
+
+async function limitCases(t) {
+  log.debug('Entering limitCases().');
+  const w = world();
+  const first = exporting({ format: 'csv', rows: '500', note: 'weekly' });
+  const make = function (limits, request) {
+    log.debug('Entering make().');
+    const terms = w.engine.terms(request || first, { limits: limits });
+    log.debug('Leaving make().');
+    return terms.ok ? w.engine.grant(request || first, terms, 'stand-alice')
+      : errorCodes.codeOf(terms);
+  };
+  const covers = async function (details, over) {
+    log.debug('Entering covers().');
+    const id = await w.engine.covering(exporting(details, over));
+    log.debug('Leaving covers().');
+    return id;
+  };
+  const row = make(['up-to:rows', 'any:note']);
+  t.equal(JSON.stringify(row.limits), JSON.stringify([
+    { name: 'format', value: 'csv', limit: 'exact' },
+    { name: 'note', value: 'weekly', limit: 'any' },
+    { name: 'rows', value: '500', limit: 'up-to' }]),
+  'B. a detail nobody spoke of is fixed at its value');
+  t.equal(await covers({ format: 'csv', rows: '500', note: 'x' }), row.id,
+    'B. an export inside every limit is covered');
+  t.equal(await covers({ format: 'csv', rows: '20' }), row.id,
+    'B. a smaller one, and without the free detail');
+  const outside = [{ format: 'xls', rows: '5' }, { rows: '5' },
+    { format: 'csv', rows: '501' }, { format: 'csv' },
+    { format: 'csv', rows: 'all' }, { format: 'csv', rows: '1e2' },
+    { format: 'csv', rows: '5', to: 'x' }, undefined];
+  for (const details of outside) {
+    t.equal(await covers(details), '',
+      'B. ' + JSON.stringify(details) + ' is outside');
+  }
+  t.equal(await covers({ format: 'csv', rows: '5' }, { transaction:
+    { payee: 'P', amount: '1', currency: 'EUR' } }), '',
+  'B. and so is one that has become a payment');
+  [['up-to:format'], ['any:nothing'], ['most:rows'], ['rows'],
+   ['any:rows', 'exact:rows'], ['any:constructor'], [7]]
+    .forEach(function (limits) {
+      t.equal(make(limits), 'STS-AGENT-0508',
+        'B. ' + JSON.stringify(limits) + ' is no limit');
+    });
+  ['payee', 'amount', 'currency'].forEach(function (name) {
+    t.equal(make(['any:' + name], asking()), 'STS-AGENT-0508',
+      'B. a payment\'s ' + name + ' is never free');
+  });
+  t.equal(make('exact:amount', asking()).limits[0].limit, 'exact',
+    'B. its amount can be fixed');
+  log.debug('Leaving limitCases().');
+}
+
+async function runCases(t) {
+  log.debug('Entering runCases().');
+  const w = world();
+  const id = give(w).id;
+  const there = w.node();
+  const got = (await takes(w.engine, id, 60))
+    .concat(await takes(there.engine, id, 60)).sort(function (a, b) {
+      return a - b;
+    });
+  t.check(got.length === 99 && got[0] === 2 && got[98] === 100 &&
+    new Set(got).size === 99, 'C. 120 at two nodes: runs 2 to 100, each once',
+  got.length + ': ' + got[0] + ' to ' + got[got.length - 1]);
+  t.equal(await w.engine.covering(another()) === id &&
+    (await w.engine.take(id)).ok, false,
+  'C. the 101st payment is not covered');
+  const low = world();
+  const other = give(low, { runs: 10 }).id;
+  low.policy.maxRuns = 3;
+  t.equal((await takes(low.engine, other, 6)).length, 2,
+    'C. a policy made tighter since holds');
+  log.debug('Leaving runCases().');
+}
+
+async function endCases(t) {
+  log.debug('Entering endCases().');
+  let w = world();
+  let id = give(w, { days: 7 }).id;
+  w.now += 7 * DAY - 1;
+  t.equal(await w.engine.covering(another()), id, 'D. good on its last day');
+  w.now += 1;
+  t.equal(await w.engine.covering(another()), '', 'D. and not after it');
+  t.equal(w.engine.get(id).reason, 'date', 'D. which is what it says');
+  w = world();
+  id = give(w).id;
+  w.policy.maxDays = 2;
+  w.now += 2 * DAY;
+  t.equal(await w.engine.covering(another()), '',
+    'D. nor after a day the policy allows no more');
+
+  w = world();
+  id = give(w).id;
+  t.equal(await w.engine.covering(another({ risk: 'MEDIUM' })), id,
+    'D. MEDIUM does not end it');
+  t.equal(await w.engine.covering(another({ risk: 'HIGH' })), '',
+    'D. HIGH covers nothing');
+  t.check(w.engine.get(id).state === 'ended' &&
+    w.engine.get(id).reason === 'risk' &&
+    await w.engine.covering(another()) === '',
+  'D. and ends it for the next one too', JSON.stringify(w.engine.get(id)));
+  w = world({ endAtRisk: 'MEDIUM' });
+  give(w);
+  t.equal(await w.engine.covering(another({ risk: 'MEDIUM' })), '',
+    'D. a policy can end it at MEDIUM');
+  t.equal(await w.engine.covering(another()), '', 'D. for good');
+
+  w = world();
+  id = give(w).id;
+  t.equal(await w.engine.noteError('rel-2', 'STS-AGENT-0106'), 0,
+    'D. another delegation\'s error is not its own');
+  for (const code of ['0492', '0493', '0495', '0496', '0223']) {
+    t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-' + code), 0,
+      'D. nor is ' + code + ', a question or a hold, an error');
+  }
+  t.equal(await w.engine.noteError('rel-1', ''), 0,
+    'D. nor is an error with no class');
+  t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-0106'), 1,
+    'D. the first new error class ends it');
+  t.check(w.engine.get(id).reason === 'error' &&
+    w.rows.some(function (row) {
+      return row.action === 'agent.standing.ended' &&
+        row.errorCode === 'STS-AGENT-0210';
+    }), 'D. and the audit log says so');
+  w = world({ endOnNewError: false });
+  give(w);
+  t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-0106'), 0,
+    'D. unless the policy says that it does not');
+  log.debug('Leaving endCases().');
+}
+
+async function revokeCases(t) {
+  log.debug('Entering revokeCases().');
+  const w = world();
+  const id = give(w).id;
+  const there = w.node();
+  const said = await w.engine.revoke(id, 'the-admin');
+  t.check(said.ok === true && said.standing.state === 'revoked',
+    'E. it is revoked', JSON.stringify(said));
+  t.equal(await w.engine.covering(another()), '', 'E. and covers nothing');
+  t.equal(await there.engine.covering(another()), id,
+    'E. (another node has not heard)');
+  t.equal((await there.engine.take(id)).ok, false,
+    'E. and is given no run');
+  t.equal(errorCodes.codeOf(await w.engine.revoke(id, 'x')),
+    'STS-AGENT-0212', 'E. twice is refused');
+  t.equal(errorCodes.codeOf(await w.engine.revoke('nothing', 'x')),
+    'STS-AGENT-0206', 'E. and so is one that is not there');
+  t.equal(errorCodes.codeOf(w.engine.restore(id, 'x')), 'STS-AGENT-0212',
+    'E. it is not restored');
+  const down = world();
+  const other = give(down).id;
+  const cut = new Standing(Object.assign({}, down.deps, { store: down.store,
+    counters: { advance: function () {
+      return Promise.resolve({ ok: false, reason: 'store' });
+    }, next: function () {
+      return Promise.resolve({ ok: false, reason: 'store' });
+    } } }));
+  t.equal((await cut.take(other, asking())).reason, 'store',
+    'E. a counter nobody can ask gives no run');
+  t.check(errorCodes.codeOf(await cut.revoke(other, 'x')) ===
+    'STS-AGENT-0213' && cut.get(other).state === 'revoked',
+  'E. a revocation it could not tell every node says so, and holds here');
+  log.debug('Leaving revokeCases().');
+}
+
+async function restoreCases(t) {
+  log.debug('Entering restoreCases().');
+  const w = world();
+  const id = give(w, { runs: 5 }).id;
+  await takes(w.engine, id, 2);
+  t.equal(errorCodes.codeOf(w.engine.restore(id, 'x')), 'STS-AGENT-0208',
+    'F. a live one is not restored');
+  const there = w.node();
+  await w.engine.noteError('rel-1', 'STS-AGENT-0106');
+  const back = w.engine.restore(id, 'the-admin');
+  t.check(back.ok === true && back.standing.state === 'active' &&
+    back.standing.runs === 3, 'F. one that ended on an error is',
+  JSON.stringify(back));
+  t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-0106'), 0,
+    'F. that class does not end it again');
+  t.equal((await there.engine.take(id)).ok, false,
+    'F. a node that heard of neither takes no run');
+  t.equal((await takes(w.engine, id, 9)).join(), '4,5',
+    'F. it has the runs it had left');
+  t.equal(errorCodes.codeOf(w.engine.restore(id, 'x')), 'STS-AGENT-0208',
+    'F. and none is given back when they are used up');
+  log.debug('Leaving restoreCases().');
+}
+
+function shortenCases(t) {
+  log.debug('Entering shortenCases().');
+  const w = world();
+  const id = give(w, { days: 30, runs: 10 }).id;
+  const code = function (schedule) {
+    log.debug('Entering code().');
+    log.debug('Leaving code().');
+    return errorCodes.codeOf(w.engine.shorten(id, schedule, 'the-admin'));
+  };
+  t.equal(code({ days: 31 }), 'STS-AGENT-0214',
+    'G. longer than the person approved is refused');
+  t.equal(code({ runs: 11 }), 'STS-AGENT-0214', 'G. and more runs');
+  const done = w.engine.shorten(id, { days: 7 }, 'the-admin');
+  t.check(done.ok && done.standing.maxRuns === 10 && done.standing.endsAt ===
+    new Date(w.now + 7 * DAY).toISOString(), 'G. shorter is done, and the ' +
+    'rest stays', JSON.stringify(done));
+  w.policy.administratorChooses = false;
+  t.equal(code({ days: 6 }), 'STS-AGENT-0506',
+    'G. not where the policy lets no administrator choose');
+  log.debug('Leaving shortenCases().');
+}
+
+async function holdCases(t) {
+  log.debug('Entering holdCases().');
+  const w = world();
+  const id = give(w).id;
+  t.equal(w.engine.forPersonOnHost(ALICE, 'HOST-1').join(), id,
+    'H. the approvals of a person on the host the agent asked from');
+  t.equal(w.engine.forPersonOnHost(ALICE.toUpperCase().replace(',', ' , '),
+    'host-1').join(), id, 'H. however the person is spelled');
+  t.equal(w.engine.forPersonOnHost(ALICE, 'host-2').length, 0,
+    'H. and not on another host');
+  w.engine.ran(id, another({ hostId: 'host-2' }));
+  t.equal(w.engine.forPersonOnHost(ALICE, 'host-2').join(), id,
+    'H. until it ran there');
+  t.equal(w.engine.forPersonOnHost('uid=other,ou=users,dc=example,dc=com',
+    'host-1').length + w.engine.forPersonOnHost('', 'host-1').length +
+    w.engine.forPersonOnHost(ALICE, '').length, 0,
+  'H. nobody else\'s, and none for no person and no host');
+  t.equal(w.engine.get(id).state, 'active', 'H. asking ends none');
+  await w.engine.revoke(id, 'x');
+  t.equal(w.engine.forPersonOnHost(ALICE, 'host-1').length, 0,
+    'H. a revoked one is not among them');
+  log.debug('Leaving holdCases().');
+}
+
+async function mergeCases(t) {
+  log.debug('Entering mergeCases().');
+  const w = world();
+  const id = give(w).id;
+  const merge = Standing.STANDING_ROWS.mergeRow;
+  const row = w.store.get(id);
+  const later = Object.assign({}, row, { revision: 5, taken: 9 });
+  const revoked = Object.assign({}, row, { state: 'revoked', revision: 1,
+    taken: 12, maxRuns: 20, endsAt: row.endsAt - DAY });
+  const both = [merge(later, revoked), merge(revoked, later)];
+  t.equal(JSON.stringify(both[0]), JSON.stringify(both[1]),
+    'I. either way round it is one row');
+  t.check(both[0].state === 'revoked' && both[0].taken === 12 &&
+    both[0].maxRuns === 20 && both[0].endsAt === row.endsAt - DAY,
+  'I. revoked wins, with the most runs taken and the tightest limits',
+  JSON.stringify(both[0]));
+  t.equal(merge(Object.assign({}, row, { state: 'ended', reason: 'error',
+    revision: 1 }), Object.assign({}, row, { revision: 2 })).state, 'active',
+  'I. a later restoration wins over the end before it');
+
+  t.check(w.rows.length > 0 && w.rows.every(function (one) {
+    return one.target === AGENT && one.detail.standingId;
+  }), 'J. every change has an audit row');
+  t.equal(w.engine.listFor('STAND-alice').length, 1,
+    'J. the person who gave it sees it, once');
+  t.equal(w.engine.listFor('other').length, 0, 'J. and another does not');
+  w.now += 90 * DAY;
+  t.equal(await w.engine.sweep(), 0, 'J. an ended one stays a day');
+  t.equal(w.store.get(id).reason, 'date', 'J. written down as ended');
+  w.now += DAY;
+  t.equal(await w.engine.sweep(), 1, 'J. and is then deleted');
+  log.debug('Leaving mergeCases().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
-  await gate(t);
-  await chosen(t);
-  await schedule(t);
-  await binding(t);
-  await errorClass(t);
-  await risk(t);
-  await revoke(t);
-  await runs(t);
-  await missing(t);
-  await storeDown(t);
-  await cap(t);
+  policyCases(t);
+  await activityCases(t);
+  await limitCases(t);
+  await runCases(t);
+  await endCases(t);
+  await revokeCases(t);
+  await restoreCases(t);
+  shortenCases(t);
+  await holdCases(t);
+  await mergeCases(t);
   log.debug('Leaving run().');
 }
 
 module.exports = {
-  name: 'agent-standing',
-  describe: 'Standing approval of one recurring activity (#3028): ' +
-    'the bounds, the count, and what ends it',
+  name: 'agent_standing',
+  describe: 'the standing approval of an action that repeats: its policy, ' +
+            'its limits, its runs and what ends it (#3028)',
   run: run
 };

@@ -47,6 +47,9 @@ const LIVE = {
   },
   ended: function () {
     return null;
+  },
+  covers: function () {
+    return true;
   }
 };
 
@@ -56,7 +59,8 @@ function asking() {
   log.debug('Leaving asking().');
   return { agentId: AGENT, relationshipId: 'rel-1', sessionId: 'session-1',
     scopes: ['pay'], audiences: ['https://bank.example'],
-    transaction: { payment_id: 'inv-' + payment, payee: 'Acme',
+    transaction: { transaction_id: 'inv-' + payment, actions: ['pay'],
+                   identifier: 'https://bank.example', payee: 'Acme',
                    amount: '10.00', currency: 'EUR' },
     approval: 'ciba', subject: 'uid=alice', risk: 'LOW',
     refusal: function () {
@@ -82,7 +86,7 @@ async function body(t, node) {
   const there = new Approvals(Object.assign({ store: rows }, LIVE));
   const keyOf = function (paymentId) {
     return approvals.deps.store.all().filter(function (row) {
-      return row.transaction.payment_id === paymentId;
+      return row.transaction.transaction_id === paymentId;
     })[0].key;
   };
 
@@ -90,7 +94,7 @@ async function body(t, node) {
   t.equal(codeOf(await here.settle(one)), 'STS-AGENT-0492',
     'B. asked at this node');
   await node.minted.flush();
-  let key = keyOf(one.transaction.payment_id);
+  let key = keyOf(one.transaction.transaction_id);
   const asked = node.stored(HANDLE, key);
   rows.put(key, asked);
   const said = await there.answer(asked.id, 'alice', true, { amr: ['pwd'] });
@@ -107,7 +111,7 @@ async function body(t, node) {
   await here.settle(one);
   await here.answer(here.waitingFor('alice')[0].id, 'alice', true, {});
   await node.minted.flush();
-  key = keyOf(one.transaction.payment_id);
+  key = keyOf(one.transaction.transaction_id);
   rows.put(key, node.stored(HANDLE, key));
   t.equal((await there.settle(one)).ok, true, 'C. spent at the other node');
   t.equal(codeOf(await here.settle(one)), 'STS-AGENT-0495',
@@ -121,7 +125,7 @@ async function body(t, node) {
   await here.settle(one);
   await here.answer(here.waitingFor('alice')[0].id, 'alice', true, {});
   await node.minted.flush();
-  key = keyOf(one.transaction.payment_id);
+  key = keyOf(one.transaction.transaction_id);
   rows.put(key, node.stored(HANDLE, key));
   const both = await Promise.all([here.settle(one), there.settle(one)]);
   t.equal(both.filter(function (answer) {
@@ -131,7 +135,7 @@ async function body(t, node) {
   one = asking();
   await here.settle(one);
   await node.minted.flush();
-  key = keyOf(one.transaction.payment_id);
+  key = keyOf(one.transaction.transaction_id);
   rows.put(key, node.stored(HANDLE, key));
   const id = rows.get(key).id;
   const answers = await Promise.all([here.answer(id, 'alice', true, {}),

@@ -333,6 +333,9 @@ class ProtocolStack {
     // over the directory slot like the five above.
     this.build('common/post_login_policy', require('./post_login_policy'),
                'PostLoginPolicy');
+    // #3028: the agent approval policy, the eighth kind, like the seventh.
+    this.build('common/agent_approval_policy',
+               require('./agent_approval_policy'), 'AgentApprovalPolicy');
     this.build('authn/webauthn_policy', require('../authn/webauthn_policy'),
                'WebauthnPolicy');
     // #105: a registration's attestation statement, verified. A library
@@ -377,6 +380,9 @@ class ProtocolStack {
     require('./agent_correlation');
     // The transactions agents ask a person to approve, for the same reason.
     require('./agent_approvals');
+    // And its standing approvals: a store declared at the first use is
+    // not restored at the start, and hears no other node before that.
+    require('./agent_standing');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the

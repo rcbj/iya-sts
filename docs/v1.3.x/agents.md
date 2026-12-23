@@ -552,12 +552,38 @@ the kind only: the realm's CIBA setting does not matter.
 of `authorization_details` (RFC 9396):
 
 ```json
-[{ "type": "agent_transaction", "payment_id": "invoice-4711",
+[{ "type": "agent_transaction", "transaction_id": "cleanup-4711",
+   "actions": ["delete_record"],
+   "identifier": "https://crm.example/records/4711",
+   "details": { "name": "Acme Ltd", "reason": "Duplicate" } }]
+```
+
+| Member | |
+|---|---|
+| `transaction_id` | Required. The agent's own id, up to 128 characters |
+| `actions` | Required. The operation: a list of exactly one, up to 128 characters |
+| `identifier` | Required. The resource it acts on, up to 512 characters |
+| `details` | Optional. Up to 10 names, each with a text of up to 256 characters. The person sees them exactly as sent |
+| `payee`, `amount`, `currency` | For a payment, all three. The amount is a decimal number in a string |
+
+`actions` and `identifier` are RFC 9396's own common members, with its
+meaning. Its `locations` and `datatypes` are not used: where the token is good
+is its audience. A payment looks like this:
+
+```json
+[{ "type": "agent_transaction", "transaction_id": "invoice-4711",
+   "actions": ["pay"], "identifier": "https://bank.example/accounts/1",
    "payee": "Acme Ltd", "amount": "125.00", "currency": "EUR" }]
 ```
 
-Every member is required, the amount is a string, and no other member is
-accepted. No claim of the subject token is an approval, or names one. The
+No other member is accepted, and a detail cannot be named `payee`, `amount` or
+`currency`.
+
+**The operation and the resource must be the delegation's.** Where it lists
+operations, the operation is one of them. Where it lists resources, the
+resource is one of them, or an address under one that is an address. A list a
+delegation was made without is that of the delegation above it. Anything else
+is refused before anybody is asked. No claim of the subject token is an approval, or names one. The
 type is accepted in a token exchange for an access token and nowhere else.
 
 **The answer of the token endpoint says where the transaction stands.** The
@@ -569,16 +595,18 @@ agent repeats the same request until it is answered.
 | `access_denied` | It was denied, or its approval was withdrawn |
 | `expired_token` | Nobody answered in time, or the approval was not used in time |
 | `invalid_grant` | The approval was already spent |
+| `invalid_authorization_details` | A transaction that is not whole, or that the delegation does not cover |
 | `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
 
 **An approval covers what the person saw and nothing else**: the agent, the
 delegation, the execution session, the scopes, the audiences and every member
-of the transaction. The same `payment_id` under the same delegation with
-anything changed is refused, and nobody is asked again. A `payment_id` can be
-asked about again a day after its request expired.
+of the transaction. The same `transaction_id` under the same delegation with
+anything changed is refused, and nobody is asked again. A `transaction_id` can
+be asked about again a day after its request expired, and not before, also
+when it was denied.
 
 **An approval is spent once**, on one access token that carries the
-transaction, lives for at most `agents.approvedTokenLifetimeS` (five minutes)
+transaction, names its operation and no other, lives for at most `agents.approvedTokenLifetimeS` (five minutes)
 and has no refresh token. Of several requests at once, on any node, one is
 issued a token. Everything else is decided first, and the hold, the
 delegation, the agent and its session are read again at that moment, so a

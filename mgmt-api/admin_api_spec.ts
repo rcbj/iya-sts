@@ -238,11 +238,6 @@ class AdminApiSpec {
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
     }
-    // Standing approval's switch (#3028) is one whatever the body says.
-    if (String(method).toUpperCase() === 'POST' &&
-        String(path || '') === '/admin-api/agent-standing/enable') {
-      return 'admin:security';
-    }
     // A POST the route table marks readsOnly (#2447). The gate asks
     // admin:read of POST /admin-api/transactions/status and of conditional
     // access's export, simulate and history (#1396). This copy cannot

@@ -6,287 +6,522 @@
 // File: sts_agent_standing.js
 //
 // ===========================================================================
-// WHO MAY TURN STANDING APPROVAL ON (#3028, section 13), OVER HTTP.
+// STANDING APPROVALS (#3028, section 13), OVER HTTP.
 //
-// Standing approval lets an agent's runs go ahead with no person approving
-// each one, so its switch is a Security Administrator's (#645). In a realm
-// this job creates and removes:
+// In a realm this job creates. The activity is an agent deleting export
+// files: `reason` is fixed, `megabytes` has a ceiling. The payment is step 7.
 //
-//   1. it is off: a grant is refused for that reason;
-//   2. a token with admin:write is refused the switch, whatever role the
-//      body states, and it stays off;
-//   3. a token with admin:security turns it on, and the same grant is then
-//      refused for what it lacks and not for the switch;
-//   4. a token with only admin:security does not grant;
-//   5. turning it off again is admin:security's too.
+//   1. no operation grants one, counts a run or turns them on, and one that
+//      is not there says so;
+//   2. until a security administrator's policy allows it, the page offers no
+//      repeat and an approval asking for one is refused and stays unanswered;
+//   3. naming an agent's policy needs `admin:security`, not `admin:write`;
+//   4. more than 90 days or 100 runs is refused; saying neither gives both;
+//   5. the approval and 99 runs, eight at a time: 100 tokens and no more,
+//      and the next asks the person;
+//   6. another operation, resource, reason or size asks the person about
+//      that one action, and so does a detail left out or added; a repeated
+//      transaction id is refused and is no run;
+//   7. a payment: its payee is fixed and its amount is a ceiling;
+//   8. a hold issues nothing, takes no run, and ends nothing;
+//   9. a new kind of error ends it, a review restores it with its runs, and
+//      the same kind of error does not end it again;
+//  10. an administrator shortens it and cannot lengthen it;
+//  11. nobody else revokes it; the person does, and the next run asks;
+//  12. withdrawing the approval that started one ends it;
+//  13. the policy made off asks the person at the next run.
 //
-// `local: true`: the switch and the gate are ours.
+// The risk level that ends one is held in process (`agent_standing_settle`):
+// nothing over HTTP raises an agent's risk yet. `local: true`: the
+// operations are ours. The realm is removed.
 // ===========================================================================
 
 const assert = require('assert');
-const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const exchangeKit = require('./agent_exchange_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const portalSignin = require('./portal_signin.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
 try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
-  // The launchers always set CONFIG_FILE. A hand-run without one still
-  // loads, and the log says why.
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
   appconfigProblem = e;
   appconfig = {};
 }
 
-const bunyan = require('bunyan');
-const log = bunyan.createLogger({
-  name: 'sts_agent_standing',
-  level: (appconfig && appconfig.LOG_LEVEL) || 'info'
-});
+const log = require('bunyan').createLogger({ name: 'sts_agent_standing',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
 if (appconfigProblem) {
   log.debug('CONFIG_FILE could not be read, so the configuration is ' +
-    'empty: ' + ((appconfigProblem && appconfigProblem.message) ||
-    appconfigProblem));
+    'empty: ' + appconfigProblem.message);
 }
 
-const stsUrl = process.env.WSTRUST_STS_URL || 'https://localhost:8081/sts';
-const base = String(process.env.OID4VCI_ISSUER_URL ||
-  stsUrl.replace(/\/sts\/?$/, '')).replace(/\/+$/, '');
-const STAMP = Date.now().toString(36) +
-  crypto.randomBytes(3).toString('hex');
+const ROOT = chain.serviceBase();
+const STAMP = kit.stamp();
 const REALM = ('std' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
-const ENABLE = '/admin-api/agent-standing/enable';
-const GRANT = '/admin-api/agent-standing/grant';
-const OFF = 'Standing approval is off.';
+const BASE = ROOT + '/realm/' + REALM;
+const STANDING = '/admin-api/agent-standing';
+const POLICY = 'repeat';
+const DAY_MS = 86400000;
+const DAYS = 90;
+const RUNS = 100;
+const AT_ONCE = 8;
+const CHECKS = 45;
 
-let checks = 0;
-let realmMade = false;
-let prefix = '';
-let writer = '';
-let security = '';
+const job = kit.counter(log);
+let transactions = 0;
 
-function check(what, fn) {
-  log.debug('Entering check().');
-  fn();
-  checks += 1;
-  log.info('  ok ' + what);
-  log.debug('Leaving check().');
+function fresh() {
+  log.debug('Entering fresh().');
+  transactions += 1;
+  log.debug('Leaving fresh().');
+  return 'run-' + transactions;
 }
 
-function noCode(text) {
-  log.debug('Entering noCode().');
-  assert.ok(String(text || '').indexOf('STS-') < 0,
-    String(text || '').slice(0, 400));
-  log.debug('Leaving noCode().');
+function pending(r) {
+  log.debug('Entering pending().');
+  log.debug('Leaving pending().');
+  return r.status === HttpStatus.BAD_REQUEST &&
+    r.json.error === 'authorization_pending' && !r.json.access_token &&
+    r.text.indexOf('STS-') < 0;
 }
 
-function site() {
-  log.debug('Entering site().');
-  log.debug('Leaving site().');
-  return base + prefix;
-}
-
-async function call(method, path, payload, headers) {
-  log.debug('Entering call(). ' + method + ' ' + path);
-  const options = { method: method, redirect: 'manual', headers: {} };
-  if (writer) {
-    options.headers.authorization = 'Bearer ' + writer;
-  }
-  const extra = headers || {};
-  Object.keys(extra).forEach(function (key) {
-    options.headers[key] = extra[key];
+function asks(r, what) {
+  log.debug('Entering asks().');
+  job.check(what, function () {
+    assert.ok(pending(r), r.status + ' ' + r.text.slice(0, 300));
   });
-  if (payload !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(payload);
-  }
-  const response = await fetch(site() + path, options);
-  const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch (e) {
-    log.debug('Caught in call(): ' + ((e && e.message) || e));
-    // An HTML shell or Express's own 404 is not JSON. The status is
-    // what the check reads.
-    body = null;
-  }
-  const cache = response.headers.get('cache-control') || '';
-  log.debug('Leaving call(). status=' + response.status);
-  return { status: response.status, body: body, text: text, cache: cache };
+  log.debug('Leaving asks().');
 }
 
-function bearer(token) {
-  log.debug('Entering bearer().');
-  log.debug('Leaving bearer().');
-  return { authorization: 'Bearer ' + token };
-}
-
-async function mint(url, id, secret, scope, resource) {
-  log.debug('Entering mint().');
-  const form = new URLSearchParams({
-    grant_type: 'client_credentials',
-    scope: scope,
-    resource: resource
+function runs(r, what) {
+  log.debug('Entering runs().');
+  job.check(what, function () {
+    assert.ok(exchangeKit.issued(r), r.status + ' ' + r.text.slice(0, 300));
+    assert.ok(!r.json.refresh_token, 'a refresh token was issued');
   });
-  const response = await fetch(url, {
-    method: 'POST', redirect: 'manual',
-    headers: {
-      'content-type': 'application/x-www-form-urlencoded',
-      authorization: 'Basic ' +
-        Buffer.from(id + ':' + secret).toString('base64')
-    },
-    body: form.toString()
-  });
-  const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch (e) {
-    log.debug('Caught in mint(): ' + ((e && e.message) || e));
-    body = null;
-  }
-  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
-  assert.ok(body && body.access_token, text.slice(0, 300));
-  log.debug('Leaving mint().');
-  return body.access_token;
+  log.debug('Leaving runs().');
 }
 
-async function tokens() {
-  log.debug('Entering tokens().');
+async function policy(changed) {
+  log.debug('Entering policy().');
+  await kit.admin(BASE, '/policies/save-agentApproval-policy',
+    Object.assign({ profile: POLICY, standing: true, personChooses: true,
+      administratorChooses: true, maxDays: DAYS, maxRuns: RUNS,
+      endOnNewError: true, endAtRisk: 'HIGH' }, changed || {}));
+  log.debug('Leaving policy().');
+}
+
+// The standing approvals of one agent, as an administrator reads them.
+async function rowsOf(agent) {
+  log.debug('Entering rowsOf().');
+  const r = await kit.call('GET', BASE + STANDING);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving rowsOf().');
+  return r.json.standing.filter(function (row) {
+    return row.agentId === agent.urn;
+  });
+}
+
+async function page(portal) {
+  log.debug('Entering page().');
+  const r = await portal.page('/portal/agent-approvals');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving page().');
+  return r.json;
+}
+
+function answer(portal, action, id, extra) {
+  log.debug('Entering answer(). ' + action);
+  log.debug('Leaving answer().');
+  return portal.api('POST', '/account-api/agent-approvals',
+                    Object.assign({ action: action, id: id }, extra || {}));
+}
+
+// An agent that deletes export files, under a delegation of the person's.
+async function agentFor(w, name, named) {
+  log.debug('Entering agentFor(). ' + name);
+  const agent = await w.agent(name, true);
+  agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
+    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    audiences: [w.audience], approval: 'ciba',
+    operations: ['delete', 'archive', 'pay'] })).id;
+  if (named) {
+    await kit.admin(BASE, '/agents/setApprovalPolicy',
+      { id: agent.id, policy: POLICY });
+  }
+  const subject = await w.signIn();
+  agent.act = function (changed, extra) {
+    const detail = Object.assign({ type: 'agent_transaction',
+      transaction_id: fresh(), actions: ['delete'],
+      identifier: w.audience + '/exports',
+      details: { reason: 'expired', megabytes: '500' } }, changed || {});
+    return w.exchange(agent.client, subject, Object.assign({
+      authorization_details: JSON.stringify([detail]) }, extra || {}));
+  };
+  log.debug('Leaving agentFor().');
+  return agent;
+}
+
+// Asks for one action and approves it, letting it repeat.
+async function given(alice, agent, extra, changed) {
+  log.debug('Entering given().');
+  const detail = Object.assign({ transaction_id: fresh() }, changed || {});
+  const asked = await agent.act(detail);
+  assert.ok(pending(asked), asked.text.slice(0, 300));
+  const task = (await page(alice)).rows.filter(function (row) {
+    return row.transactionId === detail.transaction_id;
+  })[0];
+  assert.ok(task, 'the request is not in the portal');
+  const said = await answer(alice, 'approve', task.id,
+    Object.assign({ standing: 'yes' }, extra || {}));
+  log.debug('Leaving given().');
+  return { task: task, said: said, go: function () {
+    return agent.act(detail);
+  } };
+}
+
+async function started(alice, agent, extra, changed) {
+  log.debug('Entering started().');
+  const made = await given(alice, agent, extra, changed);
+  assert.strictEqual(made.said.status, HttpStatus.OK,
+                     made.said.text.slice(0, 300));
+  const first = await made.go();
+  assert.ok(exchangeKit.issued(first), first.text.slice(0, 300));
+  log.debug('Leaving started().');
+  return made;
+}
+
+async function noWayIn(agent) {
+  log.debug('Entering noWayIn().');
+  for (const gone of ['enable', 'grant', 'run']) {
+    const r = await kit.call('POST', BASE + STANDING + '/' + gone,
+      { enabled: true, agentId: agent.urn });
+    job.check('1. there is no operation to ' + gone + ' one', function () {
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND,
+                         r.text.slice(0, 300));
+    });
+  }
+  for (const act of ['revoke', 'restore', 'schedule']) {
+    const r = await kit.call('POST', BASE + STANDING + '/' + act,
+      { id: 'mine' });
+    job.check('1. ' + act + ' of one that is not there is 404', function () {
+      assert.strictEqual(r.status, HttpStatus.NOT_FOUND,
+                         r.text.slice(0, 300));
+      assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
+    });
+  }
+  log.debug('Leaving noWayIn().');
+}
+
+async function offByDefault(w, alice) {
+  log.debug('Entering offByDefault().');
+  const agent = await agentFor(w, 'plain', false);
+  let asked = null;
+  await kit.refusedAs(BASE, 'STS-AGENT-0201', async function () {
+    asked = await given(alice, agent);
+    return asked.said;
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST;
+  });
+  job.check('2. with no policy that allows it, none can be given',
+    function () {
+      assert.ok(!asked.task.repeat, JSON.stringify(asked.task.repeat));
+    });
+  asks(await asked.go(), '2. and the request still waits');
+  const once = await answer(alice, 'approve', asked.task.id);
+  assert.strictEqual(once.status, HttpStatus.OK, once.text.slice(0, 300));
+  runs(await asked.go(), '2. approved for once, it is issued once');
+  asks(await agent.act(), '2. and the next one asks again');
+  log.debug('Leaving offByDefault().');
+  return agent;
+}
+
+async function whoNames(agent) {
+  log.debug('Entering whoNames().');
   const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
     process.env.ADMIN_API_CLIENT_SECRET || '';
-  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET or ' +
-    'ADMIN_API_CLIENT_SECRET is set');
-  const resource = base + '/admin-api';
-  writer = await mint(base + '/oauth2/token', 'sts-api-client', secret,
-    'admin:read admin:write', resource);
-  security = await mint(base + '/oauth2/token', 'sts-api-client', secret,
-    'admin:read admin:security', resource);
-  log.debug('Leaving tokens().');
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET is set');
+  const minted = await kit.call('POST', ROOT + '/oauth2/token',
+    new URLSearchParams({ grant_type: 'client_credentials',
+      client_id: 'sts-api-client', client_secret: secret,
+      scope: 'admin:read admin:write', resource: ROOT + '/admin-api' }));
+  assert.ok(minted.json.access_token, minted.text.slice(0, 300));
+  const r = await kit.call('POST', BASE + '/admin-api/agents/' +
+    'setApprovalPolicy', { id: agent.id, policy: POLICY },
+  { Authorization: 'Bearer ' + minted.json.access_token });
+  job.check('3. naming a policy needs admin:security', function () {
+    assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
+    assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0513', function () {
+    return kit.call('POST', BASE + '/admin-api/agents/setApprovalPolicy',
+      { id: agent.id, policy: 'nobody-made-this' });
+  }, function (one) {
+    return one.status === HttpStatus.BAD_REQUEST;
+  });
+  job.check('3. and one the realm holds', function () {});
+  log.debug('Leaving whoNames().');
 }
 
-// The sentences a grant with an empty activity is refused with. While the
-// switch is off that is the only one.
-async function grantRefusal() {
-  log.debug('Entering grantRefusal().');
-  const answer = await call('POST', GRANT, { operation: 'pay' });
-  noCode(answer.text);
-  assert.strictEqual(answer.status, HttpStatus.BAD_REQUEST,
-    answer.text.slice(0, 400));
-  const said = ((answer.body && answer.body.errors) || []).join(' ');
-  log.debug('Leaving grantRefusal(). ' + said);
-  return said;
+async function hundred(w, alice) {
+  log.debug('Entering hundred().');
+  const agent = await agentFor(w, 'hundred', true);
+  let last = null;
+  for (const beyond of [{ days: String(DAYS + 1) },
+    { runs: String(RUNS + 1) }]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0204', async function () {
+      last = await given(alice, agent, beyond);
+      return last.said;
+    }, function (r) {
+      return r.status === HttpStatus.BAD_REQUEST;
+    });
+    job.check('4. refused: ' + JSON.stringify(beyond), function () {
+      assert.deepStrictEqual([last.task.repeat.days, last.task.repeat.runs],
+                             [DAYS, RUNS]);
+    });
+  }
+  const said = await answer(alice, 'approve', last.task.id,
+    { standing: 'yes', limits: ['exact:reason', 'up-to:megabytes'] });
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const row = (await rowsOf(agent))[0];
+  job.check('4. with neither said, it has both, and fixes the rest',
+    function () {
+      assert.strictEqual(row.maxRuns, RUNS);
+      assert.strictEqual(Date.parse(row.endsAt) - Date.parse(row.at),
+                         DAYS * DAY_MS);
+      assert.deepStrictEqual([row.operation, row.resource, row.chosenBy],
+        ['delete', w.audience + '/exports', w.username]);
+      assert.deepStrictEqual(row.limits.map(function (one) {
+        return [one.name, one.value, one.limit];
+      }).sort(), [['megabytes', '500', 'up-to'],
+        ['reason', 'expired', 'exact']]);
+    });
+  runs(await last.go(), '5. the approved action is the first run');
+  let issued = 1;
+  let asked = 0;
+  let other = '';
+  while (asked === 0 && issued <= RUNS + AT_ONCE && !other) {
+    const got = await Promise.all(Array.from({ length: AT_ONCE },
+      function () {
+        return agent.act({ details: { reason: 'expired',
+                                      megabytes: '120' } });
+      }));
+    got.forEach(function (r) {
+      if (exchangeKit.issued(r)) {
+        issued += 1;
+      } else if (pending(r)) {
+        asked += 1;
+      } else {
+        other = r.status + ' ' + r.text.slice(0, 300);
+      }
+    });
+  }
+  job.check('5. a hundred runs, eight at a time, are a hundred tokens',
+    function () {
+      assert.strictEqual(other, '');
+      assert.strictEqual(issued, RUNS);
+      assert.ok(asked > 0);
+    });
+  asks(await agent.act(), '5. the next one asks her');
+  const over = (await rowsOf(agent))[0];
+  job.check('5. and it says that its runs ended it', function () {
+    assert.deepStrictEqual([over.state, over.reason, over.runs],
+                           ['ended', 'runs', RUNS]);
+  });
+  log.debug('Leaving hundred().');
+}
+
+async function limits(w, alice) {
+  log.debug('Entering limits().');
+  const agent = await agentFor(w, 'limits', true);
+  await started(alice, agent, { days: '30', runs: '20',
+    limits: ['exact:reason', 'up-to:megabytes'] });
+  const small = { reason: 'expired', megabytes: '1' };
+  for (const changed of [{ actions: ['archive'] },
+    { identifier: w.audience + '/invoices' },
+    { details: { reason: 'cancelled', megabytes: '1' } },
+    { details: { reason: 'expired', megabytes: '500.01' } },
+    { details: { megabytes: '1' } }, { details: { reason: 'expired' } },
+    { details: { reason: 'expired', megabytes: '1', force: 'yes' } }]) {
+    const id = fresh();
+    asks(await agent.act(Object.assign({ transaction_id: id }, changed)),
+      '6. asks her: ' + JSON.stringify(changed).replace(w.audience, ''));
+    const task = (await page(alice)).rows.filter(function (row) {
+      return row.transactionId === id;
+    })[0];
+    assert.ok(task, id + ' is not in the portal');
+    await answer(alice, 'deny', task.id);
+  }
+  runs(await agent.act({ transaction_id: 'one-of-them', details: small }),
+    '6. and what is inside asks nobody');
+  const again = await agent.act({ transaction_id: 'one-of-them',
+                                  details: small });
+  job.check('6. the same transaction is not run twice', function () {
+    assert.ok(!exchangeKit.issued(again), again.text.slice(0, 300));
+  });
+  const row = (await rowsOf(agent))[0];
+  job.check('6. none of which was a run but the one', function () {
+    assert.deepStrictEqual([row.state, row.runs], ['active', 2]);
+  });
+  log.debug('Leaving limits().');
+  return agent;
+}
+
+async function payment(w, alice) {
+  log.debug('Entering payment().');
+  const agent = await agentFor(w, 'payer', true);
+  const pay = function (amount, payee) {
+    return { actions: ['pay'], identifier: w.audience + '/accounts/1',
+      details: undefined, payee: payee || 'Acme Ltd', amount: amount,
+      currency: 'EUR' };
+  };
+  await started(alice, agent, {}, pay('400.00'));
+  runs(await agent.act(pay('400')), '7. the same payment is a run');
+  runs(await agent.act(pay('399.99')), '7. and so is a smaller one');
+  asks(await agent.act(pay('450.00')), '7. a larger one asks her');
+  asks(await agent.act(pay('400.00', 'Another Ltd')),
+    '7. and so does another payee');
+  log.debug('Leaving payment().');
+}
+
+async function heldAndFailed(w, alice, agent) {
+  log.debug('Entering heldAndFailed().');
+  const inside = { details: { reason: 'expired', megabytes: '2' } };
+  const host = (await kit.call('GET', BASE + '/admin-api/agent-hosts?per=50'))
+    .json;
+  const mine = (host.hosts || host.rows || []).filter(function (one) {
+    return one.clientId === agent.client;
+  })[0];
+  assert.ok(mine, 'the agent has no host');
+  const holdId = await kit.hold(BASE, w.dn, mine.id);
+  const stopped = await agent.act(inside);
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: holdId });
+  let row = (await rowsOf(agent))[0];
+  job.check('8. a hold issues nothing, and takes no run', function () {
+    assert.ok(!exchangeKit.issued(stopped) && !pending(stopped),
+              stopped.text.slice(0, 300));
+    assert.deepStrictEqual([row.state, row.runs], ['active', 2]);
+  });
+  runs(await agent.act(inside), '8. and once lifted, it goes on');
+  const wrong = function () {
+    return agent.act(inside, { audience: 'https://elsewhere.example' });
+  };
+  const failed = await wrong();
+  row = (await rowsOf(agent))[0];
+  job.check('9. a new kind of error ends it', function () {
+    assert.ok(!exchangeKit.issued(failed), failed.text.slice(0, 300));
+    assert.deepStrictEqual([row.state, row.reason, row.runs],
+                           ['ended', 'error', 3]);
+  });
+  asks(await agent.act(inside), '9. so the next run asks her');
+  await kit.admin(BASE, '/agent-standing/restore', { id: row.id });
+  runs(await agent.act(inside), '9. a review restores it');
+  await wrong();
+  row = (await rowsOf(agent))[0];
+  job.check('9. with its runs, and that kind of error is known now',
+    function () {
+      assert.deepStrictEqual([row.state, row.runs], ['active', 4]);
+    });
+  log.debug('Leaving heldAndFailed().');
+}
+
+async function ended(w, alice, bob, agent) {
+  log.debug('Entering ended().');
+  const inside = { details: { reason: 'expired', megabytes: '3' } };
+  let row = (await rowsOf(agent))[0];
+  await kit.admin(BASE, '/agent-standing/schedule',
+    { id: row.id, days: 10, runs: 10 });
+  const longer = await kit.call('POST', BASE + STANDING + '/schedule',
+    { id: row.id, runs: 11 });
+  const after = (await rowsOf(agent))[0];
+  job.check('10. an administrator shortens it, and cannot lengthen it',
+    function () {
+      assert.strictEqual(longer.status, HttpStatus.BAD_REQUEST,
+                         longer.text.slice(0, 300));
+      assert.strictEqual(after.maxRuns, 10);
+      assert.strictEqual(Date.parse(after.endsAt) - Date.parse(after.at),
+                         10 * DAY_MS);
+    });
+  const other = await answer(bob, 'revoke', row.id);
+  const theirs = await page(bob);
+  job.check('11. another person neither sees nor revokes it', function () {
+    assert.strictEqual(other.status, HttpStatus.BAD_REQUEST,
+                       other.text.slice(0, 300));
+    assert.deepStrictEqual(theirs.standing, []);
+  });
+  runs(await agent.act(inside), '11. so it goes on');
+  const hers = (await page(alice)).standing.filter(function (one) {
+    return one.id === row.id;
+  });
+  const revoked = await answer(alice, 'revoke', row.id);
+  row = (await rowsOf(agent))[0];
+  job.check('11. she sees it and revokes it', function () {
+    assert.strictEqual(hers.length, 1);
+    assert.strictEqual(revoked.status, HttpStatus.OK,
+                       revoked.text.slice(0, 300));
+    assert.strictEqual(row.state, 'revoked');
+  });
+  asks(await agent.act(inside), '11. and the next run asks her');
+  const back = await kit.call('POST', BASE + STANDING + '/restore',
+    { id: row.id });
+  job.check('11. nobody restores what she revoked', function () {
+    assert.strictEqual(back.status, HttpStatus.BAD_REQUEST,
+                       back.text.slice(0, 300));
+  });
+  const second = await agentFor(w, 'second', true);
+  const made = await given(alice, second);
+  assert.strictEqual(made.said.status, HttpStatus.OK, made.said.text);
+  const gone = await answer(alice, 'deny', made.task.id);
+  const withdrawn = (await rowsOf(second))[0];
+  job.check('12. withdrawing the approval ends what it started',
+    function () {
+      assert.strictEqual(gone.status, HttpStatus.OK,
+                         gone.text.slice(0, 300));
+      assert.strictEqual(withdrawn.state, 'revoked');
+    });
+  asks(await second.act(), '12. so the next one asks her');
+  const third = await agentFor(w, 'third', true);
+  await started(alice, third);
+  runs(await third.act(), '13. one more runs');
+  await policy({ standing: false });
+  asks(await third.act(), '13. until the policy no longer allows it');
+  log.debug('Leaving ended().');
 }
 
 async function main() {
   log.debug('Entering main().');
-  await tokens();
-  const made = await call('POST', '/admin-api/realms/create', {
-    id: REALM, domain: REALM + '.example.net',
-    name: 'standing approval (#3028)',
-    overrides: { 'mail.transport': 'off' }
-  });
-  check('the realm is created', function () {
-    assert.strictEqual(made.status, HttpStatus.OK,
-      made.text.slice(0, 400));
-  });
-  realmMade = true;
-  prefix = '/realm/' + REALM;
-  const first = await grantRefusal();
-  check('1. standing approval is off in a new realm', function () {
-    assert.strictEqual(first, OFF);
-  });
-
-  const refused = await call('POST', ENABLE, { enabled: true });
-  check('2. a token with admin:write does not turn it on', function () {
-    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
-      refused.text.slice(0, 400));
-    noCode(refused.text);
-  });
-  const claimed = await call('POST', ENABLE, { enabled: true,
-    role: 'security-administrator' });
-  const still = await grantRefusal();
-  check('2. nor with a role the body states, and it stays off', function () {
-    assert.ok(claimed.status >= HttpStatus.BAD_REQUEST,
-      claimed.text.slice(0, 400));
-    noCode(claimed.text);
-    assert.strictEqual(still, OFF);
-  });
-
-  const on = await call('POST', ENABLE, { enabled: true },
-    bearer(security));
-  const now = await grantRefusal();
-  check('3. a token with admin:security turns it on', function () {
-    assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 400));
-    assert.strictEqual(on.body.enabled, true);
-    assert.ok(now && now !== OFF, now);
-  });
-  const grant = await call('POST', GRANT, { operation: 'pay' },
-    bearer(security));
-  check('4. a token with only admin:security does not grant', function () {
-    assert.strictEqual(grant.status, HttpStatus.FORBIDDEN,
-      grant.text.slice(0, 400));
-    noCode(grant.text);
-  });
-
-  const keep = await call('POST', ENABLE, { enabled: false });
-  const kept = await grantRefusal();
-  check('5. a token with admin:write does not turn it off', function () {
-    assert.strictEqual(keep.status, HttpStatus.FORBIDDEN,
-      keep.text.slice(0, 400));
-    assert.notStrictEqual(kept, OFF);
-  });
-  const off = await call('POST', ENABLE, { enabled: false },
-    bearer(security));
-  const last = await grantRefusal();
-  check('5. and a token with admin:security does', function () {
-    assert.strictEqual(off.status, HttpStatus.OK, off.text.slice(0, 400));
-    assert.strictEqual(last, OFF);
-  });
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'standing approvals (#3028)',
+    overrides: { 'mail.transport': 'off' } });
+  const w = await exchangeKit.world(BASE);
+  const bobName = 'std-bob-' + STAMP;
+  await registry.ensurePerson(BASE, bobName, w.password);
+  const alice = await portalSignin.signInToThePortal(BASE, w.username, null,
+    { password: w.password });
+  const bob = await portalSignin.signInToThePortal(BASE, bobName, null,
+    { password: w.password });
+  const plain = await offByDefault(w, alice);
+  await noWayIn(plain);
+  await policy();
+  await whoNames(plain);
+  await hundred(w, alice);
+  const agent = await limits(w, alice);
+  await payment(w, alice);
+  await heldAndFailed(w, alice, agent);
+  await ended(w, alice, bob, agent);
+  assert.ok(job.checks >= CHECKS, 'only ' + job.checks + ' checks ran');
+  await kit.admin(ROOT, '/realms/remove', { id: REALM });
+  log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
 }
 
-async function cleanup() {
-  log.debug('Entering cleanup().');
-  prefix = '';
-  if (realmMade) {
-    const answer = await call('POST', '/admin-api/realms/remove',
-      { id: REALM });
-    log.info('removed the realm ' + REALM + ' (' + answer.status + ')');
-  }
-  log.debug('Leaving cleanup().');
-}
-
-async function run() {
-  log.debug('Entering run().');
-  try {
-    await main();
-  } catch (e) {
-    log.debug('Caught in run(): ' + ((e && e.message) || e));
-    log.error('FAILED after ' + checks + ' check(s): ' +
-      ((e && e.stack) || e));
-    try {
-      await cleanup();
-    } catch (clean) {
-      log.debug('Caught in run(): ' +
-        ((clean && clean.message) || clean));
-      // The failure above is the verdict. Cleanup is said and left.
-      log.warn('could not clean up: ' +
-        ((clean && clean.message) || clean));
-    }
-    log.debug('Leaving run(). Failed.');
-    process.exit(1);
-  }
-  try {
-    await cleanup();
-  } catch (e) {
-    log.debug('Caught in run(): ' + ((e && e.message) || e));
-    log.warn('could not clean up: ' + ((e && e.message) || e));
-  }
-  log.info('Test completed successfully.');
-  log.debug('Leaving run().');
-  process.exit(process.exitCode || 0);
-}
-
-run();
+main().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

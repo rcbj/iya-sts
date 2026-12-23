@@ -210,7 +210,7 @@ then the policy they are held to, then how each is configured.
 [People](people.md) ·
 [Applications](applications.md): one application, whichever protocol it
 spoke ·
-[Policies](policies.md): the seven kinds, and how a named policy is chosen ·
+[Policies](policies.md): the eight kinds, and how a named policy is chosen ·
 [Service accounts](service-accounts.md) ·
 [Agents](agents.md) ·
 [LDAP](ldap.md) ·

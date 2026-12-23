@@ -25,6 +25,47 @@ model AgentPortalPaging {
   `total`?: integer;
 }
 
+model AgentPortalApprovalDetail {
+  `name`: string;
+  `value`: string;
+}
+
+@js(#{`description`:"What a person who approves this may let the agent repeat. Absent where the agent's policy allows none."})
+model AgentPortalRepeat {
+  @js(#{`description`:"The longest it may last, in days."})
+  `days`: integer;
+  @js(#{`description`:"The most runs, this one included."})
+  `runs`: integer;
+  @js(#{`description`:"Whether the person may choose fewer of either."})
+  `choose`: boolean;
+}
+
+model AgentPortalStandingLimit {
+  `name`: string;
+  @js(#{`description`:"The same as `value`, a number no larger than it, or anything."})
+  `limit`: "exact" | "up-to" | "any";
+  `value`: string;
+}
+
+@js(#{`description`:"Something this person let an agent repeat, or that an agent may repeat for them."})
+model AgentPortalStanding {
+  `id`: string;
+  `agentId`: string;
+  `agentName`: string;
+  `relationshipId`: string;
+  `operation`: string;
+  `resource`: string;
+  `limits`: AgentPortalStandingLimit[];
+  `scopes`: string[];
+  `audiences`: string[];
+  `chosenBy`: string;
+  @js(#{`description`:"The runs taken. The approved transaction itself is the first."})
+  `runs`: integer;
+  `maxRuns`: integer;
+  `at`: string;
+  `endsAt`: string;
+}
+
 @js(#{`description`:"One transaction an agent asks this person to approve."})
 model AgentPortalApprovalRow {
   `id`?: string;
@@ -40,7 +81,15 @@ model AgentPortalApprovalRow {
   `subject`?: string;
   @js(#{`description`:"`webauthn` needs a passkey or a security key."})
   `approval`?: "ciba" | "webauthn";
-  `paymentId`?: string;
+  @js(#{`description`:"The agent's own id for the transaction."})
+  `transactionId`?: string;
+  @js(#{`description`:"What the agent wants to do."})
+  `operation`?: string;
+  @js(#{`description`:"What it wants to do it to."})
+  `resource`?: string;
+  @js(#{`description`:"What else the agent said about it, exactly as sent."})
+  `details`?: AgentPortalApprovalDetail[];
+  @js(#{`description`:"Only a payment has a payee, an amount and a currency."})
   `payee`?: string;
   @js(#{`description`:"A decimal number as text, exactly as it is approved."})
   `amount`?: string;
@@ -48,6 +97,7 @@ model AgentPortalApprovalRow {
   `scopes`?: string[];
   `audiences`?: string[];
   `risk`?: string;
+  `repeat`?: AgentPortalRepeat;
   `answeredBy`?: string;
   `at`?: string;
   `expiresAt`?: string;
@@ -81,6 +131,10 @@ model AgentPortalTaskList {
   `kind`?: "tasks";
   `rows`?: AgentPortalApprovalRow[];
   `paging`?: AgentPortalPaging;
+  @js(#{`description`:"The standing approvals that are still good, newest first, at most fifty."})
+  `standing`?: AgentPortalStanding[];
+  @js(#{`description`:"How many there are."})
+  `standingTotal`?: integer;
 }
 
 model AgentPortalNoticeList {
@@ -188,7 +242,7 @@ model AgentPortalDelegationChanged {
     `operationId`:"getAgentApprovalTasks",
     `tags`:#["Approval tasks"],
     `summary`:"Approval tasks waiting for you",
-    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the payment, the payee, the amount and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
+    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
     `parameters`:#[
       #{
         `name`:"page",
@@ -254,8 +308,8 @@ op getAgentApprovalTasks(
   #{
     `operationId`:"answerAgentApproval",
     `tags`:#["Approval tasks"],
-    `summary`:"Approves or denies one agent transaction",
-    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
+    `summary`:"Approves or denies one agent transaction, or revokes a standing approval",
+    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
     `parameters`:#[
 
     ],
@@ -295,9 +349,17 @@ op getAgentApprovalTasks(
   })
 op answerAgentApproval(
   `requestBody/content/application~1json/schema`: {
-    `action`: "approve" | "deny";
-    @js(#{`description`:"The request's id.",`maxLength`:64})
+    `action`: "approve" | "deny" | "revoke";
+    @js(#{`description`:"The request's id, or the standing approval's.",`maxLength`:64})
     `id`: string;
+    @js(#{`description`:"With `approve`: let the agent repeat it."})
+    `standing`?: "yes";
+    @js(#{`description`:"For how many days, where the person may choose. Left out, the policy's.",`maxLength`:8})
+    `days`?: string;
+    @js(#{`description`:"How many runs, this one included, where the person may choose. Left out, the policy's.",`maxLength`:8})
+    `runs`?: string;
+    @js(#{`description`:"What a run may say for a detail: `exact:`, `up-to:` or `any:` and its name. A payment's payee and currency stay fixed, and its amount is a ceiling unless it is made exact."})
+    `limits`?: string | string[];
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{
