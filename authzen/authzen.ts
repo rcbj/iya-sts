@@ -938,7 +938,7 @@ class AuthzenSurface {
   evaluateBinding(body: unknown, caller: any, rows: any[], batchId: string,
                   where: string, plan: any, entry: any): ItemResult {
     const self = this;
-    const { log, config, audit, errorCodes } = this.deps;
+    const { log, config, audit } = this.deps;
     log.debug("Entering AuthzenSurface.evaluateBinding(). " + entry.kind);
     const failed = function (status: number, code: string,
                              message: string): ItemResult {
