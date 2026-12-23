@@ -35,7 +35,9 @@
 //      administrator lose the definition, the owner and an application keep
 //      theirs, and deleting the override puts the built-in rule back;
 //   F. a realm's own Admin Write sees every definition, Admin Read its own,
-//      and the realm's token is believed in no other realm (401).
+//      and the realm's token is believed in no other realm (401);
+//   G. an AuthZEN search source, run as a job, answers with the rights of
+//      the person who owns it and is refused for an application.
 //
 // NOT carried, and why: STS-REPORT-0044, the policy refusing the API to a
 // caller who holds a report role — the built-in document permits every
@@ -807,6 +809,81 @@ async function test() {
     assert.strictEqual(cwHere.status, HttpStatus.OK, brief(cwHere));
     assert.ok(cwHere.json.total >= 2, brief(cwHere));
     assert.strictEqual(crHere.json.total, 0, brief(crHere));
+  });
+
+  log.info("=== G. an AuthZEN search, as the job's owner ===");
+  // The rule names the owner and the application's identifier; only a person
+  // is asked about.
+  await ok(RB + "/admin-api/xacml/import-alfa", { name: "rap-search",
+    alfa: [
+      'namespace rapsearch {',
+      '    attribute act { category = actionCat',
+      '        id = "urn:oasis:names:tc:xacml:1.0:action:action-id"',
+      '        type = string }',
+      '    attribute protocol { category = environmentCat',
+      '        id = "urn:sts:xacml:protocol" type = string }',
+      '    attribute caller { category = environmentCat',
+      '        id = "urn:sts:xacml:authzen:caller" type = string }',
+      '    attribute app { category = environmentCat',
+      '        id = "urn:sts:xacml:authzen:application" type = string }',
+      '    policy rapSearchRoot {',
+      '        id = "urn:test:rapsearch-root"',
+      '        apply firstApplicable',
+      '        target clause protocol == "authzen"',
+      '        rule stocktake {',
+      '            permit',
+      '            target clause act == "stocktake"',
+      '            target clause app == "sts-report"',
+      '            target clause caller == "' + OWNER + '" or caller == "' +
+        APP + '"',
+      '        }',
+      '    }',
+      '}'].join("\n") }, "imported the search's policy");
+  const searched = async function (session) {
+    const made = await at(session, "POST", "/queries", {
+      source: "authzenResources", select: ["resourceId"], limit: 100,
+      format: "json", mode: "async",
+      where: { op: "and", args: [
+        { op: "eq", field: "subjectType", value: "user" },
+        { op: "eq", field: "subjectId", value: OWNER },
+        { op: "eq", field: "action", value: "stocktake" },
+        { op: "eq", field: "resourceType", value: "application" }] } });
+    assert.strictEqual(made.status, HttpStatus.ACCEPTED, brief(made));
+    const path = "/jobs/" + made.json.job.id;
+    let job = null;
+    for (let i = 0; i < 120; i += 1) {
+      job = (await at(session, "GET", path)).json.job;
+      if (!/^(queued|running)$/.test(job.status)) {
+        break;
+      }
+      await sleep(500);
+    }
+    return { job: job, result: await at(session, "GET", path + "/result") };
+  };
+  const asOwner = await searched(tOwner);
+  const asShared = await searched(tShared);
+  const asApp = await searched(tApp);
+  check("G1. a person's search answers what the policy permits that " +
+        "person", function () {
+    assert.strictEqual(asOwner.job.status, "completed",
+                       JSON.stringify(asOwner.job));
+    assert.strictEqual(asOwner.result.status, HttpStatus.OK,
+                       brief(asOwner.result));
+    assert.ok(asOwner.result.json.rows.some(function (row) {
+      return row.resourceId === APP;
+    }), brief(asOwner.result));
+    assert.strictEqual(asShared.job.status, "completed",
+                       JSON.stringify(asShared.job));
+    assert.deepStrictEqual(asShared.result.json.rows, []);
+  });
+  check("G2. an application's is refused", function () {
+    assert.strictEqual(asApp.job.status, "failed",
+                       JSON.stringify(asApp.job));
+    assert.strictEqual(asApp.job.error, "forbidden",
+                       JSON.stringify(asApp.job));
+    assert.ok(asApp.result.status >= HttpStatus.BAD_REQUEST &&
+              !(asApp.result.json || {}).rows,
+              brief(asApp.result));
   });
 
   log.info("=== the codes, off the audit log ===");
