@@ -247,7 +247,7 @@ shim) are in git history.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). Since #2220 the build stage also writes a pinned `cargo cyclonedx` SBOM of the package, which the image carries at `/usr/src/pep/sbom.cdx.json`: its `openssl-src` component is how the built-in OpenSSL's version is visible to a scan, and `tests/xacml_pep.js` holds `docs/v1.2.x/risky-components.md` to it. `Cargo.lock`'s advisories are the daily workflow's `cargo audit` (`.github/workflows/dependency-windows.yml`, not the merge-gating `rust` job, so a new advisory blocks no merge), with reviewed exceptions in `rust/.cargo/audit.toml`; the same workflow builds and scans this image. **Since #2854 the crates and both cargo tools come from `-fetch` stages** (`cargo-fetch`, `audit-fetch`, published as `mirror/fetch/xacml-pep-cargo` and `xacml-pep-audit`), and `build` compiles `--offline`; `tests/CLAUDE.md`, *THE fetch STAGES*, argues it. **A run of build-container.yml that can publish never takes the prebuilt crates** (only a push to develop does): the comment above its `pep-fetch` step argues it, `tests/release_gate.js` holds it. |
+| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). Since #2220 the build stage also writes a pinned `cargo cyclonedx` SBOM of the package, which the image carries at `/usr/src/pep/sbom.cdx.json`: its `openssl-src` component is how the built-in OpenSSL's version is visible to a scan, and `tests/xacml_pep.js` holds `docs/v1.3.x/risky-components.md` to it. `Cargo.lock`'s advisories are the daily workflow's `cargo audit` (`.github/workflows/dependency-windows.yml`, not the merge-gating `rust` job, so a new advisory blocks no merge), with reviewed exceptions in `rust/.cargo/audit.toml`; the same workflow builds and scans this image. **Since #2854 the crates and both cargo tools come from `-fetch` stages** (`cargo-fetch`, `audit-fetch`, published as `mirror/fetch/xacml-pep-cargo` and `xacml-pep-audit`), and `build` compiles `--offline`; `tests/CLAUDE.md`, *THE fetch STAGES*, argues it. **A run of build-container.yml that can publish never takes the prebuilt crates** (only a push to develop does): the comment above its `pep-fetch` step argues it, `tests/release_gate.js` holds it. |
 | `enforcement_cases.json` | **Section 7.2 as a table**, the seven cases BOTH enforcement points are held to — see *The enforcement rule*. |
 | `authzen_cases.json` | **The AuthZEN mapping contract as a table** (#1179): the catalogue values and requests the service's `authzen/` and this container's port are BOTH held to — see *The AuthZEN edge PDP*. |
 | `certs/` | The compose files' default certificate mount; empty and gitignored. |
@@ -567,6 +567,26 @@ choices it makes:
   rotation refetch) for 64 invented `kid`s, one for a failing set. The path
   is a private const, not a `pub const *_PATH`, because `tests/model_pep.js`
   reads those as paths this PEP SERVES.
+* **The key set is fetched BY THE POLL, not by the nudge (#2559,
+  2026-12-20).** `admit()` runs before `POST /notify` is answered, so a
+  fetch there put a round trip to the PDP (two, on an unknown `kid`) inside
+  the PDP's own `xacml.pepNotifyTimeoutMs`, 2000 ms by default. The first
+  nudge after a start, and the first after every five-minute expiry, paid
+  it: on a loaded cluster run it took longer than the bound, and the PDP
+  correctly recorded a nudge this PEP went on to act on as *did not answer
+  within 2000ms*. `Pep::warm_nudge_keys()`, called after each poll's pull,
+  asks `NudgeAuth::warm()` → `Authenticator::refresh_ahead()`: while this
+  PEP is registered and has a notify URL in force, a set that is missing or
+  has less than `warm_ahead()` of its life left (two poll intervals, at
+  least a minute, at most half the TTL) is fetched with nobody waiting —
+  the same single flight, the same floor after a failure, and a failure
+  said at debug (`STS-XPEP-0088`) because nobody is waiting on it. What a
+  nudge is verified against is unchanged: a fresh set, and one refetch for
+  an unknown `kid`, so a key rotation still costs the first nudge after it
+  a fetch. `a_warmed_key_set_answers_a_nudge_without_a_fetch` holds it.
+  **The service's 2000 ms was right and is unchanged**: the PEP's contract
+  is to answer at once and pull afterwards, and a round trip to the PDP is
+  not "at once".
 * **The algorithm**: `jwt::SUPPORTED` (RS, PS, ES, 256–512), the header
   `typ` `pep-nudge+jwt` (so an ID Token the realm issued to a client named
   like this PEP is not a nudge). The service signs with the first of its
@@ -835,7 +855,7 @@ What scaling DOES involve is the credential choice, and it is the PDP's
 register that makes it a choice: one certificate is one row, and a heartbeat
 replaces the row's notify URL and counters, so instances sharing a
 certificate show as one row that flips between them and are nudged one at a
-time. `docs/v1.2.x/remote-pep.md`, *Running more than one*, is where that is told to
+time. `docs/v1.3.x/remote-pep.md`, *Running more than one*, is where that is told to
 an operator; it is not repeated here.
 
 ---
@@ -1226,7 +1246,7 @@ not applying.
   (types, action, caller, application, request id, never a value) saying it
   was forwarded, with the code when it failed. `GET /`'s
   `catalogue.fgaApplications` is a COUNT — `GET /` answers anybody.
-* **WHAT THE OPERATOR OWES**, in `docs/v1.2.x/remote-pep.md`: the PEP's own entry
+* **WHAT THE OPERATOR OWES**, in `docs/v1.3.x/remote-pep.md`: the PEP's own entry
   (the one its certificate is stored on, already holding REMOTE_PEPS) holds
   AUTHZEN_PEPS and has every enforcing application its callers ask about in
   its scope; and the realm's door admits a certificate. **Since #1210 the

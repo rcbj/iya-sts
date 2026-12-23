@@ -2172,16 +2172,16 @@
     "text": "Algorithmes XML acceptés"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "f07a60b578ecd560",
-    "text": "Les SignatureMethod XML que ce domaine accepte, sur les requêtes et métadonnées de SP, les assertions RFC 7522, les assertions de partenaires et WS-Security. **Vide, la valeur par défaut, accepte tout ce qu’il vérifie par ailleurs.** En mode produit, toutefois, une méthode faible (RIPEMD-160) est refusée à moins que cette liste ne la nomme. `saml.allowSha1Signatures` décide toujours de SHA-1, et une méthode SHA-1 listée est refusée tant qu’il est désactivé."
+    "en": "489aab85994dfd63",
+    "text": "Les SignatureMethod XML que ce domaine accepte, sur les requêtes et métadonnées de SP, les assertions RFC 7522, les assertions de partenaires et WS-Security. **Vide, la valeur par défaut, accepte tout ce qu’il vérifie par ailleurs.** En mode produit, toutefois, une méthode faible (RIPEMD-160, SHA-224, SHA3-224) est refusée à moins que cette liste ne la nomme. `saml.allowSha1Signatures` décide toujours de SHA-1, et une méthode SHA-1 listée est refusée tant qu’il est désactivé."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Condensats XML acceptés"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "3475a8dc85b29c68",
-    "text": "Les DigestMethod XML que ce domaine accepte. **Vide, la valeur par défaut, accepte tous ceux qu’il calcule.** En mode produit, toutefois, RIPEMD-160 est refusé à moins que cette liste ne le nomme. `saml.allowSha1Signatures` décide toujours de SHA-1."
+    "en": "a436dda86f1a984a",
+    "text": "Les DigestMethod XML que ce domaine accepte. **Vide, la valeur par défaut, accepte tous ceux qu’il calcule.** En mode produit, toutefois, un condensat faible (RIPEMD-160, SHA-224, SHA3-224) est refusé à moins que cette liste ne le nomme. `saml.allowSha1Signatures` décide toujours de SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
@@ -7559,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Une session TLS reprise ne transmet à ce service que le certificat client ; la chaîne qu’a vérifiée sa poignée de main complète est répliquée depuis le nœud qui l’a vue. Lorsqu’une session reprend ici avant l’arrivée de cette chaîne, une requête l’attend jusqu’à ce nombre de millisecondes, en interrogeant le stockage entre-temps ; au-delà, elle continue sans elle, et un contrôle de révocation qui a besoin de la chaîne répond comme il le ferait pour une chaîne qu’il ne peut pas construire. 0 n’attend jamais."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Accepter les certificats client signés en SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "Indique si le mode produit accepte une chaîne de certificats client TLS dans laquelle le certificat feuille, ou un certificat au-dessus autre que l'ancre, est signé sur SHA-224 ou SHA3-224, un hachage offrant 112 bits de résistance aux collisions là où une signature en exige 256 (ASVS 5.0.0 11.4.3). Désactivé, la valeur par défaut, une telle chaîne est traitée comme non vérifiée (STS-TLS-0104), un tel X509-SVID est refusé (STS-SPIFFE-0160) et un tel certificat transmis est refusé. Activé, les trois l'acceptent, et chaque certificat ainsi accepté est journalisé une fois comme faible (STS-TLS-0105). Ce réglage n'existe que pour un partenaire dont l'autorité de certification ne peut pas encore réémettre en SHA-256 ou mieux : laissez-le désactivé, et désactivez-le de nouveau dès que le partenaire a réémis. Le mode développement accepte ces chaînes quelle que soit la valeur de ce réglage."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Fichier des ancres de confiance des certificats client"
@@ -10840,16 +10848,24 @@
     "text": "Empreinte du navigateur à la connexion"
   },
   "risk.fingerprinting|description": {
-    "en": "c6db23a8c4d1999b",
-    "text": "DÉSACTIVÉ PAR DÉFAUT (#62 P6). Activé, l’écran de connexion exécute un script, FingerprintJS (MIT ; il n’envoie rien nulle part), qui calcule un identifiant à partir de ce qu’expose le navigateur et le place dans le formulaire ; le service ne conserve qu’un condensat à clé, et un navigateur depuis lequel cette personne ne s’est jamais connectée constitue le signal new-device (x2). Une empreinte de navigateur est une donnée personnelle : réalisez l’analyse d’impact relative à la protection des données décrite dans docs/v1.2.x/risk-scoring.md, et informez les personnes qui se connectent, avant de l’activer. Par domaine, comme chaque paramètre."
+    "en": "8a22f27da3a33b19",
+    "text": "DÉSACTIVÉ PAR DÉFAUT (#62 P6). Activé, l’écran de connexion exécute un script, FingerprintJS (MIT ; il n’envoie rien nulle part), qui calcule un identifiant à partir de ce qu’expose le navigateur et le place dans le formulaire ; le service ne conserve qu’un condensat à clé, et un navigateur depuis lequel cette personne ne s’est jamais connectée constitue le signal new-device (x2). Une empreinte de navigateur est une donnée personnelle : réalisez l’analyse d’impact relative à la protection des données décrite dans docs/v1.3.x/risk-scoring.md, et informez les personnes qui se connectent, avant de l’activer. Par domaine, comme chaque paramètre."
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
     "text": "Refuser les mots de passe connus de fuites de données"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
+    "en": "8a3d4d385f3409ba",
+    "text": "En mode produit, un mot de passe en cours de définition est vérifié auprès de Pwned Passwords de Have I Been Pwned par k-anonymat (#62 P6, NIST SP 800-63B section 3.1.1.2) : les cinq premiers caractères de son SHA-1 sont envoyés à risk.breachApiUrl, et un mot de passe apparu dans une fuite est refusé. Le mot de passe lui-même ne quitte jamais ce service. Un mot de passe figurant sur la liste fournie des dix mille mots de passe les plus courants est refusé sans rien demander, si bien que le contrôle fonctionne même sans accès sortant. Une API injoignable laisse définir le mot de passe sans contrôle plutôt que de le refuser, sauf si risk.breachCheckFailClosed est activé. Également vérifié à la connexion (risk.breachCheckAtSignIn). Le mode développement ne vérifie aucun mot de passe."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Refuser un mot de passe que le service de fuites n'a pas pu vérifier"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Désactivé, la valeur par défaut dans tous les modes : un mot de passe défini pendant que risk.breachApiUrl ne répond pas est défini sans contrôle (STS-AUTHN-0224) une fois passée la liste fournie des mots de passe courants, de sorte qu'une panne n'empêche jamais personne de changer de mot de passe. Activé, il est refusé avec une phrase demandant de réessayer (STS-AUTHN-0646), et personne ne peut définir de mot de passe tant que le service est injoignable. Uniquement avec risk.breachCheck activé, en mode produit."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",
@@ -13492,8 +13508,8 @@
     "text": "Adresse d’expédition"
   },
   "mail.from|description": {
-    "en": "516eba44a1ff7127",
-    "text": "L’adresse depuis laquelle chaque message est envoyé. Vide signifie `no-reply@` suivi du domaine DNS du domaine. Le fournisseur doit être autorisé à envoyer en son nom : une identité vérifiée dans SES, une adresse MailFrom d’un domaine connecté dans Azure, la boîte aux lettres usurpée par délégation (ou l’un de ses alias d’envoi) pour Gmail — et SPF, DKIM et DMARC pour son domaine sont le sujet de docs/v1.2.x/mail.md."
+    "en": "9dcc1eecebfc77b1",
+    "text": "L’adresse depuis laquelle chaque message est envoyé. Vide signifie `no-reply@` suivi du domaine DNS du domaine. Le fournisseur doit être autorisé à envoyer en son nom : une identité vérifiée dans SES, une adresse MailFrom d’un domaine connecté dans Azure, la boîte aux lettres usurpée par délégation (ou l’un de ses alias d’envoi) pour Gmail — et SPF, DKIM et DMARC pour son domaine sont le sujet de docs/v1.3.x/mail.md."
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -13628,8 +13644,8 @@
     "text": "Algorithme DKIM"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "ad612be778028551",
-    "text": "`rsa-sha256` (RFC 6376 ; une clé de 2048 bits ou plus, selon le RFC 8301) ou `ed25519-sha256` (RFC 8463). De nombreux destinataires ne vérifient encore que RSA ; un domaine qui passe à Ed25519 publie donc les deux et signe deux fois ailleurs. DKIM n’a encore aucun algorithme post-quantique enregistré ; docs/v1.2.x/mail.md le signale."
+    "en": "e6d33cf4172a7c6e",
+    "text": "`rsa-sha256` (RFC 6376 ; une clé de 2048 bits ou plus, selon le RFC 8301) ou `ed25519-sha256` (RFC 8463). De nombreux destinataires ne vérifient encore que RSA ; un domaine qui passe à Ed25519 publie donc les deux et signe deux fois ailleurs. DKIM n’a encore aucun algorithme post-quantique enregistré ; docs/v1.3.x/mail.md le signale."
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -13892,16 +13908,16 @@
     "text": "La réinitialisation en libre-service exige une adresse vérifiée"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "67e012b0195da1cf",
-    "text": "N’envoyer un lien de réinitialisation en libre-service qu’à une adresse que la personne a VÉRIFIÉE (par un lien qu’elle a suivi depuis celle-ci). Activé par défaut, car le lien donne le compte : une adresse écrite par une importation ou un flux de provisionnement, et que personne n’a jamais prouvée, n’est pas un endroit où l’envoyer. **Le désactiver est un réglage plus faible**, pour un annuaire dont les adresses sont considérées comme fiables telles qu’écrites ; docs/v1.2.x/mail.md porte l’avertissement."
+    "en": "94b99c48b401c71a",
+    "text": "N’envoyer un lien de réinitialisation en libre-service qu’à une adresse que la personne a VÉRIFIÉE (par un lien qu’elle a suivi depuis celle-ci). Activé par défaut, car le lien donne le compte : une adresse écrite par une importation ou un flux de provisionnement, et que personne n’a jamais prouvée, n’est pas un endroit où l’envoyer. **Le désactiver est un réglage plus faible**, pour un annuaire dont les adresses sont considérées comme fiables telles qu’écrites ; docs/v1.3.x/mail.md porte l’avertissement."
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "La réinitialisation en libre-service exige un code de récupération"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "7ead107e5d7bd5f5",
-    "text": "Le formulaire de mot de passe oublié demande le NOM D’UTILISATEUR, l’ADRESSE vérifiée du compte et l’un des CODES DE RÉCUPÉRATION de la personne, et n’envoie un lien de réinitialisation que si les trois sont corrects — le code est alors consommé. Chaque combinaison reçoit la même phrase en réponse. **Le désactiver est un réglage plus faible** : le formulaire revient à un seul champ (un nom d’utilisateur ou l’adresse), et une réinitialisation est alors aussi forte que la boîte aux lettres à laquelle elle est envoyée — ce que NIST SP 800-63B-4 autorise pour la récupération, et contre quoi docs/v1.2.x/mail.md met en garde. Une personne qui ne détient aucun code de récupération ne peut pas réinitialiser elle-même son mot de passe tant que ce paramètre est activé ; un administrateur le peut."
+    "en": "4980a22fbeec97ac",
+    "text": "Le formulaire de mot de passe oublié demande le NOM D’UTILISATEUR, l’ADRESSE vérifiée du compte et l’un des CODES DE RÉCUPÉRATION de la personne, et n’envoie un lien de réinitialisation que si les trois sont corrects — le code est alors consommé. Chaque combinaison reçoit la même phrase en réponse. **Le désactiver est un réglage plus faible** : le formulaire revient à un seul champ (un nom d’utilisateur ou l’adresse), et une réinitialisation est alors aussi forte que la boîte aux lettres à laquelle elle est envoyée — ce que NIST SP 800-63B-4 autorise pour la récupération, et contre quoi docs/v1.3.x/mail.md met en garde. Une personne qui ne détient aucun code de récupération ne peut pas réinitialiser elle-même son mot de passe tant que ce paramètre est activé ; un administrateur le peut."
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",

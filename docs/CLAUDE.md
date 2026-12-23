@@ -6,7 +6,7 @@ The user-facing documentation, published as a GitHub Pages site by
 ## The versioned site (2026-11-17)
 
 **The site is versioned, one folder per release LINE, and the pages
-being written are in `v1.2.x/`.** Every page name below (`error-codes.md`,
+being written are in `v1.3.x/`** (`v1.2.x/` until 1.2.0 shipped). Every page name below (`error-codes.md`,
 `openapi/`, `debugger/`, ...) is a path inside that folder. What stays at
 this root is the Jekyll machinery the versions share and nothing else:
 `_config.yml`, `_layouts/`, `_includes/`, `_data/`, `assets/main.scss`,
@@ -25,14 +25,20 @@ the versions.
   release. `_data/navigation/v1-0-0.yml` is main's `navigation.yml` from
   the same commit, with only its header comment changed.
 * **A RELEASE LINE IS NAMED `M.N.x`, AND SO IS ITS FOLDER** (rcbj,
-  2026-12-17: "Refer to it as 1.1.x, 1.2.x"). The 1.2 pages are
-  `v1.2.x/` and the 1.1 pages `v1.1.x/`; they were `v1.2.0/` and
-  `v1.1.0/` until that day. A line's patch releases (1.1.1, 1.1.2) share
+  2026-12-17: "Refer to it as 1.1.x, 1.2.x"). The 1.3 pages are
+  `v1.3.x/`, the 1.2 pages `v1.2.x/` and the 1.1 pages `v1.1.x/`; the
+  last two were `v1.2.0/` and `v1.1.0/` until that day. A line's patch releases (1.1.1, 1.1.2) share
   its folder and change nothing in it: each adds its own page under
   `release-notes/`. Where text names the documentation set (a label, a
-  heading, the switcher, the landing page) it says `1.2.x`; where it
+  heading, the switcher, the landing page) it says `1.3.x`; where it
   names a release (`## 1.2.0`, "since 1.1.0", an upgrade) it keeps the
   number. `v1.0.0/` keeps its name: 1.0 has no line of its own.
+* **`v1.2.x/` IS THE 1.2.x LINE**, the first LTS line: a snapshot of
+  this folder at the `v1.2.0` tag, taken when develop moved on to 1.3.0.
+  It is frozen as `v1.1.x/` is (below), and its sidebar is
+  `_data/navigation/v1-2-x.yml` from the same tag. Whether its overview
+  and sidebar follow the latest's layout, as 1.1.x's do, is not decided:
+  `tests/docs_layout.js` holds 1.1.x only.
 * **`v1.1.x/` IS THE 1.1.x LINE**: a snapshot of this folder at the
   `v1.1.0` tag (13122f15e, which is main when 1.1.0 shipped). Its text is
   not edited, regenerated or checked, for the same reason as `v1.0.0/`,
@@ -45,12 +51,12 @@ the versions.
   (rcbj, 2026-11-17: deliberately simple, to be made cleverer later).
   `common/error_codes.js --docs`, `tests/tools/regenerate-openapi-pages.sh`,
   `tests/tools/regenerate-model-docs.sh` and `common/certificate_trust.ts`
-  write into `v1.2.x/`, and the tests that read a page read it there. Each
+  write into `v1.3.x/`, and the tests that read a page read it there. Each
   names the folder once, as a literal; there is no version-aware machinery.
 * **The service links to its OWN version's folder**:
   `common/web_doc_links.ts`'s `ORIGIN`, the footer (`common/web_footer.ts`)
   and the front door (`home/home.ts`) name
-  `https://rcbj.github.io/iya-sts/v1.2.x/`.
+  `https://rcbj.github.io/iya-sts/v1.3.x/`.
 * **The sidebar is version-aware.** `_includes/version.html` reads the
   version from the page's first path segment, against
   `_data/versions.yml` (newest first; the first row is the latest).
@@ -58,14 +64,14 @@ the versions.
   `_data/navigation/<nav>.yml` with every `url` prefixed by the folder, so
   a url in a navigation file is the page's address INSIDE its version
   (`/configuration.html`), the API reference's `/api/` included. The
-  latest's data file is named `v1-2-x.yml`, not `v1.2.x.yml`, because
+  latest's data file is named `v1-3-x.yml`, not `v1.3.x.yml`, because
   Jekyll drops the dots from a data file's name when it makes the key.
-  The older versions keep `v1-1-x.yml` and `v1-0-0.yml`. The header carries the switcher: the version
+  The older versions keep `v1-2-x.yml`, `v1-1-x.yml` and `v1-0-0.yml`. The header carries the switcher: the version
   read, and each other one linked to the same page when it has it and to
   its overview when it does not. A row's `status`, when it has one, is
   drawn beside that version in the switcher (`_data/versions.yml`). A
   row's `lts: true` marks a long-term support line (rcbj, 2026-12-19,
-  #2992; `v1.2.x/support-policy.md` is the policy): the switcher, the
+  #2992; `v1.3.x/support-policy.md` is the policy): the switcher, the
   landing list, `release-notes/index.md` and the layout's line on a
   release's own notes page draw **LTS** beside it. Unlike `status`, it
   stays on the row when the version ships. A
@@ -111,13 +117,15 @@ the versions.
   hand edit; a real top-level page (`index.md`, `api/index.html`) is
   never overwritten.
 
-**Making the next release's snapshot** (when 1.2.0 ships and develop moves
-on to 1.3): `git mv` the pages in `v1.2.x/` to `v1.3.x/` and restore
-`v1.2.x/` from the `v1.2.0` tag, which is what `v1.1.x/` was made from
-for 1.1.0. The 1.2.x line then gets its patch notes as 1.1.x does
-(above). Add the new row at the TOP of `_data/versions.yml` and its
+**Making the next release's snapshot** (done for 1.2.0, when develop
+moved on to 1.3; next when 1.3.0 ships and develop moves on to 1.4, with
+the numbers moved up one): `git mv` the pages in `v1.2.x/` to `v1.3.x/`
+and restore `v1.2.x/` from the `v1.2.0` tag, which is what `v1.1.x/` was
+made from for 1.1.0. The 1.2.x line then gets its patch notes as 1.1.x
+does (above). Add the new row at the TOP of `_data/versions.yml` and its
 `_data/navigation/<nav>.yml`, drop `status` from the row that just
-shipped, and repoint every reference to the latest
+shipped and give it the release's tag as its `ref`, and repoint every
+reference to the latest
 folder: `git grep -n 'docs/v1\.2\.x'` and `git grep -n 'iya-sts/v1\.2\.x'`
 find them, and so does a path joined as `'docs', 'v1.2.x'` (generators,
 tests, `REUSE.toml`, the prose catalogs, the `CLAUDE.md` files, the
@@ -149,21 +157,25 @@ section, under the front matter `title`, `release` and `release_order`
 prerelease; a page outside every version folder draws them in its
 sidebar; and each version's sidebar item *Release notes* is `root: true`,
 an item `_includes/sidebar.html` does not prefix with the folder.
-A line's old `release-notes.md` (`v1.2.x/`, `v1.1.x/`, `v1.0.0/`, frozen
+A line's old `release-notes.md` (`v1.3.x/`, `v1.2.x/`, `v1.1.x/`, `v1.0.0/`, frozen
 or not) is a page that sends the reader to `release-notes/`, and to the
 line's release page when the address carries a `#` section, so no link a
 search engine or a frozen page holds is lost. A link in a release's page
 names a line's page as `../v1.1.x/ldap.md`.
 
 **A change to the release being written adds a FILE of its own and never
-edits `release-notes/v1.2.0.md`.** Almost every pull request that dropped
+edits `release-notes/v1.3.0.md`** (`v1.2.0.md` until 1.2.0 shipped).
+Almost every pull request that dropped
 out of the develop merge queue on 2026-11-24/25 dropped on a conflict in
 that page, because every change appended at the same spot. The file is
-`_release_notes/v1.2.0/<issue>-<slug>.md` (the slug a few lowercase words
+`_release_notes/v1.3.0/<issue>-<slug>.md` (the slug a few lowercase words
 of the title, hyphenated). That folder keeps the RELEASE's number, not the
-line's: it holds the notes of release 1.2.0, which the `## 1.2.0` section
-of `release-notes/v1.2.0.md` gathers, and it goes when that release is
-folded in.
+line's: it holds the notes of release 1.3.0, which the `## 1.3.0` section
+of `release-notes/v1.3.0.md` gathers, and it goes when that release is
+folded in. **The first note of a release makes its folder**: git keeps no
+empty one, so between develop's move to a release and its first note the
+page's loop names a folder that is not there, which `tests/release_notes.js`
+allows (and folding such a page is refused).
 
 ```markdown
 ---
@@ -172,8 +184,8 @@ kind: security
 issue: 2220
 pr: 2236
 ---
-The paragraph or paragraphs you would have written under 1.2.0, in
-markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
+The paragraph or paragraphs you would have written under 1.3.0, in
+markdown. A link is relative to `docs/v1.3.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
 * **`kind`** is one of `security`, `behaviour-change`, `added`,
@@ -201,15 +213,15 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
   request there, or `"none — "` and why none does. It is decided when the
   fix is written, so a patch release is never assembled by searching
-  develop's history (`v1.2.x/branching.md`, *Security fixes and older
+  develop's history (`v1.3.x/branching.md`, *Security fixes and older
   releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
   outline); `####` is fine, and is drawn as `#####` under the note's own
   `####`. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the
-  `release_notes` collection with `output: false`, and the `## 1.2.0`
+  `release_notes` collection with `output: false`, and the `## 1.3.0`
   section of the page is a Liquid loop over the notes under
-  `_release_notes/v1.2.0/`, drawn by group (above) and by issue number
+  `_release_notes/v1.3.0/`, drawn by group (above) and by issue number
   within a group. Two notes of one issue come in no fixed order. The
   page's "On this page" list shows `h2` and `h3` only, so it lists the
   release and its groups, not the notes, which is what rcbj asked for.
@@ -273,7 +285,7 @@ reader should look for.
 and `nav_order`. Jekyll's `minima` theme renders it. The search index is the
 one file a script writes, and it writes it into the built site rather than
 into this directory (*Search*, below). The page of the release being
-written, `release-notes/v1.2.0.md`, is the one page that is ASSEMBLED, by Jekyll itself and not by a script here
+written, `release-notes/v1.3.0.md`, is the one page that is ASSEMBLED, by Jekyll itself and not by a script here
 (*Release notes*, above).
 
 **ONE PAGE IS GENERATED, AND IT IS THE EXCEPTION THAT PARAGRAPH NOW NAMES.**

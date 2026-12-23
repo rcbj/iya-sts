@@ -293,6 +293,61 @@ impl Authenticator {
         if let Some(keys) = self.held_answer(uri, force, Some(asked)) {
             return keys;
         }
+        self.fetch(uri, force, false).await
+    }
+
+    /// FETCHED AHEAD OF NEED (#2559): an ordinary fetch, made while
+    /// nobody waits on it, when no key set is held for `uri` or the one
+    /// held has less than `ahead` of its life left — so a caller that
+    /// cannot afford a round trip to the PDP (a nudge, which must be
+    /// answered inside the PDP's `xacml.pepNotifyTimeoutMs`) finds the
+    /// set fresh. The same single flight as [`Self::keys`], and the same
+    /// floor after a failure, so a PDP that is down is not asked more
+    /// often for being warmed. A failure here is said at debug: the
+    /// caller that needs the set still says it at warn when it fetches.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn refresh_ahead(&self, uri: &str, ahead: Duration) {
+        if uri.is_empty() || !self.due(uri, ahead) {
+            return;
+        }
+        let _flight = self.fetching.lock().await;
+        // Again under the flight: a fetch it waited for may have brought
+        // a fresh set, or failed and set the floor.
+        if !self.due(uri, ahead) {
+            return;
+        }
+        self.fetch(uri, false, true).await;
+    }
+
+    /// Whether [`Self::refresh_ahead`] should fetch: nothing held for
+    /// `uri`, or less than `ahead` of the held set's life left, and no
+    /// failed attempt within [`FORCED_REFETCH_FLOOR`].
+    fn due(&self, uri: &str, ahead: Duration) -> bool {
+        let failed_recently = lock(&self.attempt)
+            .as_ref()
+            .filter(|a| a.uri == uri)
+            .is_some_and(|a| a.failed && a.at.elapsed() < FORCED_REFETCH_FLOOR);
+        if failed_recently {
+            return false;
+        }
+        let ttl = Duration::from_millis(
+            self.jwks_ttl_ms.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        match lock(&self.jwks).as_ref().filter(|c| c.uri == uri) {
+            None => true,
+            Some(cache) => cache.fetched.elapsed() + ahead >= ttl,
+        }
+    }
+
+    /// The fetch itself, made under the flight. `quiet` says a failure at
+    /// debug rather than warn (a fetch ahead of need, which nobody is
+    /// waiting on).
+    async fn fetch(
+        &self,
+        uri: &str,
+        force: bool,
+        quiet: bool,
+    ) -> Arc<Vec<Key>> {
         if uri.is_empty() {
             return Arc::new(Vec::new());
         }
@@ -316,14 +371,29 @@ impl Authenticator {
             failed: fetched.is_none(),
         });
         let Some(keys) = fetched else {
+            let why = answer
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("HTTP {}", answer.status));
+            if quiet {
+                tracing::debug!(
+                    "{}xacml-pep: the realm's JWKS could not be fetched ahead \
+                     of need ({}); {}.",
+                    tag("STS-XPEP-0088"),
+                    why,
+                    if held.is_some() {
+                        "the keys fetched before are kept"
+                    } else {
+                        "it is asked again when it is needed"
+                    }
+                );
+                return held.unwrap_or_default();
+            }
             tracing::warn!(
                 "{}xacml-pep: the realm's JWKS could not be fetched ({}); \
                  {}.",
                 tag("STS-XPEP-0088"),
-                answer
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| format!("HTTP {}", answer.status)),
+                why,
                 if held.is_some() {
                     "the keys fetched before are kept"
                 } else {

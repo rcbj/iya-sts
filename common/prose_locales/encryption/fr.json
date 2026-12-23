@@ -128,12 +128,12 @@
     "text": "Quiconque les détient peut créer, modifier et supprimer des comptes chez le fournisseur d’identité distant. Scellés au repos lorsque les clés sont persistées et MASQUÉS à tout lecteur, comme l’identifiant d’une destination de secrets : ouverts uniquement pour la requête qui les utilise."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Les paires de clés de signature d’assertion que `/admin/pki` émet pour une PERSONNE — `stsAssertionPrivateKey` (2026-09-11) et, pour RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "La moitié privée d’une paire de clés de signature d’assertions qu’une version ANTÉRIEURE a émise pour une PERSONNE — `stsAssertionPrivateKey` et, pour la RFC 7522, `stsSamlAssertionPrivateKey`. Depuis #3036, la paire de clés d’une personne est remise une seule fois et sa moitié privée n’est pas stockée"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Le même mécanisme que celui de l’application ci-dessus, et délibérément pas un nouveau, avec une différence qui tient aux deux détenteurs : la clé privée d’une application est OUVERTE pour un lecteur passé par `applications.js`, et rien n’affiche l’entrée d’une personne par un module qui ouvrirait la sienne — celle-ci est donc remise UNE SEULE FOIS, par l’acte qui la crée, et n’est plus ensuite que du texte chiffré partout. L’alternative était une page de console qui afficherait la clé privée d’une personne à chaque visite."
+    "en": "872f5df65ed47dd8",
+    "text": "Le même mécanisme que celui de l’application ci-dessus. Rien ne l’ouvre pour s’en servir : seules les portes d’émission et de révocation, pour savoir à quelle paire de clés une valeur appartient afin de la garder ou de l’écarter. Une copie est laissée en place plutôt que supprimée à la mise à niveau, par décision du propriétaire sur #3036, et part avec sa paire de clés."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",
@@ -236,8 +236,8 @@
     "text": "IL Y A UNE SEULE CLÉ DE CHIFFREMENT DE CLÉ POUR CE SERVICE, ET NON UNE PAR DOMAINE DE CONFIANCE, ET UNE CLÉ DE CHIFFREMENT DES DONNÉES PAR DOMAINE ET PAR CLASSE DE DONNÉES (#391). Aucune clé de chiffrement des données n’est partagée entre domaines ; une valeur d’un domaine n’est donc jamais scellée sous une clé sous laquelle le sont les valeurs d’un autre domaine. Mais chaque clé de chiffrement des données est enveloppée sous l’unique clé de chiffrement de clé ; un domaine n’est donc PAS une frontière indépendante au repos : quiconque peut lire cette clé peut désenvelopper les clés de données de tous les domaines, et la renouveler ré-enveloppe celles de tous les domaines à la fois."
   },
   "encryption.notes.storage": {
-    "en": "dfdf2347542c87cf",
-    "text": "TOUT CE QUI NE FIGURE PAS DANS LA TABLE CI-DESSUS EST EN CLAIR DANS LE MAGASIN — les entrées d’annuaire, les groupes, les applications, les domaines et les paramètres, et en mode développement presque tout. Ce service scelle les identifiants et les clés privées et rien d’autre, délibérément : le chiffrement au niveau des colonnes laisse le texte en clair dans le journal d’écriture anticipée, dans les fichiers temporaires lorsqu’un tri déborde, dans un pg_dump, sur les réplicas et dans les journaux de requêtes ; la couche qui couvre un magasin entier se situe donc SOUS la base de données plutôt qu’à l’intérieur. Cette couche relève de l’opérateur — LUKS ou un jeu de données ZFS chiffré sous PGDATA, un disque cloud avec une clé gérée par le client, ou l’un des forks de PostgreSQL qui disposent de TDE, puisque la version communautaire n’en a pas. docs/v1.2.x/encryption-at-rest.md est la description des options rédigée par ce dépôt."
+    "en": "1d35c80f8a7d3b51",
+    "text": "TOUT CE QUI NE FIGURE PAS DANS LA TABLE CI-DESSUS EST EN CLAIR DANS LE MAGASIN — les entrées d’annuaire, les groupes, les applications, les domaines et les paramètres, et en mode développement presque tout. Ce service scelle les identifiants et les clés privées et rien d’autre, délibérément : le chiffrement au niveau des colonnes laisse le texte en clair dans le journal d’écriture anticipée, dans les fichiers temporaires lorsqu’un tri déborde, dans un pg_dump, sur les réplicas et dans les journaux de requêtes ; la couche qui couvre un magasin entier se situe donc SOUS la base de données plutôt qu’à l’intérieur. Cette couche relève de l’opérateur — LUKS ou un jeu de données ZFS chiffré sous PGDATA, un disque cloud avec une clé gérée par le client, ou l’un des forks de PostgreSQL qui disposent de TDE, puisque la version communautaire n’en a pas. docs/v1.3.x/encryption-at-rest.md est la description des options rédigée par ce dépôt."
   },
   "encryption.notes.keyResidency": {
     "en": "612d0883b63631fd",

@@ -1827,6 +1827,84 @@ class WebKit {
     }
   };
 
+  // WHAT A RETURN ADDRESS IS USED FOR (#1649).
+  //
+  // The schema `what` says how the value is stored and which request it is
+  // matched against. It does not say what the address is FOR, and on this
+  // grid that sentence is only a truncated `title`. A title is unreachable
+  // from a keyboard, invisible on a touch screen and unread by most screen
+  // readers (`tip()`, above). A setting's description may live only in a
+  // tooltip, because the same text is on the config JSON, the management
+  // API and the configuration page. These sentences have no such door, so
+  // the cell draws them.
+  //
+  // English on purpose, the way `row.what` is drawn (#539). The words around
+  // a field are translated; the attribute's own sentence is not. A catalog
+  // key here would have to be copied into every locale for eight lines of
+  // operator prose.
+  //
+  // The four `redirectAttribute` values, then the two other browser returns
+  // and the two logout endpoints. A family with an empty redirect attribute
+  // is absent: inventing a redirect URI for it would invent a fact.
+  static readonly FIELD_USE_NOTES: Record<string, string> = {
+    oauthRedirectUri:
+      'Where the browser is sent back after authorization, with the ' +
+      'code, the tokens, or the error. OAuth 2.0 and OpenID Connect ' +
+      'call it redirect_uri. OpenID4VCI uses the same list.',
+    samlAssertionConsumerService:
+      'Where the browser is sent back with the SAML response. SAML ' +
+      '2.0\'s assertion consumer service. SAML 1.1 posts the assertion ' +
+      'to the same address.',
+    wsfedReplyUrl:
+      'Where the browser is sent back with the sign-in response. ' +
+      'WS-Federation calls it wreply.',
+    gnapFinishUri:
+      'Where the browser is sent, or a finish push is delivered, when ' +
+      'the person finishes approving a grant. GNAP\'s interaction ' +
+      'finish URI.',
+    oauthPostLogoutRedirectUri:
+      'Where the browser is sent after sign-out, when the client ' +
+      'asked. OpenID Connect\'s post_logout_redirect_uri. Once the ' +
+      'client lists any, the address must be one of them, in every ' +
+      'mode. While it lists none, only development mode outside ' +
+      'OAuth 2.1 follows the address asked for.',
+    oauthClaimsRedirectUri:
+      'Where the browser is sent after claims are gathered for a UMA ' +
+      'permission ticket. UMA\'s claims_redirect_uri. Not an OAuth ' +
+      'redirect_uri unless it is also listed on oauthRedirectUri.',
+    samlSingleLogoutService:
+      'Where a SAML logout request or response is sent. The single ' +
+      'logout service, not the assertion consumer service.',
+    wsfedSignOutUri:
+      'Where a WS-Federation sign-out cleanup is sent ' +
+      '(wsignoutcleanup1.0). Not wreply.'
+  };
+
+  /**
+   * The sentence that says what a return address is used for, or '' when
+   * the attribute is not one.
+   *
+   * @param attribute - the attribute name
+   * @returns the sentence, or ''
+   */
+  static fieldUseNote(attribute): string {
+    return WebKit.FIELD_USE_NOTES[String(attribute || '')] || '';
+  }
+
+  /**
+   * That sentence as a visible line under the field's name, escaped, or ''
+   * when the attribute is not a return address.
+   *
+   * @param attribute - the attribute name
+   * @returns the line as HTML, or ''
+   */
+  static fieldUseHtml(attribute): string {
+    const text = WebKit.fieldUseNote(attribute);
+    return text
+      ? '<div class="fg-use">' + WebKit.esc(text) + '</div>'
+      : '';
+  }
+
   /**
    * The label a choice is drawn with: a URN's last two sections, any other
    * value as it is.
@@ -1983,7 +2061,8 @@ class WebKit {
   }
 
   /**
-   * Draws one field of the grid: its name (with its sentence as a tooltip),
+   * Draws one field of the grid: its name (with its storage sentence as a
+   * tooltip), what a return address is used for when it is one (#1649),
    * the families it belongs to, and the control its type needs.
    *
    * @param row - the field's row, typed by `gridFieldTyped()`
@@ -2177,6 +2256,9 @@ class WebKit {
       // A FIELD A CREATE MUST FILL (#396): the realm's attribute policy.
       (row.required ? t.html('consoleKit.grid.required') : '') +
       '</span>' +
+      // #1649: what the address is FOR, on the page. The tooltip above is
+      // the storage sentence, and a title is not a place this can live.
+      WebKit.fieldUseHtml(row.attribute) +
       control +
       // #488: a value the service will not use as written, said beside the
       // field that holds it — the page data's `fieldWarnings`, one line each.

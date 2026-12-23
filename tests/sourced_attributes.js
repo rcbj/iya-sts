@@ -21,7 +21,9 @@
 //   D. `applyFederatedAttributes()` never writes one either, and tells the
 //      account observers when a value describing an existing person moved;
 //   E. the names a partner sent and nothing wrote are recorded per
-//      relationship for /admin/federation, and go with the relationship.
+//      relationship for /admin/federation, and go with the relationship;
+//   F. the WS-Federation `…/claims/name` claim is NOT mapped onto `cn` by
+//      default (#3054), and a relationship's own line still maps it.
 // In process: the directory and the federation register, in a throwaway
 // realm.
 // ===========================================================================
@@ -179,6 +181,32 @@ function theList(t, unmapped) {
   log.debug('Leaving theList().');
 }
 
+// F. #3054: `…/claims/name` carries a USERNAME (AD FS's convention, and
+// this service's own identity provider's), so the default table no longer
+// writes it into `cn`. Without the fix F1 fails: `cn` is `alice`.
+function theWsName(t) {
+  log.debug('Entering theWsName().');
+  t.log.info('=== F. the WS-Federation name claim ===');
+  const NAME = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name';
+  const bag = {};
+  bag[NAME] = ['alice'];
+  const plain = federationMap.mapIncoming(null, bag, PERSON);
+  t.check(!plain.attributes.cn &&
+          (plain.unmapped || []).some(function (one) {
+            return one.incoming === NAME;
+          }),
+          'F1. by default the claim is reported unmapped, not written into ' +
+          'cn', JSON.stringify({ attributes: plain.attributes,
+                                 unmapped: plain.unmapped }));
+  const own = federationMap.mapIncoming({ fedId: REL,
+                                          fedAttributeMap: [NAME + '=cn'] },
+                                        bag, PERSON);
+  t.check(JSON.stringify(own.attributes.cn) === JSON.stringify(['alice']),
+          'F2. a relationship\'s own fedAttributeMap line still maps it ' +
+          'onto cn', JSON.stringify(own.attributes));
+  log.debug('Leaving theWsName().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const realm = realms.create({ id: 'sa-' + RUN,
@@ -190,6 +218,7 @@ async function run(t) {
       const unmapped = atSignIn(t);
       theWrite(t);
       theList(t, unmapped);
+      theWsName(t);
     });
   } finally {
     realms.remove(realm.id);
@@ -203,6 +232,7 @@ module.exports = {
             'refusal rule, a fedAttributeMap onto a refused target refused ' +
             'on write and dropped at sign-in, the federated write told to ' +
             'the account observers, and the names nothing wrote listed per ' +
-            'relationship',
+            'relationship, and the WS-Federation name claim unmapped by ' +
+            'default (#3054)',
   run: run
 };

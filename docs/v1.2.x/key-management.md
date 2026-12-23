@@ -68,7 +68,11 @@ to be retrievable after issue:
   application then both hold it. Prefer an application that generates its own key
   and registers only the public half.
 * A person's assertion key pair and a TLS client certificate's key are given
-  once and not kept, so they have one holder.
+  once and not kept, so they have one holder. Before 1.2.0 a person's
+  generated assertion key also stayed sealed on their entry. A copy stored
+  that way stays until its key pair is revoked, replaced or expires; nothing
+  deletes it on upgrade. To remove one now, revoke the key pair and issue
+  another (#3036).
 
 ## Approved algorithms
 

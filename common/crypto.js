@@ -520,6 +520,11 @@ function signXml(xml, opts) {
 // or a DigestMethod (STS-KEYS-0275) unless `saml.acceptedSignatureAlgorithms`
 // or `saml.acceptedDigestAlgorithms` names it, when it is accepted, still
 // `weak`, and warned of once per process (STS-KEYS-0276).
+//
+// AND SO ARE SHA-224 AND SHA3-224 (#3037, ASVS 5.0.0 11.4.3): 112 bits of
+// collision resistance, under the 256-bit hash a signature is owed. The five
+// SignatureMethods over them (RSA PKCS#1, RSASSA-PSS over both, ECDSA over
+// both) and the two DigestMethods take RIPEMD-160's rule exactly.
 // ===========================================================================
 const XMLDSIG_MORE_2007 = 'http://www.w3.org/2007/05/xmldsig-more#';
 const PSS_PARAMS_NS = XMLDSIG_MORE_2007;
@@ -724,7 +729,7 @@ function xmlAlgorithmVerdict(signatureMethod, digestMethods, opts) {
 }
 
 // The weak XML labels already warned of in this process (#2584). Bounded by
-// the registry's weak rows, four today; each process and each worker thread
+// the registry's weak rows, eleven today; each process and each worker thread
 // holds its own, so each says it once. Written only from the one thread that
 // owns it, so nothing races on it.
 const weakXmlAnnounced = new Set();
@@ -1564,6 +1569,52 @@ function withoutCertificateText(signatureXml) {
 // verified since 2026-09-17** — see the SignedInfo note further down, where
 // the in-scope namespace declarations are put back before the engine reads it.
 // ---------------------------------------------------------------------------
+// WHAT A ds:Signature MAY HOLD BESIDES ITS SignedInfo (2026-12-22): the
+// parts of a signature value and of a key, and nothing else. The enveloped
+// transform takes the Signature out before the element is digested, so
+// nothing in it but the SignedInfo is vouched for, while a reader of the
+// verified element looks among all its descendants, by local name. A name
+// that is not one of these is therefore refused rather than ignored, and
+// ds:Object with it (SAML 2.0 errata E91). None of these is a name a SAML
+// or WS-Federation reader looks for outside a key.
+const SIGNATURE_PART_NAMES = Object.freeze(['SignatureValue', 'KeyInfo',
+  'KeyName', 'KeyValue', 'MgmtData', 'RetrievalMethod', 'KeyInfoReference',
+  'Transforms', 'Transform', 'RSAKeyValue', 'Modulus', 'Exponent',
+  'DSAKeyValue', 'P', 'Q', 'G', 'Y', 'J', 'X', 'Seed', 'PgenCounter',
+  'ECKeyValue', 'ECDSAKeyValue', 'DomainParameters', 'NamedCurve',
+  'PublicKey', 'DEREncodedKeyValue', 'X509Data', 'X509Certificate',
+  'X509IssuerSerial', 'X509IssuerName', 'X509SerialNumber', 'X509SKI',
+  'X509SubjectName', 'X509CRL', 'X509Digest', 'OCSPResponse', 'PGPData',
+  'PGPKeyID', 'PGPKeyPacket', 'SPKIData', 'SPKISexp',
+  'SecurityTokenReference', 'KeyIdentifier', 'Reference']);
+
+/**
+ * Names the first element in a ds:Signature, outside its SignedInfo, that is
+ * not a part of a signature or a key.
+ *
+ * @param sigEl - the ds:Signature
+ * @returns the element's local name, or ''
+ */
+function strangerInSignature(sigEl) {
+  log.debug("Entering strangerInSignature().");
+  for (let c = sigEl.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 ||
+        (c.localName === 'SignedInfo' && c.namespaceURI === DS_NS)) {
+      continue;
+    }
+    const inside = c.getElementsByTagName('*');
+    for (let i = -1; i < inside.length; i++) {
+      const el = i < 0 ? c : inside[i];
+      if (SIGNATURE_PART_NAMES.indexOf(el.localName) < 0) {
+        log.debug("Leaving strangerInSignature(). " + el.localName);
+        return String(el.localName || el.nodeName);
+      }
+    }
+  }
+  log.debug("Leaving strangerInSignature(). None.");
+  return '';
+}
+
 /**
  * Verifies the signature on one named element and on no other, against the
  * certificates the caller trusts. It answers rather than throws.
@@ -1675,6 +1726,17 @@ function verifyXmlSignature(xml, opts) {
     return errorCodes.mark({ ok: false, present: true,
              why: 'the signature on this <' + wanted + '> cannot be ' +
                   'checked: ' + parts.problem }, 'STS-KEYS-0267');
+  }
+
+  // NOTHING IN THE SIGNATURE BUT A SIGNATURE: see SIGNATURE_PART_NAMES.
+  const stranger = strangerInSignature(sigEl);
+  if (stranger) {
+    log.debug('Leaving verifyXmlSignature(). A stranger in the Signature.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature on this <' + wanted + '> cannot be ' +
+                  'checked: its ds:Signature carries a <' + stranger +
+                  '>, which is no part of a signature or a key' },
+                           'STS-KEYS-0267');
   }
 
   // The reference must name THIS element. A signature whose reference points
@@ -1829,8 +1891,11 @@ function verifyXmlSignature(xml, opts) {
   try {
     // Always with the caller's key, through `verifier`: the engine's own
     // key paths (a KeyInfo certificate, an RSAKeyValue) are never reached.
+    // The Reference was checked against this element's id above, and the
+    // element digested is this one, whatever else carries the id.
     result = xmldsig.verifyXml(signatureXml, {
       referencedXml: referencedXml,
+      firstReferenceIsRoot: true,
       allowedTransforms: XML_ACCEPTED_TRANSFORMS,
       verifier: function (octets, signatureBytes) {
         return verifyXmlSignatureValue(signatureMethod, found.key,
@@ -23830,6 +23895,198 @@ function certificateWeakSignature(signatureAlgorithm) {
   return weak;
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE SIGNED OVER A 224-BIT HASH (#3070, ASVS 5.0.0 11.4.3).
+//
+// SHA-224 and SHA3-224 give 112 bits of collision resistance, where a
+// signature is owed a hash of at least 256 bits; #3037 made them weak for an
+// XML signature. OpenSSL judges a TLS client certificate's chain at the
+// handshake at its default security level, which allows 112 bits — and so
+// does level 2 — so the handshake's verdict says nothing about them, and
+// `tls/tls_server.js` asks this of every link instead.
+//
+// Read from the DER by hand rather than through asn1js or pkijs: it runs once
+// per certificate of every client chain a product listener verifies, before
+// any request on the connection is read, and the Certificate's second element
+// is all it needs (RFC 5280 section 4.1.1.2). pkijs could not have answered
+// anyway: it has no row for these algorithms and throws "Unsupported
+// signature algorithm" for them (#3049), which would make a refusal an
+// accident of the library. RSASSA-PSS names its hash in its parameters
+// (RFC 4055 section 3.1), so they are read too.
+// ---------------------------------------------------------------------------
+const CERT_224_SIGNATURES = {
+  // sha224WithRSAEncryption (RFC 4055), ecdsa-with-SHA224 (RFC 5758),
+  // dsa-with-sha224 (RFC 5758)
+  '1.2.840.113549.1.1.14': 'SHA-224',
+  '1.2.840.10045.4.3.1': 'SHA-224',
+  '2.16.840.1.101.3.4.3.1': 'SHA-224',
+  // id-dsa-with-sha3-224, id-ecdsa-with-sha3-224,
+  // id-rsassa-pkcs1-v1_5-with-sha3-224 (NIST CSOR)
+  '2.16.840.1.101.3.4.3.5': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.9': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.13': 'SHA3-224'
+};
+// RSASSA-PSS's hashAlgorithm: id-sha224 and id-sha3-224 (NIST CSOR).
+const CERT_224_HASHES = {
+  '2.16.840.1.101.3.4.2.4': 'SHA-224',
+  '2.16.840.1.101.3.4.2.7': 'SHA3-224'
+};
+
+// One DER TLV at `at`: `{ tag, start, end }`, the contents' bounds, or null
+// when the bytes there are not one that fits. A hot path (every link of
+// every client chain), so no Entering/Leaving pair.
+function derElementAt(der, at, limit) {
+  if (at + 2 > limit) {
+    return null;
+  }
+  const tag = der[at];
+  let length = der[at + 1];
+  let start = at + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count < 1 || count > 4 || start + count > limit) {
+      return null;
+    }
+    length = 0;
+    for (let i = 0; i < count; i++) {
+      length = length * 256 + der[start + i];
+    }
+    start += count;
+  }
+  const end = start + length;
+  return end > limit ? null : { tag: tag, start: start, end: end };
+}
+
+// An OBJECT IDENTIFIER's contents, dotted. A hot path, as above.
+function derOidText(der, start, end) {
+  const arcs = [];
+  let value = 0;
+  for (let i = start; i < end; i++) {
+    value = value * 128 + (der[i] & 0x7f);
+    if (!(der[i] & 0x80)) {
+      if (!arcs.length) {
+        const first = value < 80 ? Math.floor(value / 40) : 2;
+        arcs.push(first, value - first * 40);
+      } else {
+        arcs.push(value);
+      }
+      value = 0;
+    }
+  }
+  return arcs.join('.');
+}
+
+/**
+ * Names the 224-bit hash a certificate's own signature is over, if it is.
+ *
+ * @param cert - the DER, or anything with its DER as `raw` (an
+ *   X509Certificate, node's legacy peer object)
+ * @returns `SHA-224` or `SHA3-224`; '' for any other algorithm, and for bytes
+ *   that are not a certificate (whose signature nothing verified)
+ */
+function certificate224BitSignature(cert) {
+  log.debug("Entering certificate224BitSignature().");
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const der = Buffer.isBuffer(raw) ? raw
+    : (raw instanceof Uint8Array ? Buffer.from(raw) : null);
+  const outer = der ? derElementAt(der, 0, der.length) : null;
+  const tbs = outer && outer.tag === 0x30
+    ? derElementAt(der, outer.start, outer.end) : null;
+  const algorithm = tbs ? derElementAt(der, tbs.end, outer.end) : null;
+  const oid = algorithm && algorithm.tag === 0x30
+    ? derElementAt(der, algorithm.start, algorithm.end) : null;
+  if (!oid || oid.tag !== 0x06) {
+    log.debug("Leaving certificate224BitSignature(). Not a certificate.");
+    return '';
+  }
+  const dotted = derOidText(der, oid.start, oid.end);
+  if (CERT_224_SIGNATURES[dotted]) {
+    log.debug("Leaving certificate224BitSignature(). " +
+              CERT_224_SIGNATURES[dotted]);
+    return CERT_224_SIGNATURES[dotted];
+  }
+  if (dotted !== CERT_RSASSA_PSS) {
+    log.debug("Leaving certificate224BitSignature(). " + dotted);
+    return '';
+  }
+  // RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] EXPLICIT
+  // AlgorithmIdentifier DEFAULT sha1, ... }; absent, the hash is SHA-1,
+  // which is not this function's question.
+  const params = derElementAt(der, oid.end, algorithm.end);
+  const first = params && params.tag === 0x30
+    ? derElementAt(der, params.start, params.end) : null;
+  const hashAlgorithm = first && first.tag === 0xa0
+    ? derElementAt(der, first.start, first.end) : null;
+  const hashOid = hashAlgorithm && hashAlgorithm.tag === 0x30
+    ? derElementAt(der, hashAlgorithm.start, hashAlgorithm.end) : null;
+  const hash = hashOid && hashOid.tag === 0x06
+    ? CERT_224_HASHES[derOidText(der, hashOid.start, hashOid.end)] || ''
+    : '';
+  log.debug("Leaving certificate224BitSignature(). RSASSA-PSS " +
+            (hash || 'over another hash'));
+  return hash;
+}
+
+// ---------------------------------------------------------------------------
+// THE ONE WAY TO ADMIT SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20).
+//
+// `tls.acceptSha224ClientCertificates`, off by default in every mode, is for
+// a partner whose CA still signs with SHA-224 and cannot re-issue yet. Every
+// door #3070 closed asks this before it refuses a link: the listeners'
+// `demoteWeakHashChain()`, the SPIRE Server and Broker APIs
+// (`spiffe/spiffe_auth.ts`) and an RFC 9440 forwarded certificate
+// (`common/forwarded_client_certificate.ts`). So the setting cannot open one
+// door and leave another shut. A link it admits is never admitted silently:
+// a warning (STS-TLS-0105) names it, once per certificate and process, so
+// the log says which partner still depends on it without a line on every
+// connection. Development never asks this: it admits these chains as it
+// always did (`mode.usesBrokenAlgorithms()`), and says nothing.
+//
+// Shared state: the set of certificates already announced, per process and
+// per worker thread, written only from the thread that owns it. It is
+// bounded (`WEAK_HASH_ADMITTED_ENTRIES`, the oldest forgotten first): a
+// certificate forgotten is announced again, which costs one more line.
+// ---------------------------------------------------------------------------
+const weakHashAdmitted = new Set();
+const WEAK_HASH_ADMITTED_ENTRIES = CommonProperties.WEAK_HASH_ADMITTED_ENTRIES;
+
+/**
+ * Whether a client certificate signed over a 224-bit hash, which product
+ * mode would otherwise refuse, is admitted because
+ * `tls.acceptSha224ClientCertificates` is on; warns once when it is.
+ *
+ * @param cert - the certificate (its DER, or anything with it as `raw`)
+ * @param hash - `certificate224BitSignature()`'s answer for it
+ * @param where - the door asking, for the warning
+ * @returns true when the setting admits it
+ */
+function admit224BitClientSignature(cert, hash, where) {
+  log.debug("Entering admit224BitClientSignature(). " + hash);
+  if (config.value('tls.acceptSha224ClientCertificates') !== true) {
+    log.debug("Leaving admit224BitClientSignature(). Refused.");
+    return false;
+  }
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const key = Buffer.isBuffer(raw) || raw instanceof Uint8Array
+    ? digest('sha256', raw, 'hex') : String(raw);
+  if (!weakHashAdmitted.has(key)) {
+    if (weakHashAdmitted.size >= WEAK_HASH_ADMITTED_ENTRIES) {
+      weakHashAdmitted.delete(weakHashAdmitted.values().next().value);
+    }
+    weakHashAdmitted.add(key);
+    log.warn(errorCodes.tag('STS-TLS-0105') + 'A client certificate ' +
+             'signed over ' + hash + ', a 224-bit hash, was accepted in ' +
+             'product mode at ' + where + ' because ' +
+             'tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint ' +
+             key + '). Turn the setting off once the issuing CA signs with ' +
+             'SHA-256 or better. Said once per certificate and process.');
+  }
+  log.debug("Leaving admit224BitClientSignature(). Admitted.");
+  return true;
+}
+
 /**
  * Reads one certificate's facts: the one reader every page, the inventory and
  * the field checks use.
@@ -28056,6 +28313,8 @@ module.exports = {
   CERTIFICATE_UNDERSTOOD_CRITICAL: CERTIFICATE_UNDERSTOOD_CRITICAL,
   FIELD_CHECK_CODES: FIELD_CHECK_CODES,
   certificateFacts: certificateFacts,
+  certificate224BitSignature: certificate224BitSignature,
+  admit224BitClientSignature: admit224BitClientSignature,
   certificateFieldProblems: certificateFieldProblems,
   certificateFieldProblem: certificateFieldProblem,
   certificateNameMatches: certificateNameMatches,

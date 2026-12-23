@@ -918,6 +918,13 @@ class PkiAdmin {
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
+        // THE PROCESS BRANCH IS UNDER THE NEW ROOT NOW (#3102): this act's
+        // answer is held by the front process until its listener presents
+        // a chain under it. Only here, where the branch was rebuilt in the
+        // same act — a Root moved without its branch has no chain coming.
+        if (scopes[i] === pki.PROCESS_SCOPE) {
+          pki.listenerRootReplaced();
+        }
       } else {
         log.error(errorCodes.tag('STS-PKI-0104') + 'pki_admin: the "' +
                   scopes[i] + '" ' +
@@ -1451,8 +1458,9 @@ class PkiAdmin {
                          'key pair for. It issues ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    const held = personAssertions.recordFor(identifier);
-    if (!held) {
+    // WHETHER THE PERSON EXISTS, and nothing else (#3038): the record is not
+    // what this door needs.
+    if (!personAssertions.entryExists(identifier)) {
       // Refused rather than creating one, which is the application branch's
       // rule and is stronger here: creating a PERSON in order to give them a
       // credential is exactly what product mode refuses, and a name typed into
@@ -1616,7 +1624,7 @@ class PkiAdmin {
       return self.refuse('This process has no directory, so nobody holds a ' +
                          'key pair to revoke.', 'STS-PKI-0107');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.revokePerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' +
@@ -1679,7 +1687,7 @@ class PkiAdmin {
                          'for. There are ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.uploadForPerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' + self.realmLabel() +
@@ -2710,8 +2718,12 @@ class PkiAdmin {
     }
     if (action === 'apply-profile') {
       const draft = authoring.draftFrom(body);
-      const applied = authoring.applyProfile(draft,
-                                             String(body.pki_profile || ''));
+      // The approach is applied with the profile (#3091): the Apply button
+      // beside it is this action, and it used to leave a key algorithm the
+      // approach does not offer in the draft it handed back, so the issue
+      // that followed it was refused (STS-PKI-0334) by its own form.
+      const applied = authoring.narrowToApproach(undefined,
+        authoring.applyProfile(draft, String(body.pki_profile || ''))).draft;
       log.debug('Leaving PkiAdmin.pkiAction(). The profile was applied.');
       return { ok: true, draft: applied,
                why: 'The extension boxes, the default validity and the ' +

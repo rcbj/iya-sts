@@ -1352,6 +1352,14 @@ cRLSign). Either refusal is `STS-SPIFFE-0144`. Still ONE HOP, as argued above:
 this CA signs leaves directly. C2SP x509-limbo is driven through the same door by
 `tests/x509_limbo.js` (`common/CLAUDE.md`, *3w, ONE SET OF PATH RULES*).
 
+**A leaf signed over SHA-224 or SHA3-224 is refused in product before any of
+that (#3070, `STS-SPIFFE-0160`)**, as every other listener demotes such a
+client chain (`tls/CLAUDE.md`). These sockets belong to grpc-js and never pass
+`tls_server.js`'s guard, and OpenSSL's handshake and node's `verify()` both
+accept the hash. Only the leaf, since nothing here walks further.
+`tls.acceptSha224ClientCertificates` (#3081) admits it, as at every other
+door, through `crypto.admit224BitClientSignature()` (`tls/CLAUDE.md`).
+
 ## THE TCP LISTENERS TRUST THE FEDERATED TRUST DOMAINS AT THE HANDSHAKE (#438, 2026-10-13)
 
 The SPIRE Server API and the Broker API ask for a client certificate and do not

@@ -255,6 +255,29 @@ async function run(t) {
             'D. outside a unit a refused save is still put back by hand',
             JSON.stringify(outside) + ' ' + held('p-d'));
 
+    // D2. WHAT THE EDITOR ALONE REFUSES IS REFUSED BEFORE ANY WRITE (#3019).
+    // Where nothing keeps a before-image (memory mode's directory, as here
+    // outside a unit) the put-back is a second write that moves the entry's
+    // modifyTimestamp; two values for `title` are known to be refused
+    // before the first attribute is touched, so nothing is called at all.
+    people.set('p-d2', { title: ['Engineer'], mobile: ['one'] });
+    const d2Calls = editor.calls;
+    const early = save('p-d2', { mobile: ['one', 'two'],
+                                 title: ['Lead', 'Chief'] });
+    t.check(early.ok === false &&
+            errorCodes.codeOf(early) === 'STS-ADMIN-0839' &&
+            early.changed.length === 0 &&
+            /^Nothing was saved/.test(early.errors[0]) &&
+            /title holds one value, and 2 were given/.test(
+              early.errors.join(' ')),
+            'D2. two values for a one-value attribute are refused (0839) ' +
+            'with nothing saved', JSON.stringify(early));
+    t.equal(editor.calls, d2Calls, 'D2. and the editor was not called: ' +
+            'no write, so no put-back, so no second write');
+    t.equal(held('p-d2'), JSON.stringify({ title: ['Engineer'],
+                                           mobile: ['one'] }),
+            'D2. the person is exactly as before');
+
     // E. TWENTY SAVES AT ONCE.
     const N = 20;
     let release = null;

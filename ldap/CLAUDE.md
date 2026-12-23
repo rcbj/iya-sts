@@ -1635,8 +1635,11 @@ development" row names it as the exception.
   fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
   it for a Security Administrator's `admin:security` token, covering only
   who holds SECURITY_ADMIN — the role entry's member lists and the roster's
-  Security Administrator group's `member` (rcbj, 2026-12-19); an owner's
-  token stays refused (`mgmt-api/CLAUDE.md`).
+  Security Administrator group's `member` (rcbj, 2026-12-19) — and for an
+  owner's `owner:write` token, covering only the three member lists of a
+  role its subject owns and that is open to its owners, SECURITY_ADMIN
+  never, and the three member lists of a group it owns, a console roster
+  group never (rcbj, 2026-12-19, after #2978; `mgmt-api/CLAUDE.md`).
 * **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
   or the role register when the directory asks, not when the request arrived:
   a role revoked while a request waits is revoked for its write
@@ -3696,6 +3699,9 @@ hashed, `stsBackupCodes` could be and deliberately is not, and
 key wherever that key outlives the process, in the clear in development where it
 would not survive the restart the entry does, and `/admin/ldap/directory` prints
 whichever of the two it was handed — this module holds no key and never has.
+**Since #3036 nothing writes a new value into it** (a person's private half is
+handed over and not stored); what an earlier version stored stays until its key
+pair is revoked, and the attribute stays in the schema for it.
 The other six are PUBLIC by construction: a certificate, a chain, a JWKS, a kid
 and an expiry are all things a relying party is meant to be given, and the
 declaration is a name.
@@ -3849,7 +3855,8 @@ connection, from `recordConnectionEnd()`:
   `close` with `detail.reason`: `sign-out` (noted by `dropConnectionsFor()`
   before its `destroy()`, so a worker's header and another node's
   instruction say it too), `message-too-large` (noted by the size guard's
-  `refused`; the row is `refused` and coded `STS-LDAP-0227`), `error` (the
+  `refused`; the row is `refused` and coded `STS-LDAP-0227`) or `not-ldap`
+  (the same guard, for bytes that are no LDAP message), `error` (the
   socket's `error` event, because ldapjs destroys an erring socket with no
   error and `close`'s `hadError` is then false), or `client-closed`. The
   first reason noted wins (`noteConnectionEnding()`).
@@ -3916,8 +3923,8 @@ arrived, so one unauthenticated connection could make the process hold
 whatever it declared. `ldap/ldap_message_guard.ts` reads each message's tag
 and length from the stream and closes the connection (`STS-LDAP-0227`, one
 line a minute) when it is over `ldap.maxMessageBytesBeforeBind` (128 KiB)
-before a bind or `ldap.maxMessageBytes` (5 MiB) after, or uses the indefinite
-length. **It is done here, not in the fork, and patches nothing**: the
+before a bind or `ldap.maxMessageBytes` (5 MiB) after, uses the indefinite
+length, or is not an LDAP message at all (a first octet other than 0x30). **It is done here, not in the fork, and patches nothing**: the
 `connection`/`secureConnection` handler that holds the socket runs after
 ldapjs's own (registered when `createServer()` ran), finds the `data` listener
 ldapjs added, and moves it behind the guard (`guardMessages()`). The raw
@@ -3980,6 +3987,22 @@ as given, which is how a directory moves between two instances. Two values, and
 an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
+
+## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
+
+**"Never the last one", with no door excepted.** `securityRosterRefusal()`
+is asked by `putEntry()`, `deleteGroupEntry()` and the LDAP modify and
+delete of the realm's `admin.securityGroup` group, and
+`securityRosterPersonRefusal()` by `deletePerson()` and the LDAP delete of a
+person: leaving the group naming no present person, or deleting its last
+one, is `STS-ADMIN-1135` (`constraintViolation` over the socket), whoever
+writes. A write that takes somebody off and leaves somebody needs the
+roster state's claim (`common/security_roster.ts`); without it the directory
+answers `reason: 'security-roster-claim'` with the key and writes nothing,
+and the door claims it and writes again. The LDAP modify does that itself
+(`req.stsAsyncOperation`), `STS-ADMIN-1136` when the claim is held.
+`admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
+D25–D28.
 
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 

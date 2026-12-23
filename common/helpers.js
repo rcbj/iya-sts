@@ -6431,11 +6431,25 @@ function ownCandidatesFor(alg) {
   // come back as an `id_token_hint`. Only keys already made: a token cannot be
   // signed by a key that does not exist yet, so this never generates one.
   if (spec.family === 'pq') {
-    const made = (stsKeysFor().pqKeys || []).filter(function (one) {
+    const pqSet = stsKeysFor();
+    const made = (pqSet.pqKeys || []).filter(function (one) {
       return one.alg === alg;
     }).map(function (one) {
       return { kid: one.publicJwk.kid, certPem: one.publicJwk,
                role: 'current' };
+    });
+    // AND ITS `next` AND RETIRED KEYS STILL IN THEIR GRACE (#3025's gap, the
+    // post-quantum half). `stagePromotion()` keeps a retired AKP key's
+    // `publicJwk` under the unit `jose:<alg>`, and this branch offered only
+    // the current key, so a rotation of a post-quantum unit refused every
+    // token signed before it while the JWKS still published the key. The
+    // JWK is the candidate, as the current key's is above: `crypto.js`
+    // verifies an AKP key from its JWK.
+    const pqNow = Date.now();
+    standbyOf(pqSet, 'jose:' + alg).filter(function (sb) {
+      return standbyLive(sb, pqNow) && sb.publicJwk;
+    }).forEach(function (sb) {
+      made.push({ kid: sb.kid, certPem: sb.publicJwk, role: sb.role });
     });
     log.debug("Leaving ownCandidatesFor(). " + made.length + " post-quantum.");
     return made;
@@ -6458,10 +6472,20 @@ function ownCandidatesFor(alg) {
     const pem = stsCrypto.publicKeyFromJwk(one.publicJwk)
       .export({ type: 'spki', format: 'pem' });
     out.push({ kid: one.publicJwk.kid, certPem: pem, role: 'current' });
+    // A RETIRED CURVE KEY HAS NO `certPem` (#3025): `stagePromotion()`
+    // keeps its `publicJwk`, and only an RSA unit carries a self-signed
+    // certificate. Requiring one here dropped every retired curve key, so
+    // a rotation of `jose:ES384:P-384` — the access token's unit by
+    // default (#2529), and the unit a revoked live certificate rotates
+    // (#1392) — refused every token signed before it while the JWKS still
+    // published the key. The public key comes from the JWK, as the
+    // current key's does above.
     standbyOf(keys, 'jose:' + certificateSlotOf(one)).filter(function (sb) {
-      return standbyLive(sb, now) && sb.certPem;
+      return standbyLive(sb, now) && (sb.certPem || sb.publicJwk);
     }).forEach(function (sb) {
-      out.push({ kid: sb.kid, certPem: sb.certPem, role: sb.role });
+      out.push({ kid: sb.kid, role: sb.role,
+                 certPem: sb.certPem || stsCrypto.publicKeyFromJwk(
+                   sb.publicJwk).export({ type: 'spki', format: 'pem' }) });
     });
   });
   groupCandidates.forEach(function (one) {

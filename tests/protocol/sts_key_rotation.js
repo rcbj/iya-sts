@@ -146,18 +146,55 @@ async function jwksKids(prefix) {
   return (r.body.keys || []).map(function (k) { return k.kid; });
 }
 
-async function joseUnit(prefix) {
-  log.debug("Entering joseUnit().");
+// One JOSE unit of the realm's crypto metadata: `jose:RS256` unless named.
+async function joseUnit(prefix, name) {
+  log.debug("Entering joseUnit(). " + (name || "jose:RS256"));
+  const wanted = name || "jose:RS256";
   const r = await api("GET", prefix + "/crypto/metadata.json");
   assert.strictEqual(r.status, HttpStatus.OK, "GET " + prefix +
                      "/crypto/metadata.json " +
                      "answered " + r.status);
   const unit = (r.body.units || []).filter(function (u) {
-    return u.unit === "jose:RS256";
+    return u.unit === wanted;
   })[0];
-  assert.ok(unit, "the crypto metadata lists jose:RS256");
+  assert.ok(unit, "the crypto metadata lists " + wanted);
   log.debug("Leaving joseUnit().");
   return unit;
+}
+
+// THE UNIT THAT SIGNS THIS REALM'S ACCESS TOKENS (#3025), asked of the
+// service rather than assumed. Access tokens are ES384 by default since
+// #2529 and ID Tokens RS256, so section 4 — which revokes the certificate
+// of the key a realm token is signed with — must revoke THAT unit's, and
+// `jose:RS256` was the wrong one. The algorithm is the crypto report's
+// `accessTokens` row, which is `oauth2.accessTokenAlg()` itself (the
+// setting, a named authorization server, FAPI, `keys.postQuantumSigning`);
+// the unit is the one the metadata says holds that algorithm, and every
+// RSA-family algorithm (RS*, PS*) signs with `jose:RS256`'s key.
+async function accessTokenUnitName(prefix) {
+  log.debug("Entering accessTokenUnitName().");
+  const report = await api("GET", prefix + "/admin-api/crypto");
+  assert.strictEqual(report.status, HttpStatus.OK, "GET " + prefix +
+                     "/admin-api/crypto answered " + report.status + " " +
+                     report.text.slice(0, 200));
+  const row = (((report.body || {}).postQuantum || {}).signatures || [])
+    .filter(function (one) {
+      return one.key === "accessTokens";
+    })[0];
+  const alg = String(((row && row.inForce) || [])[0] || "");
+  assert.ok(alg, "the crypto report names the access token's algorithm: " +
+            JSON.stringify(row));
+  const meta = await api("GET", prefix + "/crypto/metadata.json");
+  assert.strictEqual(meta.status, HttpStatus.OK, "GET " + prefix +
+                     "/crypto/metadata.json answered " + meta.status);
+  const unit = (meta.body.units || []).filter(function (u) {
+    return u.useCase === "jose" &&
+           (u.alg === alg || (/^(RS|PS)\d+$/.test(alg) &&
+                              u.unit === "jose:RS256"));
+  })[0];
+  assert.ok(unit, "the crypto metadata lists a JOSE unit for " + alg);
+  log.debug("Leaving accessTokenUnitName(). " + alg + " is " + unit.unit);
+  return unit.unit;
 }
 
 function stateOf(unit, kid) {
@@ -365,9 +402,14 @@ async function main() {
 
   // --- 4. a revoked live signing certificate (#1392) -----------------------
   log.info("=== 4. a revoked live signing certificate ===");
-  const live = await until("the live JOSE certificate and its next key",
+  // The unit whose key signs the realm's access tokens (#3025): the token
+  // below is one, so it is that key's certificate this section revokes.
+  const tokenUnit = await accessTokenUnitName(R);
+  log.info("  the realm's access tokens are signed by " + tokenUnit);
+  const live = await until("the live " + tokenUnit +
+                           " certificate and its next key",
     async function () {
-      const unit = await joseUnit(R);
+      const unit = await joseUnit(R, tokenUnit);
       const current = (unit.keys || []).filter(function (k) {
         return k.state === "current" && k.certificate;
       })[0];
@@ -385,8 +427,8 @@ async function main() {
   const liveSerial = liveCurrent && liveCurrent.certificate &&
     liveCurrent.certificate.serialNumber;
   const signedByLive = await realmToken();
-  check("the token minted while the live certificate was current names it",
-        function () {
+  check("the token minted while the live " + tokenUnit + " certificate " +
+        "was current names it", function () {
           assert.strictEqual(tokenKid(signedByLive), liveCurrent.kid);
         });
   // Revoked for a reason that is not keyCompromise (#1392, rcbj's D4): the
@@ -398,22 +440,23 @@ async function main() {
     ca: "jose", serialHex: liveSerial, reason: "superseded"
   });
   let revokeRun = "";
-  check("revoking the live JOSE certificate queues a rotation", function () {
-    assert.strictEqual(revoke.status, HttpStatus.OK,
-                       revoke.text.slice(0, 400));
-    assert.strictEqual(revoke.body && revoke.body.ok, true);
-    const why = String(revoke.body && revoke.body.why);
-    assert.ok(/rotation was queued/.test(why), why.slice(0, 400));
-    const found = why.match(/\(m-[^)]+\)/);
-    assert.ok(found, why.slice(0, 400));
-    revokeRun = found[0].slice(1, -1);
-  });
+  check("revoking the live " + tokenUnit + " certificate queues a rotation",
+        function () {
+          assert.strictEqual(revoke.status, HttpStatus.OK,
+                             revoke.text.slice(0, 400));
+          assert.strictEqual(revoke.body && revoke.body.ok, true);
+          const why = String(revoke.body && revoke.body.why);
+          assert.ok(/rotation was queued/.test(why), why.slice(0, 400));
+          const found = why.match(/\(m-[^)]+\)/);
+          assert.ok(found, why.slice(0, 400));
+          revokeRun = found[0].slice(1, -1);
+        });
   const revokeDone = await finished(R, revokeRun);
   check("and that rotation succeeds", function () {
     assert.strictEqual(revokeDone.state, "succeeded",
                        JSON.stringify(revokeDone));
   });
-  const promoted = await joseUnit(R);
+  const promoted = await joseUnit(R, tokenUnit);
   const promotedCurrent = promoted.keys.filter(function (k) {
     return k.state === "current";
   })[0];

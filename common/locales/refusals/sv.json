@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "Registreringen kunde inte kontrolleras: {detail}. Din nyckel är oförändrad.",
   "passkey.usernamelessNotPrimary": "En nyckel får inte logga in någon på egen hand i den här sfären (webauthn.primaryAllowed).",
   "passkey.usernamelessOff": "Inloggning med en nyckel och utan användarnamn är avstängd i den här sfären (nyckelpolicyns allowUsernameless, under Directory → Policies).",
+  "password.breachUnscreened": "Ditt nya lösenord kunde inte kontrolleras mot lösenord kända från dataläckor just nu, så det sattes inte. Försök igen om några minuter.",
   "password.breached": "Det lösenordet har förekommit i ett dataintrång, så de som provar stulna lösenord kommer att prova det. Välj ett annat.",
   "password.breachedAtSignIn": "Lösenordet du loggade in med har förekommit i ett dataintrång, så det måste bytas nu. Välj ett som du inte har använt någon annanstans.",
   "password.missing": "Ange ett lösenord. Ta bort attributet {attribute} från posten för att ta bort ett.",

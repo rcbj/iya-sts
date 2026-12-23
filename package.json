@@ -1,6 +1,6 @@
 {
   "name": "iya-sts",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "An identity service in one Node process: OAuth 2.0 and OpenID Connect, SAML, WS-Trust and WS-Federation, Kerberos, LDAP, SCIM, SPIFFE, OpenID4VC, certificate enrollment and more. Development mode exercises clients; product mode is deployable.",
   "author": "Robert C. Broeckelmann Jr.",
@@ -27,7 +27,6 @@
     "@ldapjs/dn": "file:node-ldapjs/packages/dn",
     "@ldapjs/filter": "file:node-ldapjs/packages/filter",
     "@ldapjs/messages": "file:node-ldapjs/packages/messages",
-    "@noble/curves": "1.4.0",
     "@noble/hashes": "1.4.0",
     "@noble/post-quantum": "0.4.1",
     "@xmldom/xmldom": "^0.9.8",

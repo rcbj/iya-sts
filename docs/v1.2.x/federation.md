@@ -433,6 +433,11 @@ order. A rule in step 3 can still refuse the person step 1 or 2 named.
   covering the ordinary OIDC claims, SAML `urn:oid:` names and AD FS claim URIs,
   then **nothing** — an unrecognised name is listed as unmapped on the result
   page, on `/admin/federation` and in the log, not written under its own name.
+  The AD FS claim `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name`
+  is not in the default table: AD FS, and this service's own identity
+  provider, put the account name in it, not the person's full name. A
+  partner that sends a display name there is mapped with
+  `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name=cn`.
 * A partner's value **overwrites** an invented one and never the other way
   round. In product nothing is invented, so an attribute the partner did not
   send is absent. An attribute the partner stopped sending is **left alone**
@@ -925,6 +930,7 @@ changes:
 | Revocation of the partner's signing certificate (`pki.revocationCheck=auto`) | soft-fail: a status that cannot be fetched is accepted | hard-fail: a status that cannot be established is refused |
 | `fedRequireSignedLogout` off | an **unsigned** SAML logout message from the partner is accepted — a warning: anybody who can name a partner session can then end it | refused on the relationship (`STS-FED-0132`), and an unsigned logout message is refused whatever it says |
 | A plaintext SAML 2.0 or WS-Federation assertion, or a signed-only `id_token` by form_post | accepted | **refused** (`STS-FED-0140`) unless the relationship sets `fedAllowUnencrypted` — a warning: the person's identifier and attributes then cross their browser in clear. An ID Token redeemed at the partner's token endpoint crosses no browser and is not asked about |
+| A parameter given twice at the assertion consumer service, a sign-out endpoint, `/federation/initiate-login` or `/federation/webfinger` — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400 (`STS-CORE-0173`), on the error page and recorded on the relationship; the back-channel logout endpoint answers `invalid_request` |
 
 **A newcomer is asked for what the partner did not send, in product mode**
 (#396, #701): where `fedAutocreateUsers` lets a first sign-in create the
@@ -1173,6 +1179,8 @@ is named on the page and the relationship refuses until it is filled.
 
 ## Related
 
+* [Federation between two trust realms, in five videos](federation-videos.md)
+  — one video per protocol, configured on camera in product mode
 * [Sessions](sessions.md) — the session a federated sign-in starts
 * [Authentication](authentication.md) — the sign-in screen, the partner buttons
   and the chooser

@@ -51,7 +51,7 @@
 //     to develop, or `{ "pr": null, "why": "…" }` when prepare-release.sh
 //     could not find it (#2908). A fragment naming LINE whose develop pull
 //     request NO merged pull request names, or whose develop pull request
-//     is not known, is a backport OWED (docs/v1.2.x/branching.md, *Security
+//     is not known, is a backport OWED (docs/v1.3.x/branching.md, *Security
 //     fixes and older releases*: matched before a patch is tagged), and
 //     refuses (exit 3) unless --allow-owed. Until #2908 it was matched by
 //     the ISSUE, and #1590 has more than twenty ports: any one of them
@@ -70,6 +70,29 @@
 //
 //     Prints the `## RELEASE` section, and exits 1 when it is missing, empty
 //     or still holds Liquid.
+//
+//   node release-prepare-notes.js body PAGE RELEASE KIND URL BEFORE_FILE
+//       AFTER_FILE [AFTER_URL]
+//
+//     A body that carries the `## RELEASE` section and fits KIND's ceiling
+//     (#3112): `release` (a GitHub release, 125,000 characters),
+//     `pull-request` (65,536) or `summary` (a step summary, 1 MiB), each
+//     with a margin (BODY_LIMITS). Prints BEFORE_FILE's text, the section,
+//     then AFTER_FILE's, exactly as `section` between them would, whenever
+//     that fits. When it does not (1.2.0's section is 472,848 characters),
+//     AFTER is replaced by a link to AFTER_URL if AFTER is what did not
+//     fit, and otherwise the section is replaced by a line naming URL, the
+//     page with every note, and every note's heading under its group in
+//     the page's order, each with its pull request; when even those do not
+//     fit, as many as do and a count of the rest (fitBody()). Logs the
+//     size and the form chosen; exits 1 like `section`, or when BEFORE
+//     leaves no room.
+//
+//   node release-prepare-notes.js notes-url RELEASE OWNER/NAME
+//
+//     Prints the address of RELEASE's notes page on the published site,
+//     from docs/_config.yml (notesUrlOf()): for this repository,
+//     https://rcbj.github.io/iya-sts/release-notes/vRELEASE.html.
 //
 //   node release-prepare-notes.js backports FRAGMENTS_ROOT LINE
 //
@@ -115,6 +138,12 @@
 //     never built from it). So the .x folder is taken when it is there and
 //     the .0 folder otherwise, and the one place that decides it is here,
 //     for prepare-release.sh and both of build-container.yml's readers.
+//
+//   node release-prepare-notes.js title RELEASE VERSION
+//
+//     Prints the GitHub release's title, `vRELEASE (VERSION)`, with ` LTS`
+//     after it when RELEASE's line has `lts: true` in docs/_data/versions.yml
+//     (#2992). build-container.yml's *Publish the GitHub release* reads it.
 //
 // A LEAF that requires only node's own modules, because it runs on the
 // workstation that prepares the release, where tests/node_modules may not
@@ -172,6 +201,8 @@ const PRERELEASE_MARKER = '*Prerelease: not yet published.*';
 // one page per release of every line, beside index.md, which lists them
 // (docs/CLAUDE.md, *Release notes*). Relative to the repository's top.
 const RELEASE_PAGES = 'docs/release-notes';
+// The documentation versions, whose `lts: true` titleOf() reads.
+const VERSIONS_FILE = 'docs/_data/versions.yml';
 
 /**
  * A release's page before it has any notes: the front matter the site's
@@ -365,9 +396,9 @@ function grouped(notes, linkBase) {
 /**
  * A note's relative links, made relative to a page somewhere else. A note
  * is written beside its line's pages (`[LDAP](ldap.md#limits)` names
- * docs/v1.2.x/ldap.md) and drawn on its release's own page in
+ * docs/v1.3.x/ldap.md) and drawn on its release's own page in
  * docs/release-notes/, so each link that is not absolute, a fragment or a
- * `../` path already gets BASE in front (`../v1.2.x/`), as the page's loop
+ * `../` path already gets BASE in front (`../v1.3.x/`), as the page's loop
  * does to the HTML. An empty BASE changes nothing.
  * @param {string} text - markdown
  * @param {string} [base] - the prefix, ending in `/`
@@ -1271,6 +1302,323 @@ function pageOf(release) {
 }
 
 /**
+ * The title of a release's GitHub release: `vM.N.O (VERSION)`, and ` LTS`
+ * after it when the release's line is a long-term support line (#2992,
+ * rcbj 2026-12-19/20: "add the word LTS"). The line is the row of
+ * docs/_data/versions.yml whose `label` is "M.N.x", and it is LTS when that
+ * row carries `lts: true`. The rows are one flow mapping per line, written
+ * here, so a line is read with a pattern rather than a YAML parser (this
+ * file is a leaf, see its header). A tree without the file (a maintenance
+ * branch cut before #2992) or without the row answers no LTS: the title is
+ * what it always was.
+ * @param {string} release - M.N.O
+ * @param {string} version - M.N.O.<build>
+ * @param {string} [file] - the versions file; docs/_data/versions.yml
+ * @returns {string} the title, or '' when either argument is malformed
+ */
+function titleOf(release, version, file) {
+  log.debug('Entering titleOf().');
+  if (!RELEASE.test(String(release || '')) ||
+      String(version || '').indexOf(release + '.') !== 0 ||
+      !/^[0-9]+$/.test(String(version).slice(release.length + 1))) {
+    log.debug('Leaving titleOf(). Malformed.');
+    return '';
+  }
+  const where = file || VERSIONS_FILE;
+  const line = release.replace(/\.[0-9]+$/, '') + '.x';
+  let lts = false;
+  if (fs.existsSync(where)) {
+    lts = fs.readFileSync(where, 'utf8').split('\n').some(function (l) {
+      return /^-\s*\{/.test(l) &&
+        l.indexOf('label: "' + line + '"') >= 0 &&
+        /[{,]\s*lts:\s*true\s*[,}]/.test(l);
+    });
+  }
+  log.debug('Leaving titleOf().');
+  return 'v' + release + ' (' + version + ')' + (lts ? ' LTS' : '');
+}
+
+// WHAT A BODY MAY HOLD, AND HOW MUCH OF IT WE LET IT HOLD (#3112, the 1.2.0
+// release, 2026-12-21). 1.2.0's section alone is 472,848 characters: 442
+// notes folded in. Each place a section is sent has a ceiling, and the
+// release's own one is met AFTER the images are pushed and the git tags
+// made, so a body over it would leave the release half published and every
+// re-run refused the same way:
+//   * `release`: a GitHub release's body. The REST API refuses a body over
+//     125,000 characters (`body is too long`, 422). GitHub's release pages
+//     do not print the number; the refusal is the documentation:
+//     https://github.com/intuit/auto/issues/2418 (the API's answer quoted),
+//     and the clients that cut a body to fit it, release-it's "Truncate
+//     github release notes body > 124k characters" and
+//     softprops/action-gh-release v2.4.2's "generated release notes can't
+//     exceed 125000 characters".
+//   * `pull-request`: a pull request's body. `gh pr create` answered
+//     prepare-release.sh with "Body is too long (maximum is 65536
+//     characters)" when it opened 1.2.0's, so #3111 was opened by hand.
+//   * `summary`: a step's $GITHUB_STEP_SUMMARY, 1 MiB a step ("Job
+//     summaries", GitHub's Actions documentation: "the maximum size of a job
+//     summary is 1MiB" per step); over it the summary is not uploaded.
+// A body is measured in UTF-8 BYTES, which are never fewer than its
+// characters however GitHub counts them, and kept under `budget`, which
+// leaves a margin for what GitHub adds (a line ending, an escape).
+const BODY_LIMITS = {
+  release: { limit: 125000, budget: 120000 },
+  'pull-request': { limit: 65536, budget: 60000 },
+  summary: { limit: 1048576, budget: 1000000 }
+};
+
+/**
+ * A text's size as a body's ceiling counts it (BODY_LIMITS).
+ * @param {string} text - the text
+ * @returns {number} its UTF-8 bytes
+ */
+function sizeOf(text) {
+  log.debug('Entering sizeOf().');
+  log.debug('Leaving sizeOf().');
+  return Buffer.byteLength(text, 'utf8');
+}
+
+/**
+ * Where a release's notes page is on the published site: the page
+ * docs/release-notes/vRELEASE.md that every release has on develop, whose
+ * tree the site is built from (rcbj, 2026-12-18; a maintenance branch's own
+ * tree may still keep its line's page, but the site does not show it), and
+ * which carries no `permalink`, so Jekyll serves it as `.html` under the
+ * site's `baseurl`. The site is the one docs/_config.yml's `url` names, or
+ * docs/CNAME's host, and otherwise the repository's GitHub Pages address,
+ * https://OWNER.github.io, with `baseurl` (the repository's name when the
+ * file sets none).
+ * @param {string} release - M.N.O
+ * @param {string} repo - OWNER/NAME
+ * @param {string} [docs] - the docs folder; `docs`
+ * @returns {string} the URL, or '' when RELEASE or REPO is malformed
+ */
+function notesUrlOf(release, repo, docs) {
+  log.debug('Entering notesUrlOf().');
+  const m = String(repo || '').match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (!RELEASE.test(String(release || '')) || !m) {
+    log.debug('Leaving notesUrlOf(). Malformed.');
+    return '';
+  }
+  const dir = docs || 'docs';
+  const config = path.join(dir, '_config.yml');
+  const cname = path.join(dir, 'CNAME');
+  const text = fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : '';
+  /** @param {string} key @returns {string|null} a top-level scalar */
+  const top = function (key) {
+    const got = text.match(new RegExp('^' + key + ':[ \\t]*(.*)$', 'm'));
+    return got ? scalar(got[1]) : null;
+  };
+  let site = top('url') || '';
+  if (!site && fs.existsSync(cname)) {
+    const host = fs.readFileSync(cname, 'utf8').trim().split('\n')[0];
+    site = host ? 'https://' + host : '';
+  }
+  let base = top('baseurl');
+  if (!site) {
+    site = 'https://' + m[1].toLowerCase() + '.github.io';
+    if (base === null) {
+      base = '/' + m[2];
+    }
+  }
+  const out = site.replace(/\/+$/, '') +
+    String(base || '').replace(/\/+$/, '') + '/' +
+    path.basename(RELEASE_PAGES) + '/v' + release + '.html';
+  log.debug('Leaving notesUrlOf().');
+  return out;
+}
+
+/**
+ * A section as its headings only (#3112): every `###` group heading and
+ * every `####` note heading, in the section's order, each note one list
+ * item that keeps its heading's text and so its pull request's link. The
+ * bodies, and any `#####` inside one, are left out.
+ * @param {string} text - the section, as section() answers it
+ * @returns {{ group: string, items: string[] }[]} the groups, in order; a
+ *   note before any group heading is under group ''
+ */
+function headingsOutline(text) {
+  log.debug('Entering headingsOutline().');
+  /** @type {{ group: string, items: string[] }[]} */
+  const out = [];
+  let fence = false;
+  String(text).split('\n').forEach(function (l) {
+    if (/^\s*(```|~~~)/.test(l)) {
+      fence = !fence;
+      return;
+    }
+    if (fence) {
+      return;
+    }
+    if (/^### /.test(l)) {
+      out.push({ group: l.slice(4).trim(), items: [] });
+    } else if (/^#### /.test(l)) {
+      if (!out.length) {
+        out.push({ group: '', items: [] });
+      }
+      out[out.length - 1].items.push(l.slice(5).trim());
+    }
+  });
+  log.debug('Leaving headingsOutline().');
+  return out.filter(function (g) {
+    return g.items.length > 0;
+  });
+}
+
+/**
+ * The headings of a section (headingsOutline()) as markdown, as many of
+ * them as fit in ROOM bytes: in order, a group's heading only with at least
+ * one of its notes, and when they do not all fit, a last line counting the
+ * notes left out and naming the page that has them.
+ * @param {{ group: string, items: string[] }[]} groups - the outline
+ * @param {number} room - the bytes it may take
+ * @param {string} url - the notes page
+ * @returns {{ text: string, shown: number, total: number }}
+ */
+function outlineText(groups, room, url) {
+  log.debug('Entering outlineText().');
+  const total = groups.reduce(function (n, g) {
+    return n + g.items.length;
+  }, 0);
+  /** @param {number} n @returns {string} the line for N left out */
+  const more = function (n) {
+    return '\n…and ' + n + ' more note' + (n === 1 ? '' : 's') +
+      ', on [the release notes page](' + url + ').\n';
+  };
+  /** @type {string[]} */
+  const parts = [];
+  let used = 0;
+  let shown = 0;
+  let full = false;
+  groups.forEach(function (g) {
+    g.items.forEach(function (item, k) {
+      if (full) {
+        return;
+      }
+      const head = k === 0 && g.group ? '### ' + g.group + '\n\n' : '';
+      const lead = k === 0 && parts.length ? '\n' : '';
+      const piece = lead + head + '* ' + item + '\n';
+      const left = total - shown - 1;
+      const tail = left > 0 ? sizeOf(more(total)) : 0;
+      if (used + sizeOf(piece) + tail > room) {
+        full = true;
+        return;
+      }
+      parts.push(piece);
+      used += sizeOf(piece);
+      shown++;
+    });
+  });
+  if (shown < total) {
+    parts.push(more(total - shown));
+  }
+  log.debug('Leaving outlineText().');
+  return { text: parts.join(''), shown: shown, total: total };
+}
+
+/**
+ * What stands for AFTER (a release's change log) when it is the part that
+ * does not fit: its own heading, if it starts with one, and a link to the
+ * whole of it, the `**Full Changelog**` comparison GitHub's generated notes
+ * end with when AFTER has one, and URL otherwise.
+ * @param {string} after - the text it stands for
+ * @param {string} url - where the whole of it is
+ * @returns {string} markdown
+ */
+function afterLinkOf(after, url) {
+  log.debug('Entering afterLinkOf().');
+  const lines = String(after).split('\n');
+  const head = lines.find(function (l) {
+    return l.trim() !== '';
+  }) || '';
+  const full = String(after).match(/\*\*Full Changelog\*\*:\s*(\S+)/);
+  const out = '\n' + (/^#{1,6} /.test(head) ? head + '\n\n' : '') +
+    'The change log is too long to be carried here: it is [on GitHub](' +
+    (full ? full[1] : url) + ').\n';
+  log.debug('Leaving afterLinkOf().');
+  return out;
+}
+
+/**
+ * A body that holds a release's notes section and fits its ceiling (#3112):
+ * BEFORE, the section, then AFTER. The first of these that fits BUDGET:
+ *   1. the whole section and AFTER, byte for byte what the body was before
+ *      #3112;
+ *   2. the whole section and, for AFTER, a link to it (afterLinkOf()),
+ *      when AFTER may be replaced (AFTER_URL given) and is what did not fit;
+ *   3. a line naming the notes page (URL), then every note's heading under
+ *      its group in the page's order (headingsOutline()), and AFTER;
+ *   4. the same with AFTER's link;
+ *   5. as many of those headings as fit, and a line counting the rest.
+ * BEFORE is always kept whole; a BEFORE (and an AFTER that may not be
+ * replaced) too large to leave room answers a problem.
+ * @param {{ before: string, section: string, after: string,
+ *   afterUrl?: string, url: string, budget: number }} input
+ * @returns {{ ok: true, text: string, form: string, shown: number,
+ *   total: number } | { ok: false, problem: string }}
+ */
+function fitBody(input) {
+  log.debug('Entering fitBody().');
+  const before = String(input.before || '');
+  const section = String(input.section || '').replace(/\n*$/, '\n');
+  const after = String(input.after || '');
+  const budget = input.budget;
+  const groups = headingsOutline(section);
+  const total = groups.reduce(function (n, g) {
+    return n + g.items.length;
+  }, 0);
+  /** @type {string[]} */
+  const afters = [after];
+  if (input.afterUrl) {
+    const link = afterLinkOf(after, input.afterUrl);
+    if (sizeOf(link) < sizeOf(after)) {
+      afters.push(link);
+    }
+  }
+  for (let k = 0; k < afters.length; k++) {
+    const text = before + section + afters[k];
+    if (sizeOf(text) <= budget) {
+      log.debug('Leaving fitBody(). Whole.');
+      return { ok: true, text: text, form: k ? 'whole, change log linked' :
+        'whole', shown: total, total: total };
+    }
+  }
+  const lead = 'These notes are too long to be carried here in full: ' +
+    'every one is on [the release notes page](' + input.url + '). ' +
+    'Below is each note\'s heading, in the page\'s order.\n\n';
+  /** @type {{ ok: true, text: string, form: string, shown: number,
+   *   total: number } | null} */
+  let best = null;
+  for (let k = 0; k < afters.length; k++) {
+    const room = budget - sizeOf(before + lead + afters[k]);
+    if (room <= 0) {
+      continue;
+    }
+    const got = outlineText(groups, room, input.url);
+    const body = { ok: /** @type {true} */ (true),
+      text: before + lead + got.text + afters[k],
+      form: (got.shown === got.total ? 'headings' : 'headings, cut') +
+        (k ? ', change log linked' : ''), shown: got.shown,
+      total: got.total };
+    if (got.shown === got.total) {
+      log.debug('Leaving fitBody(). Headings.');
+      return body;
+    }
+    if (!best || got.shown > best.shown) {
+      best = body;
+    }
+  }
+  if (best) {
+    log.debug('Leaving fitBody(). Headings, cut.');
+    return best;
+  }
+  log.debug('Leaving fitBody(). No room.');
+  return { ok: false, problem: 'what surrounds the notes is ' +
+    sizeOf(before + afters[afters.length - 1]) + ' bytes, and leaves no ' +
+    'room under ' + budget };
+}
+
+/**
  * The command line.
  * @param {string[]} args - the arguments after the script's name
  * @returns {number} the exit status
@@ -1289,6 +1637,17 @@ function main(args) {
     log.debug('Leaving main(). Page.');
     return 0;
   }
+  if (cmd === 'title') {
+    const got = titleOf(String(args[1] || ''), String(args[2] || ''));
+    if (!got) {
+      log.info('usage: title M.N.O M.N.O.<build>');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    process.stdout.write(got + '\n');
+    log.debug('Leaving main(). Title.');
+    return 0;
+  }
   if (cmd === 'backports') {
     if (!args[1] || !LINE.test(String(args[2] || ''))) {
       log.info('usage: backports ROOT M.N.x');
@@ -1301,13 +1660,27 @@ function main(args) {
     log.debug('Leaving main(). Backports.');
     return 0;
   }
+  if (cmd === 'notes-url') {
+    const got = notesUrlOf(String(args[1] || ''), String(args[2] || ''));
+    if (!got) {
+      log.info('usage: notes-url M.N.O OWNER/NAME');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    process.stdout.write(got + '\n');
+    log.debug('Leaving main(). Notes URL.');
+    return 0;
+  }
   const page = args[1];
   const release = args[2];
   if (!page || !RELEASE.test(String(release || ''))) {
     log.info('usage: fold PAGE M.N.O ROOT | gather PAGE M.N.O LINE ' +
              'PRS_JSON ROOT DEVELOP_PRS_JSON [--allow-owed|--] ' +
              '[PAGE_PATH] | section PAGE M.N.O | page M.N.O | ' +
-             'backports ROOT M.N.x | prerelease PAGE M.N.O SECTION_FILE | ' +
+             'backports ROOT M.N.x | title M.N.O VERSION | ' +
+             'prerelease PAGE M.N.O SECTION_FILE | ' +
+             'body PAGE M.N.O KIND URL BEFORE AFTER [AFTER_URL] | ' +
+             'notes-url M.N.O OWNER/NAME | ' +
              'stale PAGE M.N.O PRS_JSON [EXCLUDE]');
     log.debug('Leaving main(). Usage.');
     return 2;
@@ -1367,6 +1740,35 @@ function main(args) {
     log.debug('Leaving main(). Section.');
     return 0;
   }
+  if (cmd === 'body') {
+    const limits = BODY_LIMITS[String(args[3] || '')];
+    if (!limits || !args[4] || !args[5] || !args[6]) {
+      log.info('usage: body PAGE M.N.O release|pull-request|summary URL ' +
+               'BEFORE_FILE AFTER_FILE [AFTER_URL]');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    const sec = section(text, release);
+    if (!sec.ok) {
+      log.info(page + ': ' + sec.problem);
+      log.debug('Leaving main(). No section.');
+      return 1;
+    }
+    const got = fitBody({ before: fs.readFileSync(args[5], 'utf8'),
+      section: sec.text, after: fs.readFileSync(args[6], 'utf8'),
+      afterUrl: args[7] || '', url: args[4], budget: limits.budget });
+    if (!got.ok) {
+      log.info(args[3] + ' body: ' + got.problem);
+      log.debug('Leaving main(). No room.');
+      return 1;
+    }
+    process.stdout.write(got.text);
+    log.info(args[3] + ' body: ' + sizeOf(got.text) + ' bytes of ' +
+             limits.budget + ' (the ceiling is ' + limits.limit + '), ' +
+             got.form + ', ' + got.shown + ' of ' + got.total + ' notes');
+    log.debug('Leaving main(). Body.');
+    return 0;
+  }
   if (cmd === 'fold') {
     const ownPage = path.basename(path.dirname(path.resolve(page))) ===
       path.basename(RELEASE_PAGES);
@@ -1422,7 +1824,9 @@ module.exports = { KINDS, SECTION_GROUPS, PRERELEASE_MARKER, parseFragment,
   intoGroups, grouped, fragmentsIn, render, sectionOf, fold, bodyNote,
   otherPatchNotes, gather,
   prerelease, stale, backportsTo, section, allFragments, pageOf, lineOf,
-  skeleton, rebase, isNotesPage, RELEASE_PAGES, main };
+  skeleton, rebase, isNotesPage, RELEASE_PAGES, titleOf, BODY_LIMITS,
+  sizeOf, notesUrlOf, headingsOutline, outlineText, afterLinkOf, fitBody,
+  main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));

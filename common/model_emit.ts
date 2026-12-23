@@ -1007,7 +1007,7 @@ class ModelEmit {
     fs.mkdirSync(persistence, { recursive: true });
     // The latest documentation version's folder only; a frozen release's
     // pages are never rewritten (docs/CLAUDE.md, *The versioned site*).
-    const docs = path.join(root, 'docs', 'v1.2.x');
+    const docs = path.join(root, 'docs', 'v1.3.x');
     fs.writeFileSync(path.join(docs, 'data-model-directory.md'),
       ModelEmit.directoryDocs(catalog));
     fs.writeFileSync(
@@ -1076,9 +1076,9 @@ class ModelEmit {
       problems.push('directory collect is not stable');
     }
     const pg = PostgresImport.read(root);
-    ModelEmit.expectText(root, 'docs/v1.2.x/data-model-directory.md',
+    ModelEmit.expectText(root, 'docs/v1.3.x/data-model-directory.md',
       ModelEmit.directoryDocs(first), problems);
-    ModelEmit.expectText(root, 'docs/v1.2.x/data-model-persistence.md',
+    ModelEmit.expectText(root, 'docs/v1.3.x/data-model-persistence.md',
       ModelEmit.persistenceDocs(pg), problems);
     log.debug("Leaving ModelEmit.check().");
     return problems;

@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "रोके गए प्रोटोकॉल हॉप का जारी रखें (#2982, ASVS 5.0.0 3.7.3)। security.protocolLeavingNotice चालू रहते जिस पृष्ठ पर हॉप रुकता है, वह यहाँ एक टिकट भेजता है जिस पर इस सेवा ने realm, सत्र और पते पर MAC लगाया है; \"फिर से न पूछें\" बॉक्स पर निशान लगा हो तो पते का origin रखा जाता है ताकि इस सत्र में उसके बारे में फिर न पूछा जाए (security.leavingNoticeRemember)। किसी अन्य साइट से (STS-AUTHN-0643), साइन-इन सत्र के बिना (STS-AUTHN-0644) और ऐसे टिकट के साथ जो इस सत्र का नहीं है (STS-AUTHN-0645) अस्वीकार किया जाता है। यह कॉल करने वाले द्वारा बताया गया कोई पता नहीं लेता, इसलिए यह रीडायरेक्टर नहीं है।"
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "बॉक्स पर निशान लगा होने पर साइन-ऑन सत्र पर गंतव्य का origin रखता है, और ब्राउज़र को 303 से (या किसी पार्टनर के फ़ॉर्म के लिए 307 से) आगे भेजता है"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full, प्रबंधन API को जिसकी आवश्यकता है उसके लिए, जो दस्तावेज़ का अधिकतर भाग है और कठिन भागों में से कुछ भी नहीं: पथ, संक्रियाएँ, क्वेरी पैरामीटर, उदाहरणों सहित JSON अनुरोध निकाय, component schema, टैग और एक खाली सुरक्षा आवश्यकता — यह अंतिम बात वह तरीका है जिससे OpenAPI कहता है कि \"इसके लिए कोई क्रेडेंशियल नहीं चाहिए\", और यह यहाँ की प्रत्येक संक्रिया पर सत्य है। कोई securitySchemes नहीं, कोई callbacks नहीं, कोई webhooks नहीं, कोई links नहीं, कोई discriminated unions नहीं। दस्तावेज़ उन रूटों को पंजीकृत करने वाली रूट तालिका से उत्पन्न होता है, इसलिए यह पंक्ति हस्तलिखित फ़ाइल के बजाय एक सीरियलाइज़र का वर्णन करती है।"
@@ -328,8 +320,8 @@
     "text": "partial: अनुभाग 13 की Web (Passive) Requestor Profile — wsignin1.0, wtrealm, wreply, wctx, wct, wfresh, wauth, whr और wreq के साथ, साइन इन उत्तर फ़ॉर्म POST के रूप में, तथा wsignout1.0/wsignoutcleanup1.0 फ़्रंट-चैनल क्लीनअप अनुरोधों के साथ; फ़ेडरेशन निर्भर पक्ष के रूप में (#167) साझेदार का क्लीनअप, विनिर्देश के अनुसार अहस्ताक्षरित, सत्र को केवल तब समाप्त करता है जब व्यक्ति वास्तविक बटन वाले पृष्ठ पर उसकी पुष्टि करे, और यहाँ साइन आउट साझेदार को wsignout1.0 भेजता है। हस्ताक्षरित फ़ेडरेशन मेटाडेटा (अनुभाग 3.1) AD FS पथ पर। लागू नहीं, और प्रत्येक का नाम लिया गया है, चुप नहीं छोड़ा गया: सक्रिय (SOAP) requestor प्रोफ़ाइल, /sts जो पहले से उत्तर देता है उससे आगे, wresultptr, विशेषता सेवा (wattr1.0) और छद्मनाम सेवा (wpseudo1.0) जो दोनों 501 उत्तर देते हैं, wreqptr (अस्वीकृत — क्वेरी पैरामीटर से URL को डीरेफ़रेंस करना सर्वर-पक्ष अनुरोध जालसाजी है), तथा कोई भी प्राधिकरण या नीति प्रवर्तन। जिस निर्भर पक्ष ने samlEncryptionCertificate पंजीकृत किया है (#2981), उसके लिए टोकन पहले हस्ताक्षरित और फिर एन्क्रिप्ट किया जाता है: SAML 2.0 टोकन EncryptedAssertion के रूप में, SAML 1.1 टोकन xenc:EncryptedData के रूप में, AES-256-GCM के साथ RSA-OAEP या ECDH-ES द्वारा। wreply विकास मोड में जैसा भेजा गया वैसा उपयोग होता है और उत्पाद मोड में पंजीकृत wsfedReplyUrl होना चाहिए (2026-09-12)। विनिर्देश से परे, जिसमें ऐसा कोई अनुरोध नहीं: /wsfed/initiate/{rp} पर पहचान-प्रदाता-प्रारंभित साइन इन (#712), तब तक बंद जब तक निर्भर पक्ष शामिल न हो, और केवल उसके पंजीकृत wsfedReplyUrl पर पोस्ट करता है।"
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full, जो यह उत्पन्न करता है उसके लिए: enveloped हस्ताक्षर, exclusive canonicalization, डिफ़ॉल्ट रूप से RSA-SHA256 तथा saml.signatureAlgorithm से RSA-SHA384/512 या टूटा हुआ RSA-SHA1 (2026-09-12; #181 से केवल विकास मोड); AES-GCM या AES-CBC सामग्री एन्क्रिप्शन, RSA-OAEP के साथ (rsa-oaep-mgf1p, या XML Encryption 1.1 का rsa-oaep, SHA-256 और MGF1-SHA-256 के साथ, #168) या, केवल विकास मोड में, RSA-1_5 से लपेटी कुंजी — उत्पाद मोड न RSA-1_5 लपेटता है और न खोलता है (XML Encryption 1.1 अनुभाग 6.1.2) — तथा EC प्राप्तकर्ता के लिए ConcatKDF के साथ ECDH-ES कुंजी समझौता और AES key wrap (अनुभाग 5.6.4; #168)। फ़ेडरेशन संबंध साझेदार के EncryptedAssertion, EncryptedID और EncryptedAttribute को ठीक उन्हीं एल्गोरिदम के अंतर्गत डिक्रिप्ट करता है जिन्हें वह प्रकाशित करता है, और हर मोड में AES-CBC तथा rsa-1_5 को अस्वीकार करता है। XML Encryption के लिए कोई ML-KEM विधि पंजीकृत नहीं है। सत्यापित करता है (2026-09-17 से) RFC 9231 और XMLDSig 1.1 की हर SignatureMethod जिसे node का OpenSSL लागू करता है — RSA PKCS#1 v1.5 और RSASSA-PSS (RSAPSSParams के साथ और बिना), ECDSA, EdDSA Ed25519/Ed448, DSA — तथा मसौदे draft-eastlake-rfc9231bis-xmlsec-uris के ML-DSA और SLH-DSA पहचानकर्ता; SHA-224, SHA-2, SHA-3 और RIPEMD-160 डाइजेस्ट; SHA-1 केवल saml.allowSha1Signatures के साथ, विकास मोड में। सत्यापित नहीं, और नाम से अस्वीकृत: MD5, MAC, Whirlpool, ESIGN, पूर्व-हैश किया EdDSA तथा स्टेटफुल HSS/LMS और XMSS। RIPEMD-160, डाइजेस्ट या विधि के रूप में, उत्पाद मोड में केवल वहीं जहाँ कोई स्वीकृति सूची उसका नाम लेती है।"
+    "en": "4d1df88881812198",
+    "text": "full, जो यह उत्पन्न करता है उसके लिए: enveloped हस्ताक्षर, exclusive canonicalization, डिफ़ॉल्ट रूप से RSA-SHA256 तथा saml.signatureAlgorithm से RSA-SHA384/512 या टूटा हुआ RSA-SHA1 (2026-09-12; #181 से केवल विकास मोड); AES-GCM या AES-CBC सामग्री एन्क्रिप्शन, RSA-OAEP के साथ (rsa-oaep-mgf1p, या XML Encryption 1.1 का rsa-oaep, SHA-256 और MGF1-SHA-256 के साथ, #168) या, केवल विकास मोड में, RSA-1_5 से लपेटी कुंजी — उत्पाद मोड न RSA-1_5 लपेटता है और न खोलता है (XML Encryption 1.1 अनुभाग 6.1.2) — तथा EC प्राप्तकर्ता के लिए ConcatKDF के साथ ECDH-ES कुंजी समझौता और AES key wrap (अनुभाग 5.6.4; #168)। फ़ेडरेशन संबंध साझेदार के EncryptedAssertion, EncryptedID और EncryptedAttribute को ठीक उन्हीं एल्गोरिदम के अंतर्गत डिक्रिप्ट करता है जिन्हें वह प्रकाशित करता है, और हर मोड में AES-CBC तथा rsa-1_5 को अस्वीकार करता है। XML Encryption के लिए कोई ML-KEM विधि पंजीकृत नहीं है। सत्यापित करता है (2026-09-17 से) RFC 9231 और XMLDSig 1.1 की हर SignatureMethod जिसे node का OpenSSL लागू करता है — RSA PKCS#1 v1.5 और RSASSA-PSS (RSAPSSParams के साथ और बिना), ECDSA, EdDSA Ed25519/Ed448, DSA — तथा मसौदे draft-eastlake-rfc9231bis-xmlsec-uris के ML-DSA और SLH-DSA पहचानकर्ता; SHA-224, SHA-2, SHA-3 और RIPEMD-160 डाइजेस्ट; SHA-1 केवल saml.allowSha1Signatures के साथ, विकास मोड में। सत्यापित नहीं, और नाम से अस्वीकृत: MD5, MAC, Whirlpool, ESIGN, पूर्व-हैश किया EdDSA तथा स्टेटफुल HSS/LMS और XMSS। RIPEMD-160, SHA-224, SHA3-224, डाइजेस्ट या विधि के रूप में, उत्पाद मोड में केवल वहीं जहाँ कोई स्वीकृति सूची उसका नाम लेती है।"
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -431,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial: grant टोकन एंडपॉइंट पर स्वीकार होता है और subject token जारी टोकन में पहचान बन जाता है। जारीकरण नीति तय करती है कि कौन किसके लिए और किस रूप में कार्य कर सकता है (#186): अग्रता के अनुसार अर्थ-विज्ञान (इस सेवा का exchange_semantics पैरामीटर, actor और subject के डिफ़ॉल्ट, delegation.defaultSemantics), प्रत्येक पक्ष द्वारा अनुमत अर्थ-विज्ञान, अनुप्रयोग पर subject का अधिकार, S और R के बीच appAllowedToDelegateTo / appAllowedToActOnBehalfOf, संरक्षित subject, may_act, तथा ठीक एक पंजीकृत audience — उत्पाद मोड में invalid_request या invalid_target (अनुभाग 2.2.2), विकास मोड में दर्ज। `act` नेस्ट होता है (अनुभाग 4.1); `may_act` (अनुभाग 4.4) व्यक्ति के अपने stsMayAct से जारी होता है और हर मोड में सम्मानित होता है; उत्पाद मोड ऐसे एक्सचेंज को अस्वीकार करता है जो subject_token का स्कोप चौड़ा करे। #130 से टोकन प्रकार पढ़े जाते हैं (अनुभाग 2.1): subject_token_type आवश्यक है, actor_token_type ठीक तब जब actor_token भेजा जाए, प्रत्येक access_token, refresh_token, id_token या jwt होना चाहिए, और इस विश्वास क्षेत्र द्वारा सत्यापित टोकन को अपना घोषित प्रकार होना ही चाहिए — प्रत्येक invalid_request से अस्वीकृत; तथा OpenID Connect Native SSO का device-secret actor अपनी अलग प्रोफ़ाइल है। अनुपस्थित: access और refresh टोकन के अलावा requested_token_type का उत्तर एक्सेस टोकन से दिया जाता है, और SAML अभिकथन एक्सचेंज नहीं होते।"
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial: खंड 2, एक ही डोमेन के भीतर चेनिंग — एक्सचेंज आने वाले एक्सेस टोकन को subject_token के रूप में लेता है, केवल एक पंजीकृत लक्ष्य के लिए जारी करता है (अन्यथा invalid_target), विषय को बनाए रखता है, और खंड 2.4.1 की act श्रृंखला लिखता है: एक्सचेंज करने वाला पक्ष सबसे बाहर, हर पिछला अभिनेता नेस्टेड, और श्रृंखला मूल क्लाइंट एप्लिकेशन से शुरू होती है, जो subject_token के client_id से ली जाती है (#443)। जैसा प्रोफ़ाइल अपेक्षित करती है, act श्रृंखला कुछ तय नहीं करती। हर प्रविष्टि में iss भी होता है (#471), जिसकी प्रोफ़ाइल अनुमति देती है। विचलन: जब requested_token_type माँगता है तो oauth2.tokenExchangeRefreshToken के अनुसार एक रीफ़्रेश टोकन जारी होता है (प्रोफ़ाइल के डिफ़ॉल्ट के लिए इसे never पर सेट करें), और may_act अनुरोध करने वाले क्लाइंट के बजाय व्यक्ति का अपना stsMayAct है। अनुपलब्ध: खंड 3, डोमेनों के पार चेनिंग — requested_token_type jwt माँगने वाले एक्सचेंज को एक्सेस टोकन मिलता है, किसी अन्य प्राधिकरण सर्वर के लिए JWT प्राधिकरण अनुदान नहीं, और लक्ष्य पक्ष, यानी किसी घोषित जारीकर्ता का RFC 7523 अनुदान, खंड 3.4 के विरुद्ध जाँचा नहीं गया है।"
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial: PR 21-1421 खंड 2.4.1 और PR 21-1422 खंड 3.1.1.1 का act दावा — act टोकन प्रस्तुत करने वाले पक्ष को एक sub और इस प्राधिकरण सर्वर की पहचान करने वाले iss के साथ नामित करता है, पिछला act नेस्टेड रूप में कॉपी किया जाता है, और यदि कोई न हो तो मूल क्लाइंट (subject_token का client_id) अपने iss के साथ नेस्टेड जोड़ा जाता है (#443, #471)। GNAP व्युत्पत्ति वही श्रृंखला लिखती है (#526)। अनुपलब्ध: दोनों प्रोफ़ाइलों का शेष भाग, जिसमें वह Enterprise Mission Tailored OAuth 2.0 Profile भी है जिसका वे विस्तार करती हैं, इस सेवा के विरुद्ध जाँचा नहीं गया है, और विभिन्न ICAM पारिस्थितिक तंत्रों के प्राधिकरण सर्वरों के बीच PR 21-1422 का एक्सचेंज लागू नहीं है।"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full (#131, 2026-09-23), जहाँ oauth2.ciba चालू हो (डिफ़ॉल्ट रूप से बंद): Backchannel Authentication Endpoint, हर मोड में क्लाइंट प्रमाणीकरण के साथ, हस्ताक्षरित अनुरोध (अनुभाग 7.1.1, jti एक बार व्ययित), login_hint, id_token_hint या login_hint_token में से ठीक एक किसी व्यक्ति पर हल किया हुआ — दोनों मोड में unknown_user_id — binding_message, user_code (व्यक्ति द्वारा /portal/ciba पर सेट), requested_expiry और अनुभाग 13 की त्रुटियाँ; प्रमाणीकरण डिवाइस व्यक्ति का /portal/ciba पृष्ठ है, और अनुमोदन उतना ही सशक्त जितना acr_values माँगे; poll, ping और push, अनुभाग 11 की त्रुटियों के साथ, slow_down अंतराल बढ़ाता है, प्रति अनुमोदन एक टोकन उत्तर, तथा ping और push आउटबाउंड नीति के माध्यम से पुनःप्रयासों और डेड लेटर के साथ पहुँचाए जाते हैं (oauth2.ciba-sweep जॉब); पुश ID Token urn:openid:params:jwt:claim:auth_req_id और rt_hash ले जाता है; डिस्कवरी और पंजीकरण में अनुभाग 4 का मेटाडेटा। किसी डिवाइस पर पुश #164 का है।"
@@ -512,12 +512,12 @@
     "text": "full प्राधिकरण सर्वर के लिए, और डिफ़ॉल्ट रूप से बंद — प्रोफ़ाइल oauth2.fapi=1-advanced (प्रति विश्वास क्षेत्र, या नामित प्राधिकरण सर्वर का fapi सदस्य), जो Baseline और उससे अधिक है (#139): मान से या संदर्भ से JWS-हस्ताक्षरित अनुरोध ऑब्जेक्ट (मद 1) जिसमें exp और nbf 60 मिनट के भीतर हों और aud जारीकर्ता हो (मद 13, 15, 17); response_type code id_token, या JARM के साथ code (मद 2); s_hash सहित अलग हस्ताक्षर के रूप में ID Token (5.2.2.1); केवल प्रेषक-बाध्य एक्सेस टोकन — mTLS, या DPoP जब तक oauth2.fapiRequireMtls न हो — और mtls_endpoint_aliases प्रकाशित (मद 5, 6); tls_client_auth, self_signed_tls_client_auth या private_key_jwt और कोई सार्वजनिक क्लाइंट नहीं (मद 14, 16); पुश किए गए अनुरोधों के लिए PKCE S256 (मद 18, और Baseline मद 7 उस रूप में शिथिल जैसा अनुभाग कहता है); दोनों दिशाओं में हर हस्ताक्षर के लिए PS256 या ES256 और कभी RSA1_5 नहीं (8.6), यह सर्वर डिफ़ॉल्ट रूप से PS256 से हस्ताक्षर करता है। कंसोल, पोर्टल और डीबगर अनुरूप हैं: PAR पर पुश किया गया हस्ताक्षरित अनुरोध ऑब्जेक्ट, JARM, और बाउंड टोकन। कवर नहीं: अनुरूपता सूट (#176)।"
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full प्राधिकरण सर्वर के लिए, और डिफ़ॉल्ट रूप से बंद — प्रोफ़ाइल oauth2.fapi=2-security (प्रति विश्वास क्षेत्र, या नामित प्राधिकरण सर्वर का fapi सदस्य), अपनी ही एक प्रोफ़ाइल (#140): RFC 9700 मोड चालू; केवल गोपनीय क्लाइंट, mTLS या private_key_jwt से, assertion का aud स्ट्रिंग के रूप में जारीकर्ता (5.3.2.1 मद 3, 6, 8); केवल प्रेषक-बाध्य टोकन, mTLS या DPoP से (मद 4-5); कोई रिफ्रेश घुमाव नहीं जब तक oauth2.refreshTokenRotation उसे बाध्य न करे (मद 9); 60 सेकंड के कोड (मद 11); 60 सेकंड से अधिक आगे का iat या nbf अस्वीकार (मद 13); केवल code, PAR आवश्यक और क्लाइंट-प्रमाणित, PKCE S256, redirect_uri पुश किया गया, request_uris 600 सेकंड से कम (5.3.2.2); PS256, ES256 या EdDSA, RSA 2048 और EC 224 बिट (5.4.1)। TLS (5.2): BCP 195 के सुइट हर श्रोता के डिफ़ॉल्ट हैं, TLS 1.3 वरीय। DPoP nonce वैकल्पिक रहते हैं, और सहमति सामान्य नियमों का पालन करती है। Attacker Model की कोई मानक आवश्यकता नहीं है; docs/v1.2.x/oauth-security.md हर आक्रमणकारी वर्ग को उससे जोड़ता है जो उसे रोकता है। कंसोल, पोर्टल और डीबगर अनुरूप हैं। कवर नहीं: अनुरूपता सूट (#176)।"
+    "en": "98ca5637d978eda5",
+    "text": "full प्राधिकरण सर्वर के लिए, और डिफ़ॉल्ट रूप से बंद — प्रोफ़ाइल oauth2.fapi=2-security (प्रति विश्वास क्षेत्र, या नामित प्राधिकरण सर्वर का fapi सदस्य), अपनी ही एक प्रोफ़ाइल (#140): RFC 9700 मोड चालू; केवल गोपनीय क्लाइंट, mTLS या private_key_jwt से, assertion का aud स्ट्रिंग के रूप में जारीकर्ता (5.3.2.1 मद 3, 6, 8); केवल प्रेषक-बाध्य टोकन, mTLS या DPoP से (मद 4-5); कोई रिफ्रेश घुमाव नहीं जब तक oauth2.refreshTokenRotation उसे बाध्य न करे (मद 9); 60 सेकंड के कोड (मद 11); 60 सेकंड से अधिक आगे का iat या nbf अस्वीकार (मद 13); केवल code, PAR आवश्यक और क्लाइंट-प्रमाणित, PKCE S256, redirect_uri पुश किया गया, request_uris 600 सेकंड से कम (5.3.2.2); PS256, ES256 या EdDSA, RSA 2048 और EC 224 बिट (5.4.1)। TLS (5.2): BCP 195 के सुइट हर श्रोता के डिफ़ॉल्ट हैं, TLS 1.3 वरीय। DPoP nonce वैकल्पिक रहते हैं, और सहमति सामान्य नियमों का पालन करती है। Attacker Model की कोई मानक आवश्यकता नहीं है; docs/v1.3.x/oauth-security.md हर आक्रमणकारी वर्ग को उससे जोड़ता है जो उसे रोकता है। कंसोल, पोर्टल और डीबगर अनुरूप हैं। कवर नहीं: अनुरूपता सूट (#176)।"
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full प्राधिकरण सर्वर के लिए, और डिफ़ॉल्ट रूप से बंद — प्रोफ़ाइल oauth2.fapi=2-message-signing, Security Profile और तीनों घटक (#141, rcbj का निर्णय): PAR पर JAR-हस्ताक्षरित अनुरोध ऑब्जेक्ट आवश्यक, aud जारीकर्ता तथा exp और nbf 60 मिनट के भीतर (5.3); JARM आवश्यक, JWT के भीतर iss (5.4); RFC 9701 के introspection उत्तर हस्ताक्षरित (5.5)। अनुभाग 5.2 का गैर-अस्वीकरण मार्गदर्शन है, जिसका उत्तर docs/v1.2.x/oauth-security.md में है। कंसोल, पोर्टल और डीबगर अनुरूप हैं। RFC 9421 HTTP हस्ताक्षर अंतिम विनिर्देश का भाग नहीं हैं: वे FAPI 2.0 Http Signatures हैं, अगली प्रविष्टि (#178)।"
+    "en": "cabc993f609ab5ac",
+    "text": "full प्राधिकरण सर्वर के लिए, और डिफ़ॉल्ट रूप से बंद — प्रोफ़ाइल oauth2.fapi=2-message-signing, Security Profile और तीनों घटक (#141, rcbj का निर्णय): PAR पर JAR-हस्ताक्षरित अनुरोध ऑब्जेक्ट आवश्यक, aud जारीकर्ता तथा exp और nbf 60 मिनट के भीतर (5.3); JARM आवश्यक, JWT के भीतर iss (5.4); RFC 9701 के introspection उत्तर हस्ताक्षरित (5.5)। अनुभाग 5.2 का गैर-अस्वीकरण मार्गदर्शन है, जिसका उत्तर docs/v1.3.x/oauth-security.md में है। कंसोल, पोर्टल और डीबगर अनुरूप हैं। RFC 9421 HTTP हस्ताक्षर अंतिम विनिर्देश का भाग नहीं हैं: वे FAPI 2.0 Http Signatures हैं, अगली प्रविष्टि (#178)।"
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -2443,31 +2443,23 @@
     "en": "5934d9ed9e923411",
     "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.what": {
-    "en": "2fd947b438a14277",
-    "text": "NON-SPEC (#1395). Sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. Mirrors POST /admin/registration."
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.effect": {
-    "en": "69f857bd9bac767a",
-    "text": "approves a pending or inactive registration"
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.what": {
-    "en": "a78cd0acca29bfde",
-    "text": "NON-SPEC (#1395). Sets the registration status to rejected. It does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.effect": {
-    "en": "4cbdd557513ebc5c",
-    "text": "rejects a pending or inactive registration"
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
   },
   "stsmetadata.endpoints./admin-api/registration/links.what": {
     "en": "0a089bed8f7f00e1",
     "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.what": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
     "en": "e31fd3766413d5c3",
     "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.effect": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
@@ -2564,8 +2556,8 @@
     "text": "एक विनिर्देश व्यवहार पर NON-SPEC सतह। प्रयुक्त-अभिकथन इतिहास JSON के रूप में: प्रत्येक RFC 7523 और RFC 7522 अभिकथन जिसे इस विश्वास क्षेत्र ने स्वीकार किया और जो अभी समाप्त नहीं हुआ, इस बात के साथ कि इतिहास कहाँ रखा है (persistent, प्रक्रमों के पार परमाण्विक), oauth2.assertionReplayCacheSize के विरुद्ध जीवित गिनती, पाठ, प्रारूप, उपयोग और अवस्था से छनी तथा ?page= और ?per= से पृष्ठांकित। किसी पंक्ति में कोई अभिकथन और कोई क्रेडेंशियल नहीं। केवल-पठन। GET /admin/used-assertions का प्रतिबिंब।"
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "NON-SPEC. प्रत्येक विफलता स्थिति की केंद्रीय तालिका जिसे यह सेवा उत्पन्न कर सकती है, STS-<SUBSYSTEM>-<NNNN>, JSON के रूप में: प्रत्येक कोड अपने उपतंत्र, क्या विफल हुआ, क्लाइंट को उसके अपने प्रोटोकॉल की शब्दावली में क्या बताया जाता है, और इस विश्वास क्षेत्र में रखे ऑडिट लॉग की कितनी पंक्तियाँ उसे रखती हैं — उपतंत्र, पाठ और ?seen=1 से छना, ?page= और ?per= से पृष्ठांकित। एक कोड कभी क्लाइंट को नहीं भेजा जाता: वह केवल ऑडिट पंक्ति पर और लॉग पंक्ति में है। केवल-पठन — तालिका स्रोत है। GET /admin/error-codes का प्रतिबिंब; वही तालिका docs/v1.2.x/error-codes.md है।"
+    "en": "0cc641fe766a5ee0",
+    "text": "NON-SPEC. प्रत्येक विफलता स्थिति की केंद्रीय तालिका जिसे यह सेवा उत्पन्न कर सकती है, STS-<SUBSYSTEM>-<NNNN>, JSON के रूप में: प्रत्येक कोड अपने उपतंत्र, क्या विफल हुआ, क्लाइंट को उसके अपने प्रोटोकॉल की शब्दावली में क्या बताया जाता है, और इस विश्वास क्षेत्र में रखे ऑडिट लॉग की कितनी पंक्तियाँ उसे रखती हैं — उपतंत्र, पाठ और ?seen=1 से छना, ?page= और ?per= से पृष्ठांकित। एक कोड कभी क्लाइंट को नहीं भेजा जाता: वह केवल ऑडिट पंक्ति पर और लॉग पंक्ति में है। केवल-पठन — तालिका स्रोत है। GET /admin/error-codes का प्रतिबिंब; वही तालिका docs/v1.3.x/error-codes.md है।"
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -3422,6 +3414,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "चयनक कुकी सेट करता है, साइन-इन व्यक्ति की preferredLanguage लिखता है, और 303 के साथ पृष्ठ पर लौटता है"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "रोके गए प्रोटोकॉल हॉप का जारी रखें (#2982, ASVS 5.0.0 3.7.3)। security.protocolLeavingNotice चालू रहते जिस पृष्ठ पर हॉप रुकता है, वह यहाँ एक टिकट भेजता है जिस पर इस सेवा ने realm, सत्र और पते पर MAC लगाया है; \"फिर से न पूछें\" बॉक्स पर निशान लगा हो तो पते का origin रखा जाता है ताकि इस सत्र में उसके बारे में फिर न पूछा जाए (security.leavingNoticeRemember)। किसी अन्य साइट से (STS-AUTHN-0643), साइन-इन सत्र के बिना (STS-AUTHN-0644) और ऐसे टिकट के साथ जो इस सत्र का नहीं है (STS-AUTHN-0645) अस्वीकार किया जाता है। यह कॉल करने वाले द्वारा बताया गया कोई पता नहीं लेता, इसलिए यह रीडायरेक्टर नहीं है।"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "बॉक्स पर निशान लगा होने पर साइन-ऑन सत्र पर गंतव्य का origin रखता है, और ब्राउज़र को 303 से (या किसी पार्टनर के फ़ॉर्म के लिए 307 से) आगे भेजता है"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

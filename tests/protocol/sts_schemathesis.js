@@ -144,6 +144,23 @@ async function test() {
       });
     }
   }
+  // A RUNNER WHOSE TWO FILTERS LEAVE IT NOTHING (#3022): CI splits the mode
+  // into lanes, one runner each, and a dispatch's `fuzz_surfaces` naming,
+  // say, only `admin-api` leaves the pep,service runner no cell. That runner
+  // checked nothing and says so; a name that is no lane or surface still
+  // throws, from the kit.
+  const planned = kit.plannedCells();
+  if (!planned.length) {
+    expectation.declineToRun(log, "STS_SCHEMATHESIS_LANES (" +
+      (process.env.STS_SCHEMATHESIS_LANES || "every lane") + ") and " +
+      "STS_SCHEMATHESIS_SURFACES (" +
+      (process.env.STS_SCHEMATHESIS_SURFACES || "every surface") +
+      ") leave this runner no cell to fuzz");
+    log.debug("Leaving test(). Nothing planned.");
+    return;
+  }
+  log.info("[schemathesis] " + planned.length + " cell(s) planned: " +
+           planned.join(", "));
   const base = serviceBase();
   log.info("[schemathesis] driving " + base + " in the three realm profiles");
   const results = await kit.run(base, {

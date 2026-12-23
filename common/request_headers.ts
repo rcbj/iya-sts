@@ -142,14 +142,17 @@ const ADDED_IN_TRANSIT: ReadonlyArray<{ by: string; names: string[] }> = [
 // NOT a family: `x-sts-anything` from a caller is exactly what is refused.
 // A name set on an ANSWER between the processes is listed too
 // (`x-sts-pool-revoking`, a request worker to the front, #879, and
-// `x-sts-pool-settings`, the same direction, #2037; the front strips both
-// from the answer and deletes a caller's copy of either from the request),
+// `x-sts-pool-settings`, the same direction, #2037, and
+// `x-sts-pool-listener-root`, the same direction, #3102; the front strips
+// each from the answer and deletes a caller's copy of each from the
+// request),
 // because the rule is every `x-sts-` name the source spells
 // (`tests/admin_api_request_names.js` section D).
 const INTERNAL: ReadonlySet<string> = new Set([
   'x-sts-cell-client', 'x-sts-cell-from', 'x-sts-cell-hops',
   'x-sts-cell-reason', 'x-sts-ldap-drop', 'x-sts-listener',
-  'x-sts-peer-authorized', 'x-sts-peer-certificate', 'x-sts-pool-phases',
+  'x-sts-peer-authorized', 'x-sts-peer-certificate',
+  'x-sts-pool-listener-root', 'x-sts-pool-phases',
   'x-sts-pool-phases-wanted', 'x-sts-pool-protocol-worker',
   'x-sts-pool-revoking', 'x-sts-pool-settings', 'x-sts-pool-ticket',
   'x-sts-tls-client-hello',

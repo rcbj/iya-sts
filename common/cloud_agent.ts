@@ -43,7 +43,7 @@
 // credential providers — the AWS default chain, Azure's
 // `DefaultAzureCredential`, Google's application default credentials — reach
 // the platform's own identity endpoint, a metadata address by design, and
-// are left as they are. `docs/v1.2.x/communications.md` lists both.
+// are left as they are. `docs/v1.3.x/communications.md` lists both.
 // ---------------------------------------------------------------------------
 
 import http = require('http');

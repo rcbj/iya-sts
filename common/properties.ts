@@ -127,6 +127,9 @@ class CommonProperties {
   static readonly VERDICT_MS = 5 * 60 * 1000;
   // common/breached_passwords.ts
   static readonly MAX_VERDICTS = 1000;
+  // common/breached_passwords.ts: the bundled list of common passwords
+  // (#3040), beside the module, one password a line.
+  static readonly COMMON_PASSWORDS_FILE = 'common_passwords.txt';
   // common/browser_devices.ts
   static readonly MAX_TOKEN_BYTES = 3900;
   // common/cache_registry.js
@@ -181,6 +184,9 @@ class CommonProperties {
   static readonly TOTP_VERDICTS_MAX = 20000;
   // common/crypto.js
   static readonly XML_RSA_FLOOR_LOG_LIMIT = 256;
+  // common/crypto.js: the client certificates admitted over a 224-bit hash
+  // already announced (#3081)
+  static readonly WEAK_HASH_ADMITTED_ENTRIES = 1024;
   // common/crypto.js
   static readonly PEER_RSA_RFC_BITS = 2048;
   // common/crypto.js
@@ -658,6 +664,13 @@ class CommonProperties {
   static readonly RECENT_WEIGHT = 0.1;
   // common/request_pool.js
   static readonly LISTENER_BRANCH_GRACE_MS = 30000;
+  // common/request_pool.js: how long the answer of a request that replaced
+  // the service Root is held for this process's listener to chain to it
+  // (#3102), and the pause between two looks. Shorter than the grace
+  // above, so a branch that never arrives costs the answer this and no more.
+  static readonly LISTENER_HOLD_MS = 20000;
+  // common/request_pool.js
+  static readonly LISTENER_HOLD_RETRY_MS = 100;
   // common/request_pool.js
   static readonly EXITS_KEPT = 20;
   // common/request_pool.js
@@ -705,6 +718,18 @@ class CommonProperties {
   static readonly PRESENTED_CHAIN_ENTRIES = 1024;
   // common/revocation_status.js
   static readonly PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+  // common/revocation_status.js: the rows of `tls.verifiedTickets` a
+  // process holds per realm before the one that expires soonest is
+  // forgotten to make room (#3105); forgetting one only demotes a
+  // resumption of it. About 364 client-certificate full handshakes a second
+  // across a cell at the default lifetime (*Sizing* there)
+  static readonly VERIFIED_TICKET_ENTRIES = 262144;
+  // common/revocation_status.js: the looks for a row to forget per insert,
+  // so a store outage (every row journalled) costs bounded work
+  static readonly VERIFIED_TICKET_EVICT_TRIES = 32;
+  // common/revocation_status.js: the pause between two read barriers for a
+  // TLS 1.2 ticket's row (#3105), as `tls_server.js`'s ticket names
+  static readonly VERIFIED_TICKET_BARRIER_PAUSE_MS = 250;
   // common/revocation_status.js
   static readonly ALL_REASONS = 0x1FE;
   // common/revocation_status.js

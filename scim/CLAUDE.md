@@ -410,6 +410,15 @@ credential confers no authority: the refusal issues nothing.
 
 ---
 
+## THE LAST SECURITY ADMINISTRATOR (#3072, rcbj 2026-12-19)
+
+A Group write through `SecurityRoster.writeWithClaim()`, so a removal from
+the Security Administrator's group takes the roster's claim, and the
+directory's refusal of a write, Group DELETE or User DELETE that would leave
+the realm none is `400` `scimType: mutability`, `STS-ADMIN-1135` (`1136`
+when the claim is held). `ldap/CLAUDE.md`, *The last Security
+Administrator*; `tests/scim_protect_administrators.js` H.
+
 ## THE SECURITY ADMINISTRATOR'S GROUP AND HOLDERS (#645, 2026-11-02)
 
 (Since #2733 every caller is refused these writes first while
@@ -509,7 +518,7 @@ reading, and what the client does instead:
   (`STS-SCIMC-0009`), which is what this service's own provider answers
   (`STS-SCIM-0091`): an operator should see it. An upgrade therefore does not
   remove the administrators an earlier release made there, and
-  `docs/v1.2.x/scim.md` tells the operator to check.
+  `docs/v1.3.x/scim.md` tells the operator to check.
 
 **What has no test yet**: the bootstrap administrator over HTTP (held only
 by `administers()` reading the seeded flag); a role group renamed through
@@ -534,7 +543,7 @@ User and Group ingress turn that into a 403 (`protectedRefusal()`,
 `STS-SCIM-0093`). **A create is two writes** (`createUser()`, then
 `writePerson()` over it); the second runs under
 `ProtectedFields.asDirectory()`, because it is the create. The principal
-asks the role at the write, not at the door. `docs/v1.2.x/scim.md`,
+asks the role at the write, not at the door. `docs/v1.3.x/scim.md`,
 *Setting up a provisioning application*, is the operator's half.
 
 ## scimmy's FILTER TOKENISER IS BOUNDED BEFORE IT RUNS (#2916; 1.1.x #2915)
@@ -1009,6 +1018,21 @@ holds each fix in process. What they found, and where each fix lives:
   SCIM create writes exactly what was sent — no persona, no /admin/vc fill —
   which is what a client checking its own round trip needs. The job turns it
   off in its realm.
+* **A NEW RESOURCE'S `lastModified` WAS SOMETIMES A SECOND AFTER ITS `created`**
+  (#3093, 2026-12-20; RFC 7643 section 3.1 says they are equal until the
+  first change). A create read the clock more than once: every whole-entry
+  writer in `ldap_server.js` (`writePerson()`, `writeGroupEntry()` and
+  eighteen more) took `created` before `putEntry()` and the modifyTimestamp
+  after it, and a User create is three writes — `createUser()` (with its
+  persona fill), `writePerson()` merging the resource over it, and the claim
+  fill. They were a second apart only across a second boundary, so the
+  harness failed one run in many. A new entry now takes one instant
+  (`stampWritten()`), and the create's own later writes say
+  `completesCreate`, which keeps the modifyTimestamp at the
+  createTimestamp while the entry still says it was never modified
+  (`stampModified()`). `tests/scim_created_equals_last_modified.js` holds it
+  under a clock that moves a second at every reading, so it fails every time
+  rather than one run in many.
 
 **WHAT IS STILL NOT DONE, ON PURPOSE**: `active` is always said and so cannot
 be removed (above, *`active` IS THE ACCOUNT'S DISABLED STATE*); there is no
@@ -1097,7 +1121,7 @@ count stop stays: it is what ended the loop while the page repeated.
 Everything above is a SERVICE PROVIDER. `scim_client.ts` is a CLIENT of
 somebody else's: per realm, any number of clients, each pushing this realm's
 people and groups to one remote SCIM service provider over RFC 7644. rcbj's
-decisions are on #552 and the user's half is `docs/v1.2.x/scim.md`, *The outbound
+decisions are on #552 and the user's half is `docs/v1.3.x/scim.md`, *The outbound
 SCIM client*; what follows is why it is built the way it is.
 
 **A CLIENT IS AN APPLICATION ENTRY, NOT A SETTING AND NOT A STORE OF ITS
@@ -1395,7 +1419,7 @@ job's step 3), the `decimal` and `boolean` conversions, a required
 
 rcbj's three decisions are on #553 (one jurisdiction attribute per client,
 providers without PATCH supported through the owner cell, a GLOBAL pause);
-the user's half is `docs/v1.2.x/scim.md`, *In a service deployed as cells*. **In a
+the user's half is `docs/v1.3.x/scim.md`, *In a service deployed as cells*. **In a
 service that is one cell every answer below is the single-cell one** —
 `multi()` is false, `pushingCells()` is `['']`, the transfer question is not
 asked, no operation is called — and `tests/scim_client.js` runs unchanged to

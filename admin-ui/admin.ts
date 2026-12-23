@@ -2554,7 +2554,7 @@ const SECTIONS = [
       // service can draw, how often this realm's held rows carry each code, is
       // an account of what this service has DONE. A catalogue with no such
       // column would belong in the documentation, which is where the rest of
-      // this table is published (`docs/v1.2.x/error-codes.md`).
+      // this table is published (`docs/v1.3.x/error-codes.md`).
       { path: '/admin/error-codes', label: 'Error codes',
         blurb: 'Every way this service can fail or refuse, by subsystem, ' +
                'with what the client is told instead and how many rows in ' +
@@ -4625,6 +4625,11 @@ class AdminConsole {
       'background:#fbfbfd;min-width:0}' +
       '.fg-name{display:block;font-weight:600;overflow-wrap:anywhere}' +
       '.fg-for{display:block;color:#666;font-size:.78em;margin:.1em 0 .4em}' +
+      // #1649: what a return address is used for, under its name. The same
+      // grey as the family line, and ordinary weight, so it reads as the
+      // caption rather than as a second name.
+      '.fg-use{display:block;color:#666;font-size:.82em;font-weight:400;' +
+      'line-height:1.35;margin:0 0 .45em}' +
       // A FIELD THE REALM'S ATTRIBUTE POLICY REQUIRES (#1066): a red rule
       // down its left and a red asterisk after its name. The words
       // "required" are in the cell as well, so the colour is never the
@@ -10201,7 +10206,7 @@ const PROTOCOL_SETTINGS_PAGES = [
            '(5) Allow the sign-in: the <a ' +
            'href="/admin/policies#authn">authentication policy</a>\'s ' +
            'smart card row. The whole walk-through is <a ' +
-           'href="https://rcbj.github.io/iya-sts/v1.2.x/configure-tls.html' +
+           'href="https://rcbj.github.io/iya-sts/v1.3.x/configure-tls.html' +
            '#smart-card-and-certificate-sign-in">Smart-card and ' +
            'certificate sign-in</a>.'],
     links: [['/admin/hardware-tokens', 'PIV enrolment and escrowed keys'],

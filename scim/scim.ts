@@ -283,6 +283,8 @@ import realms = require('../common/realms');
 import adminRbac = require('../admin-ui/admin_rbac');
 import roles = require('../common/roles');
 import ProtectedFields = require('../common/protected_fields');
+// The last Security Administrator's claim across nodes (#3072). A leaf.
+import SecurityRoster = require('../common/security_roster');
 import SecurityOperations = require('../common/security_operations');
 import cells = require('../common/cells');
 // THE CONSOLE PROSE IN THE READER'S LANGUAGE (#543): `fill()` makes the
@@ -3205,10 +3207,18 @@ class Scim {
         if (agentRefusal) {
           throw undoCreate(agentRefusal);
         }
+        // `completesCreate` (#3093): on a create this write is the create's
+        // second half, so the entry keeps ONE instant for createTimestamp
+        // and modifyTimestamp — RFC 7643 section 3.1's `lastModified` equal
+        // to `created` on a resource nobody has modified. They were two
+        // readings of the clock, a few milliseconds and sometimes a second
+        // boundary apart (`stampWritten()` in ldap_server.js argues it).
+        const completesCreate = !!createdHere;
         const writePersonNow = (): any => {
           const write = (): any => {
             return directory.writePerson(dn, converted.attributes,
-                                         { mailSource: 'scim' });
+                                         { mailSource: 'scim',
+                                           completesCreate });
           };
           return cnDerived ? ProtectedFields.filling(['cn'], write) : write();
         };
@@ -3254,7 +3264,9 @@ class Scim {
         // sweep is still right for the two callers that mean every entry and
         // wrong for every caller that means one.
         if (!existing && this.inventOnCreate()) {
-          directory.populateVcAttributesAt(dn);
+          // Still the create (#3093): what it fills does not move
+          // `meta.lastModified` off `meta.created`.
+          directory.populateVcAttributesAt(dn, { completesCreate: true });
         }
 
         // ONLY THE UPDATE IS RECORDED HERE. createUser() writes its own
@@ -3296,6 +3308,12 @@ class Scim {
           throw agentRefusal;
         }
         const removed = directory.deletePerson(resource.id);
+        // THE LAST SECURITY ADMINISTRATOR (#3072): RFC 7644 section 3.12's
+        // 400, the request valid and the state it would leave refused.
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok && removed.reason === 'protected') {
           // THE DEFAULT REALM'S BOOTSTRAP ADMINISTRATOR (2026-09-13), which no
           // door may delete — see ldap_server.js's
@@ -3359,7 +3377,7 @@ class Scim {
                   " of " + all.length + " group(s).");
         return matched.map(scimMap.prune);
       })
-      .ingress(claimingIngress('Group', (resource, data, ctx) => {
+      .ingress(claimingIngress('Group', async (resource, data, ctx) => {
         log.debug("Entering the SCIM Group ingress handler. id=" +
                   (resource.id || '(a create)'));
         const req = (ctx || {}).req;
@@ -3391,8 +3409,11 @@ class Scim {
             : 'create a group that confers one of this service\'s roles');
         }
         // THE ROLE'S GROUP (#645): see securityRefusal().
-        if (this.isSecurityGroup(existing
-              ? this.groupCnOf(existing, resource.id) : displayName)) {
+        // Its name now and the name the write would give it.
+        if ((existing ? [this.groupCnOf(existing, resource.id), displayName]
+                      : [displayName]).some((one) => {
+          return this.isSecurityGroup(one);
+        })) {
           const refusedHere = this.securityRefusal(req,
             'change the Security Administrator\'s group');
           if (refusedHere) {
@@ -3458,9 +3479,22 @@ class Scim {
         if (agentRefusal) {
           throw agentRefusal;
         }
-        const written = directory.writeGroupEntry(dn, converted.attributes);
+        // THE SECURITY ADMINISTRATOR ROSTER'S CLAIM (#3072,
+        // `common/security_roster.ts`): asked for by the directory, taken,
+        // and the same write made again inside it.
+        const written: any = await SecurityRoster.writeWithClaim(() => {
+          return directory.writeGroupEntry(dn, converted.attributes);
+        }, (sentence) => {
+          return errorCodes.mark({ ok: false, reason: 'security-roster',
+                                   errors: [sentence] }, 'STS-ADMIN-1136');
+        });
         if (!written.ok && written.reason === 'protected-field') {
           throw this.protectedRefusal(req, written);
+        }
+        if (!written.ok && (written.reason === 'last-security-administrator' ||
+                            written.reason === 'security-roster')) {
+          throw coded(errorCodes.codeOf(written) || 'STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', written.errors[0]));
         }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
@@ -3518,6 +3552,10 @@ class Scim {
           }
         }
         const removed = directory.deleteGroupEntry(resource.id);
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok) {
           throw coded(errorCodes.codeOf(removed) || 'STS-SCIM-0012',
             new SCIMMY.Types.Error(removed.reason === 'notLeaf' ? 400 : 404,

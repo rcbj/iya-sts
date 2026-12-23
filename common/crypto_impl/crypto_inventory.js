@@ -75,7 +75,7 @@
 // computed in JavaScript rather than by OpenSSL, those primitives included.
 //
 // `node common/crypto_impl/crypto_inventory.js --docs` writes the reading
-// form into `docs/v1.2.x/crypto-inventory.md`, between its two markers; the
+// form into `docs/v1.3.x/crypto-inventory.md`, between its two markers; the
 // test fails when the page differs from what this file would write.
 // ===========================================================================
 
@@ -746,6 +746,8 @@ const SITES = {
     ['openpgp', { createHash: 1 }],
   'common/crypto_impl/openpgp_pqc.js#unwrapSessionKey':
     ['openpgp', { createDecipheriv: 1 }],
+  'common/crypto_impl/openpgp_pqc.js#verifyEddsa':
+    ['openpgp', { createPublicKey: 1, verify: 1 }],
   'common/crypto_impl/pkcs11.js#Pkcs11Token.mlDsaPublicKeyFrom':
     ['pkcs11', { createPublicKey: 1 }],
   'common/crypto_impl/pkcs11.js#Pkcs11Token.publicKeyFrom':
@@ -773,8 +775,18 @@ const SITES = {
     ['post-quantum-primitives', { createPublicKey: 1 }],
   'common/crypto_impl/pqc.js#tradKemEncap':
     ['post-quantum-primitives', { createECDH: 1, generateKeyPairSync: 1 }],
+  'common/crypto_impl/pqc.js#sha256':
+    ['post-quantum-primitives', { createHash: 1 }],
+  'common/crypto_impl/pqc.js#sha512':
+    ['post-quantum-primitives', { createHash: 1 }],
+  'common/crypto_impl/pqc.js#shake256_64':
+    ['post-quantum-primitives', { createHash: 1 }],
+  'common/crypto_impl/pqc.js#tradPublicKeyObject':
+    ['post-quantum-primitives', { createPublicKey: 1 }],
   'common/crypto_impl/pqc.js#tradSign':
     ['post-quantum-primitives', { sign: 2 }],
+  'common/crypto_impl/pqc.js#tradVerify':
+    ['post-quantum-primitives', { verify: 3 }],
   'common/crypto_impl/pqc.js#x25519PrivateKey':
     ['post-quantum-primitives', { createPrivateKey: 1 }],
   'common/crypto_impl/pqc.js#x25519PublicOf':
@@ -805,6 +817,14 @@ const SITES = {
     ['certificates', { 'subtle.exportKey': 2, 'subtle.generateKey': 1 }],
   'common/crypto_impl/pqc_x509.js#generateTradKey':
     ['certificates', { generateKeyPair: 1 }],
+  'common/crypto_impl/pqc_x509.js#prehashSha256':
+    ['certificates', { createHash: 1 }],
+  'common/crypto_impl/pqc_x509.js#prehashSha384':
+    ['certificates', { createHash: 1 }],
+  'common/crypto_impl/pqc_x509.js#prehashSha512':
+    ['certificates', { createHash: 1 }],
+  'common/crypto_impl/pqc_x509.js#prehashShake256':
+    ['certificates', { createHash: 1 }],
   'common/crypto_impl/pqc_x509.js#signComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.sign': 1 }],
   'common/crypto_impl/pqc_x509.js#signTrad': ['certificates', { sign: 1 }],
@@ -815,6 +835,8 @@ const SITES = {
   'common/crypto_impl/pqc_x509.js#verifyComposite':
     ['certificates', { 'subtle.importKey': 1, 'subtle.verify': 1 }],
   'common/crypto_impl/pqc_x509.js#verifyEcdsaOnNode':
+    ['certificates', { createPublicKey: 1, verify: 1 }],
+  'common/crypto_impl/pqc_x509.js#verifyEddsaOnNode':
     ['certificates', { createPublicKey: 1, verify: 1 }],
   'common/crypto_impl/x509.js#certificationRequest':
     ['certificates', { 'subtle.sign': 1 }],
@@ -1066,30 +1088,19 @@ const LIBRARIES = {
     ]
   },
   '@grpc/proto-loader': { kind: 'none', why: 'no cryptography of its own' },
-  '@noble/curves': {
-    kind: 'algorithm',
-    entry: 'post-quantum-primitives',
-    why:
-      'verifying the classical halves of composite signatures, OpenPGP\'s ' +
-      'included (public values only: OpenSSL generates, derives, signs ' +
-      'and agrees with every classical key since 2026-11-30)',
-    files: [
-      'common/crypto_impl/openpgp_pqc.js',
-      'common/crypto_impl/pqc.js',
-      'common/crypto_impl/pqc_x509.js'
-    ]
-  },
+  // `@noble/curves` left this table with #3042 (2026-12-19): it verified
+  // the classical halves of composite signatures, and node's OpenSSL does
+  // now, so no service file loads it (the tests still do, as the second
+  // reading).
   '@noble/hashes': {
     kind: 'algorithm',
     entry: 'jose-kem',
     why:
       'TurboSHAKE128/256 for the HPKE KDFs, in development only (OpenSSL ' +
-      '3.5 has no TurboSHAKE; KMAC256 is crypto.createMac), and the SHA-2 ' +
-      'and SHAKE256 pre-hash of a composite signature\'s message',
+      '3.5 has no TurboSHAKE; KMAC256 is crypto.createMac). The composite ' +
+      'signatures\' SHA-2 and SHAKE256 pre-hash is OpenSSL\'s since #3042',
     files: [
-      'common/crypto.js',
-      'common/crypto_impl/pqc.js',
-      'common/crypto_impl/pqc_x509.js'
+      'common/crypto.js'
     ]
   },
   '@noble/post-quantum': {
@@ -1482,23 +1493,6 @@ const OUTSIDE = {
 // `@noble/post-quantum` is left outside these rows.
 // ---------------------------------------------------------------------------
 const IN_JAVASCRIPT = [
-  { operation: 'ECDSA P-256/384/521 and EdDSA Ed25519/Ed448 verification ' +
-      'of a composite signature\'s classical half',
-    library: '@noble/curves',
-    where: ['common/crypto_impl/pqc.js#tradVerify',
-            'common/crypto_impl/pqc_x509.js#verifyComposite',
-            'common/crypto_impl/openpgp_pqc.js#verifyComposite'],
-    input: 'public', standing: 'public',
-    why: 'verification reads a signature, a public key and the message; ' +
-      'OpenSSL verifies every half in the other direction ' +
-      '(tests/composite_ecdsa_der.js)' },
-  { operation: 'SHA-256/384/512 and SHAKE256 pre-hash of the message ' +
-      'under a composite signature (M\')',
-    library: '@noble/hashes',
-    where: ['common/crypto_impl/pqc.js#compositeMessage',
-            'common/crypto_impl/pqc_x509.js#compositeMessage'],
-    input: 'public', standing: 'public',
-    why: 'the message signed or verified, before any key is used' },
   { operation: 'TurboSHAKE128/256 (HPKE-PQ\'s KDFs) over a KEM shared ' +
       'secret',
     library: '@noble/hashes',
@@ -1574,7 +1568,7 @@ const IN_JAVASCRIPT_STANDINGS = ['public', 'decided', 'unreached',
                                  'by-design', 'owed', 'legacy'];
 
 // The markers in the documentation page between which `docs()` is written.
-const DOC_FILE = path.join(__dirname, '..', '..', 'docs', 'v1.2.x',
+const DOC_FILE = path.join(__dirname, '..', '..', 'docs', 'v1.3.x',
                            'crypto-inventory.md');
 const DOC_BEGIN = '<!-- crypto-inventory: begin (generated by ' +
   'node common/crypto_impl/crypto_inventory.js --docs) -->';

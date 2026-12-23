@@ -907,7 +907,7 @@ class WsTrustMetadata {
    * The IYA-STS algorithm suite's schema: one empty assertion, in the
    * manner of WS-SecurityPolicy 1.2's own (`sp:QNameAssertionType`), for a
    * validator to read beside the published ones. Not served: the suite is
-   * named, and its algorithms listed, in `docs/v1.2.x/ws-trust.md`.
+   * named, and its algorithms listed, in `docs/v1.3.x/ws-trust.md`.
    *
    * @returns the XSD
    */

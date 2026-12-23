@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "被攔下的協定跳轉的繼續 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 開啟時跳轉停留的頁面會向此處提交一張票據，本服務已對 realm、工作階段和位址計算 MAC；勾選「不再詢問」核取方塊會記住該位址的來源，使本次工作階段不再就此詢問 (security.leavingNoticeRemember)。來自其他網站的請求 (STS-AUTHN-0643)、沒有已登入工作階段的請求 (STS-AUTHN-0644) 以及票據不屬於本工作階段的請求 (STS-AUTHN-0645) 會被拒絕。它不接受呼叫方指定的任何位址，因此不是重新導向器。"
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "核取方塊已勾選時在登入工作階段上記住目標來源，並以 303（對合作夥伴的表單則為 307）將瀏覽器送過去"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full——就管理 API 所需的部分而言，這涵蓋了文件的大部分，卻不含任何困難的部分：路徑、操作、查詢參數、附範例的 JSON 請求本文、元件結構描述、標籤，以及一個空的安全性需求——最後這一項是 OpenAPI 表達「此操作不需要任何認證資料」的方式，而這對此處的每項操作都成立。「沒有」securitySchemes，沒有 callbacks，沒有 webhooks，沒有 links，沒有 discriminated unions。此文件是從註冊路由的路由表「產生」的，因此這一列描述的是一個序列化程式，而不是手寫的檔案。"
@@ -328,8 +320,8 @@
     "text": "partial：第 13 節的 Web（被動）請求者設定檔——帶有 wtrealm、wreply、wctx、wct、wfresh、wauth、whr 與 wreq 的 wsignin1.0、以表單 POST 傳送的登入回應，以及帶有前端通道清除請求的 wsignout1.0/wsignoutcleanup1.0；作為聯盟依賴方（#167）時，夥伴的清除請求（依規格未簽署）只有在該人於具備真正按鈕的頁面上確認後才會結束工作階段，而此處的登出會向夥伴送出 wsignout1.0。已簽署的聯盟中繼資料（第 3.1 節）位於 AD FS 路徑。「未」實作的部分，每一項都明確指名而非保持沉默：超出 /sts 已回應範圍的主動（SOAP）請求者設定檔、wresultptr、都回應 501 的屬性服務（wattr1.0）與假名服務（wpseudo1.0）、wreqptr（拒絕——從查詢參數解參照 URL 即是伺服器端請求偽造），以及任何授權或原則強制執行。對於已註冊 samlEncryptionCertificate 的依賴方（#2981），權杖先簽署再加密：SAML 2.0 權杖作為 EncryptedAssertion，SAML 1.1 權杖作為 xenc:EncryptedData，使用 AES-256-GCM 以及 RSA-OAEP 或 ECDH-ES。wreply 在開發模式下照原樣使用，在「產品」模式下必須是已註冊的 wsfedReplyUrl（2026-09-12）。超出規格（規格沒有這種請求）的部分：位於 /wsfed/initiate/{rp} 的由身分識別提供者發起的登入（#712），在依賴方選擇加入之前為關閉，且只 POST 至其已註冊的 wsfedReplyUrl。"
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full——就其發出的內容而言：封裝簽章、互斥正規化，預設為 RSA-SHA256，可依 saml.signatureAlgorithm 使用 RSA-SHA384/512 或已遭破解的 RSA-SHA1（2026-09-12；自 #181 起僅限開發模式）；AES-GCM 或 AES-CBC 內容加密，搭配 RSA-OAEP（rsa-oaep-mgf1p，或 XML Encryption 1.1 使用 SHA-256 與 MGF1-SHA-256 的 rsa-oaep，#168），或僅限開發模式的 RSA-1_5 包裝金鑰——產品模式既不以 RSA-1_5 包裝也不解除包裝（XML Encryption 1.1 第 6.1.2 節）——而對 EC 接收者則使用搭配 ConcatKDF 與 AES 金鑰包裝的 ECDH-ES 金鑰協商（第 5.6.4 節；#168）。聯盟關係會以其所發布的演算法、且僅以這些演算法「解密」夥伴的 EncryptedAssertion、EncryptedID 與 EncryptedAttribute，並在每種模式下拒絕 AES-CBC 與 rsa-1_5。XML Encryption 沒有註冊任何 ML-KEM 方法。「驗證」（自 2026-09-17 起）node 的 OpenSSL 所實作的 RFC 9231 與 XMLDSig 1.1 每種 SignatureMethod——RSA PKCS#1 v1.5 與 RSASSA-PSS（有或沒有 RSAPSSParams）、ECDSA、EdDSA Ed25519/Ed448、DSA——以及草案 draft-eastlake-rfc9231bis-xmlsec-uris 的 ML-DSA 與 SLH-DSA 識別碼；SHA-224、SHA-2、SHA-3 與 RIPEMD-160 摘要；SHA-1 只在 saml.allowSha1Signatures 下、於開發模式中可用。「不」驗證且會被指名拒絕的：MD5、各種 MAC、Whirlpool、ESIGN、預先雜湊的 EdDSA，以及有狀態的 HSS/LMS 與 XMSS。RIPEMD-160（作為摘要或方法）在產品模式下僅在接受清單列出它時才被接受。"
+    "en": "4d1df88881812198",
+    "text": "full——就其發出的內容而言：封裝簽章、互斥正規化，預設為 RSA-SHA256，可依 saml.signatureAlgorithm 使用 RSA-SHA384/512 或已遭破解的 RSA-SHA1（2026-09-12；自 #181 起僅限開發模式）；AES-GCM 或 AES-CBC 內容加密，搭配 RSA-OAEP（rsa-oaep-mgf1p，或 XML Encryption 1.1 使用 SHA-256 與 MGF1-SHA-256 的 rsa-oaep，#168），或僅限開發模式的 RSA-1_5 包裝金鑰——產品模式既不以 RSA-1_5 包裝也不解除包裝（XML Encryption 1.1 第 6.1.2 節）——而對 EC 接收者則使用搭配 ConcatKDF 與 AES 金鑰包裝的 ECDH-ES 金鑰協商（第 5.6.4 節；#168）。聯盟關係會以其所發布的演算法、且僅以這些演算法「解密」夥伴的 EncryptedAssertion、EncryptedID 與 EncryptedAttribute，並在每種模式下拒絕 AES-CBC 與 rsa-1_5。XML Encryption 沒有註冊任何 ML-KEM 方法。「驗證」（自 2026-09-17 起）node 的 OpenSSL 所實作的 RFC 9231 與 XMLDSig 1.1 每種 SignatureMethod——RSA PKCS#1 v1.5 與 RSASSA-PSS（有或沒有 RSAPSSParams）、ECDSA、EdDSA Ed25519/Ed448、DSA——以及草案 draft-eastlake-rfc9231bis-xmlsec-uris 的 ML-DSA 與 SLH-DSA 識別碼；SHA-224、SHA-2、SHA-3 與 RIPEMD-160 摘要；SHA-1 只在 saml.allowSha1Signatures 下、於開發模式中可用。「不」驗證且會被指名拒絕的：MD5、各種 MAC、Whirlpool、ESIGN、預先雜湊的 EdDSA，以及有狀態的 HSS/LMS 與 XMSS。RIPEMD-160、SHA-224、SHA3-224（作為摘要或方法）在產品模式下僅在接受清單列出它時才被接受。"
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -431,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial：授權類型在權杖端點被接受，主體權杖成為所簽發權杖中的身分。簽發原則決定誰可以代表誰、以何種身分行事（#186）：依優先順序決定的語意（本服務的 exchange_semantics 參數、行為者與主體的預設值、delegation.defaultSemantics）、各方允許的語意、主體對該應用程式的權限、S 與 R 之間的 appAllowedToDelegateTo／appAllowedToActOnBehalfOf、受保護主體、may_act，以及恰好一個已註冊的對象——在產品模式下為 invalid_request 或 invalid_target（第 2.2.2 節），在開發模式下則記錄。`act` 可巢狀（第 4.1 節）；`may_act`（第 4.4 節）由該人自己的 stsMayAct 簽發，並在每種模式下遵循；產品模式會拒絕擴大 subject_token 範圍的交換。「自 #130 起會讀取權杖類型」（第 2.1 節）：subject_token_type 為必要，actor_token_type 在且僅在送出 actor_token 時必要，每一個都必須是 access_token、refresh_token、id_token 或 jwt，而此領域驗證過的權杖必須「就是」其宣告的類型——否則各自以 invalid_request 拒絕；OpenID Connect Native SSO 的裝置秘密行為者則是其自己的設定檔。尚缺：存取權杖與重新整理權杖以外的 requested_token_type 會以存取權杖回應，且不交換 SAML 斷言。"
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial：第 2 節，同一網域內的鏈結——交換以傳入的存取權杖作為 subject_token，只為一個已註冊的目標簽發（否則回傳 invalid_target），保留主體，並寫入第 2.4.1 節的 act 鏈：執行交換的一方在最外層，先前的每個參與者依序巢狀，鏈以最初的用戶端應用程式開始，取自 subject_token 的 client_id（#443）。依設定檔的要求，act 鏈不決定任何事情。每個項目也帶有 iss（#471），這是設定檔允許的。偏離之處：當 requested_token_type 要求重新整理權杖時會簽發一個，受 oauth2.tokenExchangeRefreshToken 控制（設為 never 即為設定檔的預設行為）；may_act 來自該人員自己的 stsMayAct，而非提出要求的用戶端。缺少：第 3 節，跨網域鏈結——要求 requested_token_type jwt 的交換得到的是存取權杖，而不是發給另一個授權伺服器的 JWT 授權許可；目標一側，即來自已宣告簽發者的 RFC 7523 許可，尚未依第 3.4 節核對。"
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial：PR 21-1421 第 2.4.1 節與 PR 21-1422 第 3.1.1.1 節的 act 宣告——act 以 sub 及識別本授權伺服器的 iss 指明出示權杖的一方，先前的 act 以巢狀方式複製進來；若沒有，則將最初的用戶端（subject_token 的 client_id）連同其自己的 iss 巢狀加入（#443、#471）。GNAP 衍生寫入同樣的鏈（#526）。缺少：兩個設定檔的其餘部分，包括它們所擴充的 Enterprise Mission Tailored OAuth 2.0 Profile，尚未與本服務核對；PR 21-1422 中不同 ICAM 生態系統的授權伺服器之間的交換尚未實作。"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full（#131，2026-09-23），在 oauth2.ciba 開啟時（預設關閉）：後端通道驗證端點，在每種模式下都進行用戶端驗證，已簽署的請求（第 7.1.1 節，jti 只用一次），login_hint、id_token_hint 或 login_hint_token 中恰好一個被解析為某個人——兩種模式下皆為 unknown_user_id——binding_message、user_code（由該人在 /portal/ciba 上設定）、requested_expiry 以及第 13 節的錯誤；驗證裝置是該人的 /portal/ciba 頁面，核准的強度與 acr_values 要求的一樣；poll、ping 與 push，附第 11 節的錯誤，slow_down 會加長間隔，每次核准一個權杖回應，ping 與 push 透過對外原則傳遞，具備重試與無法投遞佇列（oauth2.ciba-sweep 工作）；push 的 ID Token 攜帶 urn:openid:params:jwt:claim:auth_req_id 與 rt_hash；探索與註冊中的第 4 節中繼資料。推送到裝置屬於 #164。"
@@ -512,12 +512,12 @@
     "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=1-advanced（依領域設定，或具名授權伺服器的 fapi 成員），即 Baseline 再加上更多（#139）：以值或以參照傳遞的 JWS 簽署請求物件（第 1 項），exp 與 nbf 在 60 分鐘內，aud 為簽發者（第 13、15、17 項）；response_type 為 code id_token，或 code 搭配 JARM（第 2 項）；ID Token 作為帶有 s_hash 的分離式簽章（5.2.2.1）；僅限受發送者約束的存取權杖——mTLS，或 DPoP（除非 oauth2.fapiRequireMtls）——並發布 mtls_endpoint_aliases（第 5、6 項）；tls_client_auth、self_signed_tls_client_auth 或 private_key_jwt，且沒有公開用戶端（第 14、16 項）；推送的請求使用 PKCE S256（第 18 項，並依該節所述放寬 Baseline 第 7 項）；雙向的每個簽章都使用 PS256 或 ES256，絕不使用 RSA1_5（8.6），此伺服器預設以 PS256 簽署。主控台、入口網站與偵錯工具皆符合：推送至 PAR 的已簽署請求物件、JARM，以及已繫結的權杖。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/v1.2.x/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
+    "en": "98ca5637d978eda5",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-security（依領域設定，或具名授權伺服器的 fapi 成員），一個獨立的設定檔（#140）：開啟 RFC 9700 模式；僅限機密用戶端，透過 mTLS 或 private_key_jwt，斷言的 aud 為字串形式的簽發者（5.3.2.1 第 3、6、8 項）；僅限受發送者約束的權杖，透過 mTLS 或 DPoP（第 4-5 項）；不輪替重新整理權杖，除非 oauth2.refreshTokenRotation 強制輪替（第 9 項）；60 秒的授權碼（第 11 項）；超前 60 秒以上的 iat 或 nbf 會被拒絕（第 13 項）；僅限 code，必須使用 PAR 且需驗證用戶端，PKCE S256，redirect_uri 須推送，request_uri 少於 600 秒（5.3.2.2）；PS256、ES256 或 EdDSA，RSA 2048 與 EC 224 位元（5.4.1）。TLS（5.2）：BCP 195 的加密套件是每個接聽程式的預設值，偏好 TLS 1.3。DPoP nonce 仍為選用，同意則遵循一般規則。Attacker Model 沒有規範性要求；docs/v1.3.x/oauth-security.md 將每種攻擊者類別對應到阻止它的機制。主控台、入口網站與偵錯工具皆符合。「未」涵蓋：一致性測試套件（#176）。"
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/v1.2.x/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
+    "en": "cabc993f609ab5ac",
+    "text": "full——就授權伺服器而言，「而且預設關閉」——「設定檔」oauth2.fapi=2-message-signing，即 Security Profile 加上全部三個元件（#141，rcbj 的決定）：PAR 上必須使用 JAR 簽署的請求物件，aud 為簽發者，exp 與 nbf 在 60 分鐘內（5.3）；必須使用 JARM，iss 位於 JWT 內（5.4）；RFC 9701 內省回應須簽署（5.5）。第 5.2 節的不可否認性屬於指引，於 docs/v1.3.x/oauth-security.md 中回應。主控台、入口網站與偵錯工具皆符合。RFC 9421 HTTP 簽章「不」屬於最終規格：它們是 FAPI 2.0 Http Signatures，即下一個項目（#178）。"
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -2443,31 +2443,23 @@
     "en": "5934d9ed9e923411",
     "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.what": {
-    "en": "2fd947b438a14277",
-    "text": "NON-SPEC (#1395). Sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. Mirrors POST /admin/registration."
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.effect": {
-    "en": "69f857bd9bac767a",
-    "text": "approves a pending or inactive registration"
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.what": {
-    "en": "a78cd0acca29bfde",
-    "text": "NON-SPEC (#1395). Sets the registration status to rejected. It does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.effect": {
-    "en": "4cbdd557513ebc5c",
-    "text": "rejects a pending or inactive registration"
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
   },
   "stsmetadata.endpoints./admin-api/registration/links.what": {
     "en": "0a089bed8f7f00e1",
     "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.what": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
     "en": "e31fd3766413d5c3",
     "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.effect": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
@@ -2564,8 +2556,8 @@
     "text": "規格行為之上的非規格介面。以 JSON 提供的已使用斷言歷史：此領域接受過且尚未到期的每個 RFC 7523 與 RFC 7522 斷言，附歷史保存位置（持久、跨程序不可分割）、相對於 oauth2.assertionReplayCacheSize 的即時計數，可依文字、格式、用途與狀態篩選，並以 ?page= 與 ?per= 分頁。任何資料列中都不含斷言與認證資訊。唯讀。對應 GET /admin/used-assertions。"
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/v1.2.x/error-codes.md。"
+    "en": "0cc641fe766a5ee0",
+    "text": "非規格端點。本服務可能產生之每種失敗狀況的中央表格，STS-<SUBSYSTEM>-<NNNN>，以 JSON 提供：每個代碼及其子系統、失敗的是什麼、以其協定自身詞彙告知「用戶端」的內容，以及此領域保存的稽核記錄中有多少資料列帶有它——可依子系統、文字與 ?seen=1 篩選，並以 ?page= 與 ?per= 分頁。代碼絕不會傳送給用戶端：它只出現在稽核資料列與記錄行中。唯讀——此表格就是原始碼。對應 GET /admin/error-codes；相同的表格即 docs/v1.3.x/error-codes.md。"
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -3422,6 +3414,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "設定選擇器 Cookie，寫入已登入者的 preferredLanguage，並以 303 返回頁面"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "被攔下的協定跳轉的繼續 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 開啟時跳轉停留的頁面會向此處提交一張票據，本服務已對 realm、工作階段和位址計算 MAC；勾選「不再詢問」核取方塊會記住該位址的來源，使本次工作階段不再就此詢問 (security.leavingNoticeRemember)。來自其他網站的請求 (STS-AUTHN-0643)、沒有已登入工作階段的請求 (STS-AUTHN-0644) 以及票據不屬於本工作階段的請求 (STS-AUTHN-0645) 會被拒絕。它不接受呼叫方指定的任何位址，因此不是重新導向器。"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "核取方塊已勾選時在登入工作階段上記住目標來源，並以 303（對合作夥伴的表單則為 307）將瀏覽器送過去"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

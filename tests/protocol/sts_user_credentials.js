@@ -419,11 +419,12 @@ async function test() {
         });
   let creds = await credentialsOf(PERSON);
   check("GET /admin-api/users?user= reads it as ISSUED, with the private key " +
-        "HELD and not carried", function () {
+        "NOT HELD (#3036) and not carried", function () {
           assert.strictEqual(creds.saml.held, true, creds.raw.slice(0, 300));
           const held = keyOf(creds.saml, samlIssued.thumbprint);
           assert.strictEqual(held.source, "issued", creds.raw.slice(0, 300));
-          assert.strictEqual(held.privateKeyHeld, true);
+          // #3036: a person's private half is handed over, not kept.
+          assert.strictEqual(held.privateKeyHeld, false);
           assert.strictEqual(held.state, "valid");
           assert.strictEqual(creds.jwt.held, false);
           assert.ok(creds.raw.indexOf("PRIVATE KEY") < 0,

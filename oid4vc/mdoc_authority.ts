@@ -37,7 +37,7 @@
 // `mdoc-iaca-pq`). Not under the P-256 IACA: a chain is as strong as its
 // weakest signature, and a post-quantum MSO under an ECDSA certificate is
 // forged by forging the certificate. Not a composite IACA: a composite CA is
-// not something the PKI issues (`docs/v1.2.x/pki.md`), so a composite
+// not something the PKI issues (`docs/v1.3.x/pki.md`), so a composite
 // document signer is a composite leaf under the ML-DSA-87 IACA, which is the
 // strongest of the three sets and certifies every other. The classical pair
 // is untouched and still what ES256 and ESP256 sign with, so a realm that
@@ -902,10 +902,14 @@ class MdocAuthority {
     if (keys && keys !== target) {
       keys.credentialSigners = target.credentialSigners;
     }
+    // THROUGH `joinCredentialSigners()`, NOT `remember()` AND
+    // `publishShared()` OF THE WHOLE SET: where this process's view of the
+    // set lags the held one the whole-set offer is refused, and a sibling
+    // answering the presentation never heard of the IACA (the keystore's
+    // comment has the run).
     if (target && target.realm !== undefined) {
       const keystore = require('../common/keystore');
-      keystore.remember(String(target.realm), target);
-      keystore.publishShared(String(target.realm), target);
+      keystore.joinCredentialSigners(String(target.realm), target, slots);
     }
     log.debug("Leaving MdocAuthority.keep().");
   }

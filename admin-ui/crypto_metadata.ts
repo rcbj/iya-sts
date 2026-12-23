@@ -528,7 +528,7 @@ const STANDARDS = [
     // AND NO PATH LONGER THAN ONE, until 2026-09-17 (#70)** — six days after
     // `common/pki.js` made every key pair a leaf of one service Root
     // (`common/CLAUDE.md` 3w) and `pki/pki_service.ts` began publishing a CRL
-    // and an OCSP responder per CA (`docs/v1.2.x/pki.md`).
+    // and an OCSP responder per CA (`docs/v1.3.x/pki.md`).
     coverage: 'partial: one Root for the service, an Intermediate per trust ' +
               'realm (and one for the process) and an Issuing CA per use ' +
               'case, so a leaf path is four certificates long and an SVID ' +
@@ -1588,13 +1588,12 @@ class CryptoMetadata {
               'key-encryption key is ephemeral and would not survive the ' +
               'restart the entry does. This service keeps NO second copy ' +
               'either way. AND SINCE 2026-09-11 A PERSON MAY HOLD ONE TOO, ' +
-              'under `stsAssertionPrivateKey` on their own `ou=users` entry, ' +
-              'sealed under the same key and by the same mechanism. The ' +
-              'difference is the way OUT: an application\'s is opened for a ' +
-              'credentialed reader by `applications.js`, and a person\'s is ' +
-              'handed over once by the issue and never again, because ' +
-              'nothing here draws a person\'s entry through a module that ' +
-              'would open it.',
+              'and theirs is handed over once by the issue and NOT KEPT ' +
+              '(#3036): their `ou=users` entry holds the certificate and ' +
+              'the public key only, so the person is its one holder. A ' +
+              'private half an earlier version sealed under ' +
+              '`stsAssertionPrivateKey` stays until its key pair is ' +
+              'revoked, replaced or expires.',
         hashes: 'SHA-256 by default for the certificate signature, and ' +
                 'SHA-384 or SHA-512 where the hierarchy was built with them. ' +
                 'SHA-256 again for the certificate thumbprints and for the ' +
@@ -2861,7 +2860,7 @@ class CryptoMetadata {
       // 2026-09-11 every one is a leaf of the service Root (`common/pki.js`,
       // `tls/CLAUDE.md`), and a verified client certificate has been a sign-in
       // since 2026-09-05 — at `GET /tls/sign-in` since 2026-09-16. LDAPS 636
-      // asks for no client certificate (`docs/v1.2.x/pki.md`), so it left
+      // asks for no client certificate (`docs/v1.3.x/pki.md`), so it left
       // `verifies`.
       { name: 'PKI / X.509',
         signs: 'Nothing itself — the certificates this service PRESENTS are ' +

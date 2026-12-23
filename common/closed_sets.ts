@@ -94,6 +94,8 @@ interface QueryParameter {
   name?: string;
   in?: string;
   schema?: any;
+  style?: string;
+  explode?: boolean;
 }
 
 // `checkQueryDeclared()`'s answer: `problem` is `unknown` (a name the
@@ -584,16 +586,23 @@ class ClosedSets {
                             query: any): QueryShapeCheck {
     log.debug("Entering ClosedSets.checkQueryDeclared().");
     const declared: Record<string, QueryParameter> = Object.create(null);
+    const exploded: QueryParameter[] = [];
     (parameters || []).forEach(function (p) {
       if (p && p.in === 'query' && p.name) {
         declared[p.name] = p;
+        if (ClosedSets.explodedObject(p)) {
+          exploded.push(p);
+        }
       }
     });
     const names = Object.keys(query || {});
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
       const said = ClosedSets.saidName(name);
-      const p = declared[name];
+      let p = declared[name];
+      if (!p) {
+        p = ClosedSets.memberOfExploded(exploded, name);
+      }
       if (!p) {
         log.debug("Leaving ClosedSets.checkQueryDeclared(). Unknown name.");
         return { ok: false, field: name, problem: 'unknown',
@@ -615,6 +624,70 @@ class ClosedSets {
     }
     log.debug("Leaving ClosedSets.checkQueryDeclared(). Accepted.");
     return { ok: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // A QUERY PARAMETER WHOSE NAMES ARE A PATTERN (#3025). OpenAPI spells a
+  // family of names (`ca-<scope>-<ca>-issuedPage`, one per authority on
+  // /admin/pki) as ONE parameter: an object, `style: form`, `explode: true`,
+  // whose members are the query's own names and whose `patternProperties`
+  // say which names and what each holds. The parameter's own name is never
+  // on the wire. Without this a documented family of names was refused as
+  // undeclared (STS-API-0142), and the console, which forwards only what an
+  // operation declares, dropped them without a word.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether a parameter is an object exploded into the query's own names.
+   *
+   * @param p - a declared parameter
+   * @returns true for a form-style, exploded object with patternProperties
+   */
+  static explodedObject(p: QueryParameter): boolean {
+    log.debug("Entering ClosedSets.explodedObject().");
+    const schema = p && p.schema;
+    const answer = !!schema && schema.type === 'object' &&
+      (p.style === undefined || p.style === 'form') && p.explode !== false &&
+      !!schema.patternProperties &&
+      typeof schema.patternProperties === 'object';
+    log.debug("Leaving ClosedSets.explodedObject(). " + answer);
+    return answer;
+  }
+
+  /**
+   * The member one query name is of an exploded object parameter, as a
+   * parameter of its own: the name, and the schema its pattern gives it.
+   *
+   * @param exploded - the operation's exploded object parameters
+   * @param name - a name the query holds
+   * @returns the member as a parameter, or null when no pattern matches
+   */
+  static memberOfExploded(exploded: QueryParameter[],
+                          name: string): QueryParameter | null {
+    log.debug("Entering ClosedSets.memberOfExploded().");
+    for (let i = 0; i < exploded.length; i++) {
+      const patterns = exploded[i].schema.patternProperties;
+      const keys = Object.keys(patterns);
+      for (let k = 0; k < keys.length; k++) {
+        let matches = false;
+        try {
+          matches = new RegExp(keys[k], 'u').test(name);
+        } catch (e) {
+          // A pattern the document states and this engine cannot compile
+          // matches nothing: the name is then refused as undeclared, which
+          // is what it would have been without the pattern.
+          log.debug("Caught in ClosedSets.memberOfExploded(): " +
+                    ((e && e.message) || e));
+          matches = false;
+        }
+        if (matches) {
+          log.debug("Leaving ClosedSets.memberOfExploded(). A member of " +
+                    exploded[i].name + ".");
+          return { name: name, in: 'query', schema: patterns[keys[k]] };
+        }
+      }
+    }
+    log.debug("Leaving ClosedSets.memberOfExploded(). None.");
+    return null;
   }
 }
 

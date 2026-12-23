@@ -59,9 +59,10 @@
 // defaults (SHA-1 refused, STS-KEYS-0062), development with
 // `saml.allowSha1Signatures` on (the old SHA-1 cases really verified), and
 // product with the setting on (still refused: `mode.valueInForce()` makes it
-// development's alone; and a RIPEMD-160 digest refused too, STS-KEYS-0275,
-// #2584). Every encryption case runs in development and in
-// product, where rsa-1_5 is never unwrapped (STS-KEYS-0070).
+// development's alone; and a RIPEMD-160 or SHA-224 digest or method refused
+// too, STS-KEYS-0275, #2584 and #3037). Every encryption case runs in
+// development and in product, where rsa-1_5 is never unwrapped
+// (STS-KEYS-0070).
 //
 // WHY IN PROCESS: the cases are documents, not requests. crypto.js answers
 // them without a port, a realm or a clock, and the settings the modes need
@@ -507,9 +508,13 @@ function signatureAlgorithmClass(uri) {
     out = 'refused';
   } else if (/#(rsa-sha1|dsa-sha1|ecdsa-sha1)$/.test(uri)) {
     out = 'sha1';
-  } else if (/#(rsa|ecdsa)-sha(224|256|384|512)$/.test(uri) ||
+  } else if (/#(rsa|ecdsa)-sha(256|384|512)$/.test(uri) ||
              /#dsa-sha256$/.test(uri)) {
     out = 'verified';
+  } else if (/#(rsa|ecdsa)-sha224$/.test(uri)) {
+    // Verified in development; refused in product unless a list names it
+    // (#3037), as RIPEMD-160 is.
+    out = 'weak';
   } else {
     out = 'refused';
   }
@@ -522,12 +527,12 @@ function digestClass(uri) {
   let out = 'refused';
   if (uri === DS + 'sha1') {
     out = 'sha1';
-  } else if ([XENC + 'sha256', XENC + 'sha512', MORE + 'sha224',
+  } else if ([XENC + 'sha256', XENC + 'sha512',
               MORE + 'sha384'].indexOf(uri) >= 0) {
     out = 'verified';
-  } else if (uri === XENC + 'ripemd160') {
+  } else if (uri === XENC + 'ripemd160' || uri === MORE + 'sha224') {
     // Verified in development; refused in product unless a list names it
-    // (#2584), and no mode here names it.
+    // (#2584, and SHA-224 since #3037), and no mode here names it.
     out = 'weak';
   }
   log.debug("Leaving digestClass(). " + out);

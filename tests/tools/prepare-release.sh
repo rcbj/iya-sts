@@ -392,12 +392,26 @@ fi
   echo "<details><summary>The section, as the GitHub release will carry" \
        "it</summary>"
   echo ""
-  cat "${work}/notes.md"
+} > "${work}/body-before.md"
+{
   echo ""
   echo "</details>"
   echo ""
   echo "Prepared by \`tests/tools/prepare-release.sh ${line}\`."
-} > "${work}/body.md"
+} > "${work}/body-after.md"
+# A PULL REQUEST'S BODY IS AT MOST 65,536 CHARACTERS (#3112): 1.2.0's
+# section alone is 472,848, and `gh pr create` refused it. So the section
+# is carried whole when it fits, as before, and otherwise as its headings
+# with a link to the page on the branch (release-prepare-notes.js `body`).
+# The repository is origin's on GitHub; this repository's, failing that.
+repo="$(git remote get-url origin |
+  sed -n 's#^.*github\.com[:/]\([^/]*/[^/]*\)$#\1#p' | sed 's#\.git$##')"
+repo="${repo:-rcbj/iya-sts}"
+node "${notes_tool}" body "${page}" "${release}" pull-request \
+  "https://github.com/${repo}/blob/${branch}/${page}" \
+  "${work}/body-before.md" "${work}/body-after.md" > "${work}/body.md" ||
+  die "the pull request's body could not be made to fit; nothing was" \
+      "pushed."
 
 # A MAINTENANCE RELEASE'S NOTES ON THE WEBSITE (#2908). The site is built
 # from develop, where the release's own page (`page`, asked in develop's

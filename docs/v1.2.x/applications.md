@@ -780,10 +780,30 @@ JSON, so a caller can read what a create will accept from the service.
 `POST /admin-api/applications/create` takes the families as `protocols` and the
 attributes as `fields`, keyed by attribute name.
 
-**Eleven identifier fields cover the fourteen families, and three fields take
-redirect URIs**, because only three families send a response back through a
-browser: `oauthRedirectUri`, `samlAssertionConsumerService` and
-`wsfedReplyUrl`. Multi-valued fields take **one value per line** — newline
+**Eleven identifier fields cover the fourteen families, and four fields take
+the address a browser is sent back to.** The console prints what each one is
+for under the field:
+
+* `oauthRedirectUri` — OAuth 2.0, OpenID Connect and OpenID4VCI. The
+  browser returns here with the code, the tokens or the error. Those
+  specifications call it `redirect_uri`, and OpenID4VCI uses the same list.
+* `samlAssertionConsumerService` — where the browser is sent back with the
+  SAML response. SAML 2.0's assertion consumer service, and the address
+  SAML 1.1 posts the assertion to.
+* `wsfedReplyUrl` — where the browser is sent back with the sign-in
+  response. WS-Federation calls it `wreply`.
+* `gnapFinishUri` — where the browser is sent, or a finish push is
+  delivered, when the person finishes approving a grant. GNAP's
+  interaction finish URI.
+
+Two further addresses are returns of a different kind, and the form says
+so: `oauthPostLogoutRedirectUri` is where the browser goes after sign-out
+(`post_logout_redirect_uri`), and `oauthClaimsRedirectUri` is where it goes
+after claims are gathered for a UMA permission ticket
+(`claims_redirect_uri`). `samlSingleLogoutService` and `wsfedSignOutUri`
+are where a logout is sent, not where a sign-in returns.
+
+Multi-valued fields take **one value per line** — newline
 separated, not comma separated, since a redirect URI may legally contain a
 comma and may not contain a newline.
 

@@ -155,6 +155,20 @@ fn status_json(status: &Status) -> Value {
 }
 
 impl Pep {
+    /// The realm's key set fetched ahead of the next nudge (#2559,
+    /// `NudgeAuth::warm`), called from the poll. Nothing is fetched while
+    /// this PEP is unregistered (the realm may not exist yet) or has no
+    /// notify URL in force (nothing will nudge it).
+    pub async fn warm_nudge_keys(&self) {
+        let now = self.options.now();
+        if now.notify_url.is_empty() || self.sync.registered_name().is_none() {
+            return;
+        }
+        self.nudge_auth
+            .warm(&self.options.pdp_url, now.poll_interval_ms)
+            .await;
+    }
+
     /// The enforcement rule with the bias in force now (#1760: the service
     /// may set it while this PEP runs).
     pub(crate) fn enforcer(&self) -> Enforcer {
@@ -402,7 +416,12 @@ impl Pep {
             );
         }
         if method == Method::POST && path == "/notify" {
-            // THE NUDGE: answered 204 IMMEDIATELY and pulled after. What
+            // THE NUDGE: answered 204 IMMEDIATELY and pulled after. The
+            // signature check below makes no round trip to the PDP while
+            // the key set is fresh, and the poll keeps it fresh
+            // (`warm_nudge_keys`, #2559): a fetch here is inside the PDP's
+            // own timeout, and a slow one had the PDP record a nudge this
+            // PEP acted on as undelivered. What
             // changed is discovered by pulling from this PEP's own
             // configured PDP; the body tells this PEP nothing about policy.
             // SINCE #2397 (rcbj, 2026-12-01) ONLY A SIGNED NUDGE IS ACTED
@@ -1418,6 +1437,44 @@ mod tests {
         for _ in 0..2 {
             let answers = at_once(&pep, &good, 32).await;
             assert!(answers.iter().all(|s| *s == StatusCode::UNAUTHORIZED));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "a failing set hammered");
+    }
+
+    /// A NUDGE IS ANSWERED WITHOUT A ROUND TRIP TO THE PDP (#2559). The key
+    /// set warmed by the poll is the one the nudge is verified with: the
+    /// nudge fetches nothing, and a second warm of a fresh set fetches
+    /// nothing either. A PEP that is not registered, or has no notify URL
+    /// in force, warms nothing; a set that cannot be fetched is asked once
+    /// in the floor, however often the poll warms it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_warmed_key_set_answers_a_nudge_without_a_fetch() {
+        use crate::jwt::testing::{jwk_of, rsa_key};
+        use crate::nudge_auth::testing::{body, claims};
+        use std::sync::atomic::Ordering;
+        let key = rsa_key();
+        let jwks = json!({ "keys": [jwk_of(&key, "k1")] });
+        let (base, hits) = a_counting_pdp(jwks.clone(), 200).await;
+        let pep = a_pep_of(&base);
+        pep.warm_nudge_keys().await;
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "unregistered, it fetched");
+        pep.nudge_auth.warm(&base, 5000).await;
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "the warm did not fetch");
+        pep.nudge_auth.warm(&base, 5000).await;
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "a fresh set was fetched");
+        let good = body(&key, "k1", &claims("pep-1", "/realm/r1", "h", false));
+        let started = std::time::Instant::now();
+        assert_eq!(nudge(&pep, &good).await, StatusCode::NO_CONTENT);
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "the nudge fetched");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(100),
+            "the nudge waited {:?}, as long as a fetch",
+            started.elapsed()
+        );
+        let (base, hits) = a_counting_pdp(jwks, 500).await;
+        let pep = a_pep_of(&base);
+        for _ in 0..3 {
+            pep.nudge_auth.warm(&base, 5000).await;
         }
         assert_eq!(hits.load(Ordering::SeqCst), 1, "a failing set hammered");
     }

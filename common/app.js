@@ -525,6 +525,65 @@ app.use(function refuseForeignEdge(req, res, next) {
 });
 
 // ---------------------------------------------------------------------------
+// THE CHAIN OF A SESSION RESUMED FROM ANOTHER NODE, AND ITS VERDICT
+// (#406, 2026-10-02). The main port shares the cluster's session-ticket key,
+// so a TLS session made on one node resumes on another — and a resumed
+// session hands over the client certificate without its chain, which is
+// replicated from the node that saw it. This waits for it, bounded by
+// `tls.resumedChainWaitMs`, before the request is answered here or handed to
+// a worker (whose copy of the chain the pool builds from this process's).
+// `common/revocation_status.js` argues it; it calls next() at once for every
+// connection that is not a resumed one holding a verified certificate, which
+// is every browser that declined to send one. Required at the first request,
+// so this file's own load order does not change.
+//
+// **ABOVE THE CELL PLACEMENT, NOT BELOW IT (#3105, 2026-12-21).** The wait
+// also SETTLES a resumed session's verdict — paranoid PKI mode's hold
+// (#1360), the chain guards' (#3082) and the path rules' (#3105) — and until
+// it has, `socket.authorized` is still OpenSSL's `true`. Below the
+// placement, a request relayed to another cell was sent with
+// `x-sts-peer-authorized: yes` (`request_pool.peerOf()`) before its socket
+// was settled, so a chain this cell had demoted was trusted in the cell it
+// was relayed to. Here every reader below — the relay, the pool, the routes
+// — sees the settled verdict, and a relay carries the chain this wait
+// brought in. `peerOf()` also refuses a socket still marked as pending.
+//
+// **AND ABOVE THE RFC 9440 ADOPTER (#3105, third review).** That middleware
+// reads the PROXY's socket — `authorized` — to decide whether to trust the
+// certificate it forwards, and then replaces `req.socket` with a view that
+// carries no pending mark, so below it neither this wait nor `peerOf()`
+// would ever see a proxy whose own resumed session was still unsettled. So
+// this runs directly below the edge refusal (which reads no certificate and
+// should cost a foreign edge no wait) and the realm middleware (which
+// nothing may be registered above), and above every reader of
+// `socket.authorized` in this file: the adopter, the edge's empty view, the
+// cell placement, the pool. `ForwardedClientCertificate.fromTrustedProxy()`
+// also refuses a proxy socket still marked pending.
+// ---------------------------------------------------------------------------
+//
+// **A PROXY'S OWN SESSION WAITS ONLY FOR A PENDING VERDICT (#3105, fourth
+// review).** Here, above the adopter and the edge view, the socket is the
+// raw one of an edge proxy (`global.edgeProxies`) or an RFC 9440 proxy (at
+// a `tls.trustedProxyAddresses` address with a pinned certificate), whose
+// chain the view below discards or does not use. Waiting for that chain to
+// replicate would stall every resumed proxy connection for nothing, which
+// nothing did before #3105. An ordinary client from inside the proxy range
+// is not one, and keeps the chain wait the revocation check needs. So
+// for such a peer, only a socket marked pending is waited on, and for its
+// verdict alone (`verdictOnly`); one with no mark goes straight on
+// (`revocation_status.resumedChainMiddleware()`, which decides it).
+// ---------------------------------------------------------------------------
+let resumedChainWait = null;
+// A HOT PATH: every request passes it, so no Entering/Leaving pair. The
+// proxy case is `revocation_status.resumedChainMiddleware()`'s.
+app.use(function awaitResumedChainLazily(req, res, next) {
+  if (!resumedChainWait) {
+    resumedChainWait = require('./revocation_status').resumedChainMiddleware();
+  }
+  resumedChainWait(req, res, next);
+});
+
+// ---------------------------------------------------------------------------
 // A CLIENT CERTIFICATE A TLS-TERMINATING PROXY FORWARDED (RFC 9440, #2012).
 // From a proxy named by both its certificate and its address
 // (`tls.trustedProxyCertificates`, `tls.trustedProxyAddresses`), the
@@ -532,8 +591,9 @@ app.use(function refuseForeignEdge(req, res, next) {
 // by a view answering it, for every door below; from anybody else the
 // headers are removed. Here, in the front process, so a request worker is
 // handed the forwarded certificate (`request_pool.js`'s `peerOf()` reads the
-// view) and never the headers; below the realm and the edge refusal, and
-// above the resumed-chain wait, which reads the socket.
+// view) and never the headers; below the realm, the edge refusal and the
+// resumed-chain wait, which settles the proxy's own socket before this reads
+// it and replaces it with a view (#3105).
 // `common/forwarded_client_certificate.ts` argues it. Built at the first
 // request, so this file's own load order does not change.
 // ---------------------------------------------------------------------------
@@ -744,6 +804,7 @@ realms.reserve(function () {
 // With `workers.dispatch` empty — the default — this calls next() for
 // everything and the service behaves exactly as it did.
 // ---------------------------------------------------------------------------
+
 // ---------------------------------------------------------------------------
 // AND JUST ABOVE IT, WHICH CELL SERVES THE REQUEST (#98, 2026-09-28).
 //
@@ -759,30 +820,7 @@ realms.reserve(function () {
 // ---------------------------------------------------------------------------
 app.use(require('./cell_placement').middleware());
 
-// ---------------------------------------------------------------------------
-// AND BETWEEN THE TWO, THE CHAIN OF A SESSION RESUMED FROM ANOTHER NODE
-// (#406, 2026-10-02). The main port shares the cluster's session-ticket key,
-// so a TLS session made on one node resumes on another — and a resumed
-// session hands over the client certificate without its chain, which is
-// replicated from the node that saw it. This waits for it, bounded by
-// `tls.resumedChainWaitMs`, before the request is answered here or handed to
-// a worker (whose copy of the chain the pool builds from this process's).
-// `common/revocation_status.js` argues it; it calls next() at once for every
-// connection that is not a resumed one holding a verified certificate, which
-// is every browser that declined to send one. Required at the first request,
-// so this file's own load order does not change.
-// ---------------------------------------------------------------------------
-let resumedChainWait = null;
-// A HOT PATH: every request passes it, so no Entering/Leaving pair.
-app.use(function awaitResumedChainLazily(req, res, next) {
-  if (!resumedChainWait) {
-    resumedChainWait = require('./revocation_status').resumedChainMiddleware();
-  }
-  resumedChainWait(req, res, next);
-});
-
 app.use(require('./request_budget').middleware());
-app.use(require('./protocol_repeats').middleware());
 app.use(requestPool.middleware({ enterRealm: enterRealm }));
 
 // ---------------------------------------------------------------------------
@@ -1758,6 +1796,22 @@ app.use(function (req, res, next) {
 // the CSP and `X-Content-Type-Options` every other response does.
 // ---------------------------------------------------------------------------
 app.use(validation.guard());
+
+// ---------------------------------------------------------------------------
+// A SAML OR WS-FEDERATION PARAMETER GIVEN MORE THAN ONCE, ON A PATH NO DOOR
+// JUDGES (#3077, ASVS 5.0.0 15.3.7). In product, every path under `/saml2`,
+// `/saml11` and `/wsfed` refuses a parameter repeated in the query, in a form
+// body, or in both (STS-CORE-0173); the doors that answer in a protocol's own
+// shape declare themselves and are stepped round. `common/protocol_repeats.ts`
+// argues it.
+//
+// **HERE, AND NOT AT ITS PRE-#3041 PLACE ABOVE THE POOL**: there it ran in a
+// front process that had read no body, which is how it missed every repeat
+// inside a POST. Below the pool it runs in the process that answers; below the
+// body parsers it reads the body; below the call log its refusal is recorded;
+// above every route, which is the only place a middleware can cover them.
+// ---------------------------------------------------------------------------
+app.use(require('./protocol_repeats').middleware());
 
 // ---------------------------------------------------------------------------
 // A PERSON CREATED IN A SERVICE DEPLOYED AS CELLS (#98 D1): the console's

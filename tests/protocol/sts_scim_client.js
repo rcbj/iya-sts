@@ -18,7 +18,9 @@
 //     credential in both modes, so a confidential client is registered there
 //     (client_credentials, client_secret_basic) and declared for scim:read
 //     and scim:write (#110: the SCIM scopes are issued only to a client whose
-//     oauthAllowedScope declares them) — what sts_scim_conformance.js does;
+//     oauthAllowedScope declares them) — what sts_scim_conformance.js does —
+//     and made a member of the realm's ADMIN_WRITE role, because a group's
+//     members are a protected field (#2971);
 //   * the SOURCE realm holds a person, a group with that person in it, and a
 //     scim-client application entry (POST /admin-api/scim/clients/add-client)
 //     pointed at the target's /scim/v2, authenticating with OAuth 2.0
@@ -234,6 +236,18 @@ async function setUpTarget() {
                attribute: "oauthAllowedScope", value: scope },
              "declared " + scope + " on " + reg.json.client_id);
   }
+  // A GROUP'S MEMBERS ARE A PROTECTED FIELD (#2971): a SCIM PATCH of
+  // `members` needs a caller holding ADMIN_WRITE, whatever its scope, so a
+  // provisioning application is a member of the realm's ADMIN_WRITE role —
+  // docs/v1.3.x/scim.md, *Setting up a provisioning application*. Without it
+  // the group's push is refused 403 (STS-SCIM-0093) and dead-lettered.
+  // Step 6 still holds: scim.protectAdministrators keeps the realm's own
+  // Admin Write group out of its reach whatever role it is in.
+  await ok(targetApi + "/roles/add-member",
+           { role: "ADMIN_WRITE", kind: "application",
+             member: reg.json.client_id },
+           "made " + reg.json.client_id + " a member of ADMIN_WRITE in " +
+           TARGET);
   log.debug("Leaving setUpTarget().");
   return { id: reg.json.client_id, secret: reg.json.client_secret };
 }

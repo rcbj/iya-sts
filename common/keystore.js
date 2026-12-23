@@ -2593,6 +2593,85 @@ function credentialSignerPrivateFor(realmId, kid) {
 }
 
 // ---------------------------------------------------------------------------
+// JOIN CREDENTIAL SIGNERS TO A REALM'S SET — shared and stored, the signer
+// groups' rule below applied to the rows a mint just made.
+//
+// The mdoc authority kept its IACA and document signers with
+// `remember(keys)` and `publishShared(keys)`: the whole set as this process
+// sees it. Where that view lagged the held copy — a `next` generation
+// `signing.rotate` minted just after the realm was created, or a member a
+// sibling added — `publishShared()` refused it as no enrichment, said
+// nothing, and the siblings never heard of the new rows; the store, offered
+// the older generation, refused it too. A wallet's presentation answered by
+// another worker 130 ms after the issuance was then checked against anchors
+// without the ML-DSA-87 IACA and refused "does not chain to
+// oid4vp.mdocTrustAnchors" (the single-node and mariadb runs of
+// tests/protocol/sts_oid4vp_mdoc_pq.js). So a whole-set offer is still made
+// first, and where it is refused the HELD blob plus these rows is offered
+// instead — to the sibling channel and to the store alike, as
+// `joinSignerGroups()` does — the rows replacing the held ones of the same
+// slots, which is what the minting caller decided. The store's own merge
+// (`decideKeys()`) still keeps a slot it holds.
+// ---------------------------------------------------------------------------
+/**
+ * Joins the credential-signer rows of `slots` to a realm's held key set,
+ * shared and stored, offering the whole set first and the held blob plus the
+ * rows where the whole set is refused.
+ *
+ * @param realmId - the realm
+ * @param keys - the key set carrying the rows in `credentialSigners`
+ * @param slots - the slots just made
+ * @returns true when the rows were shared
+ */
+function joinCredentialSigners(realmId, keys, slots) {
+  log.debug("Entering joinCredentialSigners(). realm=" + realmId);
+  const id = String(realmId || '');
+  const wanted = [].concat(slots || []).map(String);
+  const rows = serialiseSignerGroups(((keys && keys.credentialSigners) || [])
+    .filter(function (one) {
+      return one && wanted.indexOf(String(one.slot)) >= 0;
+    })) || [];
+  if (!rows.length) {
+    log.debug("Leaving joinCredentialSigners(). Nothing to join.");
+    return false;
+  }
+  const withRows = function withRows(blob) {
+    log.debug("Entering withRows().");
+    const kept = ((blob && blob.credentialSigners) || [])
+      .filter(function (one) {
+        return one && wanted.indexOf(String(one.slot)) < 0;
+      });
+    log.debug("Leaving withRows().");
+    return Object.assign({}, blob, { credentialSigners: kept.concat(rows) });
+  };
+  if (publishShared(id, keys) !== false) {
+    remember(id, keys);
+    log.debug("Leaving joinCredentialSigners(). The whole set.");
+    return true;
+  }
+  const held = shared.get(id);
+  if (!held) {
+    log.debug("Leaving joinCredentialSigners(). Not shareable.");
+    return false;
+  }
+  const candidate = withRows(held);
+  shared.set(id, candidate);
+  if (publisher) {
+    publisher(id, candidate);
+  }
+  if (persists() && store && kek) {
+    const base = storedFor(id);
+    hold(id, base ? withRows(base) : candidate, 'credential signers joined');
+  }
+  log.info('keystore: the "' + id + '" realm\'s key set as this process ' +
+           'saw it was behind the one held, so its ' + rows.length +
+           ' new credential signer(s) (' + wanted.join(', ') + ') were ' +
+           'joined to the held set and offered on.');
+  log.debug("Leaving joinCredentialSigners(). Joined to the held set.");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // JOIN THE SIGNER GROUPS TO A REALM'S SET — shared and stored (#68).
 //
 // `publishShared()` treats an offer as an ENRICHMENT only when it is the same
@@ -6200,7 +6279,7 @@ function isRemote(wk) {
 // other verb for a string. A KMS or HSM key is a handle and is returned as
 // it is. **The KEK is still resident** — it has to be, or nothing opens —
 // unless it is in a KMS or an HSM (`keys.kekProvider`), which rcbj kept
-// opt-in; `docs/v1.2.x/key-management.md` says so.
+// opt-in; `docs/v1.3.x/key-management.md` says so.
 // ---------------------------------------------------------------------------
 function heldKek(read) {
   log.debug("Entering heldKek().");
@@ -9138,7 +9217,78 @@ function restorePki(realmId, row) {
   writeScope.independent(function () {
     holdAndWritePki(String(realmId || ''), row || null, false);
   });
+  // A ROLLED-BACK ROOT IS NO NEW ROOT (#3102): the answer of the act that
+  // failed is not held for the listener.
+  if (String(realmId || '') === PKI_SERVICE_SCOPE) {
+    tellListenerRoot(false);
+  }
   log.debug('Leaving restorePki().');
+}
+
+// ---------------------------------------------------------------------------
+// THE SERVICE ROOT WAS REPLACED, SAID TO WHOEVER IS ANSWERING (#3102,
+// 2026-12-20). `POST /admin-api/pki/build-root` answered on a worker while
+// the front process still presented a chain under the old Root — nine
+// seconds on MariaDB in run 50660909304 — and a client that read the new
+// Root off the revocation listener could not verify the main port. The act
+// that replaces the Root AND re-issues the process branch under it in the
+// same act (`admin-ui/pki_admin.ts`, `rebuildEveryScope()`, through
+// `pki.listenerRootReplaced()`) calls `listenerRootReplaced()`, and the
+// observer a request worker installs (`request_worker.ts`,
+// `installListenerRootMarker()`) marks THE ANSWER OF THAT REQUEST, through
+// its own async context: the front process holds that answer until its
+// listener chains to the new Root (`request_pool.js`, `holdForListener()`).
+//
+// **ONLY THAT ACT, AND NOT A ROLLBACK** (the two reviews of #3103). A
+// process-wide count of saves held every request in flight beside a
+// build-root. A save that moved the Root without rebuilding the branch —
+// `import-ca` with a Root, `ensureRoot()` building a missing one inside a
+// sign-in — was marked and then waited the whole budget for a branch nobody
+// was building. And a rolled-back build-root restored the old Root through
+// `restorePki()` and stamped its error answer with that fingerprint. So
+// nothing here fires on a save: the act says so once its branch is
+// rebuilt, and a rollback of the service row CLEARS the mark
+// (`observer(false)`), so a failed act is answered at once.
+// ---------------------------------------------------------------------------
+let listenerRootObserver = null;
+
+/**
+ * Installs the function told, in the request's context, that the act it is
+ * answering replaced the service Root and rebuilt the process branch under
+ * it (`true`), or that a rollback undid the service row (`false`).
+ *
+ * @param fn - the observer; anything but a function clears it
+ */
+function onListenerRootSaved(fn) {
+  log.debug("Entering onListenerRootSaved().");
+  listenerRootObserver = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving onListenerRootSaved().");
+}
+
+// Tells the observer, if there is one; its throw never reaches the caller,
+// and the answer then goes unmarked and is forwarded at once.
+function tellListenerRoot(replaced) {
+  log.debug("Entering tellListenerRoot(). " + replaced);
+  if (!listenerRootObserver) {
+    log.debug("Leaving tellListenerRoot(). No observer.");
+    return;
+  }
+  try {
+    listenerRootObserver(replaced);
+  } catch (e) {
+    log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tellListenerRoot().");
+}
+
+/**
+ * Says, in the answering request's context, that its act replaced the
+ * service Root and rebuilt the process branch under it in the same act.
+ */
+function listenerRootReplaced() {
+  log.debug("Entering listenerRootReplaced().");
+  tellListenerRoot(true);
+  log.debug("Leaving listenerRootReplaced().");
 }
 
 // A LOCAL save is never refused as stale: it was made from what this process
@@ -10535,6 +10685,7 @@ module.exports = {
   credentialSignerPrivateFor: credentialSignerPrivateFor,
   withHeldMembers: withHeldMembers,
   joinSignerGroups: joinSignerGroups,
+  joinCredentialSigners: joinCredentialSigners,
   serialiseSignerGroups: serialiseSignerGroups,
   deserialiseSignerGroups: deserialiseSignerGroups,
   reset: reset,
@@ -10605,6 +10756,8 @@ module.exports = {
   // why it is in this file and why it has a channel of its own.
   setPkiPublisher: setPkiPublisher,
   adoptPki: adoptPki,
+  onListenerRootSaved: onListenerRootSaved,
+  listenerRootReplaced: listenerRootReplaced,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
   // The CA tiers' keys held without PEM text (#2361), and how.

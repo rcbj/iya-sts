@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "ETT HÅLLET PROTOKOLLHOPPS FORTSÄTT (#2982, ASVS 5.0.0 3.7.3). Sidan som ett hopp stannar på medan security.protocolLeavingNotice är på skickar hit en biljett som den här tjänsten har försett med en MAC över realmen, sessionen och adressen; en ikryssad ruta \"fråga inte igen\" sparar adressens ursprung så att den här sessionen inte tillfrågas om det igen (security.leavingNoticeRemember). Avvisas från en annan webbplats (STS-AUTHN-0643), utan inloggad session (STS-AUTHN-0644) och med en biljett som inte är den här sessionens (STS-AUTHN-0645). Den tar ingen adress som en anropare anger och är därför ingen omdirigerare."
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "sparar ett målursprung på inloggningssessionen när rutan var ikryssad och skickar webbläsaren vidare med en 303 (eller en 307 för en partners formulär)"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full för det som hanterings-API:t behöver, vilket är det mesta av ett dokument och ingen av de svåra delarna: sökvägar, operationer, frågeparametrar, JSON-förfrågningskroppar med exempel, komponentscheman, taggar och ett tomt säkerhetskrav — det sistnämnda är hur OpenAPI säger \"detta kräver inga inloggningsuppgifter\", vilket gäller varje operation här. INGA securitySchemes, inga callbacks, inga webhooks, inga links, inga diskriminerade unioner. Dokumentet GENERERAS från route-tabellen som registrerar routerna, så den här raden beskriver en serialiserare snarare än en handskriven fil."
@@ -328,8 +320,8 @@
     "text": "partial: Web (Passive) Requestor Profile i avsnitt 13 — wsignin1.0 med wtrealm, wreply, wctx, wct, wfresh, wauth, whr och wreq, inloggningssvaret som en formulär-POST, och wsignout1.0/wsignoutcleanup1.0 med rensningsförfrågningar via främre kanalen; som förlitande part i en federation (#167) avslutar en partners rensning, osignerad enligt specifikationen, sessionen först efter att personen bekräftat den på en sida med en riktig knapp, och en utloggning här skickar wsignout1.0 till partnern. Signerad federationsmetadata (avsnitt 3.1) på AD FS-sökvägen. INTE implementerat, och vart och ett namnges i stället för att förtigas: den aktiva (SOAP-)begärarprofilen utöver det som /sts redan besvarar, wresultptr, attributtjänsten (wattr1.0) och pseudonymtjänsten (wpseudo1.0) som båda svarar 501, wreqptr (nekas — att avreferera en URL från en frågeparameter är en server-side request forgery), och all tillämpning av auktorisering eller policy. Token krypteras till en förlitande part som har registrerat samlEncryptionCertificate (#2981), efter att först ha signerats: en SAML 2.0-token som EncryptedAssertion, en SAML 1.1-token som xenc:EncryptedData, med AES-256-GCM och RSA-OAEP eller ECDH-ES. wreply används som det skickas i utvecklingsläge och måste vara en registrerad wsfedReplyUrl i PRODUKTläge (2026-09-12). Utöver specifikationen, som saknar en sådan begäran: en inloggning initierad av identitetsleverantören vid /wsfed/initiate/{rp} (#712), avstängd tills en förlitande part väljer att använda den, med POST endast till dess registrerade wsfedReplyUrl."
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full för det som den skickar: inbäddad (enveloped) signatur, exklusiv kanonisering, RSA-SHA256 som standard och RSA-SHA384/512 eller den trasiga RSA-SHA1 via saml.signatureAlgorithm (2026-09-12; endast utvecklingsläge sedan #181); innehållskryptering med AES-GCM eller AES-CBC med en RSA-OAEP-inkapslad nyckel (rsa-oaep-mgf1p, eller XML Encryption 1.1:s rsa-oaep med SHA-256 och MGF1-SHA-256, #168) eller, endast i utvecklingsläge, en RSA-1_5-inkapslad nyckel — produktläge varken kapslar in eller packar upp RSA-1_5 (XML Encryption 1.1 avsnitt 6.1.2) — och, till en EC-mottagare, ECDH-ES-nyckelöverenskommelse med ConcatKDF och en AES-nyckelinkapsling (avsnitt 5.6.4; #168). En federationsrelation DEKRYPTERAR en partners EncryptedAssertion, EncryptedID och EncryptedAttribute med exakt de algoritmer den publicerar, och nekar AES-CBC och rsa-1_5 i varje läge. Ingen ML-KEM-metod är registrerad för XML Encryption. VERIFIERAR (sedan 2026-09-17) varje SignatureMethod i RFC 9231 och XMLDSig 1.1 som nodes OpenSSL implementerar — RSA PKCS#1 v1.5 och RSASSA-PSS (med och utan RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — och ML-DSA- och SLH-DSA-identifierarna i utkastet draft-eastlake-rfc9231bis-xmlsec-uris; sammandragen SHA-224, SHA-2, SHA-3 och RIPEMD-160; SHA-1 endast med saml.allowSha1Signatures, i utvecklingsläge. INTE verifierat, och nekat uttryckligen: MD5, MAC:arna, Whirlpool, ESIGN, förhashad EdDSA och de tillståndsbärande HSS/LMS och XMSS. RIPEMD-160, som digest eller metod, i produktläge bara där en acceptanslista anger den."
+    "en": "4d1df88881812198",
+    "text": "full för det som den skickar: inbäddad (enveloped) signatur, exklusiv kanonisering, RSA-SHA256 som standard och RSA-SHA384/512 eller den trasiga RSA-SHA1 via saml.signatureAlgorithm (2026-09-12; endast utvecklingsläge sedan #181); innehållskryptering med AES-GCM eller AES-CBC med en RSA-OAEP-inkapslad nyckel (rsa-oaep-mgf1p, eller XML Encryption 1.1:s rsa-oaep med SHA-256 och MGF1-SHA-256, #168) eller, endast i utvecklingsläge, en RSA-1_5-inkapslad nyckel — produktläge varken kapslar in eller packar upp RSA-1_5 (XML Encryption 1.1 avsnitt 6.1.2) — och, till en EC-mottagare, ECDH-ES-nyckelöverenskommelse med ConcatKDF och en AES-nyckelinkapsling (avsnitt 5.6.4; #168). En federationsrelation DEKRYPTERAR en partners EncryptedAssertion, EncryptedID och EncryptedAttribute med exakt de algoritmer den publicerar, och nekar AES-CBC och rsa-1_5 i varje läge. Ingen ML-KEM-metod är registrerad för XML Encryption. VERIFIERAR (sedan 2026-09-17) varje SignatureMethod i RFC 9231 och XMLDSig 1.1 som nodes OpenSSL implementerar — RSA PKCS#1 v1.5 och RSASSA-PSS (med och utan RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — och ML-DSA- och SLH-DSA-identifierarna i utkastet draft-eastlake-rfc9231bis-xmlsec-uris; sammandragen SHA-224, SHA-2, SHA-3 och RIPEMD-160; SHA-1 endast med saml.allowSha1Signatures, i utvecklingsläge. INTE verifierat, och nekat uttryckligen: MD5, MAC:arna, Whirlpool, ESIGN, förhashad EdDSA och de tillståndsbärande HSS/LMS och XMSS. RIPEMD-160, SHA-224, SHA3-224, som digest eller metod, i produktläge bara där en acceptanslista anger den."
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -431,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial: grant-typen accepteras vid tokenslutpunkten och subject token blir identiteten i den utfärdade token. Utfärdandepolicyn avgör vem som får agera för vem och som vad (#186): semantiken efter företräde (den här tjänstens parameter exchange_semantics, aktörens och subjektets standardvärden, delegation.defaultSemantics), semantiken som varje part tillåter, subjektets befogenhet för applikationen, appAllowedToDelegateTo / appAllowedToActOnBehalfOf mellan S och R, skyddade subjekt, may_act, och exakt en registrerad målgrupp — invalid_request eller invalid_target (avsnitt 2.2.2) i produktläge, registrerat i utvecklingsläge. `act` nästlas (avsnitt 4.1); `may_act` (avsnitt 4.4) utfärdas från personens egen stsMayAct och respekteras i varje läge; produktläge nekar ett utbyte som vidgar subject_token:s scope. SEDAN #130 LÄSES TOKENTYPERNA (avsnitt 2.1): subject_token_type krävs, actor_token_type exakt när en actor_token skickas, var och en måste vara access_token, refresh_token, id_token eller jwt, och en token som den här sfären verifierat måste VARA sin deklarerade typ — var och en nekad med invalid_request; och OpenID Connect Native SSO:s aktör med enhetshemlighet är en egen profil. Saknas: requested_token_type annan än åtkomst- och uppdateringstoken besvaras med en åtkomsttoken, och SAML-intyg byts inte ut."
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial: avsnitt 2, kedjning inom en domän — utbytet tar den inkommande åtkomsttoken som subject_token, utfärdar för ett enda registrerat mål (annars invalid_target), behåller subjektet och skriver act-kedjan i avsnitt 2.4.1: den utbytande parten ytterst, varje tidigare aktör nästlad, och kedjan börjar med den ursprungliga klientapplikationen, hämtad från subject_token:s client_id (#443). act-kedjan avgör ingenting, som profilen kräver. Varje post bär också iss (#471), vilket profilen tillåter. Avvikelser: en förnyelsetoken utfärdas när requested_token_type begär en, enligt oauth2.tokenExchangeRefreshToken (sätt den till never för profilens standard), och may_act är personens eget stsMayAct snarare än den begärande klienten. Saknas: avsnitt 3, kedjning mellan domäner — ett utbyte som begär requested_token_type jwt besvaras med en åtkomsttoken, inte ett JWT-auktoriseringsmedgivande för en annan auktoriseringsserver, och målsidan, ett RFC 7523-medgivande från en deklarerad utfärdare, har inte kontrollerats mot avsnitt 3.4."
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial: act-anspråket i PR 21-1421 avsnitt 2.4.1 och PR 21-1422 avsnitt 3.1.1.1 — act namnger den part som visade upp token med ett sub och ett iss som identifierar denna auktoriseringsserver, ett tidigare act kopieras in nästlat, och finns inget läggs den ursprungliga klienten (subject_token:s client_id) till nästlad med eget iss (#443, #471). GNAP-härledning skriver samma kedja (#526). Saknas: resten av båda profilerna, inklusive Enterprise Mission Tailored OAuth 2.0 Profile som de bygger ut, har inte kontrollerats mot denna tjänst, och utbytet i PR 21-1422 mellan auktoriseringsservrar i olika ICAM-ekosystem är inte implementerat."
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full (#131, 2026-09-23), där oauth2.ciba är på (av som standard): Backchannel Authentication Endpoint med klientautentisering i varje läge, signerade förfrågningar (avsnitt 7.1.1, jti förbrukad en gång), exakt en av login_hint, id_token_hint eller login_hint_token upplöst till en person — unknown_user_id i båda lägena — binding_message, user_code (satt av personen på /portal/ciba), requested_expiry och felen i avsnitt 13; autentiseringsenheten är personens sida /portal/ciba, ett godkännande så starkt som acr_values begär; poll, ping och push, med felen i avsnitt 11, slow_down som ökar intervallet, ett tokensvar per godkännande, och ping och push levererade via den utgående policyn med omförsök och döda brev (jobbet oauth2.ciba-sweep); push-ID Token bär urn:openid:params:jwt:claim:auth_req_id och rt_hash; metadata enligt avsnitt 4 i upptäckt och registrering. En push till en enhet hör till #164."
@@ -512,12 +512,12 @@
     "text": "full för auktoriseringsservern, OCH AV SOM STANDARD — PROFILEN oauth2.fapi=1-advanced (per sfär, eller fapi-medlemmen i en namngiven auktoriseringsserver), som är Baseline och mer (#139): ett JWS-signerat förfrågningsobjekt som värde eller som referens (punkt 1) med exp och nbf inom 60 minuter och aud utfärdaren (punkterna 13, 15, 17); response_type code id_token, eller code med JARM (punkt 2); ID Token som en fristående signatur med s_hash (5.2.2.1); endast avsändarbegränsade åtkomsttoken — mTLS, eller DPoP om inte oauth2.fapiRequireMtls — med mtls_endpoint_aliases publicerat (punkterna 5, 6); tls_client_auth, self_signed_tls_client_auth eller private_key_jwt och ingen publik klient (punkterna 14, 16); PKCE S256 för pushade förfrågningar (punkt 18, och Baseline-punkt 7 lättad som avsnittet säger); PS256 eller ES256 för varje signatur åt båda hållen och aldrig RSA1_5 (8.6), där den här servern signerar med PS256 som standard. Konsolen, portalen och felsökaren uppfyller kraven: ett signerat förfrågningsobjekt pushat till PAR, JARM och en bunden token. INTE täckt: konformitetssviten (#176)."
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full för auktoriseringsservern, OCH AV SOM STANDARD — PROFILEN oauth2.fapi=2-security (per sfär, eller fapi-medlemmen i en namngiven auktoriseringsserver), en egen profil (#140): RFC 9700-läget på; endast konfidentiella klienter, via mTLS eller private_key_jwt, där intygets aud är utfärdaren som en sträng (5.3.2.1 punkterna 3, 6, 8); endast avsändarbegränsade tokener, via mTLS eller DPoP (punkterna 4-5); ingen rotation av uppdateringstoken om inte oauth2.refreshTokenRotation framtvingar den (punkt 9); koder på 60 s (punkt 11); en iat eller nbf mer än 60 s framåt nekas (punkt 13); endast code, PAR krävs och klientautentiserad, PKCE S256, redirect_uri pushad, request_uris under 600 s (5.3.2.2); PS256, ES256 eller EdDSA, RSA 2048 och EC 224 bitar (5.4.1). TLS (5.2): BCP 195:s sviter är varje lyssnares standard, TLS 1.3 föredras. DPoP-nonces förblir valfria, och samtycke följer de vanliga reglerna. Attacker Model har inga normativa krav; docs/v1.2.x/oauth-security.md kopplar varje angriparklass till det som stoppar den. Konsolen, portalen och felsökaren uppfyller kraven. INTE täckt: konformitetssviten (#176)."
+    "en": "98ca5637d978eda5",
+    "text": "full för auktoriseringsservern, OCH AV SOM STANDARD — PROFILEN oauth2.fapi=2-security (per sfär, eller fapi-medlemmen i en namngiven auktoriseringsserver), en egen profil (#140): RFC 9700-läget på; endast konfidentiella klienter, via mTLS eller private_key_jwt, där intygets aud är utfärdaren som en sträng (5.3.2.1 punkterna 3, 6, 8); endast avsändarbegränsade tokener, via mTLS eller DPoP (punkterna 4-5); ingen rotation av uppdateringstoken om inte oauth2.refreshTokenRotation framtvingar den (punkt 9); koder på 60 s (punkt 11); en iat eller nbf mer än 60 s framåt nekas (punkt 13); endast code, PAR krävs och klientautentiserad, PKCE S256, redirect_uri pushad, request_uris under 600 s (5.3.2.2); PS256, ES256 eller EdDSA, RSA 2048 och EC 224 bitar (5.4.1). TLS (5.2): BCP 195:s sviter är varje lyssnares standard, TLS 1.3 föredras. DPoP-nonces förblir valfria, och samtycke följer de vanliga reglerna. Attacker Model har inga normativa krav; docs/v1.3.x/oauth-security.md kopplar varje angriparklass till det som stoppar den. Konsolen, portalen och felsökaren uppfyller kraven. INTE täckt: konformitetssviten (#176)."
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full för auktoriseringsservern, OCH AV SOM STANDARD — PROFILEN oauth2.fapi=2-message-signing, Security Profile plus alla tre komponenterna (#141, rcbj:s beslut): ett JAR-signerat förfrågningsobjekt krävs vid PAR, med aud utfärdaren och exp och nbf inom 60 minuter (5.3); JARM krävs, iss inuti JWT:n (5.4); introspektionssvar enligt RFC 9701 signerade (5.5). Avsnitt 5.2:s oavvislighet är vägledning, besvarad i docs/v1.2.x/oauth-security.md. Konsolen, portalen och felsökaren uppfyller kraven. HTTP-signaturer enligt RFC 9421 är INTE en del av den slutliga specifikationen: de är FAPI 2.0 Http Signatures, nästa post (#178)."
+    "en": "cabc993f609ab5ac",
+    "text": "full för auktoriseringsservern, OCH AV SOM STANDARD — PROFILEN oauth2.fapi=2-message-signing, Security Profile plus alla tre komponenterna (#141, rcbj:s beslut): ett JAR-signerat förfrågningsobjekt krävs vid PAR, med aud utfärdaren och exp och nbf inom 60 minuter (5.3); JARM krävs, iss inuti JWT:n (5.4); introspektionssvar enligt RFC 9701 signerade (5.5). Avsnitt 5.2:s oavvislighet är vägledning, besvarad i docs/v1.3.x/oauth-security.md. Konsolen, portalen och felsökaren uppfyller kraven. HTTP-signaturer enligt RFC 9421 är INTE en del av den slutliga specifikationen: de är FAPI 2.0 Http Signatures, nästa post (#178)."
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -2443,31 +2443,23 @@
     "en": "5934d9ed9e923411",
     "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.what": {
-    "en": "2fd947b438a14277",
-    "text": "NON-SPEC (#1395). Sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. Mirrors POST /admin/registration."
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.effect": {
-    "en": "69f857bd9bac767a",
-    "text": "approves a pending or inactive registration"
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.what": {
-    "en": "a78cd0acca29bfde",
-    "text": "NON-SPEC (#1395). Sets the registration status to rejected. It does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.effect": {
-    "en": "4cbdd557513ebc5c",
-    "text": "rejects a pending or inactive registration"
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
   },
   "stsmetadata.endpoints./admin-api/registration/links.what": {
     "en": "0a089bed8f7f00e1",
     "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.what": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
     "en": "e31fd3766413d5c3",
     "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.effect": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
@@ -2564,8 +2556,8 @@
     "text": "ICKE-SPEC-yta över ett specificerat beteende. Historiken över använda intyg som JSON: varje RFC 7523- och RFC 7522-intyg som den här sfären accepterat och som ännu inte gått ut, med var historiken hålls (beständig, atomär över processer), det levande antalet mot oauth2.assertionReplayCacheSize, filtrerad efter text, format, användning och tillstånd och sidindelad med ?page= och ?per=. Inget intyg och ingen inloggningsuppgift på någon rad. ENDAST LÄSNING. Speglar GET /admin/used-assertions."
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "ICKE-SPEC. Den centrala tabellen över varje felvillkor som den här tjänsten kan framställa, STS-<SUBSYSTEM>-<NNNN>, som JSON: varje kod med sitt delsystem, vad som misslyckades, vad KLIENTEN får veta i sitt eget protokolls vokabulär, och på hur många rader den förekommer i den hållna granskningsloggen i den här sfären — filtrerad efter delsystem, text och ?seen=1, sidindelad med ?page= och ?per=. EN KOD SKICKAS ALDRIG TILL EN KLIENT: den finns endast på granskningsraden och i loggraden. ENDAST LÄSNING — tabellen är källkod. Speglar GET /admin/error-codes; samma tabell är docs/v1.2.x/error-codes.md."
+    "en": "0cc641fe766a5ee0",
+    "text": "ICKE-SPEC. Den centrala tabellen över varje felvillkor som den här tjänsten kan framställa, STS-<SUBSYSTEM>-<NNNN>, som JSON: varje kod med sitt delsystem, vad som misslyckades, vad KLIENTEN får veta i sitt eget protokolls vokabulär, och på hur många rader den förekommer i den hållna granskningsloggen i den här sfären — filtrerad efter delsystem, text och ?seen=1, sidindelad med ?page= och ?per=. EN KOD SKICKAS ALDRIG TILL EN KLIENT: den finns endast på granskningsraden och i loggraden. ENDAST LÄSNING — tabellen är källkod. Speglar GET /admin/error-codes; samma tabell är docs/v1.3.x/error-codes.md."
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -3422,6 +3414,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "sätter väljarcookien, skriver en inloggad persons preferredLanguage och återvänder till sidan med en 303"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "ETT HÅLLET PROTOKOLLHOPPS FORTSÄTT (#2982, ASVS 5.0.0 3.7.3). Sidan som ett hopp stannar på medan security.protocolLeavingNotice är på skickar hit en biljett som den här tjänsten har försett med en MAC över realmen, sessionen och adressen; en ikryssad ruta \"fråga inte igen\" sparar adressens ursprung så att den här sessionen inte tillfrågas om det igen (security.leavingNoticeRemember). Avvisas från en annan webbplats (STS-AUTHN-0643), utan inloggad session (STS-AUTHN-0644) och med en biljett som inte är den här sessionens (STS-AUTHN-0645). Den tar ingen adress som en anropare anger och är därför ingen omdirigerare."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "sparar ett målursprung på inloggningssessionen när rutan var ikryssad och skickar webbläsaren vidare med en 303 (eller en 307 för en partners formulär)"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

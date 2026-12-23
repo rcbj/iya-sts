@@ -8,7 +8,7 @@
 //
 // ===========================================================================
 // THE LIMITS AND TIMEOUTS ON WHAT THIS SERVICE DIALS (#2220, section C; ASVS
-// 5.0.0 13.1.2, 13.1.3, 13.2.6). docs/v1.2.x/dependencies.md lists them.
+// 5.0.0 13.1.2, 13.1.3, 13.2.6). docs/v1.3.x/dependencies.md lists them.
 //
 //   A. outbound HTTP (`common/outbound_limits.ts`): the shared agent's caps
 //      come from the settings, keep-alive is on, and a socket is not shared

@@ -56,6 +56,15 @@
 //   7. The body cannot set an administrative attribute, a role, a group
 //      or a roster. STS-SREG-0010. No person is created.
 //   8. The password policy's own check, before createUser.
+//  8a. Native: the password is SCREENED against Pwned Passwords (#3035,
+//      ASVS 5.0.0 6.2.12), as every other door that sets one is: awaited
+//      here, before the link is opened (step 10) and before any claim
+//      (step 11), so neither is held across the range request. The
+//      verdict is read by setPassword at step 14, which refuses a
+//      breached password (STS-AUTHN-0222, the same sentence every door
+//      answers) and the entry is compensated as on any refusal there.
+//      Before #3035 nothing screened here and setPassword logged
+//      STS-AUTHN-0223 and set it.
 //   9. A stored default role or group that is administrative refuses the
 //      whole registration (STS-SREG-0011). Nobody is created.
 //  10. Native: the sign-up link opened and held (STS-SREG-0035, 0037).
@@ -392,7 +401,13 @@ class Registration {
    */
   discovery(req: Json, res: Json): void {
     log.debug("Entering Registration.discovery().");
-    void req;
+    // A NAME OR A HEADER NOBODY DECLARES IS REFUSED (#3024), as at every
+    // other `/authn-api` operation (#1483): the model's declaration.
+    if (this.deps.authnApi.shapeRefusedFor(req, res, 'GET',
+        '/authn-api/register/discovery', 'getAuthnRegisterDiscovery')) {
+      log.debug("Leaving Registration.discovery(). Shape.");
+      return;
+    }
     res.status(HttpStatus.OK).json(this.discoveryDocument());
     log.debug("Leaving Registration.discovery().");
   }
@@ -407,6 +422,11 @@ class Registration {
    */
   status(req: Json, res: Json): void {
     log.debug("Entering Registration.status().");
+    if (this.deps.authnApi.shapeRefusedFor(req, res, 'GET',
+        '/authn-api/register/status', 'getAuthnRegisterStatus')) {
+      log.debug("Leaving Registration.status(). Shape.");
+      return;
+    }
     const found = this.arrival(req);
     const name = found && found.session ?
       String(found.session.registrationUsername || '') : '';
@@ -740,6 +760,8 @@ class Registration {
       log.debug("Leaving Registration.postNative(). Password.");
       return;
     }
+    // Step 8a: screened against Pwned Passwords (#3035).
+    await this.screenPassword(shaped.password);
     const defaults = this.storedDefaults(res);
     if (!defaults) {
       log.debug("Leaving Registration.postNative(). Defaults.");
@@ -2023,7 +2045,7 @@ class Registration {
    * index and answers null; there the exact name is still found by
    * existingUserEntry() and two folds created at once are kept apart by
    * claimAll()'s folded claim, but a fold of a person created earlier is
-   * not refused. docs/v1.2.x/self-registration.md says so.
+   * not refused. docs/v1.3.x/self-registration.md says so.
    *
    * @param dir - the directory
    * @param username - the submitted name
@@ -2080,6 +2102,7 @@ class Registration {
       }
       const status = RegistrationPolicy.initialStatus(ready.switches, true,
         RegistrationPolicy.accountStatus());
+      await this.foldMarkSeen();
       if (!this.collisions(res, shaped.username, shaped.mail, '',
           'registerNative', 'json')) {
         log.debug("Leaving Registration.createNative(). Collision.");
@@ -2243,6 +2266,7 @@ class Registration {
         log.debug("Leaving Registration.createSocial(). Claim.");
         return;
       }
+      await this.foldMarkSeen();
       if (!this.collisions(res, username, mail, String(link.value), op,
           how)) {
         log.debug("Leaving Registration.createSocial(). Collision.");
@@ -2415,6 +2439,38 @@ class Registration {
   }
 
   /**
+   * Step 8a. Screens the chosen password against Pwned Passwords, leaving
+   * the verdict `credentials.setPassword()` reads at step 14 (#3035). It
+   * never refuses by itself: the refusal is setPassword's, so the sentence
+   * and the code (STS-AUTHN-0222) are the ones every other door answers.
+   * Screening that is off, or a range API that does not answer, decides
+   * nothing here, as at every door (`common/breached_passwords.ts`).
+   *
+   * The verdict is a row in that module's per-process cache, keyed by a
+   * digest of the password; setPassword reads it in this same request on
+   * this same process, so no other process's state is involved.
+   *
+   * @param password - the chosen password
+   * @returns once the verdict is remembered, or screening decided nothing
+   */
+  private async screenPassword(password: string): Promise<void> {
+    log.debug("Entering Registration.screenPassword().");
+    let breached: Json = null;
+    try {
+      breached = require('../common/breached_passwords');
+    } catch (e) {
+      log.debug("Caught in Registration.screenPassword(): " +
+        ((e && e.message) || e));
+      // Not loaded in this process: nothing screens, as in credentials.
+      breached = null;
+    }
+    if (breached) {
+      await breached.screen(String(password || ''));
+    }
+    log.debug("Leaving Registration.screenPassword().");
+  }
+
+  /**
    * Sets the password. On failure the entry this request just created
    * is deleted and the policy's sentence is returned.
    *
@@ -2429,7 +2485,8 @@ class Registration {
     let set: Json = null;
     try {
       set = credentials ? credentials.setPassword(shaped.username,
-        shaped.password, { initiatingEntity: 'user' }) : null;
+        shaped.password, { initiatingEntity: 'user',
+                           via: 'self-registration' }) : null;
     } catch (e) {
       log.debug("Caught in Registration.finishPassword(): " +
         ((e && e.message) || e));
@@ -3967,6 +4024,37 @@ class Registration {
     log.debug("Entering Registration.mailModule().");
     log.debug("Leaving Registration.mailModule().");
     return require('../common/mail');
+  }
+
+  /**
+   * THE FOLD MARK, ASKED BEFORE IT IS JUDGED (#3024). `personFoldTaken()`
+   * answers a miss as "not known" until this process has SEEN the fold key
+   * backfill's done mark, and a process only learns the mark from a read it
+   * starts without waiting (`fold_index_backfill.primeAsync()`). A request
+   * worker whose store was not open when the job was installed had never
+   * read it, so the first step 2 it served was refused STS-SREG-0041 on a
+   * store whose keys had long been complete — every native registration on
+   * a fresh postgres deployment, once per worker. So the read is awaited
+   * here, before the collisions: one query until the mark is seen, none
+   * after. It never rejects; a store that cannot be asked leaves the answer
+   * as it was, and the refusal stands.
+   *
+   * @returns a promise of nothing
+   */
+  private async foldMarkSeen(): Promise<void> {
+    log.debug("Entering Registration.foldMarkSeen().");
+    let backfill: Json = null;
+    try {
+      backfill = require('../persistence/fold_index_backfill');
+    } catch (e) {
+      log.debug("Caught in Registration.foldMarkSeen(): " +
+        ((e && e.message) || e));
+      backfill = null;
+    }
+    if (backfill && typeof backfill.primeAsync === 'function') {
+      await backfill.primeAsync();
+    }
+    log.debug("Leaving Registration.foldMarkSeen().");
   }
 
   /**

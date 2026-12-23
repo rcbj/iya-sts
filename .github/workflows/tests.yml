@@ -30,13 +30,17 @@
 #   mode (matrix)  memory, single-node, mariadb, cluster, cells, fuzz:
 #                  ./run-tests.sh --no-build --modes=<mode> --protocol=only,
 #                  one runner each. The five on a dispatch; fuzz on a push to
-#                  main, or on a dispatch with the `fuzz` input.
+#                  main, or on a dispatch with the `fuzz` input. Fuzz is four
+#                  rows since #3022, one runner per lane (a realm each, and
+#                  the remote PEP with the default-realm service cell).
 #   openid-conformance, openid-conformance-oidcc
 #                  the OpenID Foundation plans, split by lane, --no-build.
 #   openapi-breaking  pull requests only: the published APIs did not break.
 #   dependency-windows  SECURITY.md's windows over both lockfiles (root, sdk/).
-#   coverage       ./run-coverage.sh --no-build, nightly and by hand only:
-#                  130-170 instrumented minutes is not a merge gate.
+#   coverage (unit), coverage (protocol), coverage
+#                  ./run-coverage.sh --no-build, nightly and by hand only:
+#                  each half instrumented on a runner of its own, then the
+#                  report rendered from both (#3022). Not a merge gate.
 #
 # CI PUBLISHES NOTHING (rcbj's hold on every iya-sts image, 2026-11-14). The
 # step that pushed what a run built to ghcr.io, four of those packages PUBLIC,
@@ -101,7 +105,7 @@ on:
         type: boolean
         default: false
       fuzz:
-        description: Also run the fuzz mode (5.5 hours; otherwise only on main)
+        description: Also run the fuzz mode (four runners; otherwise only on main)
         type: boolean
         default: false
       # A MEASUREMENT ON THE FUZZ STACK (#1394): a name from
@@ -416,7 +420,7 @@ jobs:
   # the reason.
   # ---------------------------------------------------------------------------
   mode:
-    name: mode (${{ matrix.mode }})
+    name: mode (${{ matrix.mode }}${{ matrix.part && format(' {0}', matrix.part) || '' }})
     # FUZZ RUNS ON A MERGE INTO MAIN, OR WHEN A DISPATCH ASKS FOR IT (rcbj,
     # 2026-11-17): its five and a half hours on every merge into develop cost
     # more runner time than the account has. A push to main (a release) runs
@@ -442,18 +446,42 @@ jobs:
         # Fuzz alone on a push to main, and on a dispatch naming a
         # `fuzz_measure` (#1394); on another dispatch the other five, and
         # fuzz as well when the `fuzz` input asks (see the job's `if`).
+        #
+        # FUZZ IS FOUR ROWS, ONE PER LANE (#3022, 2026-12-19). As one row
+        # (330 minutes, a bound of 18000) it took 270 minutes on 2026-11-20
+        # and reached its bound on every full run from 2026-11-27. In run
+        # 50451653742 the realm cells before admin-api took 51 minutes, the
+        # three admin-api cells, overlapped on four cores, 195 minutes each
+        # (fuzz-21's 11,609 s), and the service cell, which follows them,
+        # started at 247 minutes and was cut off. A cell alone runs about
+        # 1.9 times faster than three together (schemathesis_kit.js, THE
+        # RUNNER'S CORES), so a realm alone is about 40 + 105 minutes and
+        # the pep,service row about 40 + 100. The bound, 210 minutes, is
+        # that with about forty per cent on top, as above. `lanes` is
+        # STS_SCHEMATHESIS_LANES; `part` names the job and its report.
+        # tests/schemathesis_realm_lanes.js holds that the rows run every
+        # cell once between them.
         include: >-
           ${{ fromJSON(github.event_name == 'push' && '[
-            {"mode":"fuzz","minutes":330,"bound":18000}
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
           ]' || inputs.fuzz_measure != '' && '[
-            {"mode":"fuzz","minutes":330,"bound":18000}
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
           ]' || inputs.fuzz && '[
             {"mode":"memory","minutes":180,"bound":7800},
             {"mode":"single-node","minutes":240,"bound":11400},
             {"mode":"mariadb","minutes":250,"bound":13200},
             {"mode":"cluster","minutes":300,"bound":16200},
             {"mode":"cells","minutes":230,"bound":12000},
-            {"mode":"fuzz","minutes":330,"bound":18000}
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-base","part":"fuzz-base"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-9700","part":"fuzz-9700"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"fuzz-21","part":"fuzz-21"},
+            {"mode":"fuzz","minutes":240,"bound":12600,"lanes":"pep,service","part":"pep-service"}
           ]' || '[
             {"mode":"memory","minutes":180,"bound":7800},
             {"mode":"single-node","minutes":240,"bound":11400},
@@ -510,6 +538,9 @@ jobs:
           # each only when it is set.
           STS_SCHEMATHESIS_MEASURE: ${{ inputs.fuzz_measure || '' }}
           STS_SCHEMATHESIS_SURFACES: ${{ inputs.fuzz_surfaces || '' }}
+          # The fuzz mode's lanes this runner takes (#3022); empty, every
+          # lane, on the other modes' rows, which have none.
+          STS_SCHEMATHESIS_LANES: ${{ matrix.lanes || '' }}
         # The pulse is stopped here rather than left to the job's orphan
         # clean-up, so that the step's end is the launcher's.
         run: |
@@ -540,7 +571,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-report-${{ matrix.mode }}
+          name: test-report-${{ matrix.mode }}${{ matrix.part && format('-{0}', matrix.part) || '' }}
           path: |
             tests/report
             !tests/report/pep-credential
@@ -756,17 +787,56 @@ jobs:
   # is iya-sts-coverage, which keeps it from the launcher's containers even on
   # one machine.
   #
-  # 210 since 2026-10-13: on main 8fe81efa the suite took 6,312s after the
-  # build (about 128 minutes in all).
+  # THREE JOBS SINCE #3022 (2026-12-19). It was one job running both halves
+  # on one runner, the in-process files one at a time beside the protocol
+  # jobs, with a 210-minute timeout (set 2026-10-13, when the suite took
+  # 6,312 s after the build). By December the step took 133-208 minutes a
+  # night and was cancelled at the limit in seven of the twenty nights from
+  # 2026-11-29 to 2026-12-19, run 50451653742's included — a cancelled job
+  # renders nothing, so those nights had no report at all. What ran long
+  # was the in-process half: run-report.js runs it a quarter of the CPUs at
+  # a time, ONE file on this runner, beside the protocol half. In that run
+  # the protocol half's 515 jobs were done in 110 minutes, and the
+  # in-process half had finished 951 of its 1,275 files when the job was
+  # cancelled at 206. Now:
+  #
+  #   coverage (unit)      the in-process half, four files at a time, as the
+  #                        `unit` job runs it;
+  #   coverage (protocol)  the protocol half against the instrumented child
+  #                        service, alone on its runner;
+  #   coverage             renders the report from both halves' raw V8 data
+  #                        (./run-coverage.sh --render-only), and fails when
+  #                        either half failed, as the one job did.
+  #
+  # The timeouts: the protocol half 180 minutes (110 measured beside the
+  # other half, about sixty per cent on top), the in-process half 150 at
+  # four files at a time (the uninstrumented `unit` job takes 31).
+  #
+  # Every job is the same run it was, split where run-report.js already
+  # splits it (--protocol=off / --protocol=only); the report is the same
+  # two-column report, because the renderer folds each half's directory as
+  # the one run did. The raw data moves between the jobs as an artifact of
+  # one day, `coverage-raw-<half>`.
   # ---------------------------------------------------------------------------
-  coverage:
+  coverage-half:
+    name: coverage (${{ matrix.half }})
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.coverage)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: ${{ matrix.minutes }}
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: unit
+            args: --no-protocol --unit-concurrency=4
+            minutes: 150
+          - half: protocol
+            args: --protocol=only
+            minutes: 180
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -798,8 +868,8 @@ jobs:
       # process beside it, so everything V8 writes is written by processes
       # this run started. ./coverage and ./tests/report are bind mounts, so
       # both come out onto the host.
-      - name: Run the suite with coverage, in containers
-        run: ./run-coverage.sh --no-build
+      - name: Run the ${{ matrix.half }} half with coverage, in containers
+        run: ./run-coverage.sh --no-build ${{ matrix.args }}
 
       # run-coverage.sh already hands both directories back; this is the
       # belt to its braces, and `|| true` for the unit job's reason.
@@ -807,10 +877,98 @@ jobs:
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" coverage tests/report || true
 
+      # This half's raw V8 data, for the render job. `warn` because a half
+      # that went red before writing any has nothing to upload, and that must
+      # not be a second failure.
+      - name: Upload the ${{ matrix.half }} half's raw coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-raw-${{ matrix.half }}
+          path: coverage/raw/${{ matrix.half }}
+          if-no-files-found: warn
+          retention-days: 1
+
+      # The instrumented run's OWN test report: a job that passes plain and
+      # fails under coverage is a real thing (the service is a child process
+      # here, not a container).
+      - name: Upload the coverage run's test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-report-coverage-${{ matrix.half }}
+          path: |
+            tests/report
+            !tests/report/pep-credential
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The report, from both halves' raw data. It runs whenever the halves ran,
+  # red or green (`always()`, the build having passed): a red half still
+  # measured what it reached, and the one job uploaded its report either way.
+  coverage:
+    if: >-
+      always() && needs.build.result == 'success' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.coverage))
+    needs: [build, coverage-half]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+          submodules: recursive
+
+      - name: Free disk
+        run: .github/scripts/runner-host.sh free-disk
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # The tests image: the report reads the COMPILED tree the halves ran,
+      # which only the image holds.
+      - name: Download the images
+        uses: actions/download-artifact@v8
+        with:
+          name: stack-images
+          path: ${{ runner.temp }}
+
+      - name: Load the images
+        run: .github/scripts/stack-images.sh load "${RUNNER_TEMP}/stack-images.tar.zst"
+
+      # Where run-report.js put each half, and where the renderer reads it.
+      # A half that uploaded nothing is a missing column, said by the
+      # renderer, not a failure here: the halves' own results decide that.
+      - name: Download the in-process half's raw coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-raw-unit
+          path: coverage/raw/unit
+
+      - name: Download the protocol half's raw coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-raw-protocol
+          path: coverage/raw/protocol
+
+      - name: Render the coverage report, in containers
+        run: ./run-coverage.sh --no-build --render-only
+
+      - name: Normalize coverage permissions
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" coverage || true
+
       # index.html with a page per file, lcov.info, summary.json for the
-      # totals, and raw/. `warn` because a run that went red before the
-      # render has no coverage to upload, and that must not be a second
-      # failure.
+      # totals, and raw/. `warn` because a render that failed has nothing to
+      # upload, and that must not be a second failure.
       - name: Upload the coverage report
         if: always()
         uses: actions/upload-artifact@v7
@@ -820,16 +978,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      # The instrumented run's OWN test report: a job that passes plain and
-      # fails under coverage is a real thing (the service is a child process
-      # here, not a container).
-      - name: Upload the coverage run's test report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-report-coverage
-          path: |
-            tests/report
-            !tests/report/pep-credential
-          if-no-files-found: warn
-          retention-days: 30
+      # The one job failed when the suite did; the three still do, here,
+      # after the report is uploaded.
+      - name: Fail when a half failed
+        if: needs.coverage-half.result != 'success'
+        run: |
+          echo "A coverage half did not pass (${{ needs.coverage-half.result }}); see its test report." >&2
+          exit 1

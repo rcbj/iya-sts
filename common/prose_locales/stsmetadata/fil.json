@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "ANG MAGPATULOY NG ISANG NAKAHINTONG PROTOCOL HOP (#2982, ASVS 5.0.0 3.7.3). Ang pahinang hinihintuan ng isang hop habang naka-on ang security.protocolLeavingNotice ay nagpapadala rito ng ticket na nilagyan ng serbisyong ito ng MAC sa realm, sa session at sa address; ang naka-tsek na kahong \"huwag nang magtanong muli\" ay nagtatago ng origin ng address para hindi na ito itanong muli sa session na ito (security.leavingNoticeRemember). Tinatanggihan mula sa ibang site (STS-AUTHN-0643), nang walang naka-sign in na session (STS-AUTHN-0644) at may ticket na hindi sa session na ito (STS-AUTHN-0645). Hindi ito tumatanggap ng address na ibinibigay ng tumatawag, kaya hindi ito redirector."
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "nagtatago ng origin ng destinasyon sa sign-on session kapag naka-tsek ang kahon, at ipinapadala ang browser gamit ang 303 (o 307 para sa form ng isang partner)"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full para sa kailangan ng management API, na halos buong dokumento at wala sa mahihirap na bahagi: mga path, operation, query parameter, JSON request body na may mga halimbawa, component schema, tag at isang walang lamang security requirement — ang huli ang paraan ng OpenAPI para sabihing \"hindi ito nangangailangan ng credential\", na totoo sa bawat operation dito. WALANG securitySchemes, walang callback, walang webhook, walang link, walang discriminated union. BINUBUO ang dokumento mula sa route table na nagpaparehistro ng mga route, kaya serializer ang inilalarawan ng row na ito at hindi isang file na isinulat ng kamay."
@@ -328,8 +320,8 @@
     "text": "partial: ang Web (Passive) Requestor Profile ng section 13 — wsignin1.0 na may wtrealm, wreply, wctx, wct, wfresh, wauth, whr at wreq, ang sign-in response bilang form POST, at wsignout1.0/wsignoutcleanup1.0 na may mga front-channel cleanup request; bilang federation relying party (#167), tinatapos lang ng cleanup ng isang partner, na unsigned ayon sa specification, ang session matapos itong kumpirmahin ng tao sa isang pahinang may tunay na button, at ang sign-out dito ay nagpapadala sa partner ng wsignout1.0. Signed federation metadata (section 3.1) sa path ng AD FS. HINDI naipatupad, at bawat isa ay pinangangalanan sa halip na manahimik: ang active (SOAP) requestor profile lampas sa sinasagot na ng /sts, wresultptr, ang attribute service (wattr1.0) at ang pseudonym service (wpseudo1.0) na parehong sumasagot ng 501, wreqptr (tinatanggihan — ang pag-dereference ng URL mula sa isang query parameter ay server-side request forgery), at anumang pagpapatupad ng authorization o policy. Ine-encrypt ang token para sa relying party na nagrehistro ng samlEncryptionCertificate (#2981), matapos muna itong pirmahan: ang SAML 2.0 token bilang EncryptedAssertion, ang SAML 1.1 token bilang xenc:EncryptedData, gamit ang AES-256-GCM kasama ang RSA-OAEP o ECDH-ES. Ginagamit ang wreply gaya ng pagkapadala sa development mode at dapat isang nakarehistrong wsfedReplyUrl sa PRODUCT mode (2026-09-12). Lampas sa specification, na walang ganitong request: isang sign-in na sinimulan ng identity provider sa /wsfed/initiate/{rp} (#712), naka-off hangga't hindi nag-o-opt in ang isang relying party, at nagpo-post lang sa nakarehistrong wsfedReplyUrl nito."
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full para sa ini-emit nito: enveloped signature, exclusive canonicalization, RSA-SHA256 bilang default at RSA-SHA384/512 o ang sirang RSA-SHA1 sa pamamagitan ng saml.signatureAlgorithm (2026-09-12; development mode lang mula #181); AES-GCM o AES-CBC content encryption na may RSA-OAEP (rsa-oaep-mgf1p, o ang rsa-oaep ng XML Encryption 1.1 na may SHA-256 at MGF1-SHA-256, #168) o, sa development mode lang, isang RSA-1_5 wrapped key — hindi nagwa-wrap o nag-a-unwrap ng RSA-1_5 ang product (XML Encryption 1.1 section 6.1.2) — at, para sa EC recipient, ECDH-ES key agreement na may ConcatKDF at AES key wrap (section 5.6.4; #168). Dine-decrypt ng isang federation relationship ang EncryptedAssertion, EncryptedID at EncryptedAttribute ng isang partner sa ilalim lang ng mga algorithm na inilalathala nito, at tinatanggihan ang AES-CBC at rsa-1_5 sa bawat mode. Walang nakarehistrong ML-KEM method para sa XML Encryption. NAGVE-VERIFY (mula 2026-09-17) ng bawat SignatureMethod ng RFC 9231 at XMLDSig 1.1 na ipinapatupad ng OpenSSL ng node — RSA PKCS#1 v1.5 at RSASSA-PSS (may RSAPSSParams at wala), ECDSA, EdDSA Ed25519/Ed448, DSA — at ang mga ML-DSA at SLH-DSA identifier ng draft na draft-eastlake-rfc9231bis-xmlsec-uris; mga digest na SHA-224, SHA-2, SHA-3 at RIPEMD-160; SHA-1 lang kapag may saml.allowSha1Signatures, sa development mode. HINDI vine-verify, at tinatanggihan ayon sa pangalan: MD5, ang mga MAC, Whirlpool, ESIGN, pre-hashed EdDSA at ang mga stateful na HSS/LMS at XMSS. RIPEMD-160, bilang digest o method, sa product mode lamang kung saan ito pinangangalanan ng isang accept list."
+    "en": "4d1df88881812198",
+    "text": "full para sa ini-emit nito: enveloped signature, exclusive canonicalization, RSA-SHA256 bilang default at RSA-SHA384/512 o ang sirang RSA-SHA1 sa pamamagitan ng saml.signatureAlgorithm (2026-09-12; development mode lang mula #181); AES-GCM o AES-CBC content encryption na may RSA-OAEP (rsa-oaep-mgf1p, o ang rsa-oaep ng XML Encryption 1.1 na may SHA-256 at MGF1-SHA-256, #168) o, sa development mode lang, isang RSA-1_5 wrapped key — hindi nagwa-wrap o nag-a-unwrap ng RSA-1_5 ang product (XML Encryption 1.1 section 6.1.2) — at, para sa EC recipient, ECDH-ES key agreement na may ConcatKDF at AES key wrap (section 5.6.4; #168). Dine-decrypt ng isang federation relationship ang EncryptedAssertion, EncryptedID at EncryptedAttribute ng isang partner sa ilalim lang ng mga algorithm na inilalathala nito, at tinatanggihan ang AES-CBC at rsa-1_5 sa bawat mode. Walang nakarehistrong ML-KEM method para sa XML Encryption. NAGVE-VERIFY (mula 2026-09-17) ng bawat SignatureMethod ng RFC 9231 at XMLDSig 1.1 na ipinapatupad ng OpenSSL ng node — RSA PKCS#1 v1.5 at RSASSA-PSS (may RSAPSSParams at wala), ECDSA, EdDSA Ed25519/Ed448, DSA — at ang mga ML-DSA at SLH-DSA identifier ng draft na draft-eastlake-rfc9231bis-xmlsec-uris; mga digest na SHA-224, SHA-2, SHA-3 at RIPEMD-160; SHA-1 lang kapag may saml.allowSha1Signatures, sa development mode. HINDI vine-verify, at tinatanggihan ayon sa pangalan: MD5, ang mga MAC, Whirlpool, ESIGN, pre-hashed EdDSA at ang mga stateful na HSS/LMS at XMSS. RIPEMD-160, SHA-224, SHA3-224, bilang digest o method, sa product mode lamang kung saan ito pinangangalanan ng isang accept list."
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -431,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial: tinatanggap ang grant sa token endpoint at nagiging identity sa inissue na token ang subject token. Pinagpapasyahan ng issuance policy kung sino ang maaaring kumilos para kanino at bilang ano (#186): ang semantics ayon sa precedence (ang exchange_semantics parameter ng serbisyong ito, ang mga default ng actor at ng subject, delegation.defaultSemantics), ang semantics na pinapayagan ng bawat panig, ang authority ng subject para sa application, appAllowedToDelegateTo / appAllowedToActOnBehalfOf sa pagitan ng S at R, mga protektadong subject, may_act, at eksaktong isang nakarehistrong audience — invalid_request o invalid_target (section 2.2.2) sa product mode, itinatala sa development. Nagne-nest ang `act` (section 4.1); ini-issue ang `may_act` (section 4.4) mula sa sariling stsMayAct ng tao at kinikilala sa bawat mode; tinatanggihan ng product ang exchange na nagpapalawak sa scope ng subject_token. MULA #130 BINABASA ANG MGA TOKEN TYPE (section 2.1): kinakailangan ang subject_token_type, ang actor_token_type kapag eksaktong may ipinadalang actor_token, bawat isa ay dapat access_token, refresh_token, id_token o jwt, at ang token na vine-verify ng realm na ito ay dapat MISMONG idineklarang type nito — bawat isa ay tinatanggihan ng invalid_request; at sariling profile ang device-secret actor ng OpenID Connect Native SSO. Kulang: ang requested_token_type maliban sa mga access at refresh token ay sinasagot ng access token, at hindi ine-exchange ang mga SAML assertion."
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial: seksiyon 2, ang pag-chain sa loob ng iisang domain — kinukuha ng exchange ang papasok na access token bilang subject_token, nag-iisyu para sa iisang nakarehistrong target (invalid_target kung hindi), pinananatili ang subject, at isinusulat ang act chain ng seksiyon 2.4.1: ang partidong nag-e-exchange sa pinakalabas, bawat naunang actor ay naka-nest, at nagsisimula ang chain sa orihinal na client application, kinuha mula sa client_id ng subject_token (#443). Walang pinagpapasyahan ang act chain, gaya ng hinihingi ng profile. May dala ring iss ang bawat entry (#471), na pinapayagan ng profile. Mga paglihis: nag-iisyu ng refresh token kapag humingi nito ang requested_token_type, ayon sa oauth2.tokenExchangeRefreshToken (itakda ito sa never para sa default ng profile), at ang may_act ay ang sariling stsMayAct ng tao sa halip na ang humihiling na client. Kulang: seksiyon 3, ang pag-chain sa pagitan ng mga domain — ang exchange na humihingi ng requested_token_type jwt ay sinasagot ng access token, hindi ng JWT authorization grant para sa ibang authorization server, at ang panig ng target, isang RFC 7523 grant mula sa isang idineklarang issuer, ay hindi pa nasusuri laban sa seksiyon 3.4."
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial: ang act claim ng PR 21-1421 seksiyon 2.4.1 at PR 21-1422 seksiyon 3.1.1.1 — pinangangalanan ng act ang partidong nagharap ng token gamit ang sub at iss na tumutukoy sa authorization server na ito, kinokopya nang naka-nest ang naunang act, at kung wala, idinadagdag nang naka-nest ang orihinal na client (ang client_id ng subject_token) kasama ang sarili nitong iss (#443, #471). Isinusulat din ng GNAP derivation ang parehong chain (#526). Kulang: ang natitirang bahagi ng dalawang profile, kasama ang Enterprise Mission Tailored OAuth 2.0 Profile na pinalalawak nila, ay hindi pa nasusuri laban sa serbisyong ito, at hindi pa naipatutupad ang exchange ng PR 21-1422 sa pagitan ng mga authorization server ng magkakaibang ICAM ecosystem."
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full (#131, 2026-09-23), kung saan naka-on ang oauth2.ciba (naka-off bilang default): ang Backchannel Authentication Endpoint na may client authentication sa bawat mode, mga signed request (section 7.1.1, isang beses lang nagagamit ang jti), eksaktong isa sa login_hint, id_token_hint o login_hint_token na nire-resolve sa isang tao — unknown_user_id sa parehong mode — binding_message, user_code (itinatakda ng tao sa /portal/ciba), requested_expiry at ang mga error ng section 13; ang authentication device ay ang /portal/ciba page ng tao, isang approval na kasinlakas ng hinihingi ng acr_values; poll, ping at push, na may mga error ng section 11, slow_down na nagpapahaba sa interval, isang token response bawat approval, at ang ping at push ay inihahatid sa pamamagitan ng outbound policy na may mga retry at dead letter (ang oauth2.ciba-sweep job); dala ng push ID Token ang urn:openid:params:jwt:claim:auth_req_id at rt_hash; ang metadata ng section 4 sa discovery at registration. Ang push sa isang device ay sa #164."
@@ -512,12 +512,12 @@
     "text": "full para sa authorization server, AT NAKA-OFF BILANG DEFAULT — ang PROFILE na oauth2.fapi=1-advanced (bawat realm, o ang fapi member ng isang pinangalanang authorization server), na Baseline at higit pa (#139): isang JWS-signed request object ayon sa value o ayon sa reference (item 1) na may exp at nbf sa loob ng 60 minuto at aud na ang issuer (item 13, 15, 17); response_type code id_token, o code na may JARM (item 2); ang ID Token bilang detached signature na may s_hash (5.2.2.1); mga sender-constrained access token lang — mTLS, o DPoP maliban kung oauth2.fapiRequireMtls — na inilalathala ang mtls_endpoint_aliases (item 5, 6); tls_client_auth, self_signed_tls_client_auth o private_key_jwt at walang public client (item 14, 16); PKCE S256 para sa mga ipinush na request (item 18, at niluwagan ang Baseline item 7 gaya ng sinasabi ng section); PS256 o ES256 para sa bawat signature sa magkabilang direksyon at hindi kailanman RSA1_5 (8.6), at PS256 ang default na pag-sign ng server na ito. Sumusunod ang console, portal at debugger: isang signed request object na ipinush sa PAR, JARM, at isang bound token. HINDI saklaw: ang conformance suite (#176)."
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full para sa authorization server, AT NAKA-OFF BILANG DEFAULT — ang PROFILE na oauth2.fapi=2-security (bawat realm, o ang fapi member ng isang pinangalanang authorization server), isang sariling profile (#140): naka-on ang RFC 9700 mode; mga confidential client lang, sa pamamagitan ng mTLS o private_key_jwt, ang aud ng assertion ay ang issuer bilang string (5.3.2.1 item 3, 6, 8); mga sender-constrained token lang, sa pamamagitan ng mTLS o DPoP (item 4-5); walang refresh rotation maliban kung pinipilit ito ng oauth2.refreshTokenRotation (item 9); mga code na 60 s (item 11); tinatanggihan ang iat o nbf na higit sa 60 s ang aga (item 13); code lang, kinakailangan ang PAR at client-authenticated, PKCE S256, ipinush ang redirect_uri, mga request_uri na wala pang 600 s (5.3.2.2); PS256, ES256 o EdDSA, RSA 2048 at EC 224 bit (5.4.1). TLS (5.2): ang mga suite ng BCP 195 ang default ng bawat listener, mas gusto ang TLS 1.3. Nananatiling opsyonal ang mga DPoP nonce, at sumusunod ang consent sa karaniwang mga patakaran. Walang normative requirement ang Attacker Model; iniuugnay ng docs/v1.2.x/oauth-security.md ang bawat attacker class sa pumipigil dito. Sumusunod ang console, portal at debugger. HINDI saklaw: ang conformance suite (#176)."
+    "en": "98ca5637d978eda5",
+    "text": "full para sa authorization server, AT NAKA-OFF BILANG DEFAULT — ang PROFILE na oauth2.fapi=2-security (bawat realm, o ang fapi member ng isang pinangalanang authorization server), isang sariling profile (#140): naka-on ang RFC 9700 mode; mga confidential client lang, sa pamamagitan ng mTLS o private_key_jwt, ang aud ng assertion ay ang issuer bilang string (5.3.2.1 item 3, 6, 8); mga sender-constrained token lang, sa pamamagitan ng mTLS o DPoP (item 4-5); walang refresh rotation maliban kung pinipilit ito ng oauth2.refreshTokenRotation (item 9); mga code na 60 s (item 11); tinatanggihan ang iat o nbf na higit sa 60 s ang aga (item 13); code lang, kinakailangan ang PAR at client-authenticated, PKCE S256, ipinush ang redirect_uri, mga request_uri na wala pang 600 s (5.3.2.2); PS256, ES256 o EdDSA, RSA 2048 at EC 224 bit (5.4.1). TLS (5.2): ang mga suite ng BCP 195 ang default ng bawat listener, mas gusto ang TLS 1.3. Nananatiling opsyonal ang mga DPoP nonce, at sumusunod ang consent sa karaniwang mga patakaran. Walang normative requirement ang Attacker Model; iniuugnay ng docs/v1.3.x/oauth-security.md ang bawat attacker class sa pumipigil dito. Sumusunod ang console, portal at debugger. HINDI saklaw: ang conformance suite (#176)."
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full para sa authorization server, AT NAKA-OFF BILANG DEFAULT — ang PROFILE na oauth2.fapi=2-message-signing, ang Security Profile kasama ang lahat ng tatlong component (#141, desisyon ni rcbj): kinakailangan sa PAR ang isang JAR-signed request object, na ang aud ay ang issuer at ang exp at nbf ay nasa loob ng 60 minuto (5.3); kinakailangan ang JARM, iss sa loob ng JWT (5.4); naka-sign ang mga RFC 9701 introspection response (5.5). Gabay ang non-repudiation ng section 5.2, sinasagot sa docs/v1.2.x/oauth-security.md. Sumusunod ang console, portal at debugger. HINDI bahagi ng huling specification ang mga RFC 9421 HTTP signature: ang mga iyon ay FAPI 2.0 Http Signatures, ang susunod na entry (#178)."
+    "en": "cabc993f609ab5ac",
+    "text": "full para sa authorization server, AT NAKA-OFF BILANG DEFAULT — ang PROFILE na oauth2.fapi=2-message-signing, ang Security Profile kasama ang lahat ng tatlong component (#141, desisyon ni rcbj): kinakailangan sa PAR ang isang JAR-signed request object, na ang aud ay ang issuer at ang exp at nbf ay nasa loob ng 60 minuto (5.3); kinakailangan ang JARM, iss sa loob ng JWT (5.4); naka-sign ang mga RFC 9701 introspection response (5.5). Gabay ang non-repudiation ng section 5.2, sinasagot sa docs/v1.3.x/oauth-security.md. Sumusunod ang console, portal at debugger. HINDI bahagi ng huling specification ang mga RFC 9421 HTTP signature: ang mga iyon ay FAPI 2.0 Http Signatures, ang susunod na entry (#178)."
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -2443,31 +2443,23 @@
     "en": "5934d9ed9e923411",
     "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.what": {
-    "en": "2fd947b438a14277",
-    "text": "NON-SPEC (#1395). Sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. Mirrors POST /admin/registration."
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.effect": {
-    "en": "69f857bd9bac767a",
-    "text": "approves a pending or inactive registration"
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.what": {
-    "en": "a78cd0acca29bfde",
-    "text": "NON-SPEC (#1395). Sets the registration status to rejected. It does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.effect": {
-    "en": "4cbdd557513ebc5c",
-    "text": "rejects a pending or inactive registration"
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
   },
   "stsmetadata.endpoints./admin-api/registration/links.what": {
     "en": "0a089bed8f7f00e1",
     "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.what": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
     "en": "e31fd3766413d5c3",
     "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.effect": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
@@ -2564,8 +2556,8 @@
     "text": "NON-SPEC na surface sa isang spec behaviour. Ang used-assertion history bilang JSON: bawat RFC 7523 at RFC 7522 assertion na tinanggap ng realm na ito at hindi pa nag-e-expire, kasama kung saan hawak ang history (persistent, atomic sa mga process), ang live count laban sa oauth2.assertionReplayCacheSize, sinasala ayon sa text, format, use at estado at naka-page gamit ang ?page= at ?per=. Walang assertion at walang credential sa anumang row. READ ONLY. Sinasalamin ang GET /admin/used-assertions."
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "NON-SPEC. Ang sentral na table ng bawat failure condition na kayang gawin ng serbisyong ito, STS-<SUBSYSTEM>-<NNNN>, bilang JSON: bawat code kasama ang subsystem nito, kung ano ang nabigo, kung ano ang sinasabi sa CLIENT sa bokabularyo ng sarili nitong protocol, at ilang row ng hawak na audit log ang may dala nito sa realm na ito — sinasala ayon sa subsystem, text at ?seen=1, naka-page gamit ang ?page= at ?per=. HINDI KAILANMAN IPINAPADALA SA CLIENT ANG CODE: nasa audit row at sa log line lang ito. READ ONLY — source ang table. Sinasalamin ang GET /admin/error-codes; ang parehong table ay docs/v1.2.x/error-codes.md."
+    "en": "0cc641fe766a5ee0",
+    "text": "NON-SPEC. Ang sentral na table ng bawat failure condition na kayang gawin ng serbisyong ito, STS-<SUBSYSTEM>-<NNNN>, bilang JSON: bawat code kasama ang subsystem nito, kung ano ang nabigo, kung ano ang sinasabi sa CLIENT sa bokabularyo ng sarili nitong protocol, at ilang row ng hawak na audit log ang may dala nito sa realm na ito — sinasala ayon sa subsystem, text at ?seen=1, naka-page gamit ang ?page= at ?per=. HINDI KAILANMAN IPINAPADALA SA CLIENT ANG CODE: nasa audit row at sa log line lang ito. READ ONLY — source ang table. Sinasalamin ang GET /admin/error-codes; ang parehong table ay docs/v1.3.x/error-codes.md."
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -3422,6 +3414,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "itinatakda ang chooser cookie, isinusulat ang preferredLanguage ng naka-sign in na tao, at bumabalik sa page gamit ang 303"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "ANG MAGPATULOY NG ISANG NAKAHINTONG PROTOCOL HOP (#2982, ASVS 5.0.0 3.7.3). Ang pahinang hinihintuan ng isang hop habang naka-on ang security.protocolLeavingNotice ay nagpapadala rito ng ticket na nilagyan ng serbisyong ito ng MAC sa realm, sa session at sa address; ang naka-tsek na kahong \"huwag nang magtanong muli\" ay nagtatago ng origin ng address para hindi na ito itanong muli sa session na ito (security.leavingNoticeRemember). Tinatanggihan mula sa ibang site (STS-AUTHN-0643), nang walang naka-sign in na session (STS-AUTHN-0644) at may ticket na hindi sa session na ito (STS-AUTHN-0645). Hindi ito tumatanggap ng address na ibinibigay ng tumatawag, kaya hindi ito redirector."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "nagtatago ng origin ng destinasyon sa sign-on session kapag naka-tsek ang kahon, at ipinapadala ang browser gamit ang 303 (o 307 para sa form ng isang partner)"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

@@ -2187,6 +2187,40 @@ class AuthnApi {
     return true;
   }
 
+  // The operations other modules route and this one only describes: the
+  // registration GETs (#3024), one declaration each, built once.
+  private readonly foreign: Map<string, Operation> = new Map();
+
+  /**
+   * The same refusal for an `/authn-api` operation another module routes
+   * (`authn/registration.ts`'s discovery and status, #3024): the fuzzer
+   * found both answering 200 to a query name and a header nobody
+   * declares. The declaration is the model's, as it is for every
+   * operation in the table above.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param method - the operation's method
+   * @param path - its express path
+   * @param operationId - its id in `models/api/authn.tsp`
+   * @returns true when the request was answered
+   */
+  shapeRefusedFor(req: Json, res: Json, method: 'GET' | 'POST',
+                  path: string, operationId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AuthnApi.shapeRefusedFor(). " + operationId);
+    let op = this.foreign.get(operationId);
+    if (!op) {
+      // No handler of this module's: the route is the other module's.
+      op = { method: method, path: path, access: 'public', handler: '',
+             operationId: operationId as keyof IyaApi.Authn.Operations };
+      this.foreign.set(operationId, op);
+    }
+    const refused = this.shapeRefused(req, res, op);
+    log.debug("Leaving AuthnApi.shapeRefusedFor(). " + refused);
+    return refused;
+  }
+
   /**
    * The OpenAPI 3.1 document of this API, as the model states it.
    *
@@ -2347,5 +2381,6 @@ export = {
   operations: AuthnApi.operations,
   document: AuthnApi.document,
   CSRF_HEADER: CSRF_HEADER,
-  bound: slot.forward('bound')
+  bound: slot.forward('bound'),
+  shapeRefusedFor: slot.forward('shapeRefusedFor')
 };

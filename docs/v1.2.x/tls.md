@@ -176,6 +176,87 @@ offered signature schemes by policy.
 > suites that BCP 195 recommends against, and a FAPI 2.0 deployment then no
 > longer meets section 5.2.2. Widen it only to test an old client.
 
+### Client certificates signed over SHA-224
+
+**In product mode, a client certificate chain signed over SHA-224 or SHA3-224
+authenticates nobody** (#3070, ASVS 5.0.0 11.4.3). A 224-bit hash gives 112
+bits of collision resistance, and a signature needs a hash of at least 256
+bits. Leaving SHA-224 out of `tls.signatureAlgorithms` only changes what the
+handshake itself signs. OpenSSL still checks the certificates in a client's
+chain at its default security level, which allows 112 bits, so a chain
+signed sha224WithRSAEncryption or ecdsa-with-SHA224 verified at the
+handshake. Raising the security level would also refuse RSA-2048 keys and
+change every listener's own handshake, so this service checks the chain
+after the handshake instead:
+
+* **What is checked**: the leaf, and every certificate above it except the
+  anchor at the top, whose own signature nothing relies on. The algorithms
+  are RSA PKCS#1 v1.5, RSASSA-PSS (by the hash in its parameters), ECDSA and
+  DSA, over SHA-224 or SHA3-224.
+* **Where**: the main port, every custom listener, LDAPS and the debugger
+  listener.
+* **What happens**: the connection stays open and the certificate is
+  treated as unverified. `/tls/sign-in`, RFC 8705 `tls_client_auth`, the
+  XACML and AuthZEN gates, SCIM and LDAPS SASL EXTERNAL all see a
+  certificate that did not verify. The service logs and audits
+  `STS-TLS-0104`, naming the certificate and its depth in the chain. As with any
+  unverified certificate, it can still bind a token under RFC 8705, which
+  binds to the certificate and not to a certificate authority.
+* **A resumed session**: on resumption the client sends no certificate
+  chain, so the demotion of the full handshake is recorded and a session
+  that resumes it is unverified too (`STS-TLS-0058`), on every node. See
+  [A resumed session on another node](#a-resumed-session-on-another-node).
+* **SPIFFE**: the SPIRE Server API and the Broker API refuse an X509-SVID
+  signed over either hash (`STS-SPIFFE-0160`).
+* **A forwarded certificate**: an RFC 9440 certificate forwarded by a
+  [trusted proxy](#reverse-proxies-and-load-balancers) is refused for the
+  same reason, and the reason is named in the log line.
+
+Re-issue the certificate, or the intermediate CA certificate, with SHA-256
+or better. Development mode accepts these chains, as it did before.
+
+**One setting admits them in product: `tls.acceptSha224ClientCertificates`,
+off by default in every mode** (#3081). It is for a partner whose
+certificate authority cannot re-issue yet. Leave it off, and turn it off
+again once the partner has re-issued. While it is on:
+
+* every place listed above accepts these chains: the listeners, the SPIRE
+  Server API and the Broker API, and a forwarded certificate;
+* each certificate accepted this way is still logged as weak
+  (`STS-TLS-0105`), once per certificate and process, with its SHA-256
+  fingerprint, so the log shows which partner still depends on it;
+* turning it off applies to the next full handshake. A session resumed from
+  a handshake made while it was on keeps that verdict until it expires,
+  unless the leaf itself is signed over a 224-bit hash, which is checked
+  again on every connection.
+
+### A resumed session on another node
+
+A resumed TLS session carries the client's certificate but not the chain
+above it. A chain checked after the handshake can therefore be checked only
+on the full handshake: the SHA-224 check above, and the check that every key
+in the chain is on a NIST curve. In an active-active cluster the main port
+and LDAPS share one session-ticket key, so a client can resume on any node.
+
+Each full handshake records its verdict for the client's certificate in the
+store, and the record replicates to every node (#3082). A resumed session
+then gets the verdict of the full handshake it resumes:
+
+* **The full handshake was refused**: the resumed session is unverified
+  (`STS-TLS-0058`), in every mode.
+* **No record has reached this node yet, in product mode**: the connection
+  waits for the record before any request on it is answered, for at most
+  `tls.resumedChainWaitMs` (2000 ms by default). If the record says the
+  chain was accepted, the session is verified. If it says refused, or
+  nothing arrives in time, the session is unverified (`STS-TLS-0058`) until
+  the client's next full handshake. With `tls.resumedChainWaitMs` at `0`,
+  such a session is unverified at once.
+* **Development mode** does not wait. A session with no record resumes as it
+  always did.
+
+Paranoid PKI mode already waited for its own verdict on every resumed
+session, and it still does.
+
 ### The server certificate
 
 * **Issued under this service's Root CA**, through a process Intermediate and a
@@ -814,6 +895,7 @@ The record of each item below, with why it is missing and whether it is coming, 
 | Revocation (`pki.revocationCheck=auto`) | **soft-fail**: revoked is refused, an undeterminable status is accepted and reported | **hard-fail**: an undeterminable status is refused too |
 | OCSP stapling (`tls.ocspStapling=auto`) | off | **on**: every listener staples its certificate's status |
 | Which realm's mode decides the truststore | the **default** realm's, because the anchors are one list for the whole process | the same |
+| A client certificate chain signed over SHA-224 or SHA3-224 | verifies, as OpenSSL decides | **unverified** (`STS-TLS-0104`), unless `tls.acceptSha224ClientCertificates` is on; see [Client certificates signed over SHA-224](#client-certificates-signed-over-sha-224) |
 
 Everything else — the certificate, the sign-in order, the identity gate, the
 refusal of an application's certificate — is the same in both modes. See

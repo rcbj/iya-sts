@@ -12,7 +12,7 @@
 // 2026-11-24/25 dropped on a conflict in docs/v1.2.x/release-notes.md,
 // because every change appended at the same spot. So the release being
 // written keeps each entry in a file of its own,
-// docs/_release_notes/v1.2.0/<issue>-<slug>.md, and the page gathers them
+// docs/_release_notes/v1.3.0/<issue>-<slug>.md, and the page gathers them
 // with a Liquid loop when the site is built (docs/CLAUDE.md, *Release
 // notes*). This holds:
 //
@@ -27,7 +27,7 @@
 //      drawing a `###` heading per group and a `####` heading per note
 //      (rcbj, 2026-12-18: Security, Behaviour changes, New features,
 //      Changes, Fixes, Dependencies; Metadata after them, 2026-12-19), and
-//      no 1.2.0 entry is left inline;
+//      no 1.3.0 entry is left inline;
 //   5. the collection is declared in _config.yml, never output;
 //   6. a `security` fragment says which maintained releases need the fix
 //      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
@@ -35,9 +35,15 @@
 //      a patch release is never assembled by reading develop's history.
 //   7. folding the page (tests/tools/prepare-release.sh main, #2806) draws
 //      every fragment under the loop's heading, in its order; and once the
-//      page IS folded (the pull request that prepares 1.2.0, where the
+//      page IS folded (the pull request that prepares 1.3.0, where the
 //      fragments folder is gone), the section is held to being text with
 //      entries in it instead of to 1-4;
+//   8. a release with no note yet: develop has just moved on to it, and
+//      git keeps no empty folder, so its fragments folder is ABSENT while
+//      its page holds the loop. That is not a fold: 1-5 still hold of the
+//      page, and folding it is refused (prepare-release.sh stops on a
+//      section with nothing in it), so the release cannot be prepared
+//      empty. The folder comes with the first note.
 //
 // WHY IN PROCESS: it reads files of the repository; nothing runs. The site
 // itself is built by GitHub's Pages action, which this cannot run.
@@ -56,12 +62,13 @@ const log = require('bunyan').createLogger({ name: 'release_notes',
 const ROOT = path.join(__dirname, '..');
 // The release being written: its pages and its fragments. A released
 // version's page is static text and is never checked (docs/CLAUDE.md).
-const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
-const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.2.0');
+const DOCS = path.join(ROOT, 'docs', 'v1.3.x');
+const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.3.0');
 // Each release has a page of its own (rcbj, 2026-12-18), in one place for
-// every line: 1.2.0's is the one that gathers the notes.
+// every line: 1.3.0's is the one that gathers the notes (develop moved on
+// to 1.3.0 once 1.2.0 shipped; 1.2.0's page was folded into text then).
 const PAGES = path.join(ROOT, 'docs', 'release-notes');
-const PAGE = path.join(PAGES, 'v1.2.0.md');
+const PAGE = path.join(PAGES, 'v1.3.0.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
 
 // The kinds, in the order the page draws them, with each group's heading
@@ -144,9 +151,13 @@ function headingOf(fields) {
 
 function checkFragments(t) {
   log.debug("Entering checkFragments().");
-  const files = fs.readdirSync(FRAGMENTS).sort();
-  t.check(files.length > 0, 'the 1.2.0 fragments folder holds notes',
-          String(files.length));
+  // Absent until the release's first note (8, above).
+  const files = fs.existsSync(FRAGMENTS) ?
+    fs.readdirSync(FRAGMENTS).sort() :
+    [];
+  if (files.length === 0) {
+    t.log.info('=== no 1.3.0 note yet: the first one makes the folder ===');
+  }
   const bad = [];
   const headings = {};
   const slugs = {};
@@ -210,7 +221,7 @@ function checkFragments(t) {
       }
       if (!fs.existsSync(path.join(DOCS, target))) {
         bad.push(file + ': a link to ' + target + ', which is not a page ' +
-                 'of docs/v1.2.x/ (links are relative to that folder)');
+                 'of docs/v1.3.x/ (links are relative to that folder)');
       }
     }
     const h = headingOf(f);
@@ -240,16 +251,16 @@ function checkFragments(t) {
 function checkPage(t) {
   log.debug("Entering checkPage().");
   const lines = fs.readFileSync(PAGE, 'utf8').split('\n');
-  const s = lines.indexOf('## 1.2.0');
+  const s = lines.indexOf('## 1.3.0');
   const e = lines.length;
   t.check(s > 0 && lines.slice(s + 1).every(function (l) {
     return !/^## /.test(l);
-  }), 'the page has its 1.2.0 section and no other', String(s));
+  }), 'the page has its 1.3.0 section and no other', String(s));
   const section = lines.slice(s + 1, e);
   const text = section.join('\n');
-  t.check(/site\.release_notes\s*\|\s*where_exp:[^\n]*'\/v1\.2\.0\/'/
+  t.check(/site\.release_notes\s*\|\s*where_exp:[^\n]*'\/v1\.3\.0\/'/
             .test(text),
-          'the 1.2.0 section gathers the collection\'s v1.2.0 notes');
+          'the 1.3.0 section gathers the collection\'s v1.3.0 notes');
   const kinds = /"([a-z,-]+)"\s*\|\s*split:\s*","/.exec(text);
   t.check(kinds !== null &&
           kinds[1] === Object.keys(KINDS).join(','),
@@ -263,7 +274,7 @@ function checkPage(t) {
   const inline = section.filter(function (line) {
     return /^#{3,6}\s+\S/.test(line) && !/^#+\s+\{[{%]/.test(line);
   });
-  t.check(inline.length === 0, 'no 1.2.0 entry is left inline on the page',
+  t.check(inline.length === 0, 'no 1.3.0 entry is left inline on the page',
           inline.join(' | '));
   t.check(section.filter(function (line) {
     return /^### \{\{ rn_label \}\}$/.test(line);
@@ -276,10 +287,10 @@ function checkPage(t) {
     .test(text) && /replace: "<h4", "<h5"/.test(text),
   'each note\'s heading ends with its pull request, and a heading in its ' +
   'body is drawn a level down');
-  t.check(text.indexOf('replace: \'href="\', \'href="../v1.2.x/\'') >= 0 &&
-    text.indexOf('replace: \'href="../v1.2.x/http\', \'href="http\'') >= 0 &&
-    text.indexOf('replace: \'href="../v1.2.x/#\', \'href="#\'') >= 0,
-  'a note\'s relative link, written beside docs/v1.2.x/, is pointed there ' +
+  t.check(text.indexOf('replace: \'href="\', \'href="../v1.3.x/\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.3.x/http\', \'href="http\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.3.x/#\', \'href="#\'') >= 0,
+  'a note\'s relative link, written beside docs/v1.3.x/, is pointed there ' +
   'from the release\'s own page');
   log.debug("Leaving checkPage().");
 }
@@ -310,7 +321,7 @@ function checkReleasePages(t) {
             f + ' carries its release, its order and its one section',
             sections.join(' | '));
   });
-  ['v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
+  ['v1.3.x', 'v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
     const old = fs.readFileSync(path.join(ROOT, 'docs', d,
       'release-notes.md'), 'utf8');
     t.check(old.indexOf('../release-notes/index.md') >= 0 &&
@@ -329,7 +340,7 @@ function checkConfig(t) {
 }
 
 /**
- * THE PAGE AFTER THE FOLD (#2806): on the pull request that prepares 1.2.0
+ * THE PAGE AFTER THE FOLD (#2806): on the pull request that prepares 1.3.0
  * for main (tests/tools/prepare-release.sh main), the loop is replaced by
  * the text it draws and the fragments folder is removed. That page is held
  * to being text: the section is there, holds entries and no Liquid.
@@ -337,11 +348,11 @@ function checkConfig(t) {
 function checkFolded(t) {
   log.debug("Entering checkFolded().");
   const text = fs.readFileSync(PAGE, 'utf8');
-  const got = notesTool.section(text, '1.2.0');
-  t.check(got.ok, 'the folded 1.2.0 section is text (no loop) and not ' +
+  const got = notesTool.section(text, '1.3.0');
+  t.check(got.ok, 'the folded 1.3.0 section is text (no loop) and not ' +
           'empty', got.ok ? '' : got.problem);
   t.check(got.ok && /^#### \S/m.test(got.text),
-          'the folded 1.2.0 section holds its entries');
+          'the folded 1.3.0 section holds its entries');
   log.debug("Leaving checkFolded().");
 }
 
@@ -353,12 +364,21 @@ function checkFolded(t) {
 function checkFold(t) {
   log.debug("Entering checkFold().");
   const text = fs.readFileSync(PAGE, 'utf8');
-  const folded = notesTool.fold(text, '1.2.0',
-    path.join(ROOT, 'docs', '_release_notes'), '../v1.2.x/');
+  const folded = notesTool.fold(text, '1.3.0',
+    path.join(ROOT, 'docs', '_release_notes'), '../v1.3.x/');
+  if (notesTool.fragmentsIn(FRAGMENTS).length === 0) {
+    // 8, above: nothing to draw, and the fold says so rather than
+    // drawing an empty section.
+    t.check(!folded.ok && /no fragment/.test(folded.problem || ''),
+            'with no note yet, folding the page is refused',
+            folded.ok ? 'it folded' : folded.problem);
+    log.debug("Leaving checkFold().");
+    return;
+  }
   const want = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
     return '#### ' + headingOf(f.fields);
   });
-  const got = folded.ok ? notesTool.section(folded.text, '1.2.0') : folded;
+  const got = folded.ok ? notesTool.section(folded.text, '1.3.0') : folded;
   const drawn = got.ok ? got.text.split('\n').filter(function (l) {
     return /^#### \S/.test(l);
   }) : [];
@@ -391,11 +411,57 @@ function checkFold(t) {
   log.debug("Leaving checkFold().");
 }
 
+/**
+ * The GitHub release's title (#2992): ` LTS` after it exactly when the
+ * release's line has `lts: true`, on this tree's versions file and on
+ * written ones; the title as it always was where there is no file or no
+ * row, and nothing for a malformed release or version.
+ */
+function checkTitle(t) {
+  log.debug("Entering checkTitle().");
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-title-'));
+  const file = path.join(dir, 'versions.yml');
+  fs.writeFileSync(file, '# lts: true in a comment counts for nothing\n' +
+    '- { folder: v2.0.x, label: "2.0.x", lts: true }\n' +
+    '- { folder: v1.9.x, label: "1.9.x", note: "lts: true" }\n' +
+    '- { folder: v1.8.x, label: "1.8.x", lts: false }\n');
+  const title = notesTool.titleOf;
+  const cases = [
+    [title('2.0.3', '2.0.3.20270101000000', file),
+      'v2.0.3 (2.0.3.20270101000000) LTS'],
+    [title('1.9.0', '1.9.0.1', file), 'v1.9.0 (1.9.0.1)'],
+    [title('1.8.0', '1.8.0.1', file), 'v1.8.0 (1.8.0.1)'],
+    [title('3.0.0', '3.0.0.1', file), 'v3.0.0 (3.0.0.1)'],
+    [title('1.2.0', '1.2.0.1', path.join(dir, 'absent.yml')),
+      'v1.2.0 (1.2.0.1)'],
+    [title('1.2.0', '1.3.0.1', file), ''],
+    [title('1.2', '1.2.0.1', file), ''],
+    [title('1.2.0', '1.2.0.x', file), '']
+  ];
+  fs.rmSync(dir, { recursive: true, force: true });
+  const wrong = cases.filter(function (c) {
+    return c[0] !== c[1];
+  });
+  t.check(wrong.length === 0, 'the release title carries LTS exactly when ' +
+          'its line has lts: true', JSON.stringify(wrong));
+  const here = notesTool.titleOf('1.2.0', '1.2.0.1',
+    path.join(ROOT, 'docs', '_data', 'versions.yml'));
+  t.check(here === 'v1.2.0 (1.2.0.1) LTS', '1.2.x, the first LTS line, ' +
+          'is titled LTS from this tree\'s versions file', here);
+  const flow = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
+    'build-container.yml'), 'utf8');
+  t.check(/release-prepare-notes\.js title \\\n\s*"\$\{RELEASE_TAG\}" "\$\{VERSION\}"\)"/
+            .test(flow) && flow.indexOf('--title "${title}"') >= 0,
+          'build-container.yml publishes the release under that title');
+  log.debug("Leaving checkTitle().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   if (!fs.existsSync(FRAGMENTS) &&
       !/\{%/.test(fs.readFileSync(PAGE, 'utf8'))) {
-    t.log.info('=== 1.2.0 is folded (a release being prepared) ===');
+    t.log.info('=== 1.3.0 is folded (a release being prepared) ===');
     checkFolded(t);
   } else {
     checkFragments(t);
@@ -404,6 +470,7 @@ function run(t) {
   }
   checkConfig(t);
   checkReleasePages(t);
+  checkTitle(t);
   const kind = parse('---\ntitle: "A: b"\nkind: security   # comment\n' +
                      'issue: 7\n---\nBody.\n');
   t.check(kind.fields.kind === 'security' && kind.fields.title === 'A: b' &&
@@ -423,7 +490,7 @@ function run(t) {
 
 module.exports = {
   name: 'release_notes',
-  describe: 'release notes are one file per change: each 1.2.0 fragment ' +
+  describe: 'release notes are one file per change: each 1.3.0 fragment ' +
             'is valid, and the page gathers them with none left inline',
   run: run
 };

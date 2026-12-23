@@ -507,9 +507,9 @@ async function sectionsIn(t, mode) {
             'D8. (' + mode + ') admin:security grants a person the ' +
             'Security Administrator\'s role on the roster, and is refused ' +
             'the Admin Write group', JSON.stringify([secGrant, writeGrant]));
-    const secRevoke = ProtectedFields.as(asSec, function () {
-      return adminRbac.revoke('pf-joe-' + mode, 'security',
-                              { via: 'api', actor: sec, realm: realmId });
+    const secRevoke = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce('pf-joe-' + mode, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
     });
     const ownerGrant = grantAs(securityToken(['owner:write'], sec),
                                'security');
@@ -520,6 +520,337 @@ async function sectionsIn(t, mode) {
             'D9. (' + mode + ') admin:security revokes it, and an ' +
             'owner\'s token may not grant it', JSON.stringify([ownerGrant,
                                                          secRevoke]));
+
+    // D10–D15. AN OWNER'S MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19,
+    // after #2978): `owner:write` may add and remove the members of a role
+    // its subject owns and that is open to its owners; SECURITY_ADMIN stays
+    // Admin Write's for everyone, an owner of it included; ownership is
+    // asked at the write.
+    const own = 'pf-own-' + mode;
+    person(t, own);
+    const owned = 'pf-owned-' + mode;
+    const ownedMade = roles.write(owned, { description: 'owned',
+      users: [], groups: [], applications: [], permissions: [] });
+    const ownerAdded = roles.addOwner(owned, own);
+    const secOwnerAdded = roles.addOwner('SECURITY_ADMIN', own);
+    t.check(!!ownedMade && ownedMade.ok !== false && ownerAdded.ok === true &&
+            secOwnerAdded.ok === true,
+            'D10. (' + mode + ') a person owns an ordinary role and ' +
+            'SECURITY_ADMIN', JSON.stringify([ownedMade, ownerAdded,
+                                              secOwnerAdded]));
+    const ownerToken = function (subject) {
+      return api.writePrincipalFor({ locals: { apiCaller: {
+        kind: 'person', name: subject, scopes: ['owner:read',
+                                                'owner:write'] } } },
+        { sub: subject }, realmId);
+    };
+    const holdsUser = function (name, user) {
+      return ((roles.read(name) || {}).users || []).some(function (one) {
+        return String(one).toLowerCase() === user.toLowerCase();
+      });
+    };
+    const joeName = 'pf-joe-' + mode;
+    const ownAdd = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    const afterAdd = holdsUser(owned, joeName);
+    const ownRemove = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, false);
+    });
+    t.check(!!ownAdd && ownAdd.ok !== false && afterAdd &&
+            !!ownRemove && ownRemove.ok !== false &&
+            !holdsUser(owned, joeName),
+            'D11. (' + mode + ') the owner adds a member to the role they ' +
+            'own, and takes it out', JSON.stringify([ownAdd, ownRemove]));
+    const ownSec = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers('SECURITY_ADMIN', 'applications', secApp, true);
+    });
+    t.check(!!ownSec && ownSec.ok === false &&
+            ownSec.reason === 'protected-field' &&
+            !inRole('SECURITY_ADMIN', secApp),
+            'D12. (' + mode + ') an owner of SECURITY_ADMIN is refused its ' +
+            'members', JSON.stringify(ownSec));
+    const stranger = ProtectedFields.as(ownerToken('pf-sue-' + mode),
+      function () {
+        return roleMembers(owned, 'users', joeName, true);
+      });
+    t.check(!!stranger && stranger.ok === false &&
+            stranger.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D13. (' + mode + ') a person who does not own the role is ' +
+            'refused its members', JSON.stringify(stranger));
+    const marked = roles.setOwnerProtected(owned, true);
+    const ownMarked = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    roles.setOwnerProtected(owned, false);
+    t.check(!!marked && marked.ok !== false && !!ownMarked &&
+            ownMarked.ok === false &&
+            ownMarked.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D14. (' + mode + ') a role an administrator closed to its ' +
+            'owners refuses its owner', JSON.stringify([marked, ownMarked]));
+    // An owner taken off while the request waits: the principal was made,
+    // and the request admitted, while they owned it; the write is asked
+    // after the owner is gone.
+    const waiting = ownerToken(own);
+    const ownerDn = (roles.ownersOf(roles.read(owned)) || [])[0];
+    const ownerRemoved = roles.removeOwner(owned,
+                                           ownerDn ? ownerDn.dn : '');
+    const ownGone = ProtectedFields.as(waiting, function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    t.check(ownerRemoved.ok === true && !!ownGone && ownGone.ok === false &&
+            ownGone.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D15. (' + mode + ') an owner taken off before the write is ' +
+            'refused it', JSON.stringify([ownerRemoved, ownGone]));
+    roles.removeOwner('SECURITY_ADMIN', ownerDn ? ownerDn.dn : '');
+    roles.remove(owned);
+
+    // D16–D17. AND A GROUP THEY OWN (rcbj, 2026-12-19): an owner changes
+    // its members; the Security Administrator's roster group stays closed
+    // to its owners.
+    const teamOwner = ldap.addGroupOwner(team, own, { actor: 'test' });
+    const withSue = Object.assign(groupAttributes(team),
+      { member: membersOf(team).filter(function (one) {
+        return one !== plain(sue);
+      }).concat([plain(sue)]) });
+    const ownGroup = tryWrite(ownerToken(own), withSue);
+    const strangerGroup = tryWrite(ownerToken('pf-sue-' + mode),
+      Object.assign(groupAttributes(team), { member: membersOf(team)
+        .filter(function (one) {
+          return one !== plain(sue);
+        }) }));
+    t.check(!!teamOwner && teamOwner.ok !== false &&
+            ownGroup.ok !== false &&
+            membersOf(team).indexOf(plain(sue)) >= 0 &&
+            strangerGroup.ok === false &&
+            strangerGroup.reason === 'protected-field' &&
+            membersOf(team).indexOf(plain(sue)) >= 0,
+            'D16. (' + mode + ') the owner of a group changes its members, ' +
+            'and somebody who does not own it is refused',
+            JSON.stringify([teamOwner, ownGroup, strangerGroup]));
+    // Back as section F expects it: sue is not a member.
+    ProtectedFields.asDirectory(function () {
+      return ldap.writeGroupEntry(team, Object.assign(groupAttributes(team),
+        { member: membersOf(team).filter(function (one) {
+          return one !== plain(sue);
+        }) }), 'test');
+    });
+    // The roster's group in this realm's tree, made by the service if the
+    // grant above did not make it here.
+    const rosterDn = groupDn(adminRbac.rosterFor('security').cn);
+    if (!ldap.entries.get(ldap.normalizeDn(rosterDn))) {
+      ldap.writeGroupEntry(rosterDn, { objectClass: ['top', 'groupOfNames'],
+        cn: adminRbac.rosterFor('security').cn, member: [plain(sue)] },
+                           'test');
+    }
+    const secRoster = { dn: rosterDn };
+    const rosterOwner = ldap.addGroupOwner(rosterDn, own, { actor: 'test' });
+    const rosterWrite = ProtectedFields.as(ownerToken(own), function () {
+      return ldap.writeGroupEntry(rosterDn, Object.assign(
+        groupAttributes(rosterDn),
+        { member: membersOf(rosterDn).concat([plain(joe)]) }), 'scim');
+    });
+    t.check(!!rosterOwner && rosterOwner.ok !== false && !!rosterWrite &&
+            rosterWrite.ok === false &&
+            rosterWrite.reason === 'protected-field',
+            'D17. (' + mode + ') an owner of the Security Administrator ' +
+            'group is refused its members',
+            JSON.stringify([secRoster, rosterOwner, rosterWrite]));
+
+    // D18–D20. WHO ADDS A SECURITY ADMINISTRATOR (rcbj, 2026-12-19: "the
+    // security administrator should be able to add other security
+    // administrators"). The roster's group is the source of a person's
+    // SECURITY_ADMIN; D8 is the add by a Security Administrator who holds
+    // no Admin Write, D9 the removal, unchanged.
+    const other = 'pf-sec2-' + mode;
+    person(t, other);
+    // A person of its own, so no roster state below repeats one this
+    // removal claimed (the claim lives a short while, `security_roster.ts`).
+    const fourth = 'pf-sec4-' + mode;
+    person(t, fourth);
+    const addedFourth = ProtectedFields.as(asSec, function () {
+      return adminRbac.grant(fourth, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    const fourthHolds = adminRbac.rolesOf(fourth, realmId).security === true;
+    const removedFourth = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce(fourth, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
+    });
+    const grantRow = audit.list().filter(function (event) {
+      return event.action === 'admin.role.change' &&
+        String(event.actor || '') === sec &&
+        JSON.stringify([event.summary, event.detail]).indexOf(fourth) >= 0;
+    });
+    t.check(!!addedFourth && addedFourth.ok === true && fourthHolds &&
+            !!removedFourth && removedFourth.ok === true &&
+            adminRbac.rolesOf(fourth, realmId).security !== true &&
+            grantRow.length >= 2,
+            'D18. (' + mode + ') a Security Administrator without Admin ' +
+            'Write adds another and removes one, each audited as who ' +
+            'changed whom', JSON.stringify([addedFourth, removedFourth,
+                                             grantRow.length]));
+    const elsewhere = api.writePrincipalFor({ locals: { apiCaller: {
+      name: sec, scopes: ['admin:security'] } } }, { sub: sec },
+      'pf-elsewhere-' + mode);
+    const fromElsewhere = ProtectedFields.as(elsewhere, function () {
+      return adminRbac.grant(other, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    t.check(!!fromElsewhere && fromElsewhere.ok === false &&
+            fromElsewhere.reason === 'protected-field' &&
+            adminRbac.rolesOf(other, realmId).security !== true,
+            'D19. (' + mode + ') a token of another realm adds nobody to ' +
+            'this realm\'s Security Administrators',
+            JSON.stringify(fromElsewhere));
+    const ownerOfRoster = grantAs(ownerToken(own), 'security');
+    t.check(!!ownerOfRoster && ownerOfRoster.ok === false &&
+            ownerOfRoster.reason === 'protected-field' &&
+            adminRbac.rolesOf('pf-joe-' + mode, realmId).security !== true,
+            'D20. (' + mode + ') an owner of the roster group who is not a ' +
+            'Security Administrator adds nobody to it',
+            JSON.stringify(ownerOfRoster));
+
+    // D21–D24. THE LAST SECURITY ADMINISTRATOR (rcbj, 2026-12-19): never
+    // removed, by anybody, and two removals of the last two from one roster
+    // cannot both pass, here or across nodes.
+    const holders = function () {
+      return (adminRbac.rosterFor('security', realmId).members || [])
+        .filter(function (one) {
+          return one.present;
+        }).length;
+    };
+    const lastBySec = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce(sec, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
+    });
+    const lastByService = adminRbac.revoke(sec, 'security',
+      { via: 'test', actor: 'test', realm: realmId });
+    t.check(holders() === 1 && lastBySec.ok === false &&
+            errorCodes.codeOf(lastBySec) === 'STS-ADMIN-1135' &&
+            lastByService.ok === false &&
+            errorCodes.codeOf(lastByService) === 'STS-ADMIN-1135' &&
+            adminRbac.rolesOf(sec, realmId).security === true,
+            'D21. (' + mode + ') the realm\'s last Security Administrator ' +
+            'is not removed, by a Security Administrator or by anybody, ' +
+            'STS-ADMIN-1135', JSON.stringify([lastBySec, lastByService]));
+    const again = ProtectedFields.as(asSec, function () {
+      return adminRbac.grant(other, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    const asOther = securityToken(['admin:security'], other);
+    const both = await Promise.all([
+      ProtectedFields.as(asSec, function () {
+        return adminRbac.revokeOnce(other, 'security',
+          { via: 'api', actor: sec, realm: realmId });
+      }),
+      ProtectedFields.as(asOther, function () {
+        return adminRbac.revokeOnce(sec, 'security',
+          { via: 'api', actor: other, realm: realmId });
+      })
+    ]);
+    const won = both.filter(function (one) {
+      return one.ok === true;
+    });
+    const lost = both.filter(function (one) {
+      return one.ok === false;
+    });
+    t.check(again.ok === true && won.length === 1 && lost.length === 1 &&
+            ['STS-ADMIN-1135', 'STS-ADMIN-1136']
+              .indexOf(errorCodes.codeOf(lost[0])) >= 0 &&
+            holders() === 1,
+            'D22. (' + mode + ') two removals of the last two at once: ' +
+            'exactly one is made, and one Security Administrator is left',
+            JSON.stringify(both));
+    // Whoever is left, and two more Security Administrators, for D23: a
+    // roster D22's claim did not see.
+    const left = adminRbac.rolesOf(sec, realmId).security === true
+      ? sec : other;
+    const leftToken = left === sec ? asSec : asOther;
+    const removedName = left === sec ? other : sec;
+    const third = 'pf-sec3-' + mode;
+    person(t, third);
+    [removedName, third].forEach(function (one) {
+      ProtectedFields.as(leftToken, function () {
+        return adminRbac.grant(one, 'security',
+                               { via: 'api', actor: left, realm: realmId });
+      });
+    });
+    const byOwner = await ProtectedFields.as(ownerToken(own), function () {
+      return adminRbac.revokeOnce(removedName, 'security',
+        { via: 'api', actor: own, realm: realmId });
+    });
+    t.check(holders() === 3 && byOwner.ok === false &&
+            byOwner.reason === 'protected-field' &&
+            adminRbac.rolesOf(removedName, realmId).security === true,
+            'D23. (' + mode + ') an owner of the roster group who is not a ' +
+            'Security Administrator removes nobody from it',
+            JSON.stringify(byOwner));
+    const lastRow = audit.list().filter(function (event) {
+      return event.action === 'admin.role.change' &&
+        String(event.actor || '') === (won[0] && both[0] === won[0]
+          ? sec : other) &&
+        String(event.summary || '').indexOf('stripped') >= 0;
+    });
+    t.check(lastRow.length >= 1,
+            'D24. (' + mode + ') the removal that was made is audited, ' +
+            'naming who removed whom', JSON.stringify(lastRow[0] || null));
+
+    // D25–D28. THE SAME RULE OVER THE SOCKET (#3072): an LDAP modify of the
+    // roster group takes the roster's claim, and one that would leave
+    // nobody present, or a delete of the group or of its last person, is
+    // constraintViolation, STS-ADMIN-1135. The bind holds Admin Write (the
+    // protected field) and the Security Administrator's role (#645).
+    adminRbac.grant('pf-adm-' + mode, 'security',
+                    { via: 'test', actor: 'test', realm: realmId });
+    const thirdDn = personDn(third);
+    const byLdap = await modify(adm, rosterDn,
+                                [['delete', 'member', thirdDn]]);
+    t.check(byLdap.ok !== false &&
+            membersOf(rosterDn).indexOf(plain(thirdDn)) < 0 &&
+            holders() === 3,
+            'D25. (' + mode + ') an LDAP modify takes one Security ' +
+            'Administrator off, through the roster\'s claim', said(byLdap));
+    const emptied = await modify(adm, rosterDn,
+                                 [['replace', 'member', team]]);
+    t.check(emptied.ok === false &&
+            lastCodeFor(rosterDn) === 'STS-ADMIN-1135' &&
+            /constraint/i.test(JSON.stringify(emptied)) &&
+            holders() === 3,
+            'D26. (' + mode + ') an LDAP modify leaving no Security ' +
+            'Administrator is constraintViolation, STS-ADMIN-1135',
+            said(emptied));
+    const dropped = await ldap.performOperation('del', {
+      dn: rosterDn, boundDn: adm, channel: 'ldaps' });
+    t.check(dropped.ok === false && holders() === 3 &&
+            !!ldap.entries.get(ldap.normalizeDn(rosterDn)),
+            'D27. (' + mode + ') an LDAP delete of the roster group is ' +
+            'refused, and it stays', said(dropped));
+    // Down to one, then the person delete: by the directory's own delete
+    // (what SCIM's and LDAP's person deletes reach) it is refused too.
+    for (const one of [removedName, 'pf-adm-' + mode]) {
+      await adminRbac.revokeOnce(one, 'security', { via: 'test',
+                                                    actor: 'test',
+                                                    realm: realmId });
+    }
+    const onlyOne = (adminRbac.rosterFor('security', realmId).members || [])
+      .filter(function (one) {
+        return one.present;
+      });
+    const lastPerson = onlyOne.length === 1
+      ? ldap.deletePerson(onlyOne[0].dn) : null;
+    const lastByLdap = onlyOne.length === 1
+      ? await ldap.performOperation('del', {
+        dn: onlyOne[0].dn, boundDn: adm, channel: 'ldaps' }) : null;
+    t.check(!!lastPerson && lastPerson.ok === false &&
+            errorCodes.codeOf(lastPerson) === 'STS-ADMIN-1135' &&
+            !!lastByLdap && lastByLdap.ok === false && holders() === 1,
+            'D28. (' + mode + ') the last Security Administrator\'s own ' +
+            'entry is not deleted, by the directory or over LDAP',
+            JSON.stringify([lastPerson, said(lastByLdap)]));
 
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(

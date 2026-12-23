@@ -2002,7 +2002,7 @@ happens, and that difference decides the shape of everything in it.
 | On the debugger's page | Here |
 |---|---|
 | the profile rewrites the extension boxes as you pick it | **Apply the profile** is a submit, and the form comes back rewritten |
-| the cryptographic approach filters the algorithm menus live | the same submit |
+| the cryptographic approach filters the algorithm menus live | the same, in the console's own script, from what the page was drawn with |
 | the Copy buttons | a textarea, which selects |
 | **Download** builds a Blob in the browser | **Download** asks `/admin-api` for the files, which this service builds, and your browser saves them |
 | the key is generated in your browser and never leaves it | the key is generated **here**, because this process holds the CA private keys and a browser must never |
@@ -2043,7 +2043,38 @@ validator that has never heard of ML-DSA*, plus the two that do not ask.
 | **Pure post-quantum** | One key and one signature, both post-quantum: ML-DSA (RFC 9881), SLH-DSA (RFC 9909) and, as a subject key only, ML-KEM (RFC 9935). Anything older than OpenSSL 3.5 refuses the certificate outright, which is the trade. |
 | **Composite** | One OID naming an ML-DSA key **and** a traditional key, two signatures inside one `signatureValue` (RFC 10073; all eighteen of its algorithms, the two brainpool ones included). A verifier checks both halves or understands neither. |
 | **Hybrid** | A second key and signature in three **non-critical** extensions — `subjectAltPublicKeyInfo` (2.5.29.72), `altSignatureAlgorithm` (2.5.29.73), `altSignatureValue` (2.5.29.74), ITU-T X.509 (2019) clause 9.8 — so a validator that has never heard of them sees an ordinary certificate and accepts it. That is the entire point. |
-| **Any** | Every algorithm this build has, listed together. |
+| **Any** | Every key algorithm this build has, listed together. The Signature Algorithm menu still lists only what the signing key can make (below). |
+
+**The approach narrows both algorithm menus, and issuing holds it.** The Key
+Algorithm menu offers only the keys the approach allows, and the Signature
+Algorithm menu only the signatures it allows that the signing key can make:
+the subject's own key for a self-signed profile, otherwise the issuer's. Both
+are redrawn as you change the approach, the key, the issuer or the profile.
+A key the approach does not offer is replaced with its first quick one that
+signs (ML-DSA under Pure, a composite under Composite), and a signature no
+longer offered goes back to *the right one for the signing key*. Issuing
+refuses a key or a signature outside the approach (`STS-PKI-0334`,
+`STS-PKI-0335`), so a Pure certificate is never signed with RSA or ECDSA.
+
+**A Pure or Composite certificate needs an issuer of the same kind.** An
+issuer whose key cannot sign under the approach is marked *cannot sign under
+this approach* in Signed By, and the Signature Algorithm menu says why it is
+empty. Issue a self-signed root under the approach first, or pick an issuer
+built under it. Hybrid signs classically: its post-quantum half is the
+alternative signature in the extensions above.
+
+**Why the Signature Algorithm menu can be shorter than the approach.** That
+menu is the signature the ISSUER makes, so it lists only what the signing
+key can produce. An RSA or ECDSA key cannot make an ML-DSA, SLH-DSA or
+composite signature, so even under *Any* an RSA or ECDSA issuer offers only
+classical signatures. When the approach allows a post-quantum signature
+that the signing key cannot make, a line under the menu says so. It names
+the issuer and its key type, and tells you what to change. To get a
+post-quantum signature, choose an issuer in Signed By that holds a
+post-quantum key (ML-DSA, SLH-DSA or composite ML-DSA), or use a
+self-signed profile with a post-quantum Key Algorithm. Under *Classical
+only* and *Hybrid* the line never appears, because neither allows a
+post-quantum signature.
 
 **SLH-DSA key generation takes seconds.** It and every SLH-DSA signature run
 on libuv's thread pool, so the service keeps answering while one is made, but

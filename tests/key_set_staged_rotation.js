@@ -369,11 +369,12 @@ async function credentialSections(check, m) {
             { familySlot: 'ES384', fromKid: kids[1] }];
   };
   const counting = async function (fn) {
-    const remember = keystore.remember;
+    // The one door a join writes through since #3068.
+    const join = keystore.joinCredentialSigners;
     let calls = 0;
-    keystore.remember = function () {
+    keystore.joinCredentialSigners = function () {
       calls += 1;
-      return remember.apply(keystore, arguments);
+      return join.apply(keystore, arguments);
     };
     let threw = null;
     let answer = null;
@@ -383,7 +384,7 @@ async function credentialSections(check, m) {
       log.debug("Caught in counting(): " + ((e && e.message) || e));
       threw = e;
     } finally {
-      keystore.remember = remember;
+      keystore.joinCredentialSigners = join;
     }
     return { calls: calls, threw: threw, answer: answer };
   };

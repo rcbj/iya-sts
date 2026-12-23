@@ -356,10 +356,10 @@ module.exports = {
       // E2. THE PUBLIC PAGE names every use case, so the table there cannot
       // quietly fall behind the catalogue.
       const page = require('fs').readFileSync(require('path').join(__dirname,
-        '..', 'docs', 'v1.2.x', 'truststores.md'), 'utf8');
+        '..', 'docs', 'v1.3.x', 'truststores.md'), 'utf8');
       UseCases.ROWS.forEach(function (row) {
         t.check(page.indexOf('| `' + row.id + '` |') >= 0,
-                'docs/v1.2.x/truststores.md lists ' + row.id);
+                'docs/v1.3.x/truststores.md lists ' + row.id);
       });
 
       // E3. A REALM'S OVERRIDE OF AN OUTBOUND USE CASE (#2148).

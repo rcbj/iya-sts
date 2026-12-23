@@ -662,11 +662,16 @@ async function child() {
                          { provider: 'google' }) : null;
 
   // S5
-  out.s5 = adminApi.ROUTES.filter(function (row) {
+  // One row of two actions since #3064: each action is asked by name.
+  out.s5 = [];
+  adminApi.ROUTES.filter(function (row) {
     return row.method === 'POST' &&
-      /\/registration\/(approve|reject)$/.test(String(row.path));
-  }).map(function (row) {
-    return String(adminApi.AdminApi.recentSignInFamilyOf(row, ''));
+      String(row.route || row.path) === '/admin-api/registration/:action';
+  }).forEach(function (row) {
+    ['approve', 'reject'].forEach(function (action) {
+      out.s5.push(String(adminApi.AdminApi.recentSignInFamilyOf(row,
+                                                                action)));
+    });
   });
 
 
@@ -1405,6 +1410,34 @@ async function child() {
                 unknownFold.json.errors),
               createdWhileUnknown: false, known: knownFold.status };
 
+  // #3024: THE MARK IS ASKED BEFORE A MISS IS JUDGED. A process that had
+  // never read the fold backfill's done mark answered its first step 2
+  // "not known" on a store whose keys were long complete. Here the fold is
+  // "not known" until the mark's read has answered, as `personFoldTaken()`
+  // is in such a process; step 2 must await that read and then pass.
+  const backfill = require('../persistence/fold_index_backfill');
+  const realPrime = backfill.primeAsync;
+  let markSeen = false;
+  let primed = 0;
+  backfill.primeAsync = function () {
+    primed += 1;
+    return new Promise(function (resolve) {
+      setImmediate(function () {
+        markSeen = true;
+        resolve(true);
+      });
+    });
+  };
+  const realFoldMark = ldap.personFoldTaken;
+  ldap.personFoldTaken = function () {
+    return markSeen ? realFoldMark.apply(this, arguments) : null;
+  };
+  const markToken = signups.mint('foldmark@x.example').token;
+  const afterMark = await nat(body('foldmark'), null, markToken);
+  ldap.personFoldTaken = realFoldMark;
+  backfill.primeAsync = realPrime;
+  out.mark3024 = { status: afterMark.status, primed: primed };
+
   // R8-1: THE TIME TO THE ANSWER AT THE CLIENT, over HTTP to this
   // listener: step 1 for a held and a free address, the resend for a
   // pending registration and an unknown address. Each sample has its own
@@ -2065,7 +2098,7 @@ async function run(t) {
           'D9. a profile write waits for the person\'s registration lock',
           say(got.d9profile));
   t.check(got.s5.length === 2 && got.s5.every(function (family) {
-    return /^\/registration\/(approve|reject)$/.test(family);
+    return /^\/registration\/:action (approve|reject)$/.test(family);
   }), 'S5. approve and reject ask for a recent administrator sign-in',
           say(got.s5));
   t.check(say(got.r74) === say([202, 202, 202, 429]),
@@ -2123,6 +2156,11 @@ async function run(t) {
           'yet known is refused six times with a sentence to try again, ' +
           'none counted against the link, which works once it is known',
           say(got.r78));
+  t.check(got.mark3024 && got.mark3024.status === HttpStatus.CREATED &&
+          got.mark3024.primed >= 1, '#3024. step 2 reads the fold ' +
+          'backfill\'s done mark before it judges a miss, so a process ' +
+          'that had not yet seen the mark does not refuse 503',
+          say(got.mark3024));
   // THE AUC'S BOUNDS. An answer that waits for its branch's work reads
   // 1.0 here (the resend's hash: 74 ms against 2 ms); a clean run reads
   // 0.40 to 0.51, with a bias of a tenth of a millisecond that the

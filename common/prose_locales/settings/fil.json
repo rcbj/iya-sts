@@ -2172,16 +2172,16 @@
     "text": "Mga tinatanggap na XML algorithm"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "f07a60b578ecd560",
-    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Sa product mode, gayunman, tinatanggihan ang mahinang method (RIPEMD-160) maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
+    "en": "489aab85994dfd63",
+    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Sa product mode, gayunman, tinatanggihan ang mahinang method (RIPEMD-160, SHA-224, SHA3-224) maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Mga tinatanggap na XML digest"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "3475a8dc85b29c68",
-    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Sa product mode, gayunman, tinatanggihan ang RIPEMD-160 maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
+    "en": "a436dda86f1a984a",
+    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Sa product mode, gayunman, tinatanggihan ang RIPEMD-160, SHA-224, SHA3-224 maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
@@ -7559,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Ang ipinagpatuloy na TLS session ay nagbibigay sa serbisyong ito ng client certificate lang; nire-replicate ang chain na vine-verify ng buong handshake nito mula sa node na nakakita rito. Kapag nagpatuloy rito ang isang session bago dumating ang chain na iyon, naghihintay ang request nang hanggang ganitong dami ng millisecond para dito, habang hinihila ang store; pagkatapos noon, nagpapatuloy ito nang wala nito, at ang revocation check na nangangailangan ng chain ay sumasagot gaya ng sa chain na hindi nito mabuo. Ang 0 ay hindi kailanman naghihintay."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Tanggapin ang mga client certificate na nilagdaan gamit ang SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "Kung tatanggapin ng product mode ang isang TLS client certificate chain kung saan ang leaf, o isang certificate sa itaas nito maliban sa anchor, ay nilagdaan gamit ang SHA-224 o SHA3-224, isang hash na may 112 bit ng collision resistance gayong 256 ang kailangan ng isang lagda (ASVS 5.0.0 11.4.3). Kapag naka-off, ang default, ang ganitong chain ay itinuturing na hindi na-verify (STS-TLS-0104), ang ganitong X509-SVID ay tinatanggihan (STS-SPIFFE-0160) at ang ganitong ipinasang certificate ay tinatanggihan. Kapag naka-on, tinatanggap ito ng tatlo, at ang bawat certificate na tinanggap nang ganito ay isang beses na itinatala bilang mahina (STS-TLS-0105). Umiiral lamang ito para sa isang partner na ang certificate authority ay hindi pa makapag-isyu muli gamit ang SHA-256 o mas mahusay: hayaan itong naka-off, at i-off itong muli kapag nakapag-isyu na muli ang partner. Tinatanggap ng development mode ang mga chain na ito anuman ang sabihin ng setting na ito."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "File ng mga trust anchor ng client certificate"
@@ -10840,16 +10848,24 @@
     "text": "I-fingerprint ang browser sa sign-in"
   },
   "risk.fingerprinting|description": {
-    "en": "c6db23a8c4d1999b",
-    "text": "NAKA-OFF BILANG DEFAULT (#62 P6). Kapag naka-on, nagpapatakbo ang sign-in screen ng isang script, ang FingerprintJS (MIT; wala itong ipinapadala kahit saan), na kumakalkula ng identifier mula sa inilalantad ng browser at inilalagay ito sa form; keyed digest lang ang iniingatan ng serbisyo, at ang browser na hindi pa kailanman pinag-sign in-an ng taong ito ay ang signal na new-device (x2). Personal data ang browser fingerprint: kumpletuhin ang privacy impact assessment sa docs/v1.2.x/risk-scoring.md, at sabihan ang mga taong nagsa-sign in, bago ito i-on. Kada realm, gaya ng bawat setting."
+    "en": "8a22f27da3a33b19",
+    "text": "NAKA-OFF BILANG DEFAULT (#62 P6). Kapag naka-on, nagpapatakbo ang sign-in screen ng isang script, ang FingerprintJS (MIT; wala itong ipinapadala kahit saan), na kumakalkula ng identifier mula sa inilalantad ng browser at inilalagay ito sa form; keyed digest lang ang iniingatan ng serbisyo, at ang browser na hindi pa kailanman pinag-sign in-an ng taong ito ay ang signal na new-device (x2). Personal data ang browser fingerprint: kumpletuhin ang privacy impact assessment sa docs/v1.3.x/risk-scoring.md, at sabihan ang mga taong nagsa-sign in, bago ito i-on. Kada realm, gaya ng bawat setting."
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
     "text": "Tanggihan ang mga password na kilala mula sa mga data breach"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
+    "en": "8a3d4d385f3409ba",
+    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Tinatanggihan nang hindi nagtatanong ang password na nasa kasamang listahan ng sampung libong pinakakaraniwang password, kaya gumagana pa rin ang pag-check kahit walang outbound access. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan, maliban kung naka-on ang risk.breachCheckFailClosed. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Tanggihan ang password na hindi ma-check ng serbisyo ng breach"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Naka-off, ang default sa bawat mode: ang password na itinatakda habang hindi sumasagot ang risk.breachApiUrl ay itinatakda nang hindi na-screen (STS-AUTHN-0224) kapag nakapasa na ito sa kasamang listahan ng mga karaniwang password, kaya hindi kailanman napipigilan ng outage ang sinuman na magpalit ng password. Kapag naka-on, tinatanggihan ito na may pangungusap na nagsasabing subukang muli (STS-AUTHN-0646), at walang makapagtatakda ng password habang hindi maabot ang serbisyo. Kapag naka-on lang ang risk.breachCheck, sa product mode."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",
@@ -13492,8 +13508,8 @@
     "text": "From address"
   },
   "mail.from|description": {
-    "en": "516eba44a1ff7127",
-    "text": "Ang address na pinagpapadalhan ng bawat mensahe. Ang walang laman ay nangangahulugang `no-reply@` ang DNS domain ng realm. Dapat payagan ang provider na magpadala bilang ito: isang verified identity sa SES, isang MailFrom address ng nakakonektang domain sa Azure, ang ini-impersonate na mailbox (o isa sa mga send-as alias nito) para sa Gmail — at ang SPF, DKIM at DMARC para sa domain nito ay paksa ng docs/v1.2.x/mail.md."
+    "en": "9dcc1eecebfc77b1",
+    "text": "Ang address na pinagpapadalhan ng bawat mensahe. Ang walang laman ay nangangahulugang `no-reply@` ang DNS domain ng realm. Dapat payagan ang provider na magpadala bilang ito: isang verified identity sa SES, isang MailFrom address ng nakakonektang domain sa Azure, ang ini-impersonate na mailbox (o isa sa mga send-as alias nito) para sa Gmail — at ang SPF, DKIM at DMARC para sa domain nito ay paksa ng docs/v1.3.x/mail.md."
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -13628,8 +13644,8 @@
     "text": "DKIM algorithm"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "ad612be778028551",
-    "text": "`rsa-sha256` (RFC 6376; isang 2048-bit na key o mas malaki, ayon sa RFC 8301) o `ed25519-sha256` (RFC 8463). Marami pang receiver ang RSA lang ang vine-verify, kaya ang domain na lumilipat sa Ed25519 ay naglalathala ng dalawa at pumipirma nang dalawang beses sa ibang lugar. Wala pang nakarehistrong post-quantum algorithm ang DKIM; sinasabi iyon ng docs/v1.2.x/mail.md."
+    "en": "e6d33cf4172a7c6e",
+    "text": "`rsa-sha256` (RFC 6376; isang 2048-bit na key o mas malaki, ayon sa RFC 8301) o `ed25519-sha256` (RFC 8463). Marami pang receiver ang RSA lang ang vine-verify, kaya ang domain na lumilipat sa Ed25519 ay naglalathala ng dalawa at pumipirma nang dalawang beses sa ibang lugar. Wala pang nakarehistrong post-quantum algorithm ang DKIM; sinasabi iyon ng docs/v1.3.x/mail.md."
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -13892,16 +13908,16 @@
     "text": "Kailangan ng self-service reset ang verified address"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "67e012b0195da1cf",
-    "text": "Ipadala lang ang self-service reset link sa address na VERIFIED na ng tao (isang link na sinundan niya mula rito). Naka-on bilang default, dahil ang link ay ang account mismo: ang address na isinulat ng isang import o provisioning feed, at hindi kailanman napatunayan ninuman, ay hindi lugar na pagpapadalhan nito. **Mas mahinang setting ang pag-off dito**, para sa directory na pinagkakatiwalaan ang mga address kung paano isinulat; dala ng docs/v1.2.x/mail.md ang babala."
+    "en": "94b99c48b401c71a",
+    "text": "Ipadala lang ang self-service reset link sa address na VERIFIED na ng tao (isang link na sinundan niya mula rito). Naka-on bilang default, dahil ang link ay ang account mismo: ang address na isinulat ng isang import o provisioning feed, at hindi kailanman napatunayan ninuman, ay hindi lugar na pagpapadalhan nito. **Mas mahinang setting ang pag-off dito**, para sa directory na pinagkakatiwalaan ang mga address kung paano isinulat; dala ng docs/v1.3.x/mail.md ang babala."
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "Kailangan ng self-service reset ang recovery code"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "7ead107e5d7bd5f5",
-    "text": "Hinihingi ng forgot-password form ang USERNAME, ang verified na ADDRESS sa account at isa sa mga RECOVERY CODE ng tao, at nagpapadala lang ng reset link kapag tama ang tatlo — saka nagagamit ang code. Sinasagot ang bawat kombinasyon ng parehong pangungusap. **Mas mahinang setting ang pag-off dito**: bumabalik ang form sa iisang field (isang username o ang address), at ang reset ay kasinlakas lang ng mailbox na pinupuntahan nito — na pinapayagan ng NIST SP 800-63B-4 para sa recovery, at binababalaan ng docs/v1.2.x/mail.md. Ang taong walang hawak na recovery code ay hindi makakapag-reset ng sariling password habang naka-on ito; kaya ito ng administrator."
+    "en": "4980a22fbeec97ac",
+    "text": "Hinihingi ng forgot-password form ang USERNAME, ang verified na ADDRESS sa account at isa sa mga RECOVERY CODE ng tao, at nagpapadala lang ng reset link kapag tama ang tatlo — saka nagagamit ang code. Sinasagot ang bawat kombinasyon ng parehong pangungusap. **Mas mahinang setting ang pag-off dito**: bumabalik ang form sa iisang field (isang username o ang address), at ang reset ay kasinlakas lang ng mailbox na pinupuntahan nito — na pinapayagan ng NIST SP 800-63B-4 para sa recovery, at binababalaan ng docs/v1.3.x/mail.md. Ang taong walang hawak na recovery code ay hindi makakapag-reset ng sariling password habang naka-on ito; kaya ito ng administrator."
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",

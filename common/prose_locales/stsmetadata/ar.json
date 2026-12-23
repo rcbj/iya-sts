@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "متابعة قفزة بروتوكول موقوفة (#2982، ASVS 5.0.0 3.7.3). الصفحة التي تتوقف عندها القفزة أثناء تشغيل security.protocolLeavingNotice ترسل إلى هنا تذكرة وضعت عليها هذه الخدمة MAC على النطاق (realm) والجلسة والعنوان؛ ومربع \"لا تسأل مرة أخرى\" المحدد يحفظ أصل العنوان حتى لا تُسأل هذه الجلسة عنه مرة أخرى (security.leavingNoticeRemember). يُرفض من موقع آخر (STS-AUTHN-0643)، ومن دون جلسة مسجّلة الدخول (STS-AUTHN-0644)، ومع تذكرة لا تخص هذه الجلسة (STS-AUTHN-0645). لا يقبل أي عنوان يسمّيه المتصل، لذا فهو ليس أداة إعادة توجيه."
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "يحفظ أصل الوجهة في جلسة تسجيل الدخول عندما يكون المربع محددًا، ويرسل المتصفح بـ 303 (أو بـ 307 لنموذج الشريك)"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full لما تحتاج إليه واجهة الإدارة البرمجية، وهو معظم المستند ولا شيء من الأجزاء الصعبة: المسارات والعمليات ومعاملات الاستعلام وأجسام طلبات JSON مع أمثلة ومخططات المكوّنات والوسوم ومتطلب أمان فارغ — وهذا الأخير هو الطريقة التي يصرّح بها OpenAPI بأن «هذا لا يحتاج إلى بيانات اعتماد»، وهو صحيح في كل عملية هنا. لا securitySchemes، ولا callbacks، ولا webhooks، ولا links، ولا discriminated unions. يُولَّد المستند من جدول المسارات الذي يسجّل المسارات، لذا يصف هذا الصف مُسلسِلاً لا ملفاً مكتوباً باليد."
@@ -328,8 +320,8 @@
     "text": "partial: ملف تعريف الطالب على الويب (السلبي) في القسم 13 — wsignin1.0 مع wtrealm وwreply وwctx وwct وwfresh وwauth وwhr وwreq، واستجابة تسجيل الدخول بوصفها نموذج POST، وwsignout1.0/wsignoutcleanup1.0 مع طلبات تنظيف على القناة الأمامية؛ وبوصفه طرفًا معتمدًا في اتحاد (#167) لا ينهي تنظيف الشريك، غير الموقَّع بموجب المواصفة، الجلسة إلا بعد أن يؤكّده الشخص في صفحة ذات زر حقيقي، ويرسل تسجيل الخروج هنا إلى الشريك wsignout1.0. بيانات وصفية للاتحاد موقَّعة (القسم 3.1) على مسار AD FS. غير منفَّذ، وكل منها مسمًّى بدلًا من تركه صامتًا: ملف تعريف الطالب النشط (SOAP) فيما يتجاوز ما يجيب عنه /sts أصلًا، وwresultptr، وخدمة السمات (wattr1.0) وخدمة الاسم المستعار (wpseudo1.0) وكلاهما يجيب 501، وwreqptr (مرفوض — إلغاء مرجع URL مأخوذ من معامل استعلام هو تزوير طلب من جهة الخادم)، وأي إنفاذ للتفويض أو للسياسة. يُشفَّر الرمز لطرف معتمد سجّل samlEncryptionCertificate (#2981)، بعد توقيعه أولًا: رمز SAML 2.0 بصفته EncryptedAssertion، ورمز SAML 1.1 بصفته xenc:EncryptedData، باستخدام AES-256-GCM مع RSA-OAEP أو ECDH-ES. يُستخدم wreply كما أُرسل في وضع التطوير ويجب أن يكون wsfedReplyUrl مسجّلًا في وضع المنتج (2026-09-12). وخارج المواصفة، التي لا تتضمّن مثل هذا الطلب: تسجيل دخول بمبادرة من مزوّد الهوية في /wsfed/initiate/{rp} (#712)، متوقف إلى أن يختار طرف معتمد الاشتراك، ولا يُرسَل إلا إلى wsfedReplyUrl المسجّل الخاص به."
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full لما يصدره: توقيع مغلَّف، وتطبيع حصري، وRSA-SHA256 افتراضيًا وRSA-SHA384/512 أو RSA-SHA1 المعطوب عبر saml.signatureAlgorithm (2026-09-12؛ وضع التطوير فقط منذ #181)؛ وتشفير محتوى بـ AES-GCM أو AES-CBC مع مفتاح مغلَّف بـ RSA-OAEP (rsa-oaep-mgf1p، أو rsa-oaep في XML Encryption 1.1 مع SHA-256 وMGF1-SHA-256، #168) أو، في وضع التطوير فقط، مفتاح مغلَّف بـ RSA-1_5 — لا يغلّف وضع المنتج RSA-1_5 ولا يفك تغليفه (XML Encryption 1.1 القسم 6.1.2) — وإلى مستلم EC، اتفاق مفاتيح ECDH-ES مع ConcatKDF وتغليف مفتاح AES (القسم 5.6.4؛ #168). تفك علاقة الاتحاد تشفير EncryptedAssertion وEncryptedID وEncryptedAttribute الخاصة بالشريك بموجب الخوارزميات التي تنشرها بالضبط، وترفض AES-CBC وrsa-1_5 في كل وضع. لا توجد طريقة ML-KEM مسجّلة لـ XML Encryption. يتحقق (منذ 2026-09-17) من كل SignatureMethod في RFC 9231 وفي XMLDSig 1.1 ينفّذه OpenSSL الخاص بـ node — RSA PKCS#1 v1.5 وRSASSA-PSS (مع RSAPSSParams ومن دونه) وECDSA وEdDSA Ed25519/Ed448 وDSA — ومن معرّفات ML-DSA وSLH-DSA في المسودة draft-eastlake-rfc9231bis-xmlsec-uris؛ وتجزئات SHA-224 وSHA-2 وSHA-3 وRIPEMD-160؛ وSHA-1 فقط مع saml.allowSha1Signatures، في وضع التطوير. غير متحقَّق منه، ويُرفض بالاسم: MD5، وخوارزميات MAC، وWhirlpool، وESIGN، وEdDSA المُجزَّأ مسبقًا، وHSS/LMS وXMSS ذوا الحالة. RIPEMD-160، بوصفه خلاصة أو طريقة، في وضع المنتج فقط حيث تذكره قائمة قبول."
+    "en": "4d1df88881812198",
+    "text": "full لما يصدره: توقيع مغلَّف، وتطبيع حصري، وRSA-SHA256 افتراضيًا وRSA-SHA384/512 أو RSA-SHA1 المعطوب عبر saml.signatureAlgorithm (2026-09-12؛ وضع التطوير فقط منذ #181)؛ وتشفير محتوى بـ AES-GCM أو AES-CBC مع مفتاح مغلَّف بـ RSA-OAEP (rsa-oaep-mgf1p، أو rsa-oaep في XML Encryption 1.1 مع SHA-256 وMGF1-SHA-256، #168) أو، في وضع التطوير فقط، مفتاح مغلَّف بـ RSA-1_5 — لا يغلّف وضع المنتج RSA-1_5 ولا يفك تغليفه (XML Encryption 1.1 القسم 6.1.2) — وإلى مستلم EC، اتفاق مفاتيح ECDH-ES مع ConcatKDF وتغليف مفتاح AES (القسم 5.6.4؛ #168). تفك علاقة الاتحاد تشفير EncryptedAssertion وEncryptedID وEncryptedAttribute الخاصة بالشريك بموجب الخوارزميات التي تنشرها بالضبط، وترفض AES-CBC وrsa-1_5 في كل وضع. لا توجد طريقة ML-KEM مسجّلة لـ XML Encryption. يتحقق (منذ 2026-09-17) من كل SignatureMethod في RFC 9231 وفي XMLDSig 1.1 ينفّذه OpenSSL الخاص بـ node — RSA PKCS#1 v1.5 وRSASSA-PSS (مع RSAPSSParams ومن دونه) وECDSA وEdDSA Ed25519/Ed448 وDSA — ومن معرّفات ML-DSA وSLH-DSA في المسودة draft-eastlake-rfc9231bis-xmlsec-uris؛ وتجزئات SHA-224 وSHA-2 وSHA-3 وRIPEMD-160؛ وSHA-1 فقط مع saml.allowSha1Signatures، في وضع التطوير. غير متحقَّق منه، ويُرفض بالاسم: MD5، وخوارزميات MAC، وWhirlpool، وESIGN، وEdDSA المُجزَّأ مسبقًا، وHSS/LMS وXMSS ذوا الحالة. RIPEMD-160 وSHA-224 وSHA3-224، بوصفه خلاصة أو طريقة، في وضع المنتج فقط حيث تذكره قائمة قبول."
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -431,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial: تُقبل المنحة في نقطة نهاية الرمز ويصبح رمز الموضوع هو الهوية في الرمز الصادر. تقرّر سياسة الإصدار من يجوز له أن يتصرف نيابة عن من وبأي صفة (#186): الدلالات بحسب الأسبقية (معامل exchange_semantics الخاص بهذه الخدمة، وافتراضيات الفاعل والموضوع، وdelegation.defaultSemantics)، والدلالات التي يسمح بها كل طرف، وسلطة الموضوع على التطبيق، وappAllowedToDelegateTo / appAllowedToActOnBehalfOf بين S وR، والموضوعون المحميون، وmay_act، وجمهور مسجّل واحد بالضبط — ويكون الجواب invalid_request أو invalid_target (القسم 2.2.2) في وضع المنتج، ويُسجَّل في وضع التطوير. يتداخل `act` (القسم 4.1)؛ ويُصدر `may_act` (القسم 4.4) من stsMayAct الخاص بالشخص نفسه ويُحترم في كل وضع؛ ويرفض وضع المنتج تبادلًا يوسّع نطاق صلاحية subject_token. ومنذ #130 تُقرأ أنواع الرموز (القسم 2.1): subject_token_type مطلوب، ولا يُطلب actor_token_type إلا عند إرسال actor_token، ويجب أن يكون كل منهما access_token أو refresh_token أو id_token أو jwt، والرمز الذي تحقق منه نطاق الثقة هذا يجب أن يكون من نوعه المصرَّح به — ويُرفض كل إخلال بـ invalid_request؛ وفاعل device-secret في OpenID Connect Native SSO ملف تعريف قائم بذاته. الغائب: يُجاب عن requested_token_type إذا لم يكن رمز وصول أو رمز تحديث برمز وصول، ولا تُتبادل تأكيدات SAML."
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial: القسم 2، التسلسل داخل نطاق واحد — يأخذ التبادل رمز الوصول الوارد بوصفه subject_token، ويُصدر لهدف مسجَّل واحد (وإلا invalid_target)، ويحتفظ بالموضوع، ويكتب سلسلة act في القسم 2.4.1: الطرف القائم بالتبادل في الخارج، وكل فاعل سابق متداخل، وتبدأ السلسلة بتطبيق العميل الأصلي المأخوذ من client_id في subject_token (#443). لا تقرر سلسلة act شيئًا، كما يشترط الملف التعريفي. ويحمل كل إدخال أيضًا iss (#471)، وهو ما يسمح به الملف التعريفي. الانحرافات: يُصدَر رمز تحديث عندما يطلبه requested_token_type، وفق oauth2.tokenExchangeRefreshToken (اضبطه على never للسلوك الافتراضي للملف التعريفي)، وmay_act هو stsMayAct الخاص بالشخص نفسه لا العميل الطالب. الناقص: القسم 3، التسلسل عبر النطاقات — التبادل الذي يطلب requested_token_type jwt يُجاب برمز وصول، لا بمنحة تفويض JWT لخادم تفويض آخر، والجانب المستهدف، وهو منحة RFC 7523 من جهة إصدار مُعلَنة، لم يُتحقَّق منه مقابل القسم 3.4."
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial: مطالبة act في PR 21-1421 القسم 2.4.1 وPR 21-1422 القسم 3.1.1.1 — تسمّي act الطرف الذي قدّم الرمز بقيمة sub وiss تعرّف خادم التفويض هذا، ويُنسخ أي act سابق متداخلًا، وإن لم يوجد يُضاف العميل الأصلي (client_id في subject_token) متداخلًا مع iss خاص به (#443، #471). ويكتب اشتقاق GNAP السلسلة نفسها (#526). الناقص: بقية الملفين التعريفيين، بما في ذلك Enterprise Mission Tailored OAuth 2.0 Profile الذي يوسّعانه، لم يُتحقَّق منها مقابل هذه الخدمة، وتبادل PR 21-1422 بين خوادم التفويض في أنظمة ICAM مختلفة غير مُنفَّذ."
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full (#131، 2026-09-23)، حيث يكون oauth2.ciba مفعّلًا (متوقف افتراضيًا): نقطة نهاية المصادقة في القناة الخلفية مع مصادقة العميل في كل وضع، وطلبات موقَّعة (القسم 7.1.1، ويُستهلك jti مرة واحدة)، وواحد بالضبط من login_hint أو id_token_hint أو login_hint_token يُحلّ إلى شخص — unknown_user_id في كلا الوضعين — وbinding_message وuser_code (يضبطه الشخص في /portal/ciba) وrequested_expiry وأخطاء القسم 13؛ وجهاز المصادقة هو صفحة /portal/ciba الخاصة بالشخص، وموافقة بقوة ما يطلبه acr_values؛ وأنماط poll وping وpush، مع أخطاء القسم 11، ويزيد slow_down الفاصل، واستجابة رمز واحدة لكل موافقة، ويُسلَّم ping وpush عبر السياسة الصادرة مع إعادات المحاولة والرسائل الميتة (مهمة oauth2.ciba-sweep)؛ ويحمل ID Token في push القيمتين urn:openid:params:jwt:claim:auth_req_id وrt_hash؛ وبيانات القسم 4 الوصفية في الاكتشاف والتسجيل. والدفع إلى جهاز هو ما يخص #164."
@@ -512,12 +512,12 @@
     "text": "full لخادم التفويض، ومتوقف افتراضيًا — ملف التعريف oauth2.fapi=1-advanced (لكل نطاق ثقة، أو عضو fapi في خادم تفويض مسمّى)، وهو Baseline وأكثر (#139): كائن طلب موقّع بـ JWS بالقيمة أو بالمرجع (البند 1) مع exp وnbf ضمن 60 دقيقة وaud هو المُصدِر (البنود 13 و15 و17)؛ وresponse_type بقيمة code id_token، أو code مع JARM (البند 2)؛ وID Token بوصفه توقيعًا منفصلًا مع s_hash (5.2.2.1)؛ ورموز وصول مقيّدة المُرسِل فقط — mTLS، أو DPoP ما لم يكن oauth2.fapiRequireMtls — مع نشر mtls_endpoint_aliases (البندان 5 و6)؛ وtls_client_auth أو self_signed_tls_client_auth أو private_key_jwt وبلا عميل عام (البندان 14 و16)؛ وPKCE S256 للطلبات المدفوعة (البند 18، وبند Baseline 7 مُرخَّى كما يقول القسم)؛ وPS256 أو ES256 لكل توقيع في الاتجاهين وأبدًا RSA1_5 (8.6)، وهذا الخادم يوقّع PS256 افتراضيًا. تتوافق وحدة التحكم والبوابة والمُنقّح: كائن طلب موقّع يُدفَع إلى PAR، وJARM، ورمز مميز مقيّد. غير المغطى: جناح المطابقة (#176)."
   },
   "stsmetadata.specs.fapi2-security.coverage": {
-    "en": "d59c9f30859b5840",
-    "text": "full لخادم التفويض، ومتوقف افتراضيًا — ملف التعريف oauth2.fapi=2-security (لكل نطاق ثقة، أو عضو fapi في خادم تفويض مسمّى)، ملف تعريف قائم بذاته (#140): وضع RFC 9700 مُشغَّل؛ وعملاء سريون فقط، عبر mTLS أو private_key_jwt، وaud التأكيد هو المُصدِر بوصفه سلسلة (بنود 5.3.2.1 أرقام 3 و6 و8)؛ ورموز مميزة مقيّدة المُرسِل فقط، عبر mTLS أو DPoP (البندان 4-5)؛ وبلا تدوير لرمز التحديث ما لم يفرضه oauth2.refreshTokenRotation (البند 9)؛ ورموز تفويض من 60 ثانية (البند 11)؛ وiat أو nbf يسبق بأكثر من 60 ثانية يُرفض (البند 13)؛ وcode فقط، وPAR مطلوب ومصادَق على العميل، وPKCE S256، وredirect_uri مدفوع، وrequest_uris أقل من 600 ثانية (5.3.2.2)؛ وPS256 أو ES256 أو EdDSA، وRSA 2048 وEC 224 بتًا (5.4.1). TLS (5.2): أجنحة BCP 195 هي افتراضي كل مستمع، وTLS 1.3 مفضّل. تبقى nonce في DPoP اختيارية، وتتبع الموافقة القواعد العادية. Attacker Model بلا متطلبات معيارية؛ ويربط docs/v1.2.x/oauth-security.md كل صنف مهاجم بما يوقفه. تتوافق وحدة التحكم والبوابة والمُنقّح. غير المغطى: جناح المطابقة (#176)."
+    "en": "98ca5637d978eda5",
+    "text": "full لخادم التفويض، ومتوقف افتراضيًا — ملف التعريف oauth2.fapi=2-security (لكل نطاق ثقة، أو عضو fapi في خادم تفويض مسمّى)، ملف تعريف قائم بذاته (#140): وضع RFC 9700 مُشغَّل؛ وعملاء سريون فقط، عبر mTLS أو private_key_jwt، وaud التأكيد هو المُصدِر بوصفه سلسلة (بنود 5.3.2.1 أرقام 3 و6 و8)؛ ورموز مميزة مقيّدة المُرسِل فقط، عبر mTLS أو DPoP (البندان 4-5)؛ وبلا تدوير لرمز التحديث ما لم يفرضه oauth2.refreshTokenRotation (البند 9)؛ ورموز تفويض من 60 ثانية (البند 11)؛ وiat أو nbf يسبق بأكثر من 60 ثانية يُرفض (البند 13)؛ وcode فقط، وPAR مطلوب ومصادَق على العميل، وPKCE S256، وredirect_uri مدفوع، وrequest_uris أقل من 600 ثانية (5.3.2.2)؛ وPS256 أو ES256 أو EdDSA، وRSA 2048 وEC 224 بتًا (5.4.1). TLS (5.2): أجنحة BCP 195 هي افتراضي كل مستمع، وTLS 1.3 مفضّل. تبقى nonce في DPoP اختيارية، وتتبع الموافقة القواعد العادية. Attacker Model بلا متطلبات معيارية؛ ويربط docs/v1.3.x/oauth-security.md كل صنف مهاجم بما يوقفه. تتوافق وحدة التحكم والبوابة والمُنقّح. غير المغطى: جناح المطابقة (#176)."
   },
   "stsmetadata.specs.fapi2-message-signing.coverage": {
-    "en": "0b67a7a2617b2ea1",
-    "text": "full لخادم التفويض، ومتوقف افتراضيًا — ملف التعريف oauth2.fapi=2-message-signing، وهو Security Profile مضافًا إليه المكوّنات الثلاثة كلها (#141، قرار rcbj): كائن طلب موقّع بـ JAR مطلوب عند PAR، مع aud هو المُصدِر وexp وnbf ضمن 60 دقيقة (5.3)؛ وJARM مطلوب، وiss داخل JWT (5.4)؛ واستجابات الاستبطان في RFC 9701 مُوقَّعة (5.5). عدم الإنكار في القسم 5.2 إرشاد، والإجابة عنه في docs/v1.2.x/oauth-security.md. تتوافق وحدة التحكم والبوابة والمُنقّح. توقيعات HTTP في RFC 9421 ليست جزءًا من المواصفة النهائية: إنها FAPI 2.0 Http Signatures، المدخل التالي (#178)."
+    "en": "cabc993f609ab5ac",
+    "text": "full لخادم التفويض، ومتوقف افتراضيًا — ملف التعريف oauth2.fapi=2-message-signing، وهو Security Profile مضافًا إليه المكوّنات الثلاثة كلها (#141، قرار rcbj): كائن طلب موقّع بـ JAR مطلوب عند PAR، مع aud هو المُصدِر وexp وnbf ضمن 60 دقيقة (5.3)؛ وJARM مطلوب، وiss داخل JWT (5.4)؛ واستجابات الاستبطان في RFC 9701 مُوقَّعة (5.5). عدم الإنكار في القسم 5.2 إرشاد، والإجابة عنه في docs/v1.3.x/oauth-security.md. تتوافق وحدة التحكم والبوابة والمُنقّح. توقيعات HTTP في RFC 9421 ليست جزءًا من المواصفة النهائية: إنها FAPI 2.0 Http Signatures، المدخل التالي (#178)."
   },
   "stsmetadata.specs.fapi2-http-signatures.coverage": {
     "en": "84f23a449916fdc1",
@@ -2443,31 +2443,23 @@
     "en": "5934d9ed9e923411",
     "text": "NON-SPEC (#1395). What Directory → Registration draws: people whose registration is pending, awaiting verification, awaiting approval, or inactive, with the Self-service settings. An administrator can list them after the master switch is off. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.what": {
-    "en": "2fd947b438a14277",
-    "text": "NON-SPEC (#1395). Sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. Mirrors POST /admin/registration."
+  "stsmetadata.endpoints./admin-api/registration/:action.what": {
+    "en": "b4c796e8b3ee1283",
+    "text": "NON-SPEC (#1395). approve and reject, with { username }. approve sets the person active when their mail is already verified or they were awaiting approval or inactive, and pending-verification when mail is still unverified. reject sets the registration status to rejected and does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/approve.effect": {
-    "en": "69f857bd9bac767a",
-    "text": "approves a pending or inactive registration"
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.what": {
-    "en": "a78cd0acca29bfde",
-    "text": "NON-SPEC (#1395). Sets the registration status to rejected. It does not set pwdAccountLockedTime. Mirrors POST /admin/registration."
-  },
-  "stsmetadata.endpoints./admin-api/registration/reject.effect": {
-    "en": "4cbdd557513ebc5c",
-    "text": "rejects a pending or inactive registration"
+  "stsmetadata.endpoints./admin-api/registration/:action.effect": {
+    "en": "b537ccbac207df52",
+    "text": "approves or rejects a pending or inactive registration"
   },
   "stsmetadata.endpoints./admin-api/registration/links.what": {
     "en": "0a089bed8f7f00e1",
     "text": "NON-SPEC (#1395). Federation links recorded on directory entries, for Directory → Registration. Mirrors GET /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.what": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.what": {
     "en": "e31fd3766413d5c3",
     "text": "NON-SPEC (#1395). Removes the link the body names. Mirrors POST /admin/registration."
   },
-  "stsmetadata.endpoints./admin-api/registration/links/revoke.effect": {
+  "stsmetadata.endpoints./admin-api/registration/links/:action.effect": {
     "en": "591a233f0369370a",
     "text": "removes one federation link from a person"
   },
@@ -2564,8 +2556,8 @@
     "text": "سطح NON-SPEC فوق سلوك مواصفة. تاريخ التأكيدات المستخدمة كـ JSON: كل تأكيد وفق RFC 7523 وRFC 7522 قبله نطاق الثقة هذا ولم ينتهِ بعد، مع أين يُحفظ التاريخ (persistent، وذري عبر العمليات)، والعدد الحي مقابل oauth2.assertionReplayCacheSize، مُرشَّحًا بالنص والتنسيق والاستخدام والحالة ومُصفَّحًا بـ ?page= و?per=. لا تأكيد ولا بيانات اعتماد في أي صف. للقراءة فقط. يطابق GET /admin/used-assertions."
   },
   "stsmetadata.endpoints./admin-api/error-codes.what": {
-    "en": "5ae23deae618391b",
-    "text": "NON-SPEC. الجدول المركزي لكل شرط إخفاق يمكن أن تنتجه هذه الخدمة، STS-<SUBSYSTEM>-<NNNN>، كـ JSON: كل رمز مع نظامه الفرعي، وما أخفق، وما يُقال للعميل بمفردات بروتوكوله، وكم صفًا يحمل سجل التدقيق المحتفظ به ذلك الرمز في نطاق الثقة هذا — مُرشَّحًا بالنظام الفرعي والنص و?seen=1، ومُصفَّحًا بـ ?page= و?per=. لا يُرسل الرمز إلى عميل أبدًا: هو على صف التدقيق وفي سطر السجل فقط. للقراءة فقط — الجدول مصدر. يطابق GET /admin/error-codes؛ والجدول نفسه هو docs/v1.2.x/error-codes.md."
+    "en": "0cc641fe766a5ee0",
+    "text": "NON-SPEC. الجدول المركزي لكل شرط إخفاق يمكن أن تنتجه هذه الخدمة، STS-<SUBSYSTEM>-<NNNN>، كـ JSON: كل رمز مع نظامه الفرعي، وما أخفق، وما يُقال للعميل بمفردات بروتوكوله، وكم صفًا يحمل سجل التدقيق المحتفظ به ذلك الرمز في نطاق الثقة هذا — مُرشَّحًا بالنظام الفرعي والنص و?seen=1، ومُصفَّحًا بـ ?page= و?per=. لا يُرسل الرمز إلى عميل أبدًا: هو على صف التدقيق وفي سطر السجل فقط. للقراءة فقط — الجدول مصدر. يطابق GET /admin/error-codes؛ والجدول نفسه هو docs/v1.3.x/error-codes.md."
   },
   "stsmetadata.endpoints./admin-api/audit-export.what": {
     "en": "c975b83632fa12f4",
@@ -3422,6 +3414,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "يضبط ملف تعريف ارتباط المُختار، ويكتب preferredLanguage لشخص سجّل دخوله، ويعود إلى الصفحة برمز 303"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "متابعة قفزة بروتوكول موقوفة (#2982، ASVS 5.0.0 3.7.3). الصفحة التي تتوقف عندها القفزة أثناء تشغيل security.protocolLeavingNotice ترسل إلى هنا تذكرة وضعت عليها هذه الخدمة MAC على النطاق (realm) والجلسة والعنوان؛ ومربع \"لا تسأل مرة أخرى\" المحدد يحفظ أصل العنوان حتى لا تُسأل هذه الجلسة عنه مرة أخرى (security.leavingNoticeRemember). يُرفض من موقع آخر (STS-AUTHN-0643)، ومن دون جلسة مسجّلة الدخول (STS-AUTHN-0644)، ومع تذكرة لا تخص هذه الجلسة (STS-AUTHN-0645). لا يقبل أي عنوان يسمّيه المتصل، لذا فهو ليس أداة إعادة توجيه."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "يحفظ أصل الوجهة في جلسة تسجيل الدخول عندما يكون المربع محددًا، ويرسل المتصفح بـ 303 (أو بـ 307 لنموذج الشريك)"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

@@ -57,7 +57,7 @@
 // So the row's `dflt` is the floor beneath every layer. It is not "a constant
 // buried in a module" — the thing the refusal was written against — because
 // it is the same `dflt` /admin/config, GET /admin-api/config, the OpenAPI
-// document and docs/v1.2.x/configuration.md already publish as the default,
+// document and docs/v1.3.x/configuration.md already publish as the default,
 // and a value taken from it is reported with `source: 'default'`, by name,
 // on every one of those surfaces. What the floor costs is reported too:
 //
@@ -468,7 +468,7 @@ try {
       '— the defaults file ' + DEFAULTS_FILE + ' is there and could not be ' +
       'loaded: ' + ((err && err.message) || err) + '\nRemove it to run on ' +
       'this image\'s own defaults, or replace it with the one the image ' +
-      'ships (see docs/v1.2.x/configuration.md, *Upgrading with a ' +
+      'ships (see docs/v1.3.x/configuration.md, *Upgrading with a ' +
       'mounted env/*).\n');
     process.exit(1);
   }
@@ -1404,7 +1404,7 @@ const SETTINGS = [
   // what a caller reaches BEFORE it trusts anything. The certificate is generated at every start (and certified under
   // this service's Root, which a caller does not hold yet either), so the first
   // fetch has to be made without verification (`curl -k`), which is the
-  // ordinary bootstrap for a mock and is stated in docs/v1.2.x/tls.md rather
+  // ordinary bootstrap for a mock and is stated in docs/v1.3.x/tls.md rather
   // than left to be discovered.
   { key: 'global.https', group: 'Global', label: 'HTTPS on the main port',
     env: 'STS_HTTPS', type: 'bool', derived: true,
@@ -5519,7 +5519,8 @@ const SETTINGS = [
                  'and metadata, RFC 7522 assertions, partner assertions and ' +
                  'WS-Security. **Empty, the default, accepts everything it ' +
                  'otherwise verifies**, except that product mode refuses a ' +
-                 'weak method (RIPEMD-160) unless this list names it. ' +
+                 'weak method (RIPEMD-160, SHA-224, SHA3-224) unless this ' +
+                 'list names it. ' +
                  '`saml.allowSha1Signatures` still decides SHA-1, and a ' +
                  'listed SHA-1 method is refused while it is off.' },
   { key: 'saml.acceptedDigestAlgorithms', group: 'Signing algorithms',
@@ -5530,7 +5531,8 @@ const SETTINGS = [
     ordered: true,
     description: 'The XML DigestMethods this realm accepts. **Empty, the ' +
                  'default, accepts every one it computes**, except that ' +
-                 'product mode refuses RIPEMD-160 unless this list names it. ' +
+                 'product mode refuses a weak digest (RIPEMD-160, SHA-224, ' +
+                 'SHA3-224) unless this list names it. ' +
                  '`saml.allowSha1Signatures` still decides SHA-1.' },
   { key: 'vc.cryptosuites', group: 'Signing algorithms',
     label: 'Data Integrity suites signed with',
@@ -15055,7 +15057,7 @@ const SETTINGS = [
   // section 5.2.2 asks exactly this of a server, and it is the default for
   // every listener rather than a FAPI switch, because a cipher suite is a
   // property of the SOCKET and a profile is a property of a realm. A weaker
-  // list stays settable; docs/v1.2.x/tls.md says what that costs.
+  // list stays settable; docs/v1.3.x/tls.md says what that costs.
   { key: 'tls.ciphers', group: 'TLS', label: 'TLS 1.2 cipher list',
     env: 'STS_TLS_CIPHERS', type: 'string',
     dflt: 'ECDHE-ECDSA-AES128-GCM-SHA256:' +
@@ -15512,6 +15514,32 @@ const SETTINGS = [
                  'store meanwhile; after that it goes on without it, and a ' +
                  'revocation check that needs the chain answers as it would ' +
                  'for a chain it cannot build. 0 never waits.' },
+
+  // THE ESCAPE FROM #3070 (#3081, rcbj 2026-12-20: "give product an escape
+  // setting for SHA-224 client certificates"). Off in every mode; on, it
+  // admits in product what #3070 demoted, at every door it demoted it, with
+  // a warning (STS-TLS-0105). `common/crypto.js`,
+  // `admit224BitClientSignature()`, is the one place it is read. Per
+  // process, as every tls.* row: the listeners belong to no realm.
+  { key: 'tls.acceptSha224ClientCertificates', group: 'TLS',
+    label: 'Accept client certificates signed over SHA-224',
+    env: 'STS_TLS_ACCEPT_SHA224_CLIENT_CERTIFICATES', type: 'bool',
+    dflt: false, runtime: true, perProcess: true,
+    description: 'Whether product mode accepts a TLS client certificate ' +
+                 'chain in which the leaf, or a certificate above it other ' +
+                 'than the anchor, is signed over SHA-224 or SHA3-224, a ' +
+                 'hash with 112 bits of collision resistance where a ' +
+                 'signature needs 256 (ASVS 5.0.0 11.4.3). Off, the ' +
+                 'default, such a chain is treated as unverified ' +
+                 '(STS-TLS-0104), such an X509-SVID is refused ' +
+                 '(STS-SPIFFE-0160) and such a forwarded certificate is ' +
+                 'refused. On, all three accept it, and each certificate ' +
+                 'accepted this way is logged once as weak (STS-TLS-0105). ' +
+                 'It exists only for a partner whose certificate authority ' +
+                 'cannot yet re-issue with SHA-256 or better: leave it off, ' +
+                 'and turn it off again once the partner has re-issued. ' +
+                 'Development mode accepts these chains whatever this ' +
+                 'setting says.' },
 
   { key: 'tls.trustAnchorsFile', group: 'TLS',
     label: 'Client certificate trust anchors file',
@@ -18003,7 +18031,7 @@ const SETTINGS = [
   // off the one thing this setting does control.
   //
   // What it cost is worth recording, because it was invisible from every
-  // direction: ldap_server.js's own header, docs/v1.2.x/ldap.md,
+  // direction: ldap_server.js's own header, docs/v1.3.x/ldap.md,
   // docs/mock-sts.md and tests/api_ldap.js all said "on by default", so a
   // directory that stayed empty after somebody signed in read as a broken hook
   // rather than as a setting doing exactly what it was set to.
@@ -18802,7 +18830,7 @@ const SETTINGS = [
   // which (a SAML entityID, a WS-Trust AppliesTo, a Kerberos SPN, this
   // service's own seeded ones) never declare an access type and never get
   // a policy. So this stays an ordinary row — in env/defaults.js, on the
-  // console, in docs/v1.2.x/configuration.md as the value it is — rather
+  // console, in docs/v1.3.x/configuration.md as the value it is — rather
   // than a fifth exemption from the refusal of a row with no value. An operator
   // who raises applications.max raises this beside it when those
   // applications will enforce fine-grained authorization; the refusal
@@ -20936,7 +20964,7 @@ const SETTINGS = [
                  'digest, and a browser this person has never signed in ' +
                  'from is the signal new-device (x2). A browser fingerprint ' +
                  'is personal data: complete the privacy impact assessment ' +
-                 'in docs/v1.2.x/risk-scoring.md, and tell the people who ' +
+                 'in docs/v1.3.x/risk-scoring.md, and tell the people who ' +
                  'sign in, ' +
                  'before turning it on. Per realm, like every setting.' },
 
@@ -20949,10 +20977,28 @@ const SETTINGS = [
                  'P6, NIST SP 800-63B section 3.1.1.2): the first five ' +
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
-                 'itself never leaves this service. An unreachable API sets ' +
-                 'the password unscreened rather than refusing it. Also ' +
-                 'asked at sign-in (risk.breachCheckAtSignIn). Development ' +
-                 'mode checks no password.' },
+                 'itself never leaves this service. A password on the ' +
+                 'bundled list of the ten thousand most common passwords ' +
+                 'is refused without asking, so screening still works ' +
+                 'with no outbound access. An unreachable API sets the ' +
+                 'password unscreened rather than refusing it, unless ' +
+                 'risk.breachCheckFailClosed is on. Also asked at sign-in ' +
+                 '(risk.breachCheckAtSignIn). Development mode checks no ' +
+                 'password.' },
+
+  { key: 'risk.breachCheckFailClosed', group: 'Risk',
+    label: 'Refuse a password the breach service could not check',
+    env: 'STS_RISK_BREACH_CHECK_FAIL_CLOSED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Off, the default in every mode, a password being set ' +
+                 'while risk.breachApiUrl does not answer is set ' +
+                 'unscreened (STS-AUTHN-0224) once it has passed the ' +
+                 'bundled list of common passwords, so an outage never ' +
+                 'stops anybody changing a password. On, it is refused ' +
+                 'with a sentence asking to try again (STS-AUTHN-0646), ' +
+                 'and nobody can set a password while the service is ' +
+                 'unreachable. Only with risk.breachCheck on, in product ' +
+                 'mode.' },
 
   { key: 'risk.breachCheckAtSignIn', group: 'Risk',
     label: 'Ask a breached password to be changed at sign-in',
@@ -25096,7 +25142,7 @@ const SETTINGS = [
                  'MailFrom address of a connected domain in Azure, the ' +
                  'impersonated mailbox (or one of its send-as aliases) for ' +
                  'Gmail — and SPF, DKIM and DMARC for its domain are ' +
-                 'docs/v1.2.x/mail.md\'s subject.' },
+                 'docs/v1.3.x/mail.md\'s subject.' },
   { key: 'mail.fromName', group: 'Mail', label: 'From display name',
     env: 'STS_MAIL_FROM_NAME', type: 'string', dflt: '', runtime: true,
     description: 'The display name beside the From address. Empty means ' +
@@ -25227,7 +25273,7 @@ const SETTINGS = [
                  '8301) or `ed25519-sha256` (RFC 8463). Many receivers still ' +
                  'verify only RSA, so a domain moving to Ed25519 publishes ' +
                  'both and signs twice elsewhere. DKIM has no post-quantum ' +
-                 'algorithm registered yet; docs/v1.2.x/mail.md says so.' },
+                 'algorithm registered yet; docs/v1.3.x/mail.md says so.' },
   { key: 'mail.dkimKeyProvider', group: 'Mail',
     label: 'Where the DKIM private key is read from',
     env: 'STS_MAIL_DKIM_KEY_PROVIDER', type: 'enum',
@@ -25493,7 +25539,7 @@ const SETTINGS = [
                  'import or a provisioning feed wrote, and nobody ever ' +
                  'proved, is not somewhere to send it. **Turning it off is a ' +
                  'weaker setting**, for a directory whose addresses are ' +
-                 'trusted as written; docs/v1.2.x/mail.md carries the ' +
+                 'trusted as written; docs/v1.3.x/mail.md carries the ' +
                  'warning.' },
   // #64: THE RECOVERY CODE A SELF-SERVICE RESET ASKS FOR, beside the
   // username and the address. On by default (rcbj's D4).
@@ -25509,7 +25555,7 @@ const SETTINGS = [
                  'weaker setting**: the form goes back to one field (a ' +
                  'username or the address), and a reset is then as strong ' +
                  'as the mailbox it goes to — which NIST SP 800-63B-4 allows ' +
-                 'for recovery, and which docs/v1.2.x/mail.md warns about. ' +
+                 'for recovery, and which docs/v1.3.x/mail.md warns about. ' +
                  'A person ' +
                  'who holds no recovery codes cannot reset their password ' +
                  'themselves while it is on; an administrator can.' },
@@ -27220,6 +27266,84 @@ function valueWithout(where, key) {
 const overrides = {};
 
 // ---------------------------------------------------------------------------
+// THE STORED SETTINGS THIS PROCESS REFUSED, BY SCOPE (#3127).
+//
+// A stored override that is not a valid value of its row, or names no row, is
+// reported (STS-CORE-0008) and left in the store. It is in no override map,
+// so a flush read it as one CLEARED HERE and deleted it with the next
+// unrelated change. This says which those are: the service's under '', a
+// realm's under its id. persistence.js neither writes nor deletes a key named
+// here. A key leaves by a decision made here, a set or a clear, and the whole
+// scope is replaced whenever the stored settings are applied again.
+// ---------------------------------------------------------------------------
+const refusedStored = new Map();
+
+/**
+ * Records which stored overrides of one scope were refused, replacing what
+ * was recorded for it.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param keys - the refused keys; none forgets the scope
+ */
+function noteRefusedStored(realmId, keys) {
+  log.debug("Entering noteRefusedStored().");
+  const scope = String(realmId || '');
+  if (keys && keys.length) {
+    refusedStored.set(scope, new Set(keys));
+  } else {
+    refusedStored.delete(scope);
+  }
+  log.debug("Leaving noteRefusedStored().");
+}
+
+/**
+ * The stored overrides of one scope that were refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @returns their keys
+ */
+function refusedStoredKeys(realmId) {
+  log.debug("Entering refusedStoredKeys().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving refusedStoredKeys().");
+  return held ? Array.from(held) : [];
+}
+
+/**
+ * Whether one stored override was refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @returns true when it was
+ */
+function isRefusedStored(realmId, key) {
+  log.debug("Entering isRefusedStored().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving isRefusedStored().");
+  return !!held && held.has(key);
+}
+
+/**
+ * Marks one stored override refused, or decided: set or cleared here.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @param refused - true to mark it, false once it is decided
+ */
+function markRefusedStored(realmId, key, refused) {
+  log.debug("Entering markRefusedStored().");
+  const scope = String(realmId || '');
+  const held = refusedStored.get(scope) || new Set();
+  if (refused) {
+    held.add(key);
+  } else {
+    held.delete(key);
+  }
+  noteRefusedStored(scope, Array.from(held));
+  log.debug("Leaving markRefusedStored().");
+}
+
+// ---------------------------------------------------------------------------
 // THE VALUES DELIVERED AS FILES AT START (#254, 2026-10-06), by key, raw.
 //
 // `common/delivered_secrets.ts` fills this once, in the front process, before
@@ -28575,15 +28699,19 @@ function rememberOverride(realm, key, where) {
     return;
   }
   const had = Object.prototype.hasOwnProperty.call(where, key);
+  // `refused`: a stored value left alone (#3127), which it is again if this
+  // write is undone.
+  const refused = isRefusedStored(realm ? realm.id : null, key);
   if (realm) {
     writeScope.remember('r', realm.id + '\u0000' + key, had
-      ? { field: key, present: true, value: snapValue(where[key]) }
-      : { field: key, present: false });
+      ? { field: key, present: true, value: snapValue(where[key]),
+          refused: refused }
+      : { field: key, present: false, refused: refused });
     return;
   }
   writeScope.remember('s', key, had
-    ? { present: true, value: snapValue(where[key]) }
-    : { present: false });
+    ? { present: true, value: snapValue(where[key]), refused: refused }
+    : { present: false, refused: refused });
 }
 
 function setOverride(key, raw) {
@@ -28648,6 +28776,7 @@ function setOverride(key, raw) {
   } else {
     overrides[key] = raw;
   }
+  markRefusedStored(realm ? realm.id : null, key, false);
   // Before the log line, so that a change to the level is in force for the
   // line that announces it rather than one line late.
   applyLogLevel();
@@ -28698,7 +28827,10 @@ function clearOverride(key) {
   // runtime override, and is left alone.
   const realm = realmFor(key);
   const where = realm ? realm.overrides : overrides;
-  if (!Object.prototype.hasOwnProperty.call(where, key)) {
+  // A stored value this process refused is in no map, and clearing it is how
+  // it leaves the store (#3127).
+  const refused = isRefusedStored(realm ? realm.id : null, key);
+  if (!refused && !Object.prototype.hasOwnProperty.call(where, key)) {
     log.debug("Leaving clearOverride(). Nothing was overridden.");
     return errorCodes.mark({ ok: false, errors: ['"' + key + '" has no ' +
       (realm ? 'value set in the "' + realm.id + '" realm' :
@@ -28716,6 +28848,7 @@ function clearOverride(key) {
   const shape = claimShapeBefore(key);
   rememberOverride(realm, key, where);
   delete where[key];
+  markRefusedStored(realm ? realm.id : null, key, false);
   applyLogLevel();
   log.info('config: ' + key + ' is back to its ' + sourceOf(key) + ' value' +
            (realm ? ' in the "' + realm.id + '" realm.' : '.'));
@@ -28757,11 +28890,15 @@ function clearAllOverrides() {
                              'STS-PKI-0215');
     }
   }
-  const keys = Object.keys(where);
+  // The stored values this process refused go with the rest (#3127).
+  const scope = realm ? realm.id : null;
+  const keys = Array.from(new Set(Object.keys(where)
+    .concat(refusedStoredKeys(scope))));
   keys.forEach(function (key) {
     rememberOverride(realm, key, where);
     delete where[key];
   });
+  noteRefusedStored(scope, []);
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -28794,6 +28931,7 @@ function restorePersistedOverride(key, image) {
   } else {
     delete overrides[key];
   }
+  markRefusedStored(null, key, !!image.refused);
   applyLogLevel();
   log.debug("Leaving restorePersistedOverride().");
 }
@@ -28865,6 +29003,7 @@ function persistableOverrides() {
 function applyPersistedOverrides(saved) {
   log.debug("Entering applyPersistedOverrides().");
   const applied = [];
+  const refused = [];
   // ------------------------------------------------------------------------
   // WHAT EACH VALUE IS, NOT WHAT IS BESIDE IT (GitHub Actions run
   // 45454368120): checkStoredOverride(), the realm path's check since run
@@ -28891,11 +29030,13 @@ function applyPersistedOverrides(saved) {
                'config: the saved override for "' + key + '" was not ' +
                'applied: ' + problem + ' It is left in the store; nothing is ' +
                'deleted on the strength of one start refusing it.');
+      refused.push(key);
       return;
     }
     overrides[key] = saved[key];
     applied.push(key);
   });
+  noteRefusedStored(null, refused);
   // ------------------------------------------------------------------------
   // AND WHAT IS NO LONGER THERE IS CLEARED (2026-09-08). This function used to
   // only ADD, which is correct at STARTUP — `overrides` is empty then, so
@@ -29711,6 +29852,10 @@ module.exports = {
   REPLACED_SETTINGS: REPLACED_SETTINGS,
   setOverride: setOverride,
   restorePersistedOverride: restorePersistedOverride,
+  noteRefusedStored: noteRefusedStored,
+  refusedStoredKeys: refusedStoredKeys,
+  isRefusedStored: isRefusedStored,
+  markRefusedStored: markRefusedStored,
   setDelivered: setDelivered,
   clearOverride: clearOverride,
   // What a setting is for the PROCESS, the realm layer set aside (#99, #472:

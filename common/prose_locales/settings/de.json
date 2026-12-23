@@ -2172,16 +2172,16 @@
     "text": "Akzeptierte XML-Algorithmen"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "f07a60b578ecd560",
-    "text": "Die XML-SignatureMethods, die dieser Vertrauensbereich akzeptiert, bei SP-Anfragen und Metadaten, Assertions nach RFC 7522, Partner-Assertions und WS-Security. **Leer, der Standard, akzeptiert alles, was er sonst prüft.** Im Produktmodus wird jedoch eine schwache Methode (RIPEMD-160) abgelehnt, sofern diese Liste sie nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1, und eine aufgeführte SHA-1-Methode wird abgelehnt, solange es aus ist."
+    "en": "489aab85994dfd63",
+    "text": "Die XML-SignatureMethods, die dieser Vertrauensbereich akzeptiert, bei SP-Anfragen und Metadaten, Assertions nach RFC 7522, Partner-Assertions und WS-Security. **Leer, der Standard, akzeptiert alles, was er sonst prüft.** Im Produktmodus wird jedoch eine schwache Methode (RIPEMD-160, SHA-224, SHA3-224) abgelehnt, sofern diese Liste sie nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1, und eine aufgeführte SHA-1-Methode wird abgelehnt, solange es aus ist."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Akzeptierte XML-Digests"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "3475a8dc85b29c68",
-    "text": "Die XML-DigestMethods, die dieser Vertrauensbereich akzeptiert. **Leer, der Standard, akzeptiert jeden, den er berechnet.** Im Produktmodus wird jedoch RIPEMD-160 abgelehnt, sofern diese Liste es nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1."
+    "en": "a436dda86f1a984a",
+    "text": "Die XML-DigestMethods, die dieser Vertrauensbereich akzeptiert. **Leer, der Standard, akzeptiert jeden, den er berechnet.** Im Produktmodus wird jedoch ein schwacher Digest (RIPEMD-160, SHA-224, SHA3-224) abgelehnt, sofern diese Liste ihn nicht nennt. `saml.allowSha1Signatures` entscheidet weiterhin über SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
@@ -7559,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Eine fortgesetzte TLS-Sitzung übergibt diesem Dienst nur das Clientzertifikat; die Kette, die ihr vollständiger Handshake geprüft hat, wird von dem Knoten repliziert, der sie gesehen hat. Wenn eine Sitzung hier fortgesetzt wird, bevor diese Kette eingetroffen ist, wartet eine Anfrage bis zu dieser Zahl von Millisekunden darauf und zieht unterdessen den Store; danach fährt sie ohne sie fort, und eine Sperrprüfung, die die Kette braucht, antwortet so, wie sie es bei einer Kette täte, die sie nicht aufbauen kann. 0 wartet niemals."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Mit SHA-224 signierte Client-Zertifikate akzeptieren"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "Ob der Produktmodus eine TLS-Client-Zertifikatskette akzeptiert, in der das Endzertifikat oder ein Zertifikat darüber außer dem Vertrauensanker über SHA-224 oder SHA3-224 signiert ist – ein Hash mit 112 Bit Kollisionsresistenz, wo eine Signatur 256 braucht (ASVS 5.0.0 11.4.3). Ausgeschaltet, die Voreinstellung, gilt eine solche Kette als nicht verifiziert (STS-TLS-0104), eine solche X509-SVID wird abgelehnt (STS-SPIFFE-0160), und ein solches weitergeleitetes Zertifikat wird abgelehnt. Eingeschaltet akzeptieren alle drei es, und jedes so akzeptierte Zertifikat wird einmal als schwach protokolliert (STS-TLS-0105). Die Einstellung gibt es nur für einen Partner, dessen Zertifizierungsstelle noch nicht mit SHA-256 oder besser neu ausstellen kann: Lassen Sie sie aus, und schalten Sie sie wieder aus, sobald der Partner neu ausgestellt hat. Der Entwicklungsmodus akzeptiert diese Ketten unabhängig von dieser Einstellung."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Datei der Vertrauensanker für Clientzertifikate"
@@ -10840,16 +10848,24 @@
     "text": "Den Browser bei der Anmeldung per Fingerabdruck erkennen"
   },
   "risk.fingerprinting|description": {
-    "en": "c6db23a8c4d1999b",
-    "text": "STANDARDMÄSSIG AUS (#62 P6). Ein führt der Anmeldebildschirm ein Skript aus, FingerprintJS (MIT; es sendet nirgends etwas hin), das aus dem, was der Browser preisgibt, eine Kennung berechnet und sie in das Formular setzt; der Dienst behält nur einen geschlüsselten Digest, und ein Browser, von dem aus diese Person sich noch nie angemeldet hat, ist das Signal new-device (x2). Ein Browser-Fingerabdruck ist ein personenbezogenes Datum: Schließen Sie die Datenschutz-Folgenabschätzung in docs/v1.2.x/risk-scoring.md ab und informieren Sie die Personen, die sich anmelden, bevor Sie ihn einschalten. Je Vertrauensbereich, wie jede Einstellung."
+    "en": "8a22f27da3a33b19",
+    "text": "STANDARDMÄSSIG AUS (#62 P6). Ein führt der Anmeldebildschirm ein Skript aus, FingerprintJS (MIT; es sendet nirgends etwas hin), das aus dem, was der Browser preisgibt, eine Kennung berechnet und sie in das Formular setzt; der Dienst behält nur einen geschlüsselten Digest, und ein Browser, von dem aus diese Person sich noch nie angemeldet hat, ist das Signal new-device (x2). Ein Browser-Fingerabdruck ist ein personenbezogenes Datum: Schließen Sie die Datenschutz-Folgenabschätzung in docs/v1.3.x/risk-scoring.md ab und informieren Sie die Personen, die sich anmelden, bevor Sie ihn einschalten. Je Vertrauensbereich, wie jede Einstellung."
   },
   "risk.breachCheck|label": {
     "en": "8b4443cd88527e75",
     "text": "Passwörter ablehnen, die aus Datenpannen bekannt sind"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+    "en": "8a3d4d385f3409ba",
+    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf der mitgelieferten Liste der zehntausend häufigsten Passwörter wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Ein Passwort ablehnen, das der Datenleck-Dienst nicht prüfen konnte"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Aus, die Voreinstellung in jedem Modus: Ein Passwort, das gesetzt wird, während risk.breachApiUrl nicht antwortet, wird ungeprüft gesetzt (STS-AUTHN-0224), sobald es die mitgelieferte Liste häufiger Passwörter bestanden hat, sodass ein Ausfall niemanden daran hindert, ein Passwort zu ändern. Ein, wird es mit einem Satz abgelehnt, der bittet, es erneut zu versuchen (STS-AUTHN-0646), und niemand kann ein Passwort setzen, solange der Dienst unerreichbar ist. Nur mit risk.breachCheck ein, im Produktmodus."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",
@@ -13492,8 +13508,8 @@
     "text": "Absenderadresse"
   },
   "mail.from|description": {
-    "en": "516eba44a1ff7127",
-    "text": "Die Adresse, von der jede Nachricht gesendet wird. Leer bedeutet `no-reply@` und danach die DNS-Domäne des Vertrauensbereichs. Der Anbieter muss berechtigt sein, als diese Adresse zu senden: eine verifizierte Identität in SES, eine MailFrom-Adresse einer verbundenen Domäne in Azure, das nachgeahmte Postfach (oder einer seiner Senden-als-Aliase) bei Gmail — und SPF, DKIM und DMARC für seine Domäne sind das Thema von docs/v1.2.x/mail.md."
+    "en": "9dcc1eecebfc77b1",
+    "text": "Die Adresse, von der jede Nachricht gesendet wird. Leer bedeutet `no-reply@` und danach die DNS-Domäne des Vertrauensbereichs. Der Anbieter muss berechtigt sein, als diese Adresse zu senden: eine verifizierte Identität in SES, eine MailFrom-Adresse einer verbundenen Domäne in Azure, das nachgeahmte Postfach (oder einer seiner Senden-als-Aliase) bei Gmail — und SPF, DKIM und DMARC für seine Domäne sind das Thema von docs/v1.3.x/mail.md."
   },
   "mail.fromName|label": {
     "en": "54fc2703a4957936",
@@ -13628,8 +13644,8 @@
     "text": "DKIM-Algorithmus"
   },
   "mail.dkimAlgorithm|description": {
-    "en": "ad612be778028551",
-    "text": "`rsa-sha256` (RFC 6376; ein Schlüssel mit 2048 Bit oder größer, nach RFC 8301) oder `ed25519-sha256` (RFC 8463). Viele Empfänger prüfen noch nur RSA, eine Domäne, die auf Ed25519 wechselt, veröffentlicht also beide und signiert anderswo zweimal. DKIM hat noch keinen registrierten Post-Quantum-Algorithmus; docs/v1.2.x/mail.md sagt das."
+    "en": "e6d33cf4172a7c6e",
+    "text": "`rsa-sha256` (RFC 6376; ein Schlüssel mit 2048 Bit oder größer, nach RFC 8301) oder `ed25519-sha256` (RFC 8463). Viele Empfänger prüfen noch nur RSA, eine Domäne, die auf Ed25519 wechselt, veröffentlicht also beide und signiert anderswo zweimal. DKIM hat noch keinen registrierten Post-Quantum-Algorithmus; docs/v1.3.x/mail.md sagt das."
   },
   "mail.dkimKeyProvider|label": {
     "en": "7e4fc266794b62d9",
@@ -13892,16 +13908,16 @@
     "text": "Selbstbedientes Zurücksetzen braucht eine verifizierte Adresse"
   },
   "mail.resetRequiresVerifiedAddress|description": {
-    "en": "67e012b0195da1cf",
-    "text": "Einen Link zum selbstbedienten Zurücksetzen nur an eine Adresse senden, die die Person VERIFIZIERT hat (ein Link, dem sie von dort aus gefolgt ist). Standardmäßig an, weil der Link das Konto ist: eine Adresse, die ein Import oder ein Bereitstellungsfeed geschrieben hat und die niemand je nachgewiesen hat, ist kein Ort, wohin man ihn sendet. **Das Ausschalten ist eine schwächere Einstellung**, für ein Verzeichnis, dessen Adressen so vertraut werden, wie sie geschrieben stehen; docs/v1.2.x/mail.md trägt die Warnung."
+    "en": "94b99c48b401c71a",
+    "text": "Einen Link zum selbstbedienten Zurücksetzen nur an eine Adresse senden, die die Person VERIFIZIERT hat (ein Link, dem sie von dort aus gefolgt ist). Standardmäßig an, weil der Link das Konto ist: eine Adresse, die ein Import oder ein Bereitstellungsfeed geschrieben hat und die niemand je nachgewiesen hat, ist kein Ort, wohin man ihn sendet. **Das Ausschalten ist eine schwächere Einstellung**, für ein Verzeichnis, dessen Adressen so vertraut werden, wie sie geschrieben stehen; docs/v1.3.x/mail.md trägt die Warnung."
   },
   "mail.resetRequiresBackupCode|label": {
     "en": "addd650807ec39b2",
     "text": "Selbstbedientes Zurücksetzen braucht einen Wiederherstellungscode"
   },
   "mail.resetRequiresBackupCode|description": {
-    "en": "7ead107e5d7bd5f5",
-    "text": "Das Formular für das vergessene Passwort fragt nach dem BENUTZERNAMEN, der verifizierten ADRESSE auf dem Konto und einem der WIEDERHERSTELLUNGSCODES der Person und sendet einen Link zum Zurücksetzen nur, wenn alle drei stimmen — der Code ist dann verbraucht. Jede Kombination wird mit demselben Satz beantwortet. **Das Ausschalten ist eine schwächere Einstellung**: das Formular geht auf ein Feld zurück (ein Benutzername oder die Adresse), und ein Zurücksetzen ist dann so stark wie das Postfach, an das es geht — was NIST SP 800-63B-4 für die Wiederherstellung zulässt und wovor docs/v1.2.x/mail.md warnt. Eine Person, die keine Wiederherstellungscodes besitzt, kann ihr Passwort nicht selbst zurücksetzen, solange es an ist; ein Administrator kann es."
+    "en": "4980a22fbeec97ac",
+    "text": "Das Formular für das vergessene Passwort fragt nach dem BENUTZERNAMEN, der verifizierten ADRESSE auf dem Konto und einem der WIEDERHERSTELLUNGSCODES der Person und sendet einen Link zum Zurücksetzen nur, wenn alle drei stimmen — der Code ist dann verbraucht. Jede Kombination wird mit demselben Satz beantwortet. **Das Ausschalten ist eine schwächere Einstellung**: das Formular geht auf ein Feld zurück (ein Benutzername oder die Adresse), und ein Zurücksetzen ist dann so stark wie das Postfach, an das es geht — was NIST SP 800-63B-4 für die Wiederherstellung zulässt und wovor docs/v1.3.x/mail.md warnt. Eine Person, die keine Wiederherstellungscodes besitzt, kann ihr Passwort nicht selbst zurücksetzen, solange es an ist; ein Administrator kann es."
   },
   "mail.verificationTtlMinutes|label": {
     "en": "49c2a4b66ba8a448",

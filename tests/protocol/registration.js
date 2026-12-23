@@ -550,14 +550,28 @@ async function pendingDoors() {
     { action: 'login', username: who, password: '', webauthn_only: '1' },
     {});
   // In product a name with no passkey is answered with a decoy assertion
-  // ceremony before anything else is asked (ASVS 6.3.8), so there the
-  // check is that no session comes of it; in development the refusal is
-  // the registration status, which the control below shows.
+  // ceremony before anything else is asked (ASVS 6.3.8): `next: mfa`, step
+  // `webauthn`, and a location that is the ceremony's own page — not the
+  // request's redirect (#3024: the check said no location at all, which
+  // the ceremony always has). So there the check is that no session comes
+  // of it, and that a name nobody holds is answered the same way, so the
+  // answer says nothing about the pending person. In development the
+  // refusal is the registration status, which the control below shows.
+  const nobody = product ? await authnSignin.submit(site(),
+    await authorizeAt(), { action: 'login', username: 'reg-nobody-' + STAMP,
+      password: '', webauthn_only: '1' }, {}) : null;
   check('P2. a passwordless start for a pending person is refused',
     function () {
       if (product) {
-        assert.ok(passwordless.next !== 'redirect' && !passwordless.location,
-          String(passwordless.text).slice(0, 400));
+        const said = String(passwordless.text).slice(0, 400);
+        assert.notStrictEqual(passwordless.next, 'redirect', said);
+        assert.ok(passwordless.next === 'refused' ||
+          (passwordless.next === 'mfa' && passwordless.step === 'webauthn' &&
+           /\/authn\/webauthn\?/.test(String(passwordless.location || ''))),
+          said);
+        assert.strictEqual(passwordless.next, nobody.next,
+          said + ' / ' + String(nobody.text).slice(0, 400));
+        assert.strictEqual(passwordless.step, nobody.step, said);
       } else {
         assert.strictEqual(passwordless.next, 'refused',
           String(passwordless.text).slice(0, 400));
@@ -685,7 +699,11 @@ async function reviewCases() {
     { key: 'mail.ratePerCategory', value: '5' });
   assert.strictEqual(ceiling.status, HttpStatus.OK,
     ceiling.text.slice(0, 300));
-  const repeated = 'reg-again-' + STAMP;
+  // AN ADDRESS NOTHING ELSE IN THIS JOB MAILS (#3024): the ceiling counts
+  // every sign-up mail to the mailbox in the hour, and `reg-again-` already
+  // had one from the step-2 collision in main(), so the fifth of these
+  // posts — not the sixth — met the ceiling and its link never came.
+  const repeated = 'reg-ceiling-' + STAMP;
   const repeatedAt = repeated + '@registration.test';
   let lastMailed = '';
   for (let k = 0; k < 5; k++) {

@@ -66,7 +66,7 @@ and ML-KEM on node's OpenSSL) rather than on `@noble/post-quantum`;
 | `xmldsig.js` | **XML Signature and XML Encryption, and since 2026-08-27 the signer behind every signed document this service emits.** It is not a library somebody found — it is the OTHER END of most of these exchanges: the debugger signs, verifies, encrypts and decrypts with this exact file on its WS-Trust, SAML and Digital Signature pages. Both ends of a SAML exchange now canonicalize with the same code, which matters because a disagreement about c14n is invisible until it is a signature that verifies on one side and not the other. |
 | `openpgp_engine.js` | **openpgp.js, wrapped (#1955 P6, rcbj's D3)**: read ONE public key (never a secret one), describe it, verify a cleartext signature by a signing-capable key of it (exactly one signature, the signer and creation time taken from the one that verified), encrypt to it; `describeKey()` lists every key of it that would sign or be encrypted to, so the policy judges them all. `openpgp_pqc.js` (RFC 9980) believes a binding, a revocation (0x20, 0x28, 0x30), key flags or an expiry only from a signature the primary key verifiably made, and `encryptTo()` encrypts only to the subkey `readPublicKey()` chose, never to the first one of an encryption algorithm. Every call gets the engine's own openpgp.js config, so nothing changes or depends on the library's globals — a promise this row made and no call kept until 2026-12-02: `config()` is one frozen object, the library's defaults written out with `minRSABits` 3072 (`crypto.js`'s `OPENPGP_MIN_RSA_BITS`), SHA-1 refused in a message signature, no compression, no version line, and it is passed to every `readKeys()`, `verify()`, `encrypt()`, `generateSessionKey()`, `encryptSessionKey()`, `readMessage()`, `readCleartextMessage()`, `armor()` and key method; `describeKey()` alone reads with no RSA floor, so the realm's rule judges every RSA key (`tests/openpgp_engine_config.js`). `openpgp_pqc.js`'s `verifyCleartext()` reads the stored key again at the instant it is asked (revoked, expired, its flags, created by then), as the classical path asks openpgp.js for a key valid then, and a malformed composite key or signature is one that does not verify, never `unavailable`, which is kept for a runtime with no ML-DSA or SLH-DSA (`tests/openpgp_pqc.js` 11, 12). The library is loaded at the first call. The policy — the algorithm allow list, the challenge, freshness, S/MIME — is `common/crypto.js` section 19, the only file that requires this one (`tests/crypto_centralised.js` refuses `openpgp` anywhere else). |
 | `door_pki.js` | **THE PKI'S DOOR, AND RULE 4's (#2647 P3, 2026-12-11).** `crypto.js` requires it (one line, after `pkcs11.js`) and exports everything in it, so `common/pki.js`, `pki_revocation.js` and `pki_authoring.ts` require no engine: `x509…()` are `x509.js`'s functions, `keyMaterial…()` `key_material.js`'s, `pqcX509…()` and `pqc…()` the post-quantum encodings', and `X509_*`, `KEY_MATERIAL_KEY_ALGS`, `PQC_X509_COMPOSITE_ALGS` and `PQC_SIGNATURE_ALGS` their tables (the same objects). Each forwarder calls the same engine function with the same arguments and returns what it returns, unawaited. The rest are the methods of a cryptographic object a feature module may no longer call itself: a KeyObject's `export()` (`exportSpkiPem()`, `exportSpkiDer()`, `exportJwk()`, `exportPkcs8Pem()`, `exportPem()`, `exportSecretKey()`), `X509Certificate.checkPrivateKey()` (`certificateHoldsPrivateKey()`), and pkijs's CRL, OCSP and PKCS#10 `sign()`/`verify()` (`pkijs…()`). Requires the four engines, bunyan and `config`. `tests/crypto_object_methods.js` holds the callers to it. |
-| `crypto_inventory.js` | **THE CRYPTOGRAPHIC INVENTORY (ASVS 5.0.0 11.1.3, 2026-11-30)**, a table like `algorithm_registry.js` and the second exception to "an engine": every purpose (`ENTRIES`), every function that calls node's crypto, Web Crypto or one of `kerberos/krb5_primitives.js`'s hand-written MD4, MD5, HMAC-MD5 and RC4 with its call counts (`SITES`, `file#function`), every engine required from outside the engine layer (`ENGINE_USES`), every package a service file loads classified by what it does with cryptography (`LIBRARIES`), and every file outside `crypto.js` and this directory that holds any, with where it stands against #453's rule (`OUTSIDE`). Nothing in the service requires it. `tests/crypto_algorithm_inventory.js` holds it to `tests/tools/crypto_discovery.js`'s parse of every service source file IN BOTH DIRECTIONS, counts included, so **a new call of node's crypto anywhere — this directory and `crypto.js` included — owes a row here, and a removed one owes the row's removal**. `node common/crypto_impl/crypto_inventory.js --docs` regenerates `docs/v1.2.x/crypto-inventory.md` between its markers; the test fails when the page differs. |
+| `crypto_inventory.js` | **THE CRYPTOGRAPHIC INVENTORY (ASVS 5.0.0 11.1.3, 2026-11-30)**, a table like `algorithm_registry.js` and the second exception to "an engine": every purpose (`ENTRIES`), every function that calls node's crypto, Web Crypto or one of `kerberos/krb5_primitives.js`'s hand-written MD4, MD5, HMAC-MD5 and RC4 with its call counts (`SITES`, `file#function`), every engine required from outside the engine layer (`ENGINE_USES`), every package a service file loads classified by what it does with cryptography (`LIBRARIES`), and every file outside `crypto.js` and this directory that holds any, with where it stands against #453's rule (`OUTSIDE`). Nothing in the service requires it. `tests/crypto_algorithm_inventory.js` holds it to `tests/tools/crypto_discovery.js`'s parse of every service source file IN BOTH DIRECTIONS, counts included, so **a new call of node's crypto anywhere — this directory and `crypto.js` included — owes a row here, and a removed one owes the row's removal**. `node common/crypto_impl/crypto_inventory.js --docs` regenerates `docs/v1.3.x/crypto-inventory.md` between its markers; the test fails when the page differs. |
 | `biscuit/` | **THIS SERVICE'S OWN BISCUIT V3 ENGINE, IN C (#2413, ASVS 5.0.0 11.2.1).** The GNAP `biscuit` token format's wire format, signature chain, Datalog text parser and printer, authorizer (facts, rules to a fixpoint, origins and scopes, checks, policies, queries, every expression operator, closures, run limits: a time budget read on every expression operation and once more before anything answers, and an operation budget, `max_ops`, that does not depend on the clock) and `.matches()` (a Pike VM, linear time), written from the specification, built by `build-native.sh` as the N-API addon `biscuit.node` in an image build only — hardened (full RELRO, BIND_NOW so every OpenSSL symbol resolves when it loads, stripped, only the N-API entry point exported), and an image build without it FAILS; the product image carries the addon and none of this directory's sources, `fuzz/` or `test/` (the `Dockerfile` removes them and checks). Its signatures are OpenSSL's (EVP Ed25519, ECDSA P-256 with SHA-256) and it links no libcrypto: the symbols resolve against the node binary, the same OpenSSL `crypto.js` uses. `bsc.h` states the three rules every file keeps (one capped arena per call, bounds-checked reads, a depth limit on every recursion); `test/` and `fuzz/` are the tests' own (`tests/biscuit_native_*.js`). Reached only through `crypto.js` (`biscuitMint()`, `biscuitAuthorize()`, `biscuitAttenuate()`, whose contracts did not change when the format switched over in #2413's phase 3; the secret key reaches the addon as raw bytes and is cleansed on both sides), which `tests/crypto_centralised.js` holds; `@biscuit-auth/biscuit-wasm` is a test-only oracle (`tests/tools/biscuit_oracle.js`, the tests' npm package) and is not in the service image. A missing addon refuses every biscuit (`STS-GNAP-0321`) and nothing else. |
 | `door_keys.js` | **This service's own (#2647 P1, 2026-12-11; rcbj: "Everything passes through the crypto module.").** Not an engine of its own: the door through which `common/crypto.js` hands feature modules what they used to take from the engines themselves — certificate key pairs, key algorithms and keystore exports (`key_material.js`), distinguished names, profiles, EKU OIDs and the inspector's reading (`x509.js`), the post-quantum registry (`pqc_x509.js`), post-quantum JOSE keys and tables (`pq_jose.js`), Kerberos's etype tables (`kerberos/krb5_crypto.js`, P2's engine, read here for its tables), RDF canonicalization (`jsonld`, required at the first call: #348) and a pkijs `SignedData.verify()`. Each function is the same engine call with the same arguments; an engine's promise is handed back unawaited. Required by `crypto.js` beside `pkcs11.js` and exported in the `#2647 P1` block at the top of its `module.exports`. The later phases' doors (`door_kerberos`, `door_pki`, `door_kek`, or their names) sit beside it. `tests/crypto_centralised.js` claims 5 to 8 keep feature modules from reaching past it. |
 | `contexts/` | The three JSON-LD contexts `bbs2023.js` reads: the two W3C ones (W3C's, byte for byte) and `iya_identity_v1.json`, this issuer's own since #663. |
@@ -105,7 +105,7 @@ The PKI modules are read from `door_pki.js` (for `common/pki.js`,
 
 ## `algorithm_docs.js`: the registry as a page (#2684)
 
-**`algorithm_docs.js` writes `docs/v1.2.x/supported-algorithms.md` from
+**`algorithm_docs.js` writes `docs/v1.3.x/supported-algorithms.md` from
 `algorithm_registry.js`** (`--docs`), and `tests/supported_algorithms_page.js`
 fails when the page and the registry differ. A row added, renamed or given a
 new spelling there owes a regeneration in the same commit. The page claims
@@ -230,12 +230,16 @@ there was no seam for a disagreement to show at.
 
 ### What it cost to install
 
-**`@noble/curves` and `@noble/hashes`, pinned EXACTLY at `1.4.0`.** `pqc.js`
-requires `@noble/curves/p256` and five more v1 subpaths, which v2 does not
-export — and the pins match the parent's and `tests/package.json`'s, which are
-exact for a reason that now applies here too: a second opinion that floats to a
-different version of the curve library than the opinion it is being compared
-with is not a second opinion.
+**`@noble/hashes`, pinned EXACTLY at `1.4.0`; `@noble/curves` is no longer a
+dependency of the service (#3042, 2026-12-19).** No service file requires
+`@noble/curves` since the composite signatures' classical halves are verified
+by OpenSSL (below); `tests/package.json` still pins it at `1.4.0`, because the
+tests are now where the second reading lives (`tests/composite_openssl_paths.js`,
+`tests/composite_legacy_keys.js`, `tests/secret_ops_openssl.js`). The pins
+match the parent's, which are exact for a reason that applies here too: a
+second opinion that floats to a different version of the curve library than
+the opinion it is being compared with is not a second opinion.
+`@noble/hashes` stays for `crypto.js`'s TurboSHAKE, which OpenSSL 3.5 lacks.
 
 **1.4.0 cannot write or read a P-521 ECDSA signature in DER (#445).** Its
 codec puts the SEQUENCE length in one byte, and a P-521 Ecdsa-Sig-Value is
@@ -258,10 +262,12 @@ pool, for the key pair (`generateTradKey()`), the public key
 (`tradPublicBytes()`) and the signature (`signTrad()`: ECDSA over the
 section's hash as a DER Ecdsa-Sig-Value, `dsaEncoding: 'der'`, so P-521's
 long form is OpenSSL's; EdDSA pure). The stored forms are unchanged, so a
-key made before signs as it did. **Verifying stays on `@noble/curves`**:
-public values only, and it is the second reading
-`tests/composite_ecdsa_der.js` holds every OpenSSL half to (and OpenSSL
-verifies each half in the other direction).
+key made before signs as it did. **Verifying moved to OpenSSL too on
+2026-12-19 (#3042, ASVS 5.0.0 11.2.1)**, after the same strict DER reading
+(`verifyEcdsaOnNode()` on every curve, `verifyEddsaOnNode()`), and so did
+the composite pre-hash (`HASHES`). The second reading is `@noble/curves` in
+the tests: `tests/composite_openssl_paths.js` signs with each and verifies
+with the other on fresh keys for every composite.
 
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
@@ -281,9 +287,15 @@ are the bytes they were; an ECDSA half is written with the low `s` (not
 because noble asks for it: 1.4.0 sets `lowS: false` for P-256 and P-384,
 so it neither wrote nor refused a high one), and it is no longer
 deterministic (OpenSSL's random k where noble used RFC 6979).
-`@noble/curves` is left for verifying, `@noble/hashes` for the pre-hash
-of the message, and `crypto_inventory.js`'s `IN_JAVASCRIPT` lists every
-operation still computed in JavaScript and why. `openpgp_pqc.js`'s
+**The verifying and the pre-hash followed on 2026-12-19 (#3042)**: every
+composite signature path, JOSE, COSE, X.509 and OpenPGP, is OpenSSL end to
+end (the RSA half is node's Web Crypto, which is OpenSSL too), and
+`pqc.js` holds the curve orders for the low `s` itself. One verdict can
+differ from the old one, deliberately: an EdDSA signature or key in a
+non-canonical encoding, which @noble/curves' default (ZIP-215) accepted and
+OpenSSL (RFC 8032) refuses; no RFC 8032 signer writes one.
+`crypto_inventory.js`'s `IN_JAVASCRIPT` lists every operation still
+computed in JavaScript and why. `openpgp_pqc.js`'s
 ephemeral X25519/X448 is OpenSSL's too (`ephemeralShare()`).
 `tests/secret_ops_openssl.js`.
 
@@ -410,9 +422,9 @@ defined them, and `pqc.js`'s SPECS cites them to an `-03` entry.
 ones (OIDs .47 and .50) were recorded as missing, "in no library in this
 dependency tree", which stopped being true when the classical half moved to
 node's OpenSSL (#2321): OpenSSL has both RFC 5639 curves. They SIGN and
-VERIFY on node (`verifyEcdsaOnNode()`), because @noble/curves has no
-brainpool, so they lack the second, independent verifier the NIST curves
-have; node also writes no JWK for a brainpool key, which is why the scalar
+VERIFY on node (`verifyEcdsaOnNode()`), as every curve does since #3042;
+@noble/curves has no brainpool, so they lack the second, independent
+reading the NIST curves get in the tests; node also writes no JWK for a brainpool key, which is why the scalar
 and the point are read out of SEC 1 and the SPKI instead.
 
 **WHAT IS STILL NOT OFFERED, AND WHY.** XML Signature has no composite

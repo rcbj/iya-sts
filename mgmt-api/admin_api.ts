@@ -833,10 +833,11 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   '/openpgp/:action', '/kerberos/trusts/:action',
   '/kerberos/claims/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
-  '/audit-export/:action',
-  // #1395: deciding who joins a realm is an administrator's act on a person
-  '/registration/approve', '/registration/reject'];
+  '/audit-export/:action'];
 const RECENT_SIGN_IN_ACTIONS = {
+  // #1395: deciding who joins a realm is an administrator's act on a
+  // person. One row of two actions since #3064.
+  '/registration/:action': ['approve', 'reject'],
   '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
     'reset-person-keytab'],
   // #2247
@@ -6825,13 +6826,27 @@ class AdminApi {
           // passes its signed-in user here; this API passes the subject of
           // the token its gate verified (#446), and nobody where no token was
           // required.
-          const result = adminActions.rbacAction(self.withAction(req, body),
-            { via: 'api', actor: self.callerNameOf(res) });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0034');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API admin roles action endpoint.");
+          // A revoke answers a promise (`revokeOnce()`), a grant a value.
+          return Promise.resolve(adminActions.rbacAction(
+            self.withAction(req, body),
+            { via: 'api', actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                'STS-API-0034');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint.");
+            }, function (e) {
+              log.error(errorCodes.tag('STS-API-0034') + 'admin-api: an ' +
+                        'admin role action threw: ' + ((e && e.stack) || e));
+              errorCodes.mark(res, 'STS-API-0034');
+              self.sendJson(res, 400, { ok: false, errors: ['That could not ' +
+                'be done: the service failed.'] });
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint. Threw.");
+            });
         },
         actions: [
           { action: 'grant', operationId: 'grantAdminRole' },
@@ -9627,7 +9642,40 @@ class AdminApi {
                          'case-insensitive substring of the username, either ' +
                          'key handle or an issuer either profile asserts as. ' +
                          '`personsPaging.total` is then the count that ' +
-                         'matched, and `personsSearch` echoes it.' }
+                         'matched, and `personsSearch` echoes it.' },
+          // EACH AUTHORITY'S TWO LISTS, BY NAMES THAT ARE A PATTERN (#3025).
+          // One name per authority (`ca-<scope segment>-<ca>-issuedPage`),
+          // so they are declared the way OpenAPI declares a family of names:
+          // one object, exploded into the query, its members matched by
+          // `patternProperties` (`ClosedSets.memberOfExploded()`). Until
+          // this they were refused as undeclared (STS-API-0142), and the
+          // console dropped them, so no authority's list could be searched
+          // or turned past its first page. The `as any` is the same
+          // WIDENING as the first row's: the rows before it carry no
+          // `style` or `explode`, and TypeScript took the type from them.
+          { name: 'revocationLists', in: 'query', required: false,
+            style: 'form', explode: true,
+            // The patterns are `admin-ui/web_pki.ts`'s
+            // REVOCATION_LIST_PARAM, split by what the name holds.
+            schema: { type: 'object',
+              patternProperties: {
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)Page$':
+                  { type: 'integer', minimum: 1 },
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)q$':
+                  { type: 'string', maxLength: 200,
+                    pattern: '^[^\\u0000-\\u001F\\u007F]*$' } },
+              additionalProperties: false },
+            description: 'Each authority\'s two revocation lists, paged ' +
+                         'and searched by names of their own: ' +
+                         '`ca-<scope segment>-<ca>-issuedPage` and ' +
+                         '`…-orphansPage` (which page, five rows a page), ' +
+                         'and `ca-<scope segment>-<ca>-issuedq` and ' +
+                         '`…-orphansq` (a case-insensitive substring of ' +
+                         'the serial, the subject, the name or the reason, ' +
+                         'applied before the paging). The list\'s name is ' +
+                         'each authority\'s `listName`. This parameter\'s ' +
+                         'own name is never sent: its members are the ' +
+                         'query\'s names.' } as any
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API PKI endpoint.");
@@ -10452,7 +10500,7 @@ class AdminApi {
             schema: { type: 'string' },
             description: 'The FRONT of an error code: a whole code is one ' +
                          'failure condition and `STS-OAUTH` every failure in ' +
-                         'that subsystem. docs/v1.2.x/error-codes.md lists ' +
+                         'that subsystem. docs/v1.3.x/error-codes.md lists ' +
                          'them. ' +
                          'Every refused or failed request ' +
                          'carries a code; no code is ' +
@@ -12024,7 +12072,12 @@ class AdminApi {
       // The remote PEPs' monitor (#1760) draws GET /admin-api/xacml/peps,
       // which `mirrors` names in a sentence of four pages; the index reads
       // one page per `mirrors`, so the drawing is named here as well.
-      getXacmlPeps: ['/admin/xacml/pep/monitor']
+      getXacmlPeps: ['/admin/xacml/pep/monitor'],
+      // Monitoring → Shared Signals → Overview (#3002) draws the answer of
+      // GET /admin-api/ssf, composed with /admin-api/caep and /admin-api/risc
+      // (`admin-ui/web_pages.ts`); its `mirrors` is Protocols' page, so the
+      // drawing is named here — no new operation reads the same counters.
+      getSsf: ['/admin/ssf/overview']
     };
     Object.keys(DRAWN_ON).forEach(function (id) {
       byId(id).drawnOn = DRAWN_ON[id].slice(0);
@@ -12676,6 +12729,11 @@ class AdminApi {
         log.debug("Leaving securityGroup().");
         return String(config.value(SecurityOperations.SECURITY_GROUP_SETTING) ||
                       '');
+      },
+      isSecurityGroup: function (group) {
+        log.debug("Entering isSecurityGroup().");
+        log.debug("Leaving isSecurityGroup().");
+        return rbac.isSecurityGroup(group, realm);
       },
       holdsSecurity: function (username) {
         log.debug("Entering holdsSecurity().");
@@ -14365,7 +14423,25 @@ class AdminApi {
   // else protected: no other role, no other group, no name. `mayChange` states it; the directory asks it only after
   // ADMIN_WRITE answered no.
   //
-  // Both are asked AT THE WRITE: the subject's roles are read again then,
+  // **AND AN OWNER'S, ON THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19,
+  // after #2978).** #2978 turned the portal's owner edits (#607) off for
+  // every role, because a role's three member lists are protected. rcbj's
+  // decision: a role's owners keep adding and removing its members; ONLY
+  // the Security Administrator role, SECURITY_ADMIN, stays Admin Write's
+  // (and its own holders', above) — for everyone, an owner of it included.
+  // So a token carrying `owner:write` may change `roleMemberUser`,
+  // `roleMemberGroup` and `roleMemberApplication` of one role entry, and
+  // nothing else protected, when — asked again AT THE WRITE, like
+  // ADMIN_WRITE — its subject owns that role (`ownership.owns()`, directly
+  // or through a group) and the role is not closed to its owners
+  // (`ownership.protectionOf()`: native, built-in, authorizing a protected
+  // permission, or marked). The gate's policy decided the same before the
+  // handler ran; the question is asked again because an owner taken off, or
+  // a mark set, while the request waits is taken off for its write.
+  // `ownedRoleOf()` names the role, and refuses SECURITY_ADMIN by name, so
+  // the one exception does not rest on its being native.
+  //
+  // All are asked AT THE WRITE: the subject's roles are read again then,
   // so a role taken away while the request waits is taken away for its
   // write.
   // ---------------------------------------------------------------------------
@@ -14388,15 +14464,151 @@ class AdminApi {
         return holdsNow('ADMIN_WRITE');
       },
       mayChange: function (dn: string, fields: string[]): boolean {
-        if (scopes.indexOf('admin:security') < 0) {
+        // A realm's Security Administrator adds and removes them in that
+        // realm only; the default realm's roster is the service's, over
+        // every realm (rcbj, 2026-12-19). The gate's `realmTokenRefusal()`
+        // says the same; this is asked again at the write.
+        const inRealm = tokenRealm === realms.DEFAULT_ID ||
+          tokenRealm === realms.currentId();
+        if (scopes.indexOf('admin:security') >= 0 && inRealm &&
+            AdminApi.isSecurityAdminMembers(dn, fields) &&
+            holdsNow(SecurityOperations.REGISTER_ROLE)) {
+          return true;
+        }
+        if (scopes.indexOf('owner:write') < 0 || caller.kind !== 'person') {
           return false;
         }
-        if (!AdminApi.isSecurityAdminMembers(dn, fields)) {
-          return false;
-        }
-        return holdsNow(SecurityOperations.REGISTER_ROLE);
+        return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
+                                                  dn, fields) ||
+          AdminApi.ownerMayChangeGroupMembers(String(caller.name || ''),
+                                              dn, fields);
       }
     };
+  }
+
+  /**
+   * The role whose members, and only whose members, one write changes:
+   * the entry must be a role in this realm's `ou=roles` and every field
+   * one of its three member lists. SECURITY_ADMIN is never one (rcbj,
+   * 2026-12-19): its members stay Admin Write's.
+   *
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns the role's name, or '' when the write is not that
+   */
+  static ownedRoleOf(dn: string, fields: string[]): string {
+    log.debug("Entering AdminApi.ownedRoleOf().");
+    const members = ['rolememberuser', 'rolemembergroup',
+                     'rolememberapplication'];
+    if (!fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). Not only members.");
+      return '';
+    }
+    const ldap = require('../ldap/ldap_server');
+    const target = ldap.normalizeDn(String(dn));
+    const under = ldap.normalizeDn('ou=roles,' + ldap.baseDn());
+    // A role name holds no comma (`roles.checkName()`), so the entry is
+    // `cn=<name>,ou=roles,<base>` exactly; the name is read from the
+    // register, which keeps its case.
+    const roles = require('../common/roles');
+    const found = (roles.all() || []).filter(function (row: any) {
+      return ldap.normalizeDn('cn=' + String(row.name) + ',' + under) ===
+        target;
+    })[0];
+    const name = found ? String(found.name) : '';
+    if (!name || name.toUpperCase() === SecurityOperations.REGISTER_ROLE) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). " +
+                (name ? "SECURITY_ADMIN." : "Not a role."));
+      return '';
+    }
+    log.debug("Leaving AdminApi.ownedRoleOf(). " + name);
+    return name;
+  }
+
+  /**
+   * Whether an owner may make this change to a role's members now: the
+   * write changes only one role's members (`ownedRoleOf()`), the person
+   * owns that role, and the role is open to its owners. A fact that cannot
+   * be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own role
+   */
+  static ownerMayChangeRoleMembers(username: string, dn: string,
+                                   fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeRoleMembers().");
+    const name = username ? AdminApi.ownedRoleOf(dn, fields) : '';
+    if (!name) {
+      log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). No.");
+      return false;
+    }
+    let answer = false;
+    try {
+      answer = ownership.owns(username, 'role', name) === true &&
+        ownership.protectionOf('role', name).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeRoleMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). " + answer);
+    return answer;
+  }
+
+  /**
+   * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
+   * changes only `member`, `uniqueMember` and `memberUid` of one entry in
+   * this realm's `ou=groups`; the group is not a console roster group (the
+   * Security Administrator's included, which `ownership.protectionOf()`
+   * does not name), the person owns it now and it is open to its owners
+   * now. A fact that cannot be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own group
+   */
+  static ownerMayChangeGroupMembers(username: string, dn: string,
+                                    fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeGroupMembers().");
+    const members = ['member', 'uniquemember', 'memberuid'];
+    if (!username || !fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). Not " +
+                "only members.");
+      return false;
+    }
+    let answer = false;
+    try {
+      const ldap = require('../ldap/ldap_server');
+      const target = ldap.normalizeDn(String(dn));
+      const parent = target.slice(target.indexOf(',') + 1);
+      // A roster group is known by its cn in every realm's tree, as
+      // `ownership`'s granting groups are.
+      const rosters = ['read', 'write', SecurityOperations.ROSTER_ROLE]
+        .map(function (role) {
+          const roster = rbac.rosterFor(role);
+          return roster && roster.cn
+            ? ldap.normalizeDn('cn=' + roster.cn + ',' + ldap.groupsDn())
+            : '';
+        });
+      answer = target.indexOf(',') > 0 &&
+        parent === ldap.normalizeDn(ldap.groupsDn()) &&
+        rosters.indexOf(target) < 0 &&
+        ownership.owns(username, 'group', String(dn)) === true &&
+        ownership.protectionOf('group', String(dn)).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeGroupMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). " + answer);
+    return answer;
   }
 
   /**

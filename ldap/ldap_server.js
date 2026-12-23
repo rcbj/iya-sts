@@ -218,6 +218,9 @@ const BackLinks = require('./back_links');
 // principal holding ADMIN_WRITE may update, read from the model, and the
 // principal a door states. A leaf over the model's generated tables.
 const ProtectedFields = require('../common/protected_fields');
+// The claim that keeps two removals of the last Security Administrators
+// apart (#3072). A leaf.
+const SecurityRoster = require('../common/security_roster');
 // THE AUTHZEN TAB'S DIRECTORY (#563), the same arrangement: a library the
 // management API loads at 19, handed what it needs through setDirectory(),
 // filled below. It requires only the engine's model and the helpers.
@@ -4408,6 +4411,80 @@ function generalizedTime(when) {
 }
 
 // ---------------------------------------------------------------------------
+// ONE INSTANT FOR A CREATE (#3093, 2026-12-20).
+//
+// RFC 7643 section 3.1: a resource that has never been modified since its
+// creation has a `lastModified` equal to its `created`, and over SCIM those
+// are this entry's modifyTimestamp and createTimestamp (`scim_map.ts`). Both
+// are whole seconds, so two readings of the clock for one create differ only
+// when they fall either side of a second boundary — which is why
+// scim2/test-suite's created_equals_lastModified failed one run in many.
+// There were two such readings in every create, and each is answered here:
+//
+//   * A WRITER THAT READ THE CLOCK TWICE. writePerson(), writeGroupEntry()
+//     and eighteen writers of the same shape took `created` before
+//     putEntry() and the modifyTimestamp after it. A new entry now gets the
+//     one instant for both (`stampWritten()`); a replace of an entry that is
+//     there still stamps the moment of the replace.
+//   * A CREATE MADE OF SEVERAL WRITES. A SCIM create is createUser(), which
+//     may fill the persona's values, then writePerson() merging the
+//     resource over it, then the credential claim fill; a sign-in's create
+//     is putEntry() and three fills. Each of those is the creation's own
+//     second half, not a modification of what was created, so a caller that
+//     says so (`completesCreate`) keeps the modifyTimestamp at the
+//     createTimestamp (`stampModified()`) — only while the entry still says
+//     it was never modified. All of it is synchronous, so nothing else can
+//     write in between in this process; a write replicated from another
+//     node arrives on a later turn and has moved the stamp, which turns the
+//     exception off and leaves the clock's reading, as it should.
+//
+// `modifiedAt`, the row's own record of its last write, is left as it was:
+// the cluster's merge orders two copies by it (`directory_merge.js`), and the
+// later write IS the later one.
+// ---------------------------------------------------------------------------
+
+// Whether an entry's attributes say it was never modified since its
+// creation: both stamps there, and equal.
+function neverModified(attributes) {
+  log.debug('Entering neverModified().');
+  const created = ((attributes || {}).createtimestamp || [])[0];
+  const modified = ((attributes || {}).modifytimestamp || [])[0];
+  const answer = !!created && modified === created;
+  log.debug('Leaving neverModified(). ' + answer);
+  return answer;
+}
+
+// The two stamps of a whole-entry write: `created` is the entry's creation
+// instant (the existing entry's, or this write's for a new one), and
+// `keepCreated` says the write is a creation, so the modifyTimestamp is that
+// same instant rather than a second reading of the clock.
+function stampWritten(stored, created, keepCreated) {
+  log.debug('Entering stampWritten(). dn=' + (stored && stored.dn));
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [keepCreated && created
+    ? created : generalizedTime()];
+  log.debug('Leaving stampWritten().');
+}
+
+// The modifyTimestamp of a fill or a merge onto an entry that is there:
+// now, unless the caller says this write completes the entry's own creation
+// and the entry has not been modified since. `now` is the caller's reading
+// where it has one, so a fill that stamps another attribute with it keeps
+// the two equal.
+function stampModified(stored, completesCreate, now) {
+  log.debug('Entering stampModified(). dn=' + (stored && stored.dn));
+  if (completesCreate && neverModified(stored.attributes)) {
+    stored.attributes.modifytimestamp =
+      [stored.attributes.createtimestamp[0]];
+    log.debug('Leaving stampModified(). Part of the create.');
+    return;
+  }
+  stored.attributes.modifytimestamp = [now || generalizedTime()];
+  log.debug('Leaving stampModified().');
+}
+
+// ---------------------------------------------------------------------------
 // Reading and writing entries.
 // ---------------------------------------------------------------------------
 
@@ -5462,6 +5539,134 @@ function protectedFieldRefusal(dn, refused) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// THE LAST SECURITY ADMINISTRATOR OF A REALM IS NEVER REMOVED (rcbj,
+// 2026-12-19, #3072), BY ANY DOOR: `common/security_roster.ts` argues it.
+// `securityRosterRefusal()` is asked wherever the realm's Security
+// Administrator group (`admin.securityGroup` under this realm's ou=groups)
+// is written or deleted — putEntry(), the LDAP modify, the LDAP delete and
+// deleteGroupEntry() — whoever writes, the service's own writes included.
+// A present person is a member value naming a person entry that is here; a
+// consequence of a person's delete runs after the entry is gone, so it
+// takes away nobody present and is not refused.
+// ---------------------------------------------------------------------------
+function securityRosterDn() {
+  log.debug('Entering securityRosterDn().');
+  const cn = String(config.value('admin.securityGroup') || '').trim();
+  log.debug('Leaving securityRosterDn().');
+  return cn ? 'cn=' + escapeDnValue(cn) + ',' + groupsDn() : '';
+}
+
+// The present people a group's attributes name, lower-cased and sorted.
+function securityRosterHoldersIn(attributes) {
+  log.debug('Entering securityRosterHoldersIn().');
+  const out = [];
+  Object.keys(attributes || {}).forEach(function (key) {
+    const rule = MEMBER_ATTRIBUTES.filter(function (one) {
+      return one.name === key.toLowerCase();
+    })[0];
+    if (!rule) {
+      return;
+    }
+    [].concat(attributes[key] || []).forEach(function (value) {
+      const dn = rule.holds === 'uid'
+        ? 'uid=' + escapeDnValue(String(value)) + ',' + usersDn()
+        : String(value);
+      const key2 = normalizeDn(dn);
+      const found = entries.get(key2);
+      if (found && isPersonEntry(found) && out.indexOf(key2) < 0) {
+        out.push(key2);
+      }
+    });
+  });
+  out.sort();
+  log.debug('Leaving securityRosterHoldersIn(). ' + out.length);
+  return out;
+}
+
+/**
+ * The refusal of a write of the realm's Security Administrator group that
+ * would leave it naming no present person, or that takes one away outside
+ * the roster's claim (`common/security_roster.ts`). Null when it may be
+ * made.
+ *
+ * @param dn - the entry written
+ * @param before - its attributes before the write
+ * @param after - its attributes after it; `{}` for a delete
+ * @returns a coded refusal (`STS-ADMIN-1135` or `STS-ADMIN-1136`), or null
+ */
+function securityRosterRefusal(dn, before, after) {
+  log.debug('Entering securityRosterRefusal().');
+  const roster = securityRosterDn();
+  if (!moduleLoaded || !roster || !before ||
+      normalizeDn(String(dn)) !== normalizeDn(roster)) {
+    log.debug('Leaving securityRosterRefusal(). Not the roster.');
+    return null;
+  }
+  const was = securityRosterHoldersIn(before);
+  const now = securityRosterHoldersIn(after || {});
+  const taken = was.filter(function (one) {
+    return now.indexOf(one) < 0;
+  });
+  if (!taken.length) {
+    log.debug('Leaving securityRosterRefusal(). Nobody present taken.');
+    return null;
+  }
+  if (!now.length) {
+    log.info('ldap: refusing a write of ' + dn + ' that would leave no ' +
+             'Security Administrator in this realm.');
+    log.debug('Leaving securityRosterRefusal(). The last one.');
+    return coded('STS-ADMIN-1135', { ok: false,
+      reason: 'last-security-administrator', dn: String(dn), attributes: {},
+      errors: ['This would remove the last Security Administrator of the ' +
+               'realm, and the last one is never removed: nobody else ' +
+               'could grant the role again. Grant it to somebody else ' +
+               'first.'] });
+  }
+  const key = SecurityRoster.stateKey(realms.currentId(), was);
+  if (SecurityRoster.isClaimed(key)) {
+    log.debug('Leaving securityRosterRefusal(). Claimed.');
+    return null;
+  }
+  log.debug('Leaving securityRosterRefusal(). The roster\'s claim first.');
+  return coded('STS-ADMIN-1136', { ok: false,
+    reason: 'security-roster-claim', claimKey: key, dn: String(dn),
+    attributes: {},
+    errors: ['This removal of a Security Administrator needs the roster\'s ' +
+             'claim, which keeps two removals of the last two apart; it ' +
+             'was not made.'] });
+}
+
+/**
+ * The refusal of a person's delete when they are the last present person
+ * the realm's Security Administrator group names (#3072): the delete would
+ * take the last one away as surely as a revoke. Null otherwise.
+ *
+ * @param personDn - the person's DN
+ * @returns a coded refusal (`STS-ADMIN-1135`), or null
+ */
+function securityRosterPersonRefusal(personDn) {
+  log.debug('Entering securityRosterPersonRefusal().');
+  const roster = securityRosterDn();
+  const stored = roster ? entries.get(normalizeDn(roster)) : null;
+  if (!moduleLoaded || !stored) {
+    log.debug('Leaving securityRosterPersonRefusal(). No roster.');
+    return null;
+  }
+  const holders = securityRosterHoldersIn(stored.attributes);
+  if (holders.length !== 1 || holders[0] !== normalizeDn(String(personDn))) {
+    log.debug('Leaving securityRosterPersonRefusal(). Not the last one.');
+    return null;
+  }
+  log.debug('Leaving securityRosterPersonRefusal(). The last one.');
+  return coded('STS-ADMIN-1135', { ok: false,
+    reason: 'last-security-administrator', dn: String(personDn),
+    attributes: {},
+    errors: [String(personDn) + ' is the last Security Administrator of ' +
+             'the realm, and the last one is never removed: grant the ' +
+             'role to somebody else first.'] });
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -5589,6 +5794,15 @@ function putEntry(dn, attributes, options) {
   if (protectedRefusal) {
     log.debug('Leaving putEntry(). Refused a protected field.');
     return protectedFieldRefusal(dn, protectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
+  const rosterRefusal = previous
+    ? securityRosterRefusal(dn, previous.attributes, stored.attributes)
+    : null;
+  if (rosterRefusal) {
+    log.debug('Leaving putEntry(). Refused the Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
   }
   if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
     seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
@@ -7483,6 +7697,17 @@ const DID_SHAPED = /^did:[a-z0-9]+:/i;
 // was accepted for, and spiffe_auth.js parses before it accepts.
 const SPIFFE_SHAPED = /^spiffe:\/\//i;
 
+// THE NAME A GROUP GOES BY: its cn, else the cn its OWN RDN gives it, and
+// never one further up its DN (2026-12-22): a group kept under another is not
+// that one. `rolesOf()` grants a console role by this name.
+function groupNameOf(entry) {
+  log.debug("Entering groupNameOf().");
+  const name = (entry.attributes.cn || [])[0] ||
+    SecurityOperations.rdnNames(entry.dn, 'cn')[0] || '';
+  log.debug("Leaving groupNameOf().");
+  return name;
+}
+
 // The CN out of a DN, unescaped, or '' where there is none. Used when the
 // certificate's own commonName was not passed — the DN always carries it if the
 // subject has one, so there is no second source to disagree with.
@@ -8595,7 +8820,9 @@ function applyFederatedAttributes(stored, info, how) {
               'this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [now];
+  // The partner's values on a person this sign-in created are the create's
+  // own (#3093): see stampModified().
+  stampModified(stored, !!(how && how.created), now);
   log.info('ldap: ' + stored.dn + ' records a federated sign-in through ' +
            federated.id + (federated.peer ? ' (' + federated.peer + ')' : '') +
            '. ' +
@@ -8623,7 +8850,7 @@ function applyFederatedAttributes(stored, info, how) {
   return true;
 }
 
-function applyAuthenticationFactors(stored, info) {
+function applyAuthenticationFactors(stored, info, how) {
   log.debug('Entering applyAuthenticationFactors(). dn=' +
             (stored && stored.dn));
   if (!stored) {
@@ -8663,7 +8890,9 @@ function applyAuthenticationFactors(stored, info) {
     log.debug('Leaving applyAuthenticationFactors(). It already said this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.created`: the factors of the sign-in that created this person are
+  // the create's own (#3093), as the partner's values are.
+  stampModified(stored, !!(how && how.created));
   log.info('ldap: ' + stored.dn + ' records authentication with ' +
            (amr.length ? amr.join(', ') : acr) + '; mfaAuthenticated is ' +
            flag + '.');
@@ -9358,12 +9587,12 @@ function autoCreateUser(detail) {
   // It runs after putEntry() rather than being folded into the attributes above
   // because it fills only what is ABSENT, and the plan's own attributes — uid,
   // cn, sn, the certificate's RDNs — are the ones that must win.
-  applyVcAttributes(created, personaName);
+  applyVcAttributes(created, personaName, { completesCreate: true });
   // Before the audit row below, so that the attributes it lists are the ones
   // the entry actually has. On a PASSWORDLESS WebAuthn sign-in this is what
   // says the single factor was a key rather than a password, on an entry that
   // exists because that sign-in was an authentication in its own right.
-  applyAuthenticationFactors(created, info);
+  applyAuthenticationFactors(created, info, { created: true });
   // Last, for applyVcAttributes()'s sake: see the note on the returning-person
   // branch above. What a foreign identity provider asserted about somebody
   // beats what this service invented for them.
@@ -9811,7 +10040,7 @@ function createUser(name, options) {
   // overwrite what was typed — but it would fill in every field the operator
   // deliberately left blank, which is the same lie by a slower route.
   if (invent) {
-    applyVcAttributes(created, wanted);
+    applyVcAttributes(created, wanted, { completesCreate: true });
   }
   // AN ADDRESS THE CALLER SUPPLIED (#64) — typed on the console, sent to
   // /admin-api or over SCIM — is verified; one `namePlan()` invented is not.
@@ -9912,7 +10141,7 @@ function createUser(name, options) {
 //     the row that carries the username is skipped for those. Everything else
 //     is invented from the DN string quite happily; it is only a seed.
 // ---------------------------------------------------------------------------
-function applyVcAttributes(stored, key) {
+function applyVcAttributes(stored, key, how) {
   log.debug('Entering applyVcAttributes(). dn=' + (stored && stored.dn));
   if (!stored) {
     log.debug('Leaving applyVcAttributes(). There is no entry.');
@@ -9956,7 +10185,9 @@ function applyVcAttributes(stored, key) {
               'credential claim set asks for.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.completesCreate`: a fill the create of this entry runs is the
+  // create's own, not a modification of it (#3093, stampModified()).
+  stampModified(stored, !!(how && how.completesCreate));
   // ---------------------------------------------------------------------
   // ONE `touchDirectory()` FOR ONE LOGICAL CHANGE, and it used to be one PER
   // ATTRIBUTE — nine of them for a person who arrived with nothing.
@@ -10149,9 +10380,11 @@ function populateVcAttributes() {
  * sweep would.
  *
  * @param dn - the entry's DN
+ * @param how - `completesCreate` where the fill is the last write of the
+ * request that created the entry (a SCIM create, #3093)
  * @returns `{ examined, changed, values }`
  */
-function populateVcAttributesAt(dn) {
+function populateVcAttributesAt(dn, how) {
   log.debug('Entering populateVcAttributesAt(). dn=' + dn);
   const stored = getEntry(dn);
   if (!stored) {
@@ -10166,7 +10399,7 @@ function populateVcAttributesAt(dn) {
     return { examined: 0, changed: 0, values: 0 };
   }
   const before = Object.keys(stored.attributes).length;
-  const changed = applyVcAttributes(stored, personaKeyOf(stored));
+  const changed = applyVcAttributes(stored, personaKeyOf(stored), how);
   const values = Object.keys(stored.attributes).length - before;
   log.debug('Leaving populateVcAttributesAt(). ' + (changed ? 1 : 0) +
             ' entry changed, ' + values + ' value(s).');
@@ -11023,7 +11256,7 @@ function groupsFor(dn) {
     const presence = memberPresenceOf(entry);
     const row = {
       dn: entry.dn,
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       description: (entry.attributes.description || [])[0] || '',
       objectClass: (entry.attributes.objectclass || []).slice(0),
@@ -11096,7 +11329,7 @@ function groupsFor(dn) {
   out.found = true;
   out.group = {
     dn: stored.dn,
-    cn: (stored.attributes.cn || [])[0] || commonNameOf(stored.dn),
+    cn: groupNameOf(stored),
     rule: rule,
     origin: stored.origin || 'unstated',
     createdAt: stored.createdAt,
@@ -11435,7 +11668,7 @@ function buildGroupIndex(uncounted) {
       // in a token is the cn on the page. An entry under ou=groups with no cn
       // still has a name — its RDN — and a group with no name in a claim would
       // be an empty string in a list.
-      cn: (entry.attributes.cn || [])[0] || commonNameOf(entry.dn),
+      cn: groupNameOf(entry),
       rule: rule,
       policies: policies
     });
@@ -12965,8 +13198,9 @@ function boundDnHoldsRole(boundDn, role) {
     if (!stored) {
       return false;
     }
-    return rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                        realms.DEFAULT_ID), role);
+    // BY ITS DN, never by the name it carries (2026-12-22): a name is an
+    // attribute an administrator can write, and a role is held by an entry.
+    return rolesGrant(adminRbac.rolesOf(stored.dn, realms.DEFAULT_ID), role);
   })();
   log.debug('Leaving boundDnHoldsRole(). ' + answer);
   return answer;
@@ -12991,8 +13225,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
     log.debug('Leaving boundDnHoldsRealmRole(). Not in this realm.');
     return false;
   }
-  const answer = rolesGrant(adminRbac.rolesOf(consoleKeyFor(stored.dn, stored),
-                                              here), role);
+  // By its DN, for boundDnHoldsRole()'s reason.
+  const answer = rolesGrant(adminRbac.rolesOf(stored.dn, here), role);
   log.debug('Leaving boundDnHoldsRealmRole(). ' + answer);
   return answer;
 }
@@ -13008,7 +13242,8 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //
 //   * an entry under a Directory → Policies container (`ou=passwordPolicies`
 //     and the rest, read off the kinds);
-//   * the Security Administrator's group itself, whatever the operation;
+//   * the Security Administrator's group itself, whatever the operation, and
+//     the role's entry in the register (`cn=SECURITY_ADMIN,ou=roles`);
 //   * a policy REFERENCE attribute (an application's, a group's or a
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
@@ -13018,13 +13253,10 @@ function boundDnHoldsRealmRole(boundDn, role) {
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
 // only, as everything here: development binds any DN with any password.
-// `_changedValues` is the add's or modify's attribute values by lower-cased
-// type; a delete and a rename have none. Nothing reads them since #1622: the
-// one value they were read for, a `memberOf` naming the role's group, is a
-// back-link no client may write (ALWAYS_PROTECTED_OPERATIONAL), and a
-// self-written one grants nothing anywhere.
+// `changedValues` is the add's or modify's attribute values by lower-cased
+// type, and a rename's new cn; a delete has none. Only the cn is read.
 // ---------------------------------------------------------------------------
-function securityNeedOf(operation, dn, changedTypes, _changedValues,
+function securityNeedOf(operation, dn, changedTypes, changedValues,
                         boundDn) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
@@ -13040,7 +13272,27 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   const securityCn = String(config.value(
     SecurityOperations.SECURITY_GROUP_SETTING) || '').trim();
   const securityDn = securityCn ? normalizeDn(groupDnFor(securityCn)) : '';
-  if (securityDn && target === securityDn) {
+  // BY ITS NAME TOO, as `rolesOf()` reads it: a group of that cn confers the
+  // role wherever it sits, so the name is asked of the DN, of what the entry
+  // holds and of what the write would give it (a rename's new RDN included).
+  const held = getEntry(dn);
+  const names = [].concat((held && held.attributes.cn) || [],
+                          (changedValues && changedValues.cn) || []);
+  const isNamed = function (wanted) {
+    log.debug('Entering isNamed().');
+    log.debug('Leaving isNamed().');
+    return SecurityOperations.rdnNames(dn, 'cn').concat(names)
+      .some(function (one) {
+        return SecurityOperations.sameName(one, wanted);
+      });
+  };
+  if (isUnder(dn, rolesDn()) &&
+      isNamed(SecurityOperations.REGISTER_ROLE)) {
+    log.debug('Leaving securityNeedOf(). The role itself.');
+    return 'it is ' + SecurityOperations.REGISTER_ROLE + ', the Security ' +
+           'Administrator\'s role';
+  }
+  if (securityDn && (target === securityDn || isNamed(securityCn))) {
     log.debug('Leaving securityNeedOf(). The role\'s group.');
     return 'it is ' + securityCn + ', the Security Administrator\'s group';
   }
@@ -13059,8 +13311,7 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
     if (stored && isPersonEntry(stored) &&
-        adminRbac.holdsSecurity(consoleKeyFor(stored.dn, stored),
-                                realms.currentId())) {
+        adminRbac.holdsSecurity(stored.dn, realms.currentId())) {
       log.debug('Leaving securityNeedOf(). A holder\'s entry.');
       return 'it is the entry of a person who holds the Security ' +
              'Administrator\'s role';
@@ -13110,8 +13361,10 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
       ': protected fields, in every mode'), dn);
 }
 
+// `movedTo` is a rename's new DN: what the entry would be there is asked as
+// what it is here is.
 function directoryWriteRefusal(req, operation, dn, changedTypes,
-                               changedValues) {
+                               changedValues, movedTo) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
   if (!mode.authorizesDirectoryWrites()) {
     log.debug('Leaving directoryWriteRefusal(). This mode does not authorize ' +
@@ -13130,7 +13383,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
   }
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
   const securityNeed = securityNeedOf(operation, dn, changedTypes,
-                                      changedValues, boundDn);
+                                      changedValues, boundDn) ||
+    (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
+             : '');
   if (securityNeed) {
     if (boundDnHoldsRole(boundDn, 'security') ||
         boundDnHoldsRealmRole(boundDn, 'security')) {
@@ -15079,9 +15334,7 @@ function writeKerberosTrustEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'kerberos trusts' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeKerberosTrustEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15138,9 +15391,7 @@ function writeClaimProviderEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'claimproviders' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeClaimProviderEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15200,9 +15451,7 @@ function writeAttributeSourceEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'attributesources' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeAttributeSourceEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15781,9 +16030,7 @@ function writeDeviceEntry(id, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'device' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   noteDeviceIndexWrite(stored, indexWasCurrent);
   log.debug('Leaving writeDeviceEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
@@ -16138,9 +16385,7 @@ function writeOidfedEntry(cn, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'oidfed' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeOidfedEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
   return true;
@@ -20623,7 +20868,8 @@ function guardMessages(socket) {
     refused: function (one, refusal) {
       log.debug("Entering refused().");
       // Before the guard's destroy(), whose `close` writes the row (#2603).
-      noteConnectionEnding(one, 'message-too-large');
+      noteConnectionEnding(one, refusal.reason === 'not-ldap'
+        ? 'not-ldap' : 'message-too-large');
       const now = Date.now();
       if (now - messageRefusalLoggedAt < 60000) {
         messageRefusalsUnlogged += 1;
@@ -20637,6 +20883,8 @@ function guardMessages(socket) {
                (refusal.reason === 'indefinite'
                  ? 'a message used BER\'s indefinite length, which LDAP ' +
                    'does not allow'
+                 : refusal.reason === 'not-ldap'
+                 ? 'what it sent is not an LDAP message'
                  : 'a message declared ' + refusal.declared + ' bytes, ' +
                    'over the ' + refusal.limit + ' allowed ' +
                    (refusal.bound ? '(ldap.maxMessageBytes)'
@@ -20753,6 +21001,8 @@ const CONNECTION_END_SENTENCES = {
   'sign-out': 'was closed by this service on a sign-out',
   'message-too-large': 'was closed by this service: a message was over ' +
                        'the size limit',
+  'not-ldap': 'was closed by this service: what it sent was not an LDAP ' +
+              'message',
   'error': 'ended on a connection error'
 };
 
@@ -20825,7 +21075,7 @@ function recordConnectionEnd(socket, reason) {
   const unbind = reason === 'unbind';
   const why = unbind ? 'unbind'
     : (CONNECTION_END_SENTENCES[reason] ? reason : 'client-closed');
-  const refused = why === 'message-too-large';
+  const refused = why === 'message-too-large' || why === 'not-ldap';
   const secure = !!socket.encrypted;
   const protocol = secure ? 'LDAPS' : 'LDAP';
   const mechanism = String(socket.stsBindMechanism || '');
@@ -23398,6 +23648,46 @@ function stampLdapRegistration(req, dn, attributes) {
   log.debug('Leaving stampLdapRegistration(). ' + attributes.appRegisteredBy);
 }
 
+// A NAME IS ONE PERSON'S (2026-12-22). The add refuses a username another
+// entry under `ou=users` holds; a modify or a rename that would give an entry
+// one is refused the same way, for the names `personNameOf()` files a person
+// under. `before` and `after` are attributes by lower-cased type, and only a
+// name the write brings is asked about. Answers the entry that holds it, or
+// null.
+const PERSON_NAME_ATTRIBUTES = ['uid', 'x509subject', 'didsubject',
+                                'spiffesubject'];
+function nameHeldByAnother(dn, before, after) {
+  log.debug('Entering nameHeldByAnother(). ' + dn);
+  const self = normalizeDn(dn);
+  let holder = null;
+  PERSON_NAME_ATTRIBUTES.forEach(function (attribute) {
+    const had = (before[attribute] || []).map(function (one) {
+      return String(one).trim().toLowerCase();
+    });
+    (after[attribute] || []).forEach(function (one) {
+      const name = String(one).trim();
+      if (holder || !name || had.indexOf(name.toLowerCase()) >= 0) {
+        return;
+      }
+      const found = attribute === 'uid' ? existingUserEntry(name)
+                                        : locateEntry(name).stored;
+      if (found && normalizeDn(found.dn) !== self) {
+        holder = found;
+      }
+    });
+  });
+  log.debug('Leaving nameHeldByAnother(). ' + (holder ? holder.dn : 'nobody'));
+  return holder;
+}
+
+function refuseHeldName(req, operation, dn, holder) {
+  log.debug('Entering refuseHeldName().');
+  log.debug('Leaving refuseHeldName().');
+  return ldapRefusal(req, 'STS-LDAP-0005', 'a ' + operation + ' of ' + dn +
+    ' named a username ' + holder.dn + ' already holds',
+    new ldap.EntryAlreadyExistsError(holder.dn), dn);
+}
+
 // The values an add or a modify writes, by lower-cased attribute type, for
 // `securityNeedOf()` (#645).
 function ldapValuesByType(rows) {
@@ -24145,6 +24435,19 @@ server.del('', function (req, res, next) {
       ' was refused because it has entries beneath it',
       new ldap.NotAllowedOnNonLeafError(dn), dn));
   }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): the roster group deleted, or
+  // the last person it names. 19, constraintViolation (RFC 4511 A.2).
+  const lastRefusal = isPersonEntry(stored)
+    ? securityRosterPersonRefusal(stored.dn)
+    : securityRosterRefusal(stored.dn, stored.attributes, {});
+  if (lastRefusal) {
+    log.debug('Leaving the LDAP delete handler. The last Security ' +
+              'Administrator.');
+    return next(ldapRefusal(req, 'STS-ADMIN-1135', 'a delete of ' + dn +
+      ' would have removed the last Security Administrator of the realm',
+      coded('STS-ADMIN-1135', new ldap.ConstraintViolationError(
+        lastRefusal.errors[0])), dn));
+  }
   const deletedPerson = isPersonEntry(stored);
   const deletedGroup = !!groupRuleFor(stored);
   const deletedAttributes = attributeSnapshot(stored);
@@ -24390,6 +24693,13 @@ function ldapModifyNow(req, res, next) {
           dn));
     }
   }
+  // A name is one person's: see nameHeldByAnother().
+  const modifyHolder = isPersonEntry(stored)
+    ? nameHeldByAnother(stored.dn, stored.attributes, working) : null;
+  if (modifyHolder) {
+    log.debug('Leaving the LDAP modify handler. The name is taken.');
+    return next(refuseHeldName(req, 'modify', dn, modifyHolder));
+  }
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
   // does not see a modify.
@@ -24401,6 +24711,49 @@ function ldapModifyNow(req, res, next) {
   if (modifyProtectedRefusal) {
     log.debug('Leaving the LDAP modify handler. A protected field.');
     return next(modifyProtectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
+  // nodes (`common/security_roster.ts`): claimed, and the whole modify made
+  // again inside the claim, once — nothing above has changed anything.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              working);
+  if (rosterRefusal && rosterRefusal.reason === 'security-roster-claim' &&
+      !req.stsRosterClaimed) {
+    const claimKey = rosterRefusal.claimKey;
+    // Said, so `performOperation()` waits for `next` (the bind's way).
+    req.stsAsyncOperation = true;
+    log.debug('Leaving the LDAP modify handler. Claiming the Security ' +
+              'Administrator roster.');
+    return SecurityRoster.claim(claimKey).then(function (claimed) {
+      if (!claimed || !claimed.ok) {
+        const reason = (claimed && claimed.reason) || 'store';
+        return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+          ' was refused the Security Administrator roster\'s claim (' +
+          reason + ')',
+          coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+            SecurityRoster.claimSentence(reason))), dn));
+      }
+      req.stsRosterClaimed = true;
+      return SecurityRoster.withClaim(claimKey, function () {
+        return ldapModifyNow(req, res, next);
+      });
+    }, function (e) {
+      log.debug('Caught in the LDAP modify handler: ' +
+                ((e && e.message) || e));
+      return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+        ' could not claim the Security Administrator roster',
+        coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+          SecurityRoster.claimSentence('store'))), dn));
+    });
+  }
+  if (rosterRefusal) {
+    log.debug('Leaving the LDAP modify handler. The Security ' +
+              'Administrator roster.');
+    // error-code: none — the refusal's own code, STS-ADMIN-1135 or -1136
+    return next(ldapRefusal(req, errorCodes.codeOf(rosterRefusal),
+      'a modify of ' + dn + ' was refused: ' + rosterRefusal.errors[0],
+      coded(errorCodes.codeOf(rosterRefusal),
+            new ldap.ConstraintViolationError(rosterRefusal.errors[0])), dn));
   }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
@@ -24649,7 +25002,8 @@ server.modifyDN('', function (req, res, next) {
                       parentDn(dn);
   const target = newRdn + (newSuperior ? ',' + newSuperior : '');
   log.info('ldap: MODIFYDN ' + dn + ' -> ' + target);
-  const renameRefusal = directoryWriteRefusal(req, 'rename', dn);
+  const renameRefusal = directoryWriteRefusal(req, 'rename', dn, [],
+    { cn: SecurityOperations.rdnNames(newRdn, 'cn') }, target);
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
@@ -24747,6 +25101,21 @@ server.modifyDN('', function (req, res, next) {
     return next(ldapRefusal(req, 'STS-LDAP-0018', 'a rename of ' + dn +
       ' would have moved it into another trust realm',
       new ldap.AffectsMultipleDsasError(target), dn));
+  }
+  // A name is one person's: see nameHeldByAnother(). An entry moved into
+  // `ou=users` brings every name it carries.
+  if (normalizeDn(parentDn(target)) === normalizeDn(usersDn())) {
+    const newNames = Object.assign({}, stored.attributes);
+    newNames.uid = (newNames.uid || []).concat(
+      rdnPairs(splitRdns(target)[0] || '').map(function (pair) {
+        return unescapeDnValue(pair.value);
+      }));
+    const renameHolder = nameHeldByAnother(dn, isPersonEntry(stored)
+      ? stored.attributes : {}, newNames);
+    if (renameHolder) {
+      log.debug('Leaving the LDAP modifyDN handler. The name is taken.');
+      return next(refuseHeldName(req, 'rename', dn, renameHolder));
+    }
   }
   const before = attributeSnapshot(stored);
   const nameBefore = isPersonEntry(stored) ? personNameOf(stored) : '';
@@ -26613,9 +26982,7 @@ function writeApplication(identifier, attributes, options) {
     // request reads, and losing it is a client the token endpoint cannot find.
     observation: !!(existing && options && options.observation)
   });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditDirectory(existing ? 'entry.update' : 'entry.create', dn, attributes,
                  !existing);
   log.debug('Leaving writeApplication(). The entry was ' +
@@ -26841,9 +27208,7 @@ function writeFederation(id, attributes, options) {
                                     'federation',
                             clientCertificateWrite:
                               !!writeOptions.clientCertificateWrite });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditFederationDirectory(existing ? 'entry.update' : 'entry.create', dn,
                            attributes, !existing);
   log.debug('Leaving writeFederation(). The entry was ' +
@@ -26986,9 +27351,7 @@ function writePolicy(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicy(). The entry was ' +
@@ -27203,9 +27566,7 @@ function writeRole(name, attributes) {
     log.debug('Leaving writeRole(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeRole(). The entry was ' +
@@ -27287,9 +27648,7 @@ function writePasswordPolicy(name, attributes) {
     log.debug('Leaving writePasswordPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasswordPolicy(). The entry was ' +
@@ -27361,9 +27720,7 @@ function writeAuthnPolicy(name, attributes) {
     log.debug('Leaving writeAuthnPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeAuthnPolicy(). The entry was ' +
@@ -27436,9 +27793,7 @@ function writeServiceAccountPolicy(name, attributes) {
     log.debug('Leaving writeServiceAccountPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeServiceAccountPolicy(). The entry was ' +
@@ -27509,9 +27864,7 @@ function writePasskeyPolicy(name, attributes) {
     log.debug('Leaving writePasskeyPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasskeyPolicy(). The entry was ' +
@@ -27582,9 +27935,7 @@ function writeLocalePolicy(name, attributes) {
     log.debug('Leaving writeLocalePolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeLocalePolicy(). The entry was ' +
@@ -27649,9 +28000,7 @@ function writePolicyEntryIn(containerDn, ou, name, attributes, origin) {
     log.debug('Leaving writePolicyEntryIn(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicyEntryIn(). The entry was ' +
@@ -28208,9 +28557,7 @@ function writePep(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePep(). The entry was ' +
@@ -28285,9 +28632,7 @@ function writePepCluster(name, attributes) {
     log.debug('Leaving writePepCluster(). Refused.');
     return false;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePepCluster(). The entry was ' +
@@ -29543,9 +29888,7 @@ function spiffeWrite(containerDn, attributeName, identifier, attributes,
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : originLabel });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   spiffeAuditDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        attributes, !existing);
   log.debug('Leaving spiffeWrite(). The entry was ' +
@@ -32051,7 +32394,9 @@ function sameAttributesApartFromTimestamps(a, b) {
  *
  * @param dn - the entry's DN
  * @param attributes - the whole entry's attributes
- * @param options - `mailSource`, saying who vouches for the address
+ * @param options - `mailSource`, saying who vouches for the address;
+ * `completesCreate`, saying this write is the second half of the create that
+ * made the entry (a SCIM create), so it keeps the creation's instant (#3093)
  * @returns `{ ok: true, created, dn, ... }`, or `{ ok: false, reason }`
  * (`notAPerson`, `full`, `noParent`, `nul` or `operator-code`) marked with
  * its error code
@@ -32103,9 +32448,10 @@ function writePerson(dn, attributes, options) {
       dn: dn
     }, held);
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // A NEW PERSON'S TWO STAMPS ARE ONE INSTANT (#3093), and so are those of
+  // a person this request is still creating: see stampWritten().
+  stampWritten(stored, created, !existing ||
+    (!!(options && options.completesCreate) && neverModified(before)));
   // Who wrote the address (#64): SCIM says `scim`; see verifyWrittenMail().
   verifyWrittenMail(stored, before, (options && options.mailSource) || '');
   // A REWRITE THAT CHANGED NOTHING IS NOT A MODIFICATION (2026-09-26). SCIM
@@ -33259,6 +33605,14 @@ function deletePerson(dn, options) {
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
   }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), whichever door deletes them.
+  // A move between cells and an undone create take nobody away.
+  const lastRefusal = (options && (options.moved || options.undo)) ? null
+    : securityRosterPersonRefusal(stored.dn);
+  if (lastRefusal) {
+    log.debug('Leaving deletePerson(). The last Security Administrator.');
+    return lastRefusal;
+  }
   removePersonEntry(stored,
                     String((options && options.door) || 'a SCIM DELETE'),
                     { moved: !!(options && options.moved),
@@ -33533,9 +33887,7 @@ function writeGroupEntry(dn, attributes, origin) {
     log.debug('Leaving writeGroupEntry(). A value carries a NUL.');
     return stored;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeGroupEntry(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return { ok: true, created: !existing, dn: stored.dn,
@@ -33562,6 +33914,15 @@ function deleteGroupEntry(dn) {
     log.debug('Leaving deleteGroupEntry(). It has children.');
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): deleting the group takes
+  // every one of them.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              {});
+  if (rosterRefusal) {
+    log.debug('Leaving deleteGroupEntry(). The Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
@@ -35964,6 +36325,9 @@ module.exports = {
   // and the group membership put back at the receiving cell.
   adoptEntry: adoptEntry,
   dropMemberships: dropMemberships,
+  // #3072: the last Security Administrator, asked by the doors that do not
+  // reach putEntry().
+  securityRosterPersonRefusal: securityRosterPersonRefusal,
   // WHAT A CREATE TAKES, CLAIMED ACROSS NODES (#46 section 3), for the SCIM
   // and management-API doors. See `directory_create_claims.js`.
   claimCreate: claimCreate,

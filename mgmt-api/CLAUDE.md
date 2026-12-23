@@ -2846,7 +2846,7 @@ on the BODY, so the OpenAPI document says `admin:security` only for
 description names the rest. `/me` answers `security`. `sts-api-client` and
 `sts-admin-console` declare it; **an entry seeded before #645 is not
 migrated** (no migrations), and needs a delegated permission grant of
-`urn:sts:admin-api:admin:security` — `docs/v1.2.x/security-administrator.md` says
+`urn:sts:admin-api:admin:security` — `docs/v1.3.x/security-administrator.md` says
 so. The harness's token asks for it (`tests/tools/admin-api-token.js`).
 `admin-ui/CLAUDE.md` 8a-ii has the role.
 
@@ -3363,6 +3363,20 @@ an unknown name. `tests/admin_api_request_names.js` holds the rules, the
 wrapper and every `x-sts-` name; `schemathesis_kit.js`'s
 `probeStrictRequests()` holds the running service.
 
+**A family of names is ONE parameter: an object, `style: form`, `explode:
+true`, with `patternProperties`** (#3025, 2026-12-19). `GET /admin-api/pki`
+pages and searches each authority's two lists by names of their own
+(`ca-<scope segment>-<ca>-issuedPage`, `…-issuedq`, `…-orphansPage`,
+`…-orphansq`), which no list of exact names can declare; they are
+`revocationLists`, whose name is never on the wire.
+`ClosedSets.memberOfExploded()` takes a name a pattern matches as a parameter
+of the type that pattern gives it, and the console forwards the family
+because the page's row names it (`exploded` in `admin-ui/web_pages.ts`).
+They were refused as undeclared from #1476 until then, and the console
+dropped them without a word, so no authority's list could be searched or
+turned past its first page — `tests/protocol/sts_pki_revocation.js` was the
+first caller to send one.
+
 ## `/admin-api/openpgp` — DIRECTORY → OpenPGP KEYS (#1955 P6, 2026-11-20)
 
 `mgmt-api/openpgp_api.ts`, spread into the table as the hardware tokens'
@@ -3400,9 +3414,9 @@ stays a management operation: `config/set` and `users/add-attribute`.
 The gate runs each operation under `writePrincipalFor()`'s principal
 (`ProtectedFields.as()`): it holds ADMIN_WRITE only when the token carries
 `admin:write` and its subject holds the role now (`effectiveRoles()`, asked
-at the write). So an owner's token (`owner:write`) and development's open
-API change no protected field (a membership, a name; `ldap/CLAUDE.md`, *THE
-PROTECTED FIELDS*). **A Security Administrator's token (`admin:security`)
+at the write). So development's open API changes no protected field (a
+membership, a name; `ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), and an
+owner's token (`owner:write`) changes one kind only, below. **A Security Administrator's token (`admin:security`)
 changes exactly one thing that is protected: who holds SECURITY_ADMIN**
 (rcbj, 2026-12-19, on #2978) — the change #645 reserves to that role, which
 Admin Write does not reach, so refusing it left nobody able to make it.
@@ -3415,7 +3429,45 @@ a console role, so `/admin/rbac`'s grant is how a person comes to hold it).
 asks SECURITY_ADMIN at the write as
 `holdsAdminWrite()` asks ADMIN_WRITE. Another role, another group (the
 Admin Write group included) or a name is still refused;
-`tests/protected_fields.js` D3–D9. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
+`tests/protected_fields.js` D3–D9. **rcbj confirmed it on 2026-12-19**: "the
+security administrator should be able to add other security
+administrators", and "a security admin should be able to remove other
+security admins from the group as well" — with no Admin Write, each audited
+as `admin.role.change` naming the actor; the gate's #645 rule refuses Admin
+Write alone either way (`STS-API-0138`). **The last one is never removed**
+(`admin-ui/admin_rbac.ts`, `revoke()` and `revokeOnce()`, `STS-ADMIN-1135`
+and `STS-ADMIN-1136`; `admin-ui/CLAUDE.md` 8a-ii), which is why
+`/rbac/:action` answers from a promise. **A realm's Security
+Administrator acts in that realm only**: the grant also requires the token's
+realm to be the default realm (the service roster) or the realm being
+written, asked at the write beside the gate's `realmTokenRefusal()`
+(D18–D24).
+
+**AN OWNER CHANGES THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19, after
+#2978).** #2978 left the portal's owner edits (#607) refused for every role,
+a role's three member lists being protected; rcbj's decision was that a
+role's owners keep adding and removing its members, and that ONLY the
+Security Administrator role's membership stays Admin Write's (and, above,
+its own holders'). So `mayChange` also answers yes for an `owner:write`
+token whose subject is a person, when the write changes only
+`roleMemberUser`, `roleMemberGroup` and `roleMemberApplication` of one entry
+in this realm's `ou=roles` (`AdminApi.ownedRoleOf()`), the role is not
+SECURITY_ADMIN — refused BY NAME, for everyone, its owners included, so the
+exception does not rest on the role being native — the subject owns it now
+(`ownership.owns()`, directly or through a group) and it is open to its
+owners now (`ownership.protectionOf()` empty: not native or built in, not
+authorizing a protected permission, not marked). The gate's owner policy
+decided the same before the handler ran; it is asked again at the write, so
+an owner taken off or a mark set while the request waits is refused its
+write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
+`uniqueMember` and `memberUid` of one entry in this realm's `ou=groups`
+(`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
+open to its owners now — and never a console roster group (read, write,
+or the Security Administrator's, refused by DN: `ownership.protectionOf()`
+names `admin.readGroup` and `admin.writeGroup` but NOT
+`admin.securityGroup`). A role's or a group's name is not covered.
+`tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
+over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
 caller is told it was not allowed rather than given the action's own 400.
 

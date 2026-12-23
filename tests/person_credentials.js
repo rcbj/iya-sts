@@ -24,7 +24,7 @@
 //      is refused, because nothing registered for RFC 7522 answers to them.
 //   3. A CERTIFICATE MAY REPLACE A PERSON'S KEY PAIR — an external authority's
 //      with its whole chain, or this realm's alone — and what it replaces goes
-//      whole: the private key an earlier issue left is gone afterwards. The
+//      whole. The
 //      replaced JWT key pair is then what the JWT grant verifies against.
 //   4. A CERTIFICATE THIS REALM ISSUED TO SOMEBODY ELSE IS REFUSED FOR THIS
 //      PERSON (`STS-PKI-0155`) — an application's leaf and another person's —
@@ -173,24 +173,23 @@ async function runBody(t) {
     t.check(personAssertions.SEALED_ATTRIBUTES
               .indexOf('stsSamlAssertionPrivateKey') >= 0,
             'the SAML private key is on the sealed list beside the JWT one');
-    // HELD, so that section 3's "it is gone" is about a key that was there.
-    // Without this a write that never wrote the private key passes the file.
-    t.check(/PRIVATE KEY/.test(samlHeld.privateKeyPem || ''),
-            'and the issued private key IS on the entry, opened for this ' +
-            'register');
-    // THE MODEL WHILE A PRIVATE KEY IS HELD, which is the only state in which
-    // it could leak one — asked here rather than only at the end, where every
-    // key pair on the entry is an upload with no private key to leak.
+    // NOT HELD (#3036): the private half was handed over and not stored.
+    t.check(!samlHeld.privateKeyHeld && !('privateKeyPem' in samlHeld),
+            'and the issued private key is NOT on the entry — the reply was ' +
+            'its only copy');
+    // THE MODEL AFTER AN ISSUE: it says no private key is held (#3036) and
+    // carries none.
     const heldState = adminViews.personCredentialsState(ALICE);
     t.check(heldState.purposes.some(function (p) {
-              return p.id === 'saml' && p.keys.some(function (one) {
-                return one.privateKeyHeld;
-              });
+              return p.id === 'saml' && p.keys.length > 0 &&
+                p.keys.every(function (one) {
+                  return one.privateKeyHeld === false;
+                });
             }) &&
             JSON.stringify(heldState.purposes).indexOf('PRIVATE KEY') < 0 &&
             JSON.stringify(heldState.json).indexOf('PRIVATE KEY') < 0,
-            'THE PAGE\'S MODEL SAYS A PRIVATE KEY IS HELD AND CARRIES NONE — ' +
-            'a person\'s private key has no read door');
+            'THE PAGE\'S MODEL SAYS NO PRIVATE KEY IS HELD AND CARRIES NONE ' +
+            '— a person\'s private key is not kept (#3036)');
     t.check(!!personAssertions.issuerFor(ALICE, 'saml') &&
             !personAssertions.issuerFor(ALICE, 'jwt'),
             'A PERSON IS AN ISSUER UNDER THE PROFILE THEY HOLD A KEY PAIR ' +

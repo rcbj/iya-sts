@@ -412,12 +412,12 @@
     "text": "Ingen bruten algoritm används: SHA-1 i en signatur, eller RSA PKCS#1 v1.5-nyckeltransport"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "6bc60b12ef7d7504",
-    "text": "saml.signatureAlgorithm rsa-sha1 signerar varje XML-signatur med SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (eller en applikations saml2KeyTransportAlgorithm) omsluter ett krypterat intygs nyckel med RSAES-PKCS1-v1_5, saml.allowSha1Signatures påslaget godtar SHA-1 i en signatur som den här tjänsten verifierar, pki.signatureAlgorithm sha1-rsa eller sha1-ecdsa (eller ett byggformulär som anger någon av dem) får en certifikatutfärdare att signera med SHA-1, och ett XML-element krypterat till den här tjänsten med rsa-1_5 packas upp, och scim.digestMd5 påslaget erbjuder och godtar MD5 i SCIM:s HTTP Digest. Var och en är avstängd om den inte sätts. En XML-signatur eller DigestMethod med RIPEMD-160 accepteras och registreras som svag."
+    "en": "72b26028a81d1226",
+    "text": "saml.signatureAlgorithm rsa-sha1 signerar varje XML-signatur med SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (eller en applikations saml2KeyTransportAlgorithm) omsluter ett krypterat intygs nyckel med RSAES-PKCS1-v1_5, saml.allowSha1Signatures påslaget godtar SHA-1 i en signatur som den här tjänsten verifierar, pki.signatureAlgorithm sha1-rsa eller sha1-ecdsa (eller ett byggformulär som anger någon av dem) får en certifikatutfärdare att signera med SHA-1, och ett XML-element krypterat till den här tjänsten med rsa-1_5 packas upp, och scim.digestMd5 påslaget erbjuder och godtar MD5 i SCIM:s HTTP Digest. Var och en är avstängd om den inte sätts. En XML-signatur eller DigestMethod med RIPEMD-160, SHA-224 eller SHA3-224 accepteras och registreras som svag. En TLS-klientcertifikatkedja med en SHA-224- eller SHA3-224-signatur verifieras."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "fe38dd87aa120df3",
-    "text": "Varje svagt värde IGNORERAS där det läses (loggas en gång, STS-CORE-0106) och avvisas vid skrivning (STS-CORE-0103, och STS-REG-0193 på en applikation): XML signeras med standardvärdet rsa-sha256, nycklar omsluts med rsa-oaep (och med rsa-oaep-mgf1p bara när crypto.allowLegacyHashes är på), en SHA-1-signatur avvisas, ett CA-bygge eller nyckelpar som anger SHA-1 avvisas (STS-PKI-0191) och ett som ärvts från en gren byggd i utvecklingsläge ersätts av nyckelns standardvärde, och en rsa-1_5-EncryptedKey avvisas innan den packas upp (STS-KEYS-0070) — XML Encryption 1.1 avsnitt 6.1.2. scim.digestMd5 saknar betydelse, eftersom produktläget inte erbjuder någon Digest alls (STS-SCIM-0056). De starkare värdena för varje inställning förblir tillgängliga. JOSE RSA1_5 avvisas i båda lägena. En XML-signatur eller DigestMethod med RIPEMD-160 avvisas (STS-KEYS-0275) om inte saml.acceptedSignatureAlgorithms eller saml.acceptedDigestAlgorithms anger den, och accepteras då med en varning som loggas en gång (STS-KEYS-0276)."
+    "en": "c0cfc4877a41d476",
+    "text": "Varje svagt värde IGNORERAS där det läses (loggas en gång, STS-CORE-0106) och avvisas vid skrivning (STS-CORE-0103, och STS-REG-0193 på en applikation): XML signeras med standardvärdet rsa-sha256, nycklar omsluts med rsa-oaep (och med rsa-oaep-mgf1p bara när crypto.allowLegacyHashes är på), en SHA-1-signatur avvisas, ett CA-bygge eller nyckelpar som anger SHA-1 avvisas (STS-PKI-0191) och ett som ärvts från en gren byggd i utvecklingsläge ersätts av nyckelns standardvärde, och en rsa-1_5-EncryptedKey avvisas innan den packas upp (STS-KEYS-0070) — XML Encryption 1.1 avsnitt 6.1.2. scim.digestMd5 saknar betydelse, eftersom produktläget inte erbjuder någon Digest alls (STS-SCIM-0056). De starkare värdena för varje inställning förblir tillgängliga. JOSE RSA1_5 avvisas i båda lägena. En XML-signatur eller DigestMethod med RIPEMD-160, SHA-224 eller SHA3-224 avvisas (STS-KEYS-0275) om inte saml.acceptedSignatureAlgorithms eller saml.acceptedDigestAlgorithms anger den, och accepteras då med en varning som loggas en gång (STS-KEYS-0276). En TLS-klientcertifikatkedja med en SHA-224- eller SHA3-224-signatur behandlas som overifierad (STS-TLS-0104), och en sådan X509-SVID avvisas (STS-SPIFFE-0160), utom när tls.acceptSha224ClientCertificates är på; då godtas båda och loggas en gång som svaga (STS-TLS-0105)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -634,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "En upprepad tokenparameter avvisas, en partners utloggningstoken måste ha typen logout+jwt om inte federation.allowUntypedLogoutToken är på, vidarebefordrade adresser kräver global.trustedProxies, och texten i ett internt fel stannar i loggen."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "En SAML-, WS-Federation- eller federationsbegäran anger varje parameter en gång"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "En parameter som upprepas i frågesträngen eller i brödtexten, eller anges i båda, slås samman: brödtexten vinner över frågan, och det sista av ett upprepat formulärfält räknas."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "ee99882a4e1b7ae2",
+    "text": "Den avvisas med HTTP 400 (STS-CORE-0173): på protokollets felsida vid en slutpunkt som har en, som invalid_request vid slutpunkten för utloggning via bakkanal, och som ren text på varje annan sökväg under /saml2, /saml11 och /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

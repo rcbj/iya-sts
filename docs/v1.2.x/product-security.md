@@ -13,13 +13,26 @@ exercised against behaviour a production service would refuse.
 as not met when a setting on this page weakens it. Read that page to see the
 state of your own deployment.
 
+A few ASVS requirements are left to the operator by a default product install,
+by the owner's decision of 2026-12-19. Each is described in its section below,
+with the setting or deployment step that meets it: 12.2.2 under
+[Certificates](#certificates), 7.5.3 under [Signing in](#signing-in), 3.5.4
+under [Browser pages](#browser-pages), 4.1.5 under [Tokens](#tokens) and
+5.4.3 under [Uploaded files](#uploaded-files).
+
 ## Before people use a product deployment
 
 1. **Give the main port a publicly trusted certificate.** Set
    `tls.certificateFile` and `tls.keyFile`. Browsers remember HSTS for a year,
-   and then refuse an untrusted certificate with no way to click through. See
-   [TLS](tls.md).
-2. **Find the administrator's name and password at first start.** Unless you
+   and then refuse an untrusted certificate with no way to click through
+   (ASVS 5.0.0 12.2.2; see [A publicly trusted certificate](#a-publicly-trusted-certificate)
+   and [TLS](tls.md#the-server-certificate)).
+2. **Decide which applications need a host name of their own.** By default
+   the console, the portal, the reports application, the sign-in screens and
+   the protocol endpoints share one origin. To put them on separate origins,
+   see [Separate host names for the applications](#separate-host-names-for-the-applications)
+   (ASVS 5.0.0 3.5.4).
+3. **Find the administrator's name and password at first start.** Unless you
    set `admin.bootstrapUsername` to a name of your own, the name is generated.
    Both are written to `bootstrap-admin-password` in `persistence.dataDir`,
    readable only by the service, and the log says where; a trust realm's file
@@ -27,7 +40,7 @@ state of your own deployment.
    the password in it no longer opens its account, that is once the
    administrator has changed it at the first sign-in. See
    [The admin console](admin-console.md#the-bootstrap-administrator).
-3. **Check that your clients can use the defaults.** The settings below turn
+4. **Check that your clients can use the defaults.** The settings below turn
    older behaviour back on where a client cannot manage without it.
 
 ## Settings that weaken a default
@@ -210,6 +223,21 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   it, not the whole mode. A row off in product is logged (`STS-PKI-0239`) and
   drawn red on `/admin/pki/trust`, which also lists every pinned certificate
   and its status.
+* **A client certificate signed over SHA-224 is not trusted.** A TLS client
+  certificate chain in which the leaf or any certificate above it, other
+  than the anchor, is signed over SHA-224 or SHA3-224 is treated as
+  unverified (`STS-TLS-0104`). This applies on the main port, a custom
+  listener, LDAPS and the debugger listener, and to a session that resumes
+  such a handshake. OpenSSL accepts these signatures at the handshake, so
+  this service checks the chain after it. The certificate can still bind a
+  token under RFC 8705, but it authenticates nobody. The SPIRE Server API
+  and Broker API refuse such an X509-SVID (`STS-SPIFFE-0160`), and a
+  certificate forwarded by a trusted proxy is refused for the same reason.
+  `tls.acceptSha224ClientCertificates`, off by default, accepts these
+  chains for a partner that cannot re-issue yet, and each certificate
+  accepted that way is still logged as weak (`STS-TLS-0105`). Keep it off.
+  Development mode accepts these chains. See
+  [TLS](tls.md#client-certificates-signed-over-sha-224).
 * **A revoked certificate is never re-issued.** Renewing, reissuing or
   importing an Issuing CA re-issues only the certificates that are still
   valid; a revoked or expired one keeps its serial and its revocation entry.
@@ -218,6 +246,24 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   nothing can sign a revocation list for the old tree any more. See
   [Editing it](pki.md#editing-it).
 
+### A publicly trusted certificate
+
+By default the main port presents a certificate issued under this service's
+own Root CA, which no browser or operating system trusts until the Root is
+installed. That keeps a new install working with no outside authority, and
+the certificate is OCSP-stapled by the service. ASVS 5.0.0 12.2.2 (Level 1)
+asks for a publicly trusted certificate on every external connection, and that
+is a deployment step: set `tls.certificateFile` (the certificate, or a chain
+with the leaf first) and `tls.keyFile` together, both empty by default, and
+restart. A custom listener takes its own `certificateFile` and
+`privateKeyFile` in `listeners.custom`. Alternatively, terminate TLS at a
+load balancer that presents a public certificate.
+
+A certificate you supply is not OCSP-stapled by this service, since this
+service is not its issuer. Staple it at the TLS terminator in front if your
+clients rely on stapling. See [The server certificate](tls.md#the-server-certificate)
+and [OCSP stapling](tls.md#ocsp-stapling).
+
 ## Passwords
 
 * **Any composition is accepted.** A policy can set a minimum length and a
@@ -225,6 +271,13 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
 * **Words that identify you are refused**: the service's names, the realm's name
   and domain, and `security.passwordContextWords`. See
   [Words a password may not contain](password-words.md).
+* **Passwords known from data breaches are refused** (`risk.breachCheck`,
+  on by default). A password on the bundled list of the ten thousand most
+  common passwords is refused with no network access (#3040); any other is
+  asked about at Pwned Passwords by k-anonymity. If that API does not
+  answer, the password is set unchecked (`STS-AUTHN-0224`), unless you turn
+  on `risk.breachCheckFailClosed`, which refuses it and asks to try again.
+  See [Breached passwords](risk-scoring.md#breached-passwords).
 * **A password somebody else chose is temporary.** One made by
   `reset-password`, by `set-password` with `generate: true`, or when a person
   is created, must be changed at the next sign-in, and Kerberos gives no
@@ -293,6 +346,18 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   no longer required, a certificate added, the service-account settings, who
   may act for them and a CIBA answer; and to restoring a revoked token. A
   program using the API with its own credentials is not asked.
+* **A recent sign-in, not a new factor for each act.** ASVS 5.0.0 7.5.3
+  (Level 3) asks for a further authentication, or a secondary verification,
+  before each highly sensitive act. The acts above are allowed for
+  `account.recentAuthMinutes` after a sign-in, which is 15 minutes in product
+  mode and 0 (not asked) in development. A person is not asked for a second
+  factor again for each act inside that window. This is the default
+  because a session that has just been through the second factor is the
+  check, and asking again for every change would make an administrator's
+  routine work a series of sign-ins. To narrow it, lower
+  `account.recentAuthMinutes` (from 1 to 1440 minutes), so each act needs a
+  sign-in made within that many minutes. No setting asks for a factor on
+  every act.
 * **Clearing a lost factor needs a reason.** An administrator removing a
   person's authenticator app, passkeys, recovery codes or emailed factor must say
   how the person's identity was verified. It is kept on the audit row.
@@ -428,6 +493,34 @@ management API, the OAuth and OpenID Connect endpoints (the sign-out page
 included), WS-Trust and the wallet sign-in. The text is in the log, under the
 failure's error code.
 
+### Separate host names for the applications
+
+By default the console, the portal, the reports application, the sign-in
+screens and every protocol endpoint are answered on the main port, so they
+share one origin, and the sign-in service, the portal, the reports
+application and the identity providers read one sign-on session cookie, which
+is host-only. ASVS 5.0.0
+3.5.4 (Level 2) asks for separate applications on separate host names, so the
+browser's same-origin policy keeps one application's pages from reading
+another's. Every page is drawn under a Content Security Policy that allows no
+inline script, and the console, the portal and the reports application hold
+their tokens in memory rather than in a cookie, which is why one origin is the default: one host name,
+one certificate and no cross-origin set-up.
+
+To meet 3.5.4, define a custom listener for each application or group of
+applications in `listeners.custom`, each with a `publicBaseUrl` on its own host
+name, and map the applications to them in `listeners.applications`; both are
+empty by default, which puts every application on the main port. The console
+and the management API (`admin-console`, `management-api`) do not read the
+sign-on cookie and can move to a host name of their own with nothing else
+changed. Putting the portal, the reports application or an identity provider
+on a host name other than the sign-in service's needs `authn.cookieDomain`, a
+domain all of them share, and that sends the cookie to every host under it:
+read
+[The sign-on session across host names](listeners.md#the-sign-on-session-across-host-names)
+first. See [Mapping applications to listeners](listeners.md#mapping-applications-to-listeners).
+The embedded debugger is always on an origin of its own (`debugger.port`).
+
 ## Secrets in addresses
 
 * The admin console, portal and report application receive their authorization
@@ -480,6 +573,15 @@ session cookie) needs Admin Read to read and Admin Write to write.
   authorization request with no `code_challenge` is refused `invalid_request`.
 * **A repeated parameter is refused** at the authorization and token endpoints
   (RFC 6749 section 3.2), rather than the last value being taken.
+* **A repeated SAML, WS-Federation or federation parameter is refused** —
+  repeated in the query string, repeated in a form body, or given in both —
+  with HTTP 400 (`STS-CORE-0173`) on the protocol's error page, and
+  `invalid_request` at the back-channel logout endpoint. Every other path
+  under `/saml2`, `/saml11` and `/wsfed` — the metadata documents, the SOAP
+  endpoints, the scripts — refuses one too, as plain text. Development merges
+  them, the body winning. See [SAML 2.0](saml2-sso.md),
+  [SAML 1.1](saml11.md), [WS-Federation](ws-federation.md) and
+  [Federation](federation.md).
 * **A public client is asked consent every time.** Nothing proves which program
   holds a public client's `client_id`, so an earlier answer does not cover it.
   This service's own applications are not asked. See
@@ -504,6 +606,16 @@ session cookie) needs Admin Read to read and Admin Write to write.
   `federation.allowUntypedLogoutToken` is on.
 * **A GNAP user assertion that has expired is refused** unless an operator sets
   `gnap.assertionMaxAgeS`.
+* **A request to `/admin-api` or SCIM carries no signature over its body.**
+  ASVS 5.0.0 4.1.5 (Level 3) asks for a per-message signature on top of TLS
+  for highly sensitive requests. These requests are protected by TLS and by
+  their token. The console's token is always DPoP-bound, and its DPoP proof
+  (RFC 9449) signs the method, the address and a hash of the token, but not
+  the body. No setting adds a body signature. What narrows the gap is binding
+  every token to a key held by the caller: `oauth2.accessTokenRequireDpop`, or
+  `oauth2.accessTokenRequireMtls` for certificate-bound tokens, both off by
+  default, refuse a token presented without its proof at `/admin-api` and
+  SCIM, so a stolen token is of no use alone.
 
 ## Algorithms
 
@@ -533,6 +645,14 @@ session cookie) needs Admin Read to read and Admin Write to write.
   which run in JavaScript because OpenSSL has none. No JWE algorithm this
   service offers uses them. See
   [Cryptographic inventory](crypto-inventory.md#what-is-still-computed-in-javascript).
+* **Composite ML-DSA signatures** (ML-DSA with ECDSA, EdDSA or RSA, in JOSE,
+  COSE, X.509, CMS, XML and OpenPGP) are signed and verified by node's
+  OpenSSL from end to end: both halves, the classical keys, and the SHA-2
+  or SHAKE256 pre-hash of the message. No JavaScript cryptography library
+  remains on that path. Keys, signatures and algorithm identifiers are
+  unchanged. One verdict is stricter than before: an EdDSA half whose
+  signature or public key is not canonically encoded is refused, as
+  RFC 8032 requires; no conforming signer writes one.
 * **XML encryption** selects and accepts AES-GCM only. AES-CBC is refused when
   decrypting, and cannot be chosen in `saml2.encryptionAlgorithm`.
 * **secp256k1.** ES256K is not offered in discovery, its key is not in
@@ -559,8 +679,21 @@ session cookie) needs Admin Read to read and Admin Write to write.
 ## Uploaded files
 
 Malware scanning of uploaded images and risk datasets is optional and off by
-default. When it is on, product mode reaches the scanner over TLS only. See
-[Malware scanning](malware-scanning.md) and [File uploads](file-uploads.md).
+default (`malwareScan.enabled`). When it is on, product mode reaches the
+scanner over TLS only. See [Malware scanning](malware-scanning.md) and
+[File uploads](file-uploads.md).
+
+ASVS 5.0.0 5.4.3 (Level 2) asks that uploaded files be scanned for malicious
+content. With scanning off, a profile photo or sign-in logo is accepted only
+when its bytes are an image of a permitted type (JPEG or PNG, and WebP for the
+logo), has its metadata removed before it is kept, and is served with
+`X-Content-Type-Options: nosniff` under a sandboxing policy. A risk dataset is
+read into the database as data and the file deleted. Scanning is off by
+default because it needs a scanner this service does not ship in its image.
+To meet 5.4.3, run an ICAP scanner (the ICAP adapter in front of ClamAV in
+this repository is one), set `malwareScan.url` to it and turn on
+`malwareScan.enabled`; a file the scanner flags, or cannot answer for, is then
+refused. See [Turn it on](malware-scanning.md#turn-it-on).
 
 ## Keys in memory
 

@@ -62,6 +62,16 @@ argues it. The page counts what `risk_store.geography()` answers from the
 assessments here, and draws DB-IP's link beside any place a DB-IP version
 gave.
 
+**A second exception ships since #3040 (rcbj's decision, 2026-12-19), and it
+is not a provider's either**: `common/common_passwords.txt`, SecLists'
+`Passwords/Common-Credentials/10k-most-common.txt` copied byte for byte from
+commit `e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9`. SecLists is under the MIT
+licence (copyright Daniel Miessler), which permits redistribution with its
+notice — `LICENSE.md` carries it and `REUSE.toml` annotates the file. It is
+not Pwned Passwords and nothing of HIBP's is in it. Its name names no
+provider, and `tests/no_third_party_datasets.js` says so by name, as it does
+for Natural Earth.
+
 What each provider's terms change here:
 
 * **DB-IP Lite (CC BY 4.0) — a link, not a sentence.** Its licence asks a web
@@ -488,7 +498,7 @@ decision (2026-10-06, option A): `risk.mediumScorePercent` defaults to 300,
 θ = 3** — a calibrated line rather than 1, above the largest user term seen
 on a shared-network stack (1.98); `risk.calibrationMediumPercent` is how a
 realm tunes it. HIGH stays at 10 (`risk.highScorePercent` 1000); what that
-does to the evaluators is in `docs/v1.2.x/risk-scoring.md`, *Levels*.
+does to the evaluators is in `docs/v1.3.x/risk-scoring.md`, *Levels*.
 `tests/risk_model.js` holds the decomposition on all 82 notebook scores and
 the shared-network case; `tests/risk_engine.js` C2–C3 the record and the page.
 
@@ -1330,6 +1340,21 @@ an API that did not answer sets it too (STS-AUTHN-0224). **Product mode
 only**, and **OFF in every test run**: `tests/run.js` and
 `docker-compose-run-tests.yml` default it off so no run dials the internet;
 `tests/breached_passwords.js` turns it on with the API stubbed.
+
+**THE BUNDLED LIST, AND FAILING CLOSED (#3040, rcbj's decision of
+2026-12-19, ASVS 5.0.0 6.2.4 and 16.5.3).** Until then an air-gapped
+deployment, or an outage, screened nothing. Now `listed()` checks the ten
+thousand most common passwords (the second shipped exception above), in
+lower case, from a set read once per process; `screen()` refuses a listed
+one without asking, and `preparePassword()` asks `listed()` itself, so even
+a door that did not screen refuses one — both under STS-AUTHN-0222, because
+it is the same refusal: the password is on a list people guess from. An
+unanswered API now leaves an `unanswered` verdict rather than none, so
+`preparePassword()` tells an outage from a door that never screened
+(STS-AUTHN-0223), and `risk.breachCheckFailClosed` — OFF by default in every
+mode — turns that verdict into a refusal saying to try again
+(STS-AUTHN-0646). A list that cannot be read is STS-AUTHN-0647 and leaves the
+API to screen alone.
 
 At sign-in (`risk.breachCheckAtSignIn`), a verified password that is
 breached sets `pwdReset`, and the existing change step asks for a new one,

@@ -1837,9 +1837,9 @@ const SPECS: Spec[] = [
               'RSAPSSParams), ECDSA, EdDSA Ed25519/Ed448, DSA — and the ' +
               'ML-DSA and SLH-DSA identifiers of the draft ' +
               'draft-eastlake-rfc9231bis-xmlsec-uris; SHA-224, SHA-2, SHA-3 ' +
-              'and RIPEMD-160 digests (RIPEMD-160, as a digest or a ' +
-              'method, in product mode only where an accept list names ' +
-              'it); SHA-1 only with ' +
+              'and RIPEMD-160 digests (RIPEMD-160, SHA-224 and SHA3-224, as ' +
+              'a digest or a method, in product mode only where an accept ' +
+              'list names it); SHA-1 only with ' +
               'saml.allowSha1Signatures, in development mode. NOT ' +
               'verified, and refused by name: ' +
               'MD5, the MACs, Whirlpool, ESIGN, pre-hashed EdDSA and the ' +
@@ -2158,6 +2158,54 @@ const SPECS: Spec[] = [
               'Missing: requested_token_type other than access and refresh ' +
               'tokens is answered with an access token, and SAML ' +
               'assertions are not exchanged.' },
+  // THE TWO TOKEN-CHAINING PROFILES THE `act` CHAIN IS BUILT TO (#3097).
+  // #443 made the chain begin with the original client, Ena's section 2.4.1;
+  // #471 put an `iss` in every entry, MITRE's PR 21-1421 and PR 21-1422.
+  // They are two documents, cited separately in oauth2.ts as here.
+  { id: 'ena-oauth2-chaining',
+    name: 'Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and ' +
+          'Authorization (draft)',
+    where: 'Ena Infrastructure working group (Sweden)',
+    url: 'https://ena-infrastructure.github.io/specifications/' +
+         'ena-oauth2-chaining.html',
+    coverage: 'partial: section 2, chaining within one domain — the ' +
+              'exchange takes the inbound access token as subject_token, ' +
+              'issues for one registered target (invalid_target ' +
+              'otherwise), keeps the subject, and writes section 2.4.1\'s ' +
+              'act chain: the exchanging party outermost, each earlier ' +
+              'actor nested, and the chain beginning with the original ' +
+              'client application, taken from the subject_token\'s ' +
+              'client_id (#443). The act chain decides nothing, as the ' +
+              'profile requires. Every entry also carries iss (#471), ' +
+              'which the profile allows. Departures: a refresh token is ' +
+              'issued when requested_token_type asks for one, under ' +
+              'oauth2.tokenExchangeRefreshToken (set it to never for the ' +
+              'profile\'s default), and may_act is the person\'s own ' +
+              'stsMayAct rather than the requesting client. Missing: ' +
+              'section 3, chaining across domains — an exchange asking for ' +
+              'requested_token_type jwt is answered with an access token, ' +
+              'not a JWT authorization grant for another authorization ' +
+              'server, and the target side, an RFC 7523 grant from a ' +
+              'declared issuer, has not been checked against section 3.4.' },
+  { id: 'mitre-token-chaining',
+    name: 'MITRE Token and Identity Chaining Between Protected Resources ' +
+          'Using OAuth Token Exchange (PR 21-1421, PR 21-1422)',
+    where: 'MITRE',
+    url: 'https://mitre.org/sites/default/files/2021-11/pr-21-1421-token-' +
+         'and-identity-chaining-between-protected-resources-in-a-single-' +
+         'icam-ecosystem-using-oauth-token-exchange.pdf',
+    coverage: 'partial: the act claim of PR 21-1421 section 2.4.1 and PR ' +
+              '21-1422 section 3.1.1.1 — act names the party that ' +
+              'presented the token with a sub and an iss identifying this ' +
+              'authorization server, a prior act is copied in nested, and ' +
+              'where there is none the original client (the ' +
+              'subject_token\'s client_id) is added nested with its own ' +
+              'iss (#443, #471). GNAP derivation writes the same chain ' +
+              '(#526). Missing: the rest of both profiles, including the ' +
+              'Enterprise Mission Tailored OAuth 2.0 Profile they extend, ' +
+              'has not been checked against this service, and PR ' +
+              '21-1422\'s exchange between authorization servers of ' +
+              'different ICAM ecosystems is not implemented.' },
   { id: 'oidc-ciba', name: 'OpenID Connect Client-Initiated Backchannel ' +
                            'Authentication Flow — Core 1.0',
     where: 'OpenID Foundation',
@@ -2672,7 +2720,7 @@ const SPECS: Spec[] = [
               '(5.2): BCP 195\'s suites are every listener\'s default, TLS ' +
               '1.3 preferred. DPoP nonces stay optional, and consent follows ' +
               'the ordinary rules. The Attacker Model has no normative ' +
-              'requirements; docs/v1.2.x/oauth-security.md maps each ' +
+              'requirements; docs/v1.3.x/oauth-security.md maps each ' +
               'attacker class to what stops it. The console, portal and ' +
               'debugger conform. NOT covered: the conformance suite (#176).' },
   { id: 'fapi2-message-signing', name: 'FAPI 2.0 Message Signing (final)',
@@ -2685,7 +2733,7 @@ const SPECS: Spec[] = [
               'issuer and exp and nbf within 60 minutes (5.3); JARM ' +
               'required, iss inside the JWT (5.4); RFC 9701 introspection ' +
               'responses signed (5.5). Section 5.2\'s non-repudiation is ' +
-              'guidance, answered in docs/v1.2.x/oauth-security.md. The ' +
+              'guidance, answered in docs/v1.3.x/oauth-security.md. The ' +
               'console, portal and debugger conform. RFC 9421 HTTP ' +
               'signatures are NOT ' +
               'part of the final specification: they are FAPI 2.0 Http ' +
@@ -7761,25 +7809,21 @@ const ENDPOINTS: EndpointEntry[] = [
           'approval, or inactive, with the Self-service settings. An ' +
           'administrator can list them after the master switch is off. ' +
           'Mirrors GET /admin/registration.' },
-  { path: '/admin-api/registration/approve', group: 'Management API',
-    name: 'Approve a self-registration', specs: ['openapi'],
-    effect: 'approves a pending or inactive registration',
-    what: 'NON-SPEC (#1395). Sets the person active when their mail is ' +
-          'already verified or they were awaiting approval or inactive, ' +
-          'and pending-verification when mail is still unverified. ' +
-          'Mirrors POST /admin/registration.' },
-  { path: '/admin-api/registration/reject', group: 'Management API',
-    name: 'Reject a self-registration', specs: ['openapi'],
-    effect: 'rejects a pending or inactive registration',
-    what: 'NON-SPEC (#1395). Sets the registration status to rejected. ' +
-          'It does not set pwdAccountLockedTime. Mirrors POST ' +
-          '/admin/registration.' },
+  { path: '/admin-api/registration/:action', group: 'Management API',
+    name: 'Approve or reject a self-registration', specs: ['openapi'],
+    effect: 'approves or rejects a pending or inactive registration',
+    what: 'NON-SPEC (#1395). approve and reject, with { username }. ' +
+          'approve sets the person active when their mail is already ' +
+          'verified or they were awaiting approval or inactive, and ' +
+          'pending-verification when mail is still unverified. reject ' +
+          'sets the registration status to rejected and does not set ' +
+          'pwdAccountLockedTime. Mirrors POST /admin/registration.' },
   { path: '/admin-api/registration/links', group: 'Management API',
     name: 'Linked provider subjects', specs: ['openapi'],
     what: 'NON-SPEC (#1395). Federation links recorded on directory ' +
           'entries, for Directory → Registration. Mirrors GET ' +
           '/admin/registration.' },
-  { path: '/admin-api/registration/links/revoke', group: 'Management API',
+  { path: '/admin-api/registration/links/:action', group: 'Management API',
     name: 'Revoke a linked provider subject', specs: ['openapi'],
     effect: 'removes one federation link from a person',
     what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
@@ -8084,7 +8128,7 @@ const ENDPOINTS: EndpointEntry[] = [
           '?seen=1, paged with ?page= and ?per=. A CODE IS NEVER SENT TO A ' +
           'CLIENT: it is on the audit row and in the log line only. READ ' +
           'ONLY — the table is source. Mirrors GET /admin/error-codes; the ' +
-          'same table is docs/v1.2.x/error-codes.md.' },
+          'same table is docs/v1.3.x/error-codes.md.' },
   { path: '/admin-api/audit-export', group: 'Management API',
     name: 'Audit export', specs: ['openapi'],
     what: 'NON-SPEC (#641). What Monitoring → Audit export draws: each ' +
@@ -10593,7 +10637,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'oid4vci', 'rfc9449',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
@@ -10713,7 +10758,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'the ones this process has actually served.' },
   { path: '/:as/oauth2/token', group: 'OAuth 2.0 / OIDC',
     name: 'Token endpoint (a named authorization server)',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'rfc9449', 'rfc9700',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'rfc9449', 'rfc9700',
             'rfc8414'],
     what: 'The same grants the unprefixed token endpoint performs, ' +
           'restricted to the ones THIS authorization server advertises in ' +

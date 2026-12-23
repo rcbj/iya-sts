@@ -160,6 +160,9 @@ import authnContext = require('../saml/authn_context');
 import documentSettings = require('../saml/document_settings');
 import returnAddress = require('../saml/return_address');
 import personAttributes = require('../saml/person_attributes');
+// What the assertion builders throw when the token cannot be signed (#1865).
+// A leaf.
+import SigningFailure = require('../saml/signing_failure');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never drawn on the error page.
 import errorCodes = require('../common/error_codes');
@@ -183,6 +186,9 @@ import PageLocale = require('../common/page_locale');
 // `realms`, `helpers` and the page's language, none of which requires this
 // module, so it closes no cycle and moves no route.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 // THE MODEL (#1579): every namespace, token type, `wa` action, `wauth` value
 // and claim type below, the parameters' uses, and the order the sign-in
 // response and the metadata role are written in are `models/ws/*.tsp`'s —
@@ -476,17 +482,14 @@ class WsFederation {
   // --- reading the request ---------------------------------------------------
   // 13.2.1 allows the sign-in request as a GET with a query string or as a form
   // POST. Both are read here, with the body winning over the query on a
-  // collision: a POST that also carried query parameters is the caller having
-  // said the same thing twice, and the body is the half they meant.
+  // collision (`common/protocol_repeats.ts`'s merge) — in development. In
+  // product a parameter given twice, in one place or across both, never gets
+  // this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering WsFederation.paramsOf(). method=" + req.method);
-    const out: Record<string, any> = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out: Record<string, any> = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving WsFederation.paramsOf(). wa=" + (out.wa || '(none)') +
               ", " +
               Object.keys(out).length + " parameter(s).");
@@ -1857,6 +1860,10 @@ class WsFederation {
     const { beginAuthentication, errorCodes, log, notePresented,
             sessionOf } = this.deps;
     log.debug("Entering WsFederation.initiate().");
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving WsFederation.initiate(). A repeated parameter.");
+      return undefined;
+    }
     const query = req.query || {};
     const segment = req.params && req.params.rp !== undefined
       ? String(req.params.rp) : '';
@@ -2426,7 +2433,36 @@ class WsFederation {
       this.sendSignInResponseFor(res, params, session, realm, wreply,
                                  tokenType, lifetimeMin, user, assertion,
                                  recipient);
+    }, (e) => {
+      return this.tokenNotSigned(res, realm, e);
     });
+  }
+
+  // A TOKEN THAT COULD NOT BE SIGNED (#1865). The SAML builders sent it
+  // unsigned until #1865, and this profile posted it to the wreply inside a
+  // wresult; they throw now, in every mode. WS-Federation's passive profile
+  // has no error message to post (section 13), so the answer is this
+  // profile's page and nothing goes to the relying party — the same answer
+  // as a token that cannot be encrypted (`refuseUnencrypted()`). Nothing was
+  // recorded on the session: that happens after the token exists. Any other
+  // error goes on to the express guard as before.
+  private tokenNotSigned(res, realm: string, e: any): void {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.tokenNotSigned().");
+    const failure = SigningFailure.of(e);
+    if (!failure || res.headersSent) {
+      log.debug("Leaving WsFederation.tokenNotSigned(). Rethrown.");
+      throw e;
+    }
+    errorCodes.mark(res, failure.errorCode);
+    // error-code: none — the failure's own code is marked on the line above
+    this.wsfedError(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                    'The token could not be signed',
+                    'This identity provider could not sign the ' +
+                    failure.what + ' for relying party "' + realm +
+                    '", so it sent nothing to it. Why is in the log, ' +
+                    'under the code the failure was recorded with.');
+    log.debug("Leaving WsFederation.tokenNotSigned(). " + failure.errorCode);
   }
 
   // The rest of `issueSignInResponse()` once its assertion is signed: the
@@ -2726,11 +2762,38 @@ class WsFederation {
                                                      "request(s) on the page.");
   }
 
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): 13.2 defines
+  // one value of each, so product refuses a repeat on the error page every
+  // malformed request here gets — nothing goes to the relying party.
+  // Development keeps the merge. True when it answered.
+  private refusedRepeat(req, res): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving WsFederation.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                    'A parameter was given more than once',
+                    'The request gives "' + name + '" more than once, in the ' +
+                    'query string, in the body, or in both. WS-Federation ' +
+                    'defines one value of each parameter.');
+    log.debug("Leaving WsFederation.refusedRepeat(). Refused.");
+    return true;
+  }
+
   // --- the passive requestor endpoint ---------------------------------------
   private passiveRequestor(req, res) {
     const { baseUrlOf, errorCodes, log } = this.deps;
     log.debug("Entering the WS-Federation passive requestor endpoint. method=" +
               req.method);
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving the WS-Federation passive requestor endpoint. A " +
+                "repeated parameter.");
+      return undefined;
+    }
     const params = this.paramsOf(req);
     const wa = String(params.wa || '');
 
@@ -2966,8 +3029,24 @@ class WsFederation {
   private async sendMetadata(req, res, application?) {
     const { baseUrlOf, log } = this.deps;
     log.debug("Entering WsFederation.sendMetadata().");
-    const document = await this.federationMetadataAsync(baseUrlOf(req),
-                                                        application);
+    let document;
+    try {
+      document = await this.federationMetadataAsync(baseUrlOf(req),
+                                                    application);
+    } catch (e) {
+      log.debug("Caught in WsFederation.sendMetadata(): " +
+                ((e && e.message) || e));
+      const failure = SigningFailure.of(e);
+      if (!failure) {
+        log.debug("Leaving WsFederation.sendMetadata(). Rethrown.");
+        throw e;
+      }
+      // NOT SERVED UNSIGNED (#1865): the one document's answer, a 500 under
+      // STS-SAML-0014, from the module that builds it.
+      require('../saml/saml2_sso').metadataSigningFailed(res, failure);
+      log.debug("Leaving WsFederation.sendMetadata(). Not signed.");
+      return;
+    }
     // no-store like every other document here that carries the signing key:
     // in development mode the key is regenerated on every start, so a cached
     // copy describes a key that is gone and the failure looks like a broken
@@ -3228,7 +3307,12 @@ class WsFederation {
          .send(AUTOPOST_SCRIPT);
     });
 
-    app.get(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    // The doors that refuse a repeated parameter in their own shape are
+    // declared to `common/protocol_repeats.ts` on the line that registers
+    // them; every other path under /wsfed is refused by its prefix-wide
+    // check (#3077).
+    app.get(ProtocolRepeats.door('GET', PASSIVE_PATH),
+            this.passiveRequestor.bind(this));
 
     // 13.2.1 allows the sign-in request as a form POST as well as a GET, and
     // there is one thing to know about it: the session cookie is SameSite=Lax,
@@ -3237,14 +3321,17 @@ class WsFederation {
     // alternative is SameSite=None, which requires Secure, which this service
     // cannot promise (`global.https` can be off). See authn.js's
     // startSession(), which owns the cookie.
-    app.post(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    app.post(ProtocolRepeats.door('POST', PASSIVE_PATH),
+             this.passiveRequestor.bind(this));
 
     // IDENTITY-PROVIDER-INITIATED SIGN-IN (#426, #712): the relying party in
     // the path, or as `?wtrealm=` for an identifier a segment carries badly.
     // GET only — it is a link a person follows, and `initiate()` argues the
     // rest.
-    app.get(INITIATE_PATH, this.initiate.bind(this));
-    app.get(INITIATE_PATH + '/:rp', this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH),
+            this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH + '/:rp'),
+            this.initiate.bind(this));
 
     app.get('/FederationMetadata/2007-06/FederationMetadata.xml',
             (req, res) => {

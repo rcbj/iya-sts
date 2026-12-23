@@ -173,6 +173,12 @@ interface WebPage {
   // WHAT THE PAGE ALWAYS ASKS ITS OPERATION, beside its own query: the PKI
   // page's `rows=shown`, so the API reads only what the page draws.
   fixed?: Record<string, string>;
+  // A FAMILY OF NAMES THE OPERATION DECLARES AS ONE EXPLODED OBJECT
+  // (#3025): the PKI page's `ca-<scope>-<ca>-issuedPage` and the like, one
+  // per authority, which `GET /admin-api/pki` declares as `revocationLists`.
+  // A page name matching the pattern is forwarded under its own name when
+  // the operation declares the object.
+  exploded?: Record<string, RegExp>;
   drill?: {
     param: string;
     sample: (listView: Json) => string | null;
@@ -988,6 +994,7 @@ const PAGES: WebPage[] = [
   // fragment is the section, so the Hierarchy tab stays the one shown.
   { path: '/admin/pki', title: 'PKI', operation: '/admin-api/pki',
     fixed: { rows: 'shown' },
+    exploded: { revocationLists: PkiPage.REVOCATION_LIST_PARAM },
     compose: { certificateDetails: '/admin-api/certificates' },
     composeWhen: { certificateDetails: ['certificate'] },
     composeKeep: ['certificateDetails'],
@@ -1790,7 +1797,12 @@ class WebPages {
       }
       const mapped = page && page.params && page.params[name];
       const asked = mapped || name;
-      if (!declared || declared.indexOf(asked) >= 0) {
+      const family = Object.keys((page && page.exploded) || {})
+        .filter(function (object) {
+          return page.exploded[object].test(asked);
+        })[0];
+      if (!declared || declared.indexOf(asked) >= 0 ||
+          (family && declared.indexOf(family) >= 0)) {
         out[asked] = query[name];
       }
     });

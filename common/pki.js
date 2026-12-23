@@ -1319,7 +1319,7 @@ function certificateInstant(at) {
 //
 // **A CLUSTER NEEDS THE SAME TOKEN ON EVERY NODE** — a network-attached HSM,
 // or one whose objects every node's module can see — exactly as a realm's
-// signing keys in the HSM do (docs/v1.2.x/hsm.md): the reference names the
+// signing keys in the HSM do (docs/v1.3.x/hsm.md): the reference names the
 // token's URI and the key's CKA_ID, and each node resolves it on its own
 // sessions. A node whose token lacks the key cannot sign with that CA
 // (STS-KEYS-0203). The CA builds themselves are already once in the cluster
@@ -5335,7 +5335,8 @@ async function issueSigningKeyPair(realmId, opts) {
 // rcbj 2026-11-16: "the service never holds the PEP's private key").
 //
 // `issueSigningKeyPair()` GENERATES the key pair and hands the private half to
-// its caller, which seals a copy onto the entry (`person_assertions.write()`).
+// its caller, which hands it over once and stores only the public half
+// (`person_assertions.write()`, #3036).
 // That is right for a person who asked this service for a key, and wrong for a
 // workload that can make its own: a remote PEP, or the tool that provisions
 // one, generates the key, sends a PKCS #10 request, and the realm's Issuing CA
@@ -19539,6 +19540,23 @@ function sshUserCaLaneWriteRule(key, parsed, inRealm, beside) {
 
 config.addWriteRule(sshUserCaLaneWriteRule);
 
+// THE ACT THAT REPLACED THE ROOT AND REBUILT THE PROCESS BRANCH UNDER IT
+// (#3102), said to the request answering it: `admin-ui/pki_admin.ts`'s
+// `rebuildEveryScope()` calls this once the process branch is rebuilt, and
+// `keystore.listenerRootReplaced()` marks the answer, which the front
+// process holds until its listener chains to the new Root. Nothing else
+// calls it: an act that moves the Root and leaves the branches (import-ca,
+// `ensureRoot()`) has no new listener chain coming.
+/**
+ * Says, in the answering request's context, that its act replaced the
+ * service Root and rebuilt the process branch under it.
+ */
+function listenerRootReplaced() {
+  log.debug('Entering listenerRootReplaced().');
+  keystore.listenerRootReplaced();
+  log.debug('Leaving listenerRootReplaced().');
+}
+
 module.exports = {
   // #2634: the post-quantum JOSE slots a pinned key may sign from.
   PINNED_PQ_SLOTS: PINNED_PQ_SLOTS,
@@ -19651,6 +19669,7 @@ module.exports = {
   buildsSettled: buildsSettled,
   buildScope: buildScope,
   repairBranch: repairBranch,
+  listenerRootReplaced: listenerRootReplaced,
   ensureScope: ensureScope,
   describeScope: describeScope,
   describeTree: describeTree,

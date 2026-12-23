@@ -2691,6 +2691,12 @@ do
     then
       MODE_ENV+=("STS_SCHEMATHESIS_MEASURE=${STS_SCHEMATHESIS_MEASURE}")
     fi
+    # The lanes one runner takes (#3022): CI splits the mode across runners
+    # by lane. Forwarded the same way and for the same reason.
+    if [ -n "${STS_SCHEMATHESIS_LANES:-}" ];
+    then
+      MODE_ENV+=("STS_SCHEMATHESIS_LANES=${STS_SCHEMATHESIS_LANES}")
+    fi
   fi
   if stsModeIsCells "${MODE}";
   then

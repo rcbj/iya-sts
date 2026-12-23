@@ -113,7 +113,7 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `rust/` | The Rust conversion (#444); `rust/DESIGN.md` is the design. Only the remote PEP runs on it; the Node service runs none of it. |
 | `sdk/` | **Not part of the service's tree**: the optional SDKs the image installs into `/opt/sts-sdk` (node-vault, and what `STS_CLOUD_SDKS` names), one pinned npm workspace each and one lockfile (#2141). The `Dockerfile` comment above the install is its documentation. |
 | `postgres/` | The database container's files, never this service's. `postgres/CLAUDE.md`. |
-| `docs/` | The GitHub Pages site: how to USE this service, one folder per release line (`v1.2.x/` the latest, `v1.1.x/` the 1.1.x line, `v1.0.0/` frozen; the old `v1.2.0/` and `v1.1.0/` addresses redirect). `docs/CLAUDE.md`. |
+| `docs/` | The GitHub Pages site: how to USE this service, one folder per release line (`v1.3.x/` the latest, `v1.2.x/` the 1.2.x LTS line, `v1.1.x/` the 1.1.x line, `v1.0.0/` frozen; the old `v1.2.0/` and `v1.1.0/` addresses redirect). `docs/CLAUDE.md`. |
 | `env/` | The appconfig files, each a layer over `defaults.js`. `env/CLAUDE.md`. |
 | `types/`, `tsconfig*.json`, `build-typescript.sh` | **The TypeScript conversion (#50)**: `types/` is declarations only. `tsc` checks every `// @ts-check` file and every `.ts` (`tests/typecheck.js`). `build-typescript.sh` runs inside an image build only: it compiles each `x.ts` to `x.js` beside it, bundles each static surface for a browser with esbuild, and with `--strip` removes the sources and every comment from the shipped `.js` (`tests/tools/strip-comments.js`). The decisions are on issue #50. |
 
@@ -826,9 +826,12 @@ release flag, the patch-per-build of `main` and how to bump a release are in
 ## A release note is a file of its own (#2218, 2026-11-25)
 
 **A change's release note is one new file,
-`docs/_release_notes/v1.2.0/<issue>-<slug>.md` (front matter `title`,
-`kind`, `issue`), and nobody edits `docs/release-notes/v1.2.0.md` for
-1.2.0**: the page gathers the files when the site is built. **Every
+`docs/_release_notes/v1.3.0/<issue>-<slug>.md` (front matter `title`,
+`kind`, `issue`), and nobody edits `docs/release-notes/v1.3.0.md` for
+1.3.0**: the page gathers the files when the site is built. (It was
+`v1.2.0/` and `v1.2.0.md` until 1.2.0 shipped and develop moved on to
+1.3.0; a fix also owed to 1.2.x is ported as `docs/v1.2.x/branching.md`
+says.) **Every
 release has a page of its own there**, `docs/release-notes/vM.N.O.md`,
 for every line (rcbj, 2026-12-18). `docs/CLAUDE.md`, *Release notes*,
 has the format and the fold at release.

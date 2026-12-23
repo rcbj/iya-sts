@@ -100,6 +100,9 @@ interface SecurityOperation {
 interface SecurityHooks {
   // The cn of the Security Administrator's group (`admin.securityGroup`).
   securityGroup(): string;
+  // Whether a group, named by its cn or its DN as the group writers take
+  // either, is that group.
+  isSecurityGroup(group: string): boolean;
   // Whether a person holds the role by membership (never through the open
   // window).
   holdsSecurity(username: string): boolean;
@@ -433,6 +436,49 @@ class SecurityOperations {
           'Security Administrator\'s role' } : null;
   }
 
+  /**
+   * Answers whether two group names are the same one, as the roster compares
+   * them: trimmed, in any case.
+   *
+   * @param a - one name
+   * @param b - the other
+   * @returns true when they are
+   */
+  static sameName(a: unknown, b: unknown): boolean {
+    log.debug("Entering SecurityOperations.sameName().");
+    const one = String(a === undefined || a === null ? '' : a).trim();
+    const other = String(b === undefined || b === null ? '' : b).trim();
+    log.debug("Leaving SecurityOperations.sameName().");
+    return !!one && one.toLowerCase() === other.toLowerCase();
+  }
+
+  /**
+   * Returns the values a DN's first RDN gives one attribute, unescaped
+   * (RFC 4514 section 2.4).
+   *
+   * @param dn - a DN, or an RDN alone
+   * @param attribute - the attribute, any case
+   * @returns the values; [] when the RDN does not name it
+   */
+  static rdnNames(dn: unknown, attribute: string): string[] {
+    log.debug("Entering SecurityOperations.rdnNames().");
+    const rdn = (/^(?:\\[^]|[^\\,])*/.exec(String(dn || '')) || [''])[0];
+    const out: string[] = [];
+    (rdn.match(/(?:\\[^]|[^\\+])+/g) || []).forEach(function (part) {
+      const at = part.indexOf('=');
+      if (at < 0 || part.slice(0, at).trim().toLowerCase() !==
+          attribute.toLowerCase()) {
+        return;
+      }
+      out.push(part.slice(at + 1)
+        .replace(/(?:\\[0-9a-fA-F]{2})+/g, function (run) {
+          return Buffer.from(run.replace(/\\/g, ''), 'hex').toString('utf8');
+        }).replace(/\\([^])/g, '$1'));
+    });
+    log.debug("Leaving SecurityOperations.rdnNames(). " + out.length);
+    return out;
+  }
+
   private static groupChange(action: string, body: Record<string, any>,
                              hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.groupChange(). " + action);
@@ -440,7 +486,8 @@ class SecurityOperations {
       .trim();
     const securityGroup = String(hooks.securityGroup() || '').trim();
     if (group && securityGroup &&
-        group.toLowerCase() === securityGroup.toLowerCase()) {
+        (SecurityOperations.sameName(group, securityGroup) ||
+         hooks.isSecurityGroup(group) === true)) {
       log.debug("Leaving SecurityOperations.groupChange(). The role's group.");
       return { kind: 'role', detail: group + ' is the Security ' +
                'Administrator\'s group, so "' + action + '" changes who ' +
@@ -504,9 +551,7 @@ class SecurityOperations {
         ? String(body.file.text || '')
         : String(body.file || body.ldif || '');
       changed = refs.filter(function (attribute) {
-        const line = new RegExp('^' + attribute + '\\s*:{1,2}\\s*(\\S.*)$',
-                                'im').exec(file);
-        return !!line && SecurityOperations.normal([line[1]]).length > 0;
+        return SecurityOperations.ldifNames(file, attribute);
       });
     } else {
       changed = SecurityOperations.changedReferences('application', body,
@@ -530,6 +575,23 @@ class SecurityOperations {
           (identifier || '(new)') + ' names in ' + changed.join(', ') } : null;
   }
 
+  // Whether an LDIF file gives an entry a policy in one attribute, read by
+  // the parser the import itself uses, so that a folded line, a base64 value
+  // and an attribute option are read here as they are there.
+  private static ldifNames(file: string, attribute: string): boolean {
+    log.debug("Entering SecurityOperations.ldifNames(). " + attribute);
+    const entries: any[] = require('../persistence/persistence_ldif')
+      .fromLdif(file, log);
+    const answer = entries.some(function (entry) {
+      return Object.keys(entry.attributes).some(function (name) {
+        return name.split(';')[0] === attribute &&
+          SecurityOperations.normal(entry.attributes[name]).length > 0;
+      });
+    });
+    log.debug("Leaving SecurityOperations.ldifNames(). " + answer);
+    return answer;
+  }
+
   private static personChange(action: string, body: Record<string, any>,
                               hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.personChange(). " + action);
@@ -543,9 +605,7 @@ class SecurityOperations {
         : String(body.file || body.ldif || '');
       const named = SecurityOperations.referenceAttributes('person')
         .filter(function (attribute) {
-          const line = new RegExp('^' + attribute + '\\s*:{1,2}\\s*(\\S.*)$',
-                                  'im').exec(file);
-          return !!line && SecurityOperations.normal([line[1]]).length > 0;
+          return SecurityOperations.ldifNames(file, attribute);
         });
       log.debug("Leaving SecurityOperations.personChange(). import-ldif " +
                 named.length);

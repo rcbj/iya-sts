@@ -405,7 +405,13 @@ function spoilsOnPurpose() {
 // SignatureMethod or DigestMethod in it is accepted in development and
 // refused in product (STS-KEYS-0275), unless the operator names it in
 // `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
-// (`signature_policy.ts`'s `refusesWeak()`).
+// (`signature_policy.ts`'s `refusesWeak()`). SHA-224 and SHA3-224 joined it
+// with #3037 (2026-12-19, ASVS 5.0.0 11.4.3): their 112 bits of collision
+// resistance are under the 256-bit hash a signature is owed. And #3070 the
+// same day: a TLS client certificate chain with a signature over either is
+// treated as unverified in product (`tls/tls_server.js`,
+// `demoteWeakHashChain()`; STS-TLS-0104), and such an X509-SVID refused
+// (STS-SPIFFE-0160). No list admits one there.
 //
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
@@ -436,7 +442,9 @@ function spoilsOnPurpose() {
  * Tells whether a broken algorithm may be used where a setting asks: SHA-1
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
  * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
- * row no list names (RIPEMD-160) is accepted (#2584).
+ * row no list names (RIPEMD-160, SHA-224, SHA3-224) is accepted (#2584,
+ * #3037), and a TLS client certificate chain signed over SHA-224 or SHA3-224
+ * verified (#3070).
  *
  * @returns true in development mode
  */
@@ -655,6 +663,18 @@ function requiresEvidenceToClearFactor() {
 function refusesRepeatedTokenParameters() {
   log.debug("Entering refusesRepeatedTokenParameters().");
   log.debug("Leaving refusesRepeatedTokenParameters().");
+  return isProduct();
+}
+
+// Is a SAML, WS-Federation or federation parameter given more than once — in
+// the query, in the body, or in both — refused (#3041, ASVS 5.0.0 15.3.7)?
+// Development merges them, the body winning; `common/protocol_repeats.ts`.
+/**
+ * @returns true when a repeated protocol parameter is refused
+ */
+function refusesRepeatedProtocolParameters() {
+  log.debug("Entering refusesRepeatedProtocolParameters().");
+  log.debug("Leaving refusesRepeatedProtocolParameters().");
   return isProduct();
 }
 
@@ -3725,8 +3745,10 @@ const REQUIREMENTS = [
                  'certificate authority sign with SHA-1, and an XML element ' +
                  'encrypted to this service with rsa-1_5 is unwrapped, and ' +
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
-                 'Digest. Every one is off unless set. A RIPEMD-160 XML ' +
-                 'signature or DigestMethod is accepted and recorded as weak.',
+                 'Digest. Every one is off unless set. A RIPEMD-160, ' +
+                 'SHA-224 or SHA3-224 XML signature or DigestMethod is ' +
+                 'accepted and recorded as weak. A TLS client certificate ' +
+                 'chain with a SHA-224 or SHA3-224 signature verifies.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3740,14 +3762,20 @@ const REQUIREMENTS = [
              'Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product ' +
              'offering no Digest at all (STS-SCIM-0056). The stronger ' +
              'values of every setting stay available. JOSE RSA1_5 is ' +
-             'refused in both modes. A RIPEMD-160 XML signature or ' +
-             'DigestMethod is refused (STS-KEYS-0275) unless ' +
+             'refused in both modes. A RIPEMD-160, SHA-224 or SHA3-224 XML ' +
+             'signature or DigestMethod is refused (STS-KEYS-0275) unless ' +
              'saml.acceptedSignatureAlgorithms or ' +
              'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
-             'a warning logged once (STS-KEYS-0276).',
+             'a warning logged once (STS-KEYS-0276). A TLS client ' +
+             'certificate chain with a SHA-224 or SHA3-224 signature is ' +
+             'treated as unverified (STS-TLS-0104), and such an X509-SVID ' +
+             'is refused (STS-SPIFFE-0160), unless ' +
+             'tls.acceptSha224ClientCertificates is on, when each is ' +
+             'accepted and logged once as weak (STS-TLS-0105).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
            'common/signature_policy.ts, common/pki.js, ' +
-           'common/applications.js, scim/scim_auth.ts' },
+           'common/applications.js, scim/scim_auth.ts, tls/tls_server.js, ' +
+           'spiffe/spiffe_auth.ts, common/forwarded_client_certificate.ts' },
   // #202 (2026-09-24), found by C2SP Wycheproof's json_web_key vectors.
   { id: 'jose-key-sizes',
     what: 'A JWS is verified only with a key of the size RFC 7518 requires',
@@ -3955,6 +3983,18 @@ const REQUIREMENTS = [
              'addresses need global.trustedProxies, and an internal ' +
              'error\'s text stays in the log.',
     where: 'common/mode.js' },
+  { id: 'repeated-protocol-parameters',
+    what: 'A SAML, WS-Federation or federation request gives each parameter ' +
+          'once',
+    development: 'A parameter repeated in the query string or the body, or ' +
+                 'given in both, is merged: the body wins over the query, ' +
+                 'and the last of a repeated form field counts.',
+    product: 'It is refused with HTTP 400 (STS-CORE-0173): on the ' +
+             'protocol\'s error page at an endpoint that has one, as ' +
+             'invalid_request at the back-channel logout endpoint, and as ' +
+             'plain text on every other path under /saml2, /saml11 and ' +
+             '/wsfed.',
+    where: 'common/protocol_repeats.ts' },
   { id: 'no-known-secrets',
     what: 'Logs and the database hold no well-known secrets',
     development: 'At debug level the log carries whole requests and ' +
@@ -5856,6 +5896,7 @@ module.exports = {
   hidesFailureDetail: hidesFailureDetail,
   requiresTrustedProxyRanges: requiresTrustedProxyRanges,
   refusesRepeatedTokenParameters: refusesRepeatedTokenParameters,
+  refusesRepeatedProtocolParameters: refusesRepeatedProtocolParameters,
   requiresEvidenceToClearFactor: requiresEvidenceToClearFactor,
   defaultRsaBits: defaultRsaBits,
   expiredAssertionGraceS: expiredAssertionGraceS,

@@ -192,6 +192,29 @@ function childMain() {
     R.authnAccountsOk = callAuthn('GET /authn-api/accounts', {});
     R.authnAccountsUnknown = callAuthn('GET /authn-api/accounts',
       { username: 'u' });
+    // THE REGISTRATION GETS (#3024): routed by `authn/registration.ts`,
+    // refused through the instance that module holds.
+    const shapeFor = function (path, operationId, query, headers) {
+      const res = fakeRes();
+      const refused = authnMod.shapeRefusedFor({ path: path, method: 'GET',
+        query: query, headers: headers || {} }, res, 'GET', path,
+        operationId);
+      return Object.assign({ refused: refused }, summary(res));
+    };
+    R.regDiscoveryUnknown = shapeFor('/authn-api/register/discovery',
+      'getAuthnRegisterDiscovery', { sts_garbage: SECRET });
+    R.regDiscoveryHeader = shapeFor('/authn-api/register/discovery',
+      'getAuthnRegisterDiscovery', {}, { 'x-sts-garbage': SECRET });
+    R.regDiscoveryOk = shapeFor('/authn-api/register/discovery',
+      'getAuthnRegisterDiscovery', {},
+      { 'sec-fetch-mode': 'cors', cookie: 'sts_session=x',
+        'x-requested-with': 'com.vendor.app' });
+    R.regStatusUnknown = shapeFor('/authn-api/register/status',
+      'getAuthnRegisterStatus', { username: SECRET });
+    R.regStatusHeader = shapeFor('/authn-api/register/status',
+      'getAuthnRegisterStatus', {}, { 'x-sts-garbage': SECRET });
+    R.regStatusOk = shapeFor('/authn-api/register/status',
+      'getAuthnRegisterStatus', {}, { cookie: 'sts_session=x' });
     report.docs.authn = AuthnApi.document({});
 
     // --- /report-api -------------------------------------------------------
@@ -530,6 +553,27 @@ async function run(t) {
   t.check(refusedRow(R.authnAccountsUnknown, 'username', 'STS-AUTHN-0553'),
           'the browser\'s account list takes none',
           JSON.stringify(R.authnAccountsUnknown));
+  // #3024: the fuzzer's strict_request_miss on the registration GETs.
+  t.check(R.regDiscoveryUnknown.refused &&
+          refusedRow(R.regDiscoveryUnknown, 'sts_garbage', 'STS-AUTHN-0553'),
+          'registration discovery refuses a name it does not take',
+          JSON.stringify(R.regDiscoveryUnknown));
+  t.check(R.regDiscoveryHeader.refused &&
+          refusedRow(R.regDiscoveryHeader, 'x-sts-garbage', 'STS-AUTHN-0555'),
+          'and a header nobody defined',
+          JSON.stringify(R.regDiscoveryHeader));
+  t.check(!R.regDiscoveryOk.refused,
+          'and takes a browser\'s own request',
+          JSON.stringify(R.regDiscoveryOk));
+  t.check(R.regStatusUnknown.refused &&
+          refusedRow(R.regStatusUnknown, 'username', 'STS-AUTHN-0553'),
+          'registration status takes no username',
+          JSON.stringify(R.regStatusUnknown));
+  t.check(R.regStatusHeader.refused &&
+          refusedRow(R.regStatusHeader, 'x-sts-garbage', 'STS-AUTHN-0555'),
+          'nor a header nobody defined', JSON.stringify(R.regStatusHeader));
+  t.check(!R.regStatusOk.refused, 'and takes a browser\'s own request',
+          JSON.stringify(R.regStatusOk));
 
   t.log.info('=== D. /report-api ===');
   t.check(R.reportUnknown.refused &&

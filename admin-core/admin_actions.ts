@@ -7881,6 +7881,58 @@ class AdminActions {
         .map(function (one) { return String(one).trim(); })
         .filter(function (one) { return one !== ''; });
     };
+    const wantedFor = function (asked, row) {
+      log.debug("Entering wantedFor().");
+      const wanted = [];
+      valuesOf(given[asked] !== undefined ? given[asked] : given[row.name])
+        .forEach(function (one) {
+          if (!wanted.some(function (held) {
+            return held.toLowerCase() === one.toLowerCase();
+          })) {
+            wanted.push(one);
+          }
+        });
+      log.debug("Leaving wantedFor().");
+      return wanted;
+    };
+    const unchanged = function (current, wanted) {
+      log.debug("Entering unchanged().");
+      log.debug("Leaving unchanged().");
+      return current.length === wanted.length &&
+        current.every(function (one) { return wanted.indexOf(one) >= 0; });
+    };
+    // WHAT CAN BE REFUSED FROM THE EDITOR ALONE IS REFUSED BEFORE ANYTHING
+    // IS WRITTEN (#3019): an attribute not edited here, and more than one
+    // value for an attribute that holds one. A refused save must change
+    // nothing, and where the directory keeps no before-image (memory mode)
+    // the put-back below is a second write, which leaves the values right
+    // and moves the entry's modifyTimestamp — what sts_unit_atomicity's
+    // section B caught. The savepoint and the put-back remain for a refusal
+    // only a write can find.
+    const early = [];
+    covered.forEach(function (asked) {
+      const row = rows[asked.toLowerCase()];
+      if (!row) {
+        return;
+      }
+      const wanted = wantedFor(asked, row);
+      if (unchanged(row.values.map(String), wanted)) {
+        return;
+      }
+      if (!row.editable) {
+        early.push(row.name + ' is not edited here. ' + row.why);
+      } else if (!row.multi && wanted.length > 1) {
+        early.push(row.name + ' holds one value, and ' + wanted.length +
+                   ' were given.');
+      }
+    });
+    if (early.length) {
+      log.debug("Leaving AdminActions.updatePersonFields(). " +
+                early.length + " refusal(s) before any write.");
+      return this.refused('STS-ADMIN-0839', { ok: false, changed: [],
+        errors: ['Nothing was saved, because part of it was refused:']
+          .concat(early) });
+    }
     const changed = [];
     const errors = [];
     const context = { actor: ctx && ctx.actor, via: ctx && ctx.via };
@@ -7902,18 +7954,8 @@ class AdminActions {
         }
         const name = row.name;
         const current = row.values.map(String);
-        const wanted = [];
-        valuesOf(given[asked] !== undefined ? given[asked] : given[name])
-          .forEach(function (one) {
-            if (!wanted.some(function (held) {
-              return held.toLowerCase() === one.toLowerCase();
-            })) {
-              wanted.push(one);
-            }
-          });
-        const same = current.length === wanted.length &&
-          current.every(function (one) { return wanted.indexOf(one) >= 0; });
-        if (same) {
+        const wanted = wantedFor(asked, row);
+        if (unchanged(current, wanted)) {
           return;
         }
         if (!row.editable) {
@@ -10570,10 +10612,13 @@ class AdminActions {
       return this.refusedBy('STS-ADMIN-0539', result);
     }
     if (action === 'revoke') {
-      const result = rbac.revoke(username, role, ctx);
-      log.debug("Leaving AdminActions.rbacAction(). revoke " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0539', result);
+      // A PROMISE (rcbj, 2026-12-19): the Security Administrator's role is
+      // claimed across nodes before it is taken (`revokeOnce()`).
+      const self = this;
+      log.debug("Leaving AdminActions.rbacAction(). revoke, claimed.");
+      return rbac.revokeOnce(username, role, ctx).then(function (result) {
+        return self.refusedBy('STS-ADMIN-0539', result);
+      });
     }
 
     log.debug("Leaving AdminActions.rbacAction(). Unknown action.");

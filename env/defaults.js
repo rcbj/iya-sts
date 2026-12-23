@@ -21,14 +21,14 @@
 // an env/ directory mounted over the image's, say — cannot stop a newer image
 // over a setting it does not carry. The start says so instead (STS-CORE-0177
 // for a setting this file lacks, STS-CORE-0178 for one whose value here is
-// not the image's default), and docs/v1.2.x/configuration.md says what to do.
+// not the image's default), and docs/v1.3.x/configuration.md says what to do.
 //
 // THE VALUES HERE ARE THE `dflt` COLUMN OF config.js's TABLE, and this file is
 // GENERATED from it — do not hand-edit a value. Changing a default means
 // changing the table, which is the one place that also carries the reasoning
 // for what the default is; a value edited only here would disagree with what
 // /admin/config reports as the default, with the OpenAPI document's `default`
-// property, and with docs/v1.2.x/configuration.md's table, all three of which
+// property, and with docs/v1.3.x/configuration.md's table, all three of which
 // read the table.
 //
 // FOUR SETTINGS ARE DELIBERATELY ABSENT: global.https, oid4vp.walletUrl,
@@ -39,7 +39,7 @@
 // this file was written, so they resolve through their neighbour instead and
 // are exempt from the startup refusal for that reason.
 //
-// See common/CLAUDE.md, and docs/v1.2.x/configuration.md's *Every setting*,
+// See common/CLAUDE.md, and docs/v1.3.x/configuration.md's *Every setting*,
 // which lists every setting, its environment variable and its default in one
 // table.
 // ---------------------------------------------------------------------------
@@ -1142,6 +1142,7 @@ var config = {
     sessionTimeoutS: 300,                                                                                                                                                                                                                                                                                      // TLS session lifetime (s)
     sessionCacheSize: 2048,                                                                                                                                                                                                                                                                                    // TLS session cache size (sessions)
     resumedChainWaitMs: 2000,                                                                                                                                                                                                                                                                                  // Wait for a resumed session's certificate chain (ms)
+    acceptSha224ClientCertificates: false,                                                                                                                                                                                                                                                                     // Accept client certificates signed over SHA-224
     trustAnchorsFile: "",                                                                                                                                                                                                                                                                                      // Client certificate trust anchors file; restart to apply
     selfSignedValidityYears: 2,                                                                                                                                                                                                                                                                                // Self-signed certificate validity (years); restart to apply
     selfSignedOrganization: "iya-sts"                                                                                                                                                                                                                                                                          // Self-signed certificate organization; restart to apply
@@ -1598,6 +1599,7 @@ var config = {
     standingValidMinutes: 720,                             // A person's standing answers for (minutes)
     fingerprinting: false,                                 // Fingerprint the browser at sign-in
     breachCheck: "on",                                     // Refuse passwords known from data breaches
+    breachCheckFailClosed: false,                          // Refuse a password the breach service could not check
     breachCheckAtSignIn: true,                             // Ask a breached password to be changed at sign-in
     breachApiUrl: "https://api.pwnedpasswords.com/range/", // Pwned Passwords range API
     breachCacheMinutes: 60,                                // Keep a range answer (minutes)

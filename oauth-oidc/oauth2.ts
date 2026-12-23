@@ -7334,10 +7334,16 @@ class OAuth2Server {
   // by rcbj0005 and then rcbj0006, the last token should read
   // `act: {sub: rcbj0006, act: {sub: rcbj0005, act: {sub: rcbj0004}}}`.
   //
-  // THE RULE IS THE TOKEN-CHAINING PROFILE'S ("Token and Identity Chaining
-  // Between Protected Resources in a Single ICAM Ecosystem Using OAuth Token
-  // Exchange", MITRE PR 21-1421, the profile #443 cites as the ENA profile):
-  // the issued `act` names the exchanging party; "if an act claim is present
+  // THE RULE IS IN TWO TOKEN-CHAINING PROFILES, AND THEY ARE TWO DOCUMENTS
+  // (#3097). #443 cited the Ena OAuth 2.0 Token Exchange Profile for
+  // Chaining Identity and Authorization (a draft from Sweden's Ena working
+  // group), section 2.4.1: "The resulting act chain MUST begin with the
+  // original client application and continue with each intermediate
+  // protected resource that performed a token exchange." MITRE's "Token and
+  // Identity Chaining Between Protected Resources in a Single ICAM Ecosystem
+  // Using OAuth Token Exchange" (PR 21-1421) says the same, and it is the
+  // wording quoted here and below; #471's `iss` is MITRE's alone. MITRE has
+  // the issued `act` name the exchanging party; "if an act claim is present
   // in the access token to be exchanged, the AS MUST copy it into the new
   // access token as a nested claim within the new access token's outer act
   // claim. If an act claim is not present ..., the AS MUST add a nested act
@@ -7456,8 +7462,9 @@ class OAuth2Server {
   // ---------------------------------------------------------------------------
   // `iss` IN EVERY `act` ENTRY (#471).
   //
-  // The token-chaining profile #443 implemented (MITRE PR 21-1421, section
-  // 2.4.1; PR 21-1422 section 3.1.1.1 the same for several ICAMs) has the AS
+  // MITRE's token-chaining profile (PR 21-1421, section 2.4.1; PR 21-1422
+  // section 3.1.1.1 the same for several ICAMs; the Ena profile #443 cited
+  // asks for no `iss`, though it allows one) has the AS
   // populate `act` with "a sub claim identifying PR1 and an iss claim
   // identifying the AS", and the nested original client with the same pair;
   // its examples (PR 21-1422 section 3.3) put an `iss` at every level. RFC

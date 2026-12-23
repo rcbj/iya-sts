@@ -163,7 +163,7 @@ directory:
 
 | Licence | Packages |
 |---|---|
-| MIT | @dagrejs/dagre, @fingerprintjs/fingerprintjs, @noble/curves, @noble/hashes, @noble/post-quantum, @xmldom/xmldom, ajv, ajv-formats, body-parser, bowser, bunyan, busboy, croner, express, jsonwebtoken, knex, ldapjs (the `node-ldapjs` submodule, fork `rcbj/node-ldapjs`), pg, qrcode, scimmy, xml-crypto, yauzl, zod |
+| MIT | @dagrejs/dagre, @fingerprintjs/fingerprintjs, @noble/hashes, @noble/post-quantum, @xmldom/xmldom, ajv, ajv-formats, body-parser, bowser, bunyan, busboy, croner, express, jsonwebtoken, knex, ldapjs (the `node-ldapjs` submodule, fork `rcbj/node-ldapjs`), pg, qrcode, scimmy, xml-crypto, yauzl, zod |
 | MIT-0 | nodemailer |
 | BSD-3-Clause | @digitalbazaar/bbs-signatures, @digitalbazaar/ed25519-signature-2020, @digitalbazaar/ed25519-verification-key-2020, @digitalbazaar/security-context, @digitalbazaar/zcap, asn1js, jsonld, jsonld-signatures, pkijs |
 | Apache-2.0 | @grpc/grpc-js, @grpc/proto-loader |
@@ -304,6 +304,39 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### The bundled list of common passwords (SecLists)
+
+`common/common_passwords.txt` is the list breached-password screening checks
+without a network (#3040): [SecLists](https://github.com/danielmiessler/SecLists)'
+`Passwords/Common-Credentials/10k-most-common.txt`, copied byte for byte from
+commit `e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9`, and shipped in the image.
+It is under the MIT licence below. It is not Pwned Passwords, and nothing of
+Have I Been Pwned's is in it.
+
+```
+MIT License
+
+Copyright (c) 2018 Daniel Miessler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### Risk-scoring datasets are not distributed
 
 Risk scoring (issue #62) reads geolocation, ASN, Tor exit, IP reputation, FIDO
@@ -322,4 +355,6 @@ in the deployment's database and audit log (`risk/risk_terms.ts`). IPinfo
 data in particular must remain isolated in that database and must not be
 bundled with a software distribution. The fixtures in `tests/` are synthetic:
 documentation address ranges and invented names in each provider's format.
-`tests/no_third_party_datasets.js` fails if a provider's file is ever added.
+`tests/no_third_party_datasets.js` fails if a provider's file is ever added. The
+bundled list of common passwords above is not one of these providers' data:
+it is SecLists', under the MIT licence, which permits redistribution.

@@ -83,7 +83,7 @@
 //      is not an HTTP response, or `errorCodes.tag('STS-…')` at the front of a
 //      log message for a failure no audit row can hold;
 //   3. `node common/error_codes.js --docs`, which regenerates
-//      `docs/v1.2.x/error-codes.md`.
+//      `docs/v1.3.x/error-codes.md`.
 //
 // `tests/error_codes.js` fails on a code used and not registered, a code
 // registered and used nowhere, a documentation page that is stale, and a
@@ -92,7 +92,7 @@
 // property of the build rather than of anybody remembering.
 //
 // Run directly:
-//   node common/error_codes.js --docs     regenerate docs/v1.2.x/error-codes.md
+//   node common/error_codes.js --docs     regenerate docs/v1.3.x/error-codes.md
 //   node common/error_codes.js --check    non-zero if the page is stale
 //   node common/error_codes.js --json     the table
 // ===========================================================================
@@ -1410,7 +1410,8 @@ const CODES = [
     spec: 'HTTP 429 and Retry-After, in the error shape of the JSON API the ' +
       'path belongs to (common/surface_refusals.ts); text/plain elsewhere' },
   { code: 'STS-CORE-0173',
-    summary: 'A SAML or WS-Federation request gave a parameter more than once.',
+    summary: 'A SAML, WS-Federation or federation request gave a parameter ' +
+      'more than once (product).',
     spec: 'HTTP 400' },
   { code: 'STS-CORE-0174',
     summary: 'An XML document was refused because it carries a DOCTYPE or ' +
@@ -1855,6 +1856,13 @@ const CODES = [
       'approved held act that worker was running is no longer ended as ' +
       '"the service stopped" after the abandon delay; it stays approved, ' +
       'and nobody can ask for it again, until the one-day limit ends it.',
+    spec: 'Log line' },
+  { code: 'STS-WORKER-0060',
+    summary: 'The front process held the answer of a request that ' +
+      'replaced the service Root until its own listener presented a chain ' +
+      'under that Root, and it did not in time, or the hold failed: ' +
+      'the answer is forwarded, and the listener is re-issued when the ' +
+      'branch reaches this process (#3102).',
     spec: 'Log line' },
   { code: 'STS-STORE-0001',
     summary: 'A scheduled persistence flush threw past its own handler.',
@@ -4773,8 +4781,9 @@ const CODES = [
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0267',
     summary: 'An XML signature was not checked: its ds:Signature carries ' +
-      'more than one SignedInfo or SignatureValue, or one of them outside ' +
-      'the XML Signature namespace.',
+      'more than one SignedInfo or SignatureValue, one of them outside ' +
+      'the XML Signature namespace, or an element that is no part of a ' +
+      'signature or a key.',
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0269',
     summary: 'A request object was encrypted with a PBES2 algorithm by a ' +
@@ -4823,16 +4832,17 @@ const CODES = [
       'invalid_request_object, a refused sign-in)' },
   { code: 'STS-KEYS-0275',
     summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
-      'SignatureMethod or DigestMethod in RIPEMD-160) was refused in product ' +
-      'mode before any cryptography, because the surface\'s accept list ' +
-      '(saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) ' +
-      'does not name it. Development mode accepts it (#2584).',
+      'SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) ' +
+      'was refused in product mode before any cryptography, because the ' +
+      'surface\'s accept list (saml.acceptedSignatureAlgorithms, ' +
+      'saml.acceptedDigestAlgorithms) does not name it. Development mode ' +
+      'accepts it (#2584, #3037).',
     spec: 'the caller\'s refusal, as for a method it does not verify' },
   { code: 'STS-KEYS-0276',
     summary: 'A warning, said once per process and algorithm: product mode ' +
-      'accepted an XML signature in a weak algorithm (RIPEMD-160) because ' +
-      'saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms ' +
-      'names it (#2584).',
+      'accepted an XML signature in a weak algorithm (RIPEMD-160, SHA-224, ' +
+      'SHA3-224) because saml.acceptedSignatureAlgorithms or ' +
+      'saml.acceptedDigestAlgorithms names it (#2584, #3037).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
   { code: 'STS-KEYS-0277',
@@ -6734,6 +6744,21 @@ const CODES = [
       'enters the key at its next run while a CA holds it, and one that no ' +
       'CA ever held stays in the token.',
     spec: 'none — the CA is built' },
+  { code: 'STS-PKI-0334',
+    summary: 'The Certificate Workbench was asked to issue with a key ' +
+      'algorithm its cryptographic approach does not offer — a classical ' +
+      'key under Pure post-quantum or Composite, or a post-quantum one ' +
+      'under Classical (#3091). Nothing was generated.',
+    spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0335',
+    summary: 'The Certificate Workbench was asked to sign a certificate ' +
+      'with a signature algorithm its cryptographic approach does not ' +
+      'allow — an RSA or ECDSA issuer under Pure post-quantum, for one ' +
+      '(#3091). The sentence names the signatures the signing key can ' +
+      'make under the approach, or says it can make none.',
+    spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -8379,7 +8404,8 @@ const CODES = [
     spec: 'HTTP 400 (API)' },
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
-      'data breach: Pwned Passwords lists it (#62 P6, product mode).',
+      'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
+      'it is on the bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -8389,7 +8415,8 @@ const CODES = [
   { code: 'STS-AUTHN-0224',
     summary: 'The Pwned Passwords range API did not answer (off, ' +
       'unreachable, refused by the outbound rules, or too slow); a password ' +
-      'was set unscreened. risk.breachApiUrl admits its own host for this ' +
+      'was set unscreened, or refused when risk.breachCheckFailClosed is on ' +
+      '(STS-AUTHN-0646). risk.breachApiUrl admits its own host for this ' +
       'request whatever security.outboundAllowedHosts names (#2619); in ' +
       'product a private address that host resolves to is still refused ' +
       'until the list admits it.',
@@ -10004,6 +10031,18 @@ const CODES = [
       '(five minutes), or names nothing Continue may follow. Only this ' +
       'service mints one, for the address the notice showed (#2982).',
     spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0646',
+    summary: 'A password being set was refused because the Pwned Passwords ' +
+      'range API did not answer (STS-AUTHN-0224 says why) and ' +
+      'risk.breachCheckFailClosed is on (#3040). The person is asked to try ' +
+      'again; the password itself was not found wanting.',
+    spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
+  { code: 'STS-AUTHN-0647',
+    summary: 'The bundled list of common passwords ' +
+      '(common/common_passwords.txt) could not be read, so this process ' +
+      'checks only the Pwned Passwords range API until it restarts (#3040). ' +
+      'The image is incomplete.',
+    spec: '' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -10359,8 +10398,9 @@ const CODES = [
   { code: 'STS-OAUTH-0086',
     summary: 'A person\'s RFC 7523 private key could not be sealed under the ' +
       'key-encryption key; nothing was written and the issued key ' +
-      'pair is lost.',
-    spec: '' },
+      'pair is lost. Retired by #3036: a person\'s private half is no ' +
+      'longer stored, so nothing seals it.',
+    spec: '', retired: true },
   { code: 'STS-OAUTH-0087',
     summary: 'An attribute of a person\'s RFC 7523 key pair could not be ' +
       'written to their directory entry; the issued key pair is lost.',
@@ -13807,12 +13847,15 @@ const CODES = [
     spec: '' },
   { code: 'STS-SAML-0013',
     summary: 'A SAML 2.0 protocol message (Response, LogoutResponse or ' +
-      'LogoutRequest) could not be signed and was sent unsigned.',
+      'LogoutRequest) could not be signed, so it was NOT sent (#1865; it ' +
+      'went out unsigned until then): the browser gets the SAML error page, ' +
+      'or the service provider a Responder status with no assertion.',
     spec: '' },
   { code: 'STS-SAML-0014',
     summary: 'The realm\'s identity provider metadata (one document for ' +
       'SAML 2.0, SAML 1.1 and WS-Federation since #523 and #524) could not ' +
-      'be signed and was served unsigned.',
+      'be signed, so it was NOT served: HTTP 500 (#1865; it was served ' +
+      'unsigned until then).',
     spec: '' },
   { code: 'STS-SAML-0015',
     summary: 'The body posted to the SAML 2.0 Artifact Resolution Service is ' +
@@ -13851,12 +13894,14 @@ const CODES = [
       ' Retired by #592: the demonstration relying parties were deleted.',
     spec: '', retired: true },
   { code: 'STS-SAML-0023',
-    summary: 'A SAML 2.0 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 2.0 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0024',
-    summary: 'A SAML 1.1 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0025',
     summary: 'A SAML 1.1 browser flow resumed with a held-flow id that is ' +
@@ -13899,8 +13944,10 @@ const CODES = [
       'person to this relying party.',
     spec: 'HTTP 403 page' },
   { code: 'STS-SAML-0033',
-    summary: 'A SAML 1.1 <samlp:Response> could not be signed and was sent ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 <samlp:Response> could not be signed, so it was ' +
+      'NOT sent (#1865; it went out unsigned until then): the browser gets ' +
+      'the SAML error page, the responder a Responder status with no ' +
+      'assertion.',
     spec: '' },
   { code: 'STS-SAML-0034',
     summary: 'The SAML 1.1 identity provider metadata could not be signed ' +
@@ -18946,8 +18993,9 @@ const CODES = [
     summary: 'An LDAP connection was closed before its next message was ' +
       'read: the length the message\'s BER header declared was over ' +
       'ldap.maxMessageBytes (or, before a bind, ' +
-      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
-      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'ldap.maxMessageBytesBeforeBind), it used the indefinite length ' +
+      'LDAP does not allow, or it was not an LDAP message. None of the ' +
+      'message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-LDAP-0228',
@@ -20473,6 +20521,13 @@ const CODES = [
       'change failed, so the call was answered UNAVAILABLE and what it ' +
       'changed was rolled back, for the client to retry (#1590).',
     spec: 'gRPC UNAVAILABLE' },
+  { code: 'STS-SPIFFE-0160',
+    summary: 'In product mode, an X509-SVID presented to the SPIRE Server ' +
+      'API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit ' +
+      'hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). ' +
+      'Development mode accepts it, and tls.acceptSha224ClientCertificates ' +
+      'admits it (STS-TLS-0105).',
+    spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -20782,10 +20837,16 @@ const CODES = [
       '(#1360).',
     spec: 'none (logged)' },
   { code: 'STS-TLS-0058',
-    summary: 'A resumed TLS session\'s client certificate was demoted under ' +
-      'paranoid PKI mode: its full handshake was refused, or no record of it ' +
-      'reached this process within tls.resumedChainWaitMs. The next full ' +
-      'handshake settles it (#1360).',
+    summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
+      'paranoid PKI mode its full handshake was refused, or no record of it ' +
+      'reached this process within tls.resumedChainWaitMs (#1360); in any ' +
+      'mode, the ticket it resumes is not in tls.verifiedTickets with every ' +
+      'check its listener asks now (#3082, #3105): its full handshake was ' +
+      'demoted by a chain guard, for a signature over a 224-bit hash ' +
+      '(STS-TLS-0104) or a key outside the NIST curves (STS-TLS-0035), or ' +
+      'broke a path rule (#201), or was not asked a check the listener ' +
+      'asks now, or the ticket\'s row was lost or had not reached this ' +
+      'process after a read barrier. The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +
@@ -21092,6 +21153,59 @@ const CODES = [
       'stops the service.',
     spec: 'HTTP 400 { ok: false, errors }, nothing written; at startup, ' +
       'logged (fatal) and the process exits' },
+  { code: 'STS-TLS-0104',
+    summary: 'In product mode, a TLS client certificate chain OpenSSL ' +
+      'verified carries a signature over SHA-224 or SHA3-224 (the leaf or ' +
+      'any certificate above it but a self-issued anchor), a 224-bit hash ' +
+      'this service does not rely on (#3070, ASVS 5.0.0 11.4.3). OpenSSL\'s ' +
+      'default security level allows it at the handshake. The connection ' +
+      'stays open and the certificate is treated as unverified on the main ' +
+      'port, a custom listener, LDAPS and the debugger listener; it may ' +
+      'still bind an RFC 8705 token. Development mode accepts it, and ' +
+      'tls.acceptSha224ClientCertificates admits it (STS-TLS-0105).',
+    spec: 'none (logged and audited): the certificate is treated as ' +
+      'unverified' },
+  { code: 'STS-TLS-0105',
+    summary: 'In product mode, a client certificate signed over SHA-224 or ' +
+      'SHA3-224 was accepted, on a listener, by the SPIRE Server or Broker ' +
+      'API or as a forwarded certificate, because ' +
+      'tls.acceptSha224ClientCertificates is on (#3081). Logged once per ' +
+      'certificate and process, naming its SHA-256 fingerprint: turn the ' +
+      'setting off once the issuing CA signs with SHA-256 or better.',
+    spec: 'none (logged): the certificate is accepted' },
+  { code: 'STS-TLS-0106',
+    summary: 'The record of client-certificate handshakes that resumed ' +
+      'sessions were held to (tls.handshakeVerdicts, #3105) was at its ' +
+      'bound and held nothing but refusals. Retired 2026-12-21 before any ' +
+      'release: that record was replaced by tls.verifiedTickets, which ' +
+      'holds no refusal to keep',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0107',
+    summary: 'What the chain guards or the path rules said of a client ' +
+      'certificate on a full TLS handshake could not be recorded, and ' +
+      'every resumption that found no record was refused. Retired ' +
+      '2026-12-21 before any release: under tls.verifiedTickets a lost ' +
+      'row only demotes the sessions of its own ticket (STS-TLS-0108)',
+    spec: '', retired: true },
+  { code: 'STS-TLS-0108',
+    summary: 'A session ticket issued by a full TLS handshake whose client ' +
+      'certificate chain passed the chain guards and the path rules could ' +
+      'not be recorded in tls.verifiedTickets (#3105): the write failed, ' +
+      'or the store was full with every row it could forget still waiting ' +
+      'to be written to the persistence store (said once until there is ' +
+      'room again). The connection is ' +
+      'answered as judged; a session resumed from that ticket is treated ' +
+      'as unverified (STS-TLS-0058) until the client makes a full ' +
+      'handshake again.',
+    spec: 'none (logged): the ticket is sent unrecorded' },
+  { code: 'STS-TLS-0109',
+    summary: 'A verified TLS 1.3 session ticket on a listener sharing the ' +
+      'cluster\'s ticket key was sent before its row in ' +
+      'tls.verifiedTickets had been committed, because the store did not ' +
+      'answer in time (#3105). A session resumed from it on another node ' +
+      'before the row arrives there is treated as unverified ' +
+      '(STS-TLS-0058); look at the persistence store\'s health.',
+    spec: 'none (logged): the ticket is sent' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +
@@ -30500,6 +30614,12 @@ const CODES = [
       'process.',
     spec: 'logged; the event is not sent now and is tried again by the ' +
       'job' },
+  { code: 'STS-AUTHZEN-0172',
+    summary: 'An AuthZEN attribute catalogue row was refused because one of ' +
+      'its members contains an operator error code. The row is returned on ' +
+      'every page and answer that lists the catalogue, and a code is ' +
+      'recorded rather than sent (#3020).',
+    spec: 'the write is refused; the sentence does not quote the value' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -32703,6 +32823,21 @@ const CODES = [
       'refused: an unknown action, no relying party named, no metadata ' +
       'document sent, or consuming it was refused (#2993).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1135',
+    summary: 'A revoke of the Security Administrator\'s role was refused: ' +
+      'the person is the last one holding it in the realm, and the last ' +
+      'one is never removed, by anybody (rcbj, 2026-12-19, #3072). The ' +
+      'same for a write or delete of the realm\'s Security Administrator ' +
+      'group, or a delete of its last person, by any door.',
+    spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
+      'mutability; LDAP constraintViolation (19)' },
+  { code: 'STS-ADMIN-1136',
+    summary: 'A revoke of the Security Administrator\'s role was refused: ' +
+      'another removal from the same roster held the claim that keeps two ' +
+      'removals of the last two apart across nodes, or the claim store ' +
+      'could not be asked. Nothing was changed (#3072).',
+    spec: 'HTTP 400 { ok: false, errors } (API); SCIM 400 scimType ' +
+      'mutability; LDAP constraintViolation (19)' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -36182,7 +36317,12 @@ const CODES = [
       'field (#2971): a person\'s uid, cn and sn, which only a principal ' +
       'holding ADMIN_WRITE in the realm may update, in every mode. Nothing ' +
       'was written.',
-    spec: 'HTTP 403 naming the fields' }
+    spec: 'HTTP 403 naming the fields' },
+  { code: 'STS-SREG-0049',
+    summary: 'A POST to /admin-api/registration/:action or ' +
+      '/admin-api/registration/links/:action named an action the resource ' +
+      'does not have (#3064). Nothing was read or written.',
+    spec: 'HTTP 400 "Unknown action", naming the actions there are' }
   // ===== END ===============================================================
 ];
 
@@ -36425,7 +36565,7 @@ function escapeCell(text) {
 }
 
 /**
- * Generates `docs/v1.2.x/error-codes.md` from the table.
+ * Generates `docs/v1.3.x/error-codes.md` from the table.
  *
  * @returns the page's Markdown
  */
@@ -36560,7 +36700,7 @@ function markdown() {
 
 /**
  * Returns the path of the generated documentation page,
- * `docs/v1.2.x/error-codes.md`.
+ * `docs/v1.3.x/error-codes.md`.
  *
  * @returns the absolute path
  */
@@ -36570,7 +36710,7 @@ function docsPath() {
   log.debug("Leaving docsPath().");
   // The latest documentation version's folder; the frozen releases beside
   // it are never regenerated (docs/CLAUDE.md, *The versioned site*).
-  return path.join(__dirname, '..', 'docs', 'v1.2.x', 'error-codes.md');
+  return path.join(__dirname, '..', 'docs', 'v1.3.x', 'error-codes.md');
 }
 
 /**
@@ -36617,11 +36757,11 @@ if (require.main === module) {
       current = '';
     }
     if (current !== markdown()) {
-      console.error('[error_codes] docs/v1.2.x/error-codes.md is stale. Run: ' +
+      console.error('[error_codes] docs/v1.3.x/error-codes.md is stale. Run: ' +
                     'node common/error_codes.js --docs');
       process.exit(1);
     }
-    console.log('docs/v1.2.x/error-codes.md matches the table (' +
+    console.log('docs/v1.3.x/error-codes.md matches the table (' +
         CODES.length + ' codes)');
   } else {
     console.log(JSON.stringify({ subsystems: SUBSYSTEMS, codes: CODES }, null,

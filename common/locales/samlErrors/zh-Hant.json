@@ -3,6 +3,7 @@
   "title.signOut": "無法完成此登出要求",
   "title.busy": "此服務忙碌中",
   "refusal.general": "無法回覆該應用程式的 SAML 要求。",
+  "refusal.signingFailed": "此服務無法為其回應簽章，因此沒有向應用程式傳送任何內容。",
   "refusal.STS-SAML-0001": "此登入要求已過期：您在登入頁面時它被保留，但保留時間過長。",
   "refusal.STS-SAML-0002": "傳送到此頁面的 SAMLRequest 不是此服務能夠讀取的 AuthnRequest。",
   "refusal.STS-SAML-0003": "該 AuthnRequest 沒有說明是哪個服務提供者傳送的（它沒有 Issuer）。",
@@ -48,10 +49,12 @@
   "refusal.STS-SAML-0120": "您選擇不登入此應用程式，因此沒有向它傳送任何內容。",
   "refusal.STS-RISK-0017": "此登入需要第二因素或安全金鑰，而此頁面無法要求提供。",
   "refusal.STS-CORE-0121": "此服務的這一部分正在移除，因此不再簽發任何內容。",
+  "refusal.STS-CORE-0173": "此請求多次提供了同一個參數——在其位址中、在其表單中或兩者中都有——而每個參數只能提供一次。",
   "background.saml2": "這是一個頁面而不是 SAML Response，因為該要求從未指明此服務可以將回應傳送到的位置。一旦知道斷言取用服務，失敗會以帶有狀態碼的 Response 送達那裡，這是 saml-core-2.0-os 第 3.2.2 節的要求。",
   "background.saml11": "這是一個頁面而不是 SAML Response，因為 SAML 1.1 的瀏覽器設定檔沒有要求訊息：瀏覽器是未經要求來到這裡的，因此沒有可回覆的內容，也沒有可填寫的 InResponseTo。傳送給信賴方的失敗將是它從未要求過的文件。",
   "background.paos": "它被拒絕，而不是悄悄地透過 HTTP POST 回覆，因為要求 PAOS 卻收到表單提交的服務提供者會以為 PAOS 成功了。",
   "background.authnFailed": "SAML 2.0 設定檔對此的回覆是攜帶 AuthnFailed 的 Response，送達服務提供者。SAML 1.1 做不到：沒有可回覆的要求。",
   "background.noAuthnContext": "SAML 1.1 沒有 RequestedAuthnContext。非標準參數 authnContextClassRef 指定了一個防網路釣魚的類別，而此次登入沒有達到。SAML 2.0 設定檔對同一情況的回覆是 NoAuthnContext。",
-  "background.policy": "應用程式所要求的角色記錄在其應用程式項目上。SAML 2.0 設定檔對此的回覆是攜帶 RequestDenied 的 Response，送達服務提供者；SAML 1.1 做不到，因為沒有可回覆的要求。"
+  "background.policy": "應用程式所要求的角色記錄在其應用程式項目上。SAML 2.0 設定檔對此的回覆是攜帶 RequestDenied 的 Response，送達服務提供者；SAML 1.1 做不到，因為沒有可回覆的要求。",
+  "background.signingFailed": "這是一個頁面而不是 SAML 訊息，因為此服務無法簽章的回應正是該設定檔要求必須簽章的回應。未簽章就傳送會讓應用程式收到它不應信任的內容，因此沒有傳送任何內容；管理員可以在記錄中查到原因。"
 }
