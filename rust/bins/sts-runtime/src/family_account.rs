@@ -13,6 +13,7 @@
 //! so a handler may verify, hash and wait for the directory.
 
 mod certificates;
+mod claim_locales;
 mod factors;
 mod grants;
 mod lacking;
@@ -583,6 +584,8 @@ impl AccountPorts for Account {
             "getOwnedServiceAccounts" => self.owned(asked, "service-accounts"),
             "getOwnedApplications" => self.owned(asked, "applications"),
             "setLanguage" => self.set_language(asked),
+            "getLocalizedClaims" => self.localized_claims(asked),
+            "postLocalizedClaims" => self.change_localized_claims(asked),
             "getPseudonyms" => self.pseudonyms(asked),
             "postPseudonyms" => return self.change_pseudonyms(asked),
             "getDelegate" => self.delegate(asked),
