@@ -111,7 +111,7 @@ kind, and how the lowest precedence is chosen. An XACML policy in
 | Edit `default`, add a named profile, see who names it | **Directory → Policies**. [Writing and deleting](policies.md#writing-and-deleting) |
 | Save or remove one from the API | The operations [Writing and deleting](policies.md#writing-and-deleting) names. The live list is `GET /admin-api/openapi.json` |
 | Decide which holder names which kind | [Who names which kind](policies.md#who-names-which-kind) |
-| Change what a profile's fields do | The kind's own page, from [The seven kinds](policies.md#the-seven-kinds) |
+| Change what a profile's fields do | The kind's own page, from [The eight kinds](policies.md#the-eight-kinds) |
 | Read the password policy as an entry | [The password policy is a directory entry](ldap.md#the-password-policy-is-a-directory-entry) |
 
 ## Reaching the directory

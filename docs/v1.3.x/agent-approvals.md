@@ -4,8 +4,9 @@ title: "Agent approvals"
 
 # Agent approvals
 
-> **Draft for 1.3.0.** Approval of one transaction is in place. What is marked
-> *(planned)* is still being built.
+> **Draft for 1.3.0.** Approval of one transaction and standing approvals are
+> in place for token exchange. A GNAP grant cannot use a delegation that
+> requires an approval yet.
 > [Agent identity](agent-identity.md#status) lists the state of each part.
 
 Some actions should wait for a person. A delegation can say so with
@@ -70,40 +71,82 @@ can be withdrawn on the same page.
 
 Approving does not widen the delegation. An action outside it stays refused.
 
-## A recurring activity *(planned)*
+## A recurring activity
 
-Asking every Friday about the same payment teaches people to press *Approve*
-without reading. A standing approval covers one recurring activity instead:
-one agent, one operation, one resource, and its limits.
+Asking every Friday about the same thing teaches people to press *Approve*
+without reading. A **standing approval** covers one recurring activity
+instead: one agent, under one delegation, doing one operation on one resource,
+within limits.
 
-It is **off by default**. A security administrator turns it on for the realm,
-with `POST /admin-api/agent-standing/enable`. A realm administrator cannot.
+It is **off by default**. A security administrator allows it with an
+[agent approval policy](policies.md#agent-approval-policy).
 
-Every run is still decided. The delegation, the credential and the session are
-read again each time. The standing approval ends at the first of these:
+**Only a person's own approval starts one.** When the policy allows it, the
+request on **Agent approvals** has a second choice: *Let this repeat*. The
+person fixes what may differ from one run to the next. No administrator, no
+API client and no agent can give one.
 
-| Limit | Default |
+| For each detail, the person chooses | A run is covered when |
 |---|---|
-| A date | 90 days after the approval. A later one is refused |
-| A number of runs | 100. The 101st is refused |
-| A new kind of error | The first one not seen before under this approval |
-| A rise in risk | A run whose risk level is HIGH |
+| The same value *(the default)* | It carries exactly that value |
+| Up to this value, for a number | It carries a number no larger |
+| Any value | Whatever it says, and also when it is left out |
 
-Leaving out a limit gives the default. It never means *no limit*.
+The operation, the resource, the permissions and where the token is used are
+always fixed. A payment is the same rule: its payee and its currency are
+always fixed, and its amount is a ceiling unless the person fixes that too. A
+run that lacks a detail the person fixed or capped, or adds one, is outside the
+limits.
 
-A run outside the limits, such as another payee or a larger amount, needs a
-one-transaction approval. Revoking the standing approval stops the next run.
+Every run is still decided, and is still one transaction with an id of its
+own. The delegation, the credential, the session and any hold are read again
+each time. A run is counted once across all nodes. When it cannot be counted,
+nothing is issued.
 
-### Example
+A standing approval ends at the first of these:
+
+| Limit | Default | The policy may set |
+|---|---|---|
+| A date | 90 days after the approval | 1 to 366 days |
+| A number of runs | 100. The next one asks a person | 1 to 1000 |
+| A new kind of error | The first refusal of a kind not seen before under this approval | Whether it ends one |
+| A rise in risk | A run whose risk level is HIGH | HIGH, or MEDIUM |
+
+Leaving out a limit gives the policy's. It never means *no limit*. When the
+policy is made stricter, or is switched off, that counts from the next run.
+
+**A run outside the limits is not refused. It asks the person** about that one
+transaction, as if there were no standing approval.
+
+### Ending one
+
+The person revokes it on **Agent approvals**, where everything that still
+repeats is listed. Withdrawing the approval that started it ends it too. The
+next run asks again.
+
+Administrators see them at `GET /admin-api/agent-standing`, can revoke one,
+and can shorten its schedule where the policy allows that. They can never
+lengthen it. After a review, one that ended on an error or on risk can be put
+back with `POST /admin-api/agent-standing/restore`, with the runs it had left.
+
+### Example: tidying up
+
+A support agent deletes the export files it made. Alice approves *delete* on
+`https://files.example/exports`, with the detail `reason` fixed to *expired*
+and `megabytes` up to 500, for 30 days. Each night the agent deletes them
+without a question. The night the reason says *cancelled*, or the size is 900,
+Alice is asked about that one.
+
+### Example: a payment
 
 Alice's assistant pays the same contractor 400 USD every Friday. She approves
-that once. Each Friday the payment goes through without a question. When the
-invoice is 450 USD, she is asked about that payment.
+that once and lets it repeat. When the invoice is 450 USD, she is asked about
+that payment.
 
-## In the user portal *(planned)*
+## In the user portal
 
-A person sees what is waiting, and approves or rejects it, on
-`/portal/agent-approvals`. Notices about their agents are on
+A person sees what is waiting, approves or denies it, and revokes what still
+repeats on `/portal/agent-approvals`. Notices about their agents are on
 `/portal/agent-notifications`. Sign-in requests stay on their own page.
 
 ## When something goes wrong
