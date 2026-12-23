@@ -154,6 +154,8 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
@@ -365,12 +367,12 @@ pub struct Shared {
     /// Whether an application may have something for a person.
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
+    /// Filled by OpenID4VC, for the portal's own wallet page.
+    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
     /// The accounts a partner's Shared Signals said are not to be let in
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
     pub partner_blocks: OnceLock<RealmMap<Json>>,
-    /// Filled by OpenID4VC, for the portal's own wallet page.
-    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
 }
 
 impl Shared {
@@ -408,8 +410,8 @@ impl Shared {
             access,
             issuance,
             names: Names::default(),
-            partner_blocks: OnceLock::new(),
             wallet: OnceLock::new(),
+            partner_blocks: OnceLock::new(),
         });
         let seen =
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
@@ -422,8 +424,9 @@ impl Shared {
 
     /// Runs a request's work on the blocking pool, where it may wait: for
     /// [`Door::act`], and for what is asynchronous. What is the request's
-    /// goes with it: its unit of work, its realm, its call-log row, and
-    /// `address`, which its audit rows carry. The copy is brought up to
+    /// goes with it: its unit of work, its realm, its call-log row, the
+    /// exchange its transaction identifier is settled in, and `address`,
+    /// which its audit rows carry. The copy is brought up to
     /// date first. An `Err` says why there is no answer.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn waiting<T: Send + 'static>(
@@ -434,6 +437,7 @@ impl Shared {
         let around = [
             sts_core::unit::carried(),
             sts_http::call_log::carried(),
+            sts_transactions::exchange::carried(),
             Some(from(address)),
             Some(in_realm(realm::current())),
         ];
@@ -504,8 +508,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
-        crate::family_federation::Federation::family(shared.clone()),
-        crate::family_gnap::Gnap::family(shared),
+        crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_federation::Federation::family(shared),
     ]))
 }
 

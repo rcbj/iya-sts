@@ -169,15 +169,15 @@ async fn a_key_pair_is_added_and_its_private_half_is_kept_nowhere() {
 
 struct Listener(Mutex<Vec<Json>>);
 impl sts_credentials::ports::AccountSignals for Listener {
-    fn credential_changed(&self, facts: &Json) {
+    fn certificate_changed(&self, facts: &Json) {
         self.0.lock().unwrap().push(facts.clone());
     }
 }
 
-/// What the one port hears of an issue and of a revocation: a credential
-/// change of type x509 that names the certificate, and does not hold it.
+/// What the one port hears of an issue and of a revocation: each a change of
+/// that certificate, which whoever sends the event names.
 #[tokio::test]
-async fn a_changed_certificate_is_said_by_its_issuer_and_serial() {
+async fn a_changed_certificate_is_said_as_one() {
     let stand = Stand::new(Arc::new(HeldClaims::default()));
     let listener = Arc::new(Listener(Mutex::default()));
     let mut node = stand.node();
@@ -193,11 +193,8 @@ async fn a_changed_certificate_is_said_by_its_issuer_and_serial() {
     let kinds: Vec<&Json> = said.iter().map(|s| &s["changeType"]).collect();
     assert_eq!(kinds, ["create", "revoke"]);
     for one in &said {
-        assert_eq!(one["credentialType"], "x509");
         assert_eq!(one["username"], "alicew");
-        assert_eq!(one["x509Serial"], made.key.serial_hex.as_str());
-        assert!(one["x509Issuer"].as_str().unwrap().contains("CN="));
-        assert!(one.get("pem").is_none());
+        assert_eq!(one["pem"], made.key.certificate_pem.as_str());
     }
 }
 

@@ -5211,6 +5211,7 @@ dependencies = [
  "sts-policy",
  "sts-store",
  "sts-threads",
+ "sts-transactions",
  "tokio",
  "tower",
  "tracing",
@@ -5541,6 +5542,7 @@ dependencies = [
  "sts-store",
  "sts-threads",
  "sts-tls",
+ "sts-transactions",
  "sts-xacml",
  "tokio",
  "tower",
@@ -5946,6 +5948,7 @@ dependencies = [
  "postgres-openssl",
  "prost",
  "prost-types",
+ "reqwest 0.12.28",
  "rustix",
  "serde",
  "serde_json",
@@ -5981,6 +5984,7 @@ dependencies = [
  "sts-store",
  "sts-threads",
  "sts-tls",
+ "sts-transactions",
  "sts-trust",
  "sts-ws-federation",
  "sts-ws-trust",
@@ -6116,6 +6120,26 @@ dependencies = [
  "sts-pki",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "sts-transactions"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "http-body 1.1.0",
+ "reqwest 0.12.28",
+ "serde_json",
+ "sts-audit",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "sts-http",
+ "sts-store",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

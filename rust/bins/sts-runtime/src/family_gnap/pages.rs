@@ -9,15 +9,17 @@
 //! AN ACT IS A PAGE'S OWN: JSON, from one of this service's origins, with
 //! the CSRF token its page was given (`bound()`).
 //!
-//! No transaction registry is here (`common/transactions.ts`): an act that
-//! has to carry an identifier, and every operation on one, is refused.
+//! TWO ACTS TAKE A TRANSACTION IDENTIFIER (#2447, #2491): a user code, and
+//! the answer to a request. It is redeemed after everything that may refuse
+//! the act without one, and is the browser's own session's.
 
 use std::sync::{Mutex, PoisonError};
 
-use axum::http::header;
+use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports as authn;
+use sts_authn_api::transactions::cookie_caller;
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::limits::Limit;
 use sts_gnap::approval::Assessed;
@@ -29,6 +31,7 @@ use sts_gnap::store::Grant;
 use sts_gnap::{js, model};
 use sts_http::shell::{self, ServeOptions};
 use sts_oauth::signin::Begin;
+use sts_transactions::{Ask, Caller};
 
 use super::{document, status_of, Call, NO_STORE, PROTOCOL};
 
@@ -44,7 +47,6 @@ pub enum Method {
 
 const CODE_DOOR: &str = "gnap-user-code";
 const CSRF_HEADER: &str = "x-csrf-token";
-const TRANSACTION_HEADER: &str = "iya-transaction-id";
 
 /// Every page, with what answers it.
 #[tracing::instrument(level = "debug")]
@@ -439,54 +441,29 @@ impl Call<'_> {
             .unwrap_or_else(|| Json::Object(Map::new()))
     }
 
-    // `transactions.enforce()` with no registry: an identifier is never
-    // taken for good, and an act goes without one only where the realm lets
-    // it.
-    fn redeem(&self, operation: &str) -> Result<(), Response> {
-        let mode = self.world.text("transactions.enforce");
-        if mode == "off" {
-            return Ok(());
-        }
-        let caller = self
-            .cookie_session()
-            .map(|(_, held)| js::or_empty(held["user"].get("sub")))
-            .unwrap_or_default();
-        let carried = self.arrived.header(TRANSACTION_HEADER);
-        if carried.is_empty() && mode == "warn" {
-            self.world.parts.shared.deps.audit.audit(&json!({
-                "action": "transaction.missing", "outcome": "success",
-                "channel": "http", "target": operation, "actor": caller,
-                "errorCode": codes::STS_TXN_0027.as_str(),
-                "detail": { "operation": operation, "document": "gnap",
-                            "enforce": mode },
-            }));
-            return Ok(());
-        }
-        let word = |b: u8| b.is_ascii_alphanumeric() || b"_-".contains(&b);
-        Err(if caller.is_empty() {
-            untransacted(
-                401,
-                codes::STS_TXN_0022,
-                "transaction_unauthenticated",
-                "Sign in is required.",
-            )
-        } else if carried.is_empty() {
-            untransacted(
-                400,
-                codes::STS_TXN_0007,
-                "transaction_required",
-                "This operation needs a transaction identifier.",
-            )
-        } else if carried.len() != 43 || !carried.bytes().all(word) {
-            untransacted(
-                400,
-                codes::STS_TXN_0023,
-                "transaction_malformed",
-                "The transaction identifier is not valid.",
-            )
-        } else {
-            unregistered(codes::STS_TXN_0014)
-        })
+    // `callerOf()`: the sign-on session behind the browser's cookie.
+    fn caller(&self) -> Caller {
+        let sessions = &self.world.parts.shared.deps.sessions;
+        cookie_caller(sessions, &self.session_request())
+    }
+
+    // `transactions.enforce()`: the identifier redeemed, and settled with
+    // the request's answer. Not blocking, for an act asks it from inside
+    // `wait()`.
+    async fn redeem(&self, operation: &str) -> Result<(), Response> {
+        let caller = self.caller();
+        let ask = Ask {
+            document: "gnap",
+            operation,
+            method: &self.arrived.method,
+            headers: &self.arrived.headers,
+            caller: Some(&caller),
+        };
+        let registry = &self.world.parts.shared.deps.transactions;
+        registry
+            .enforce(&ask)
+            .await
+            .map_err(|refusal| untransacted(&refusal))
     }
 
     // -- signing in ---------------------------------------------------------
@@ -612,27 +589,17 @@ fn username_of(session: &Json) -> String {
 }
 
 // `answerTransaction()` of a refusal.
-fn untransacted(
-    status: u16,
-    code: ErrorCode,
-    name: &str,
-    why: &str,
-) -> Response {
-    let body = json!({
-        "ok": false, "errors": [why], "error": name,
-        "error_description": why,
-    });
+fn untransacted(refusal: &sts_transactions::Refusal) -> Response {
+    let mut body = refusal.body();
+    body["error_description"] = json!(refusal.sentence);
     model::hold("gnap-api-transaction", &body, "/gnap-api");
-    sts_http::mark(document(status, &body, false), code)
-}
-
-fn unregistered(code: ErrorCode) -> Response {
-    untransacted(
-        503,
-        code,
-        "transaction_unavailable",
-        "The transaction registry could not be reached.",
-    )
+    let mut response = document(refusal.status, &body, false);
+    for (name, value) in refusal.headers() {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response.headers_mut().insert(name, value);
+        }
+    }
+    sts_http::mark(response, refusal.code)
 }
 
 // ---------------------------------------------------------------------------
@@ -720,7 +687,7 @@ fn enter_code(call: &Call<'_>) -> Response {
             },
         );
     }
-    if let Err(refusal) = call.redeem("enterUserCode") {
+    if let Err(refusal) = call.wait(call.redeem("enterUserCode")) {
         return refusal;
     }
     match call.wait(call.grants.start_by_code(typed)) {
@@ -830,7 +797,7 @@ fn answer(call: &Call<'_>) -> Response {
     // What the transaction is refused with has a shape of its own.
     let untaken: Mutex<Option<Response>> = Mutex::new(None);
     let redeem = async {
-        call.redeem("answerApproval").map_err(|response| {
+        call.redeem("answerApproval").await.map_err(|response| {
             *untaken.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some(response);
             Refusal::new(codes::STS_TXN_0014, "the act was not redeemed")
@@ -994,12 +961,68 @@ fn transaction(call: &Call<'_>, act: impl FnOnce() -> Response) -> Response {
     }
 }
 
+// `ModelZod.body('gnap', …)`: what each of the three takes.
+fn transaction_body(call: &Call<'_>, schema: &Json) -> Result<Json, Response> {
+    sts_authn_api::body::check_parsed(&call.posted(), "body", schema)
+        .map(Json::Object)
+        .map_err(|refused| bad_code(&refused.detail))
+}
+
+fn transacted(done: Result<Json, sts_transactions::Refusal>) -> Response {
+    match done {
+        Ok(body) => {
+            model::hold("gnap-api-transaction", &body, "/gnap-api");
+            document(200, &body, false)
+        }
+        Err(refusal) => untransacted(&refusal),
+    }
+}
+
 fn transaction_create(call: &Call<'_>) -> Response {
-    transaction(call, || unregistered(codes::STS_TXN_0001))
+    let schema = json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["operation", "type"],
+        "properties": {
+            "operation": { "type": "string", "minLength": 1,
+                           "maxLength": 256 },
+            "type": { "type": "string", "enum": ["api", "navigation"] },
+            "resource": { "type": "string", "maxLength": 256 },
+            "ttlSeconds": { "type": "integer",
+                            "minimum": -9_007_199_254_740_991_i64,
+                            "maximum": 9_007_199_254_740_991_i64 },
+        },
+    });
+    transaction(call, || match transaction_body(call, &schema) {
+        Err(refused) => refused,
+        Ok(body) => {
+            let registry = &call.world.parts.shared.deps.transactions;
+            let caller = call.caller();
+            let made = registry.create("gnap", Some(&caller), &body, &[]);
+            transacted(call.wait(made))
+        }
+    })
 }
 
 fn transaction_other(call: &Call<'_>) -> Response {
-    transaction(call, || unregistered(codes::STS_TXN_0014))
+    let schema = json!({
+        "type": "object", "additionalProperties": false,
+        "required": ["statusHandle"],
+        "properties": {
+            "statusHandle": { "type": "string", "maxLength": 256 },
+        },
+    });
+    transaction(call, || match transaction_body(call, &schema) {
+        Err(refused) => refused,
+        Ok(body) => {
+            let registry = &call.world.parts.shared.deps.transactions;
+            let caller = call.caller();
+            transacted(if call.arrived.path.ends_with("/revoke") {
+                call.wait(registry.revoke(Some(&caller), &body))
+            } else {
+                call.wait(registry.status(Some(&caller), &body))
+            })
+        }
+    })
 }
 
 fn transaction_probe(call: &Call<'_>) -> Response {
@@ -1009,8 +1032,8 @@ fn transaction_probe(call: &Call<'_>) -> Response {
         } else {
             "postGnapTransactionsProbe"
         };
-        match call.redeem(id) {
-            Ok(()) => document(200, &json!({ "ok": true }), false),
+        match call.wait(call.redeem(id)) {
+            Ok(()) => transacted(Ok(json!({ "ok": true }))),
             Err(refusal) => refusal,
         }
     })

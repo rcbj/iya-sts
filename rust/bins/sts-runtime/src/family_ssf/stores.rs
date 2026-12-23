@@ -144,6 +144,29 @@ fn add_when_kept(
     });
 }
 
+/// Makes a store's room once the unit is kept. Every arrival at a full store
+/// lets go of the same oldest rows, so inside their units all but one of
+/// those that came together would be refused.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn make_room_when_kept(
+    store: &RealmMap<Json>,
+    room: impl FnOnce(&RealmView<Json>) + Send + 'static,
+) {
+    let store = store.clone();
+    unit::after_commit(move || room(&store.in_realm(&realm::current_id())));
+}
+
+/// Lets go of the rows that came first beyond `keep`, in the order they
+/// came, as Node's map has them.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn keep_last(view: &RealmView<Json>, keep: usize) {
+    let keys = view.keys();
+    let over = keys.len().saturating_sub(keep);
+    for key in keys.iter().take(over) {
+        view.delete(key);
+    }
+}
+
 /// The dead letters of one realm that this process made since its last
 /// sweep, counted by stream and by code.
 #[derive(Default)]
@@ -340,12 +363,7 @@ impl Stores {
         write(&view, id, before.as_ref(), now);
         if fresh {
             let cap = sts_ssf::caep::most_sessions(world);
-            let over = view.len().saturating_sub(cap);
-            if over > 0 {
-                for key in view.keys().into_iter().take(over) {
-                    view.delete(&key);
-                }
-            }
+            make_room_when_kept(&self.caep, move |view| keep_last(view, cap));
         }
     }
 
