@@ -92,3 +92,7 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+
+A **Security Administrator** can register an outside agent platform: its
+issuer, its keys, who answers for it, and the most its agents may be given.
+A registration permits nothing by itself.

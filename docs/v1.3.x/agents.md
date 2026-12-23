@@ -249,9 +249,10 @@ name a workload, and the reserved `/spire` path is refused. The ID does not
 have to exist in the SPIRE registry.
 
 A **workload** is named by an outside platform, by an `issuer` and a
-`subject` and no `ref`. The two together are the name: the same subject
-under two issuers is two workloads and may be two agents. Both are compared
-exactly, case included. Recording one accepts no token from that issuer.
+`subject` and no `ref`, and by a `tenant` when that issuer has several. They
+are the name together: the same subject under two issuers or two tenants is
+two workloads and may be two agents. Each is compared exactly, case included.
+Recording one accepts no token from that issuer.
 
 A live reference is unique across the agents of the realm. Revoking it
 releases the reference, so it can be recorded again. Rotating revokes
@@ -460,6 +461,37 @@ text, and the reason. It does not change when the policy does. The
 `authzen.decision` row of the audit log has the same id. A decision is kept
 for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
 recorded is answered as an error.
+
+## Agent platforms
+
+> **Draft for 1.3.0.** A platform can be registered. No assertion of either
+> kind is redeemed yet: the token endpoint refuses both.
+
+A **platform** is an outside issuer whose assertions about agents this realm
+is to believe. A registration says who is believed and permits nothing by
+itself. With none registered, no such assertion is accepted.
+
+A registration is for one of two grants:
+
+| Grant | The assertion names | The registration also needs |
+|---|---|---|
+| Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
+| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is |
+
+Each one has the issuer, its public keys (a JWKS or an https URL of one), and
+the scopes and audiences its agents may be given at most. When one issuer
+serves several tenants, each tenant is a registration of its own, told apart
+by a claim and its value. The sponsor is a person of the realm. A group cannot
+be one.
+
+A `wag` registration may also create an agent the first time the platform
+names it. That is off by default, and needs a limit of 1 to 100 agents.
+
+Only a **Security Administrator** registers, changes, suspends, resumes or
+removes a platform: on **Directory → Agent platforms**, or with
+`/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
+issuer and the tenant of a registration cannot be changed. A suspended
+registration matches no assertion.
 
 ## Agent hosts
 

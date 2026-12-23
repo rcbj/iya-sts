@@ -43,6 +43,7 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
 import OauthOidcProperties = require('./properties');
+import AgentAssertion = require('./agent_assertion');
 
 type Json = any;
 
@@ -79,7 +80,7 @@ class AgentPlatformGrant {
    * assertion has been spent: the history gives it back if the response is
    * a refusal.
    *
-   * @param input - `kind`, from the assertion's header; `assertion`;
+   * @param input - `assertion`, whose header declares its kind;
    *   `issuer`, this realm's issuer identifier; `clientId` and
    *   `clientAuthenticated`; `scope` and `resources` as asked; `jkt` and
    *   `x5t`, the thumbprints of the DPoP key and the client certificate the
@@ -89,7 +90,7 @@ class AgentPlatformGrant {
    */
   static async gather(input: Json): Promise<{ ok: true, facts: Json } |
       Refused> {
-    log.debug("Entering AgentPlatformGrant.gather(). " + input.kind);
+    log.debug("Entering AgentPlatformGrant.gather().");
     let out: { ok: true, facts: Json } | Refused;
     try {
       const platform = AgentPlatformGrant.registered(input);
@@ -143,16 +144,20 @@ class AgentPlatformGrant {
   private static registered(input: Json): Json {
     log.debug("Entering AgentPlatformGrant.registered().");
     let claims: Json = null;
+    let kind = '';
     try {
-      claims = helpers.jsonFromB64u(String(input.assertion).split('.')[1]);
+      const parts = String(input.assertion).split('.');
+      kind = AgentAssertion.kindOf((helpers.jsonFromB64u(parts[0]) || {})
+        .typ);
+      claims = helpers.jsonFromB64u(parts[1]);
     } catch (e) {
       log.debug("Caught in AgentPlatformGrant.registered(): " +
         ((e && (e as Error).message) || e));
       claims = null;
     }
-    const platform = claims && typeof claims === 'object' &&
+    const platform = kind && claims && typeof claims === 'object' &&
       typeof claims.iss === 'string' && claims.iss !== input.issuer
-      ? require('../common/agent_platforms').match(input.kind, claims) : null;
+      ? require('../common/agent_platforms').match(kind, claims) : null;
     if (!platform) {
       log.debug("Leaving AgentPlatformGrant.registered(). None.");
       throw new PlatformRefusal('STS-AGENT-0600', 'invalid_grant',
@@ -609,11 +614,14 @@ class AgentPlatformGrant {
       log.debug("Leaving AgentPlatformGrant.heldOn(). Nothing to ask.");
       return null;
     }
-    const refused = require('./agent_renewal').hold(agentId, String(row.id),
-                                                    host);
-    const held = !!refused && errorCodes.codeOf(refused) ===
-      require('../common/agent_holds').constructor.CODE_HELD;
-    if (refused && !held) {
+    // The delegator is the person, so the chain above is not walked: a
+    // delegation that is not live is a fact of its own.
+    const holds = require('../common/agent_holds');
+    const asked = holds.check({ agentId: agentId, userId: row.delegator,
+      hostId: String(host), hosts: [{ id: String(host) }] });
+    const held = asked.ok !== true && errorCodes.codeOf(asked) ===
+      holds.constructor.CODE_HELD;
+    if (asked.ok !== true && !held) {
       log.debug("Leaving AgentPlatformGrant.heldOn(). Unreadable.");
       throw AgentPlatformGrant.later();
     }

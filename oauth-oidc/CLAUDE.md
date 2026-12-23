@@ -7007,6 +7007,13 @@ application's or a certificate's. Whoever adds a door that takes another
 issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
 (development) asks it too.
 
+**A platform's assertion is valid in code and permitted by policy**
+(`agent_platform_grant.ts`). `gather()` verifies it against its
+registration's own keys, spends it, and returns FACTS: a suspended agent, a
+revoked delegation and a hold are answered there and refused by the PDP. A
+check of authority added to that file is a bug. Nothing calls it yet.
+`tests/workload_grant.js`, `tests/identity_assertion_grant.js`.
+
 **The transaction to approve is the request's `authorization_details`, never
 a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
 accepted at the token exchange alone, and `withoutStrayTransaction()` refuses

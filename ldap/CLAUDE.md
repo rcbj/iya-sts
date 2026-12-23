@@ -1323,6 +1323,12 @@ base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
 It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
 confers no authority.
 
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
 ## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
 
 One entry per relationship; `common/agent_delegations.ts` says what it means.
