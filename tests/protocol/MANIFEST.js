@@ -315,6 +315,10 @@ const JOBS = [
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
   { file: 'sts_agent_authz.js',          browser: false, local: true },
+  // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
+  // only the realm's policy, is changed and each door must answer alike. In a
+  // realm of its own. `local: true`: the policies are ours.
+  { file: 'sts_agent_policy.js',         browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
