@@ -58,6 +58,8 @@ const FACT = Object.freeze({
   LINK_START: NS + 'link-start',
   LINK_DEPTH: NS + 'link-depth',
   LINK_APPROVAL: NS + 'link-approval',
+  // The links that list at least one operation, by id.
+  LISTS_OPERATIONS: NS + 'link-lists-operations',
   // "<parent id> <party>": who each link below a parent is from, and to; whom
   // the parent let act, and whom it named.
   LINK_FROM: NS + 'link-from',
@@ -75,11 +77,15 @@ const FACT = Object.freeze({
   PARTY: NS + 'party',
   // Whether each person, group or application of the chain stands.
   STANDING: NS + 'delegator-standing',
+  // How the sponsor of each link and of the agent stands.
+  SPONSORS: NS + 'sponsor-standing',
   // The kinds of list the last link has, and those the delegator still
   // holds something of.
   LISTED: NS + 'listed-kind',
   STILL_HELD: NS + 'held-kind',
   ACTOR: NS + 'actor',
+  // Who the last link is from, and to.
+  DELEGATOR: NS + 'delegator-party',
   DELEGATE: NS + 'delegate',
   CLIENT_AGENT: NS + 'client-agent',
   ASKED: NS + 'asked',
@@ -272,6 +278,12 @@ class AgentBoundary {
       ['approval-unknown', 'Every link asks for an approval this service ' +
         'knows, or for none.', chain(
         A.not(A.within(A.env(FACT.LINK_APPROVAL), A.words(APPROVALS))))],
+      // A link nobody could say this of is not in the second bag.
+      ['no-operations', 'Every link lists the operations its agent may ' +
+        'carry out. One that lists none gets no token, approved or not.',
+        when([ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.USE],
+          chain(A.not(A.within(A.env(FACT.LINK),
+                               A.bag(FACT.LISTS_OPERATIONS)))))],
       ['widened', 'A link lists, asks for and lasts no more than its parent.',
         chain(A.any([A.below(FACT.MARGIN, '0'),
           A.not(A.covered(FACT.LINK_LISTS, FACT.PARENT_PASSES))]))],
@@ -289,6 +301,13 @@ class AgentBoundary {
           [A.bag(FACT.STILL_HELD), A.words(['scope', 'operation'])]))))],
       ['not-held', 'A delegator grants only what it holds.', when(GRANTS,
         A.not(A.covered(FACT.ASKED, FACT.PASSED)))],
+      ['not-person', 'An identity assertion is about a person, who let the ' +
+        'agent act.', when([ACTION.ISSUE], chain(A.both([
+        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'id-jag')),
+        A.not(B.apply(F3 + 'string-starts-with', [
+          B.value(TYPE.STRING, 'person:'),
+          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],
@@ -313,6 +332,9 @@ class AgentBoundary {
       ['lifecycle', 'Every agent of the chain is active or restricted.', when(
         RUNS, A.not(A.within(A.env(FACT.LIFECYCLES),
                              A.words(['active', 'restricted']))))],
+      ['sponsor', 'Whoever answers for a delegation, and for the agent, is ' +
+        'an enabled entry of this realm.',
+        A.not(A.within(A.env(FACT.SPONSORS), A.words(['enabled'])))],
       ['attestation', 'The agent\'s workload evidence is current, and is ' +
         'there where the realm requires it.', when(RUNS, A.any([
         same(A.one(FACT.ATTESTATION, TYPE.STRING, 'string'),

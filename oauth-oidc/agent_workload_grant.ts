@@ -8,13 +8,11 @@
 // ---------------------------------------------------------------------------
 // WORKLOAD AUTHORIZATION GRANT, THE CHECK ONLY (#3028, section 20).
 //
-// A platform's WAG names an agent. It does not choose the scope. The
-// scope and the audience that leave here are the intersection of what
-// was asked and what the relationship already allows, as whole
-// strings. `payroll.write` is not inside `payroll.read`. An empty
-// overlap is a refusal. The requested list is not copied out, and
-// neither is the relationship's whole list. A wider ask issues only
-// the overlap, in the relationship's order.
+// Whether the assertion can be used at all: its times, the holder it is bound
+// to, and that it asks for something. WHAT OF IT IS DELEGATED IS NOT DECIDED
+// HERE. The delegation boundary (`xacml/agent_boundary.ts`) says whether the
+// delegation is live, who its agent is, and which scopes and audiences it
+// covers, and oauth2.ts asks it next. What leaves here is what was asked for.
 //
 // nbf and iat are refused when they are after now. A missing nbf or
 // iat is not a future time. An unreadable one is a refusal. A number
@@ -29,37 +27,27 @@
 //
 // stsAgent is the relationship's delegate. A field on the request is
 // not the agent. Nothing here issues a token, registers a route, or
-// reads a store. oauth2.ts calls issue() and, on ok, puts only
-// scopes and audiences on the token, sets the agent from stsAgent,
-// and binds the token to the same holderJkt when one was passed.
-//
-// The codes 0275 through 0282 are marked and are not registered in
-// common/error_codes.js by this change. mark() still records them.
+// reads a store.
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
 import errorCodes = require('../common/error_codes');
 
 const MISSING_RELATIONSHIP = 'STS-AGENT-0275';
-const NOT_LIVE_CODE = 'STS-AGENT-0276';
-const SCOPE_CODE = 'STS-AGENT-0277';
-const AUDIENCE_CODE = 'STS-AGENT-0278';
+const EMPTY_CODE = 'STS-AGENT-0106';
 const JKT_CODE = 'STS-AGENT-0279';
 const NBF_CODE = 'STS-AGENT-0280';
 const IAT_CODE = 'STS-AGENT-0281';
-const DELEGATE_CODE = 'STS-AGENT-0282';
 
 const NAME_RELATIONSHIP = 'Name the relationship.';
-const NOT_LIVE = 'The relationship is not live.';
-const SCOPE = 'The requested scope is outside the relationship.';
-const AUDIENCE = 'The requested audience is outside the relationship.';
+const EMPTY = 'The intersection of the request and the relationship ' +
+  'is empty.';
 const JKT = 'Name the holder confirmation.';
 const NBF_FUTURE = 'The not-before time is in the future.';
 const NBF_BAD = 'The not-before time cannot be read.';
 const IAT_FUTURE = 'The issued-at time is in the future.';
 const IAT_BAD = 'The issued-at time cannot be read.';
 const CLOCK = 'The clock cannot be read.';
-const DELEGATE = 'Name the agent the grant is for.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
@@ -110,11 +98,12 @@ class AgentWorkloadGrant {
   static readonly MS_BOUND = 100000000000;
 
   /**
-   * The scopes and audiences the relationship allows the ask.
+   * Whether the assertion can be used, and what it asks for.
    *
    * @param input - relationship, requestedScope, requestedAudience,
    *   holderJkt, optional holderRequired, and optional nbf, iat, now
-   * @returns the intersection and the delegate, or a refusal
+   * @returns the scopes and audiences asked for and the delegate, or a
+   *   refusal
    */
   issue(input: unknown): Granted | Refused {
     log.debug("Entering AgentWorkloadGrant.issue().");
@@ -134,11 +123,6 @@ class AgentWorkloadGrant {
     if (!relationship) {
       const refused = this.refuse(MISSING_RELATIONSHIP, NAME_RELATIONSHIP);
       log.debug("Leaving AgentWorkloadGrant.issue(). Relationship.");
-      return refused;
-    }
-    if (!this.live(relationship, now)) {
-      const refused = this.refuse(NOT_LIVE_CODE, NOT_LIVE);
-      log.debug("Leaving AgentWorkloadGrant.issue(). Live.");
       return refused;
     }
     if (body.holderRequired !== false &&
@@ -169,31 +153,19 @@ class AgentWorkloadGrant {
       log.debug("Leaving AgentWorkloadGrant.issue(). Issued-at.");
       return refused;
     }
-    const delegate = this.text(relationship.delegate);
-    if (!delegate) {
-      const refused = this.refuse(DELEGATE_CODE, DELEGATE);
-      log.debug("Leaving AgentWorkloadGrant.issue(). Delegate.");
-      return refused;
-    }
-    const scopes = this.intersection(body.requestedScope,
-      relationship.scopes);
-    if (!scopes) {
-      const refused = this.refuse(SCOPE_CODE, SCOPE);
-      log.debug("Leaving AgentWorkloadGrant.issue(). Scope.");
-      return refused;
-    }
-    const audiences = this.intersection(body.requestedAudience,
-      relationship.audiences);
-    if (!audiences) {
-      const refused = this.refuse(AUDIENCE_CODE, AUDIENCE);
-      log.debug("Leaving AgentWorkloadGrant.issue(). Audience.");
+    const scopes = this.requestList(body.requestedScope);
+    const audiences = this.requestList(body.requestedAudience);
+    if (!scopes.ok || !audiences.ok || !scopes.values.length ||
+        !audiences.values.length) {
+      const refused = this.refuse(EMPTY_CODE, EMPTY);
+      log.debug("Leaving AgentWorkloadGrant.issue(). Nothing is asked.");
       return refused;
     }
     const out: Granted = {
       ok: true,
-      scopes: scopes,
-      audiences: audiences,
-      stsAgent: delegate
+      scopes: [...new Set(scopes.values)],
+      audiences: [...new Set(audiences.values)],
+      stsAgent: this.text(relationship.delegate)
     };
     log.debug("Leaving AgentWorkloadGrant.issue().");
     return out;
@@ -323,29 +295,6 @@ class AgentWorkloadGrant {
   }
 
   /**
-   * Active, and expiring after now. A missing expiry is not live.
-   *
-   * @param relationship - the caller's relationship
-   * @param now - the clock
-   * @returns whether a grant may still be read from it
-   */
-  private live(relationship: Record<string, unknown>, now: number): boolean {
-    log.debug("Entering AgentWorkloadGrant.live().");
-    if (this.text(relationship.status) !== 'active') {
-      log.debug("Leaving AgentWorkloadGrant.live(). Status.");
-      return false;
-    }
-    const at = this.instant(relationship.expiresAt);
-    if (at === null) {
-      log.debug("Leaving AgentWorkloadGrant.live(). Expiry.");
-      return false;
-    }
-    const ok = this.align(at, now) > now;
-    log.debug("Leaving AgentWorkloadGrant.live(). " + ok);
-    return ok;
-  }
-
-  /**
    * @param value - holderJkt
    * @returns whether a confirmation thumbprint was named
    */
@@ -354,43 +303,6 @@ class AgentWorkloadGrant {
     const ok = this.text(value).length > 0;
     log.debug("Leaving AgentWorkloadGrant.thumbprint(). " + ok);
     return ok;
-  }
-
-  /**
-   * The overlap, or null when the ask was not a list or the overlap
-   * is empty. The relationship's order is kept. The ask is not.
-   *
-   * @param requested - the caller's scope or audience
-   * @param allowed - the relationship's list
-   * @returns the issued list, or null
-   */
-  private intersection(requested: unknown, allowed: unknown): string[] | null {
-    log.debug("Entering AgentWorkloadGrant.intersection().");
-    const ask = this.requestList(requested);
-    const have = this.allowedList(allowed);
-    if (!ask.ok || !have.ok) {
-      log.debug("Leaving AgentWorkloadGrant.intersection(). List.");
-      return null;
-    }
-    const want = new Set<string>();
-    for (let i = 0; i < ask.values.length; i++) {
-      want.add(ask.values[i]);
-    }
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (let j = 0; j < have.values.length; j++) {
-      const item = have.values[j];
-      if (want.has(item) && !seen.has(item)) {
-        seen.add(item);
-        out.push(item);
-      }
-    }
-    if (out.length === 0) {
-      log.debug("Leaving AgentWorkloadGrant.intersection(). Empty.");
-      return null;
-    }
-    log.debug("Leaving AgentWorkloadGrant.intersection().");
-    return out;
   }
 
   /**
@@ -409,25 +321,6 @@ class AgentWorkloadGrant {
     }
     const read = this.tokens(value);
     log.debug("Leaving AgentWorkloadGrant.requestList().");
-    return read;
-  }
-
-  /**
-   * What the relationship allows. A missing list allows nothing,
-   * which makes the overlap empty. Garbage is not an allow-all.
-   *
-   * @param value - scopes or audiences
-   * @returns the tokens, or not a list
-   */
-  private allowedList(value: unknown): ListRead {
-    log.debug("Entering AgentWorkloadGrant.allowedList().");
-    if (value === undefined || value === null) {
-      const empty: ListRead = { ok: true, values: [] };
-      log.debug("Leaving AgentWorkloadGrant.allowedList(). None.");
-      return empty;
-    }
-    const read = this.tokens(value);
-    log.debug("Leaving AgentWorkloadGrant.allowedList().");
     return read;
   }
 
@@ -485,7 +378,7 @@ class AgentWorkloadGrant {
    * A refusal. The code is marked and not enumerable, so it is not in
    * the JSON a caller stringifies.
    *
-   * @param code - 0275 through 0282
+   * @param code - the code to record
    * @param sentence - the stable sentence
    * @returns `{ ok: false, errors }`
    */

@@ -17,18 +17,21 @@
 // agent's. The execution session the token was issued under must not have
 // been ended.
 //
-// It reads the stores and nothing the request says. It never widens: the
+// `common/agent_issuance.ts` reads the stores and asks the two policies; this
+// says what a renewal and a presented token carry. It never widens: the
 // caller renews at most what the credential already carries.
 //
-// `ended()` ASKS THE SAME OF A TOKEN SOMEBODY PRESENTS: introspection, the
-// WS-Trust Validate operation and an exchange of the token itself. A token
-// outlives what it was issued on by up to its own lifetime, so every use
-// reads the delegation, the agent and the execution session again. It
-// leaves out what is about renewing: the client, an approval that was
-// spent, and a restriction hold, which stops new tokens. A token with none
-// of its scopes left has ended too, and `scopeNow()` is what is left of one
-// that has some: a person who loses the role behind a scope takes it from
-// their agents' tokens at once.
+// `use()` ASKS THE SAME OF A TOKEN SOMEBODY PRESENTS: introspection, UserInfo,
+// this service's own APIs, the WS-Trust Validate operation, GNAP and an
+// exchange of the token itself. A token outlives what it was issued on by up
+// to its own lifetime, so every use asks again. A restriction hold stops a
+// token while it is in force, and the token answers again once it is lifted.
+// A person who loses the role behind a scope takes it from their agents'
+// tokens at once. It leaves out what is about renewing: the client and the
+// approval that was spent.
+//
+// A TOKEN AN AGENT WAS ISSUED FOR ITSELF names the agent (`sts_agent`) and no
+// delegation, and is asked about as that.
 //
 // `personRefusal()` IS THE FIRST QUESTION OF A PERSON'S OWN GRANT to an
 // agent's client (rcbj, 2026-12-23): is there a live delegation from them to
@@ -46,16 +49,23 @@ type Json = any;
 
 const { log } = helpers;
 
-const NO_ROOT = 'The delegation does not say whom the agent acts for.';
-
 const UNDELEGATED = 'This client is an agent\'s own. It may act for a ' +
   'person only on a delegation from that person.';
 
 const OUTSIDE = 'The delegation this token was issued on no longer covers ' +
   'its renewal.';
 
+/** What is left of a presented token; no code when it is good. */
+interface Use {
+  code: string;
+  scope: string;
+  scopes: string[];
+  targets: string[];
+}
+
 /**
- * Decides whether an agent's credential may be renewed.
+ * Decides whether an agent's credential may be renewed, and what is left of
+ * one it presents.
  */
 class AgentRenewal {
   /**
@@ -74,167 +84,171 @@ class AgentRenewal {
     log.debug("Entering AgentRenewal.refusal().");
     let refused: Json = null;
     try {
-      refused = AgentRenewal.decide(bound || {}, clientIds);
+      const it = bound || {};
+      const renews = it.renews || {};
+      const targets = [].concat(renews.targets || []).map(String)
+        .filter(Boolean);
+      const scopes = AgentRenewal.identifiers([].concat(renews.scopes || [])
+        .map(String).filter(Boolean), targets);
+      refused = it.relationshipId ? require('../common/agent_issuance')
+        .mayRenew({ agentId: String(it.agentId || ''),
+          relationshipId: String(it.relationshipId),
+          sessionId: String(it.sessionId || ''), clientIds: clientIds,
+          credentials: true, settles: it.spends === true,
+          door: String(it.door || 'oauth'),
+          grant: String(it.grant || 'refresh_token') },
+        scopes.map((one): Json => ({ scope: one })).concat(
+          targets.map((one): Json => ({ target: one }))))
+        : AgentRenewal.outside();
     } catch (e) {
       log.debug("Caught in AgentRenewal.refusal(): " +
         ((e && (e as Error).message) || e));
       refused = AgentRenewal.outside();
     }
-    if (!refused) {
-      log.debug("Leaving AgentRenewal.refusal(). Renewed.");
-      return null;
-    }
-    const out = {
+    const out = !refused ? null : {
       code: String(errorCodes.codeOf(refused) || 'STS-AGENT-0352'),
       sentence: String((refused.errors && refused.errors[0]) || OUTSIDE)
     };
-    log.debug("Leaving AgentRenewal.refusal(). " + out.code);
+    log.debug("Leaving AgentRenewal.refusal(). " + (out ? out.code : 'None.'));
     return out;
   }
 
   /**
    * Why an agent's token is no longer good, or null while it is. A token
-   * that names neither a relationship nor an execution session is not an
-   * agent's, and null is its answer. A store that cannot be read refuses.
+   * that names no agent, no delegation and no execution session is not an
+   * agent's: null is its answer and nothing is read.
    *
-   * @param claims - the verified token's claims: `relationshipId`,
-   *   `sessionId`, and `sts_agent` where it carries one
+   * @param claims - as `use()`'s
    * @returns the code to record, or null
    */
   static ended(claims: Json): string | null {
     log.debug("Entering AgentRenewal.ended().");
-    const body = claims || {};
-    const relationshipId = String(body.relationshipId || '');
-    const sessionId = String(body.sessionId || '');
-    if (!relationshipId && !sessionId) {
-      log.debug("Leaving AgentRenewal.ended(). Not an agent's.");
-      return null;
-    }
-    let refused: Json = null;
-    try {
-      const standing = AgentRenewal.standing({
-        relationshipId: relationshipId,
-        sessionId: sessionId,
-        agentId: body.sts_agent
-      });
-      refused = standing.refused;
-      if (!refused && AgentRenewal.emptied(body, standing.relationship)) {
-        refused = AgentRenewal.outside();
-      }
-    } catch (e) {
-      log.debug("Caught in AgentRenewal.ended(): " +
-        ((e && (e as Error).message) || e));
-      refused = AgentRenewal.outside();
-    }
-    log.debug("Leaving AgentRenewal.ended(). " + !!refused);
-    return refused ? 'STS-AGENT-0395' : null;
-  }
-
-  /**
-   * Whether the delegator has lost all of what a token is for: every scope
-   * it carries, or every API of the delegation it is addressed to.
-   *
-   * @param claims - the token's claims, or a GNAP token's record
-   * @param row - its relationship as it may be used now
-   * @returns whether nothing is left of it
-   */
-  private static emptied(claims: Json, row: Json): boolean {
-    log.debug("Entering AgentRenewal.emptied().");
-    const targets = [].concat(claims.aud || [], ...[].concat(
-      claims.access || []).map(function (right: Json): Json {
-        return (right && right.locations) || [];
-      })).map(String);
-    const granted = require('../common/agent_delegations').read(row.id);
-    const out = !granted || granted.ok !== true ||
-      (!!claims.scope && !AgentRenewal.within(claims, row).length) ||
-      (AgentRenewal.lost({ targets: targets }, granted.relationship, row) &&
-        !targets.some(function (one: string): boolean {
-          return row.audiences.indexOf(one) >= 0 ||
-            row.resources.indexOf(one) >= 0;
-        }));
-    log.debug("Leaving AgentRenewal.emptied(). " + out);
+    const out = AgentRenewal.use(claims).code || null;
+    log.debug("Leaving AgentRenewal.ended(). " + !!out);
     return out;
   }
 
   /**
-   * The scopes an agent's token still has: those its delegation passes on
-   * now. A delegation that cannot be read passes nothing on. Any other
-   * token has what it was issued with.
+   * The scopes an agent's token still has: those the policies keep now. Any
+   * other token has what it was issued with.
    *
    * @param claims - the verified token's claims
    * @returns the scope claim as it stands now
    */
   static scopeNow(claims: Json): string {
     log.debug("Entering AgentRenewal.scopeNow().");
-    let out = String((claims && claims.scope) || '');
-    if (out && claims.relationshipId) {
-      const row = AgentRenewal.liveRow(String(claims.relationshipId));
-      out = row ? AgentRenewal.within(claims, row).join(' ') : '';
-    }
+    const out = AgentRenewal.use(claims).scope;
     log.debug("Leaving AgentRenewal.scopeNow().");
     return out;
   }
 
   /**
-   * The scopes a delegation passes on now, for a GNAP token, whose rights
-   * are not a scope claim.
+   * What an agent's token is good for now. The policies are asked about each
+   * scope and each address it carries, at every use. It has ended when they
+   * keep none of its scopes, or none of its addresses.
    *
-   * @param relationshipId - the relationship the token was issued on
-   * @returns the scopes, or none
+   * @param claims - the verified token's claims, or a GNAP token's record:
+   *   `relationshipId`, `sessionId`, `sts_agent`, `scope`, `aud`, `access`
+   * @returns the code of the refusal or '', and what is left
    */
-  static scopesOf(relationshipId: string): string[] {
-    log.debug("Entering AgentRenewal.scopesOf().");
-    const row = AgentRenewal.liveRow(relationshipId);
-    const out = row ? row.scopes.map(String) : [];
-    log.debug("Leaving AgentRenewal.scopesOf(). " + out.length);
+  static use(claims: Json): Use {
+    log.debug("Entering AgentRenewal.use().");
+    const body = claims || {};
+    const relationshipId = String(body.relationshipId || '');
+    const agentId = String(body.sts_agent || '');
+    const carried = String(body.scope || '');
+    if (!relationshipId && !body.sessionId && !agentId) {
+      log.debug("Leaving AgentRenewal.use(). Not an agent's.");
+      return { code: '', scope: carried, scopes: [], targets: [] };
+    }
+    const rights = AgentRenewal.rights(body.access);
+    const scopes = carried.split(/\s+/).filter(Boolean)
+      .concat(rights.scopes);
+    const verdicts = require('../common/agent_issuance');
+    let out: Use = { code: 'STS-AGENT-0395', scope: '', scopes: [],
+                     targets: [] };
+    try {
+      const audiences = [].concat(body.aud || []).map(String);
+      const names = AgentRenewal.identifiers(scopes, audiences);
+      // A GNAP token's `aud` is its resource servers' names, and what a
+      // delegation lists is where its rights are.
+      const targets = rights.targets.length ? rights.targets : audiences;
+      const got = verdicts.mayUse({ agentId: agentId,
+        relationshipId: relationshipId,
+        sessionId: String(body.sessionId || ''), door: 'use',
+        grant: relationshipId ? '' : 'client_credentials' },
+      [...new Set(scopes.concat(names))].map((one) => ({ scope: one }))
+        .concat(targets.map((one) => ({ target: one })) as Json[]));
+      const left = function (kind: string): string[] {
+        return got.kept.filter((one: Json) => one[kind] !== undefined)
+          .map((one: Json) => one[kind]);
+      };
+      const lost = got.dropped.filter((one: Json) =>
+        one.question.scope === undefined ? !left('target').length
+          : !left('scope').length)[0];
+      const kept = left('scope');
+      if (!got.ok || lost) {
+        out.code = String((lost || got.refused).code);
+      } else {
+        const still = scopes.filter((one, i) =>
+          kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0);
+        out = { code: '', scope: still.join(' '), scopes: still,
+                targets: left('target') };
+      }
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.use(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentRenewal.use(). " + (out.code || 'Good.'));
     return out;
   }
 
   /**
-   * A relationship as it may be used now, or null.
+   * What GNAP access rights carry, as a delegation lists it. An action is a
+   * scope, a right that is a reference string is one too, and a location is
+   * an address.
    *
-   * @param relationshipId - its id
-   * @returns the relationship, or null when it is not live or not readable
+   * @param access - the rights
+   * @returns the scopes and the addresses, each once
    */
-  private static liveRow(relationshipId: string): Json {
-    log.debug("Entering AgentRenewal.liveRow().");
-    let row: Json = null;
-    try {
-      const live = require('../common/agent_delegations')
-        .liveById(relationshipId);
-      row = live && live.ok === true ? live.relationship : null;
-    } catch (e) {
-      log.debug("Caught in AgentRenewal.liveRow(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentRenewal.liveRow(). " + !!row);
-    return row;
+  static rights(access: unknown): { scopes: string[], targets: string[] } {
+    log.debug("Entering AgentRenewal.rights().");
+    const list: Json[] = Array.isArray(access) ? access : [];
+    const every = function (read: (right: Json) => unknown): string[] {
+      return [...new Set([].concat(...list.map((right) =>
+        [].concat(read(right) || []))).map(String).filter(Boolean))];
+    };
+    const out = {
+      scopes: every((right) => typeof right === 'string' ? right
+        : right && right.actions),
+      targets: every((right) => right && right.locations)
+    };
+    log.debug("Leaving AgentRenewal.rights().");
+    return out;
   }
 
   /**
-   * A token's scopes that a relationship passes on. A permission is on a
-   * token for its one API by its bare name, and on the relationship by its
-   * identifier, so that spelling counts where the token is for that API.
+   * Scopes as a delegation spells them. A permission is on a token for its
+   * one API by its bare name, and on the delegation by its identifier.
    *
-   * @param claims - the token's `scope` and `aud`
-   * @param row - the relationship as it may be used now
-   * @returns the scopes that are left
+   * @param scopes - a token's scopes
+   * @param audiences - what the token is for
+   * @returns each scope, or the identifier of the permission it is
    */
-  private static within(claims: Json, row: Json): string[] {
-    log.debug("Entering AgentRenewal.within().");
-    const held = row.scopes.map(String);
-    const audiences = [].concat(claims.aud || []).map(String);
+  private static identifiers(scopes: string[], audiences: string[]):
+      string[] {
+    log.debug("Entering AgentRenewal.identifiers().");
     const applications = require('../common/applications');
-    const names = held.map(function (one: string): string {
-      const found = applications.forPermission(one);
-      return found && audiences.indexOf(String(found.baseUri)) >= 0
-        ? String(found.name) : '';
+    const out = scopes.map(function (one): string {
+      const found = audiences.map(function (audience): string {
+        const id = String(applications.permissionIdOf(audience, one));
+        const held = applications.forPermission(id);
+        return held && String(held.name) === one &&
+          String(held.baseUri) === audience ? id : '';
+      }).filter(Boolean)[0];
+      return found || one;
     });
-    const out = String(claims.scope).split(/\s+/).filter(
-      function (one: string): boolean {
-        return !!one && (held.indexOf(one) >= 0 || names.indexOf(one) >= 0);
-      });
-    log.debug("Leaving AgentRenewal.within(). " + out.length);
+    log.debug("Leaving AgentRenewal.identifiers().");
     return out;
   }
 
@@ -272,31 +286,6 @@ class AgentRenewal {
   }
 
   /**
-   * Whether a renewal carries something the delegator has lost since the
-   * relationship was granted: stored on it, and not in what it passes on
-   * now. A role taken off the delegator narrows a renewal as it narrows an
-   * exchange.
-   *
-   * @param renews - the scopes and targets the renewal would carry
-   * @param stored - the relationship as it was granted
-   * @param live - the relationship as it may be used now
-   * @returns whether one of them is lost
-   */
-  private static lost(renews: Json, stored: Json, live: Json): boolean {
-    log.debug("Entering AgentRenewal.lost().");
-    const asked = renews || {};
-    const gone = function (carried: Json, list: string): boolean {
-      return [].concat(carried || []).some(function (one: string): boolean {
-        return stored[list].indexOf(one) >= 0 && live[list].indexOf(one) < 0;
-      });
-    };
-    const out = gone(asked.scopes, 'scopes') ||
-      gone(asked.targets, 'audiences') || gone(asked.targets, 'resources');
-    log.debug("Leaving AgentRenewal.lost(). " + out);
-    return out;
-  }
-
-  /**
    * A renewal the delegation does not cover, as the stores mark a refusal.
    *
    * @returns the refusal
@@ -306,143 +295,6 @@ class AgentRenewal {
     const out = errorCodes.mark({ ok: false, errors: [OUTSIDE] },
       'STS-AGENT-0352');
     log.debug("Leaving AgentRenewal.outside().");
-    return out;
-  }
-
-  /**
-   * Whether what a credential rests on is still there: the relationship by
-   * its id, the agent it names, everybody above that agent, and the
-   * execution session.
-   *
-   * @param bound - `relationshipId`, `sessionId` and `agentId`
-   * @returns the refusal or null, with the relationship and the agent
-   */
-  private static standing(bound: Json):
-      { refused: Json, relationship: Json, identity: string,
-        agentId: string } {
-    log.debug("Entering AgentRenewal.standing().");
-    const delegations = require('../common/agent_delegations');
-    const out = { refused: null as Json, relationship: null as Json,
-                  identity: '', agentId: '' };
-    const live = bound.relationshipId
-      ? delegations.liveById(String(bound.relationshipId)) : null;
-    if (!live || live.ok !== true) {
-      out.refused = live || AgentRenewal.outside();
-      log.debug("Leaving AgentRenewal.standing(). Not live.");
-      return out;
-    }
-    // The agent is the relationship's delegate. Named as well, it must be
-    // that one.
-    const party = delegations.AgentDelegations.party;
-    const row = live.relationship;
-    out.relationship = row;
-    out.agentId = String(bound.agentId || row.delegate || '');
-    const named = party(out.agentId);
-    const delegate = party(row.delegate);
-    if (!named || !delegate || named.identity !== delegate.identity) {
-      out.refused = AgentRenewal.outside();
-      log.debug("Leaving AgentRenewal.standing(). Another agent.");
-      return out;
-    }
-    out.identity = named.identity;
-    out.refused = require('../common/agents').issuanceRefusal(out.agentId,
-      row);
-    if (!out.refused && bound.sessionId) {
-      const held = require('../common/agent_sessions').get(bound.sessionId);
-      if (held.ok !== true || held.session.live !== true ||
-          held.session.delegationId !== row.id) {
-        out.refused = AgentRenewal.outside();
-      }
-    }
-    log.debug("Leaving AgentRenewal.standing(). " + !out.refused);
-    return out;
-  }
-
-  /**
-   * The checks, in order; the first refusal is the answer.
-   *
-   * @param bound - as `refusal()`'s
-   * @param clientIds - as `refusal()`'s
-   * @returns the store's own refusal, or null
-   */
-  private static decide(bound: Json, clientIds: string[]): Json {
-    log.debug("Entering AgentRenewal.decide().");
-    const standing = AgentRenewal.standing(bound);
-    if (!standing.relationship || !standing.identity) {
-      log.debug("Leaving AgentRenewal.decide(). No relationship.");
-      return standing.refused;
-    }
-    const granted = require('../common/agent_delegations').read(
-      String(standing.relationship.id));
-    if (!granted || granted.ok !== true || AgentRenewal.lost(bound.renews,
-        granted.relationship, standing.relationship)) {
-      log.debug("Leaving AgentRenewal.decide(). No longer held.");
-      return AgentRenewal.outside();
-    }
-    // An approval is spent by one transaction, and a renewal has none. Where
-    // the caller spends one next (`spends`), that is what decides.
-    if (bound.spends !== true &&
-        require('../common/agent_approvals').requiresApproval(
-          standing.relationship)) {
-      log.debug("Leaving AgentRenewal.decide(). An approval.");
-      return AgentRenewal.outside();
-    }
-    const out = AgentRenewal.clientRefusal(standing.identity, clientIds) ||
-      AgentRenewal.holdRefusal(standing.agentId, clientIds,
-        String(standing.relationship.id)) ||
-      standing.refused;
-    log.debug("Leaving AgentRenewal.decide(). " + !out);
-    return out;
-  }
-
-  /**
-   * Whether a name the client goes by is blocked, or another agent's.
-   *
-   * @param identity - the agent the credential was issued to
-   * @param clientIds - the client's names
-   * @returns the refusal, or null
-   */
-  private static clientRefusal(identity: string, clientIds: string[]): Json {
-    log.debug("Entering AgentRenewal.clientRefusal().");
-    const agents = require('../common/agents');
-    const delegations = require('../common/agent_delegations');
-    for (const name of clientIds) {
-      const blocked = agents.oauthClientBlock(name);
-      if (blocked) {
-        log.debug("Leaving AgentRenewal.clientRefusal(). Blocked.");
-        return blocked;
-      }
-      const owner = agents.agentForOauthClient(name);
-      const holder = owner && owner.agentId
-        ? delegations.AgentDelegations.party(owner.agentId) : null;
-      if (!owner || owner.ok !== true ||
-          (holder && holder.identity !== identity)) {
-        log.debug("Leaving AgentRenewal.clientRefusal(). Another agent's.");
-        return AgentRenewal.outside();
-      }
-    }
-    log.debug("Leaving AgentRenewal.clientRefusal(). None.");
-    return null;
-  }
-
-  /**
-   * The restriction hold, on the one host bound to the client.
-   *
-   * @param agentId - the agent
-   * @param clientIds - the client's names
-   * @param relationshipId - the relationship the credential rests on
-   * @returns the refusal, or null
-   */
-  private static holdRefusal(agentId: string, clientIds: string[],
-      relationshipId: string): Json {
-    log.debug("Entering AgentRenewal.holdRefusal().");
-    const hosts = require('../common/agent_hosts');
-    let hostId = '';
-    clientIds.forEach(function (name) {
-      hostId = hostId || String(hosts.hostForClient(name) || '');
-    });
-    const out = AgentRenewal.hold(agentId, relationshipId, hostId);
-    log.debug("Leaving AgentRenewal.holdRefusal().");
     return out;
   }
 
@@ -471,47 +323,6 @@ class AgentRenewal {
     }
     const out = String((row && row.delegator) || '');
     log.debug("Leaving AgentRenewal.root(). " + !!out);
-    return out;
-  }
-
-  /**
-   * The restriction hold on an agent, asked by every door that issues to
-   * one. A HOLD IS ON ONE PERSON'S AGENTS AT ONE HOST (rcbj, 2026-12-21),
-   * so the check names the person at the root of the delegation chain. The
-   * person comes from the register and never from the request. A chain that
-   * does not say who that is refuses: the hold could be theirs.
-   *
-   * No host is the check with none, which refuses, and a host the store
-   * does not return is that store's refusal.
-   *
-   * @param agentId - the agent
-   * @param relationshipId - the relationship it acts on
-   * @param hostId - the host bound to its client, or not one
-   * @returns the refusal, or null
-   */
-  static hold(agentId: string, relationshipId: string,
-      hostId: unknown): Json {
-    log.debug("Entering AgentRenewal.hold().");
-    const holds = require('../common/agent_holds');
-    const named = typeof hostId === 'string' ? hostId.trim() : '';
-    const got = named ? require('../common/agent_hosts').get(named) : null;
-    const id = got && got.ok === true && got.host
-      ? String(got.host.id || '') : '';
-    let checked: Json = null;
-    if (id) {
-      const person = AgentRenewal.root(relationshipId);
-      checked = person
-        ? holds.check({ agentId: agentId, userId: person, hostId: id,
-                        hosts: [{ id: id }] })
-        : errorCodes.mark({ ok: false, errors: [NO_ROOT] },
-                          'STS-AGENT-0397');
-    } else {
-      checked = got && got.ok !== true ? got
-        : holds.check({ agentId: agentId });
-    }
-    const out = checked && checked.ok === true ? null
-      : (checked || AgentRenewal.outside());
-    log.debug("Leaving AgentRenewal.hold(). " + !out);
     return out;
   }
 }

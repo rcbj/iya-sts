@@ -918,40 +918,6 @@ class AgentDelegations {
   }
 
   /**
-   * The overlap, in the order of the allowed list. Null when the
-   * request is not a list of strings. Items only in the request are
-   * dropped.
-   *
-   * @param allowed - the relationship's list
-   * @param requested - the caller's list
-   * @returns the overlap, or null
-   */
-  static overlap(allowed: string[], requested: unknown): string[] | null {
-    helpers.log.debug("Entering AgentDelegations.overlap().");
-    if (!Array.isArray(requested)) {
-      helpers.log.debug("Leaving AgentDelegations.overlap(). Shape.");
-      return null;
-    }
-    const want = new Set<string>();
-    for (let i = 0; i < requested.length; i++) {
-      if (typeof requested[i] !== 'string') {
-        helpers.log.debug("Leaving AgentDelegations.overlap(). Item.");
-        return null;
-      }
-      want.add(requested[i]);
-    }
-    const out: string[] = [];
-    const have = Array.isArray(allowed) ? allowed : [];
-    for (let j = 0; j < have.length; j++) {
-      if (want.has(have[j])) {
-        out.push(have[j]);
-      }
-    }
-    helpers.log.debug("Leaving AgentDelegations.overlap().");
-    return out;
-  }
-
-  /**
    * A refusal. The code is marked and not enumerable, so it is not in
    * the JSON a caller stringifies.
    *
@@ -1484,10 +1450,11 @@ class AgentDelegations {
    *   is not stored yet
    * @param rows - the chain, the leaf first
    * @param claimed - the scopes a grant says the delegator holds, or null
-   * @returns the verdict, on every value the leaf lists
+   * @param asked - the four lists asked about, or the leaf's own
+   * @returns the verdict, on every value
    */
-  private judge(action: string, rows: Row[],
-      claimed: string[] | null): Json {
+  private judge(action: string, rows: Row[], claimed: string[] | null,
+      asked: Json = rows[0]): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.judge(). " + action);
     const self = this;
@@ -1502,10 +1469,9 @@ class AgentDelegations {
     if (claimed && about.ok === true) {
       about.facts.holders.push({ id: 'claimed', scopes: claimed });
     }
-    const leaf: Json = rows[0];
     const questions: Json[] = [];
     DIMS.forEach(function (key) {
-      leaf[key].forEach(function (value: string): void {
+      (asked[key] || []).forEach(function (value: string): void {
         questions.push({ [key.slice(0, -1)]: value });
       });
     });
@@ -2032,61 +1998,38 @@ class AgentDelegations {
   }
 
   /**
-   * The overlap of the relationship and the request. A dimension that
-   * was not asked for is not returned. When none of the four is asked
-   * for, the overlap is empty. heldScopes, when present, only takes scopes
-   * away. Neither expiry nor what the delegator holds is consulted: live()
-   * answered both in the relationship it returned.
+   * What the policy passes on of a request: a list for each of the four that
+   * was asked for, none of them empty. heldScopes, when present, only takes
+   * scopes away. The relationship is read again by its id.
    *
    * @param relationship - a relationship, or a success that carries one
    * @param requested - scopes, audiences, resources, operations, heldScopes
-   * @returns the overlap, or a refusal
+   * @returns what is left, or a refusal
    */
   intersect(relationship: Json, requested: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.intersect().");
-    const rel = relationship && relationship.delegator ?
-      relationship : (relationship && relationship.relationship);
+    const rel = relationship && (relationship.relationship || relationship);
     const req = requested && typeof requested === 'object' ? requested : {};
-    if (!rel) {
-      const refused = this.refuse(EMPTY_CODE, EMPTY);
-      log.debug("Leaving AgentDelegations.intersect(). No row.");
-      return refused;
-    }
-    const asked: string[] = [];
-    for (let i = 0; i < DIMS.length; i++) {
-      if (Object.prototype.hasOwnProperty.call(req, DIMS[i])) {
-        asked.push(DIMS[i]);
-      }
-    }
-    if (asked.length === 0) {
-      const refused = this.refuse(EMPTY_CODE, EMPTY);
-      log.debug("Leaving AgentDelegations.intersect(). Nothing asked.");
-      return refused;
-    }
+    const asked = DIMS.filter(function (key) {
+      return Object.prototype.hasOwnProperty.call(req, key);
+    });
+    const chain = rel ? this.chainOf(rel.id) : null;
+    const lists: Json = {};
+    asked.forEach(function (key) {
+      lists[key] = [].concat(req[key] || []).map(String);
+    });
+    const kept: Json[] = chain && chain.ok === true && asked.length
+      ? this.judge('stand', chain.rows, req.heldScopes === undefined ? null
+        : [].concat(req.heldScopes || []).map(String), lists).kept : [];
     const out: Json = { ok: true, authority: false };
-    for (let j = 0; j < asked.length; j++) {
-      const key = asked[j];
-      const hit = AgentDelegations.overlap(rel[key], req[key]);
-      if (!hit || hit.length === 0) {
-        const refused = this.refuse(EMPTY_CODE, EMPTY);
-        log.debug("Leaving AgentDelegations.intersect(). Empty.");
-        return refused;
-      }
-      out[key] = hit;
-    }
-    if (Object.prototype.hasOwnProperty.call(req, 'heldScopes')) {
-      const held = AgentDelegations.overlap(out.scopes || [],
-        req.heldScopes);
-      if (!out.scopes || !held || held.length === 0) {
-        const refused = this.refuse(EMPTY_CODE, EMPTY);
-        log.debug("Leaving AgentDelegations.intersect(). Held.");
-        return refused;
-      }
-      out.scopes = held;
-    }
-    log.debug("Leaving AgentDelegations.intersect().");
-    return out;
+    asked.forEach(function (key) {
+      out[key] = kept.map((one) => one[key.slice(0, -1)]).filter(
+        (one) => one !== undefined);
+    });
+    const empty = !asked.length || asked.some((key) => !out[key].length);
+    log.debug("Leaving AgentDelegations.intersect(). " + !empty);
+    return empty ? this.refuse(EMPTY_CODE, EMPTY) : out;
   }
 
   /**

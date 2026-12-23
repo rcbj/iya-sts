@@ -232,10 +232,10 @@ class GnapRs {
     }
     // AN AGENT'S TOKEN HAS THE RIGHTS ITS DELEGATION STILL PASSES ON (#3028):
     // the person may have lost one since. The stored record is unchanged.
-    if (!inactiveWhy && record.relationshipId) {
-      const left = grants.accessWithin(record.access,
-        require('../oauth-oidc/agent_renewal').scopesOf(
-          record.relationshipId));
+    if (!inactiveWhy && (record.relationshipId || record.sts_agent)) {
+      const left = grants.accessWithin(record.access, Object.assign(
+        { all: !record.relationshipId },
+        require('../oauth-oidc/agent_renewal').use(record)));
       if (left.length) {
         record = Object.assign({}, record, { access: left });
       } else {

@@ -129,10 +129,13 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'named': { default: 'STS-AGENT-0076',
     act: 'STS-AGENT-0439' },
   'approval-unknown': { default: 'STS-AGENT-0073' },
+  'no-operations': { default: 'STS-AGENT-0420', use: 'STS-AGENT-0420' },
   'widened': { default: 'STS-AGENT-0073',
     act: 'STS-AGENT-0439' },
   'standing': { default: 'STS-AGENT-0331',
     act: 'STS-AGENT-0439' },
+  'sponsor': { default: 'STS-AGENT-0419' },
+  'not-person': { default: 'STS-AGENT-0288' },
   'scope-lost': { default: 'STS-AGENT-0079',
     act: 'STS-AGENT-0439' },
   'target-lost': { default: 'STS-AGENT-0416',
@@ -319,6 +322,7 @@ class AgentVerdicts {
         ACTION.REDELEGATE].indexOf(action as 'delegate') >= 0);
     }
     // A door that asks about the agent has read all of this.
+    env(FACT.SPONSORS, facts.sponsors || []);
     env(FACT.ACTOR, one(facts.actor));
     env(FACT.DELEGATE, one(chain[0] && chain[0].to));
     env(FACT.CLIENT_AGENT, facts.clientAgents || []);
@@ -399,8 +403,11 @@ class AgentVerdicts {
         TYPE.DATETIME);
     env(FACT.LINK_DEPTH, chain.map((one) => one.depth), TYPE.INTEGER);
     env(FACT.LINK_APPROVAL, chain.map((one) => one.approval));
+    env(FACT.LISTS_OPERATIONS, chain.filter((one) =>
+      one.operationsListed === true).map((one) => one.id));
     env(FACT.PARTY, facts.parties);
     env(FACT.STANDING, facts.standing);
+    env(FACT.DELEGATOR, [chain[0].from]);
     const last = chain[0];
     const held = facts.holders[chain.length];
     const kinds = function (holder: Json): string[] {
@@ -635,9 +642,15 @@ class AgentVerdicts {
 
 /** What a caller is told. It never says which policy or register refused. */
 const SENTENCES: Record<string, string> = Object.freeze({
-  'held': 'A restriction hold is in place at that host.',
+  'held': 'That agent is held on this host.',
   'lifecycle': 'The agent is not active.',
   'uncovered': 'The request is outside the delegation.',
+  'not-delegate': 'That agent is not the delegate.',
+  'semantics': 'The delegation does not allow impersonation.',
+  'no-host': 'Name the agent host.',
+  'session-other': 'That session is not for this agent, delegation and ' +
+    'audience.',
+  'session-ended': 'That session is not live.',
   'other': 'The agent may not do this now.'
 });
 

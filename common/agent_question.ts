@@ -49,6 +49,8 @@ interface Link {
   audiences: string[];
   resources: string[];
   operations: string[];
+  // Whether it lists any operation.
+  operationsListed: boolean;
 }
 
 /** What somebody passes on. A list left out is not a limit of theirs. */
@@ -82,6 +84,8 @@ interface AgentFacts {
   holders: Holder[];
   parties: string[];
   standing: string[];
+  // How each sponsor stands: of every link, and of the agent.
+  sponsors: string[];
   lifecycles: string[];
   hostIds: string[];
   hostCount: number;
@@ -138,8 +142,9 @@ interface Asking {
   credentials?: boolean;
   door?: string;
   grant?: string;
+  // What the request does that a delegation has to allow by name:
+  // `impersonation`.
   semantics?: string[];
-  allowedSemantics?: string[];
   // What was approved, once it was. The boundary compares it with what is
   // asked, so an approval of one action is none of another.
   approval?: Approved | null;
@@ -272,7 +277,10 @@ class AgentQuestion {
         scopes: [].concat(row.scopes || []).map(String),
         audiences: [].concat(row.audiences || []).map(String),
         resources: [].concat(row.resources || []).map(String),
-        operations: [].concat(row.operations || []).map(String) };
+        operations: [].concat(row.operations || []).map(String),
+        operationsListed: Array.isArray(row.operations) &&
+          row.operations.some((one: unknown) => !!String(one || '').trim())
+      };
     });
     Object.assign(facts, { basis: 'delegation', chain: links,
       relationshipId: String(leaf.id), delegator: String(leaf.delegator),
@@ -281,8 +289,10 @@ class AgentQuestion {
       parties: links.map((one) => one.to).concat(
         links.map((one) => one.from)[links.length - 1]).filter((one) =>
           one.indexOf('agent:') === 0),
-      approvalKind: links[0].approval });
+      approvalKind: links[0].approval,
+      allowedSemantics: [].concat(leaf.semantics || []).map(String) });
     const authority = this.deps.authority();
+    this.sponsored(rows.map((row) => row.sponsor), facts);
     let held: Json = null;
     facts.standing = rows.map(function (row, i): string {
       const from = party(row.delegator);
@@ -303,6 +313,23 @@ class AgentQuestion {
       resources: (held && held.resources) || [],
       operations: (held && held.operations) || [] }]);
     log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  // How each of these sponsors stands. One sponsor is read once.
+  private sponsored(names: unknown[], facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.sponsored().");
+    const party = this.deps.delegations().AgentDelegations.party;
+    const authority = this.deps.authority();
+    const known = new Map<string, string>();
+    facts.sponsors = (facts.sponsors || []).concat(names.map((name) => {
+      const who = party(name);
+      const key = who ? String(who.identity) : '';
+      const state = known.get(key) || authority.standing(who);
+      known.set(key, state);
+      return state;
+    }));
+    log.debug("Leaving AgentQuestion.sponsored().");
   }
 
   /**
@@ -327,6 +354,7 @@ class AgentQuestion {
       log.debug("Leaving AgentQuestion.agent(). None.");
       return { credentials: [] };
     }
+    this.sponsored([held.sponsor], facts);
     const evidence = agents.evidenceOf(held);
     if (!evidence) {
       throw new Unanswered('unreadable',
@@ -508,8 +536,7 @@ class AgentQuestion {
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
-      allowedSemantics: asking.allowedSemantics || [],
-      repeat: asking.repeat || null,
+      allowedSemantics: [], repeat: asking.repeat || null,
       chain: [], holders: [], parties: [], standing: [] };
     let out: Gathered;
     try {
