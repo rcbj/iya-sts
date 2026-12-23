@@ -38,6 +38,7 @@ use sts_credentials::webauthn::trust::{
 use sts_directory::{Field, LiveIndex};
 use sts_policy::js::Object;
 use sts_policy::kinds::authn::AuthnPolicy;
+use sts_policy::kinds::locale::LocalePolicy;
 use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::kinds::password::PasswordPolicy;
 use sts_policy::kinds::service_account::ServiceAccountPolicy;
@@ -126,6 +127,28 @@ impl PasskeyProfiles {
         })
     }
 
+    /// `localePolicy.populationFor(application, person)`: the language a
+    /// person made by a sign-in at an application is given, or "".
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn population_language(
+        &self,
+        realm: &str,
+        application: &str,
+        person: &str,
+    ) -> String {
+        let kind = LocalePolicy::new(Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        });
+        let profile = kind.for_application(realm, application, person);
+        if profile["populatePreferredLanguage"] == true {
+            sts_policy::js::text(&profile["defaultLocale"])
+        } else {
+            String::new()
+        }
+    }
+
     // The entry under `ou=applications` filed under a value.
     fn application(
         &self,
@@ -148,6 +171,7 @@ impl PasskeyProfiles {
                     ("appPasswordPolicy", "appPasswordPolicy"),
                     ("appPasskeyPolicy", "appPasskeyPolicy"),
                     ("appAuthnPolicy", "appAuthnPolicy"),
+                    ("appLocalePolicy", "appLocalePolicy"),
                 ]
                 .into_iter()
                 .filter_map(|(name, attribute)| {
@@ -247,6 +271,7 @@ impl PolicyDirectory for PasskeyProfiles {
                 | Container::Authn
                 | Container::Password
                 | Container::ServiceAccount
+                | Container::Locale
         )
     }
 
@@ -260,6 +285,7 @@ impl PolicyDirectory for PasskeyProfiles {
             Container::Password => "passwordpolicies",
             Container::Authn => "authnpolicies",
             Container::ServiceAccount => "serviceaccountpolicies",
+            Container::Locale => "localepolicies",
             _ => return None,
         };
         // By the index of containers, never a walk of the realm: this is

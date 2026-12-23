@@ -637,6 +637,9 @@ impl Directory for People {
             Some(by) => {
                 options["origin"] = json!("scim");
                 options["requiredExempt"] = json!("scim");
+                // Only an OAuth caller has one; its locale policy gives the
+                // person a language where the resource names none.
+                options["application"] = json!(by.client_id());
                 options["note"] = json!(format!(
                     "provisioned over SCIM 2.0 ({})",
                     by.scheme().facts().id

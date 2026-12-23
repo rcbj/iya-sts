@@ -1221,6 +1221,21 @@ impl Directory {
         origin: Option<&str>,
         provisioned_by: Option<&str>,
     ) -> Result<String, LdapError> {
+        self.put_entry_for(r, dn, attributes, origin, provisioned_by, "")
+    }
+
+    /// `putEntry()` with `opts.application` (#539): the application that
+    /// caused the write, whose locale policy gives a new person a language.
+    #[tracing::instrument(level = "debug", skip(self, attributes))]
+    pub fn put_entry_for(
+        &mut self,
+        r: usize,
+        dn: &str,
+        attributes: &[(String, Vec<String>)],
+        origin: Option<&str>,
+        provisioned_by: Option<&str>,
+        application: &str,
+    ) -> Result<String, LdapError> {
         for (ty, values) in attributes {
             if values.iter().any(|v| v.contains('\u{0}')) {
                 return Err(LdapError::new(
@@ -1272,7 +1287,9 @@ impl Directory {
             && self.is_person_dn(r, dn)
             && stored.values("preferredlanguage").is_empty()
         {
-            let tag = self.rules.population_language(self.place(r), "", dn);
+            let tag =
+                self.rules
+                    .population_language(self.place(r), application, dn);
             if !tag.is_empty() {
                 stored
                     .attributes

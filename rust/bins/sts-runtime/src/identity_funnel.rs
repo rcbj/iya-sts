@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use serde_json::Value as Json;
 use sts_authn::ports::{Records, Request};
+use sts_authn_api::passkey_wiring::PasskeyProfiles;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::mode::Mode;
@@ -167,6 +168,33 @@ impl IdentityFunnel {
             self.persistence.directory_changed(Some(&key));
         }
         over.held.map(Arc::unwrap_or_clone)
+    }
+
+    /// `fillPreferredLanguage()`: the language of the locale policy of the
+    /// application signed in to, or of a group already listing the person.
+    /// The tree the entry was made in holds no policy of the realm.
+    fn give_language(
+        &self,
+        realm_id: &str,
+        entry: &mut StoredEntry,
+        application: &str,
+    ) {
+        let profiles = PasskeyProfiles {
+            directory: self.live.clone(),
+            index: self.index.clone(),
+            registry: self.registry.clone(),
+            settings: self.settings.clone(),
+            mode: self.mode.clone(),
+        };
+        let person = Directory::username_of_dn(&entry.dn);
+        let tag = profiles.population_language(realm_id, application, &person);
+        for name in ["preferredlanguage", "stspreferredlanguagepopulated"] {
+            if tag.is_empty() {
+                entry.attributes.shift_remove(name);
+            } else {
+                entry.attributes.insert(name.into(), vec![tag.clone()]);
+            }
+        }
     }
 
     fn total_entries(&self) -> usize {
@@ -365,6 +393,17 @@ impl IdentityFunnel {
             }
         };
         let mut created = tree.get(r, &key).cloned()?;
+        if !plan
+            .attributes
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case("preferredlanguage"))
+        {
+            self.give_language(
+                realm_id,
+                &mut created,
+                &text(record, "application"),
+            );
+        }
         if invents {
             give_claim_values(&mut created, name, &self.selected.names());
         }

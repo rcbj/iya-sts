@@ -1280,7 +1280,17 @@ impl PersonWriter {
             let pairs: Vec<(String, Vec<String>)> =
                 attributes.into_iter().collect();
             let origin = options["origin"].as_str().unwrap_or("console");
-            match tree.put_entry(r, &dn, &pairs, Some(origin), None) {
+            // The application that caused the create (#539): SCIM's client.
+            // The console names none.
+            let application = options["application"].as_str().unwrap_or("");
+            match tree.put_entry_for(
+                r,
+                &dn,
+                &pairs,
+                Some(origin),
+                None,
+                application,
+            ) {
                 Err(e) => Err(e),
                 Ok(_) => Ok((
                     dn.clone(),
