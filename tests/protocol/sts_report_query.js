@@ -733,7 +733,10 @@ async function test() {
   let ticks = [];
   const until = Date.now() + 200000;
   while (Date.now() < until) {
-    const runs = await send(base + "/admin-api/scheduler?per=500");
+    // This job's runs only: the unfiltered list keeps the newest rows of every
+    // job in every realm, and a busy service fills it within a minute.
+    const runs = await send(base +
+      "/admin-api/scheduler?per=500&job=report.schedule");
     ticks = ((runs.body && runs.body.runs) || []).filter(function (run) {
       return run.jobId === "report.schedule" && run.realm === REALM &&
              run.state === "succeeded" && Date.parse(run.startedAt) > madeAt;

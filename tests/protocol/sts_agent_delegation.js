@@ -496,7 +496,7 @@ async function asThemselves() {
   const dave = await portal.signInToThePortal(site(), DAVE, log,
     { password: PASSWORD });
   const terms = { agent: helper, scopes: [READ], audiences: [AUDIENCE],
-    expiresInDays: 30 };
+    operations: ['read'], expiresInDays: 30 };
   const over = await carla.act('/portal/agent-delegations',
     Object.assign({}, terms, { scopes: [READ, PAY] }));
   const vault = await carla.act('/portal/agent-delegations',

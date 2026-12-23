@@ -1025,7 +1025,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 100, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 91, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }

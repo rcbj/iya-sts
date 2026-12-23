@@ -238,8 +238,7 @@ async function leaveGroup(base, group, who) {
   log.debug('Entering leaveGroup(). ' + group);
   const caller = 'leaving-' + stamp();
   await registry.ensurePerson(base, caller, who.password);
-  await admin(base, '/roles/add-member', { role: 'ADMIN_WRITE', kind: 'user',
-                                           member: caller });
+  await admin(base, '/rbac/grant', { username: caller, role: 'write' });
   const headers = { authorization: 'Basic ' + Buffer.from(caller + ':' +
     who.password).toString('base64') };
   const idOf = async function (type, name, value) {

@@ -418,6 +418,28 @@ async function retention() {
   return JSON.parse(run.result);
 }
 
+// What every retention run of this realm that started after `since` wrote
+// down. The hour's own run of a new realm comes when the service gets to it,
+// so it may be the one that finds a session, and not the run asked for here.
+async function endedSince(since) {
+  log.debug('Entering endedSince().');
+  const list = await call('GET', '/admin-api/scheduler?per=500' +
+    '&job=agents.records-retention');
+  assert.strictEqual(list.status, HttpStatus.OK, list.text.slice(0, 300));
+  let ended = 0;
+  for (const one of list.body.runs.filter(function (run) {
+    return run.realm === REALM && Date.parse(run.startedAt) >= since;
+  })) {
+    const seen = await call('GET', '/admin-api/scheduler?run=' +
+      encodeURIComponent(one.runId));
+    const run = (seen.body && seen.body.detail) || {};
+    assert.strictEqual(run.state, 'succeeded', JSON.stringify(run));
+    ended += JSON.parse(run.result).sessionsEnded;
+  }
+  log.debug('Leaving endedSince(). ' + ended);
+  return ended;
+}
+
 // An act that ends a delegation ends its sessions there and then; an expiry is
 // nobody's act. Every read answers from the delegation, so only the job's own
 // count shows that it wrote the ends down.
@@ -427,7 +449,8 @@ async function sweeps(agentId, alice) {
   // What died before this is written down first: a run after the grant would
   // count these sessions itself when the machine is slow.
   await retention();
-  const ends = Date.now() + 10000;
+  const began = Date.now();
+  const ends = began + 10000;
   const brief = await grant(alice, agentId, [audience],
     new Date(ends).toISOString());
   for (let i = 0; i < 3; i += 1) {
@@ -437,12 +460,12 @@ async function sweeps(agentId, alice) {
   await new Promise(function (resolve) {
     setTimeout(resolve, Math.max(0, ends - Date.now()) + 1100);
   });
-  const first = await retention();
+  await retention();
   const second = await retention();
+  const ended = await endedSince(began);
   check('the retention job writes down each session of an expired delegation',
     function () {
-      assert.strictEqual(first.sessionsEnded, 3,
-        JSON.stringify(first));
+      assert.strictEqual(ended, 3);
       assert.strictEqual(second.sessionsEnded, 0, JSON.stringify(second));
     });
   log.debug('Leaving sweeps().');
