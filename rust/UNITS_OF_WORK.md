@@ -249,6 +249,10 @@ refuses a bare `tokio::spawn` in a crate that writes:
 `outside()`, `checkpoint()` and remote intents keep Node's meaning: commit what
 is written, make the call with no unit open, continue in a new unit.
 
+`outside()` and `step()` are awaited by the request's own task, never by work
+on a crypto thread: the commit waits for that work, so it would wait for
+itself. The console's acts (`Handler::Family`) run on one.
+
 ### 5.7 A bulk operation
 
 An import, a mass delete or a realm's removal can outgrow the bound on one

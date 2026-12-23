@@ -18,6 +18,7 @@ use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
+use sts_core::realm;
 use sts_directory::model::DirectoryModel;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
@@ -617,6 +618,24 @@ impl Spiffe {
         }
     }
 
+    /// `ca.ready()` for an act: the first authorities are nobody's to undo,
+    /// so they are made in no unit of work, as in [`Spiffe::ready`].
+    ///
+    /// ON A BLOCKING THREAD, because an act is on a crypto thread already:
+    /// one that waited for another could be the last there is. Nor through
+    /// `unit::outside()`, which commits what the act has written so far and
+    /// for that waits for the work on that same thread, which is the act.
+    async fn made_for_all(&self, realm: &str) -> Result<(), String> {
+        let authority = self.authority()?.clone();
+        let runtime = tokio::runtime::Handle::current();
+        let (ambient, id) = (realm::current(), realm.to_string());
+        let made = self.threads.blocking.run(move || {
+            let ready = async move { authority.ready(&id).await.map(|_| ()) };
+            runtime.block_on(realm::run(ambient, ready))
+        });
+        made.await.map_err(|e| e.to_string())?
+    }
+
     fn rotate(&self, body: &Json) -> Done {
         let which = match Form(body).text("which") {
             none if none.is_empty() => "x509".to_string(),
@@ -625,10 +644,7 @@ impl Spiffe {
         let authority = self.authority()?;
         let realm = ambient();
         let work = async {
-            // The first authorities are nobody's to undo (`ready()`).
-            let ready = authority.ready(&realm);
-            let ready = sts_core::unit::outside(ready).await;
-            ready.map_err(|refusal| refusal.to_string())??;
+            self.made_for_all(&realm).await?;
             let mut done = Vec::new();
             if which == "x509" || which == "both" {
                 let made = authority.rotate_x509(&realm, false).await?;

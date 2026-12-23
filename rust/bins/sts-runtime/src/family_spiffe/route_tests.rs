@@ -236,6 +236,44 @@ async fn an_action_nobody_defined_is_told_its_own_resources() {
     stack.stop().await;
 }
 
+/// The act is on a crypto thread, which the unit's commit waits for: it may
+/// itself wait for no commit, nor for another such thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_authority_is_rotated_from_the_console_in_a_unit() {
+    for units in [false, true] {
+        let stack = started_with(units, json!({})).await;
+        let store = Store::under(&stack);
+        let open = stack
+            .settings
+            .set_override("adminApi.authRequired", json!(false));
+        assert!(open.is_ok());
+        let rotate = || async {
+            let path = "/admin-api/spiffe/rotate";
+            let sent = asked_with(&stack, path, json!({ "which": "jwt" }));
+            let answer = tokio::time::timeout(Duration::from_secs(20), sent);
+            answer.await.expect("an answer")
+        };
+        let sequence = || async {
+            let (_, bundle) = asked(&stack, "/spiffe/bundle").await;
+            bundle["spiffe_sequence"].as_i64().unwrap()
+        };
+        // The realm's first authorities are made on the way, and stand.
+        let (status, said) = rotate().await;
+        assert_eq!(status, 200, "{said}");
+        let before = sequence().await;
+        let (status, said) = rotate().await;
+        assert_eq!(status, 200, "{said}");
+        assert_eq!(sequence().await, before + 1);
+        if units {
+            store.fails.store(true, Ordering::SeqCst);
+            let (status, said) = rotate().await;
+            assert_eq!(status, 503, "{said}");
+            assert_eq!(sequence().await, before + 1);
+        }
+        stack.stop().await;
+    }
+}
+
 #[tokio::test]
 async fn a_person_is_sent_a_page_and_a_program_the_document() {
     let stack = started(json!({})).await;
