@@ -72,6 +72,10 @@ interface ExplanationRow {
   requestId: string;
 }
 
+const JOB = 'agents.decisions-retention';
+
+const HOUR_MS = 60 * 60 * 1000;
+
 const ROWS = {
   persist: 'agents.explanations',
   // The key is a random UUID, so a deleted row is never written again.
@@ -310,6 +314,39 @@ class AgentExplanations {
 const shared = new AgentExplanations();
 
 /**
+ * Registers the retention job, once. NO ANSWER DEPENDS ON IT: a row past its
+ * time is not read, and a full store makes room at the write.
+ *
+ * @returns whether this call registered it
+ */
+function registerJobs(): boolean {
+  helpers.log.debug("Entering registerJobs().");
+  const scheduler = require('../cluster/scheduler');
+  if (scheduler.job(JOB)) {
+    helpers.log.debug("Leaving registerJobs(). Already there.");
+    return false;
+  }
+  scheduler.register({
+    id: JOB,
+    title: 'Agent decision retention',
+    describe: 'Deletes the recorded decisions about agents that are past ' +
+              'their retention (#3028).',
+    owner: 'xacml/agent_explanations.ts',
+    kind: 'cluster', scope: 'realm',
+    everyMs: function (): number {
+      return HOUR_MS;
+    },
+    manual: true,
+    timeoutS: 300,
+    run: function (): Json {
+      return { removed: shared.sweep() };
+    }
+  });
+  helpers.log.debug("Leaving registerJobs().");
+  return true;
+}
+
+/**
  * The decisions of a realm about its agents (#3028).
  *
  * @namespace
@@ -321,5 +358,6 @@ export = {
     outcome: 'permit' | 'deny' | 'error', requestId: string): void =>
     shared.record(id, facts, verdict, outcome, requestId),
   find: (query: Json): Json => shared.find(query),
-  sweep: (): number => shared.sweep()
+  sweep: (): number => shared.sweep(),
+  registerJobs: registerJobs
 };

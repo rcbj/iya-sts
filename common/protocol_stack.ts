@@ -368,7 +368,7 @@ class ProtocolStack {
     require('./agent_holds');
     require('./agent_evidence_mail');
     // Why an agent was permitted or refused, for the same reason.
-    require('../xacml/agent_explanations');
+    require('../xacml/agent_explanations').registerJobs();
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
