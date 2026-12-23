@@ -112,6 +112,10 @@ const JOBS: &[(&str, &str)] = &[
         "one row for a realm, written once under a claim",
     ),
     (
+        "bins/sts-runtime/src/family_spiffe.rs|jobs",
+        "a realm's authorities and their sequence, in one unit",
+    ),
+    (
         "bins/sts-runtime/src/main.rs|register_renew_job",
         "certificates of this process, in no store",
     ),
@@ -199,6 +203,10 @@ const OUTBOUND: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_kerberos/sockets.rs|listen",
         "the KDC's own listener, which only answers",
+    ),
+    (
+        "bins/sts-runtime/src/outbound/mod.rs|dial",
+        "the caller says what it does there, and a change is held back",
     ),
     (
         "crates/sts-audit/src/export/transport.rs|open",

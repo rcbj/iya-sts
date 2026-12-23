@@ -91,7 +91,7 @@ impl Arrived {
     /// A hot path, so it carries no span.
     pub fn wants_json(&self) -> bool {
         match self.asked("format").as_str() {
-            "" => crate::family_scim::prefers_json(self.header("accept")),
+            "" => crate::family::prefers_json(self.header("accept")),
             format => format.eq_ignore_ascii_case("json"),
         }
     }

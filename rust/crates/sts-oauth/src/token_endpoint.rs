@@ -43,6 +43,7 @@ use sts_crypto::signer::{
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
+use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
 use crate::client_auth::{
     ClientAuth, Clock, MethodHints, PeerCertificate, Presented, Verified,
@@ -205,6 +206,7 @@ pub fn plan_for(
         &scopes,
         &DetailAudience::default(),
     );
+    plan.derived = named.audiences.clone();
     if plan.refusal.is_none() {
         let own = clients.client_audience_names(client_id);
         let others: Vec<String> = plan
@@ -1167,7 +1169,7 @@ impl TokenEndpoint {
                 resources: f.resources.clone(),
                 grant: f.grant.clone(),
                 session_id: f.session_id.clone(),
-                session_authenticated: f.session_authenticated,
+                nobody_signed_in: !f.session_authenticated,
                 nonce: f.nonce.clone(),
                 auth_time: f.auth_time,
                 amr: f.amr.clone(),
@@ -1263,15 +1265,28 @@ impl TokenEndpoint {
         let audience: Vec<String> = if !resources.is_empty() {
             resources.to_vec()
         } else {
+            // `clientCredentialsAudience()`: a scope of this service's own,
+            // or one naming its resource, says the audience itself.
+            let client_id = &issuing.client.client_id;
             let asked: Vec<&str> = scope.split_whitespace().collect();
-            if asked.iter().any(|one| {
+            let own_server = asked.iter().any(|one| {
                 protected.iter().any(|p| p == one)
                     || reserved.iter().any(|r| r == one)
-            }) || issuing.client.client_id.is_empty()
-            {
+            });
+            let named = crate::scopes::audience_scopes(
+                self.clients.as_ref(),
+                &reserved,
+                scope,
+                client_id,
+            );
+            if own_server || !named.audiences.is_empty() {
                 Vec::new()
             } else {
-                vec![issuing.client.client_id.clone()]
+                let mut own = self.clients.declared_audiences(client_id);
+                if own.is_empty() && !client_id.is_empty() {
+                    own.push(client_id.clone());
+                }
+                own
             }
         };
         let opts = Mint {
@@ -1906,8 +1921,8 @@ impl TokenEndpoint {
             grant: "authorization_code".into(),
             jkt: issuing.dpop_jkt.clone(),
             session_id: s(record.get("session_id")),
-            session_authenticated: record.get("session_authenticated")
-                != Some(&Json::Bool(false)),
+            nobody_signed_in: record.get("session_authenticated")
+                == Some(&Json::Bool(false)),
             nonce: s(record.get("nonce")),
             auth_time: js::to_number(
                 record.get("auth_time").unwrap_or(&Json::Null),
@@ -2366,7 +2381,7 @@ impl TokenEndpoint {
             } else {
                 grant_session
             },
-            session_authenticated: self.session_authenticated_of_jti(&jti),
+            nobody_signed_in: !self.session_authenticated_of_jti(&jti),
             auth_time: js::to_number(
                 claims.get("auth_time").unwrap_or(&Json::Null),
             ),
@@ -2516,11 +2531,15 @@ impl TokenEndpoint {
                 .collect::<Vec<_>>()
                 .join(" ");
         }
-        if !opts.username.is_empty() && self.gated.asks_for_gated(&scope) {
+        // A GATED PERMISSION GOES WITH THE SUBJECT'S ROLES (#302, #303),
+        // here because every grant mints through this function. A client's
+        // own token is asked about the client, and there for every
+        // application permission too (#551).
+        let subject = opts.issuance_subject();
+        if self.gated.asks_for(&scope, &subject) {
             let narrowed = self.gated.narrow(
                 &scope,
-                &opts.username,
-                true,
+                &subject,
                 &opts.client_id,
                 &opts.grant,
             );
@@ -2546,6 +2565,21 @@ impl TokenEndpoint {
         if let Some(r) = plan.refusal {
             return Err(self.refusal(r.code, 400, r.error, &r.description));
         }
+        // What the refresh token remembers is what was GRANTED: the scope as
+        // it was narrowed, and the audience the scope named, so a scope
+        // taken away later cannot readdress the next token to this
+        // service's own resource server.
+        let resources = if opts.audience.is_empty() && opts.resources.is_empty()
+        {
+            plan.derived.clone()
+        } else {
+            opts.resources.clone()
+        };
+        let opts = &Mint {
+            scope: scope.clone(),
+            resources,
+            ..opts.clone()
+        };
         let refresh_jti = if opts.with_refresh {
             sts_crypto::b64::encode(
                 &sts_crypto::random::random_bytes(16).unwrap_or_default(),
@@ -2565,7 +2599,7 @@ impl TokenEndpoint {
         let under = IssuedUnder {
             grant: opts.grant.clone(),
             session_id: opts.session_id.clone(),
-            session_authenticated: opts.session_authenticated,
+            session_authenticated: !opts.nobody_signed_in,
             set_id: set_id.clone(),
             grant_id: if family.is_empty() {
                 set_id.clone()
@@ -3137,7 +3171,11 @@ struct Mint {
     jkt: String,
     kb_jkt: String,
     session_id: String,
-    session_authenticated: bool,
+    /// The session behind the grant had nobody authenticated in it
+    /// (`sessionAuthenticated === false`). Written this way round because
+    /// Node reads `!== false`: a grant that never had a session says
+    /// nothing, and a person it names did authenticate.
+    nobody_signed_in: bool,
     nonce: String,
     auth_time: f64,
     amr: Json,
@@ -3158,6 +3196,30 @@ struct Mint {
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,
+}
+
+impl Mint {
+    /// `issuanceSubjectOf(opts)`: the client is the subject of a
+    /// client-credentials grant, and a person of every other one. Asked
+    /// even where no name is known: nobody holds a role.
+    fn issuance_subject(&self) -> IssuanceSubject {
+        if self.grant == "client_credentials" {
+            return IssuanceSubject {
+                application: true,
+                name: if self.client_id.is_empty() {
+                    self.username.clone()
+                } else {
+                    self.client_id.clone()
+                },
+                authenticated: self.client_authenticated,
+            };
+        }
+        IssuanceSubject {
+            application: false,
+            name: self.username.clone(),
+            authenticated: !self.nobody_signed_in,
+        }
+    }
 }
 
 /// A [`Signer`] over a realm's key set: Node's header order, `alg`, `typ`,
@@ -3237,5 +3299,41 @@ impl Signer for KeySetSigner {
                 (now_s * 1000) as f64,
             )
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn whose(grant: &str, nobody_signed_in: bool) -> (bool, String, bool) {
+        let who = Mint {
+            grant: grant.into(),
+            username: "a person".into(),
+            client_id: "a client".into(),
+            client_authenticated: true,
+            nobody_signed_in,
+            ..Mint::default()
+        }
+        .issuance_subject();
+        (who.application, who.name, who.authenticated)
+    }
+
+    #[test]
+    fn a_clients_own_token_is_asked_about_the_client() {
+        let person = "a person".to_string();
+        let client = "a client".to_string();
+        assert_eq!(whose("client_credentials", false), (true, client, true));
+        for grant in ["password", "token exchange", "ciba", "device_code"] {
+            assert_eq!(whose(grant, false), (false, person.clone(), true));
+        }
+        assert_eq!(
+            whose("refresh_token", true),
+            (false, person, false),
+            "a session with nobody authenticated in it"
+        );
+        // Named or not, somebody is asked about.
+        let nobody = Mint::default().issuance_subject();
+        assert_eq!((nobody.application, nobody.name.as_str()), (false, ""));
     }
 }

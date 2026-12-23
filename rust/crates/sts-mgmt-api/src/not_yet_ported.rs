@@ -214,16 +214,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
         | Operation::PopulateDirectory
-        | Operation::GetVerifierRequest
-        | Operation::SelectRequestedClaims
-        | Operation::AddRequestedClaim
-        | Operation::RemoveRequestedClaim
-        | Operation::ResetRequestedClaims
-        | Operation::SetRequestFormat
-        | Operation::StartVerification
-        | Operation::GetVerifications
-        | Operation::GetLastCredentialRequest
-        | Operation::GetCredentialNotification
         | Operation::GetFederationRelationships
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
@@ -442,22 +432,6 @@ macro_rules! not_yet_ported {
         | Operation::RevokeConsent
         | Operation::RevokeApplicationConsent
         | Operation::ForgetUserConsent
-        | Operation::GetSpiffe
-        | Operation::RotateSpiffeAuthority
-        | Operation::SetSpiffeFederatedBundle
-        | Operation::RemoveSpiffeFederatedBundle
-        | Operation::GetSpiffeEntries
-        | Operation::CreateSpiffeEntry
-        | Operation::UpdateSpiffeEntry
-        | Operation::DeleteSpiffeEntry
-        | Operation::GetSpiffeBrokers
-        | Operation::SetSpiffeBroker
-        | Operation::RemoveSpiffeBroker
-        | Operation::GetSpiffeAgents
-        | Operation::BanSpiffeAgent
-        | Operation::UnbanSpiffeAgent
-        | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken
         | Operation::GetOidfed
         | Operation::AddOidfedSubordinate
         | Operation::RemoveOidfedSubordinate

@@ -89,6 +89,8 @@ pub struct Opened {
     pub pki: Arc<sts_pki::authority::Authority>,
     pub barrier: Arc<sts_cluster::coordination::ReadBarrier>,
     pub gate: Arc<sts_cluster::coordination::CommitGate>,
+    /// An operation of such a socket is a unit of work it opens itself.
+    pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
 }
 
@@ -273,6 +275,39 @@ impl Names {
     }
 }
 
+/// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
+/// for as much.
+// A hot path, a header read: no span.
+pub(crate) fn prefers_json(accept: &str) -> bool {
+    let weight = |wanted: &str| {
+        let family = wanted.split('/').next().unwrap_or("");
+        accept
+            .split(',')
+            .filter_map(|one| {
+                let mut parts = one.split(';').map(str::trim);
+                let name = parts.next()?.to_lowercase();
+                let rank = if name == wanted {
+                    3
+                } else if name == format!("{family}/*") {
+                    2
+                } else if name == "*/*" {
+                    1
+                } else {
+                    return None;
+                };
+                let q = parts
+                    .find_map(|p| p.strip_prefix("q="))
+                    .and_then(|q| q.parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                Some((rank, q))
+            })
+            .max_by_key(|(rank, _)| *rank)
+            .map_or(0.0, |(_, q)| q)
+    };
+    let json = weight("application/json");
+    json > 0.0 && json > weight("text/html")
+}
+
 /// What the families share: their registers over their own copy of the
 /// directory, and the access policy.
 pub struct Shared {
@@ -379,7 +414,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     Ok(Families(vec![
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
-        crate::family_kerberos::KerberosFamily::declare(shared)?,
+        crate::family_spiffe::Spiffe::new(shared.clone()),
+        crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
+        crate::family_oid4vc::Vc::family(shared),
     ]))
 }
 

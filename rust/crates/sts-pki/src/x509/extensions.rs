@@ -114,6 +114,8 @@ pub const EKU_OIDS: &[(&str, &str)] = &[
     ("msSmartcardLogon", "1.3.6.1.4.1.311.20.2.2"),
     ("pivCardAuth", "2.16.840.1.101.3.6.8"),
     ("msDocumentSigning", "1.3.6.1.4.1.311.10.3.12"),
+    // RFC 9336: what a credential-signing certificate carries.
+    ("documentSigning", "1.3.6.1.5.5.7.3.36"),
     ("msEncryptingFileSystem", "1.3.6.1.4.1.311.10.3.4"),
     ("kdcAuthentication", "1.3.6.1.5.2.3.5"),
     ("pkinitClientAuth", "1.3.6.1.5.2.3.4"),

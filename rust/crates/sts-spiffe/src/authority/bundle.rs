@@ -74,7 +74,7 @@ impl Federated {
 
     /// The certificates of its X.509 authorities.
     // A hot path, every reader's one-line helper: no span.
-    fn certificates(&self) -> impl Iterator<Item = Vec<u8>> + '_ {
+    pub fn certificates(&self) -> impl Iterator<Item = Vec<u8>> + '_ {
         self.keys("x509-svid")
             .filter_map(|key| key["x5c"].as_array())
             .flatten()

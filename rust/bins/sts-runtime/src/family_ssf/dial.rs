@@ -27,7 +27,7 @@ use sts_trust::outbound::policy::{FEDERATION, SSF};
 
 use super::here::Here;
 use super::send::Outbound;
-use crate::outbound::{Answer, Ask, How, OutboundDoor, Unanswered};
+use crate::outbound::{Answer, Ask, Effect, How, OutboundDoor, Unanswered};
 
 /// `MAX_CACHED_KEY_SETS` of `oauth-oidc/properties`, and as many tokens.
 const MOST_KEPT: usize = 256;
@@ -61,6 +61,7 @@ impl Outbound for Door {
             }
             let asked = Ask {
                 family: &SSF,
+                effect: Effect::Changes,
                 url: request.url.as_str(),
                 method: Method::POST,
                 headers,
@@ -99,7 +100,7 @@ fn unanswered(no: Unanswered) -> push::Answer {
             body: Vec::new(),
             too_long: true,
         },
-        How::Network => push::Answer::Failed { why },
+        How::Network | How::InUnit => push::Answer::Failed { why },
     }
 }
 
@@ -227,6 +228,7 @@ impl Here {
     // `fetchPublished()`: one request of the federation family's.
     async fn ask(
         &self,
+        effect: Effect,
         method: Method,
         url: &str,
         headers: Vec<(&str, String)>,
@@ -237,6 +239,7 @@ impl Here {
         let cap = self.number("federation.maxResponseBytes");
         let asked = Ask {
             family: &FEDERATION,
+            effect,
             url,
             method,
             headers,
@@ -305,6 +308,7 @@ impl Here {
         };
         let answer = self
             .ask(
+                Effect::Asks,
                 Method::POST,
                 endpoint,
                 headers,
@@ -354,6 +358,8 @@ impl Here {
             ];
             let answer = self
                 .ask(
+                    // It acknowledges what was taken before.
+                    Effect::Changes,
                     Method::POST,
                     url,
                     headers,
@@ -423,6 +429,7 @@ impl Here {
         let accept = "application/jwk-set+json, application/json".to_string();
         let answer = self
             .ask(
+                Effect::Asks,
                 Method::GET,
                 uri,
                 vec![("accept", accept)],
