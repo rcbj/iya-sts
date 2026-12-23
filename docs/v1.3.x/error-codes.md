@@ -5528,7 +5528,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
 | `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
 | `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
-| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope or API it is for (#3028). | — |
 | `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
 | `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
 | `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
