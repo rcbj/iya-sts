@@ -183,6 +183,8 @@ function childMain() {
         oauthSamlAssertionSigningCertificate: samlCert.certPem } });
     applications.createApplication({ identifier: 'agd-tool-' + stamp,
       protocols: ['oauth2'], fields: { oauthClientId: ['agd-tool-' + stamp],
+        oauthClientSecret: 'secret-agd-tool-' + stamp,
+        oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthAudience: [AUDIENCE] } });
     const agentOf = function (name) {
       const client = clientOf(name);
@@ -799,6 +801,25 @@ function childMain() {
         name, was + ' ' + is + ' ' + brief(made.got));
       delegations.revoke(row);
     }
+    // The person's own token, at the tool it is for and at another. The
+    // signed answer is the one that authenticates its caller (RFC 9701).
+    const mine = await personToken();
+    const shownTo = async function (client) {
+      const r = await send('POST', '/oauth2/introspect', {
+        token: mine.json.access_token, client_id: client,
+        client_secret: 'secret-' + client },
+      'application/token-introspection+jwt');
+      const said = r.status === 200 ? JSON.parse(Buffer.from(
+        r.text.split('.')[1], 'base64url')) : {};
+      return said.aud === client ? JSON.stringify(said.token_introspection)
+        : r.status + ' ' + r.text;
+    };
+    const atIts = await shownTo('agd-tool-' + stamp);
+    const atOther = await shownTo(clientOf('far'));
+    note(JSON.parse(atIts).active === true &&
+      atOther === '{"active":false}', '6. the person\'s own token is ' +
+      'active at the tool it is for, and not at another',
+    atIts.slice(0, 200) + ' ' + atOther);
     // What the person has lost since is off the token, and a token with
     // nothing left is not active.
     const keeper = agentOf('keeper');
@@ -877,7 +898,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 103,
+  if (t.check(Array.isArray(findings) && findings.length >= 106,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

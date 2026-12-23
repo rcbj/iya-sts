@@ -23,15 +23,24 @@
 //    makes the issued token invalid to Validate, and it acts for nobody.
 // 6. A hold on the person's agents at the host stops ActAs for that person,
 //    and not for another person.
+// 7. A person is named by a `urn:uuid:` of the same form as an agent's. Only
+//    the register tells them apart, so ActAs about a person named that way
+//    is answered, for an ordinary client and for an agent's. A name under
+//    another OU whose name contains "agents" is refused as nobody's, and
+//    not as an agent's.
+//    Development only: product takes no assertion this service did not sign,
+//    and one it signed names a person by their username.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
 // ===========================================================================
 
 const assert = require('assert');
+const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./wstrust_chain_kit.js');
+const modes = require('./token_exchange_chain_kit.js');
 const registry = require('./sts_applications.js');
 
 let appconfig;
@@ -113,6 +122,18 @@ async function valid(cast, token) {
   return /status\/valid</.test(text);
 }
 
+// A SAML assertion that names its subject as `name` is written.
+function naming(name) {
+  log.debug('Entering naming().');
+  log.debug('Leaving naming().');
+  return '<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:' +
+    'assertion" Version="2.0" ID="_' + crypto.randomUUID() +
+    '" IssueInstant="' + new Date().toISOString() + '"><saml:Issuer>' +
+    'https://' + TAG + '.example.com</saml:Issuer><saml:Subject>' +
+    '<saml:NameID>' + name + '</saml:NameID></saml:Subject>' +
+    '</saml:Assertion>';
+}
+
 async function sessions(cast, agent, relationship, audience) {
   log.debug('Entering sessions().');
   const one = await kit.openSession(BASE, agent.urn, relationship.id,
@@ -171,6 +192,25 @@ async function test() {
   await kit.admin(BASE, '/applications/add', { application: tier.identifier,
     attribute: 'appDelegationSemantics', value: 'impersonation' });
   const person = await kit.personDn(BASE, cast.user);
+  const product = await modes.isProduct(BASE);
+  // The person as their tokens name them.
+  const urn = JSON.parse(Buffer.from((await chain.signIn(BASE, cast)).jwt
+    .split('.')[1], 'base64url')).sub;
+  assert.ok(/^urn:uuid:/.test(urn), urn);
+  if (!product) {
+    const ordinary = await ask(cast, 'ActAs', naming(urn));
+    job.check('7. an ordinary client acts for a person named by urn',
+      function () {
+        const claims = claimsOf(ordinary, 'ActAs about a person\'s urn');
+        assert.strictEqual(claims.relationshipId, undefined);
+      });
+    await kit.refusedAs(BASE, 'STS-WSTRUST-0017', function () {
+      return ask(cast, 'ActAs', naming('cn=' + TAG + ',ou=secret-agents,' +
+        person.replace(/^[^,]+,[^,]+,/, '')));
+    }, fault);
+    job.check('7. a name under another OU is not an agent\'s',
+      function () {});
+  }
   const agent = await kit.agent(BASE, cast.user, tier.identifier,
     'wstrust ' + TAG);
   const audience = chain.tierNamed(cast, tier.next).appliesTo;
@@ -198,6 +238,15 @@ async function test() {
       assert.strictEqual(acted.situation, 'agent-for-person');
       assert.ok(acted.sessionId, JSON.stringify(acted));
     });
+  if (!product) {
+    const byUrn = await ask(cast, 'ActAs', naming(urn));
+    job.check('7. and so does an agent\'s, on that person\'s delegation',
+      function () {
+        const claims = claimsOf(byUrn, 'ActAs about a person\'s urn');
+        assert.strictEqual(claims.relationshipId, plain.id);
+        assert.strictEqual(claims.situation, 'agent-for-person');
+      });
+  }
   await sessions(cast, agent, plain, audience);
   await held(cast, agent, person, host.id, terms);
   const refused = await ask(cast, 'OnBehalfOf', inner);
@@ -233,7 +282,8 @@ async function test() {
     assert.ok(fault(last), last.text.slice(0, 500));
   });
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 10, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= (product ? 10 : 13),
+    'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
