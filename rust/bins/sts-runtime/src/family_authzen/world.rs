@@ -11,7 +11,7 @@ use sts_authzen::exchange::{
     DetailDecision, DetailQuestion, ExchangeDecision, ExchangeQuestion,
     ExchangeWorld, PartyFacts, ScopeRefused, ScopeStage,
 };
-use sts_authzen::map::{Enforced, Evaluation, Outcome};
+use sts_authzen::map::Enforced;
 use sts_authzen::search::{Candidates, SearchedApplication};
 use sts_authzen::service::{
     Decided, DecidedBy, Recorded, Settings, Unusable, World,
