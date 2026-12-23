@@ -746,6 +746,7 @@ async fn the_code_flow() {
                 signer: signer.clone(),
                 now_s: Arc::new(move || *n3.lock().unwrap() / 1000),
                 pairwise: None,
+                configured: None,
             })),
             scopes,
             grants: grants.clone(),
@@ -764,12 +765,14 @@ async fn the_code_flow() {
             passwords: None,
             used: None,
             records: None,
+            configured: None,
             requested: None,
             delegation: None,
             acts: None,
             devices: None,
             ciba: None,
             consents: None,
+            offers: none_offered(),
         };
         // ---- Discovery ---------------------------------------------------
         for case in cases
@@ -797,11 +800,6 @@ async fn the_code_flow() {
                 sts_oauth::metadata::as_metadata(&inputs)
             };
             let mut want = case["body"].clone();
-            // The pre-authorized code grant is Node's; the metadata here
-            // names it once the token endpoint answers it.
-            if let Some(grants) = want["grant_types_supported"].as_array_mut() {
-                grants.retain(|g| !s(g).ends_with(":pre-authorized_code"));
-            }
             let signed = want
                 .as_object_mut()
                 .unwrap()
@@ -1060,4 +1058,43 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
     }
+}
+
+/// Credential Offers of which none was made.
+struct NoneOffered;
+impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
+    for NoneOffered
+{
+    fn redeem<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> sts_oauth::token_endpoint::Awaited<
+        'a,
+        Result<
+            sts_oauth::token_endpoint::pre_authorized::Offered,
+            (sts_core::errors::ErrorCode, String),
+        >,
+    > {
+        Box::pin(async {
+            Err((
+                sts_core::errors::codes::STS_OAUTH_0207,
+                "Unknown or already-used pre-authorized code.".to_string(),
+            ))
+        })
+    }
+    fn answered(
+        &self,
+        _: &sts_oauth::token_endpoint::pre_authorized::Offered,
+        _: &str,
+    ) {
+    }
+}
+fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+    let slot = std::sync::OnceLock::new();
+    let filled: Arc<
+        dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
+    > = Arc::new(NoneOffered);
+    slot.set(filled).ok();
+    slot
 }

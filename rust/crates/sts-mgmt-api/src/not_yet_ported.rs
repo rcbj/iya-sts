@@ -245,7 +245,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveAuthorizationServerMember
         | Operation::ResetAuthorizationServerMember
         | Operation::DeleteAuthorizationServer
-        | Operation::RevealApplicationSecret
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::SetApplicationCustomClaim
@@ -331,8 +330,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveSignerTrustAnchor
         | Operation::RecheckPinnedCertificates
         | Operation::SetParanoidPkiRow
-        | Operation::IssuePkiKeyPair
-        | Operation::RevokePkiKeyPair
         | Operation::UploadPkiCertificate
         | Operation::ClearPkiChain
         | Operation::IssuePkiCertificate

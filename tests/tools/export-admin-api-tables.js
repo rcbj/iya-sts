@@ -164,6 +164,8 @@ function familyViewTables() {
     keyAlgorithms: view.keyAlgorithms,
     signatureAlgorithms: view.signatureAlgorithms,
     tiers: view.tiers,
+    // The use cases with what each is for, which the tree's rows repeat.
+    useCases: view.tree.useCases,
     revocationNote: view.revocationNote,
     // The same sentence in product mode, whose default revocation policy
     // hard-fails (`revocation_status.describePolicy()`), from a child

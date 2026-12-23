@@ -299,11 +299,13 @@ pub fn ms_of(text: &str) -> Option<i64> {
         .map(|t| t.with_timezone(&Utc).timestamp_millis())
 }
 
-fn str_of<'a>(v: &'a Json, key: &str) -> &'a str {
+// Hot path (every member of every row read): no span.
+pub(super) fn str_of<'a>(v: &'a Json, key: &str) -> &'a str {
     v.get(key).and_then(Json::as_str).unwrap_or("")
 }
 
-fn now_ms() -> i64 {
+// Hot path (every reading of the clock): no span.
+pub(super) fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 
@@ -2170,7 +2172,8 @@ fn unknown_use_case(id: &str) -> Refusal {
 
 /// `alternativeSignatureBy(ca)`: a hybrid authority signs with its
 /// alternative key too.
-fn add_alternative_signature(issue: &mut Json, ca: &Json) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn add_alternative_signature(issue: &mut Json, ca: &Json) {
     let (alg, key) = (str_of(ca, "altKeyAlg"), str_of(ca, "altPrivateKeyPem"));
     if !alg.is_empty() && !key.is_empty() {
         issue["altSignature"] = json!({ "signatureAlg": alg,

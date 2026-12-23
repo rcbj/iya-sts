@@ -1453,6 +1453,7 @@ impl Stack {
                     persistence: self.persistence.clone(),
                     credentials: self.signin.signin.credentials.clone(),
                     claims: self.claims.clone(),
+                    signals: Arc::new(self.signals.clone()),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
                     fields: self.trust.clone(),

@@ -594,6 +594,53 @@ impl sts_registers::port::RoleDirectory for RoleEntries {
     }
 }
 
+/// What the registers say of whoever a token is about
+/// (`admin_stats.js`'s `resolvedRoleClaims()`), over the same register and
+/// directory the delegation decision reads. A role of one application goes
+/// only into a token for that application (#310). The dynamic roles chosen
+/// for a session (#1072) are in no token yet: the register leaves them out.
+struct RegisterClaims {
+    apps: Arc<ApplicationRegistry>,
+    roles: Arc<sts_registers::roles::Roles>,
+}
+
+impl sts_oauth::configured_claims::ConfiguredClaims for RegisterClaims {
+    fn jwt_claims(
+        &self,
+        _set: &str,
+        about: &sts_oauth::configured_claims::ClaimContext,
+    ) -> serde_json::Map<String, Json> {
+        // `claimApplicationsOf()`.
+        let mut applications: Vec<String> = Vec::new();
+        for value in about.audience.iter().flat_map(|a| a.split_whitespace()) {
+            let found = if self.apps.get(value).is_some() {
+                Some(value.to_string())
+            } else {
+                self.apps
+                    .for_client_id(value)
+                    .or_else(|| self.apps.for_audience(value))
+                    .or_else(|| self.apps.for_permission_base(value))
+                    .or_else(|| self.apps.for_applies_to(value))
+                    .and_then(|a| Some(a["identifier"].as_str()?.to_string()))
+            };
+            applications.extend(found.filter(|id| !applications.contains(id)));
+        }
+        let application = about.username.is_empty();
+        let name = if application {
+            &about.client_id
+        } else {
+            &about.username
+        };
+        let mut who =
+            sts_registers::roles::Who::subject(application, name, true);
+        who.applications = applications;
+        match self.roles.claim_for(&who) {
+            Some(Json::Object(claim)) => claim,
+            _ => serde_json::Map::new(),
+        }
+    }
+}
+
 /// The settings, as the role register reads them.
 struct RoleSettings(Arc<Settings>);
 
@@ -953,15 +1000,22 @@ impl OAuthStack {
         ));
         // WHO MAY ACT FOR WHOM (rule 3az) and the register an exchange is
         // written to (rule 3l), in Node's store.
+        let roles = Arc::new(sts_registers::roles::Roles::new(
+            Some(Arc::new(RoleEntries(directory.clone()))),
+            Arc::new(RoleSettings(settings.clone())),
+        ));
+        let configured: Arc<
+            dyn sts_oauth::configured_claims::ConfiguredClaims,
+        > = Arc::new(RegisterClaims {
+            apps: apps.clone(),
+            roles: roles.clone(),
+        });
         let delegation =
             Arc::new(sts_oauth::delegation_policy::DelegationPolicy {
                 directory: Arc::new(DelegationEntries {
                     apps: apps.clone(),
                     tree: directory.clone(),
-                    roles: Arc::new(sts_registers::roles::Roles::new(
-                        Some(Arc::new(RoleEntries(directory.clone()))),
-                        Arc::new(RoleSettings(settings.clone())),
-                    )),
+                    roles: roles.clone(),
                 }),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1067,6 +1121,7 @@ impl OAuthStack {
                 signer: signer.clone(),
                 now_s: Arc::new(|| chrono::Utc::now().timestamp()),
                 pairwise: Some(pairwise.clone()),
+                configured: Some(configured.clone()),
             })),
             scopes: scopes.clone(),
             grants: grants.clone(),
@@ -1089,6 +1144,7 @@ impl OAuthStack {
             })),
             used: Some(used.clone()),
             records: Some(parts.records.clone()),
+            configured: Some(configured.clone()),
             requested: Some(Arc::new(
                 sts_oauth::requested_claims::RequestedClaims {
                     directory: Arc::new(ClaimEntries(
@@ -1139,6 +1195,7 @@ impl OAuthStack {
                 ),
             )),
             consents: Some(consents.clone()),
+            offers: Default::default(),
         });
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
