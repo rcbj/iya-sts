@@ -1196,4 +1196,20 @@ impl Routes for SurfaceHost {
         }
         None
     }
+    /// GET and HEAD for a file or a page of the front door, and every method
+    /// a form could send for an application's document. Asked only of a
+    /// request nothing answered, and of a preflight.
+    fn methods(&self, ask: &Ask<'_>) -> Vec<&'static str> {
+        let with = |method: &Method| {
+            let one = Ask { method, ..*ask };
+            self.answer(&one).is_some()
+        };
+        if with(&Method::PUT) {
+            return vec!["GET", "POST", "PUT", "PATCH", "DELETE"];
+        }
+        if with(&Method::GET) {
+            return vec!["GET"];
+        }
+        Vec::new()
+    }
 }

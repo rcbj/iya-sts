@@ -23,6 +23,7 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
+use sts_http::method_refusal;
 
 use super::{
     body_schema, operation_of, refuse, send, text, AccountApi, AccountCaller,
@@ -179,9 +180,22 @@ impl AccountApi {
             "" => path.as_str(),
             some => some,
         };
+        // `MethodRefusal.methodsFor()`, for a method the path does not have
+        // and for a preflight, which wants the methods alone.
+        let listed = || -> Vec<&'static str> {
+            let has = |verb: &&str| operation_of(verb, trimmed).is_some();
+            method_refusal::ORDER.into_iter().filter(has).collect()
+        };
+        let asked = parts.extensions.get::<method_refusal::MethodsAsked>();
+        if asked.is_some() {
+            return method_refusal::refused(&listed());
+        }
         let Some((id, entry)) = operation_of(parts.method.as_str(), trimmed)
         else {
-            return unrouted(&parts.method, &path);
+            return match listed() {
+                none if none.is_empty() => unrouted(&parts.method, &path),
+                some => method_refusal::refused(&some),
+            };
         };
         match self.operation(arrived, trimmed, &id, entry) {
             Ok(Some(out)) | Err(out) => send(&parts.method, trimmed, out),
