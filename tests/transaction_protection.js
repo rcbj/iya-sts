@@ -25,11 +25,13 @@ function run(t) {
   // this list in the same commit.
   const MARKED = {
     account: [
-      'actOnDevices', 'actOnOpenPgp', 'actOnPublishedDid', 'actOnTokens',
+      'actOnDevices', 'actOnOpenPgp', 'actOnOwnAgentDelegation',
+      'actOnPublishedDid', 'actOnTokens',
       'answerDeviceRequest', 'answerSignIn', 'answerSignInRequest',
       'changeAppPasswords', 'changeCertificates', 'changeMfa',
       'changePassword', 'changeSigningKeys', 'connectAccount',
-      'decideAccessRequest', 'enrolKey', 'issueSshCertificate',
+      'decideAccessRequest', 'enrolKey', 'grantOwnAgentDelegation',
+      'issueSshCertificate',
       'linkClaimSource', 'makeKeytab', 'postEmail',
       'postSelfServiceDeletion', 'postSelfServiceLinksStart',
       'postSelfServiceLinksUnlink', 'postSelfServiceMarketingAccept',

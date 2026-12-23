@@ -22,11 +22,13 @@ const log = require('bunyan').createLogger({
   level: process.env.LOG_LEVEL || 'info'
 });
 
-function holdAll(_party, scopes, operations) {
+function holdAll(_party, scopes, operations, targets) {
   log.debug('Entering holdAll().');
   log.debug('Leaving holdAll().');
   return { stands: true, scopes: scopes.slice(),
-           operations: operations.slice() };
+           operations: operations.slice(),
+           audiences: ((targets || {}).audiences || []).slice(),
+           resources: ((targets || {}).resources || []).slice() };
 }
 
 /**

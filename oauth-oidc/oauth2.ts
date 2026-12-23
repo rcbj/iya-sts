@@ -9252,9 +9252,9 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.agentPersonGrant(). Refused.");
       return granted;
     }
-    const act = OAuth2Server.actChainEntry(
-      OAuth2Server.clientActorSubject(input.clientId,
-        this.deps.bcp.enabled()), this.issuerOf(input.base));
+    const act = require('./agent_act_chain').onRelationship(undefined,
+      String(input.username), this.issuerOf(input.base),
+      String(input.clientId), granted.claims.relationshipId);
     const out = {
       refused: false,
       options: {
@@ -20059,8 +20059,11 @@ class OAuth2Server {
       const agentBinding = claims.agent_binding || null;
       // A wider scope is already refused, by checkRefreshRequest().
       const agentProblem = agentBinding
-        ? require('./agent_renewal').refusal(agentBinding,
-                                             [String(client.client_id || '')])
+        ? require('./agent_renewal').refusal(Object.assign({}, agentBinding,
+            { renews: {
+              scopes: String(body.scope || claims.scope || '').split(/\s+/),
+              targets: refreshResources } }),
+            [String(client.client_id || '')])
         : (self.exchangeClientAgent(String(client.client_id || ''))
           .agentId ? { code: 'STS-AGENT-0398',
                        sentence: AGENT_UNDELEGATED } : null);
@@ -20711,8 +20714,9 @@ class OAuth2Server {
         const issuedSub = String(subject.sub || '');
         if (issuedSub) {
           const agentActChain = require('./agent_act_chain');
-          tokenAct = agentActChain.issuedAct(tokenAct, issuedSub,
-            self.issuerOf(base), String(client.client_id || ''));
+          tokenAct = agentActChain.onRelationship(tokenAct, issuedSub,
+            self.issuerOf(base), String(client.client_id || ''),
+            agentGrant.claims.relationshipId);
         }
       }
       const issued = await issue({
@@ -20956,6 +20960,10 @@ class OAuth2Server {
         client_id: client.client_id,
         sts_agent: agentApplies ? agentGrant.stsAgent : undefined,
         ...agentGrant.claims,
+        act: agentApplies ? require('./agent_act_chain').onRelationship(
+          undefined, String(subject.sub || ''), self.issuerOf(base),
+          String(client.client_id || ''),
+          agentGrant.claims.relationshipId) : undefined,
         // No refresh token beside an agent's, as for the JWT profile.
         withRefresh: !agentApplies,
         scope: (agentApplies ? agentGrant.scopes : checked.scope).join(' '),
@@ -22607,8 +22615,11 @@ class OAuth2Server {
         const issuedSub = String(subject.sub || '');
         if (issuedSub) {
           const agentActChain = require('./agent_act_chain');
-          tokenAct = agentActChain.issuedAct(act, issuedSub,
-            actIssuer, String(client.client_id || ''));
+          const exchanger = String(client.client_id || '');
+          tokenAct = agentRelationship
+            ? agentActChain.onRelationship(act, issuedSub, actIssuer,
+                                           exchanger, agentRelationship)
+            : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);
         }
         act = tokenAct;
         exchanged = await issue({

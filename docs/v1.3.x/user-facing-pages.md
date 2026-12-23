@@ -268,6 +268,7 @@ not drawn.
 | Access requests waiting for you as an approver, and approvals you gave that you can revoke (AuthZEN, #1180, #1203) | `/portal/access-requests` |
 | Agent approvals: tasks waiting for you (#3028) | `/portal/agent-approvals` |
 | Agent notifications (#3028) | `/portal/agent-notifications` |
+| What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
 | Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
@@ -282,9 +283,9 @@ not drawn.
 | Resources I own: roles, groups, service accounts, applications | `/portal/owned/roles`, `/portal/owned/groups`, `/portal/owned/service-accounts`, `/portal/owned/applications` |
 | Sharing: what you share through User-Managed Access, and what others share with you ([User-Managed Access](uma.md#sharing-on-the-portal)) | `/portal/shared`, `/portal/shared-with-me` |
 
-### Agent approvals, notifications and hosts
+### Agent approvals, notifications, delegations and hosts
 
-Three pages in **How I sign in**, beside sign-in requests and access
+Four pages in **How I sign in**, beside sign-in requests and access
 requests. An approval here is not a CIBA sign-in request, and it is
 not an AuthZEN access request.
 
@@ -299,6 +300,23 @@ signed-in person, twenty at a time.
 agents, the newest first, twenty at a time: a [restriction
 hold](agents.md#restriction-holds) placed or restored. A realm's
 administrators see there what they were told too.
+
+#### Agent delegations
+
+`/portal/agent-delegations` lists what you have let agents do for you,
+twenty at a time, and has the form that lets another one. You name the agent
+by its id, the scopes and the audiences it may use, and for how many days, up
+to 365. You can also name resources, operations, the agents it may pass the
+delegation on to, and whether each use needs your approval. You can delegate
+only what you may do yourself, and what you lose the agent loses
+([Agents](agents.md)). A person has at most 100 delegations active or
+suspended at once.
+
+A row opens `/portal/agent-delegations/delegation`, with the limits, the
+history, and any delegation the agent has made from it. You can suspend it,
+resume what you suspended, or revoke it. Revoking ends everything the agent
+passed on as well, and cannot be undone. Somebody else's delegation is
+answered as one that does not exist.
 
 #### Agent hosts
 

@@ -33,6 +33,21 @@
 // spelled as a permission that a role or a declaration guards. Then it is
 // asked as a scope is.
 //
+// AN AUDIENCE OR A RESOURCE names an application, and the application says
+// which roles its users need (`appRequiredRole`; none means EVERYBODY). It is
+// held when the issuance gate would allow this party a token for that
+// application. The gate is asked as a dry run, so the policy, its switches
+// and the mode answer here as they do when a token is issued. The device in
+// hand is not asked about: a grant has none, and an issuance asks for itself.
+// The exchange policy reads the target's roles only for an impersonation or
+// a self exchange, and judges a delegation by the SOURCE's, so for a
+// delegation this is the only reading of the target's.
+//
+// A value no application registers is held only where the mode issues to
+// unregistered applications. A resource that is not an absolute URI is no
+// RFC 8707 target. It is a tool's own name for something, a constraint like
+// an operation, unless an application goes by that name.
+//
 // IT FAILS CLOSED. A delegator that is not in this realm's directory, is
 // disabled, or cannot be read stands for nothing. Nothing is cached and
 // nothing is audited: the caller refuses, and its refusal is the record.
@@ -57,6 +72,13 @@ interface Holding {
   stands: boolean;
   scopes: string[];
   operations: string[];
+  audiences: string[];
+  resources: string[];
+}
+
+interface Targets {
+  audiences: string[];
+  resources: string[];
 }
 
 interface AuthorityDeps {
@@ -87,7 +109,11 @@ class DelegatorAuthority {
       applications: () => require('./applications'),
       role_permissions: () => require('./role_permissions'),
       scope_policy: () => require('./scope_policy'),
-      mode: () => require('./mode')
+      mode: () => require('./mode'),
+      roles: () => require('./roles'),
+      delegation_policy: () => require('./delegation_policy'),
+      registered_targets: () => require('./registered_targets'),
+      issuance_gate: () => require('./issuance_gate')
     };
     helpers.log.debug("Leaving DelegatorAuthority.defaultDeps().");
     return {
@@ -102,12 +128,15 @@ class DelegatorAuthority {
    * @param party - the delegator: a person, a group or an application
    * @param scopes - the scopes to pass on
    * @param operations - the operations to pass on
+   * @param targets - the audiences and resources to pass on
    * @returns whether the delegator stands, and what of each list it holds
    */
-  holding(party: Party, scopes: string[], operations: string[]): Holding {
+  holding(party: Party, scopes: string[], operations: string[],
+      targets?: Targets): Holding {
     const { log } = this.deps;
     log.debug("Entering DelegatorAuthority.holding(). " + party.kind);
-    const none: Holding = { stands: false, scopes: [], operations: [] };
+    const none: Holding = { stands: false, scopes: [], operations: [],
+                            audiences: [], resources: [] };
     try {
       const facts = this.factsOf(party);
       if (!facts) {
@@ -115,13 +144,17 @@ class DelegatorAuthority {
         return none;
       }
       const holds = this.judgeOf(party, facts);
+      const reaches = this.targetJudge(party, facts);
+      const asked = targets || { audiences: [], resources: [] };
       const guarded = operations.filter((one) => this.isGuarded(one));
       const out = {
         stands: true,
         scopes: holds(scopes),
         operations: operations.filter(function (one) {
           return guarded.indexOf(one) < 0 || holds([one]).length === 1;
-        })
+        }),
+        audiences: asked.audiences.filter((one) => reaches(one, false)),
+        resources: asked.resources.filter((one) => reaches(one, true))
       };
       log.debug("Leaving DelegatorAuthority.holding(). " +
         out.scopes.length + " scope(s).");
@@ -169,6 +202,85 @@ class DelegatorAuthority {
     }
     log.debug("Leaving DelegatorAuthority.judgeOf().");
     return judge;
+  }
+
+  // Whether this party may use what one audience or resource names. One
+  // application is asked about once however many of its names are listed.
+  private targetJudge(party: Party, facts: Json):
+      (value: string, resource: boolean) => boolean {
+    const { log } = this.deps;
+    log.debug("Entering DelegatorAuthority.targetJudge().");
+    const name = party.kind === 'person' ? String(facts.username) :
+      (party.kind === 'application' ?
+        String(this.deps.load('credentials').delegationStore(
+          'delegationApplicationAt', [facts.dn]) || '') : '');
+    const subject = { kind: party.kind === 'person' ? 'user' : 'application',
+                      name: name, authenticated: true };
+    const known = new Map<string, boolean>();
+    log.debug("Leaving DelegatorAuthority.targetJudge().");
+    return (value, resource) => {
+      if (!name) {
+        return false;
+      }
+      const target = this.applicationOf(value);
+      if (!target) {
+        return (resource && !DelegatorAuthority.absolute(value)) ||
+          this.deps.load('mode').issuesToUnregisteredApplications() === true;
+      }
+      let may = known.get(target);
+      if (may === undefined) {
+        may = this.mayUse(subject, target);
+        known.set(target, may);
+      }
+      return may;
+    };
+  }
+
+  // RFC 8707 section 2: a resource indicator is an absolute URI.
+  private static absolute(value: string): boolean {
+    helpers.log.debug("Entering DelegatorAuthority.absolute().");
+    helpers.log.debug("Leaving DelegatorAuthority.absolute().");
+    return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value);
+  }
+
+  // The application a token exchange or a WS-Trust request would resolve
+  // this to, or '' for one that is not registered.
+  private applicationOf(value: string): string {
+    const { log, load } = this.deps;
+    log.debug("Entering DelegatorAuthority.applicationOf().");
+    const policy = load('delegation_policy');
+    let id = String(policy.resolveTarget(value, 'audience') ||
+      policy.resolveTarget(value, 'appliesTo') || '');
+    if (!id) {
+      const found = load('registered_targets').application(value);
+      id = found ? String(found.identifier) : '';
+    }
+    log.debug("Leaving DelegatorAuthority.applicationOf(). " + id);
+    return id;
+  }
+
+  // The issuance gate's answer for this application, changing nothing.
+  private mayUse(subject: Json, application: string): boolean {
+    const { log, load } = this.deps;
+    log.debug("Entering DelegatorAuthority.mayUse(). " + application);
+    // Both read first for their throw: in development the gate allows an
+    // issuance its policy could not be asked about, and a delegation whose
+    // delegator cannot be read is refused in every mode.
+    load('applications').requiredRolesOf(application);
+    load('roles').rolesOf(Object.assign({ application: application },
+      subject));
+    const answer = load('issuance_gate').check({
+      application: application,
+      kind: 'issue-access-token',
+      subject: subject,
+      // Which protocol will carry the token is the door's question.
+      protocolFamilies: [],
+      deviceDeferred: true,
+      preview: true
+    });
+    const yes = !!answer && answer.allowed === true;
+    log.debug("Leaving DelegatorAuthority.mayUse(). " + yes);
+    return yes;
   }
 
   // The scopes a role authorizes now. No audit row: nothing was issued.

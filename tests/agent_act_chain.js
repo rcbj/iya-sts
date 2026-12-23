@@ -913,6 +913,56 @@ function issued(t) {
   log.debug('Leaving issued().');
 }
 
+// The token of an exchange is explained by the relationship it stands on.
+function onRelationship(t) {
+  log.debug('Entering onRelationship().');
+  t.log.info('=== 12. the relationship the token was issued on ===');
+  const made = [];
+  const grant = function (from, to, more) {
+    const out = delegations.grant(Object.assign({ delegator: from,
+      delegate: to, sponsor: SPONSOR, scopes: ['read'], expiresAt: FUTURE },
+    more || {}));
+    made.push(out);
+    return out.ok === true ? out.relationship.id : '';
+  };
+  const a = 'urn:uuid:00000000-0000-4000-8000-00000000012a';
+  const b = 'urn:uuid:00000000-0000-4000-8000-00000000012b';
+  const bDn = 'cn=00000000-0000-4000-8000-00000000012b,ou=agents,' + BASE;
+  const wide = { depth: 2, delegates: [b] };
+  // Two people delegated to the parent agent, and each has a child row.
+  grant(SPONSOR, a, wide);
+  const mine = grant(H, a, wide);
+  const child = grant(a, bDn, { parent: mine });
+  t.check(made.every(function (one) {
+    return one.ok === true;
+  }), 'fixture: two people, one agent, and its delegate',
+  JSON.stringify(made));
+  const presented = { sub: EVIL, iss: EVIL_ISS, act: { sub: P } };
+  const act = function (subject, id, existing) {
+    return JSON.stringify(chain.onRelationship(
+      existing === undefined ? presented : existing, subject, ISS, CLIENT,
+      id));
+  };
+  const both = JSON.stringify({ sub: b, iss: ISS,
+    act: { sub: a, iss: ISS } });
+  t.equal(act(H, child), both,
+    '12. a person\'s token names both agents, the presenter outside');
+  t.equal(act(H, child, null), both,
+    '12. and so when the exchange itself named nobody');
+  t.equal(act(H, mine), JSON.stringify({ sub: a, iss: ISS }),
+    '12. the first agent\'s token names that agent');
+  t.equal(act(a, child), JSON.stringify({ sub: b, iss: ISS,
+    act: { sub: H, iss: ISS } }),
+  '12. the first agent\'s own token keeps its presenter, and names the ' +
+    'person of that relationship and not the other one');
+  t.equal(chain.onRelationship(presented, H, ISS, CLIENT, 'missing'),
+    presented, '12. a relationship that cannot be read names nobody new');
+  made.forEach(function (one) {
+    delegations.revoke(one.relationship.id);
+  });
+  log.debug('Leaving onRelationship().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   forwardChain(t);
@@ -926,6 +976,7 @@ function run(t) {
   delegateIndex(t);
   defaultWalk(t);
   issued(t);
+  onRelationship(t);
   log.debug('Leaving run().');
 }
 
