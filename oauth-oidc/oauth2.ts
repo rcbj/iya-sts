@@ -18363,8 +18363,18 @@ class OAuth2Server {
     // `oauth2.delegatedPermissionsEnforced` is on.
     if (body.scope !== undefined && body.scope !== null &&
         String(body.scope) !== '') {
-      const permissionProblem = self.permissionRefusal(String(body.scope),
-        (client && client.client_id) || body.client_id, body.grant_type);
+      // EXCEPT A PLATFORM'S GRANT THAT NAMES NO CLIENT (#3028), as its
+      // profile allows: there is no entry a permission could be granted on.
+      // What a Security Administrator listed on the registration is the
+      // grant, and `AgentPlatformGrant` holds every scope to it, to the
+      // delegation and to the policies. One that names a client is judged
+      // by that client's own grants, here.
+      const platformAlone = grant === assertionGrant.GRANT_TYPE &&
+        !((client && client.client_id) || body.client_id) &&
+        AgentAssertion.declares(body.assertion);
+      const permissionProblem = platformAlone ? ''
+        : self.permissionRefusal(String(body.scope),
+          (client && client.client_id) || body.client_id, body.grant_type);
       if (permissionProblem) {
         log.debug("Leaving the token endpoint. An ungranted permission was " +
                   "asked for.");

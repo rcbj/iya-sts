@@ -270,7 +270,7 @@ async function firstUse() {
   const body = { name: 'First use', profile: 'wag',
     issuer: platform.issuer, jwks: JSON.stringify(platform.jwks),
     sponsor: state.world.username, host: machine.id,
-    scopes: [exchanges.SCOPE], audiences: [state.world.audience],
+    scopes: [state.world.scope], audiences: [state.world.audience],
     firstUse: true, operations: ['read'], agentLimit: 2 };
   const register = function (more, headers) {
     return kit.call('POST', BASE + '/admin-api/agent-platforms/register',
@@ -302,7 +302,7 @@ async function firstUse() {
   const redeem = function (sub) {
     const target = BASE + '/oauth2/token';
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience,
       assertion: platform.sign({ aud: state.issuer, sub: sub },
         { typ: platforms.WAG }) }), { DPoP: holder.proof(target) });

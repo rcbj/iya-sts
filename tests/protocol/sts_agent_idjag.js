@@ -90,6 +90,9 @@ async function setUp() {
   state.holder = platforms.issuer('holder');
   state.agent = await world.agent('desk');
   state.other = await world.agent('other');
+  // The tool takes a token that was addressed to it and exchanged again.
+  await kit.admin(BASE, '/applications/add', { application: world.tool,
+    attribute: 'appAllowedToActOnBehalfOf', value: world.tool });
   await kit.admin(BASE, '/federation/create', { id: LOGIN,
     role: 'service-provider', protocol: 'oidc',
     peer: state.outside.issuer });
@@ -246,7 +249,7 @@ async function transactions(held) {
       grant_type: exchanges.EXCHANGE, subject_token: token,
       subject_token_type: exchanges.TYPE + type,
       requested_token_type: exchanges.TYPE + 'txn_token',
-      audience: state.issuer, scope: exchanges.SCOPE }, extra || {}));
+      audience: state.issuer, scope: state.world.scope }, extra || {}));
   };
   const read = function (r) {
     assert.ok(exchanges.issued(r), r.status + ' ' + r.text.slice(0, 300));

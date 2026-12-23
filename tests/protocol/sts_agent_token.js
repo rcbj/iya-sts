@@ -1007,16 +1007,19 @@ async function heldNow() {
   const renewed = await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: vault.json.refresh_token });
   issued(renewed, 'the vault\'s refresh');
-  issued(await token(agent.client, { grant_type: 'refresh_token',
-    refresh_token: paid.json.refresh_token }), 'the payment\'s refresh');
+  const again = await token(agent.client, { grant_type: 'refresh_token',
+    refresh_token: paid.json.refresh_token });
+  issued(again, 'the payment\'s refresh');
+  // Product mode replaces a refresh token when it is used.
+  const refresh = again.json.refresh_token || paid.json.refresh_token;
   const payOnly = issued(await ask(PAY, AUDIENCE), 'the payment alone');
   const full = await introspect(paid.json.access_token);
   // Its own client asks about a refresh token: no API is told of one.
-  const renews = await introspect(paid.json.refresh_token, false,
+  const renews = await introspect(refresh, false,
                                   agent.client);
   await member(false, PAYER);
   const narrowed = await introspect(paid.json.access_token);
-  const renewsLess = await introspect(paid.json.refresh_token, false,
+  const renewsLess = await introspect(refresh, false,
                                       agent.client);
   const emptied = await introspect(payOnly, true);
   await member(false, KEEPER);

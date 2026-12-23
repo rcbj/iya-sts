@@ -89,7 +89,7 @@ the tool's permission by its full identifier.
 client.** The first agent exchanges the person's token for one addressed to the
 second agent's client, and the second exchanges that one for the tool. A token
 already addressed to the tool cannot be exchanged for the same tool by another
-client. The first agent's delegation then lists the second agent's audience too.
+client, unless the tool's `appAllowedToActOnBehalfOf` also names the tool. The first agent's delegation then lists the second agent's audience too.
 
 A refresh token issued in an exchange stands on the same delegation. The
 agent, its credential, the delegation and any hold are read again at each
@@ -170,7 +170,9 @@ first. With none registered, no grant is accepted. Then a request needs:
   grant with a `cnf` names the key that has to be used;
 * one `resource`, unless the grant or the registration names exactly one.
 
-No client authentication is needed. An agent's own client may present a grant
+No client authentication is needed, and with no client the permissions the
+registration lists are the ones the grant may ask for. A request that names a
+client is also held to the permissions granted to that client. An agent's own client may present a grant
 about that agent and no other.
 
 An agent is known by the issuer and the `sub` together, with the tenant where
