@@ -249,14 +249,20 @@ impl ScopePolicy {
         if who.is_empty() {
             return out;
         }
+        // Asked at every administrator's request: the client is looked up
+        // once, and who defines a word only where the client holds it.
+        let held = self.clients.permissions_held_by(who);
+        if held.is_empty() {
+            return out;
+        }
         for (api, base, words) in API_PERMISSIONS.iter() {
             for word in words.iter() {
                 let id = format!("{}{}", base, word);
+                if !held.contains(&id) || out.iter().any(|o| o == word) {
+                    continue;
+                }
                 let defined = self.clients.permission_defined_by(&id);
-                if defined.as_deref() == Some(*api)
-                    && self.clients.holds_permission(who, &id)
-                    && !out.iter().any(|o| o == word)
-                {
+                if defined.as_deref() == Some(*api) {
                     out.push(word.to_string());
                 }
             }

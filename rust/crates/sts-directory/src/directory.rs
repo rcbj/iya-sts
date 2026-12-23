@@ -920,6 +920,29 @@ impl Directory {
             .collect()
     }
 
+    // A HOT PATH: every client a request names, so no span.
+    /// The entries of `ou=applications` filed under a value, in the store's
+    /// order.
+    pub fn applications_holding(
+        &self,
+        r: usize,
+        field: Field,
+        value: &str,
+    ) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let found = tree.entries.holding(field, value);
+        if found.is_empty() {
+            return Vec::new();
+        }
+        let within = normalize_dn(Some(&self.container(r, "ou=applications")));
+        let within = format!(",{within}");
+        let mut found = found;
+        found.retain(|(key, _)| key.ends_with(&within));
+        found.into_iter().map(|(_, e)| e).collect()
+    }
+
     /// The entries storing a certificate whose DER has this SHA-256, hex
     /// (`certificateHolders()`): all of them, since the caller asks whether
     /// there is exactly one.

@@ -131,7 +131,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    copy: crate::live_copy::LiveCopy,
+    pub(crate) copy: crate::live_copy::LiveCopy,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -478,6 +478,9 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
     fn list(&self) -> Vec<Json> {
         self.apps.list()
     }
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        self.apps.at_dn(dn)
+    }
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String> {
         self.roles.roles_of(&sts_registers::roles::Who::subject(
             kind == "application",
@@ -803,8 +806,7 @@ impl sts_oauth::used_assertions::UsedStore for StoreUsed {
             driver
                 .list_used_assertions(realm, asked)
                 .await
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| "the store holds no used assertions".into())
+                .map_err(|e| e.to_string())
         })
     }
 }

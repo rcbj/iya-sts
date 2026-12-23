@@ -355,13 +355,11 @@ impl View {
         let own = self.apps.get(&full);
         let local_name = !realm.is_empty() && realm == local;
         let mut listers: Vec<(String, Json)> = Vec::new();
-        for app in self.apps.list() {
+        let names = [full.as_str(), spn];
+        let names = if local_name { &names[..] } else { &names[..1] };
+        for app in self.apps.holding_any("krb5ServicePrincipalName", names) {
             let id = app["identifier"].as_str().unwrap_or("").to_string();
-            let lists =
-                values_of(app["fields"].get("krb5ServicePrincipalName"))
-                    .iter()
-                    .any(|v| *v == full || (local_name && v == spn));
-            if lists && id != full && !listers.iter().any(|(i, _)| *i == id) {
+            if id != full && !listers.iter().any(|(i, _)| *i == id) {
                 listers.push((id, app));
             }
         }
@@ -637,6 +635,9 @@ impl DelegationDirectory for Delegating {
     }
     fn list(&self) -> Vec<Json> {
         self.apps.list()
+    }
+    fn at_dn(&self, dn: &str) -> Option<Json> {
+        self.apps.at_dn(dn)
     }
     fn roles_of(&self, kind: &str, name: &str) -> Vec<String> {
         self.roles

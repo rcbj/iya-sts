@@ -668,6 +668,9 @@ mod tests {
 
     struct Realm;
     impl Clients for Realm {
+        fn permissions_held_by(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
         fn client_config_of(&self, client_id: &str) -> Json {
             if client_id == "narrow" {
                 json!({ "authorization_details_types": ["other"] })

@@ -377,11 +377,14 @@ impl ApplicationRegistry {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn load(&self, identifier: &str) -> Loaded {
         match self.read_application(identifier) {
-            Some(entry) => Loaded {
-                record: Record::from_attributes(&entry.attributes),
-                known: true,
-                entry: Some(entry),
-            },
+            Some(entry) => {
+                let item = self.item_of(entry);
+                Loaded {
+                    record: item.record,
+                    known: true,
+                    entry: Some(item.entry),
+                }
+            }
             None => Loaded {
                 record: Record::blank(identifier, self.label_for(identifier)),
                 known: false,
@@ -2861,8 +2864,9 @@ impl ApplicationRegistry {
             return Vec::new();
         }
         let named: Vec<String> = self
-            .listing_records()
+            .owned_by(std::slice::from_ref(&was))
             .into_iter()
+            .map(|i| i.record)
             .filter(|r| {
                 values_of(r.fields.get("appOwner"))
                     .iter()

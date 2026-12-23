@@ -10,6 +10,7 @@
 //! because every reader has to come by there: a check each of them had to
 //! remember would be missing from the next one written.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LockResult, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::Directory;
@@ -24,6 +25,7 @@ pub trait Layers: Send + Sync {
 pub struct SharedDirectory {
     tree: Mutex<Directory>,
     layers: OnceLock<Arc<dyn Layers>>,
+    records: AtomicU64,
 }
 
 impl From<Directory> for SharedDirectory {
@@ -31,6 +33,7 @@ impl From<Directory> for SharedDirectory {
         SharedDirectory {
             tree: Mutex::new(tree),
             layers: OnceLock::new(),
+            records: AtomicU64::new(0),
         }
     }
 }
@@ -42,6 +45,20 @@ impl SharedDirectory {
         if self.layers.set(layers).is_err() {
             tracing::debug!("the directory's layers are kept already.");
         }
+    }
+
+    // Hot path: one count.
+    /// A register built the record of one entry.
+    pub fn record_built(&self) {
+        self.records.fetch_add(1, Ordering::Relaxed);
+    }
+
+    // Hot path: one count.
+    /// How many records the registers over this directory have built: what a
+    /// request costs of them, which a test holds to be the same however many
+    /// entries there are.
+    pub fn records_built(&self) -> u64 {
+        self.records.load(Ordering::Relaxed)
     }
 
     // A HOT PATH: every read of a copy, so no span.

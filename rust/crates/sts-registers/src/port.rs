@@ -171,6 +171,15 @@ pub trait Applications: Send + Sync {
     fn set_owner_protected(&self, identifier: &str, flag: bool) -> Marked;
     /// `applications.ownerValues()`: every application's `appOwner` values.
     fn owner_values(&self) -> Vec<Vec<String>>;
+    /// Whether any of these, each in the form
+    /// [`crate::ownership::dn_key`] gives, is one of them: asked at every
+    /// administrator's request, so not of the whole list.
+    fn owned_by_any(&self, keys: &[String]) -> bool {
+        self.owner_values()
+            .iter()
+            .flatten()
+            .any(|dn| keys.contains(&crate::ownership::dn_key(dn)))
+    }
 }
 
 /// `mode.js`'s questions the registers ask, in a realm.

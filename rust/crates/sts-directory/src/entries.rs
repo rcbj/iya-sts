@@ -99,9 +99,47 @@ pub enum Field {
     /// A certificate sign-in binding (`stsCertificateBinding`), in its
     /// canonical form.
     CertificateBinding,
+    /// A value an application is found by, as written, behind the lower-case
+    /// name of its attribute and a colon ([`APPLICATION_VALUES`]); a
+    /// permission base in its canonical form ([`permission_base_key`]).
+    ApplicationValue,
+    /// The lower-case name of an attribute an application has a value of,
+    /// for the few that are asked for so ([`APPLICATION_HAS`]).
+    ApplicationHas,
 }
 
-const FIELDS: usize = 22;
+const FIELDS: usize = 24;
+
+/// The attributes [`Field::ApplicationValue`] files. An application is
+/// looked for by each at a request, so none may cost the number of them.
+pub const APPLICATION_VALUES: [&str; 7] = [
+    "oauthclientid",
+    "oauthaudience",
+    "wstrustappliesto",
+    "samlentityid",
+    "krb5serviceprincipalname",
+    "oauthassertionissuer",
+    "oauthsamlassertionissuer",
+];
+
+/// The attribute a permission's identifier begins with.
+pub const PERMISSION_BASE: &str = "oauthpermissionbaseuri";
+
+/// The attributes [`Field::ApplicationHas`] files.
+pub const APPLICATION_HAS: [&str; 1] = ["oauthauthorizationdetailstype"];
+
+/// A permission base as it is filed: the trimmed value, ending in `/`, `#`
+/// or `:`. Empty for one with nothing in it.
+// A HOT PATH: once per entry of a restore, so no span.
+pub fn permission_base_key(value: &str) -> String {
+    let text =
+        value.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if text.is_empty() || text.ends_with(['/', '#', ':']) {
+        text.to_string()
+    } else {
+        format!("{text}/")
+    }
+}
 
 /// The attribute [`Field::DecryptionKey`] files.
 const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
@@ -309,6 +347,20 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     }
     for v in entry.values("oauthclientid") {
         put(Field::ClientId, v.clone());
+    }
+    for a in APPLICATION_VALUES {
+        for v in entry.values(a) {
+            put(Field::ApplicationValue, format!("{a}:{v}"));
+        }
+    }
+    for v in entry.values(PERMISSION_BASE) {
+        let base = permission_base_key(v);
+        put(Field::ApplicationValue, format!("{PERMISSION_BASE}:{base}"));
+    }
+    for a in APPLICATION_HAS {
+        if !entry.values(a).is_empty() {
+            put(Field::ApplicationHas, a.to_string());
+        }
     }
     for a in POLICY_REFERENCES {
         if let Some(v) = entry.first(a).filter(|v| !v.trim().is_empty()) {
