@@ -23,6 +23,7 @@
 delete process.env.CONFIG_FILE;
 
 const chain = require('../oauth-oidc/agent_act_chain');
+const DelegationIndex = require('../common/agent_delegation_index');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
 
@@ -298,6 +299,7 @@ function countedEngine() {
   log.debug('Entering countedEngine().');
   const rows = new Map();
   const stats = { lists: 0 };
+  const index = new DelegationIndex();
   const store = {
     list: function () {
       stats.lists += 1;
@@ -307,8 +309,15 @@ function countedEngine() {
       });
       return out;
     },
+    // The store keeps the index, as the directory does.
+    find: function (by, value) {
+      return index.find(by, value).map(function (id) {
+        return rows.get(id);
+      });
+    },
     write: function (row) {
       rows.set(row.id, row);
+      index.put(row.id, row);
     },
     read: function (id) {
       let row = null;
@@ -576,8 +585,8 @@ function delegateIndex(t) {
     evilRows[1].delegator === SPONSOR,
     '9. the first delegator of the unrelated delegate stays first',
     JSON.stringify(ofEvil));
-  t.check(once - before <= 1 && after === once,
-    '9. the first delegatorsOf lists at most once and the rest do not',
+  t.check(once === before && after === before,
+    '9. delegatorsOf does not list the store',
     String(before) + ',' + String(once) + ',' + String(after));
   const listed = eng.list();
   const found = {};
@@ -924,5 +933,5 @@ module.exports = {
   name: 'agent_act_chain',
   describe: 'Grandchild act chain (#3028 section 7): stored ' +
     'delegation hops nested current-actor outside, not authority',
-  run: run
+  run: require('./tools/delegators_hold_all').during(run)
 };

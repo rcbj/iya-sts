@@ -302,6 +302,7 @@ const audit = require('../common/audit');
 // its own, carries an STS-LDAP-* code — see common/error_codes.js. A leaf.
 const errorCodes = require('../common/error_codes');
 const cacheRegistry = require('../common/cache_registry');
+const AgentDelegationIndex = require('../common/agent_delegation_index');
 // The PROXY protocol v2 reader (2026-09-14, #46), a LIBRARY: installed on the
 // net.Server and tls.Server ldapjs built, in listen().
 const proxyProtocol = require('../common/proxy_protocol');
@@ -1756,6 +1757,7 @@ function touchDirectory(dn, after, how) {
   noteServiceAccountsTouched(dn, after);
   noteUserHandlesTouched(dn, after);
   noteCertificatesTouched(dn, after);
+  noteDelegationsTouched(dn);
   // And any add holding names it asked first is told what this write
   // touched (#625).
   noteHeldNamesTouched(dn, after);
@@ -3844,6 +3846,101 @@ function noteGroupsTouched(dn, after) {
     return;
   }
   log.debug('Leaving noteGroupsTouched(). Not a group; the index stands.');
+}
+
+// ---------------------------------------------------------------------------
+// THE DELEGATION RELATIONSHIPS BY WHO THEY NAME (#3028).
+//
+// A token request asks "which relationship from this delegator to this
+// agent", and a revoke asks "which relationships hang off this one". Both are
+// answered from here rather than by a walk of ou=delegations, and from here
+// rather than from a map in `common/agent_delegations.ts`: that one was built
+// once, for every realm together, and never heard of a write another process
+// made. This is one index per realm, and `touchDirectory()` is what every
+// write calls: a local one, a replicated one and one that was taken back.
+//
+// A write only marks its key. The entry is read when somebody next looks, so
+// it does not matter whether the writer touches before or after it stores,
+// and each hit is the live entry. A write that does not say where it landed
+// (a rename, the seed, a restore) drops the index, and the next lookup reads
+// the container once.
+// ---------------------------------------------------------------------------
+const delegationIndexes = realms.keyed(function () {
+  return { index: null, container: '', marked: new Set() };
+});
+
+// More keys than this waiting to be read again and the container is read
+// whole instead: nobody has looked for a relationship in a long time.
+const DELEGATION_MARKS_MAX = LdapProperties.DELEGATION_MARKS_MAX;
+
+// Hot path (every write): no Entering/Leaving pair, the exception the code
+// style allows, stated as it requires.
+function noteDelegationsTouched(dn) {
+  if (!moduleLoaded) {
+    return;
+  }
+  const cache = delegationIndexes();
+  if (!cache.index) {
+    return;
+  }
+  if (dn === undefined || dn === null || dn === '') {
+    cache.index = null;
+    cache.marked.clear();
+    return;
+  }
+  const key = normalizeDn(dn);
+  if (!key.endsWith(',' + cache.container)) {
+    return;
+  }
+  cache.marked.add(key);
+  if (cache.marked.size > DELEGATION_MARKS_MAX) {
+    cache.index = null;
+    cache.marked.clear();
+  }
+}
+
+// One entry into the index, or out of it when it is gone.
+function fileDelegation(index, key, stored) {
+  log.debug('Entering fileDelegation().');
+  if (!stored) {
+    index.drop(key);
+    log.debug('Leaving fileDelegation(). Gone.');
+    return;
+  }
+  const first = function (name) {
+    return String((stored.attributes[name] || [])[0] || '');
+  };
+  index.put(key, {
+    delegator: first('stsdelegationdelegator'),
+    delegate: first('stsdelegationdelegate'),
+    sponsor: first('stsdelegationsponsor'),
+    parent: first('stsdelegationparent')
+  });
+  log.debug('Leaving fileDelegation().');
+}
+
+// This realm's index, brought up to every write so far.
+function delegationIndex() {
+  log.debug('Entering delegationIndex().');
+  const cache = delegationIndexes();
+  const container = normalizeDn(delegationsDn());
+  if (!cache.index || cache.container !== container) {
+    const index = new AgentDelegationIndex();
+    entriesUnder(delegationsDn()).forEach(function (stored) {
+      fileDelegation(index, normalizeDn(stored.dn), stored);
+    });
+    cache.index = index;
+    cache.container = container;
+    cache.marked.clear();
+    log.debug('Leaving delegationIndex(). Built.');
+    return index;
+  }
+  cache.marked.forEach(function (key) {
+    fileDelegation(cache.index, key, entries.get(key) || null);
+  });
+  cache.marked.clear();
+  log.debug('Leaving delegationIndex().');
+  return cache.index;
 }
 
 // Whether a write may have changed the service accounts (#759); see
@@ -16522,6 +16619,25 @@ function readDelegationEntry(cn) {
   return { dn: stored.dn, attributes: attributes };
 }
 
+// The relationships filed under one value: `by` and `value` are
+// `AgentDelegationIndex.find()`'s. Each is the entry as it is now.
+function findDelegationEntries(by, value) {
+  log.debug('Entering findDelegationEntries(). by=' + by);
+  const out = [];
+  delegationIndex().find(by, value).forEach(function (key) {
+    const stored = entries.get(key);
+    if (stored) {
+      const attributes = {};
+      Object.keys(stored.attributes || {}).forEach(function (name) {
+        attributes[name] = stored.attributes[name].slice(0);
+      });
+      out.push({ dn: stored.dn, attributes: attributes });
+    }
+  });
+  log.debug('Leaving findDelegationEntries(). ' + out.length + '.');
+  return out;
+}
+
 function writeDelegationEntry(cn, attributes) {
   log.debug('Entering writeDelegationEntry(). cn=' + cn);
   const dn = delegationEntryDn(cn);
@@ -16558,7 +16674,7 @@ function deleteDelegationEntry(cn) {
     return false;
   }
   entries.delete(normalizeDn(stored.dn));
-  touchDirectory();
+  touchDirectory(stored.dn);
   log.debug('Leaving deleteDelegationEntry().');
   return true;
 }
@@ -16893,6 +17009,7 @@ if (typeof credentials.setDirectory === 'function') {
     // per relationship. Revoke replaces that entry.
     listDelegationEntries: listDelegationEntries,
     readDelegationEntry: readDelegationEntry,
+    findDelegationEntries: findDelegationEntries,
     writeDelegationEntry: writeDelegationEntry,
     deleteDelegationEntry: deleteDelegationEntry,
     // A person's account ids at clients (#148), checked where used.
@@ -19386,6 +19503,9 @@ function readDelegationFacts(key) {
   const membership = groupsOfUser(stored.dn);
   log.debug('Leaving readDelegationFacts().');
   return { found: true, person: isPersonEntry(stored), dn: stored.dn,
+           // #3028: which application a delegator DN is, for what it holds.
+           application: String((stored.attributes.appidentifier ||
+             [''])[0] || ''),
            username: isPersonEntry(stored) ? usernameOfEntry(stored) : '',
            // #186: the person's own subject, for a may_act naming them.
            sub: isPersonEntry(stored) ? 'urn:uuid:' + entryUuidOf(stored) : '',

@@ -28,6 +28,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const delegations = require('../common/agent_delegations');
 const agents = require('../common/agents');
@@ -44,6 +45,7 @@ const PERSON_URN = 'urn:uuid:00000000-0000-4000-8000-0000000000bb';
 function row(delegator, delegate, status) {
   log.debug('Entering row().');
   const body = {
+    id: nodeCrypto.randomUUID(),
     delegator: delegator,
     delegate: delegate,
     status: status
@@ -175,6 +177,7 @@ function run(t) {
   log.debug('Entering run().');
   const previousOf = delegations.delegatorsOf;
   const previousList = delegations.list;
+  const previousLive = delegations.liveById;
   const state = {
     calls: [],
     lists: 0,
@@ -202,6 +205,13 @@ function run(t) {
         relationships: state.rows
       };
     };
+    delegations.liveById = function (id) {
+      const kept = state.rows.filter(function (one) {
+        return one.id === id;
+      })[0];
+      return kept ? { ok: true, authority: false, relationship: kept }
+        : { ok: false, errors: ['none'] };
+    };
     t.check(typeof grants.relationshipFor === 'function',
       'fixture: relationshipFor is on the instance',
       typeof grants.relationshipFor);
@@ -212,6 +222,7 @@ function run(t) {
   } finally {
     delegations.delegatorsOf = previousOf;
     delegations.list = previousList;
+    delegations.liveById = previousLive;
   }
   t.check(delegations.delegatorsOf === previousOf &&
     delegations.list === previousList,

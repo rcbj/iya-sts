@@ -206,6 +206,19 @@ function byValue(name, b, m, t) {
      countOf(t) > 1);
 }
 
+// Whether another process REVOKED a delegation this one changed at the same
+// time (#3028). A revoke is not undone, so a suspend or a resume that lost
+// the race takes the stored status, and the history that says who revoked
+// it, instead of making the relationship live again. Hot path, as above.
+const DELEGATION_STATUS = 'stsdelegationstatus';
+const DELEGATION_END = [DELEGATION_STATUS, 'stsdelegationhistory'];
+
+function revokedElsewhere(name, m, t) {
+  return DELEGATION_END.indexOf(name) >= 0 &&
+    listOf(t[DELEGATION_STATUS])[0] === 'revoked' &&
+    listOf(m[DELEGATION_STATUS])[0] !== 'revoked';
+}
+
 function mergeAttributes(base, mine, theirs) {
   const b = (base && base.attributes) || {};
   const m = (mine && mine.attributes) || {};
@@ -233,6 +246,8 @@ function mergeAttributes(base, mine, theirs) {
       value = t[name] !== undefined ? t[name] : m[name];
     } else if (byValue(name, b[name], m[name], t[name])) {
       value = mergeValues(b[name], m[name], t[name]);
+    } else if (revokedElsewhere(name, m, t)) {
+      value = t[name];
     } else {
       value = m[name];
     }

@@ -26338,6 +26338,14 @@ const CODES = [
       'active: it is pending, suspended, expired, revoked, terminated or ' +
       'not in the register (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0330',
+    summary: 'The delegation register could not be read, so a delegation ' +
+      'was refused (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0331',
+    summary: 'The delegator of a delegation is missing from the realm\'s ' +
+      'directory, disabled, or its authority could not be read (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

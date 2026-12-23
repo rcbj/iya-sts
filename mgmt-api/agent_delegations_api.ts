@@ -17,8 +17,9 @@
 //
 // THE CALLER is the subject of the presented token, and only for
 // `admin:write`. The delegator, the delegate and the sponsor stay in
-// the body. `heldScopes` is the body's list; this door does not invent
-// one from the requested scopes. The engine's `authority` is forwarded
+// the body. What the delegator holds is the engine's to find out;
+// `heldScopes` in the body only takes away. The engine's `authority` is
+// forwarded
 // and is false: a relationship is not a grant of authority.
 //
 // A presented token without admin:write is refused here, in every mode,
@@ -60,6 +61,7 @@ const WRITE_CODE = 'STS-AGENT-0071';
 const UNKNOWN_CODE = 'STS-AGENT-0180';
 const STORE_CODE = 'STS-AGENT-0181';
 const NAME_CODE = 'STS-AGENT-0182';
+const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STORE = 'The delegation could not be stored.';
 const NAME = 'Name the relationship.';
 const ACTIONS = ['grant', 'suspend', 'resume', 'revoke'];
@@ -508,7 +510,8 @@ class AgentDelegationsApi {
             const result = self.perform(action, body);
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
-              const status = code === STORE_CODE ?
+              const status = [STORE_CODE, UNREADABLE_CODE]
+                .indexOf(code) >= 0 ?
                 HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST;
               self.sendRefusal(res, code,
                 (result && result.errors) || [STORE], status);

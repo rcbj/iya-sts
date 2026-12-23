@@ -38,27 +38,45 @@
 //
 // INTERSECT RETURNS THE OVERLAP ONLY. An empty overlap is a refusal. It
 // is not the caller's requested set. payroll.pay against a payroll.read
-// relationship is empty. At write, a scope the delegator does not hold is
-// refused; the caller passes that set as heldScopes, and it is not stored.
-// At use, intersect runs again, so a scope dropped from heldScopes after
-// the write is an empty overlap.
+// relationship is empty.
 //
-// THE STORE is the constructor argument { list, write, read, delete }.
-// A caller-supplied store is never replaced, and it is not capped. With
-// no store, a call uses the directory hooks over ou=delegations when
-// they are installed, and otherwise a Map capped at 10000. Only an
-// expired or revoked row of that Map is evicted, oldest first, and a
-// new live row is never refused merely because dead rows filled the
-// cap. A directory row is not evicted. Revoke replaces the entry. The
-// indexes live on the instance. Nothing here is a module-global
-// array. The delegate index maps an identity to the ids of rows whose
-// delegate is that party, in store order, then newly written ids.
-// delegatorsOf reads it. The delegator index is that map for the
-// delegator, and delegatesOf reads it. A delegator that is not a
-// party is not filed. The sponsor index uses the same party identity,
-// and sponsoredBy reads it. A row with no sponsor party is not filed.
-// A client id is not a party. The lists are not filtered, and none of
-// them is authority.
+// WHAT THE DELEGATOR HOLDS IS READ FROM THIS SERVICE'S RECORDS, at the
+// write and again at every use (`common/delegator_authority.ts`). A person
+// or an application is asked; an agent holds what was delegated to it, so
+// its answer is the root delegator's, less what each hop above left out.
+// live() and liveById() answer a relationship narrowed to that, and refuse
+// one that has scopes and none of them held. The stored row keeps what was
+// granted: giving the role back gives the scope back. `heldScopes` in a
+// grant's body may only take away from that answer. It is not stored.
+//
+// THE LIMITS ARE CHECKED AGAIN AT USE, against each parent as it is stored
+// now. A row that reached the directory another way than grant() is held to
+// the same rules. A chain is at most DEPTH_MAX hops.
+//
+// THE STORE is the constructor argument { list, write, read, delete }, and
+// optionally find. A caller-supplied store is never replaced, and it is not
+// capped. With no store, a call uses the directory hooks over
+// ou=delegations when they are installed, and otherwise a Map per realm
+// capped at 10000. Only an expired or revoked row of that Map is evicted,
+// oldest first, and a new live row is never refused merely because dead
+// rows filled the cap. A directory row is not evicted; `ldap.maxEntries`
+// bounds the directory. Revoke replaces the entry.
+//
+// THIS MODULE KEEPS NO INDEX. The store answers find(), because only the
+// store sees every write: several processes and every realm write rows, and
+// an index kept here missed all but this process's own. A store with no
+// find() is listed and filtered. A store that cannot be read is a refusal,
+// never an empty register.
+//
+// TWO PROCESSES MAY GRANT ONE ORDERED PAIR AT ONCE, and both rows are then
+// stored. Every process picks the same one, the lowest id among those that
+// are active or suspended, and the other is not live. Revoking either
+// revokes both, so the second does not take the first one's place. A
+// revoke that races a suspend or a resume wins
+// (`persistence/directory_merge.js`).
+//
+// delegatorsOf, delegatesOf and sponsoredBy are not filtered by status, and
+// none of them is authority.
 //
 // Parties are syntactic. A person, a group, an application, an agent
 // urn:uuid, or a DN whose immediate parent RDN is exactly ou=agents.
@@ -66,13 +84,17 @@
 // looked up. The directory store calls the delegation hooks. It does
 // not resolve a party through the directory.
 //
-// STS-AGENT-0072 through STS-AGENT-0081 are the relationship refusals.
+// STS-AGENT-0072 through STS-AGENT-0081 are the relationship refusals, with
+// STS-AGENT-0330 and STS-AGENT-0331.
 // STS-AGENT-0071 is the presented-token scope refusal and is not used
 // here.
 // ---------------------------------------------------------------------------
 
 import nodeCrypto = require('crypto');
 import helpers = require('./helpers');
+import realms = require('./realms');
+import AgentDelegationIndex = require('./agent_delegation_index');
+import RevokingWrites = require('./revoking_writes');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
 import InstanceSlot = require('./instance_slot');
@@ -90,6 +112,8 @@ const EXPIRED_CODE = 'STS-AGENT-0077';
 const NO_EXPIRY_CODE = 'STS-AGENT-0078';
 const HELD_CODE = 'STS-AGENT-0079';
 const EMPTY_CODE = 'STS-AGENT-0080';
+const UNREADABLE_CODE = 'STS-AGENT-0330';
+const STANDING_CODE = 'STS-AGENT-0331';
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
 const PARTY = 'That party is not a person, a group, an application, ' +
@@ -109,18 +133,10 @@ const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
 const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
+const UNREADABLE = 'The delegations could not be read.';
+const STANDING = 'The delegator is not an enabled entry of this realm.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const URN_PREFIX = 'urn:uuid:';
-
-const KINDS: Record<string, string> = {
-  'ou=users': 'person',
-  'ou=groups': 'group',
-  'ou=applications': 'application',
-  'ou=agents': 'agent'
-};
-
 const RANKS: Record<string, number> = {
   none: 0,
   ciba: 1,
@@ -174,6 +190,14 @@ interface Store {
   read(id: string): Row | null;
   delete(id: string): void;
   size?(): number;
+  // The rows filed under one value, as `AgentDelegationIndex.find()` takes
+  // it. Left out, the store is listed and filtered.
+  find?(by: string, value: string): Row[];
+}
+
+interface Authority {
+  holding(party: Party, scopes: string[], operations: string[]):
+    { stands: boolean; scopes: string[]; operations: string[] };
 }
 
 interface Deps {
@@ -183,6 +207,7 @@ interface Deps {
     tag(code: string): string;
   };
   store: Store | null;
+  authority: Authority;
 }
 
 /**
@@ -194,6 +219,7 @@ interface Deps {
  */
 class MemoryStore {
   private readonly rows = new Map<string, Row>();
+  private readonly index = new AgentDelegationIndex();
 
   /**
    * @param log - the instance logger
@@ -222,7 +248,26 @@ class MemoryStore {
   write(row: Row): void {
     this.log.debug("Entering MemoryStore.write().");
     this.rows.set(row.id, JSON.parse(JSON.stringify(row)));
+    this.index.put(row.id, row);
     this.log.debug("Leaving MemoryStore.write().");
+  }
+
+  /**
+   * @param by - what to find by
+   * @param value - the value filed under
+   * @returns a clone of each row
+   */
+  find(by: string, value: string): Row[] {
+    this.log.debug("Entering MemoryStore.find().");
+    const out: Row[] = [];
+    this.index.find(by, value).forEach((id) => {
+      const row = this.read(id);
+      if (row) {
+        out.push(row);
+      }
+    });
+    this.log.debug("Leaving MemoryStore.find().");
+    return out;
   }
 
   /**
@@ -247,6 +292,7 @@ class MemoryStore {
   delete(id: string): void {
     this.log.debug("Entering MemoryStore.delete().");
     this.rows.delete(id);
+    this.index.drop(id);
     this.log.debug("Leaving MemoryStore.delete().");
   }
 
@@ -287,7 +333,7 @@ class DirectoryStore {
   }
 
   /**
-   * The directory store when the four hooks are installed, or null.
+   * The directory store when the five hooks are installed, or null.
    * One instance is reused. The hooks read the realm that is current
    * when they are called, so the instance does not cache entries.
    *
@@ -305,6 +351,7 @@ class DirectoryStore {
       ready = !!installed &&
         typeof installed.listDelegationEntries === 'function' &&
         typeof installed.readDelegationEntry === 'function' &&
+        typeof installed.findDelegationEntries === 'function' &&
         typeof installed.writeDelegationEntry === 'function' &&
         typeof installed.deleteDelegationEntry === 'function';
     } catch (e) {
@@ -479,8 +526,29 @@ class DirectoryStore {
    */
   list(): Row[] {
     this.log.debug("Entering DirectoryStore.list().");
-    const entries = this.credentials.delegationStore(
-      'listDelegationEntries', []) || [];
+    const out = this.rowsFrom(this.credentials.delegationStore(
+      'listDelegationEntries', []));
+    this.log.debug("Leaving DirectoryStore.list().");
+    return out;
+  }
+
+  /**
+   * The rows the directory filed under one value, in the current realm.
+   *
+   * @param by - what to find by
+   * @param value - the value filed under
+   * @returns a clone of each row
+   */
+  find(by: string, value: string): Row[] {
+    this.log.debug("Entering DirectoryStore.find().");
+    const out = this.rowsFrom(this.credentials.delegationStore(
+      'findDelegationEntries', [by, value]));
+    this.log.debug("Leaving DirectoryStore.find().");
+    return out;
+  }
+
+  private rowsFrom(entries: Json): Row[] {
+    this.log.debug("Entering DirectoryStore.rowsFrom().");
     const out: Row[] = [];
     const rows = Array.isArray(entries) ? entries : [];
     for (let i = 0; i < rows.length; i++) {
@@ -489,7 +557,7 @@ class DirectoryStore {
         out.push(JSON.parse(JSON.stringify(row)));
       }
     }
-    this.log.debug("Leaving DirectoryStore.list().");
+    this.log.debug("Leaving DirectoryStore.rowsFrom().");
     return out;
   }
 
@@ -560,29 +628,17 @@ class AgentDelegations {
    */
   static readonly HISTORY_MAX = 16;
 
+  /**
+   * The most hops one chain may have, and so the most rows a use reads.
+   * `common/agents.ts` issues nothing on a longer one.
+   */
+  static readonly DEPTH_MAX = 64;
+
   private readonly deps: Deps;
   private readonly explicit: boolean;
-  private memory: MemoryStore | null = null;
-  private backing: 'memory' | 'directory' | 'explicit' = 'memory';
-  private readonly pairs = new Map<string, string>();
-  private readonly children = new Map<string, Set<string>>();
-  /**
-   * Delegate identity to relationship ids. Store order, then ids
-   * written after the index was built. It grants nothing.
-   */
-  private readonly byDelegate = new Map<string, string[]>();
-  /**
-   * Delegator identity to relationship ids, the same order. A
-   * delegator that is not a party is not filed. It grants nothing.
-   */
-  private readonly byDelegator = new Map<string, string[]>();
-  /**
-   * Sponsor identity to relationship ids, the same order. The key is
-   * the party identity, which is what a sponsor comparison uses. A
-   * row with no sponsor party is not filed. It grants nothing.
-   */
-  private readonly bySponsor = new Map<string, string[]>();
-  private indexed = false;
+  // For a process with no directory, which no running service is.
+  private readonly memory = realms.keyed(
+    () => new MemoryStore(this.deps.log));
   private seq = 0;
 
   /**
@@ -592,24 +648,25 @@ class AgentDelegations {
    *   otherwise.
    */
   constructor(given?: Deps | Store |
-      { log: Log, errorCodes: Deps['errorCodes'] } | null) {
+      Partial<Deps> | null) {
     helpers.log.debug("Entering AgentDelegations.constructor().");
     const base = AgentDelegations.defaultDeps();
     if (!given) {
       this.deps = {
         log: base.log,
         errorCodes: base.errorCodes,
-        store: null
+        store: null,
+        authority: base.authority
       };
       this.explicit = false;
     } else if (AgentDelegations.isStore(given)) {
       this.deps = {
         log: base.log,
         errorCodes: base.errorCodes,
-        store: given
+        store: given,
+        authority: base.authority
       };
       this.explicit = true;
-      this.backing = 'explicit';
     } else {
       const form = given as Partial<Deps>;
       const log = form.log || base.log;
@@ -617,12 +674,10 @@ class AgentDelegations {
       this.deps = {
         log: log,
         errorCodes: form.errorCodes || base.errorCodes,
-        store: store
+        store: store,
+        authority: form.authority || base.authority
       };
       this.explicit = !!store;
-      if (store) {
-        this.backing = 'explicit';
-      }
     }
     helpers.log.debug("Leaving AgentDelegations.constructor().");
   }
@@ -632,11 +687,17 @@ class AgentDelegations {
    * uses the directory hooks when they exist, and the capped Map
    * otherwise. Credentials are required only on that call.
    *
-   * @returns the logger and the error codes
+   * @returns the logger, the error codes and what reads a delegator's
+   *   authority, which is required when it is first asked
    */
-  static defaultDeps(): { log: Log, errorCodes: Deps['errorCodes'] } {
+  static defaultDeps(): Deps {
     helpers.log.debug("Entering AgentDelegations.defaultDeps().");
-    const deps = { log: helpers.log, errorCodes: errorCodes };
+    const authority: Authority = {
+      holding: (party, scopes, operations) =>
+        require('./delegator_authority').holding(party, scopes, operations)
+    };
+    const deps = { log: helpers.log, errorCodes: errorCodes, store: null,
+                   authority: authority };
     helpers.log.debug("Leaving AgentDelegations.defaultDeps().");
     return deps;
   }
@@ -671,8 +732,7 @@ class AgentDelegations {
    * The store this call writes. A caller-supplied store is never
    * replaced. Otherwise the directory hooks win when they are
    * installed, and the capped Map is what a test with no directory
-   * keeps. Switching store clears the index, which was built from
-   * the previous one.
+   * keeps.
    *
    * @returns the store
    */
@@ -685,151 +745,23 @@ class AgentDelegations {
     }
     const directory = DirectoryStore.open(log);
     if (directory) {
-      if (this.backing !== 'directory') {
-        this.backing = 'directory';
-        this.indexed = false;
-      }
       log.debug("Leaving AgentDelegations.activeStore(). Directory.");
       return directory;
     }
-    if (this.backing === 'directory') {
-      this.indexed = false;
-    }
-    this.backing = 'memory';
-    if (!this.memory) {
-      this.memory = new MemoryStore(log);
-    }
     log.debug("Leaving AgentDelegations.activeStore(). Map.");
-    return this.memory;
+    return this.memory();
   }
 
   /**
-   * Splits a DN on unescaped commas.
-   *
-   * @param dn - the distinguished name
-   * @returns the RDNs, untrimmed
-   */
-  static rdns(dn: string): string[] {
-    helpers.log.debug("Entering AgentDelegations.rdns().");
-    const parts: string[] = [];
-    let cur = '';
-    for (let i = 0; i < dn.length; i++) {
-      const ch = dn.charAt(i);
-      if (ch === '\\' && i + 1 < dn.length) {
-        cur += ch + dn.charAt(i + 1);
-        i += 1;
-      } else if (ch === ',') {
-        parts.push(cur);
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    parts.push(cur);
-    helpers.log.debug("Leaving AgentDelegations.rdns().");
-    return parts;
-  }
-
-  /**
-   * The type=value form of one RDN, lower case, or ''.
-   *
-   * @param rdn - one RDN
-   * @returns the normalised RDN
-   */
-  static rdnKey(rdn: string): string {
-    helpers.log.debug("Entering AgentDelegations.rdnKey().");
-    const eq = rdn.indexOf('=');
-    if (eq < 0) {
-      helpers.log.debug("Leaving AgentDelegations.rdnKey(). None.");
-      return '';
-    }
-    const type = rdn.slice(0, eq).trim().toLowerCase();
-    const value = rdn.slice(eq + 1).trim().toLowerCase();
-    const key = type + '=' + value;
-    helpers.log.debug("Leaving AgentDelegations.rdnKey().");
-    return key;
-  }
-
-  /**
-   * A delegator or a delegate. Null when the text is a client id, a DN
-   * under any other OU, or not a name at all. The second RDN decides:
-   * ou=users, ou=groups, ou=applications, or exactly ou=agents. A DN
-   * whose second RDN is ou=users is a person even when a later RDN is
-   * ou=agents.
+   * A delegator or a delegate, as `AgentDelegationIndex.party()` reads it.
    *
    * @param value - the caller's text
    * @returns the party, or null
    */
   static party(value: unknown): Party | null {
     helpers.log.debug("Entering AgentDelegations.party().");
-    if (typeof value !== 'string') {
-      helpers.log.debug("Leaving AgentDelegations.party(). Not text.");
-      return null;
-    }
-    const text = value.trim();
-    if (!text) {
-      helpers.log.debug("Leaving AgentDelegations.party(). Empty.");
-      return null;
-    }
-    const lower = text.toLowerCase();
-    if (lower.indexOf(URN_PREFIX) === 0) {
-      const id = lower.slice(URN_PREFIX.length);
-      if (!UUID.test(id)) {
-        helpers.log.debug("Leaving AgentDelegations.party(). Bad urn.");
-        return null;
-      }
-      const party = {
-        kind: 'agent',
-        text: URN_PREFIX + id,
-        identity: 'agent:' + id
-      };
-      helpers.log.debug("Leaving AgentDelegations.party(). Urn.");
-      return party;
-    }
-    if (text.indexOf('=') < 0 || text.indexOf(',') < 0) {
-      helpers.log.debug("Leaving AgentDelegations.party(). Not a DN.");
-      return null;
-    }
-    const parts = AgentDelegations.rdns(text);
-    if (parts.length < 2) {
-      helpers.log.debug("Leaving AgentDelegations.party(). Short.");
-      return null;
-    }
-    const second = AgentDelegations.rdnKey(parts[1]);
-    const kind = KINDS[second];
-    if (!kind) {
-      helpers.log.debug("Leaving AgentDelegations.party(). Other OU.");
-      return null;
-    }
-    const normalized = parts.map(function (part: string): string {
-      return AgentDelegations.rdnKey(part);
-    }).join(',');
-    let identity = kind + ':' + normalized;
-    if (kind === 'agent') {
-      const first = AgentDelegations.rdnKey(parts[0]);
-      const eq = first.indexOf('=');
-      const cn = eq < 0 ? '' : first.slice(eq + 1);
-      if (UUID.test(cn)) {
-        identity = 'agent:' + cn.toLowerCase();
-      }
-    }
-    const party = { kind: kind, text: text, identity: identity };
-    helpers.log.debug("Leaving AgentDelegations.party(). " + kind);
-    return party;
-  }
-
-  /**
-   * The directional key. The reverse pair is a different key.
-   *
-   * @param from - the delegator
-   * @param to - the delegate
-   * @returns the key
-   */
-  static pairKey(from: Party, to: Party): string {
-    helpers.log.debug("Entering AgentDelegations.pairKey().");
-    const key = from.identity + '\n' + to.identity;
-    helpers.log.debug("Leaving AgentDelegations.pairKey().");
-    return key;
+    helpers.log.debug("Leaving AgentDelegations.party().");
+    return AgentDelegationIndex.party(value);
   }
 
   /**
@@ -974,26 +906,42 @@ class AgentDelegations {
   }
 
   /**
-   * @returns every row, or an empty list when the store throws
+   * The rows filed under one value, whatever their status. A store that
+   * cannot be read throws: an empty answer would read as "no delegation"
+   * to a revoke, which would then revoke nothing.
+   *
+   * @param by - `delegator`, `delegate`, `sponsor`, `parent` or `pair`
+   * @param value - what they are filed under
+   * @returns the rows
    */
-  private readAll(): Row[] {
+  private lookup(by: string, value: string): Row[] {
     const { log } = this.deps;
-    log.debug("Entering AgentDelegations.readAll().");
-    try {
-      const rows = this.activeStore().list();
-      if (!Array.isArray(rows)) {
-        log.debug("Leaving AgentDelegations.readAll(). Not a list.");
-        return [];
-      }
-      log.debug("Leaving AgentDelegations.readAll().");
-      return rows;
-    } catch (e) {
-      const err = e as { message?: string };
-      log.debug("Caught in AgentDelegations.readAll(): " +
-        ((err && err.message) || e));
-      log.debug("Leaving AgentDelegations.readAll(). Threw.");
-      return [];
-    }
+    log.debug("Entering AgentDelegations.lookup(). " + by);
+    const store = this.activeStore();
+    const rows = store.find ? store.find(by, value) :
+      store.list().filter(function (row) {
+        const keys: Record<string, string> =
+          AgentDelegationIndex.keysOf(row || {});
+        return keys[by] === value;
+      });
+    log.debug("Leaving AgentDelegations.lookup(). " + rows.length);
+    return rows;
+  }
+
+  /**
+   * The register could not be read.
+   *
+   * @param where - the method, for the log
+   * @param e - what was thrown
+   * @returns the refusal
+   */
+  private unreadable(where: string, e: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.unreadable().");
+    log.debug("Caught in AgentDelegations." + where + "(): " +
+      ((e && (e as Error).message) || e));
+    log.debug("Leaving AgentDelegations.unreadable().");
+    return this.refuse(UNREADABLE_CODE, UNREADABLE);
   }
 
   /**
@@ -1002,35 +950,8 @@ class AgentDelegations {
   private writeRow(row: Row): void {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.writeRow().");
-    try {
-      this.activeStore();
-      let oldDelegator = '';
-      let oldDelegate = '';
-      let oldSponsor = '';
-      let had = false;
-      if (this.indexed && row && row.id) {
-        const prior = this.readRow(row.id);
-        if (prior) {
-          oldDelegator = String(prior.delegator || '');
-          oldDelegate = String(prior.delegate || '');
-          oldSponsor = String(prior.sponsor || '');
-          had = true;
-        }
-      }
-      this.activeStore().write(row);
-      if (had && this.indexed) {
-        const stored = this.readRow(row.id) || row;
-        this.moveSides(row.id, oldDelegator, oldDelegate, oldSponsor,
-          stored);
-      }
-      log.debug("Leaving AgentDelegations.writeRow().");
-    } catch (e) {
-      const err = e as { message?: string };
-      log.debug("Caught in AgentDelegations.writeRow(): " +
-        ((err && err.message) || e));
-      log.debug("Leaving AgentDelegations.writeRow(). Threw.");
-      throw e;
-    }
+    this.activeStore().write(row);
+    log.debug("Leaving AgentDelegations.writeRow().");
   }
 
   /**
@@ -1039,359 +960,8 @@ class AgentDelegations {
   private removeRow(id: string): void {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.removeRow().");
-    try {
-      this.activeStore().delete(id);
-      log.debug("Leaving AgentDelegations.removeRow().");
-    } catch (e) {
-      const err = e as { message?: string };
-      log.debug("Caught in AgentDelegations.removeRow(): " +
-        ((err && err.message) || e));
-      log.debug("Leaving AgentDelegations.removeRow(). Threw.");
-      throw e;
-    }
-  }
-
-  /**
-   * How many rows the store holds. The internal Map answers in constant
-   * time; a caller-supplied store is counted from list().
-   *
-   * @returns the count
-   */
-  private count(): number {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.count().");
-    const store = this.activeStore();
-    if (typeof store.size === 'function') {
-      const count = store.size();
-      log.debug("Leaving AgentDelegations.count().");
-      return count;
-    }
-    const count = this.readAll().length;
-    log.debug("Leaving AgentDelegations.count().");
-    return count;
-  }
-
-  /**
-   * Builds the pair, parent, delegate, delegator, and sponsor indexes
-   * from the store, once. Later writes update them. A hop does not
-   * list the store.
-   */
-  private ensure(): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.ensure().");
-    this.activeStore();
-    if (this.indexed) {
-      log.debug("Leaving AgentDelegations.ensure(). Warm.");
-      return;
-    }
-    this.pairs.clear();
-    this.children.clear();
-    this.byDelegate.clear();
-    this.byDelegator.clear();
-    this.bySponsor.clear();
-    const rows = this.readAll();
-    for (let i = 0; i < rows.length; i++) {
-      this.remember(rows[i]);
-      this.link(rows[i]);
-      this.indexDelegate(rows[i]);
-      this.indexDelegator(rows[i]);
-      this.indexSponsor(rows[i]);
-    }
-    this.indexed = true;
-    log.debug("Leaving AgentDelegations.ensure().");
-  }
-
-  /**
-   * @param row - the stored row
-   * @returns the directional key, or null when a party does not parse
-   */
-  private keyOf(row: Row): string | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.keyOf().");
-    const from = AgentDelegations.party(row && row.delegator);
-    const to = AgentDelegations.party(row && row.delegate);
-    if (!from || !to) {
-      log.debug("Leaving AgentDelegations.keyOf(). None.");
-      return null;
-    }
-    const key = AgentDelegations.pairKey(from, to);
-    log.debug("Leaving AgentDelegations.keyOf().");
-    return key;
-  }
-
-  /**
-   * @param row - the row to index
-   */
-  private remember(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.remember().");
-    const key = this.keyOf(row);
-    if (key) {
-      this.pairs.set(key, row.id);
-    }
-    log.debug("Leaving AgentDelegations.remember().");
-  }
-
-  /**
-   * @param row - the row to drop from the pair index
-   */
-  private forget(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.forget().");
-    const key = this.keyOf(row);
-    if (key && this.pairs.get(key) === row.id) {
-      this.pairs.delete(key);
-    }
-    log.debug("Leaving AgentDelegations.forget().");
-  }
-
-  /**
-   * Records the row under its delegate's identity. A party that does
-   * not parse is not indexed. The same id is not recorded twice, and
-   * a new id is appended so the first stays first.
-   *
-   * @param row - the stored row
-   */
-  private indexDelegate(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.indexDelegate().");
-    const to = AgentDelegations.party(row && row.delegate);
-    if (!to || !row.id) {
-      log.debug("Leaving AgentDelegations.indexDelegate(). None.");
-      return;
-    }
-    let ids = this.byDelegate.get(to.identity);
-    if (!ids) {
-      ids = [];
-      this.byDelegate.set(to.identity, ids);
-    }
-    if (ids.indexOf(row.id) < 0) {
-      ids.push(row.id);
-    }
-    log.debug("Leaving AgentDelegations.indexDelegate().");
-  }
-
-  /**
-   * Drops the row's id from the delegate index. A missing id is left
-   * alone. The remaining ids keep their order.
-   *
-   * @param row - the row being removed
-   */
-  private dropDelegate(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.dropDelegate().");
-    const to = AgentDelegations.party(row && row.delegate);
-    if (!to) {
-      log.debug("Leaving AgentDelegations.dropDelegate(). None.");
-      return;
-    }
-    const ids = this.byDelegate.get(to.identity);
-    if (!ids) {
-      log.debug("Leaving AgentDelegations.dropDelegate(). Missing.");
-      return;
-    }
-    const at = ids.indexOf(row.id);
-    if (at >= 0) {
-      ids.splice(at, 1);
-    }
-    if (ids.length === 0) {
-      this.byDelegate.delete(to.identity);
-    }
-    log.debug("Leaving AgentDelegations.dropDelegate().");
-  }
-
-  /**
-   * Records the row under its delegator's identity. A party that does
-   * not parse is not indexed. The same id is not recorded twice, and
-   * a new id is appended so the first stays first.
-   *
-   * @param row - the stored row
-   */
-  private indexDelegator(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.indexDelegator().");
-    const from = AgentDelegations.party(row && row.delegator);
-    if (!from || !row.id) {
-      log.debug("Leaving AgentDelegations.indexDelegator(). None.");
-      return;
-    }
-    let ids = this.byDelegator.get(from.identity);
-    if (!ids) {
-      ids = [];
-      this.byDelegator.set(from.identity, ids);
-    }
-    if (ids.indexOf(row.id) < 0) {
-      ids.push(row.id);
-    }
-    log.debug("Leaving AgentDelegations.indexDelegator().");
-  }
-
-  /**
-   * Drops the row's id from the delegator index. A missing id is left
-   * alone. The remaining ids keep their order.
-   *
-   * @param row - the row being removed, or the previous delegator
-   */
-  private dropDelegator(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.dropDelegator().");
-    const from = AgentDelegations.party(row && row.delegator);
-    if (!from) {
-      log.debug("Leaving AgentDelegations.dropDelegator(). None.");
-      return;
-    }
-    const ids = this.byDelegator.get(from.identity);
-    if (!ids) {
-      log.debug("Leaving AgentDelegations.dropDelegator(). Missing.");
-      return;
-    }
-    const at = ids.indexOf(row.id);
-    if (at >= 0) {
-      ids.splice(at, 1);
-    }
-    if (ids.length === 0) {
-      this.byDelegator.delete(from.identity);
-    }
-    log.debug("Leaving AgentDelegations.dropDelegator().");
-  }
-
-  /**
-   * Records the row under its sponsor's identity. A row with no
-   * sponsor party is not filed. The same id is not recorded twice,
-   * and a new id is appended so the first stays first.
-   *
-   * @param row - the stored row
-   */
-  private indexSponsor(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.indexSponsor().");
-    const sponsor = AgentDelegations.party(row && row.sponsor);
-    if (!sponsor || !row.id) {
-      log.debug("Leaving AgentDelegations.indexSponsor(). None.");
-      return;
-    }
-    let ids = this.bySponsor.get(sponsor.identity);
-    if (!ids) {
-      ids = [];
-      this.bySponsor.set(sponsor.identity, ids);
-    }
-    if (ids.indexOf(row.id) < 0) {
-      ids.push(row.id);
-    }
-    log.debug("Leaving AgentDelegations.indexSponsor().");
-  }
-
-  /**
-   * Drops the row's id from the sponsor index. A missing id is left
-   * alone. The remaining ids keep their order.
-   *
-   * @param row - the row being removed, or the previous sponsor
-   */
-  private dropSponsor(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.dropSponsor().");
-    const sponsor = AgentDelegations.party(row && row.sponsor);
-    if (!sponsor) {
-      log.debug("Leaving AgentDelegations.dropSponsor(). None.");
-      return;
-    }
-    const ids = this.bySponsor.get(sponsor.identity);
-    if (!ids) {
-      log.debug("Leaving AgentDelegations.dropSponsor(). Missing.");
-      return;
-    }
-    const at = ids.indexOf(row.id);
-    if (at >= 0) {
-      ids.splice(at, 1);
-    }
-    if (ids.length === 0) {
-      this.bySponsor.delete(sponsor.identity);
-    }
-    log.debug("Leaving AgentDelegations.dropSponsor().");
-  }
-
-  /**
-   * Moves one row when a write changes a party. The same identity is
-   * left where it is: dropping and filing again would put a status
-   * change last, and delegatorsOf keeps store order. A side that is
-   * no longer a party is only dropped.
-   *
-   * @param id - the relationship id
-   * @param oldDelegator - the delegator before the write
-   * @param oldDelegate - the delegate before the write
-   * @param oldSponsor - the sponsor before the write
-   * @param next - the row after the write
-   */
-  private moveSides(id: string, oldDelegator: string, oldDelegate: string,
-      oldSponsor: string, next: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.moveSides().");
-    const beforeFrom = AgentDelegations.party(oldDelegator);
-    const afterFrom = AgentDelegations.party(next && next.delegator);
-    const fromWas = beforeFrom ? beforeFrom.identity : '';
-    const fromNow = afterFrom ? afterFrom.identity : '';
-    if (fromWas !== fromNow) {
-      this.dropDelegator({ id: id, delegator: oldDelegator } as Row);
-      this.indexDelegator(next);
-    }
-    const beforeTo = AgentDelegations.party(oldDelegate);
-    const afterTo = AgentDelegations.party(next && next.delegate);
-    const toWas = beforeTo ? beforeTo.identity : '';
-    const toNow = afterTo ? afterTo.identity : '';
-    if (toWas !== toNow) {
-      this.dropDelegate({ id: id, delegate: oldDelegate } as Row);
-      this.indexDelegate(next);
-    }
-    const beforeSponsor = AgentDelegations.party(oldSponsor);
-    const afterSponsor = AgentDelegations.party(next && next.sponsor);
-    const sponsorWas = beforeSponsor ? beforeSponsor.identity : '';
-    const sponsorNow = afterSponsor ? afterSponsor.identity : '';
-    if (sponsorWas !== sponsorNow) {
-      this.dropSponsor({ id: id, sponsor: oldSponsor } as Row);
-      this.indexSponsor(next);
-    }
-    log.debug("Leaving AgentDelegations.moveSides().");
-  }
-
-  /**
-   * @param row - the child row
-   */
-  private link(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.link().");
-    if (!row.parent) {
-      log.debug("Leaving AgentDelegations.link(). Root.");
-      return;
-    }
-    let kids = this.children.get(row.parent);
-    if (!kids) {
-      kids = new Set<string>();
-      this.children.set(row.parent, kids);
-    }
-    kids.add(row.id);
-    log.debug("Leaving AgentDelegations.link().");
-  }
-
-  /**
-   * @param row - the child row
-   */
-  private unlink(row: Row): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.unlink().");
-    if (!row.parent) {
-      log.debug("Leaving AgentDelegations.unlink(). Root.");
-      return;
-    }
-    const kids = this.children.get(row.parent);
-    if (!kids) {
-      log.debug("Leaving AgentDelegations.unlink(). None.");
-      return;
-    }
-    kids.delete(row.id);
-    if (kids.size === 0) {
-      this.children.delete(row.parent);
-    }
-    log.debug("Leaving AgentDelegations.unlink().");
+    this.activeStore().delete(id);
+    log.debug("Leaving AgentDelegations.removeRow().");
   }
 
   /**
@@ -1524,12 +1094,13 @@ class AgentDelegations {
    * Expired or revoked, and the oldest by seq. A live or suspended
    * unexpired row is not a candidate.
    *
+   * @param store - the Map
    * @returns the victim, or null when every row is still live
    */
-  private oldestDead(): Row | null {
+  private oldestDead(store: MemoryStore): Row | null {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.oldestDead().");
-    const rows = this.readAll();
+    const rows = store.list();
     let best: Row | null = null;
     const now = Date.now();
     for (let i = 0; i < rows.length; i++) {
@@ -1567,18 +1138,12 @@ class AgentDelegations {
       return;
     }
     const seen = new Set<string>();
-    while (this.count() >= AgentDelegations.CAP) {
-      const victim = this.oldestDead();
+    while (store.size() >= AgentDelegations.CAP) {
+      const victim = this.oldestDead(store);
       if (!victim || seen.has(victim.id)) {
         break;
       }
       seen.add(victim.id);
-      this.ensure();
-      this.forget(victim);
-      this.dropDelegate(victim);
-      this.dropDelegator(victim);
-      this.dropSponsor(victim);
-      this.unlink(victim);
       this.removeRow(victim.id);
     }
     log.debug("Leaving AgentDelegations.makeRoom().");
@@ -1689,21 +1254,10 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.parentOf(). Missing.");
       return refused;
     }
-    if (row.status === 'revoked' ||
-        AgentDelegations.past(row.expiresAt, Date.now())) {
-      const refused = this.refuse(EXPIRED_CODE, EXPIRED);
-      log.debug("Leaving AgentDelegations.parentOf(). Dead.");
-      return refused;
-    }
-    if (row.status !== 'active' || this.waiting(row)) {
-      const refused = this.refuse(DIRECTION_CODE, NOT_LIVE);
+    const lived = this.effective(row);
+    if (lived.ok !== true) {
       log.debug("Leaving AgentDelegations.parentOf(). Not live.");
-      return refused;
-    }
-    const chain = this.chainLive(row);
-    if (chain) {
-      log.debug("Leaving AgentDelegations.parentOf(). Chain.");
-      return chain;
+      return lived;
     }
     const prior = AgentDelegations.party(row.delegate);
     if (!prior || prior.identity !== delegator.identity) {
@@ -1712,7 +1266,7 @@ class AgentDelegations {
       return refused;
     }
     log.debug("Leaving AgentDelegations.parentOf().");
-    return { ok: true, parent: row };
+    return { ok: true, parent: row, held: lived };
   }
 
   /**
@@ -1740,46 +1294,207 @@ class AgentDelegations {
   }
 
   /**
-   * Ancestors only. The row itself was already checked. A suspended
-   * ancestor is not live and is not rewritten. A revoked or expired
-   * ancestor refuses the hop. A parent pointer that loops is a cycle.
+   * Why a row on its own cannot be used now, or null. The stored row is
+   * read here, so a missing or unreadable expiry refuses it as well.
    *
-   * @param row - the row whose parents are walked
-   * @returns a refusal, or null when every ancestor is live
+   * @param row - the row, or an ancestor of it
+   * @returns a refusal, or null
    */
-  private chainLive(row: Row): Json | null {
+  private standing(row: Row): Json | null {
     const { log } = this.deps;
-    log.debug("Entering AgentDelegations.chainLive().");
-    const seen = new Set<string>();
-    let id = row.parent || '';
-    while (id) {
-      if (seen.has(id)) {
-        const refused = this.refuse(CYCLE_CODE, CYCLE);
-        log.debug("Leaving AgentDelegations.chainLive(). Loop.");
-        return refused;
-      }
-      seen.add(id);
-      const ancestor = this.readRow(id);
-      if (!ancestor) {
-        const refused = this.refuse(DIRECTION_CODE, DIRECTION);
-        log.debug("Leaving AgentDelegations.chainLive(). Missing.");
-        return refused;
-      }
-      if (ancestor.status === 'revoked' ||
-          AgentDelegations.past(ancestor.expiresAt, Date.now())) {
-        const refused = this.refuse(EXPIRED_CODE, EXPIRED);
-        log.debug("Leaving AgentDelegations.chainLive(). Dead.");
-        return refused;
-      }
-      if (ancestor.status !== 'active' || this.waiting(ancestor)) {
-        const refused = this.refuse(DIRECTION_CODE, NOT_LIVE);
-        log.debug("Leaving AgentDelegations.chainLive(). Not live.");
-        return refused;
-      }
-      id = ancestor.parent || '';
+    log.debug("Entering AgentDelegations.standing().");
+    let refused: Json | null = null;
+    if (row.status === 'revoked' ||
+        AgentDelegations.past(row.expiresAt, Date.now())) {
+      refused = this.refuse(EXPIRED_CODE, EXPIRED);
+    } else if (!ISO.test(row.expiresAt || '') ||
+        !Number.isFinite(Date.parse(row.expiresAt))) {
+      refused = this.refuse(NO_EXPIRY_CODE, NO_EXPIRY);
+    } else if (row.status !== 'active' || this.waiting(row) ||
+        !this.holdsPair(row)) {
+      refused = this.refuse(DIRECTION_CODE, NOT_LIVE);
     }
-    log.debug("Leaving AgentDelegations.chainLive().");
-    return null;
+    log.debug("Leaving AgentDelegations.standing(). " + !refused);
+    return refused;
+  }
+
+  /**
+   * The one row of an ordered pair every process agrees on: the lowest id
+   * of those that are active or suspended, and otherwise the lowest id.
+   *
+   * @param rows - the rows of one pair
+   * @returns the row, or null when there is none
+   */
+  private holderOf(rows: Row[]): Row | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.holderOf().");
+    const live = rows.filter((row) => this.occupies(row));
+    const from = live.length ? live : rows;
+    let best: Row | null = null;
+    from.forEach(function (row) {
+      if (!best || row.id < best.id) {
+        best = row;
+      }
+    });
+    log.debug("Leaving AgentDelegations.holderOf().");
+    return best;
+  }
+
+  /**
+   * @param row - a row that is active
+   * @returns whether it is the row its pair is decided by
+   */
+  private holdsPair(row: Row): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.holdsPair().");
+    const pair = AgentDelegationIndex.keysOf(row).pair;
+    const holder = pair ? this.holderOf(this.lookup('pair', pair)) : null;
+    log.debug("Leaving AgentDelegations.holdsPair().");
+    return !!holder && holder.id === row.id;
+  }
+
+  /**
+   * Whether a stored child is still inside its parent: the rules
+   * limitsOf() applies to a grant, asked of two stored rows.
+   *
+   * @param child - the child row
+   * @param parent - the parent row
+   * @returns a refusal, or null
+   */
+  private outside(child: Row, parent: Row): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.outside().");
+    const from = AgentDelegations.party(child.delegator);
+    const to = AgentDelegations.party(child.delegate);
+    const above = AgentDelegations.party(parent.delegate);
+    let refused: Json | null = null;
+    if (!from || !to || !above || above.identity !== from.identity) {
+      refused = this.refuse(DIRECTION_CODE, DIRECTION);
+    } else if (child.depth < 1 || child.depth > parent.depth - 1) {
+      refused = this.refuse(DEPTH_CODE, DEPTH);
+    } else if (!this.named(parent.delegates, to)) {
+      refused = this.refuse(NAMED_CODE, NAMED);
+    } else if (!AgentDelegations.subset(child.scopes, parent.scopes) ||
+        !AgentDelegations.subset(child.audiences, parent.audiences) ||
+        !AgentDelegations.subset(child.resources, parent.resources) ||
+        !AgentDelegations.subset(child.operations, parent.operations) ||
+        !this.subsetParties(child.delegates, parent.delegates) ||
+        !(RANKS[child.approval] >= RANKS[parent.approval]) ||
+        Date.parse(child.expiresAt) > Date.parse(parent.expiresAt) ||
+        (parent.notBefore && !(Date.parse(child.notBefore) >=
+          Date.parse(parent.notBefore)))) {
+      refused = this.refuse(WIDEN_CODE, WIDEN);
+    }
+    log.debug("Leaving AgentDelegations.outside(). " + !!refused);
+    return refused;
+  }
+
+  /**
+   * What this row passes on now, or why it passes on nothing.
+   *
+   * The row and every ancestor are read and must be live, each inside its
+   * parent, with no agent twice. The root's delegator is then asked what it
+   * holds, and every other delegator that is not an agent must still stand.
+   * A chain reads one row a hop and lists nothing.
+   *
+   * @param row - the stored row
+   * @returns the scopes and operations, or a refusal
+   */
+  private effective(row: Row): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.effective().");
+    const agents = new Set<string>();
+    let current: Row = row;
+    let hops = 1;
+    let refused = this.standing(row);
+    const last = AgentDelegations.party(row.delegate);
+    if (last && last.kind === 'agent') {
+      agents.add(last.identity);
+    }
+    let from: Party | null = null;
+    while (!refused) {
+      from = AgentDelegations.party(current.delegator);
+      if (from && from.kind === 'agent') {
+        if (agents.has(from.identity)) {
+          refused = this.refuse(CYCLE_CODE, CYCLE);
+          break;
+        }
+        agents.add(from.identity);
+      }
+      if (!current.parent) {
+        break;
+      }
+      hops += 1;
+      const parent = this.readRow(current.parent);
+      if (hops > AgentDelegations.DEPTH_MAX) {
+        refused = this.refuse(DEPTH_CODE, DEPTH);
+      } else if (!parent) {
+        refused = this.refuse(DIRECTION_CODE, DIRECTION);
+      } else {
+        refused = this.standing(parent) || this.outside(current, parent) ||
+          this.stood(from);
+        current = parent;
+      }
+    }
+    if (!refused && (!from || from.kind === 'agent')) {
+      // An agent has no authority of its own to start a chain with.
+      refused = this.refuse(DIRECTION_CODE, DIRECTION);
+    }
+    if (refused) {
+      log.debug("Leaving AgentDelegations.effective(). Refused.");
+      return refused;
+    }
+    const out = this.holding(from as Party, row.scopes, row.operations);
+    log.debug("Leaving AgentDelegations.effective(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether a delegator in the middle of a chain still stands. An agent is
+   * its register's business, which every issuance asks.
+   *
+   * @param party - the delegator
+   * @returns a refusal, or null
+   */
+  private stood(party: Party | null): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.stood().");
+    let refused: Json | null = null;
+    if (party && party.kind !== 'agent' &&
+        this.deps.authority.holding(party, [], []).stands !== true) {
+      refused = this.refuse(STANDING_CODE, STANDING);
+    }
+    log.debug("Leaving AgentDelegations.stood(). " + !refused);
+    return refused;
+  }
+
+  /**
+   * What a delegator that is not an agent holds of these. A list that was
+   * not empty and of which no scope is held is a refusal.
+   *
+   * @param party - the delegator
+   * @param scopes - the scopes
+   * @param operations - the operations
+   * @returns the scopes and operations held, or a refusal
+   */
+  private holding(party: Party, scopes: string[],
+      operations: string[]): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.holding().");
+    const held = this.deps.authority.holding(party, scopes, operations);
+    let out: Json;
+    if (!held || held.stands !== true) {
+      out = this.refuse(STANDING_CODE, STANDING);
+    } else {
+      const mine = AgentDelegations.overlap(scopes, held.scopes) || [];
+      out = scopes.length > 0 && mine.length === 0 ?
+        this.refuse(HELD_CODE, HELD) :
+        { ok: true, scopes: mine,
+          operations: AgentDelegations.overlap(operations,
+            held.operations) || [] };
+    }
+    log.debug("Leaving AgentDelegations.holding(). " + out.ok);
+    return out;
   }
 
   /**
@@ -2042,7 +1757,8 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.depthOf(). Shape.");
       return refused;
     }
-    if (parent && raw > parent.depth - 1) {
+    if (raw > AgentDelegations.DEPTH_MAX ||
+        (parent && raw > parent.depth - 1)) {
       const refused = this.refuse(DEPTH_CODE, DEPTH);
       log.debug("Leaving AgentDelegations.depthOf(). Deeper.");
       return refused;
@@ -2148,46 +1864,44 @@ class AgentDelegations {
   }
 
   /**
-   * heldScopes from the body. Absent means the delegator holds nothing.
-   * It is not stored on the row.
+   * What the delegator may pass on of these, at a grant: this service's
+   * answer, and `heldScopes` in the body may only take away from it.
    *
    * @param form - the grant body
-   * @returns the list, or a refusal when the shape is wrong
+   * @param delegator - the delegator
+   * @param loaded - parentOf()'s answer: what an agent was given
+   * @param shaped - the scopes and operations about to be stored
+   * @returns a refusal, or null when all of them are held
    */
-  private heldOf(form: Json): Json {
+  private notHeld(form: Json, delegator: Party, loaded: Json,
+      shaped: Json): Json | null {
     const { log } = this.deps;
-    log.debug("Entering AgentDelegations.heldOf().");
-    if (!Object.prototype.hasOwnProperty.call(form, 'heldScopes') ||
-        form.heldScopes === undefined || form.heldScopes === null) {
-      log.debug("Leaving AgentDelegations.heldOf(). None.");
-      return { ok: true, value: [] as string[] };
-    }
-    const read = AgentDelegations.strings(form.heldScopes);
-    if (read.ok !== true) {
-      const refused = this.refuse(WIDEN_CODE, REJECTED);
-      log.debug("Leaving AgentDelegations.heldOf(). Shape.");
-      return refused;
-    }
-    log.debug("Leaving AgentDelegations.heldOf().");
-    return { ok: true, value: read.value };
-  }
-
-  /**
-   * @param scopes - the scopes about to be stored
-   * @param held - the scopes the delegator holds
-   * @returns true when a stored scope is not held
-   */
-  private missingScope(scopes: string[], held: string[]): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegations.missingScope().");
-    for (let i = 0; i < scopes.length; i++) {
-      if (held.indexOf(scopes[i]) < 0) {
-        log.debug("Leaving AgentDelegations.missingScope(). Yes.");
-        return true;
+    log.debug("Entering AgentDelegations.notHeld().");
+    let named: string[] | null = null;
+    if (form.heldScopes !== undefined && form.heldScopes !== null) {
+      const read = AgentDelegations.strings(form.heldScopes);
+      if (read.ok !== true) {
+        log.debug("Leaving AgentDelegations.notHeld(). Shape.");
+        return this.refuse(WIDEN_CODE, REJECTED);
       }
+      named = read.value;
     }
-    log.debug("Leaving AgentDelegations.missingScope(). No.");
-    return false;
+    // Under a parent the chain answers, and a delegator that is not an
+    // agent must itself still stand.
+    const held = loaded.parent ? (this.stood(delegator) || loaded.held) :
+      this.holding(delegator, shaped.scopes, shaped.operations);
+    if (held.ok !== true) {
+      log.debug("Leaving AgentDelegations.notHeld(). Nothing.");
+      return held;
+    }
+    if (!AgentDelegations.subset(shaped.scopes, held.scopes) ||
+        !AgentDelegations.subset(shaped.operations, held.operations) ||
+        (named && !AgentDelegations.subset(shaped.scopes, named))) {
+      log.debug("Leaving AgentDelegations.notHeld(). One is not.");
+      return this.refuse(HELD_CODE, HELD);
+    }
+    log.debug("Leaving AgentDelegations.notHeld().");
+    return null;
   }
 
   /**
@@ -2201,30 +1915,13 @@ class AgentDelegations {
   private takePair(from: Party, to: Party): Json | null {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.takePair().");
-    this.ensure();
-    const key = AgentDelegations.pairKey(from, to);
-    const id = this.pairs.get(key);
-    if (!id) {
-      log.debug("Leaving AgentDelegations.takePair(). Free.");
-      return null;
-    }
-    const row = this.readRow(id);
-    if (!row) {
-      this.pairs.delete(key);
-      log.debug("Leaving AgentDelegations.takePair(). Stale.");
-      return null;
-    }
-    if (this.occupies(row)) {
+    const rows = this.lookup('pair', AgentDelegationIndex.pairKey(from, to));
+    if (rows.some((row) => this.occupies(row))) {
       const refused = this.refuse(DIRECTION_CODE, ALREADY);
       log.debug("Leaving AgentDelegations.takePair(). Held.");
       return refused;
     }
-    this.forget(row);
-    this.dropDelegate(row);
-    this.dropDelegator(row);
-    this.dropSponsor(row);
-    this.unlink(row);
-    this.removeRow(row.id);
+    rows.forEach((row) => this.removeRow(row.id));
     log.debug("Leaving AgentDelegations.takePair(). Replaced.");
     return null;
   }
@@ -2265,11 +1962,6 @@ class AgentDelegations {
     this.pushHistory(row, 'grant', '', 'active');
     this.makeRoom(id);
     this.writeRow(row);
-    this.remember(row);
-    this.indexDelegate(row);
-    this.indexDelegator(row);
-    this.indexSponsor(row);
-    this.link(row);
     const out = {
       ok: true,
       authority: false,
@@ -2281,8 +1973,8 @@ class AgentDelegations {
 
   /**
    * Records one relationship. The body carries delegator, delegate,
-   * sponsor, expiresAt, and heldScopes. Lists, depth, approval,
-   * notBefore, parent, and delegates are optional.
+   * sponsor and expiresAt. Lists, depth, approval, notBefore, parent,
+   * delegates and heldScopes are optional.
    *
    * @param body - the grant
    * @returns the relationship, or a refusal
@@ -2309,28 +2001,34 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.grant(). A loop of one.");
       return refused;
     }
-    const loaded = this.parentOf(parentId, who.delegator);
-    if (loaded.ok !== true) {
-      log.debug("Leaving AgentDelegations.grant(). Parent.");
-      return loaded;
-    }
-    const shaped = this.limitsOf(form, loaded.parent, who.delegator,
-      who.delegate, expiry.value);
-    if (shaped.ok !== true) {
-      log.debug("Leaving AgentDelegations.grant(). Limits.");
-      return shaped;
-    }
-    const held = this.heldOf(form);
-    if (held.ok !== true) {
-      log.debug("Leaving AgentDelegations.grant(). Held shape.");
-      return held;
-    }
-    if (this.missingScope(shaped.scopes, held.value)) {
-      const refused = this.refuse(HELD_CODE, HELD);
-      log.debug("Leaving AgentDelegations.grant(). A scope.");
+    let loaded: Json = null;
+    let shaped: Json = null;
+    let taken: Json | null = null;
+    try {
+      loaded = this.parentOf(parentId, who.delegator);
+      if (loaded.ok !== true) {
+        log.debug("Leaving AgentDelegations.grant(). Parent.");
+        return loaded;
+      }
+      shaped = this.limitsOf(form, loaded.parent, who.delegator,
+        who.delegate, expiry.value);
+      if (shaped.ok !== true) {
+        log.debug("Leaving AgentDelegations.grant(). Limits.");
+        return shaped;
+      }
+      const missing = this.notHeld(form, who.delegator, loaded, shaped);
+      if (missing) {
+        log.debug("Leaving AgentDelegations.grant(). Not held.");
+        return missing;
+      }
+      taken = this.takePair(who.delegator, who.delegate);
+    } catch (e) {
+      // Without the register there is no telling whether this pair, or
+      // its parent, may be granted. Nothing has been stored.
+      const refused = this.unreadable('grant', e);
+      log.debug("Leaving AgentDelegations.grant(). Unreadable.");
       return refused;
     }
-    const taken = this.takePair(who.delegator, who.delegate);
     if (taken) {
       log.debug("Leaving AgentDelegations.grant(). The pair.");
       return taken;
@@ -2358,27 +2056,18 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.directHop(). Party.");
       return refused;
     }
-    this.ensure();
-    const id = this.pairs.get(AgentDelegations.pairKey(from, to));
-    if (!id) {
+    let row: Row | null = null;
+    try {
+      row = this.holderOf(this.lookup('pair',
+        AgentDelegationIndex.pairKey(from, to)));
+    } catch (e) {
+      const refused = this.unreadable('directHop', e);
+      log.debug("Leaving AgentDelegations.directHop(). Unreadable.");
+      return refused;
+    }
+    if (!row) {
       const refused = this.refuse(DIRECTION_CODE, DIRECTION);
       log.debug("Leaving AgentDelegations.directHop(). None.");
-      return refused;
-    }
-    const row = this.readRow(id);
-    if (!row) {
-      this.pairs.delete(AgentDelegations.pairKey(from, to));
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
-      log.debug("Leaving AgentDelegations.directHop(). Stale.");
-      return refused;
-    }
-    const storedFrom = AgentDelegations.party(row.delegator);
-    const storedTo = AgentDelegations.party(row.delegate);
-    if (!storedFrom || !storedTo ||
-        storedFrom.identity !== from.identity ||
-        storedTo.identity !== to.identity) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
-      log.debug("Leaving AgentDelegations.directHop(). Swapped.");
       return refused;
     }
     const out = {
@@ -2391,9 +2080,9 @@ class AgentDelegations {
   }
 
   /**
-   * The live hop in this order. Expired and revoked are refused.
-   * Suspended is not live. A suspended ancestor blocks the hop and
-   * does not change the child's stored status.
+   * The live hop in this order, narrowed to what the delegator holds now.
+   * Expired and revoked are refused. Suspended is not live. A suspended
+   * ancestor blocks the hop and does not change the child's stored status.
    *
    * @param delegator - the delegator
    * @param delegate - the delegate
@@ -2407,42 +2096,46 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.live(). No hop.");
       return hop;
     }
-    const row = this.readRow(hop.relationship.id);
-    if (!row) {
-      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
-      log.debug("Leaving AgentDelegations.live(). Missing.");
-      return refused;
-    }
-    if (row.status === 'revoked' ||
-        AgentDelegations.past(row.expiresAt, Date.now())) {
-      const refused = this.refuse(EXPIRED_CODE, EXPIRED);
-      log.debug("Leaving AgentDelegations.live(). Dead.");
-      return refused;
-    }
-    if (row.status !== 'active' || this.waiting(row)) {
-      const refused = this.refuse(DIRECTION_CODE, NOT_LIVE);
-      log.debug("Leaving AgentDelegations.live(). Not live.");
-      return refused;
-    }
-    const chain = this.chainLive(row);
-    if (chain) {
-      log.debug("Leaving AgentDelegations.live(). Chain.");
-      return chain;
-    }
-    const out = {
-      ok: true,
-      authority: false,
-      relationship: this.view(row)
-    };
+    const out = this.liveById(hop.relationship.id);
     log.debug("Leaving AgentDelegations.live().");
+    return out;
+  }
+
+  /**
+   * live(), for a caller that already knows which relationship it means.
+   * read() answers what is stored; this answers what may be used.
+   *
+   * @param id - the relationship id
+   * @returns the relationship narrowed to what is held, or a refusal
+   */
+  liveById(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.liveById().");
+    let out: Json;
+    try {
+      const row = this.readRow(String(id || ''));
+      const held = row ? this.effective(row) :
+        this.refuse(DIRECTION_CODE, DIRECTION);
+      out = held;
+      if (row && held.ok === true) {
+        const relationship = this.view(row);
+        relationship.scopes = held.scopes;
+        relationship.operations = held.operations;
+        out = { ok: true, authority: false, relationship: relationship };
+      }
+    } catch (e) {
+      out = this.unreadable('liveById', e);
+    }
+    log.debug("Leaving AgentDelegations.liveById(). " + out.ok);
     return out;
   }
 
   /**
    * The overlap of the relationship and the request. A dimension that
    * was not asked for is not returned. When none of the four is asked
-   * for, the overlap is empty. heldScopes, when present, filters scopes
-   * again. Expiry is not consulted: use() does that.
+   * for, the overlap is empty. heldScopes, when present, only takes scopes
+   * away. Neither expiry nor what the delegator holds is consulted: live()
+   * answered both in the relationship it returned.
    *
    * @param relationship - a relationship, or a success that carries one
    * @param requested - scopes, audiences, resources, operations, heldScopes
@@ -2496,8 +2189,8 @@ class AgentDelegations {
   }
 
   /**
-   * live(), then intersect() again. A scope removed from heldScopes
-   * after the write is refused here and is not written back.
+   * live(), then intersect(). A scope the delegator lost after the write
+   * is not in the overlap, and the stored row is not changed.
    *
    * @param delegator - the delegator
    * @param delegate - the delegate
@@ -2571,6 +2264,7 @@ class AgentDelegations {
     this.pushHistory(next, 'suspend', row.status, 'suspended');
     next.status = 'suspended';
     this.writeRow(next);
+    RevokingWrites.note('a delegation suspended');
     const out = {
       ok: true,
       authority: false,
@@ -2631,40 +2325,40 @@ class AgentDelegations {
   }
 
   /**
-   * The id and every descendant, by the parent index. Each is stored
-   * revoked. Status is not inferred later.
+   * What a revoke of this row ends: the row, every descendant, and any
+   * second row two processes stored for one of their ordered pairs.
    *
-   * @param id - the relationship id
-   * @returns the ids, in walk order
+   * @param root - the row being revoked
+   * @returns the rows, the root first
    */
-  private descendants(id: string): string[] {
+  private endedWith(root: Row): Row[] {
     const { log } = this.deps;
-    log.debug("Entering AgentDelegations.descendants().");
-    this.ensure();
-    const out: string[] = [];
-    const stack: string[] = [id];
+    log.debug("Entering AgentDelegations.endedWith().");
+    const out: Row[] = [];
     const seen = new Set<string>();
+    const stack: Row[] = [root];
     while (stack.length > 0) {
-      const cur = stack.pop() as string;
-      if (seen.has(cur)) {
+      const row = stack.pop() as Row;
+      if (seen.has(row.id)) {
         continue;
       }
-      seen.add(cur);
-      out.push(cur);
-      const kids = this.children.get(cur);
-      if (kids) {
-        kids.forEach(function (kid: string): void {
-          stack.push(kid);
+      seen.add(row.id);
+      out.push(row);
+      const pair = AgentDelegationIndex.keysOf(row).pair;
+      this.lookup('parent', row.id)
+        .concat(pair ? this.lookup('pair', pair) : [])
+        .forEach(function (other) {
+          stack.push(other);
         });
-      }
     }
-    log.debug("Leaving AgentDelegations.descendants().");
+    log.debug("Leaving AgentDelegations.endedWith(). " + out.length);
     return out;
   }
 
   /**
-   * Stores revoked on this row and on every child. A missing id is
-   * refused. Calling it again leaves the rows revoked.
+   * Stores revoked on this row and on every descendant. A missing id is
+   * refused, and a register that cannot be read throws before anything is
+   * stored. Calling it again leaves the rows revoked.
    *
    * @param id - the relationship id
    * @returns the parent relationship, or a refusal
@@ -2678,26 +2372,25 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.revoke(). Missing.");
       return refused;
     }
-    const ids = this.descendants(root.id);
     let current: Row = root;
-    for (let i = 0; i < ids.length; i++) {
-      const row = this.readRow(ids[i]);
-      if (!row) {
-        continue;
-      }
-      if (row.status === 'revoked') {
-        if (row.id === root.id) {
-          current = row;
+    try {
+      // The root first: once it is stored revoked no descendant is live,
+      // whatever happens to the rest of this walk.
+      this.endedWith(root).forEach((row) => {
+        if (row.status === 'revoked') {
+          return;
         }
-        continue;
-      }
-      const next = this.clone(row);
-      this.pushHistory(next, 'revoke', row.status, 'revoked');
-      next.status = 'revoked';
-      this.writeRow(next);
-      if (next.id === root.id) {
-        current = next;
-      }
+        const next = this.clone(row);
+        this.pushHistory(next, 'revoke', row.status, 'revoked');
+        next.status = 'revoked';
+        this.writeRow(next);
+        if (next.id === root.id) {
+          current = next;
+        }
+      });
+    } finally {
+      // Whatever this ended, a token request elsewhere waits for it.
+      RevokingWrites.note('a delegation revoked');
     }
     const out = {
       ok: true,
@@ -2734,7 +2427,31 @@ class AgentDelegations {
   }
 
   /**
-   * Every row whose delegate is this party, in index order.
+   * Every row naming this party on one side.
+   *
+   * @param by - `delegator`, `delegate` or `sponsor`
+   * @param name - the party, as a urn or a DN
+   * @returns the relationships, or a refusal when the register cannot be
+   *   read
+   */
+  private sideOf(by: string, name: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.sideOf(). " + by);
+    const party = AgentDelegations.party(name);
+    let out: Json;
+    try {
+      const rows = party ? this.lookup(by, party.identity) : [];
+      out = { ok: true, authority: false,
+              relationships: rows.map((row) => this.view(row)) };
+    } catch (e) {
+      out = this.unreadable('sideOf', e);
+    }
+    log.debug("Leaving AgentDelegations.sideOf().");
+    return out;
+  }
+
+  /**
+   * Every row whose delegate is this party, in the order they were filed.
    *
    * Not a refusal when the text is not a party: a client id, a bare
    * username, and `urn:sts:client:` are not agents. Revoked, expired,
@@ -2747,34 +2464,13 @@ class AgentDelegations {
   delegatorsOf(delegate: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.delegatorsOf().");
-    this.ensure();
-    const party = AgentDelegations.party(delegate);
-    const relationships: Json[] = [];
-    if (party) {
-      const ids = this.byDelegate.get(party.identity) || [];
-      for (let i = 0; i < ids.length; i++) {
-        const row = this.readRow(ids[i]);
-        if (!row) {
-          continue;
-        }
-        const stored = AgentDelegations.party(row.delegate);
-        if (!stored || stored.identity !== party.identity) {
-          continue;
-        }
-        relationships.push(this.view(row));
-      }
-    }
-    const out = {
-      ok: true,
-      authority: false,
-      relationships: relationships
-    };
+    const out = this.sideOf('delegate', delegate);
     log.debug("Leaving AgentDelegations.delegatorsOf().");
     return out;
   }
 
   /**
-   * Every row whose delegator is this party, in index order.
+   * Every row whose delegator is this party, in the order they were filed.
    *
    * Not a refusal when the text is not a party: a client id, a bare
    * username, and `urn:sts:client:` are not agents. Revoked, expired,
@@ -2787,34 +2483,13 @@ class AgentDelegations {
   delegatesOf(delegator: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.delegatesOf().");
-    this.ensure();
-    const party = AgentDelegations.party(delegator);
-    const relationships: Json[] = [];
-    if (party) {
-      const ids = this.byDelegator.get(party.identity) || [];
-      for (let i = 0; i < ids.length; i++) {
-        const row = this.readRow(ids[i]);
-        if (!row) {
-          continue;
-        }
-        const stored = AgentDelegations.party(row.delegator);
-        if (!stored || stored.identity !== party.identity) {
-          continue;
-        }
-        relationships.push(this.view(row));
-      }
-    }
-    const out = {
-      ok: true,
-      authority: false,
-      relationships: relationships
-    };
+    const out = this.sideOf('delegator', delegator);
     log.debug("Leaving AgentDelegations.delegatesOf().");
     return out;
   }
 
   /**
-   * Every row whose sponsor is this principal, in index order.
+   * Every row whose sponsor is this principal, in the order they were filed.
    *
    * Not a refusal when the text is not a party. A row with no sponsor
    * is not here. Revoked and expired rows stay in the list. The
@@ -2827,28 +2502,7 @@ class AgentDelegations {
   sponsoredBy(sponsor: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.sponsoredBy().");
-    this.ensure();
-    const party = AgentDelegations.party(sponsor);
-    const relationships: Json[] = [];
-    if (party) {
-      const ids = this.bySponsor.get(party.identity) || [];
-      for (let i = 0; i < ids.length; i++) {
-        const row = this.readRow(ids[i]);
-        if (!row) {
-          continue;
-        }
-        const stored = AgentDelegations.party(row.sponsor);
-        if (!stored || stored.identity !== party.identity) {
-          continue;
-        }
-        relationships.push(this.view(row));
-      }
-    }
-    const out = {
-      ok: true,
-      authority: false,
-      relationships: relationships
-    };
+    const out = this.sideOf('sponsor', sponsor);
     log.debug("Leaving AgentDelegations.sponsoredBy().");
     return out;
   }
@@ -2861,7 +2515,14 @@ class AgentDelegations {
   list(): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.list().");
-    const rows = this.readAll();
+    let rows: Row[] = [];
+    try {
+      rows = this.activeStore().list();
+    } catch (e) {
+      const refused = this.unreadable('list', e);
+      log.debug("Leaving AgentDelegations.list(). Unreadable.");
+      return refused;
+    }
     const relationships: Json[] = [];
     for (let i = 0; i < rows.length; i++) {
       if (rows[i] && rows[i].id) {
@@ -2918,6 +2579,7 @@ export = {
   grant: slot.forward('grant'),
   directHop: slot.forward('directHop'),
   live: slot.forward('live'),
+  liveById: slot.forward('liveById'),
   intersect: slot.forward('intersect'),
   use: slot.forward('use'),
   suspend: slot.forward('suspend'),

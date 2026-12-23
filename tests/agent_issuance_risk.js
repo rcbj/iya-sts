@@ -450,7 +450,8 @@ function capture() {
     person: agents.person,
     hostForClient: hosts.hostForClient,
     delegatorsOf: delegations.delegatorsOf,
-    directHop: delegations.directHop,
+    liveById: delegations.liveById,
+    live: delegations.live,
     forAgent: sessions.forAgent
   };
   log.debug('Leaving capture().');
@@ -467,7 +468,8 @@ function restore(saved) {
   agents.person = saved.person;
   hosts.hostForClient = saved.hostForClient;
   delegations.delegatorsOf = saved.delegatorsOf;
-  delegations.directHop = saved.directHop;
+  delegations.liveById = saved.liveById;
+  delegations.live = saved.live;
   sessions.forAgent = saved.forAgent;
   log.debug('Leaving restore().');
 }
@@ -534,7 +536,10 @@ function install(seen, calls) {
     }
     return { ok: true, authority: false, relationships: [row()] };
   };
-  delegations.directHop = function () {
+  delegations.liveById = function () {
+    return { ok: true, authority: false, relationship: row() };
+  };
+  delegations.live = function () {
     if (!state.relationship) {
       return { ok: false, errors: ['none'] };
     }
@@ -599,7 +604,7 @@ function run(t) {
     agents.person === saved.person &&
     hosts.hostForClient === saved.hostForClient &&
     delegations.delegatorsOf === saved.delegatorsOf &&
-    delegations.directHop === saved.directHop &&
+    delegations.live === saved.live &&
     sessions.forAgent === saved.forAgent,
     'evaluate, the facts, list, person, hostForClient, the ' +
       'relationship lookups and the session list are restored',

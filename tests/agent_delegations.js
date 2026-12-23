@@ -627,8 +627,6 @@ function held(t) {
   log.debug('Entering held().');
   const made = engine();
   const eng = made.eng;
-  expect(t, grant(eng, {}, ['heldScopes']), HELD_CODE, HELD,
-    '9. a scope with no heldScopes is not held');
   expect(t, grant(eng, { heldScopes: ['other'] }), HELD_CODE, HELD,
     '9. a scope outside heldScopes is refused at write');
   t.equal(eng.list().relationships.length, 0,
@@ -659,6 +657,11 @@ function held(t) {
     JSON.stringify(used));
   expect(t, grant(eng, {}), DIRECTION_CODE, ALREADY,
     '9. the live pair cannot be granted twice');
+  const silent = grant(eng, { delegate: AGENT_B }, ['heldScopes']);
+  t.check(silent.ok === true &&
+    silent.relationship.scopes.join(',') === 'payroll.read',
+    '9. heldScopes may be left out: it only takes away',
+    JSON.stringify(silent));
   log.debug('Leaving held().');
 }
 
@@ -1129,5 +1132,5 @@ module.exports = {
   describe: 'Delegation relationships (#3028): one direction, no ' +
     'widening, depth, cycles, cascade revoke, intersection, and the ' +
     'issuance hook',
-  run: run
+  run: require('./tools/delegators_hold_all').during(run)
 };

@@ -4653,7 +4653,7 @@ class WsTrust {
     if (delegate && delegator) {
       try {
         const delegations = require('../common/agent_delegations');
-        const hop = delegations.directHop(delegator, delegate);
+        const hop = delegations.live(delegator, delegate);
         if (hop && hop.ok && hop.relationship) {
           input.relationship = hop.relationship;
           relationshipId = String(hop.relationship.id || '');

@@ -1650,7 +1650,9 @@ async function sections(t, alice, bob, stamp) {
     const groupNamed = agents.delegate(grantBody(aliceDn,
       urnOf(groupSponsored.agent.id), sponsorGroupDn, { depth: 1 }));
     const groupOnly = agents.delegate(grantBody(sponsorGroupDn,
-      urnOf(groupDelegated.agent.id), aliceDn, { depth: 1 }));
+      urnOf(groupDelegated.agent.id), aliceDn,
+      // A group holds no scope, so it has none to delegate.
+      { depth: 1, scopes: [], heldScopes: [] }));
     const groupNamedId = groupNamed.relationship &&
       groupNamed.relationship.id;
     const groupOnlyId = groupOnly.relationship &&

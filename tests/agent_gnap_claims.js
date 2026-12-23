@@ -572,6 +572,7 @@ function capture() {
     list: agents.list,
     person: agents.person,
     hostForClient: hosts.hostForClient,
+    liveById: delegations.liveById,
     delegatorsOf: delegations.delegatorsOf
   };
   log.debug('Leaving capture().');
@@ -588,6 +589,7 @@ function restore(saved) {
   agents.person = saved.person;
   hosts.hostForClient = saved.hostForClient;
   delegations.delegatorsOf = saved.delegatorsOf;
+  delegations.liveById = saved.liveById;
   log.debug('Leaving restore().');
 }
 
@@ -624,6 +626,9 @@ function install(calls) {
   };
   delegations.delegatorsOf = function () {
     return { ok: true, authority: false, relationships: [row()] };
+  };
+  delegations.liveById = function () {
+    return { ok: true, authority: false, relationship: row() };
   };
   log.debug('Leaving install().');
 }

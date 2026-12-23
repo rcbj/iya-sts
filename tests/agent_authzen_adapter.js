@@ -1052,5 +1052,5 @@ module.exports = {
   describe: 'AuthZEN agent decision (#3028): server facts only, a ' +
     'capability grants nothing, an explicit deny wins, and a stored ' +
     'HIGH risk is not a LOW on the request',
-  run: run
+  run: require('./tools/delegators_hold_all').during(run)
 };

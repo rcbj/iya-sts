@@ -3565,6 +3565,12 @@ class GnapGrants {
           !personDn && !personUrn) {
         row = hits[0];
       }
+      if (row) {
+        // The stored row was matched by its names. What may be derived
+        // from it is what is live now, which is asked of the register.
+        const lived = delegations.liveById(row.id);
+        row = lived && lived.ok === true ? lived.relationship : null;
+      }
     } catch (e) {
       // A failed read is no relationship. It is not a refusal, and
       // the throw must not escape onto the derivation.

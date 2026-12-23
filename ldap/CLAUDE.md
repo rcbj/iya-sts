@@ -1323,6 +1323,22 @@ base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
 It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
 confers no authority.
 
+## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
+
+One entry per relationship; `common/agent_delegations.ts` says what it means.
+**The index is here and not there**: `delegationIndex()`, one per realm, by
+delegator, delegate, sponsor, parent and ordered pair, so a token request
+lists nothing. That module kept its own, built once for every realm
+together, and never heard of a grant or a revoke another process made.
+`touchDirectory()` marks the key of every write under the container, local or
+replicated, and the next lookup reads the marked entries. **A write that
+names no DN drops the index** and the next lookup reads the container once:
+the deletes of other registers and a rename do that, so give a new writer's
+`touchDirectory()` its DN.
+
+A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
+over a suspend or a resume that raced it, with its history.
+
 ## `stsCibaUserCode`: THE PERSON'S CIBA USER CODE (2026-09-23, #131)
 
 The secret a CIBA client that registered `backchannel_user_code_parameter`
