@@ -423,14 +423,16 @@ async function retention() {
 async function sweeps(agentId, alice) {
   log.debug('Entering sweeps().');
   const audience = TOOLS + 'expiring';
-  const ends = Date.now() + 5000;
+  // What died before this is written down first: a run after the grant would
+  // count these sessions itself when the machine is slow.
+  await retention();
+  const ends = Date.now() + 10000;
   const brief = await grant(alice, agentId, [audience],
     new Date(ends).toISOString());
   for (let i = 0; i < 3; i += 1) {
     const opened = await openOn(agentId, brief, audience);
     assert.strictEqual(opened.status, HttpStatus.OK, opened.text);
   }
-  await retention();
   await new Promise(function (resolve) {
     setTimeout(resolve, Math.max(0, ends - Date.now()) + 1100);
   });
