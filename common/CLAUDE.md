@@ -15177,11 +15177,25 @@ The file's header is the argument; what a maintainer needs beside it:
   expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
-* **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
-  on a token record here: the server cannot see an OpenPGP card. The
-  `openpgp` retirer IS installed (`hardware_tokens.registerRetirer()`, from
-  this module's wire step), so a later phase that records an attested card
-  key gets the lost-key removal for free.
+* **A key is hardware-bound only by a device's attestation of it** (#3148,
+  `common/openpgp_attestation.ts`, whose header lists what is checked and
+  why). `register()` takes one beside the proof and `attest()` takes one for
+  the key registered already; the use case is `openpgp-attestation`, the
+  shipped roots `common/pki_openpgp_anchors.json`. **Compared as public keys**
+  (`crypto.openpgpPublicKeys()`), never by the fingerprint, name or date in
+  the statement, which the admin PIN can overwrite. **The key that signed the
+  challenge must be among those attested** (STS-OPENPGP-0053): a foreign
+  public encryption key can be bound as anybody's subkey, and its statement
+  would otherwise put them on its holder's device. **At registration the
+  entry is written before the device's record, and put back when the record
+  is refused** (`openpgp_keys.ts`'s header argues the order), the former key
+  only when the block register says it is not blocked: nothing asks again
+  when a key is encrypted to or published, as a sign-in does of a code token
+  or a passkey. A removed or
+  replaced key STAYS on the record, because the same OpenPGP key can be
+  registered again and a later loss must block it. No post-quantum OpenPGP
+  key can be attested, so `post_login_mail.ts` offers no OpenPGP key while
+  `openpgp.requireAttestation` is on.
 * **The key is on the entry** (`stsOpenPgpKey`, `-Fingerprint`, `-KeyInfo`,
   `stsMailEncryption`; OIDs 920–923, a jump clear of P2/P4/P7's numbers) and
   written through `setDirectory()`'s narrow writer, filled by

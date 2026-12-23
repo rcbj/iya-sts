@@ -412,6 +412,40 @@ async function checkOathPutBack(t, kind, number) {
           'AFTER IT WAS INSTALLED puts back the one it replaced',
           JSON.stringify([key, code(refused), during !== was,
                           held() === was]));
+  // The one it replaced on a device that cannot be told of, and then on one
+  // reported meanwhile.
+  const old = JSON.parse(was) || {};
+  const again = async function (meanwhile) {
+    log.debug("Entering again().");
+    const asks = blocks.refusalFor;
+    tokens.recordAttested = function () {
+      meanwhile();
+      return errorCodes.mark({ ok: false, status: HttpStatus.FORBIDDEN,
+                               why: 'lost', errors: ['lost'] }, BLOCKED);
+    };
+    try {
+      await oath.assign({ key: key, username: ANN, actor: ADMIN,
+                          via: 'api' });
+    } finally {
+      tokens.recordAttested = record;
+      blocks.refusalFor = asks;
+    }
+    log.debug("Leaving again().");
+    return held();
+  };
+  t.equal(await again(function () {
+    blocks.refusalFor = function () {
+      return errorCodes.mark({ ok: false, why: 'unread', errors: ['unread'] },
+                             'STS-HWTOKEN-0019');
+    };
+  }), was, number + 'l-iii. AN OUTAGE DOES NOT TAKE THE SECOND STEP AWAY: ' +
+          'the former token is back, and a sign-in with it asks again');
+  t.equal(await again(function () {
+    blocks.block({ vendor: old.vendor, serial: old.serial,
+                   reason: 'stolen' });
+  }), 'null', number + 'l-iv. A FORMER TOKEN REPORTED MEANWHILE does not ' +
+          'come back');
+  blocks.release(old.vendor, old.serial);
   // Reset by somebody while it was being installed: that stands.
   const set = kind === 'hotp' ? 'removeHotp' : 'removeTotp';
   tokens.recordAttested = function () {
