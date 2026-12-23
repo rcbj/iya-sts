@@ -1357,11 +1357,14 @@ RUN TIME, never with what they held when they saved the definition.
 * **An owner from another realm (#1038) is refused** (`STS-REPORT-0055`,
   `forbidden`). The caller is a NAME, and in the realm the report runs in
   that name is somebody else, or nobody. So is a run with the search APIs off
-  (`unavailable`).
+  (`unavailable`). **So is an application's** (#3028): its name could be a
+  person's. A SYNCHRONOUS read passes the caller as owner since #3028 too;
+  until then it passed none, and every one was refused with this code.
 * A search's own refusal (an unknown action, an undeclared property) fails
   the job under the search's `STS-AUTHZEN-*` code.
 * Tests: `tests/authzen_evaluation.js` R1–R10, against that file's realm and
-  policy (rule `reportOwnerAudits`).
+  policy (rule `reportOwnerAudits`), and over HTTP section G of
+  `tests/protocol/sts_report_access_policy.js`.
 
 ## What the tests hold
 

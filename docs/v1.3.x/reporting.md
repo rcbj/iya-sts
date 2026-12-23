@@ -962,8 +962,9 @@ per permitted result.
 The candidates are those the search endpoints use, at most
 `authzen.searchMaxCandidates`. Past that the rows are the ones decided and
 the log says the search was incomplete. With `authzen.searchEnabled` off, or
-for an owner who is a person of another realm, a run fails with
-`STS-REPORT-0055`.
+for an owner who is a person of another realm or an application, a run fails
+with `STS-REPORT-0055`. The search asks about a person by name, and an
+application's name could be somebody's.
 
 The applications Alice may audit:
 

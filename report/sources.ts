@@ -3203,6 +3203,16 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
       'this report\'s owner is ' + (owner ? 'of another realm' : 'unknown') +
       '.');
   }
+  // THE POLICY IS ASKED ABOUT A PERSON OF THAT NAME, and an application's
+  // may be somebody's. So an application is not asked about at all.
+  if (String((control && control.ownerKind) || 'user') !== 'user') {
+    log.warn(errorCodes.tag('STS-REPORT-0055') + 'report: ' + plan.source +
+      ' refused; the owner is an application.');
+    log.debug("Leaving reportReadAuthzen(). An application's.");
+    return refused('STS-REPORT-0055', 'forbidden', 'An AuthZEN search ' +
+      'runs as the report\'s owner, who has to be a person of this realm; ' +
+      'this report\'s owner is an application.');
+  }
   const kind = plan.source === 'authzenSubjects' ? 'subject'
     : (plan.source === 'authzenResources' ? 'resource' : 'action');
   const body: any = {

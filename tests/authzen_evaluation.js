@@ -804,7 +804,8 @@ async function childBody() {
   const reportSources = require(ROOT + '/report/sources');
   const ReportQuery = require(ROOT + '/report/query');
   const ReportCatalog = require(ROOT + '/report/catalog');
-  const reportRun = async function (source, inputs, owner, ownerRealm) {
+  const reportRun = async function (source, inputs, owner, ownerRealm,
+                                    ownerKind) {
     log.debug("Entering reportRun().");
     const args = Object.keys(inputs).map(function (key) {
       return { op: 'eq', field: key, value: inputs[key] };
@@ -821,7 +822,8 @@ async function childBody() {
     const read = await inRealm(function () {
       return reportSources.read(validated.plan, {
         startedMs: Date.now(), budgetMs: 60000, execution: 'sync',
-        owner: owner, ownerRealm: ownerRealm || '' });
+        owner: owner, ownerRealm: ownerRealm || '',
+        ownerKind: ownerKind });
     });
     log.debug("Leaving reportRun().");
     return read;
@@ -884,6 +886,13 @@ async function childBody() {
           read.error === 'forbidden',
           'R7. an owner from another realm is refused rather than asked ' +
           'about', read.code);
+  read = await reportRun('authzenResources', { subjectType: 'user',
+    subjectId: 'azalice', action: 'audit', resourceType: 'application' },
+    'azalice', '', 'application');
+  t.check(!read.ok && read.code === 'STS-REPORT-0055' &&
+          read.error === 'forbidden' && !read.rows,
+          'R7b. an application named as a person is refused, not answered ' +
+          'as that person', JSON.stringify(read).slice(0, 300));
   inRealm(function () {
     config.setOverride('authzen.searchEnabled', false);
   });
