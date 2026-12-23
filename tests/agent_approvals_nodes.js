@@ -17,6 +17,7 @@
 //   C  spent at the other node, it is not spent here, and an older copy that
 //      arrives late does not bring it back
 //   D  two spends at once, one from each node: the claim gives it to one
+//   E  and so it does two answers
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -25,7 +26,7 @@ const log = require('bunyan').createLogger({ name: 'agent_approvals_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.approvals';
-const ASSERTIONS = 9;
+const ASSERTIONS = 10;
 const AGENT = 'urn:uuid:66666666-6666-4666-8666-666666666666';
 let payment = 0;
 
@@ -127,6 +128,18 @@ async function body(t, node) {
   t.equal(both.filter(function (answer) {
     return answer.ok === true;
   }).length, 1, 'D. both nodes at once: one is issued');
+
+  one = asking();
+  await here.settle(one);
+  await node.minted.flush();
+  key = keyOf(one.transaction.payment_id);
+  rows.put(key, node.stored(HANDLE, key));
+  const id = rows.get(key).id;
+  const answers = await Promise.all([here.answer(id, 'alice', true, {}),
+                                   there.answer(id, 'alice', false, {})]);
+  t.equal(answers.filter(function (answer) {
+    return answer.ok === true;
+  }).length, 1, 'E. two answers from two nodes: one counts');
   log.debug('Leaving body().');
 }
 
