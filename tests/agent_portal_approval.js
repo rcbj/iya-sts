@@ -123,7 +123,8 @@ async function repeated(t) {
   JSON.stringify([sent, w.revoked]));
   w.revoked.length = 0;
   sent = await w.send('revoke', {}, { id: 'st-9' });
-  t.check(sent.status === HttpStatus.BAD_REQUEST && sent.code === 'STS-AGENT-0206' &&
+  t.check(sent.status === HttpStatus.BAD_REQUEST &&
+      sent.code === 'STS-AGENT-0206' &&
     !w.revoked.length, 'F. and not one that is not theirs',
   JSON.stringify(sent));
   sent = await w.send('revoke', { clientId: real.agent.client },
@@ -295,7 +296,8 @@ async function ending(t) {
   JSON.stringify(sent));
   for (const action of ['approve', 'revoke']) {
     sent = await w.send(action, {}, { endSession: 'yes' });
-    t.check(sent.status === HttpStatus.BAD_REQUEST && sent.code === 'STS-AGENT-0517' &&
+    t.check(sent.status === HttpStatus.BAD_REQUEST &&
+      sent.code === 'STS-AGENT-0517' &&
       !w.answers.length && !w.revoked.length,
     'G. it goes with nothing else: ' + action, JSON.stringify(sent));
   }
@@ -356,7 +358,8 @@ async function policyOnly(t, k) {
   for (const action of ['approve', 'deny', 'revoke']) {
     const sent = await w.send(action, {}, action === 'revoke'
       ? { id: 'st-1' } : {});
-    t.check(sent.status !== HttpStatus.OK && !w.answers.length && !w.revoked.length,
+    t.check(sent.status !== HttpStatus.OK && !w.answers.length &&
+      !w.revoked.length,
       'H. nobody may ' + action + ' where the policy says so',
       JSON.stringify(sent));
   }
@@ -403,15 +406,16 @@ async function answers(t) {
     };
     const said = await refused({ clientId: real.agent.client },
       'STS-AGENT-0504', 'an agent\'s own client is refused');
-    t.equal(said.status, HttpStatus.FORBIDDEN, 'A. as forbidden (' + action + ')');
+    t.equal(said.status, HttpStatus.FORBIDDEN,
+      'A. as forbidden (' + action + ')');
     await refused({ delegated: true }, 'STS-AGENT-0504',
                   'so is a token issued through a delegation');
     await refused({ claims: { act: { sub: real.agent.urn } } },
       'STS-AGENT-0504', 'and one that names an actor');
     const other = await refused({ username: 'mallory' },
       'STS-AGENT-0499', 'and somebody who was not asked');
-    t.equal(other.status, HttpStatus.BAD_REQUEST, 'A. who is told of no request (' + action +
-      ')');
+    t.equal(other.status, HttpStatus.BAD_REQUEST,
+      'A. who is told of no request (' + action + ')');
     const agents = require('../common/agents');
     const kept = agents.actorIsAgent;
     agents.actorIsAgent = function () {
