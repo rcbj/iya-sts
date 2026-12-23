@@ -48,13 +48,12 @@ fn validator(
     if let Some(found) = cache.get(&key) {
         return found.clone();
     }
-    let mut root = Map::new();
-    root.insert("allOf".into(), Json::Array(vec![schema.clone()]));
-    root.insert("components".into(), document::components(kind).clone());
+    let root =
+        sts_core::model_schema::root_of(schema, document::components(kind));
     let built = jsonschema::options()
         .with_draft(jsonschema::Draft::Draft7)
         .should_validate_formats(true)
-        .build(&Json::Object(root))
+        .build(&root)
         .map(Arc::new)
         .map_err(|e| tracing::debug!("a model does not compile: {}", e))
         .ok();
