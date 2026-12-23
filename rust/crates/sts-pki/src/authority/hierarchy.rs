@@ -45,7 +45,7 @@ use crate::der;
 use crate::x509::algorithms;
 use crate::x509::extensions as ext;
 use crate::x509::issue::issue_certificate;
-use crate::x509::keys::{der_to_pem, pem_to_der};
+use crate::x509::keys::pem_to_der;
 use crate::x509::read::{verify_signature, Certificate};
 use crate::x509::time;
 
@@ -151,22 +151,22 @@ pub struct Chosen {
 
 /// What `issueCaTier()` is asked to make.
 #[derive(Debug, Clone)]
-struct CaSpec {
-    tier: &'static str,
-    profile: &'static str,
-    label: String,
-    use_case: Option<&'static str>,
-    scope: String,
-    cn: String,
-    organisation: String,
-    country: String,
-    key_alg: String,
-    signature_alg: String,
+pub(super) struct CaSpec {
+    pub(super) tier: &'static str,
+    pub(super) profile: &'static str,
+    pub(super) label: String,
+    pub(super) use_case: Option<&'static str>,
+    pub(super) scope: String,
+    pub(super) cn: String,
+    pub(super) organisation: String,
+    pub(super) country: String,
+    pub(super) key_alg: String,
+    pub(super) signature_alg: String,
     /// `undefined` (None) is the setting's; `Some(None)` is classical.
-    alt_key_alg: Option<Option<String>>,
-    path_len: Option<i64>,
-    years: i64,
-    parent: Option<Json>,
+    pub(super) alt_key_alg: Option<Option<String>>,
+    pub(super) path_len: Option<i64>,
+    pub(super) years: i64,
+    pub(super) parent: Option<Json>,
 }
 
 /// What `issueUnder()` answers.
@@ -287,11 +287,18 @@ fn add_years(t: DateTime<Utc>, years: i64) -> Option<DateTime<Utc>> {
 }
 
 /// `thumbprintOf()`: SHA-256 of the DER, hex. A PEM that is not a
-/// certificate (a public key) is read as the base64 between its lines.
+/// certificate (a public key) is read as the base64 between its lines, and
+/// `None` is what does not read: two of those are not one key.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn thumbprint_of(pem: &str) -> String {
-    let der = pem_to_der(pem).unwrap_or_default();
-    der::hex(&sha256(&der))
+pub fn thumbprint_of(pem: &str) -> Option<String> {
+    match pem_to_der(pem) {
+        Ok(der) if der.is_empty() => None,
+        Ok(der) => Some(der::hex(&sha256(&der))),
+        Err(e) => {
+            tracing::debug!("Caught in thumbprint_of(): {e}");
+            None
+        }
+    }
 }
 
 /// The milliseconds of an ISO time a row holds.
@@ -358,7 +365,8 @@ impl Authority {
         self.rows.persists()
     }
 
-    fn lock_builds(&self) -> MutexGuard<'_, ()> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn lock_builds(&self) -> MutexGuard<'_, ()> {
         self.builds.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -704,7 +712,8 @@ impl Authority {
     }
 
     /// `tierYearsFrom()` and `certificateLifetimeProblem()`.
-    fn tier_years(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn tier_years(
         &self,
         asked: Option<i64>,
         tier: &str,
@@ -756,7 +765,8 @@ impl Authority {
     /// profile's constraints, no longer-lived than the parent, the
     /// parent's distribution points, and an alternative key where the
     /// branch is hybrid.
-    fn issue_ca_tier(&self, spec: &CaSpec) -> Result<Json, String> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn issue_ca_tier(&self, spec: &CaSpec) -> Result<Json, String> {
         let profile = ext::profile(spec.profile)
             .ok_or_else(|| format!("unknown profile {}", spec.profile))?;
         let parent_key_alg = spec
@@ -2158,7 +2168,8 @@ pub struct StartReport {
     pub errors: Vec<String>,
 }
 
-fn unknown_use_case(id: &str) -> Refusal {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn unknown_use_case(id: &str) -> Refusal {
     Refusal::new(
         codes::STS_PKI_0022,
         format!(
@@ -2199,12 +2210,6 @@ pub fn merge_into(target: &mut Json, source: Json) {
 pub fn is_composite(key_alg: &str) -> bool {
     sts_crypto::pq_x509::alg(key_alg)
         .is_some_and(|a| a.family == sts_crypto::pq_x509::Family::Composite)
-}
-
-/// A certificate PEM's DER, PEM'd again with the label given.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn reframe(pem: &str, label: &str) -> String {
-    der_to_pem(&pem_to_der(pem).unwrap_or_default(), label)
 }
 
 #[cfg(test)]
@@ -2308,5 +2313,11 @@ mod tests {
             .issue_under("default", "nope", &LeafSpec::default())
             .unwrap_err();
         assert_eq!(r.code, codes::STS_PKI_0022);
+    }
+
+    #[test]
+    fn what_does_not_read_has_no_thumbprint() {
+        assert_eq!(thumbprint_of(""), None);
+        assert_eq!(thumbprint_of("*"), None);
     }
 }

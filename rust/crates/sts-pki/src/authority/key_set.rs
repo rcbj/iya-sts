@@ -242,8 +242,8 @@ impl Authority {
         else {
             return false;
         };
-        if text(held, "subjectKeyFingerprint") != thumbprint_of(public_key_pem)
-        {
+        let own = thumbprint_of(public_key_pem);
+        if own.as_deref() != Some(text(held, "subjectKeyFingerprint")) {
             return false;
         }
         let revoked =

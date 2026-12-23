@@ -633,6 +633,68 @@ pub fn pkcs12_of_pem(pem: &[u8], password: &str) -> CryptoResult<Vec<u8>> {
     Ok(bag.to_der()?)
 }
 
+/// A private key PEM as a private JWK (`key_material.js`'s `privToJwk()`):
+/// RSA, EC and Ed25519. A post-quantum key is written in PEM only.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn private_jwk_of_pem(pem: &str) -> CryptoResult<Json> {
+    let key = PKey::private_key_from_pem(pem.as_bytes())?;
+    let mut jwk = JwsKey::from_pem(pem)?
+        .public_jwk()?
+        .ok_or_else(|| CryptoError::new("the key has no public form"))?;
+    let mut set = |name: &str, bytes: Vec<u8>| {
+        jwk[name] = Json::from(b64::encode(&bytes));
+    };
+    match key.id() {
+        Id::RSA => {
+            let rsa = key.rsa()?;
+            set("d", rsa.d().to_vec());
+            for (name, value) in [
+                ("p", rsa.p()),
+                ("q", rsa.q()),
+                ("dp", rsa.dmp1()),
+                ("dq", rsa.dmq1()),
+                ("qi", rsa.iqmp()),
+            ] {
+                if let Some(value) = value {
+                    set(name, value.to_vec());
+                }
+            }
+        }
+        Id::EC => {
+            let ec = key.ec_key()?;
+            // RFC 7518 section 6.2.2.1: as long as the curve's order.
+            let octets = (ec.group().order_bits() as i32 + 7) / 8;
+            set("d", ec.private_key().to_vec_padded(octets)?);
+        }
+        Id::ED25519 => set("d", key.raw_private_key()?),
+        _ => {
+            return Err(CryptoError::new(
+                "a private key of this type has no JWK here",
+            ))
+        }
+    }
+    Ok(jwk)
+}
+
+/// A private JWK as PKCS#8 PEM (`privToPem()`).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn private_pem_of_jwk(jwk: &Json) -> CryptoResult<String> {
+    match JwsKey::from_jwk(jwk)?.material {
+        Material::Private(key) => {
+            let pem = key.private_key_to_pem_pkcs8()?;
+            Ok(String::from_utf8_lossy(&pem).into_owned())
+        }
+        _ => Err(CryptoError::new("the JWK holds no private key")),
+    }
+}
+
+/// A JWK's public half as SubjectPublicKeyInfo PEM (`pubToPem()`).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn public_pem_of_jwk(jwk: &Json) -> CryptoResult<String> {
+    let pem = JwsKey::from_jwk(jwk)?.public_key()?.public_key_to_pem()?;
+    Ok(String::from_utf8_lossy(&pem).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

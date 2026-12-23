@@ -667,15 +667,18 @@ impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
         self.look(|g| g.permissions.asks_for(scope, &who_is(subject)))
             .unwrap_or(!scope.trim().is_empty())
     }
-    // `rolePermissions.narrowScope(scope, person, {clientId, grant})`.
+    // `rolePermissions.narrowScope(scope, person, {clientId, grant,
+    // sessionId})`.
     fn narrow(
         &self,
         scope: &str,
         subject: &IssuanceSubject,
         client_id: &str,
         grant: &str,
+        session_id: &str,
     ) -> Json {
-        let context = json!({ "clientId": client_id, "grant": grant });
+        let context = json!({ "clientId": client_id, "grant": grant,
+                              "sessionId": session_id });
         self.narrowed(scope, subject, &context)
     }
     fn would_narrow(
@@ -782,7 +785,7 @@ mod tests {
         for scope in ["openid profile", "openid ssf.read", "a:permission"] {
             assert!(gate.asks_for(scope, &who));
             assert!(gate.asks_for_gated(scope));
-            let none = gate.narrow(scope, &who, "a client", "g");
+            let none = gate.narrow(scope, &who, "a client", "g", "");
             assert_eq!(none["scope"], "");
             assert_eq!(none["emptied"], true);
         }

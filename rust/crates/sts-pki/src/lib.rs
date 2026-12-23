@@ -21,6 +21,7 @@ pub mod der;
 pub mod error;
 pub mod fields;
 pub mod foreign;
+pub mod key_export;
 pub mod listener;
 pub mod path;
 pub mod status;

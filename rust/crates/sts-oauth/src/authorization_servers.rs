@@ -27,37 +27,24 @@
 //!   `fapi.profile()` — is the one reader every FAPI rule here asks: the
 //!   server's own, `off` opting it out, else the realm's `oauth2.fapi`.
 //!
-//! WHAT IS NOT HERE: the console's and `/admin-api`'s writes (create, set,
-//! remove, reset — the management API's slice), the catalogue's prose and
-//! the drift report.
+//! What an administrator does to one is [`changes`].
 
+use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 
+pub mod changes;
+
 /// `DEFAULT_ID`: the profile a URL with no path component selects.
 pub const DEFAULT_ID: &str = "default";
 
 /// `MAX_PROFILES`: `oauth2.maxAuthorizationServerProfiles`'s default.
 const MAX_PROFILES: i64 = 200;
-
-/// The catalogue rows that belong to a document other than the OAuth one
-/// (`documentOf()`): `server` (published nowhere) and `gnap`.
-const OTHER_DOCUMENT: &[(&str, &str)] = &[
-    ("fapi", "server"),
-    ("access_token_signing_alg", "server"),
-    ("interaction_start_modes_supported", "gnap"),
-    ("interaction_finish_methods_supported", "gnap"),
-    ("key_proofs_supported", "gnap"),
-    ("sub_id_formats_supported", "gnap"),
-    ("assertion_formats_supported", "gnap"),
-    ("key_rotation_supported", "gnap"),
-    ("token_formats_supported", "gnap"),
-];
 
 /// `PROFILES`: the FAPI profiles a value may name.
 const FAPI_PROFILES: [&str; 4] = [
@@ -79,6 +66,12 @@ tokio::task_local! {
 #[tracing::instrument(level = "debug", skip(work))]
 pub async fn with_fapi<F: Future>(value: String, work: F) -> F::Output {
     FAPI.scope(value, work).await
+}
+
+/// The same for work that waits for nothing.
+#[tracing::instrument(level = "debug", skip(work))]
+pub fn inside_fapi<R>(value: String, work: impl FnOnce() -> R) -> R {
+    FAPI.sync_scope(value, work)
 }
 
 /// `fapi.profile()`: the profile in force — the named server's own, then
@@ -143,10 +136,10 @@ pub fn id_shape(id: &str) -> bool {
 /// `documentOf(member)`.
 #[tracing::instrument(level = "trace")]
 pub fn document_of(member: &str) -> &'static str {
-    OTHER_DOCUMENT
+    changes::members()
         .iter()
-        .find(|(name, _)| *name == member)
-        .map(|(_, doc)| *doc)
+        .find(|row| row["name"] == member)
+        .and_then(|row| row["document"].as_str())
         .unwrap_or("oauth")
 }
 
@@ -155,6 +148,10 @@ pub struct AuthorizationServers {
     pub settings: Arc<Settings>,
     pub profiles: RealmMap<Json>,
     pub now_ms: Arc<dyn Fn() -> f64 + Send + Sync>,
+    /// How often this process was asked for each, by realm and id, and when
+    /// last. Kept here and not in the row: a write for every request would
+    /// race an administrator's change of it.
+    asked: Mutex<HashMap<(String, String), (i64, i64)>>,
 }
 
 impl AuthorizationServers {
@@ -171,9 +168,13 @@ impl AuthorizationServers {
             profiles: RealmMap::new(
                 lifecycle,
                 handles,
-                StoreSpec::persisted("authorization_servers.profiles"),
+                StoreSpec {
+                    merge_row: Some(Arc::new(changes::merge)),
+                    ..StoreSpec::persisted("authorization_servers.profiles")
+                },
             ),
             now_ms,
+            asked: Mutex::default(),
         })
     }
 
@@ -208,10 +209,13 @@ impl AuthorizationServers {
         if key.is_empty() || !id_shape(key) {
             return None;
         }
-        let mut profile = match self.profiles.get(key) {
+        if self.asked_after_its_end(key) {
+            return None;
+        }
+        let profile = match self.profile(key) {
             Some(p) => p,
             None => {
-                if self.profiles.len() >= self.max_profiles() {
+                if self.count() >= self.max_profiles() {
                     tracing::warn!(
                         "authorization_servers: not recording \"{}\"; {} \
                          profiles are held (the id comes off a URL path, so \
@@ -233,18 +237,26 @@ impl AuthorizationServers {
                     } else {
                         "created"
                     },
-                    self.profiles.len()
+                    self.count()
                 );
                 made
             }
         };
         if seen {
-            let count = profile.get("seen").and_then(Json::as_i64).unwrap_or(0);
-            profile["seen"] = json!(count + 1);
-            profile["seenAt"] = json!((self.now_ms)() as i64);
-            self.profiles.set(key, profile.clone());
+            let of = (sts_core::realm::current_id(), key.to_string());
+            let mut asked =
+                self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            let one = asked.entry(of).or_default();
+            *one = (one.0 + 1, (self.now_ms)() as i64);
         }
         Some(profile)
+    }
+
+    /// How often this process was asked for one, and when last.
+    fn asked_for(&self, id: &str) -> (i64, i64) {
+        let of = (sts_core::realm::current_id(), id.to_string());
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.get(&of).copied().unwrap_or_default()
     }
 
     /// `fapiOf(id)`: the server's own `fapi` member, or `""`.
@@ -265,8 +277,7 @@ impl AuthorizationServers {
     ) -> Json {
         let mut merged = defaults;
         let Some(profile) =
-            self.profiles
-                .get(if id.is_empty() { DEFAULT_ID } else { id })
+            self.profile(if id.is_empty() { DEFAULT_ID } else { id })
         else {
             return merged;
         };

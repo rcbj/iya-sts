@@ -42,8 +42,21 @@ pub(crate) mod views;
 #[path = "admin_key_pairs.rs"]
 mod key_pairs;
 
+#[path = "admin_authorization_servers.rs"]
+mod authorization_servers;
+
 #[path = "admin_application_credentials.rs"]
 mod application_credentials;
+#[path = "admin_certificates.rs"]
+mod certificates;
+#[path = "admin_client_truststore.rs"]
+mod client_truststore;
+#[path = "admin_person_credentials.rs"]
+mod person_credentials;
+#[path = "admin_registrations.rs"]
+mod registrations;
+#[path = "admin_signer_truststore.rs"]
+mod signer_truststore;
 #[path = "admin_signing_certificates.rs"]
 mod signing_certificates;
 #[path = "admin_stored_certificates.rs"]
@@ -51,8 +64,14 @@ mod stored_certificates;
 #[path = "admin_truststores.rs"]
 mod truststores;
 
+#[path = "admin_deliveries.rs"]
+pub mod deliveries;
+#[path = "admin_pki_acts.rs"]
+mod pki_acts;
 #[path = "admin_pki_tree.rs"]
 mod pki_tree;
+#[path = "admin_pki_workbench.rs"]
+mod pki_workbench;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -64,7 +83,6 @@ use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
 use sts_mgmt_api::request::missing_members;
 use sts_mgmt_api::setup::Answered;
-use sts_pki::authority::hierarchy::BuildOptions;
 use sts_pki::authority::Authority;
 
 /// The authority and the enrollment families, once made.
@@ -76,10 +94,21 @@ pub struct AdminFamilies {
     enroll: OnceLock<Arc<sts_enroll::wiring::Families>>,
     registry: OnceLock<Arc<sts_core::realm::RealmRegistry>>,
     door: OnceLock<Arc<sts_trust::door::Door>>,
+    pins: OnceLock<Arc<sts_trust::pins::Pins>>,
     truststores: OnceLock<Arc<sts_trust::truststores::Truststores>>,
+    listeners: OnceLock<Arc<crate::listeners::Listeners>>,
     /// Who stores a certificate, and where an act on one is recorded.
     directory:
         OnceLock<(Arc<sts_directory::LiveIndex>, Arc<sts_audit::AuditLog>)>,
+    /// The authorization servers, and what a change of one waits on.
+    oauth: OnceLock<(
+        Arc<crate::oauth::OAuthStack>,
+        sts_oauth::authorization_servers::changes::Together,
+    )>,
+    /// The kinds of outbound delivery this process queues.
+    outbound: OnceLock<Vec<deliveries::OutboundKind>>,
+    /// Who is told when a certificate authority changes.
+    signals: OnceLock<crate::account_events::Signals>,
     /// The families that are one file each (`family.rs`).
     protocols: OnceLock<crate::family::Families>,
 }
@@ -187,6 +216,28 @@ impl AdminFamilies {
         self.enroll.get()
     }
 
+    /// The listener of what happened to somebody's credential.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_signals(&self, signals: crate::account_events::Signals) {
+        if self.signals.set(signals).is_err() {
+            tracing::debug!("admin-api: the signals were handed over already.");
+        }
+    }
+
+    fn pki_acts<'a>(
+        &'a self,
+        authority: &'a Authority,
+    ) -> Option<pki_acts::PkiActs<'a>> {
+        Some(pki_acts::PkiActs {
+            authority,
+            registry: self.registry.get()?,
+            index: &self.directory.get()?.0,
+            signals: self.signals.get()?,
+            persistence: &self.oauth.get()?.0.persistence,
+            door: self.door.get()?,
+        })
+    }
+
     fn stored_certificates(
         &self,
     ) -> Option<stored_certificates::StoredCertificates<'_>> {
@@ -201,17 +252,64 @@ impl AdminFamilies {
         })
     }
 
+    /// The TLS listeners, made after the router's parts are.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_listeners(&self, all: Arc<crate::listeners::Listeners>) {
+        if self.listeners.set(all).is_err() {
+            tracing::debug!("admin-api: the listeners were already given.");
+        }
+    }
+
     /// The trust door, which verifies an uploaded certificate.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_door(
         &self,
         door: Arc<sts_trust::door::Door>,
         truststores: Arc<sts_trust::truststores::Truststores>,
+        pins: Arc<sts_trust::pins::Pins>,
     ) {
         if self.door.set(door).is_err()
+            || self.pins.set(pins).is_err()
             || self.truststores.set(truststores).is_err()
         {
             tracing::debug!("admin-api: the door was handed over already.");
+        }
+    }
+
+    /// The authorization servers; `claims` makes each change once across
+    /// the nodes.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_oauth(
+        &self,
+        oauth: Arc<crate::oauth::OAuthStack>,
+        claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    ) {
+        let persistence = Arc::downgrade(&oauth.persistence);
+        let together = sts_oauth::authorization_servers::changes::Together {
+            claims,
+            catch_up: Arc::new(move || {
+                let persistence = persistence.upgrade();
+                Box::pin(async move {
+                    let read = match &persistence {
+                        Some(store) => store.sync_now().await,
+                        None => None,
+                    };
+                    if read.is_none() {
+                        tracing::debug!("admin-api: no other node to read.");
+                    }
+                })
+            }),
+        };
+        if self.oauth.set((oauth, together)).is_err() {
+            tracing::debug!("admin-api: the servers were handed over already.");
+        }
+    }
+
+    /// The outbound queues, handed over when they are declared.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_outbound(&self, kinds: Vec<deliveries::OutboundKind>) {
+        if self.outbound.set(kinds).is_err() {
+            tracing::debug!("admin-api: the queues were handed over already.");
         }
     }
 
@@ -245,14 +343,49 @@ impl AdminFamilies {
         realm::current_id()
     }
 
+    /// A page draws this realm's branch and the ones that belong to none
+    /// (`scopeVisible()`), and an act may name no other. Refused rather than
+    /// turned to this realm's own: whoever named `acme` meant `acme`.
+    fn foreign_scope(body: &Json) -> Option<Answered> {
+        use sts_pki::authority::catalog;
+        let scope = Self::scope_from(body);
+        let here = realm::current_id();
+        if scope == here
+            || [catalog::PROCESS_SCOPE, catalog::SERVICE_SCOPE]
+                .contains(&scope.as_str())
+        {
+            return None;
+        }
+        let page = if here.is_empty() { "default" } else { &here };
+        Some(refused(
+            codes::STS_PKI_0112,
+            vec![format!(
+                "That action names the \"{scope}\" branch, and this page is \
+                 the \"{page}\" realm's. A realm's certificate authority is \
+                 edited in that realm: switch to it with the realm switcher \
+                 and try again. The Root and the process branch are the \
+                 exception and may be edited from any realm, because they \
+                 belong to none."
+            )],
+        ))
+    }
+
     fn pki(&self, a: &Authority, asked: &Asked<'_>) -> Option<Answered> {
         let body = asked.body;
-        let label = realm::current().name.clone();
-        let label = if label.is_empty() {
-            realm::current_id()
-        } else {
-            label
-        };
+        // `SCOPED_ACTIONS`.
+        if matches!(
+            asked.operation_id,
+            "buildPkiScope"
+                | "reissuePkiUseCase"
+                | "recertifyPkiUseCase"
+                | "importPkiCa"
+                | "revokePkiCertificate"
+                | "releasePkiCertificateHold"
+        ) {
+            if let Some(refusal) = Self::foreign_scope(body) {
+                return Some(refusal);
+            }
+        }
         match asked.operation_id {
             act @ ("issuePkiKeyPair"
             | "revokePkiKeyPair"
@@ -274,27 +407,29 @@ impl AdminFamilies {
                     _ => pairs.revoke(body),
                 })
             }
+            act @ ("applyPkiProfile"
+            | "generatePkiKeyPair"
+            | "generatePkiAltKeyPair"
+            | "usePkiStoredKey"
+            | "issuePkiCertificate"
+            | "exportPkiKeyPair"
+            | "removePkiObject"
+            | "clearPkiObjects") => self.workbench(a, act, body),
             "buildPkiChain" => {
-                let mut options = BuildOptions::from_json(body);
-                if options.organisation.is_none() {
-                    let org = a.config().organisation_or_default();
-                    options.organisation = Some(org);
-                }
                 let scope = Self::scope_from(&json!({}));
-                Some(match a.build_scope(&scope, &options) {
-                    Err(r) => refused(r.code, vec![r.sentence()]),
-                    Ok(_) => ok(json!({
-                        "ok": true,
-                        "why": format!(
-                            "A three-tier certificate authority was built for the \"{}\" realm, and 0 \
-                             certificate(s) this realm's own signing keys publish were re-minted from it. \
-                             Anything else issued from a PREVIOUS hierarchy now chains to nothing — this \
-                             service keeps no copy of what it issued, so none of it can be listed.",
-                            label
-                        ),
-                        "chain": describe_chain(a, &scope),
-                    })),
-                })
+                Some(self.pki_acts(a)?.build_chain(&scope, body))
+            }
+            act @ ("buildPkiScope"
+            | "reissuePkiUseCase"
+            | "recertifyPkiUseCase"
+            | "importPkiCa"
+            | "clearPkiChain") => {
+                let of = match act {
+                    "clearPkiChain" => json!({}),
+                    _ => body.clone(),
+                };
+                let scope = Self::scope_from(&of);
+                Some(self.pki_acts(a)?.act(asked.action, &scope, body))
             }
             "revokePkiCertificate" => {
                 let scope = Self::scope_from(body);
@@ -337,8 +472,24 @@ impl AdminFamilies {
                                     text(e, "reason")
                                 )
                             };
+                            let told = match self.pki_acts(a) {
+                                Some(acts)
+                                    if !done.already
+                                        && ["intermediate", "root"]
+                                            .contains(&ca.as_str()) =>
+                                {
+                                    acts.authority_revoked(
+                                        &scope,
+                                        &ca,
+                                        &text(e, "serialHex"),
+                                        &text(e, "reason"),
+                                    )
+                                }
+                                _ => String::new(),
+                            };
                             ok(json!({ "ok": true, "entry": e,
-                                       "already": done.already, "why": why }))
+                                       "already": done.already,
+                                       "why": why + &told }))
                         }
                     },
                 )
@@ -940,17 +1091,147 @@ impl AdminFamilies {
         }
     }
 
+    /// The Certificate Workbench's acts. Each is answered with the form as
+    /// it should now be and the pane drawn over it, a refused issue too, so
+    /// that nothing typed is lost.
+    fn workbench(
+        &self,
+        a: &Authority,
+        act: &str,
+        body: &Json,
+    ) -> Option<Answered> {
+        let f = self.enroll.get()?;
+        let bench = pki_workbench::Workbench {
+            authority: a,
+            settings: &f.settings,
+            realm: realm::current_id(),
+        };
+        let none = serde_json::Map::new();
+        let body = body.as_object().unwrap_or(&none);
+        let drawn = |mut answer: Json, draft: pki_workbench::Draft| {
+            match bench.view(Some(draft.clone())) {
+                Ok(view) => {
+                    answer["draft"] = Json::Object(draft);
+                    answer["workbench"] = view;
+                }
+                Err(e) => tracing::error!(
+                    "admin-api: the workbench was not drawn: {e}"
+                ),
+            }
+            answer
+        };
+        let closed = !matches!(act, "removePkiObject" | "clearPkiObjects");
+        if let Some(problem) =
+            closed.then(|| bench.closed_field_problem(body)).flatten()
+        {
+            let answer = json!({ "ok": false, "errors": [problem.sentence] });
+            let draft = pki_workbench::draft_of(body);
+            return Some(Answered {
+                status: 400,
+                body: drawn(answer, draft),
+                code: Some(problem.code),
+            });
+        }
+        let named = ["objectId", "pki_selected"]
+            .iter()
+            .map(|name| text(&Json::Object(body.clone()), name))
+            .find(|id| !id.is_empty())
+            .unwrap_or_default();
+        if act == "exportPkiKeyPair" {
+            return Some(match bench.export(body, &named) {
+                Ok(answer) => ok(answer),
+                Err(r) => refused(r.code, r.errors),
+            });
+        }
+        let unchanged = |why: String| pki_workbench::acts::Done {
+            draft: pki_workbench::draft_of(body),
+            why,
+            also: serde_json::Map::new(),
+        };
+        let done = match act {
+            "applyPkiProfile" => {
+                let (draft, why) = bench.profile_applied(body);
+                Ok(pki_workbench::acts::Done {
+                    draft,
+                    why,
+                    also: serde_json::Map::new(),
+                })
+            }
+            "usePkiStoredKey" => bench.use_key(body, &named),
+            "issuePkiCertificate" => bench.issue(body),
+            "removePkiObject" => a
+                .remove_object(&bench.realm, &named)
+                .map(|()| {
+                    unchanged(
+                        "That object and its key pair are gone. Anything it \
+                         ISSUED is kept — those certificates are still valid \
+                         documents — and will now say that their issuer is \
+                         missing."
+                            .into(),
+                    )
+                })
+                .map_err(Into::into),
+            "clearPkiObjects" => a
+                .clear_objects(&bench.realm)
+                .map(|removed| {
+                    unchanged(format!(
+                        "{removed} key pair(s) and their certificates were \
+                         discarded. The hierarchy above is untouched, and \
+                         anything those keys signed is still a valid \
+                         document that still chains to whatever signed IT."
+                    ))
+                })
+                .map_err(Into::into),
+            _ => bench.generate(body, act == "generatePkiAltKeyPair"),
+        };
+        Some(match done {
+            Ok(done) => {
+                let mut answer = Json::Object(done.also);
+                answer["ok"] = json!(true);
+                answer["why"] = json!(done.why);
+                ok(drawn(answer, done.draft))
+            }
+            Err(r) => {
+                let mut answer = json!({ "ok": false, "errors": r.errors });
+                if act == "issuePkiCertificate" {
+                    answer["why"] = json!(r.errors.join(" "));
+                    answer = drawn(answer, pki_workbench::draft_of(body));
+                }
+                Answered {
+                    status: 400,
+                    body: answer,
+                    code: Some(r.code),
+                }
+            }
+        })
+    }
+
     /// The families' views, by operation (`views`).
     fn view(&self, asked: &Asked<'_>) -> Option<Answered> {
         let f = self.enroll.get()?;
         let registry = self.registry.get()?;
         let body = match asked.operation_id {
-            "getPki" => views::pki_view(
-                self.authority.get()?,
-                f,
-                asked,
-                self.apps.get().map(|a| a.list()).unwrap_or_default(),
-            ),
+            "getPki" => {
+                let a = self.authority.get()?;
+                let mut view = views::pki_view(
+                    a,
+                    f,
+                    asked,
+                    self.apps.get().map(|a| a.list()).unwrap_or_default(),
+                );
+                let bench = pki_workbench::Workbench {
+                    authority: a,
+                    settings: &f.settings,
+                    realm: realm::current_id(),
+                };
+                match bench.view(None) {
+                    Ok(drawn) => view["workbench"] = drawn,
+                    Err(e) => tracing::error!(
+                        "admin-api: the workbench was not drawn: {e}"
+                    ),
+                }
+                view
+            }
             "getAcme" => views::acme_view(f, asked),
             "getAcmeMonitor" => views::acme_monitor_view(f, asked),
             "getEst" => views::est_view(f, registry, asked),
@@ -1045,8 +1326,40 @@ impl AdminFamilies {
     }
 }
 
+impl AdminFamilies {
+    /// The `softwareStatements` of one application's page; `None` before
+    /// the authorization server is handed over.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_software_statements(&self, row: &Json) -> Option<Json> {
+        let (oauth, _) = self.oauth.get()?;
+        Some(oauth.registration.statements.state(row))
+    }
+}
+
+impl AdminFamilies {
+    /// The `credentials` of one person's page.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn person_credentials(&self, username: &str) -> Option<Json> {
+        let enroll = self.enroll.get()?;
+        let authority = self.authority.get()?;
+        Some(person_credentials::state(authority, enroll, username))
+    }
+}
+
 impl FamilyPorts for AdminFamilies {
     fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if asked.family == "deliveries" {
+            let kinds = self.outbound.get()?;
+            return match asked.operation_id {
+                "getOutboundDeliveries" => {
+                    Some(ok(deliveries::view(kinds, asked)))
+                }
+                "retryOutboundDelivery" => {
+                    Some(deliveries::retry(kinds, asked))
+                }
+                _ => None,
+            };
+        }
         if asked.family == "signing-certificates" {
             let certificates = signing_certificates::SigningCertificates {
                 apps: self.apps.get()?,
@@ -1062,6 +1375,92 @@ impl FamilyPorts for AdminFamilies {
                 Kind::Person
             };
             return Some(certificates.act(asked.action, kind, asked.body));
+        }
+        if asked.family == "registrations" {
+            let desk = registrations::Registrations {
+                apps: self.apps.get()?,
+                statements: &self.oauth.get()?.0.registration.statements,
+            };
+            return Some(desk.act(asked));
+        }
+        if asked.family == "authorization-servers" {
+            let (oauth, together) = self.oauth.get()?;
+            let named = authorization_servers::NamedServers {
+                servers: &oauth.servers,
+                mode: &oauth.mode,
+                together,
+                document: &|profiled| oauth.own_document(profiled),
+            };
+            return Some(if asked.action.is_empty() {
+                named.view(asked.query)
+            } else {
+                named.act(asked.action, asked.body)
+            });
+        }
+        if asked.family == "certificates" {
+            let oauth = &self.oauth.get()?.0;
+            let sets = oauth.persistence.key_sets();
+            let held = certificates::CertificateViews {
+                authority: self.authority.get()?,
+                families: self.enroll.get()?,
+                applications: self.apps.get()?.list(),
+                signing_keys: sets.and_then(|s| s.open(&realm::current_id())),
+                listeners: self.listeners.get().map(|l| l.as_ref()),
+                others: self
+                    .protocols
+                    .get()
+                    .map(crate::family::Families::certificates)
+                    .unwrap_or_default(),
+            };
+            return Some(if asked.action.is_empty() {
+                held.view(asked.query)
+            } else {
+                held.act(asked.action, asked.body)
+            });
+        }
+        if asked.family == "signer-truststore" {
+            let store = &self.oauth.get()?.0.persistence;
+            let kept = store.mode().is_database();
+            let held = signer_truststore::SignerTrust {
+                door: self.door.get()?,
+                pins: self.pins.get()?,
+                settings: &self.enroll.get()?.settings,
+                facts: sts_mgmt_api::config_view::ProcessFacts {
+                    persists_appconfig: kept,
+                    persists_realms: kept,
+                    persistence_mode: store.mode().as_str().to_string(),
+                    ..Default::default()
+                },
+                audit: &self.directory.get()?.1,
+                client_anchors: self
+                    .listeners
+                    .get()
+                    .map_or(0, |all| all.truststore.list().len()),
+                actor: asked.caller.map_or_else(
+                    || actor_of(asked),
+                    |caller| caller.name.clone(),
+                ),
+            };
+            return Some(if asked.action.is_empty() {
+                held.view(asked.query)
+            } else {
+                held.act(asked.action, asked.body)
+            });
+        }
+        if asked.family == "client-truststore" {
+            let file =
+                self.enroll.get()?.settings.value_of("tls.trustAnchorsFile");
+            let held = client_truststore::ClientTruststore {
+                listeners: self.listeners.get(),
+                audit: &self.directory.get()?.1,
+                file: file.as_str().trim().to_string(),
+                actor: actor_of(asked),
+            };
+            return Some(if asked.action.is_empty() {
+                held.view(asked.query)
+            } else {
+                held.act(asked.action, asked.body)
+            });
         }
         if asked.family == "truststores" {
             let named = truststores::NamedTruststores {

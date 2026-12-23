@@ -97,37 +97,7 @@ pub fn pem_to_der(pem: &str) -> Vec<u8> {
 /// skipped.
 #[tracing::instrument(level = "trace", skip_all)]
 pub fn lenient_base64(text: &str) -> Vec<u8> {
-    let kept: String = text
-        .chars()
-        .filter(|c| {
-            c.is_ascii_alphanumeric()
-                || *c == '+'
-                || *c == '/'
-                || *c == '-'
-                || *c == '_'
-        })
-        .map(|c| match c {
-            '-' => '+',
-            '_' => '/',
-            other => other,
-        })
-        .collect();
-    let cut = if kept.len() % 4 == 1 {
-        kept.len() - 1
-    } else {
-        kept.len()
-    };
-    let trimmed = &kept[..cut];
-    base64::engine::GeneralPurpose::new(
-        &base64::alphabet::STANDARD,
-        base64::engine::GeneralPurposeConfig::new()
-            .with_decode_padding_mode(
-                base64::engine::DecodePaddingMode::Indifferent,
-            )
-            .with_decode_allow_trailing_bits(true),
-    )
-    .decode(trimmed)
-    .unwrap_or_default()
+    sts_crypto::b64::decode_as_node(text)
 }
 
 /// `decodeBody(bytes)`: the alphabet, `=` at the end, SP/HTAB/CR/LF

@@ -27,11 +27,16 @@
 //! is a store round trip; here every port answers in turn, so the doors are
 //! synchronous and the order of their questions is Node's.
 //!
-//! NOT HERE: the PQC upgrade's three steps (#939), an administrator's
-//! enrolment on somebody's behalf (#945) and the usernameless sign-in's
+//! AN ADMINISTRATOR'S ENROLMENT for somebody else (#945) is [`admin`].
+//!
+//! NOT HERE: the PQC upgrade's three steps (#939) and the usernameless sign-in's
 //! user-handle owner lookup (#474) — each a door of its own over the same
 //! writer, which a later slice ports. `addKey()`'s `upgrade` option is
 //! theirs and is not accepted here.
+
+mod admin;
+
+pub use admin::declare_pending_admin_keys;
 
 use std::sync::Arc;
 
@@ -434,6 +439,8 @@ pub struct KeyDoorsDeps {
     pub ports: Arc<dyn KeyPorts>,
     pub attestation: Arc<dyn AttestationPorts>,
     pub pending: RealmMap<Json>,
+    /// The enrolments administrators have begun for other people.
+    pub pending_admin: RealmMap<Json>,
 }
 
 /// The key doors.

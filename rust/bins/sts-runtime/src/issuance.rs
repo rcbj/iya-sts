@@ -5,14 +5,14 @@
 //! [`IssuanceGate`] over the one set of policies this process holds
 //! (`family_kerberos::policy`), which the KDC asks too.
 //!
-//! WHAT IT DOES NOT KNOW. No risk is assessed in this runtime and no
-//! registered device is recognized, so a rule about either finds nothing;
+//! WHAT IT DOES NOT KNOW. No risk is assessed in this runtime, so a rule
+//! about it finds nothing;
 //! a sign-in that a NAMED authentication policy governs cannot be judged,
 //! and is refused in product (`World::allowed_mechanisms`).
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_oauth::issuance::{IssuanceGate, Question, Refused};
 
@@ -80,6 +80,10 @@ impl IssuanceGate for TokenIssuance {
             Some(why) => Err(Refused::role_to_choose(why)),
             None => Ok(()),
         }
+    }
+
+    fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
+        self.policies.role_choice_owed(session, application)
     }
 }
 

@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-devices"
+version = "0.1.0"
+description = "The register of devices of a realm (common/devices.ts): what a device is, the acts on it, the keys it holds and how it is recognised, its enrolment and attestation, and the administrators' device requirement."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-credentials.workspace = true
+sts-crypto.workspace = true
+sts-directory.workspace = true
+sts-ldap.workspace = true
+sts-pki.workspace = true
+sts-registers.workspace = true
+sts-store.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+regex.workspace = true
+
+[lints]
+workspace = true

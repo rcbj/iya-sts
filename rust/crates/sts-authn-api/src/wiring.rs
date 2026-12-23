@@ -50,7 +50,7 @@ use sts_credentials::ports::{self as cred_ports, Hook};
 use sts_credentials::session_checks::SessionChecks;
 use sts_credentials::webauthn::ceremonies::Ceremonies;
 use sts_credentials::webauthn::enrolment::{
-    declare_pending_keys, KeyDoors, KeyDoorsDeps,
+    declare_pending_admin_keys, declare_pending_keys, KeyDoors, KeyDoorsDeps,
 };
 use sts_credentials::webauthn::policy::WebauthnPolicy;
 use sts_directory::{AccountLock, Field, LiveIndex};
@@ -366,6 +366,20 @@ impl DirectoryPorts {
         values: Option<Vec<String>>,
     ) -> Hook<bool> {
         self.write(name, attribute, values)
+    }
+
+    /// Several attributes of a person's entry in one write, so no reader and
+    /// no other node sees half of the change.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write_attributes(
+        &self,
+        name: &str,
+        values: &[(&str, Option<Vec<String>>)],
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        Ok(self.write_all(&realm, &key, None, values) == Some(true))
     }
 
     /// `webauthnUserHandleOwner(handle)` (#474): the person whose entry
@@ -927,6 +941,17 @@ struct SessionGate(Arc<dyn SignInGate>);
 
 // Hot path (every session's start, twice): no span; the gate has its own.
 impl authn_ports::Gate for SessionGate {
+    fn role_offer(
+        &self,
+        asked: &authn_ports::RoleQuestion<'_>,
+    ) -> authn_ports::RoleOffer {
+        self.0.role_offer(asked)
+    }
+
+    fn role_application(&self, named: &str) -> String {
+        self.0.role_application(named)
+    }
+
     fn check(&self, ask: &Json) -> Json {
         self.0.check(ask)
     }
@@ -1255,6 +1280,10 @@ impl SignInFacts for Facts {
         )
     }
 
+    fn roles(&self) -> &dyn SignInGate {
+        &*self.unconfigured.gate
+    }
+
     fn client_display(&self, _application: &str) -> Json {
         Json::Null
     }
@@ -1382,6 +1411,9 @@ pub struct RuntimeParts {
     /// The audit log the session core's and the ceremonies' rows land in
     /// (`common/audit.js`); `None` writes them to the log.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// The register of devices, asked which one a sign-in comes from;
+    /// `None` recognises none.
+    pub devices: Option<Arc<dyn authn_ports::Devices>>,
     /// Who hears of a changed or compromised credential: every door of
     /// this surface says it here.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
@@ -1390,6 +1422,8 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
+    /// Tells a session's relying parties that it ended.
+    pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -1474,14 +1508,17 @@ impl SignInStack {
                 policy: unconfigured.clone(),
                 gate: Arc::new(SessionGate(parts.gate)),
                 credentials: checks,
-                devices: unconfigured.clone(),
+                devices: match &parts.devices {
+                    Some(devices) => devices.clone(),
+                    None => unconfigured.clone(),
+                },
                 records: match &parts.records {
                     Some(r) => r.clone(),
                     None => unconfigured.clone(),
                 },
                 audit: unconfigured.clone(),
                 binding: unconfigured.clone(),
-                backchannel: None,
+                backchannel: parts.backchannel.clone(),
                 session_management: None,
                 risk: None,
                 claims: None,
@@ -1514,6 +1551,10 @@ impl SignInStack {
                 none: crate::passkey_wiring::NoMetadata,
             }),
             pending: declare_pending_keys(&parts.lifecycle, &parts.handles),
+            pending_admin: declare_pending_admin_keys(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
         }));
         let signin = Arc::new(SignIn {
             stores: PendingStores::declare(&parts.lifecycle, &parts.handles),
@@ -1533,6 +1574,7 @@ impl SignInStack {
             post_login: Arc::new(
                 crate::passkey_wiring::LocalPostLogin::default(),
             ),
+            homes: Arc::default(),
         });
         let api = Arc::new(AuthnApi {
             signin: signin.clone(),

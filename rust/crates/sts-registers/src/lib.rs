@@ -42,6 +42,7 @@ pub mod applications;
 pub mod cascade;
 pub mod claim_rows;
 pub mod group_claims;
+pub mod issued_artifacts;
 pub mod js;
 pub mod operations;
 pub mod outcome;

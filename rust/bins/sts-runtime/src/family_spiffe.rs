@@ -35,6 +35,45 @@ mod connection;
 mod console;
 mod directory;
 mod evidence;
+
+/// `fromSpiffeBundles()`: the certificates of the foreign trust domains.
+fn foreign_pins(
+    held: &std::sync::Weak<SpiffeAuthority>,
+    realm: &str,
+) -> Result<Vec<sts_trust::pins::PinnedSource>, sts_trust::Fault> {
+    let Some(authority) = held.upgrade() else {
+        return Ok(Vec::new());
+    };
+    let name = if realm == sts_core::realm::DEFAULT_ID {
+        ""
+    } else {
+        realm
+    };
+    let foreign = authority
+        .federated_bundles(name)
+        .map_err(sts_trust::Fault::new)?;
+    let mut rows = Vec::new();
+    for bundle in foreign {
+        let keys = bundle.document["keys"].as_array();
+        let certified = keys
+            .into_iter()
+            .flatten()
+            .filter(|key| key["use"] == "x509-svid")
+            .filter_map(|key| key["x5c"].as_array())
+            .flatten()
+            .filter_map(Json::as_str);
+        rows.extend(certified.map(|pem| sts_trust::pins::PinnedSource {
+            source: "spiffe".into(),
+            place: format!("federated bundle {}", bundle.trust_domain),
+            purpose: "anchor-admission".into(),
+            pem: pem.to_string(),
+            href: "/admin/spiffe".into(),
+            ..Default::default()
+        }));
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]
@@ -83,7 +122,7 @@ use sts_spiffe::registry::Registry;
 use sts_threads::crypto::PoolError;
 
 use crate::family::{
-    Family, FamilyListener, Opened, Opened as Services, Shared,
+    Family, FamilyListener, HeldCertificate, Opened, Opened as Services, Shared,
 };
 use crate::threads::Threads;
 
@@ -265,9 +304,16 @@ impl Spiffe {
             gate: services.gate.clone(),
             units: services.units.clone(),
             load: services.load.clone(),
+            challenges: services.challenges.clone(),
         };
         let made = Arc::new(made);
         let bundles = Bundles(Arc::downgrade(&made));
+        let held = Arc::downgrade(&made);
+        crate::trust::pin_sources::register(
+            &self.shared.deps.trust.pins,
+            "spiffe-bundles",
+            move |realm| foreign_pins(&held, realm),
+        );
         self.shared.deps.trust.bundles_of(Arc::new(bundles));
         if self.services.set(kept).is_err() || self.authority.set(made).is_err()
         {
@@ -605,6 +651,10 @@ impl Family for Spiffe {
 
     fn opened(&self, services: &Opened) {
         self.open(services);
+    }
+
+    fn certificates(&self) -> Vec<HeldCertificate> {
+        self.held_certificates()
     }
 
     fn stop(&self) {

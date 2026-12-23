@@ -61,6 +61,7 @@ fn missing<T>(what: &str) -> Asked<T> {
 
 /// Everything the PDP asks outside itself, in the ambient realm.
 pub struct World {
+    pub(crate) devices: Arc<crate::devices::Register>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub lifecycle: Arc<RealmLifecycle>,
@@ -211,23 +212,24 @@ impl IssuanceFacts for World {
     fn risk(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
         Ok(None)
     }
-    fn current_device(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
-        Ok(None)
+    fn current_device(&self, realm: &str, fact: &Json) -> Asked<Option<Json>> {
+        Ok(self.devices.in_realm(realm, |all| all.current(fact)))
     }
-    fn admin_device_in_force(&self, _realm: &str) -> bool {
-        let key = "devices.requireCompliantDeviceForAdmin";
-        match self.settings.value_of(key).as_str() {
-            "on" => true,
-            "off" => false,
-            _ => self.mode.requires_compliant_device_for_admin(),
-        }
+    fn admin_device_in_force(&self, realm: &str) -> bool {
+        self.devices.in_realm(realm, |all| all.admin_in_force())
     }
-    // Without the device register the requirement holds wherever it is
-    // asked for.
     fn admin_device_enforced(&self, realm: &str) -> bool {
-        self.admin_device_in_force(realm)
+        self.devices.in_realm(realm, |all| all.admin_enforced())
     }
-    fn note_admin_allowed(&self, _: &str, _: &Json, _: Option<&Json>) {}
+    fn note_admin_allowed(
+        &self,
+        realm: &str,
+        asked: &Json,
+        device: Option<&Json>,
+    ) {
+        self.devices
+            .in_realm(realm, |all| all.note_admin_allowed(asked, device));
+    }
     fn is_application(&self, _realm: &str, name: &str) -> Asked<bool> {
         Ok(self.register.with(|v| v.apps.get(name).is_some()))
     }
@@ -438,6 +440,16 @@ impl Policies {
 
     fn delegating(&self) -> Delegating {
         self.world.register.delegating()
+    }
+
+    /// `authn.roleChoiceOwed()`: whether this session still owes a choice.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
+        crate::family_issuance::role_choice_owed(
+            &self.eligibility,
+            session,
+            application,
+        )
     }
 
     /// `role_selection.noBrowserRefusal()`: why, where this person has to

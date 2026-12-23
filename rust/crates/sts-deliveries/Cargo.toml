@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-deliveries"
+version = "0.1.0"
+description = "One durable, coordinated queue of what this service posts to an address a client registered (oauth-oidc/outbound_delivery.ts, #151)."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+sts-cluster.workspace = true
+sts-core.workspace = true
+sts-crypto.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

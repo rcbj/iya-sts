@@ -53,7 +53,7 @@ fn alg_row(name: &str) -> CryptoResult<&'static JwsAlg> {
 // ---------------------------------------------------------------------------
 
 fn hmac(hash: Hash, key: &[u8], input: &[u8]) -> CryptoResult<Vec<u8>> {
-    let pkey = PKey::hmac(key)?;
+    let pkey = crate::mac::key(key)?;
     let mut signer = Signer::new(hash.message_digest(), &pkey)?;
     Ok(signer.sign_oneshot_to_vec(input)?)
 }

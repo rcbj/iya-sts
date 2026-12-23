@@ -490,7 +490,12 @@ pub fn as_metadata(inputs: &MetadataInputs<'_>) -> Json {
         "crypto_metadata_uri",
         json!(format!("{}/crypto/metadata.json", inputs.realm_base)),
     );
-    if not_false(settings, "oauth2.dynamicRegistration") {
+    // `registrationReachable()`: a closed endpoint is not advertised, and a
+    // trusted software statement is a second door to it.
+    if inputs.mode.opens_test_controls()
+        || settings.value_of("oauth2.openRegistration").as_bool()
+        || not_false(settings, "oauth2.softwareStatementOpensRegistration")
+    {
         put(
             "registration_endpoint",
             json!(format!("{}/oauth2/register", at)),
