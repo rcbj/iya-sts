@@ -101,6 +101,7 @@ mod family_verifications;
 mod family_ws_federation;
 mod family_ws_trust;
 mod family_xacml;
+mod fine_grained;
 mod identity_funnel;
 mod issuance;
 mod key_certification;
