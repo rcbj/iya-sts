@@ -440,7 +440,9 @@ async function transactionTokens() {
     });
 
   // Below the caller's as the gateway's is, and beside it.
-  const next = await lab.held('beside', lab.gateway, read.scope, mine);
+  // A new token of the caller's: the gateway has exchanged the other.
+  const next = await lab.held('beside', lab.gateway, read.scope,
+                              await lab.own(lab.gateway, read.scope));
   job.check('11. the realm says which delegations are above one, and only ' +
     'then', function () {
     assert.deepStrictEqual(claimsOf(next).relationshipAncestors,

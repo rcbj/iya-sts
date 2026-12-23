@@ -26,6 +26,8 @@ const chain = require('../oauth-oidc/agent_act_chain');
 const DelegationIndex = require('../common/agent_delegation_index');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
+const stats = require('../common/admin_stats');
+const { GnapTokens } = require('../gnap/gnap_tokens');
 
 const log = require('bunyan').createLogger({
   name: 'agent_act_chain',
@@ -973,6 +975,21 @@ function onRelationship(t) {
   t.equal(JSON.stringify([chain.ancestors('missing'), chain.ancestors(''),
     chain.ancestors({ id: child })]), '[[],[],[]]',
   '13. and one that cannot be read names none');
+  const configured = ['relationshipId', 'relationshipAncestors', 'team'].map(
+    function (name) {
+      return stats.checkClaimEntries('access_token',
+        [{ name: name, value: 'x' }]).ok;
+    });
+  t.equal(JSON.stringify(configured), '[false,false,true]',
+    '13. and no configured claim can state either');
+  // A GNAP token, minted from its record.
+  const gnap = new GnapTokens({ helpers: { log: log }, stats: {} });
+  const minted = [next, again].map(function (id) {
+    return gnap.claimsOf({ relationshipId: id }).relationshipAncestors;
+  });
+  t.check(JSON.stringify(minted[0]) === JSON.stringify([again]) &&
+    minted[1] === undefined, '13. a GNAP token names them too',
+  JSON.stringify(minted));
   [again, next].forEach(function (id) {
     delegations.revoke(id);
   });
