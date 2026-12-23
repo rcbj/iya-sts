@@ -261,6 +261,10 @@ async function none() {
     return api('/agent-hosts/create', { displayName: 'x',
       owners: [world.owner.dn] }, 'ada');
   }, '3. nor create a host');
+  await refusesAs(NO_POLICY, function () {
+    return api('/agent-evidence/offer', { agentId: world.agent,
+      addresseeDn: world.owner.dn }, 'ada');
+  }, '3. nor have a workload-evidence link sent');
   refuses(await purpose('owner', 'eight'), '3. nor does the owner');
   permits(await api('/agents/suspend', { id: world.agent }, 'ada'),
     '3. an administrator still suspends an agent');
