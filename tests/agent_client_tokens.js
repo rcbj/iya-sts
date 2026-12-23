@@ -127,9 +127,16 @@ function main() {
         return { type: name, values: [].concat(attributes[name]) };
       });
     };
-    const socket = function (operation, dn, rest) {
-      return Promise.resolve(ldap.performOperation(operation,
-        Object.assign({ dn: dn, boundDn: '', channel: 'ldaps' }, rest)));
+    // The timer keeps the process up: a write's answer waits for its commit
+    // on one that does not.
+    const socket = async function (operation, dn, rest) {
+      const alive = setInterval(function () {}, 1000);
+      try {
+        return await ldap.performOperation(operation,
+          Object.assign({ dn: dn, boundDn: '', channel: 'ldaps' }, rest));
+      } finally {
+        clearInterval(alive);
+      }
     };
     // Development's anonymous writer may not change a protected field.
     const fields = w.load('common/protected_fields');
