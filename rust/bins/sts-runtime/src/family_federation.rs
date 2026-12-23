@@ -25,6 +25,7 @@ mod consumer_answer;
 mod dial;
 mod fapi;
 mod finish;
+mod groups;
 mod jobs;
 mod keys;
 mod notifications;
@@ -55,6 +56,7 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::time::now_ms_f64;
 use sts_core::unit;
+use sts_federation::pointers;
 use sts_federation::record::Record;
 use sts_federation::relying::{sign_in, Refused};
 use sts_federation::{rules, surface, usage};
@@ -63,6 +65,7 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_oauth::signin::{EveryMechanism, PendingSignIns};
 use sts_pki::authority::hierarchy::Authority;
+use sts_registers::js;
 use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
@@ -371,9 +374,27 @@ impl Federation {
         }
     }
 
-    // `recordUse()`. Which applications a relationship is configured for is
-    // not asked yet, so no use is counted for one.
-    fn used(&self, id: &str, user: &str) {
+    // `recordUse()`. The application came with the browser, so a use is
+    // counted for one only where a register says it is this partner's.
+    fn used(&self, id: &str, user: &str, application: &str) {
+        let shared = &self.shared;
+        let application = js::trim(application);
+        let configured = application.is_empty() || {
+            let entry = shared.registers.apps.get(application);
+            let all = ports::relationships(shared);
+            let all: Vec<_> = all.iter().map(ports::record_of).collect();
+            pointers::configured_for(&all, entry.as_ref(), application, id)
+                .is_some()
+        };
+        if !configured {
+            tracing::warn!(
+                "federation: a sign-in through {id} named the application \
+                 \"{application}\", which is NOT configured to authenticate \
+                 through it. The sign-in stands, and no use is counted for \
+                 the application."
+            );
+        }
+        let application = if configured { application } else { "" };
         let most = self
             .shared
             .deps
@@ -382,7 +403,7 @@ impl Federation {
             .as_int();
         let most = usize::try_from(most).unwrap_or(0);
         self.note(id, |record, now| {
-            usage::signed_in(record, user, "", most, now);
+            usage::signed_in(record, user, application, most, now);
         });
     }
 

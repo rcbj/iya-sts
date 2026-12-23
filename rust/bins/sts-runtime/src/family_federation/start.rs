@@ -39,11 +39,6 @@ pub(super) fn not_served(record: &Record) -> &'static str {
     if !matches!(record.protocol(), "oidc" | "oauth2") {
         return "a partner of this protocol";
     }
-    if Profile::of(record).is_none()
-        && record.text("fedTokenAuth") == "private_key_jwt"
-    {
-        return "private_key_jwt";
-    }
     ""
 }
 
@@ -417,12 +412,8 @@ mod tests {
         assert_eq!(of(json!({ "fedFapi": "2-security" })), Ok(()));
         assert_eq!(of(json!({ "fedFapi": "1-advanced" })), Ok(()));
         assert_eq!(of(json!({ "fedRequestObject": "request" })), Ok(()));
-        for more in [
-            json!({ "fedProtocol": "another" }),
-            json!({ "fedTokenAuth": "private_key_jwt" }),
-        ] {
-            assert_eq!(of(more.clone()), Err(501), "{more}");
-        }
+        assert_eq!(of(json!({ "fedTokenAuth": "private_key_jwt" })), Ok(()));
+        assert_eq!(of(json!({ "fedProtocol": "another" })), Err(501));
         let anchored = json!({ "fedTrustAnchor": "https://ta.example" });
         assert_eq!(of(anchored), Err(502));
     }

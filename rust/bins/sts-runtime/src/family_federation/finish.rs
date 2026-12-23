@@ -623,8 +623,8 @@ impl Turn<'_> {
             mapped.mapped.len(),
             mapped.unmapped.len()
         );
-        self.no_groups(record, username, mapped, decision);
-        self.fed.used(record.id(), username);
+        self.groups(record, username, mapped, decision);
+        self.fed.used(record.id(), username, &result.application);
         self.partner_seen(record);
         if result.return_to.is_empty() {
             let creates = subject::creates_people(&Rules(self.deps()), record);
@@ -673,47 +673,6 @@ impl Turn<'_> {
                  partner; the sign-in itself stands: {why}",
                 tag(codes::STS_FED_0045)
             );
-        }
-    }
-
-    // `provisionGroups()`. Whether a group grants anything by being held is
-    // not asked yet, so nobody is put into one: each is told of, and the
-    // sign-in stands.
-    fn no_groups(
-        &self,
-        record: &Record,
-        username: &str,
-        mapped: &Incoming,
-        decision: &Decision,
-    ) {
-        if !record.on("fedProvisionGroups", false) {
-            return;
-        }
-        let claim = self.deps().settings.value_of("groups.claimName");
-        for group in mapped.group_names(claim.as_str()) {
-            tracing::warn!(
-                "{}federation: {} did not add {username} to \"{group}\": \
-                 this service does not provision groups yet. The sign-in \
-                 stands.",
-                tag(codes::STS_FED_0161),
-                record.id()
-            );
-            self.deps().audit.audit(&json!({
-                "action": "federation.group-ignored",
-                "actor": format!("federation:{}", record.id()),
-                "channel": "internal", "protocol": "Federation",
-                "target": username, "outcome": "refused",
-                "errorCode": codes::STS_FED_0161.as_str(),
-                "summary": format!(
-                    "{username} was not added to the group \"{group}\" \
-                     through {} (not provisioned yet)", record.id()
-                ),
-                "detail": {
-                    "relationship": record.id(), "username": username,
-                    "subject": decision.subject, "group": group,
-                    "reason": "unserved",
-                },
-            }));
         }
     }
 }

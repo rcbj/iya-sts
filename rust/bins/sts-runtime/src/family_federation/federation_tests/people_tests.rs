@@ -170,3 +170,146 @@ async fn many_at_once_are_no_more_than_may_be_let_in() {
 async fn many_at_once_are_no_more_than_may_be_let_in_in_units() {
     no_more_at_once(true).await;
 }
+
+/// The members of a group, by its name.
+fn members(run: &Run, name: &str) -> Option<Vec<String>> {
+    let at = format!("cn={name},ou=groups,");
+    let all = run.entries("default");
+    let found = all.iter().find(|e| e.dn.to_lowercase().starts_with(&at))?;
+    let held = found.attributes.get("member").cloned();
+    Some(held.unwrap_or_default())
+}
+
+async fn brings_groups(units: bool) {
+    let more = json!({ "roles": { "xacmlUserGroup": "askers" } });
+    let run = Run::start(units, more).await;
+    let group = |name: &str, more: &[(&str, &str)]| {
+        let mut all = vec![
+            ("objectClass".to_string(), vec!["groupOfNames".to_string()]),
+            ("cn".to_string(), vec![name.to_string()]),
+        ];
+        for (name, value) in more {
+            all.push((name.to_string(), vec![value.to_string()]));
+        }
+        run.put("default", &format!("cn={name},ou=groups"), all);
+    };
+    group("local", &[]);
+    group("others", &[("federationRelationship", "another")]);
+    group(
+        "held",
+        &[("owner", "cn=owners,ou=groups"), ("owner", "bosses")],
+    );
+    let mut browser = Browser::default();
+    let claims = json!({ "groups": [
+        "sales", "Sales", "local", "others", "askers", "bosses", "a=b", " ",
+        "engineers",
+    ] });
+    // None of them, where the relationship does not say so.
+    let done = run.signs_in(&mut browser, claims.clone()).await;
+    assert_eq!(done.status, 303, "{}", done.text);
+    assert!(members(&run, "sales").is_none());
+
+    run.relationship("default", json!({ "fedProvisionGroups": "TRUE" }));
+    for _ in 0..2 {
+        let done = run.signs_in(&mut browser, claims.clone()).await;
+        assert_eq!(done.status, 303, "{}", done.text);
+        let ann = run.linked("default")[0].dn.clone();
+        for name in ["sales", "engineers"] {
+            let held = members(&run, name).unwrap();
+            assert_eq!(held, std::slice::from_ref(&ann), "{name}");
+        }
+        for name in ["local", "others"] {
+            assert_eq!(members(&run, name), Some(Vec::new()), "{name}");
+        }
+        // The seed made the group that a setting names, with somebody in it.
+        let askers = members(&run, "askers").unwrap_or_default();
+        assert!(!askers.contains(&ann), "{askers:?}");
+        assert_eq!(members(&run, "bosses"), None);
+    }
+    // Two people at once, and a group neither of them has yet.
+    let comes = async |sub: &str| {
+        let who = json!({ "sub": sub, "groups": ["both"],
+                          "email": format!("{sub}@partner.example") });
+        run.signs_in(&mut Browser::default(), who).await.status
+    };
+    assert_eq!(comes("s-7").await, 303);
+    assert_eq!(comes("s-8").await, 303);
+    assert_eq!(members(&run, "both").unwrap().len(), 2);
+    // One that has come to grant something is nobody's to be put into.
+    group("role", &[("owner", "both")]);
+    assert_eq!(comes("s-9").await, 303);
+    assert_eq!(members(&run, "both").unwrap().len(), 2);
+    run.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_partner_brings_the_groups_that_grant_nothing() {
+    brings_groups(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_partner_brings_the_groups_that_grant_nothing_in_units() {
+    brings_groups(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_of_ours_is_who_asks_a_partner() {
+    let run = Run::start(false, json!({})).await;
+    run.relationship("default", json!({ "fedTokenAuth": "private_key_jwt" }));
+    let done = run.signs_in(&mut Browser::default(), json!({})).await;
+    assert_eq!(done.status, 303, "{}", done.text);
+    let (by, form) = run.partner.asked.lock().unwrap().clone();
+    assert_eq!(by, "");
+    let form: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(form.as_bytes())
+            .into_owned()
+            .collect();
+    assert_eq!(form["client_id"], "us");
+    assert!(!form.contains_key("client_secret"));
+    let parts: Vec<&str> = form["client_assertion"].split('.').collect();
+    let read = |part: &str| -> Json {
+        let text = sts_crypto::b64::decode_loose(part).unwrap();
+        serde_json::from_slice(&text).unwrap()
+    };
+    let (head, claims) = (read(parts[0]), read(parts[1]));
+    assert_eq!(head["alg"], "ES256");
+    assert_eq!(
+        (&claims["iss"], &claims["sub"]),
+        (&json!("us"), &json!("us"))
+    );
+    assert_eq!(claims["aud"], format!("{}/token", run.peer));
+    assert!(!claims["jti"].as_str().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_use_is_counted_for_an_application_that_is_the_partners() {
+    let run = Run::start(false, json!({})).await;
+    let app = |id: &str, more: Option<&str>| {
+        let mut all = vec![
+            ("cn".to_string(), vec![id.to_string()]),
+            ("appId".to_string(), vec![id.to_string()]),
+        ];
+        if let Some(name) = more {
+            let name = vec![name.to_string()];
+            all.push(("appFederationRelationship".to_string(), name));
+        }
+        run.put("default", &format!("cn={id},ou=applications"), all);
+    };
+    app("theirs", Some(FED));
+    app("ours", None);
+    for id in ["theirs", "ours", "unknown"] {
+        let mut browser = Browser::default();
+        let to = format!("/federation/login/{FED}?application={id}");
+        let went = browser.ask(&run, "GET", &to).await;
+        let to = url::Url::parse(went.location()).unwrap();
+        let sent = Sent(to.query_pairs().into_owned().collect());
+        let token = run.id_token(&sent, &json!({})).await;
+        run.code("c", json!({ "id_token": token }));
+        let done = browser.ask(&run, "GET", &run.back("", &sent, "c")).await;
+        assert!(done.session().is_some(), "{} {}", done.status, done.text);
+    }
+    assert_eq!(run.noted("fedAuthentications"), "3");
+    let used = run.noted("fedApplicationUse");
+    assert!(used.starts_with("theirs|1|1|"), "{used}");
+    run.stop().await;
+}
