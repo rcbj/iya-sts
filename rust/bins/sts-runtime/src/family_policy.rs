@@ -20,6 +20,9 @@ use sts_directory::{Directory, Entry, EntryExt};
 use sts_policy::kinds::attributes::{AttributePolicy, Definition, Subject};
 use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::kinds::locale::LocalePolicy;
+use sts_policy::kinds::passkey::PasskeyPolicy;
+use sts_policy::kinds::password::PasswordPolicy;
+use sts_policy::kinds::post_login::PostLoginPolicy;
 use sts_policy::kinds::service_account::ServiceAccountPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
@@ -50,17 +53,16 @@ pub(crate) struct PolicyReads<'a> {
 }
 
 // The containers this module reads.
-fn ou_of(container: Container) -> Option<&'static str> {
+fn ou_of(container: Container) -> &'static str {
     match container {
-        Container::Attributes => Some("attributePolicies"),
-        Container::Authn => Some("authnPolicies"),
-        Container::AttributeDefinitions => Some("attributeDefinitions"),
-        Container::Password => Some("passwordPolicies"),
-        Container::Locale => Some("localePolicies"),
-        Container::Passkey => Some("passkeyPolicies"),
-        Container::PostLogin => Some("postLoginPolicies"),
-        Container::ServiceAccount => Some("serviceAccountPolicies"),
-        _ => None,
+        Container::Attributes => "attributePolicies",
+        Container::Authn => "authnPolicies",
+        Container::AttributeDefinitions => "attributeDefinitions",
+        Container::Password => "passwordPolicies",
+        Container::Locale => "localePolicies",
+        Container::Passkey => "passkeyPolicies",
+        Container::PostLogin => "postLoginPolicies",
+        Container::ServiceAccount => "serviceAccountPolicies",
     }
 }
 
