@@ -33,11 +33,9 @@
 //     agent the link was offered for.
 // The realm is the ambient one.
 //
-// A presented token with admin:write is admitted. One without it is
-// admitted only when its subject is the agent's owner or an operator.
-// No Authorization header, and no scope list from the gate, is
-// development's open API. A refusal has already answered, and the
-// module is not called, so nothing is spent.
+// Who may is the access-control policy's (`agent_door.ts`), asked with
+// what the caller is to the agent. A refusal has already answered, and
+// the module is not called, so nothing is spent.
 //
 // `admin_api.ts` spreads `ROUTES` behind the management API's gate.
 // Loading this file registers nothing.
