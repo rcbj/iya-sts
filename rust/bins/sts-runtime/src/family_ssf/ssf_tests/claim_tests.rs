@@ -24,7 +24,7 @@ pub(super) struct Browser<'a> {
 }
 
 /// The value of a query's parameter.
-pub(super) fn parameter(url: &str, name: &str) -> String {
+fn parameter(url: &str, name: &str) -> String {
     let (_, query) = url.split_once('?').unwrap_or_default();
     url::form_urlencoded::parse(query.as_bytes())
         .find(|(k, _)| k == name)
@@ -56,6 +56,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
 }
 
 impl<'a> Browser<'a> {
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn new(on: &'a Service, realm: &str) -> Browser<'a> {
         Browser {
             on,
@@ -135,6 +136,7 @@ impl<'a> Browser<'a> {
     }
 
     /// Posts an act of a sign-in's page, with the token the page was given.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn act(
         &mut self,
         page: &str,
@@ -157,6 +159,7 @@ impl<'a> Browser<'a> {
 
     /// The password at the sign-in screen, which leaves a session and has
     /// not been back to the authorization endpoint.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn password(&mut self, who: &str) -> Json {
         let screen = self.authorize().await;
         let id = parameter(&screen, "authn");

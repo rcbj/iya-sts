@@ -516,7 +516,8 @@ pub(crate) struct Gating {
     pub(crate) seeder: Seeder,
     pub(crate) one: Mutex<()>,
     /// The administrators whose claim this process has recorded, by the
-    /// identity of their entry: one for each realm.
+    /// identity of their entry: one for each realm. No act opens a console
+    /// that was claimed, so an identity is claimed once.
     pub(crate) recorded: Arc<Mutex<HashSet<String>>>,
 }
 
