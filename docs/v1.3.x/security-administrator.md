@@ -28,8 +28,13 @@ the service is another's.
   certificate in their name. Without this, somebody with Admin Write could
   reset a Security Administrator's password and sign in as them.
 
-XACML policies, fine-grained authorization, AuthZEN and delegation policy are
-not on this list. They stay with Admin Write.
+* **Create, change, enable, disable, rename or delete an XACML policy that
+  decides [standing approvals](agent-approvals.md#the-policy)**: the entry
+  named `agent-approval`, and any entry that sets their limits, which is what
+  an agent can name. What counts is the entry before the change and after it.
+
+All other XACML policies, fine-grained authorization, AuthZEN and delegation
+policy are not on this list. They stay with Admin Write.
 
 The role **implies Admin Read and not Admin Write**: a Security Administrator
 can see every console page and change only the things above.
@@ -125,7 +130,9 @@ console cannot save a policy even for a Security Administrator.
 In product mode an LDAP write needs the role when it is under a
 Directory → Policies container, is the `cn=security-admin` group, writes a
 policy reference attribute, writes a `memberOf` naming that group, or is the
-entry of a person who holds the role (`STS-LDAP-0203`). A SCIM write of the
+entry of a person who holds the role (`STS-LDAP-0203`). In every mode it needs
+the role when it adds, changes, renames or deletes an entry under
+`ou=policies` that decides standing approvals. A SCIM write of the
 group, or of the User of a person who holds the role, needs it too
 (`STS-SCIM-0086`).
 
