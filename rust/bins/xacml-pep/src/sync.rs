@@ -376,8 +376,15 @@ struct ProxyCounters {
 /// The endpoint names a pulled caller may be admitted to.
 pub const CALLER_ENDPOINTS: [&str; 2] = ["evaluation", "evaluations"];
 
-/// Reads a pulled caller list STRICTLY, as `parse_callers()` reads
-/// `PEP_AUTHZEN_CALLERS`: an entry that is not a name, at least one 64-digit
+/// Whether an id has a form that a person's plain name never has: a uuid's
+/// or a client's urn, a SPIFFE ID, a distinguished name.
+pub fn names_no_person(id: &str) -> bool {
+    let id = id.to_lowercase();
+    ["urn:uuid:", "urn:sts:client:", "spiffe://", "="]
+        .iter()
+        .any(|form| id.contains(form))
+}
+
 /// Which subjects the service says may be an AI agent (#3028).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AgentSubjects {
@@ -390,8 +397,9 @@ pub struct AgentSubjects {
 impl AgentSubjects {
     /// Whether this container cannot say that a subject is no agent, so the
     /// SERVICE has to be asked. The service reads an agent out of its uuid,
-    /// its `urn:uuid:`, its DN, and the id of an OAuth client it holds; it
-    /// reads a client's id only from a type that is not a person's. This
+    /// its `urn:uuid:`, its DN, the SPIFFE ID and the `urn:sts:client:` it
+    /// holds, and the id of such a client; it reads a client's bare id only
+    /// from a type that is not a person's. This
     /// asks about all of those and about more (a person's DN, a device), and
     /// about fewer of none: where the two spell a comparison differently,
     /// this one is the one that asks.
@@ -399,9 +407,7 @@ impl AgentSubjects {
         if !self.held {
             return false;
         }
-        let id = subject_id.to_lowercase();
-        id.contains("urn:uuid:")
-            || id.contains('=')
+        names_no_person(subject_id)
             || !self
                 .person_types
                 .iter()
@@ -466,6 +472,8 @@ pub fn parse_fga_applications(said: &Value) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Reads a pulled caller list STRICTLY, as `parse_callers()` reads
+/// `PEP_AUTHZEN_CALLERS`: an entry that is not a name, at least one 64-digit
 /// SHA-256, at most 64 applications of at most 256 characters and endpoints
 /// from `CALLER_ENDPOINTS` is LEFT OUT and named, so a defect admits nobody
 /// rather than somebody. Answers the door, the callers, and the problems.
