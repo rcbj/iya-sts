@@ -6,33 +6,17 @@
 // File: agent_oauth_facts.js
 //
 // ===========================================================================
-// AGENT RISK FACTS ON AN RFC 8693 PROJECTION (#3028, section 15).
+// WHAT AN RFC 8693 PROJECTION KEEPS OF THE DECISION (#3028), in process.
 //
-// projectTokenExchange is the real method. hostForClient, the
-// projection and the relationship lookup are stubbed, so the facts
-// call is what the test records. A host id on the input is not that
-// argument. record and compromise throw if called. Reversing a
-// control fails the check that names it.
+// projectTokenExchange is the real method. The decision, which is where the
+// risk is asked for (`agent_issuance_risk.js`), is a stub here, so that this
+// is about what the token endpoint makes of its answer.
 //
-// 1. A passed projection that already has an agent, a relationship
-//    id and a session id calls facts.evaluate with those three and
-//    the realm, and not with a score. { ok: true, level: 'LOW' }
-//    still returns the acceptance, including the four strings the
-//    exchange supplied. The relationship id and the session id are
-//    passed untrimmed.
-// 2. { ok: true, level: 'HIGH' } does not refuse.
-// 3. { ok: false, errors: ['no'] } with a marked code refuses, and
-//    the four strings are not kept.
-// 4. A throw from facts.evaluate while an agent is named does not
-//    issue and does not escape.
-// 5. A blank session id, a blank relationship id, or no relationship
-//    is still asked about: missing input is no reason to skip the read,
-//    and one that cannot answer does not issue.
-// 6. No agent party does not call facts.evaluate. The result stays
-//    { skip: true }.
-// 7. A projection that did not pass does not ask the facts.
-// 8. record and compromise are not called. STS-AGENT-0215 is not a
-//    success.
+// 1. An acceptance has the scopes, the audiences and the four strings of the
+//    decision, and no score, level or host that the request named.
+// 2. A refusal keeps the decision's code and sentence, and none of the four.
+// 3. A decision that throws issues nothing.
+// 4. No agent party stays { skip: true }.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -43,9 +27,7 @@ require('../ldap/ldap_server');
 const oauth2 = require('../oauth-oidc/oauth2');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
-const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
-const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({
@@ -60,7 +42,6 @@ const CLIENT = 'oauth-facts-3028';
 const HOST = 'host-oauth-facts';
 const REL = ' rel-oauth-facts ';
 const SESSION = ' sid-oauth-facts ';
-const BLANK = '   ';
 const DECOY_SESSION = 'decoy-session';
 const SITUATION = 'agent-for-person';
 const SUBJECT = 'urn:sts:subject:oauth-facts-ada';
@@ -69,22 +50,10 @@ const CLAIM_REL = 'claim-rel-oauth-facts';
 const PAY = 'https://api.example/oauth-facts';
 const EVIL = 'evil-host';
 const EVIL_SCORE = 17;
-const FACTS_CODE = 'STS-AGENT-0153';
 const PROJECTION_CODE = 'STS-AGENT-0152';
-const FALLBACK = 'STS-AGENT-0105';
 const NO_HOST = 'STS-AGENT-0215';
-const HELD = 'The exchange is outside the delegation.';
 
-const state = {
-  applies: true,
-  exchangeOk: true,
-  factsMode: 'low',
-  relationshipId: REL,
-  live: true,
-  factsCalls: [],
-  record: 0,
-  compromise: 0
-};
+const state = { applies: true, exchangeOk: true, throws: false };
 
 function detail(value) {
   log.debug('Entering detail().');
@@ -132,18 +101,8 @@ function withExtra(body, extra) {
 
 function prepare(opts) {
   log.debug('Entering prepare().');
-  const asked = opts || {};
-  state.applies = asked.applies !== false;
-  state.exchangeOk = asked.exchangeOk !== false;
-  state.factsMode = asked.factsMode || 'low';
-  state.live = asked.live !== false;
-  if (Object.prototype.hasOwnProperty.call(asked,
-      'relationshipId')) {
-    state.relationshipId = asked.relationshipId;
-  } else {
-    state.relationshipId = REL;
-  }
-  state.factsCalls.length = 0;
+  state.exchangeOk = opts.exchangeOk !== false;
+  state.throws = opts.throws === true;
   log.debug('Leaving prepare().');
 }
 
@@ -188,8 +147,7 @@ function attempt(fn) {
   try {
     result = fn();
   } catch (e) {
-    // A facts throw must not escape the projection. The case
-    // records a message that did.
+    // A throw is not an answer. The case records its message.
     log.debug('Caught in attempt(): ' + ((e && e.message) || e));
     thrown = (e && e.message) || String(e);
   }
@@ -254,34 +212,6 @@ function exchangeAnswer(input) {
   return answer;
 }
 
-function bodyOk(call) {
-  log.debug('Entering bodyOk().');
-  const body = call && call.body;
-  const extra = call && call.extra;
-  const keys = body && typeof body === 'object' ?
-    Object.keys(body).sort() : [];
-  let clean = false;
-  if (extra && extra.length === 0 && keys.length === 4 &&
-      keys[0] === 'realm' && keys[1] === 'relationshipId' &&
-      keys[2] === 'sessionId' && keys[3] === 'subject') {
-    const encoded = JSON.stringify(body);
-    clean = body.subject === AGENT &&
-      body.relationshipId === REL &&
-      body.sessionId === SESSION &&
-      body.realm === realms.currentId() &&
-      body.score === undefined &&
-      body.level === undefined &&
-      body.hostId === undefined &&
-      body.relationshipId !== CLAIM_REL &&
-      body.sessionId !== DECOY_SESSION &&
-      encoded.indexOf(EVIL) < 0 &&
-      encoded.indexOf(String(EVIL_SCORE)) < 0 &&
-      encoded.indexOf('HIGH') < 0;
-  }
-  log.debug('Leaving bodyOk().');
-  return clean;
-}
-
 function accepted(obj) {
   log.debug('Entering accepted().');
   const audiences = obj && obj.audiences;
@@ -307,20 +237,6 @@ function refusedShape(obj, code, sentence) {
   return ok;
 }
 
-function blankSubject() {
-  log.debug('Entering blankSubject().');
-  const subject = {
-    sub: AGENT,
-    username: '',
-    sid: BLANK,
-    hostId: EVIL,
-    score: EVIL_SCORE,
-    level: 'HIGH'
-  };
-  log.debug('Leaving blankSubject().');
-  return subject;
-}
-
 function personSubject() {
   log.debug('Entering personSubject().');
   const subject = {
@@ -333,268 +249,68 @@ function personSubject() {
   return subject;
 }
 
-function capture() {
-  log.debug('Entering capture().');
-  const saved = {
-    hostForClient: hosts.hostForClient,
-    evaluate: exchange.evaluate,
-    factsEvaluate: facts.evaluate,
-    record: facts.record,
-    compromise: facts.compromise,
-    live: delegations.live
-  };
-  log.debug('Leaving capture().');
-  return saved;
-}
-
-function restore(saved) {
-  log.debug('Entering restore().');
-  hosts.hostForClient = saved.hostForClient;
-  exchange.evaluate = saved.evaluate;
-  facts.evaluate = saved.factsEvaluate;
-  facts.record = saved.record;
-  facts.compromise = saved.compromise;
-  delegations.live = saved.live;
-  log.debug('Leaving restore().');
-}
-
 function install() {
   log.debug('Entering install().');
   hosts.hostForClient = function () {
     return HOST;
   };
   exchange.evaluate = function (input) {
+    if (state.throws) {
+      throw new Error('evaluate');
+    }
     return exchangeAnswer(input);
   };
   delegations.live = function () {
-    if (!state.live) {
-      return { ok: false, errors: ['none'] };
-    }
-    return {
-      ok: true,
-      relationship: {
-        id: state.relationshipId,
-        score: EVIL_SCORE,
-        level: 'HIGH',
-        hostId: EVIL
-      }
-    };
-  };
-  facts.evaluate = function (body) {
-    const extra = [];
-    let i = 1;
-    while (i < arguments.length) {
-      extra.push(arguments[i]);
-      i += 1;
-    }
-    state.factsCalls.push({ body: body, extra: extra });
-    if (state.factsMode === 'throw') {
-      throw new Error('facts.evaluate');
-    }
-    if (state.factsMode === 'refuse') {
-      const refused = { ok: false, errors: ['no'] };
-      errorCodes.mark(refused, FACTS_CODE);
-      return refused;
-    }
-    if (state.factsMode === 'high') {
-      return { ok: true, level: 'HIGH', score: EVIL_SCORE };
-    }
-    return { ok: true, level: 'LOW' };
-  };
-  facts.record = function () {
-    state.record += 1;
-    throw new Error('record');
-  };
-  facts.compromise = function () {
-    state.compromise += 1;
-    throw new Error('compromise');
+    return { ok: true, relationship: { id: REL, score: EVIL_SCORE,
+                                       level: 'HIGH', hostId: EVIL } };
   };
   log.debug('Leaving install().');
 }
 
-function passed(t, server) {
-  log.debug('Entering passed().');
+function cases(t, server) {
+  log.debug('Entering cases().');
   prepare({});
-  const low = project(server);
-  const call = state.factsCalls[0];
-  t.check(!low.thrown && accepted(low.result) &&
-    state.factsCalls.length === 1 && bodyOk(call),
-    '1. a passed projection asks the facts with the agent, the ' +
-      'relationship, the session and the realm, and keeps the four',
-    detail({
-      thrown: low.thrown,
-      calls: state.factsCalls.length,
-      body: call && call.body,
-      result: low.result
-    }));
-  prepare({ factsMode: 'high' });
-  const high = project(server);
-  t.check(!high.thrown && accepted(high.result) &&
-    state.factsCalls.length === 1 &&
-    bodyOk(state.factsCalls[0]) &&
-    high.result && high.result.level !== 'HIGH',
-    '2. a HIGH level with ok true does not refuse',
-    detail({
-      thrown: high.thrown,
-      calls: state.factsCalls.length,
-      result: high.result
-    }));
-  log.debug('Leaving passed().');
-}
-
-function refused(t, server) {
-  log.debug('Entering refused().');
-  prepare({ factsMode: 'refuse' });
+  const passed = project(server);
+  t.check(!passed.thrown && accepted(passed.result),
+    '1. an acceptance is the decision\'s, with the four strings',
+    detail(passed));
+  prepare({ exchangeOk: false });
   const held = project(server);
-  t.check(!held.thrown && state.factsCalls.length === 1 &&
-    bodyOk(state.factsCalls[0]) &&
-    refusedShape(held.result, FACTS_CODE, 'no'),
-    '3. a facts refusal keeps the marked code and does not keep ' +
-      'the four strings',
-    detail({
-      thrown: held.thrown,
-      calls: state.factsCalls.length,
-      result: held.result
-    }));
-  log.debug('Leaving refused().');
-}
-
-function thrown(t, server) {
-  log.debug('Entering thrown().');
-  prepare({ factsMode: 'throw' });
-  const held = project(server);
-  t.check(held.thrown === '' && state.factsCalls.length === 1 &&
-    refusedShape(held.result, FALLBACK, HELD),
-    '4. a throw from the facts does not issue and does not escape',
-    detail({
-      thrown: held.thrown,
-      calls: state.factsCalls.length,
-      result: held.result
-    }));
-  log.debug('Leaving thrown().');
-}
-
-function missing(t, server) {
-  log.debug('Entering missing().');
-  prepare({ factsMode: 'throw' });
-  const session = project(server, { subject: blankSubject() });
-  t.check(session.thrown === '' && state.factsCalls.length === 1 &&
-    session.result.refused === true && session.result.code === 'STS-AGENT-0105',
-    '5. a blank session id still asks the facts, and a ' +
-      'read that fails does not issue',
-    detail({
-      thrown: session.thrown,
-      calls: state.factsCalls.length,
-      result: session.result
-    }));
-  prepare({ factsMode: 'throw', relationshipId: BLANK });
-  const spaced = project(server);
-  t.check(spaced.thrown === '' && state.factsCalls.length === 1 &&
-    spaced.result.refused === true && spaced.result.code === 'STS-AGENT-0105',
-    '5. a blank relationship id still asks the facts, and a ' +
-      'read that fails does not issue',
-    detail({
-      thrown: spaced.thrown,
-      calls: state.factsCalls.length,
-      result: spaced.result
-    }));
-  prepare({ factsMode: 'throw', live: false });
-  const gone = project(server);
-  t.check(gone.thrown === '' && state.factsCalls.length === 1 &&
-    gone.result.refused === true && gone.result.code === 'STS-AGENT-0105',
-    '5. no relationship still asks the facts, and a ' +
-      'read that fails does not issue',
-    detail({
-      thrown: gone.thrown,
-      calls: state.factsCalls.length,
-      result: gone.result
-    }));
-  log.debug('Leaving missing().');
-}
-
-function noParty(t, server) {
-  log.debug('Entering noParty().');
-  prepare({ factsMode: 'throw' });
-  const skipped = project(server, {
-    subject: personSubject(),
-    decision: {
-      relationship: {
-        id: REL,
-        score: EVIL_SCORE,
-        level: 'HIGH',
-        hostId: EVIL
-      }
-    }
-  });
-  const result = skipped.result;
-  t.check(skipped.thrown === '' && state.factsCalls.length === 0 &&
-    result && detail(result) === '{"skip":true}' &&
-    fourAbsent(result),
-    '6. no agent party does not ask the facts, and the result ' +
-      'stays skip',
-    detail({
-      thrown: skipped.thrown,
-      calls: state.factsCalls.length,
-      result: result
-    }));
-  log.debug('Leaving noParty().');
-}
-
-function notPassed(t, server) {
-  log.debug('Entering notPassed().');
-  prepare({ exchangeOk: false, factsMode: 'throw' });
-  const held = project(server);
-  t.check(held.thrown === '' && state.factsCalls.length === 0 &&
-    refusedShape(held.result, PROJECTION_CODE, 'held'),
-    '7. a projection that did not pass does not ask the facts',
-    detail({
-      thrown: held.thrown,
-      calls: state.factsCalls.length,
-      result: held.result
-    }));
-  log.debug('Leaving notPassed().');
+  t.check(!held.thrown && refusedShape(held.result, PROJECTION_CODE, 'held'),
+    '2. a refusal keeps its code and sentence, and not the four',
+    detail(held));
+  prepare({ throws: true });
+  const thrown = project(server);
+  t.check(thrown.thrown === 'evaluate' && thrown.result === null,
+    '3. a decision that throws issues nothing',
+    detail(thrown));
+  prepare({});
+  const skipped = project(server, { subject: personSubject(),
+    decision: { relationship: { id: REL, level: 'HIGH', hostId: EVIL } } });
+  t.check(!skipped.thrown && detail(skipped.result) === '{"skip":true}',
+    '4. no agent party stays skip', detail(skipped));
+  log.debug('Leaving cases().');
 }
 
 function run(t) {
   log.debug('Entering run().');
-  const saved = capture();
+  const saved = { host: hosts.hostForClient, evaluate: exchange.evaluate,
+                  live: delegations.live };
   const server = serverOf();
   try {
     install();
-    t.check(typeof server.projectTokenExchange === 'function' &&
-      typeof facts.record === 'function' &&
-      typeof facts.compromise === 'function' &&
-      hosts.hostForClient() === HOST,
-      'fixture: projectTokenExchange is on the instance, and the ' +
-        'host stub returns the one host',
-      typeof server.projectTokenExchange);
-    passed(t, server);
-    refused(t, server);
-    thrown(t, server);
-    missing(t, server);
-    noParty(t, server);
-    notPassed(t, server);
-    t.check(state.record === 0 && state.compromise === 0,
-      '8. record and compromise are not called',
-      state.record + ' ' + state.compromise);
+    cases(t, server);
   } finally {
-    restore(saved);
+    hosts.hostForClient = saved.host;
+    exchange.evaluate = saved.evaluate;
+    delegations.live = saved.live;
   }
-  t.check(hosts.hostForClient === saved.hostForClient &&
-    exchange.evaluate === saved.evaluate &&
-    facts.evaluate === saved.factsEvaluate &&
-    facts.record === saved.record &&
-    facts.compromise === saved.compromise &&
-    delegations.live === saved.live,
-    'hostForClient, the projection, the facts and the relationship ' +
-      'lookup are restored',
-    'restored');
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_oauth_facts',
-  describe: 'OAuth token exchange reads agent risk facts after a ' +
-    'passed projection, and a facts refusal issues nothing (#3028)',
+  describe: 'OAuth token exchange issues what the agent decision ' +
+    'answered, and nothing the request said of it (#3028)',
   run: run
 };

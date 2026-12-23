@@ -19,6 +19,13 @@
 //   * restored: issued again
 //   * the host is deleted: refused
 //
+// WHO PLACES AND RESTORES, AND WHO IS TOLD. An operator of the host, on
+// owner:write and no administrator, does both; the owner of another host
+// does neither, and nor does the operator held. A second restore is
+// refused, and of several at once one is made. The person held and an
+// administrator each read one notice for each act on /account-api, and are
+// mailed one message; a refused act tells nobody.
+//
 // And the operations themselves: only admin:write creates, changes or
 // deletes; the last owner stays; an owner the directory does not hold is
 // refused; a request body opens no session; a hold names a host and a
@@ -65,10 +72,13 @@ const STAMP = Date.now().toString(36) +
 const REALM = ('agth' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const ALICE = 'agth-alice-' + STAMP;
 const BOB = 'agth-bob-' + STAMP;
+const ADA = 'agth-ada-' + STAMP;
+const EVE = 'agth-eve-' + STAMP;
 const PASSWORD = 'Host-' + crypto.randomBytes(12).toString('base64url') +
   '-9a!';
 const CLIENT = 'agth-agent-' + STAMP;
 const LOGIN = 'agth-login-' + STAMP;
+const OWNERS = 'agth-owners-' + STAMP;
 const SECRET = crypto.randomBytes(24).toString('hex');
 const AUDIENCE = 'https://payroll-' + STAMP + '.example.net';
 const SCOPE = 'payroll.read';
@@ -217,6 +227,42 @@ async function client(identifier, grant, more) {
   log.debug('Leaving client().');
 }
 
+// A person's own token for one of this service's two APIs.
+async function personToken(username, api, scope) {
+  log.debug('Entering personToken(). ' + username);
+  const answer = await token(site(), { grant_type: 'password',
+    username: username, password: PASSWORD, client_id: OWNERS,
+    client_secret: SECRET, scope: scope, resource: site() + api });
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  log.debug('Leaving personToken().');
+  return answer.body.access_token;
+}
+
+// What a person was told, by kind, as the portal's page reads it.
+async function told(username) {
+  log.debug('Entering told(). ' + username);
+  const answer = await call('GET', '/account-api/agent-notifications',
+    undefined, await personToken(username, '/account-api',
+      'openid account:manage'));
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  log.debug('Leaving told().');
+  return answer.body.rows;
+}
+
+// How many messages of a template were mailed to a person.
+async function mailed(username, template) {
+  log.debug('Entering mailed(). ' + username);
+  const answer = await call('GET', '/admin-api/mail/outbox?q=' + username);
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 400));
+  log.debug('Leaving mailed().');
+  return answer.body.rows.filter(function (row) {
+    return row.template === template && row.username === username;
+  }).length;
+}
+
 // The agent asks for a token for the person, TIMES times.
 async function exchanges(subject) {
   log.debug('Entering exchanges().');
@@ -260,16 +306,25 @@ async function setUp() {
   reader = await adminToken('admin:read');
   await done('/admin-api/realms/create', {
     id: REALM, domain: REALM + '.example.net', name: 'agent hosts (#3028)',
-    overrides: { 'mail.transport': 'off' }
+    overrides: { 'mail.transport': 'capture' }
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
-  const cast = { alice: await person(ALICE), bob: await person(BOB) };
+  const cast = { alice: await person(ALICE), bob: await person(BOB),
+    ada: await person(ADA), eve: await person(EVE) };
+  await done('/admin-api/rbac/grant', { username: ADA, role: 'write' });
   await client(CLIENT, EXCHANGE);
   await client(LOGIN, 'authorization_code');
   // A token is addressed only to an application registered ahead of time.
   await client('agth-payroll-' + STAMP, 'client_credentials',
     { oauthAudience: [AUDIENCE] });
+  await client(OWNERS, 'password', {
+    oauthAllowedScope: ['openid', 'owner:read', 'owner:write',
+                        'account:manage'],
+    oauthDelegatedPermission: ['urn:sts:admin-api:owner:read',
+      'urn:sts:admin-api:owner:write',
+      'urn:sts:account-api:account:manage']
+  });
   const made = await done('/admin-api/agents/create', {
     owner: ALICE, sponsor: BOB, purpose: 'host ' + STAMP });
   cast.agent = made.agent.id;
@@ -279,7 +334,8 @@ async function setUp() {
   await done('/admin-api/agent-delegations/grant', {
     delegator: cast.alice, delegate: 'urn:uuid:' + cast.agent,
     sponsor: cast.bob, scopes: [SCOPE], heldScopes: [SCOPE],
-    audiences: [AUDIENCE], expiresAt: '2099-01-01T00:00:00Z',
+    audiences: [AUDIENCE], operations: ['read'],
+    expiresAt: '2099-01-01T00:00:00Z',
     approval: 'none'
   });
   const granted = await kit.authorizationCode(site(), {
@@ -383,10 +439,13 @@ async function holdRules(cast, id) {
 
   const placed = await done(HOLDS + '/place',
     { userId: ALICE, hostId: id.toUpperCase(), actor: 'forged',
-      standingApprovalIds: ['keep-me'] });
+      agentId: 'another', standingApprovalIds: ['forged'] });
   const held = await exchanges(cast.token);
-  check('the person is held, and every exchange from then on is refused',
+  check('the person is held, whatever agent and approvals the body names, ' +
+    'and every exchange from then on is refused',
     function () {
+      assert.ok(!('agentIds' in placed.hold));
+      assert.ok(JSON.stringify(placed.hold).indexOf('forged') < 0);
       assert.strictEqual(placed.hold.status, 'held');
       assert.notStrictEqual(placed.hold.actor, 'forged');
       allRefused(held, HELD);
@@ -415,37 +474,131 @@ async function holdRules(cast, id) {
   const restored = await done(HOLDS + '/restore',
     { holdId: placed.hold.id });
   const freed = await exchanges(cast.token);
-  check('restored, the agent proceeds, and its standing approval was kept',
-    function () {
-      assert.strictEqual(restored.hold.status, 'cleared');
-      assert.deepStrictEqual(restored.hold.standingApprovalIds,
-        ['keep-me']);
-      allIssued(freed);
-    });
+  check('restored, the agent proceeds', function () {
+    assert.strictEqual(restored.hold.status, 'cleared');
+    allIssued(freed);
+  });
+  const twice = await call('POST', HOLDS + '/restore',
+    { holdId: placed.hold.id });
+  check('a second restore is refused', function () {
+    refused(twice, HttpStatus.BAD_REQUEST, 'That hold is already restored.');
+  });
+  await toldOf(placed.hold.id, id);
   log.debug('Leaving holdRules().');
+}
+
+// After one placed, one placed again, one restored and one refused: one
+// notice and one message of each kind, for the person and an administrator.
+async function toldOf(holdId, hostId) {
+  log.debug('Entering toldOf().');
+  const seen = {};
+  for (const name of [ALICE, ADA, BOB]) {
+    seen[name] = (await told(name)).filter(function (row) {
+      return row.ref === holdId;
+    });
+  }
+  check('the person held and an administrator each read one notice of the ' +
+    'hold and one of the restore, and nobody else any', function () {
+    [ALICE, ADA].forEach(function (name) {
+      assert.deepStrictEqual(seen[name].map(function (row) {
+        return row.kind;
+      }).sort(), ['hold-placed', 'hold-restored'],
+      name + ': ' + JSON.stringify(seen[name]));
+      seen[name].forEach(function (row) {
+        assert.ok(row.summary.indexOf(ALICE) >= 0 &&
+          row.summary.indexOf('Gateway West') >= 0 &&
+          row.summary.indexOf(hostId) < 0, row.summary);
+      });
+    });
+    assert.deepStrictEqual(seen[BOB], []);
+  });
+  const mail = [];
+  for (const name of [ALICE, ADA, BOB]) {
+    for (const template of ['agent-hold-placed', 'agent-hold-restored']) {
+      mail.push(await mailed(name, template));
+    }
+  }
+  check('and each is mailed one message of each', function () {
+    assert.deepStrictEqual(mail, [1, 1, 1, 1, 0, 0]);
+  });
+  log.debug('Leaving toldOf().');
+}
+
+// Bob operates the host and administers nothing. Eve owns another one.
+async function operatorRules(cast, id) {
+  log.debug('Entering operatorRules().');
+  await done(HOSTS + '/create', { displayName: 'Elsewhere',
+    owners: [EVE] });
+  const owner = 'openid owner:read owner:write';
+  const bob = await personToken(BOB, '/admin-api', owner);
+  const eve = await personToken(EVE, '/admin-api', owner);
+  const body = { userId: ALICE, hostId: id };
+  const strange = await call('POST', HOLDS + '/place', body, eve);
+  const placed = await call('POST', HOLDS + '/place', body, bob);
+  const held = await exchanges(cast.token);
+  check('an operator of the host holds the person, and another host\'s ' +
+    'owner does not', function () {
+    refused(strange, HttpStatus.FORBIDDEN);
+    assert.strictEqual(placed.status, HttpStatus.OK,
+      placed.text.slice(0, 400));
+    assert.strictEqual(placed.body.hold.actor, BOB);
+    allRefused(held, HELD);
+  });
+  const asked = { holdId: placed.body.hold.id };
+  const lift = await call('POST', HOLDS + '/restore', asked, eve);
+  const mine = await call('GET', HOLDS + '?host=' + id, undefined, bob);
+  const every = await call('GET', HOLDS, undefined, bob);
+  check('nor restores it; an operator lists that host\'s holds and not ' +
+    'the realm\'s', function () {
+    refused(lift, HttpStatus.FORBIDDEN);
+    assert.strictEqual(mine.status, HttpStatus.OK, mine.text.slice(0, 400));
+    assert.strictEqual(mine.body.total, 1);
+    refused(every, HttpStatus.FORBIDDEN);
+  });
+  const all = await Promise.all(Array.from({ length: TIMES }, function () {
+    return call('POST', HOLDS + '/restore', asked, bob);
+  }));
+  const freed = await exchanges(cast.token);
+  const notices = (await told(ALICE)).filter(function (row) {
+    return row.kind === 'hold-restored';
+  });
+  check('of several restores at once one is made and told of', function () {
+    const statuses = all.map(function (answer) {
+      return answer.status;
+    }).sort();
+    assert.deepStrictEqual(statuses, [HttpStatus.OK].concat(
+      new Array(TIMES - 1).fill(HttpStatus.BAD_REQUEST)),
+    all.map(function (answer) {
+      return answer.text.slice(0, 200);
+    }).join(' '));
+    assert.strictEqual(notices.length, 2, JSON.stringify(notices));
+    allIssued(freed);
+  });
+  const own = await done(HOLDS + '/place', { userId: BOB, hostId: id });
+  const self = await call('POST', HOLDS + '/restore',
+    { holdId: own.hold.id }, bob);
+  const passes = await exchanges(cast.token);
+  await done(HOLDS + '/restore', { holdId: own.hold.id });
+  check('an operator does not restore the hold on themselves, and it ' +
+    'stops nobody else', function () {
+    refused(self, HttpStatus.FORBIDDEN);
+    allIssued(passes);
+  });
+  log.debug('Leaving operatorRules().');
 }
 
 async function evidenceRules(cast) {
   log.debug('Entering evidenceRules().');
-  const digest = crypto.createHash('sha256').update(STAMP).digest('hex');
   const stranger = await call('POST', EVIDENCE + '/offer', {
-    agentId: cast.agent, digest: digest, addresseeDn: BOB,
-    addresseeRole: 'owner' });
+    agentId: cast.agent, addresseeDn: BOB, addresseeRole: 'owner' });
   check('a person the body calls the owner is not mailed a link',
     function () {
       refused(stranger, HttpStatus.BAD_REQUEST);
     });
   const unknown = await call('POST', EVIDENCE + '/offer', {
-    agentId: crypto.randomUUID(), digest: digest, addresseeDn: ALICE });
+    agentId: crypto.randomUUID(), addresseeDn: ALICE });
   check('an agent the register does not hold has no link', function () {
     refused(unknown, HttpStatus.BAD_REQUEST, 'No such agent.');
-  });
-  const guessed = await call('POST', EVIDENCE + '/submit', {
-    token: crypto.randomBytes(32).toString('base64url'), text: 'mine',
-    actorDn: cast.alice });
-  check('a guessed token submits nothing', function () {
-    refused(guessed, HttpStatus.BAD_REQUEST,
-      'No such workload-evidence link.');
   });
   log.debug('Leaving evidenceRules().');
 }
@@ -463,6 +616,7 @@ async function main() {
     allIssued(onHost);
   });
   await holdRules(cast, id);
+  await operatorRules(cast, id);
   await evidenceRules(cast);
   await done(HOLDS + '/place', { userId: ALICE, hostId: id });
   const weak = await call('POST', HOSTS + '/delete', { host: id }, reader);
@@ -476,7 +630,7 @@ async function main() {
     allRefused(gone, NO_HOST);
     assert.strictEqual(left.body.total, 0, left.text.slice(0, 300));
   });
-  assert.strictEqual(checks, 21, checks + ' checks ran');
+  assert.strictEqual(checks, 27, checks + ' checks ran');
   log.info('sts_agent_host: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

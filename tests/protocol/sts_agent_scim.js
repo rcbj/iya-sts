@@ -118,7 +118,7 @@ async function walk() {
     SITE + '/resource');
   await provisioning(world.username);
   const scope = [exchangeKit.SCOPE, SCIM];
-  const own = await world.signIn(SCIM);
+  const own = await world.signIn(scope.join(' '));
   const agent = await world.agent('scim', true);
   await kit.delegate(SITE, world.dn, agent.urn, world.dn,
     { scopes: scope, heldScopes: scope, audiences: [world.audience] });

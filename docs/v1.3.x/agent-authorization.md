@@ -35,7 +35,7 @@ An agent may do what all of these allow at once:
 
 1. what the delegator holds now;
 2. every delegation on the chain;
-3. the agent's own policy;
+3. the realm's policy for agents;
 4. the resource's policy;
 5. the outcome of the risk assessment.
 

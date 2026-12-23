@@ -29,6 +29,8 @@
 delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
+// The delegation's person is read in the directory.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const delegations = require('../common/agent_delegations');
 const agents = require('../common/agents');
@@ -217,7 +219,7 @@ function run(t) {
     };
     delegations.liveById = function (id) {
       const kept = state.rows.filter(function (one) {
-        return one.id === id;
+        return one.id === id && one.status === 'active';
       })[0];
       return kept ? { ok: true, authority: false, relationship: kept }
         : { ok: false, errors: ['none'] };

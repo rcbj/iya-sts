@@ -333,6 +333,9 @@ class ProtocolStack {
     // over the directory slot like the five above.
     this.build('common/post_login_policy', require('./post_login_policy'),
                'PostLoginPolicy');
+    // #3028: the agent approval policy, the eighth kind, like the seventh.
+    this.build('common/agent_approval_policy',
+               require('./agent_approval_policy'), 'AgentApprovalPolicy');
     this.build('authn/webauthn_policy', require('../authn/webauthn_policy'),
                'WebauthnPolicy');
     // #105: a registration's attestation statement, verified. A library
@@ -366,7 +369,10 @@ class ProtocolStack {
     // hold placed before a restart would be gone after it.
     require('./agent_hosts');
     require('./agent_holds');
+    require('./agent_notices');
     require('./agent_evidence_mail');
+    // Why an agent was permitted or refused, for the same reason.
+    require('../xacml/agent_explanations').registerJobs();
     // Their execution sessions, what each exchange is bound to and what
     // happened in each session, for the same reason.
     require('./agent_sessions');
@@ -374,6 +380,9 @@ class ProtocolStack {
     require('./agent_correlation');
     // The transactions agents ask a person to approve, for the same reason.
     require('./agent_approvals');
+    // And its standing approvals: a store declared at the first use is
+    // not restored at the start, and hears no other node before that.
+    require('./agent_standing');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -642,12 +651,18 @@ class ProtocolStack {
     this.build('portal/portal_agent_approvals',
                require('../portal/portal_agent_approvals'),
                'PortalAgentApprovals');
+    this.build('portal/portal_agent_notices',
+               require('../portal/portal_agent_notices'),
+               'PortalAgentNotices');
     this.build('portal/portal_agent_hosts',
                require('../portal/portal_agent_hosts'),
                'PortalAgentHosts');
     this.build('portal/portal_agent_delegations',
                require('../portal/portal_agent_delegations'),
                'PortalAgentDelegations');
+    this.build('portal/portal_agent_evidence',
+               require('../portal/portal_agent_evidence'),
+               'PortalAgentEvidence');
     // #1180: /portal/access-requests, where an approver decides an AuthZEN
     // access request. It reaches the AuthZEN family (23c-ii) only when
     // asked, so building it here loads none of it.
@@ -1941,6 +1956,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_evidence_api',
                require('../mgmt-api/agent_evidence_api'),
                'AgentEvidenceApi');
+    this.build('mgmt-api/agent_decisions_api',
+               require('../mgmt-api/agent_decisions_api'),
+               'AgentDecisionsApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');

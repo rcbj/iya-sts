@@ -26,6 +26,8 @@ and the nudge.
 | `xacml_model.js` | The vocabulary: the identifiers the specification fixes, the shape of a policy tree, and the seven decision values. **No I/O.** |
 | `xacml_request.js` | **The one request builder (#306, part E of #88).** #88 section 7's AuthorizationRequest — principal and its type, roles, client, target, audience, requested action and scopes, protocol, grant type, intermediary — spelt from ONE vocabulary and grouped into XACML's categories. Every PEP builds through it: the issuance, access, risk and signal PEPs, the demonstration PEP at `/xacml/protected`, `/admin/xacml/decide`, and the remote PEP, which copies it beside the engine. It decides nothing; the shared identifiers (`ROLE`, `SUBJECT_KIND`) live here because a remote PEP cannot load `xacml_templates.ts`. `tests/xacml_request.js` fails on a module that goes back to building its own. **No I/O.** |
 | `xacml_attribute_rows.ts` | **The attribute-row grammar and value rules (#563, #564)**: the categories and datatypes a row may name, the reserved identifiers no row may name, the member-path grammar, and how a JSON value becomes XACML values under a row. Shared by AuthZEN's catalogue and FGA's `xacml` rows, never copied — see *Fine-grained authorization's request*, rule 3cy. **No I/O.** |
+| `agent_verdicts.ts`, `agent_boundary.ts`, `agent_tool_policy.ts` | **What an AI agent may do (#3028).** The built-in `agent-boundary` policy, then the realm's `agent-authorization`. See *THE TWO AGENT POLICIES* below. |
+| `agent_explanations.ts` | **Why an agent was permitted or refused (#3028)**, a row each in the shared store; its job is `agents.decisions-retention`. |
 | `fga_map.ts` | **A validated RFC 9396 authorization detail as an XACML request (#564, P2)**: the grammar of a type's `xacml` and `notForPolicy` members, the built-in rows of the common data fields, `uncovered()`, the definition digest, and `request()` through the builder's `fga()`. Rule 3cy. **No I/O.** |
 | `xacml_datatypes.js` | The seventeen datatypes — parse, write, equality, ordering. The table every function is generated over. **No I/O.** |
 | `xacml_functions.js` | The standard function library: 275 identifiers, about thirty implementations. **No I/O.** |
@@ -353,6 +355,7 @@ and overridable per realm like the first two (#62), but the filter named only
 the first two, so a realm's override of either was sent to every remote PEP.
 The bound pull (`boundPull()`), a route's policy choice (`withheldNames()`)
 and AuthZEN's repository (`FgaPep`'s `pepRepository`) withhold the same four.
+**A fifth is withheld by its fixed name (#3028): `agent-authorization`**, below.
 
 **THE REASON IS NOT SECRECY, IT IS THAT THEY WOULD BREAK THE PEP THAT PULLED
 THEM.** Those four decide THIS service's questions against attributes only this
@@ -4024,7 +4027,8 @@ an owner only by this rule.
   `ownerRoleActions`, `ownerGroupActions`, `ownerServiceAccountActions`,
   `ownerApplicationActions`, `ownerAgentActions` (#3028; an agent's owners
   AND its operators, and `common/agents.ts` refuses an operator the owner,
-  the sponsor and the operators);
+  the sponsor and the operators), `ownerAgentHostActions` (#3028; an agent
+  host's owners and operators, for the holds on it alone);
 * `all-of-any` over `urn:sts:xacml:object-attribute` and
   `ownerApplicationAttributes`: every attribute an application act writes is
   one an owner may write (vacuous for an act that writes none);
@@ -4480,3 +4484,95 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## THE TWO AGENT POLICIES (#3028, 2026-12-23)
+
+rcbj, 2026-12-23: every authorization decision about an agent's token is the
+embedded PDP's. `common/agent_question.ts` reads the registers into FACTS,
+`agent_verdicts.ts` puts them to two policies, and both have to permit:
+
+1. **`agent-boundary`** (`agent_boundary.ts`). Built in, and not in the
+   repository, so nothing an administrator writes can widen a delegation. It
+   holds what is never negotiable: the chain, the expiry, the sponsor, what
+   the delegator still holds, the coverage, the host, the holds, the
+   lifecycle, the session, the evidence and the approval.
+2. **`agent-authorization`** (`agent_tool_policy.ts`), the realm's own, which
+   can only take away.
+
+**The actions** are `stand` (does the delegation stand), `run` (may the agent
+act on it), `open-session`, `issue`, `renew`, `use` and `act` (an AuthZEN
+question). The realm's policy is asked about the last five. The doors that
+issue ask through `common/agent_issuance.ts`, a renewal and a use through
+`oauth-oidc/agent_renewal.ts`, and AuthZEN through `authzen/agent_decision.ts`.
+
+* **A fact is never an answer.** The gatherer says what a register holds, and
+  a rule says what follows. **An `if` beside a door that repeats a rule is a
+  defect**: it is a second copy that the next change forgets.
+* **A register that cannot be read refuses before the PDP is asked.** The
+  gatherer answers `ok: false` with a word, and no policy sees a guess.
+* **One question for each value**: one scope, audience, resource, operation or
+  GNAP location. The caller keeps what was permitted, so an issue narrows, and
+  a renewal or a spend refuses if anything was dropped.
+* **A rule's advice is one word**, and `CODES` in `agent_verdicts.ts` is the
+  one table from a word to an error code. A caller is told a sentence that
+  names no policy and no register.
+* **COVERAGE IS ONE RULE**: an empty list covers nothing, a value matches
+  exactly, and an address matches beneath a listed one at a path boundary
+  (`/v1` covers `/v1/a` and not `/v10`). An audience matches exactly. It is a
+  string comparison in the policy, over a `passed` bag `agent_verdicts.ts`
+  builds, and a value with a control character in it is refused before that.
+* **ONE EVALUATION DECIDES A WHOLE REQUEST, and its cost grows with the number
+  of values, not of pairs.** Comparing each pair cost a second of processor
+  time on a chain of 64 links, which any use of its token could ask for. So
+  the comparison is this service's own function (`xacml_functions.js`,
+  `NOT_BEGUN`, not in `names()`), and the rules `uncovered` and `not-held` say
+  which values nothing covers. Those questions are dropped and the rest is
+  asked again. **A new rule over a whole chain has to keep that**: a standard
+  higher-order function calls a function for each pair.
+* **A delegation that lists no operation gives no token** (rcbj, 2026-12-23,
+  STS-AGENT-0420), at any link, at issue, renewal, session and use. There is
+  no switch, and an approval does not lift it.
+* **A list of a delegation has at most 64 values of 1024 characters**
+  (STS-AGENT-0421, `AgentDelegations.oversized()`), because every use compares
+  the lists of the whole chain. `grant()` refuses more, and a longer row that
+  is stored already can be read and ended and gets no token: its lists are
+  not put to a policy.
+* **Every link's sponsor has to be enabled**, and the agent's own, read each
+  time (STS-AGENT-0419). The act that suspends a delegation when its sponsor
+  goes can fail, and this does not depend on it.
+* **The approval is the last thing a door spends** and it covers one
+  operation on one resource: what was approved is a fact, and `mayIssue()`
+  asks about exactly that.
+* **A permitted use is not recorded**, because it is asked at every request;
+  every other answer is in `agent_explanations.ts`.
+
+**The boundary is built once in a process and the realm's policy once per
+revision.** A question costs one evaluation of each. A use reads the chain,
+one entry for each distinct sponsor and delegator of it, the agent, the
+session, the holds and the risk; a client that is no agent's asks none of it.
+
+**A new fact is four edits**: the member of `AgentFacts` and its reading, the
+attribute in `agent_boundary.ts` (or `XacmlTemplates.AGENT_ATTRIBUTE` where a
+realm's policy may use it), the request in `agent_verdicts.ts`, and for a rule
+its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
+`tests/agent_verdicts.js` asks through the doors.
+
+### The realm's policy
+
+**IT IS SEEDED AND NOT BUILT IN, unlike the other four.** Their absence means
+"use the built-in document"; this one's means refuse, so that deleting or
+disabling it stops every agent of the realm. `agents.create()` calls `seed()`
+before it stores the realm's FIRST agent, so an existing realm gains no entry
+until it uses the feature, and a policy an administrator deleted does not come
+back while there are agents. The name is fixed: a setting naming another would
+be a second way to have none.
+
+**EVERYTHING BUT A PLAIN PERMIT REFUSES**, each under a code: missing 0430,
+disabled 0431, does not load 0432, Deny 0122, NotApplicable 0433,
+Indeterminate or a throw 0434, a Permit with an obligation 0435 (nothing here
+could discharge it). The template's designators are `MustBePresent`, so a fact
+that is not there is Indeterminate and never "did not match the Deny rule".
+
+**A new fact is three edits**: `XacmlTemplates.AGENT_ATTRIBUTE`,
+`AgentToolPolicy.buildRequest()`, and the table in `docs/v1.3.x/agents.md`.
+`tests/agent_tool_policy.js` 7 fails until a rule on it decides.

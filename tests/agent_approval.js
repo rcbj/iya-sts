@@ -13,9 +13,9 @@
 // file fills. `tests/protocol/sts_agent_approval.js` is the same over HTTP,
 // and `agent_approvals_nodes.js` is two nodes.
 //
-//   A  the transaction a detail names: every member, and no other
+//   A  the transaction a detail names: what it needs, and no other member
 //   B  the hash: every field changes it, a missing one makes none
-//   C  asking: pending, told once, the same payment never asked twice
+//   C  asking: pending, told once, the same transaction never asked twice
 //   D  who may answer, read again when the answer arrives
 //   E  the spend: once, concurrently, and not under a refusal
 //   F  denied, withdrawn, expired
@@ -23,6 +23,7 @@
 //   H  isApproved() spends nothing, and matches() never says yes
 //   I  the caps, and a claim store that cannot be asked
 //   J  the merge of two copies of a row
+//   K  an action that is no payment, and one the delegation does not cover
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -30,6 +31,7 @@ delete process.env.CONFIG_FILE;
 const approvals = require('../common/agent_approvals');
 const errorCodes = require('../common/error_codes');
 const claims = require('../cluster/cluster_claims');
+const mailTemplates = require('../common/mail_templates');
 
 const log = require('bunyan').createLogger({ name: 'agent_approval',
   level: process.env.LOG_LEVEL || 'info' });
@@ -39,8 +41,13 @@ const AGENT = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
-const PAYMENT = { payment_id: 'inv-1', payee: 'Acme Ltd', amount: '125.00',
-                  currency: 'EUR' };
+const PAYMENT = { transaction_id: 'inv-1', actions: ['pay'],
+                  identifier: 'https://bank.example/accounts/1',
+                  payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
+// An action that is no payment.
+const ACTION = { transaction_id: 'del-1', actions: ['delete_record'],
+                 identifier: 'https://crm.example/records/4711',
+                 details: { name: 'Old "Acme" <record>', reason: 'Copy' } };
 
 let run = 0;
 
@@ -51,7 +58,8 @@ function world(over) {
   const w = {
     at: 1000000, mails: [], audits: [], gone: [], out: [],
     who: { person: 'alice', group: '' }, group: ['bob', 'carol'],
-    ended: null, refused: null, rel: 'rel-' + run + '-' + Date.now(),
+    ended: null, refused: null, outside: false,
+    rel: 'rel-' + run + '-' + Date.now(),
     claimsDown: false, claimed: []
   };
   w.store = Approvals.localStore();
@@ -87,6 +95,9 @@ function world(over) {
     },
     ended: function () {
       return w.ended;
+    },
+    covers: function () {
+      return !w.outside;
     },
     mail: function () {
       return { send: function (message) {
@@ -135,13 +146,25 @@ function transactions(t) {
   const detail = Object.assign({ type: Approvals.TYPE }, PAYMENT);
   t.check(JSON.stringify(approvals.readTransaction(detail).transaction) ===
     JSON.stringify(PAYMENT), 'A. a complete detail is read as it was sent');
+  const action = Object.assign({ type: Approvals.TYPE }, ACTION);
+  t.check(JSON.stringify(approvals.readTransaction(action).transaction) ===
+    JSON.stringify(ACTION), 'A. and so is one that is no payment');
   Object.keys(PAYMENT).forEach(function (name) {
     const without = Object.assign({}, detail);
     delete without[name];
     t.check(!!approvals.readTransaction(without).error,
       'A. a detail with no ' + name + ' is refused');
   });
-  [['payment_id', ''], ['payment_id', ' x'], ['payee', 7],
+  [['transaction_id', ''], ['transaction_id', ' x'],
+   ['actions', 'pay'], ['actions', []], ['actions', ['pay', 'close']],
+   ['actions', ['']], ['identifier', 'a\nb'], ['details', {}],
+   ['details', []], ['details', 'text'], ['details', { note: 7 }],
+   ['details', { note: '' }], ['details', { ' note': 'x' }],
+   ['details', { Amount: '1.00' }], ['details', { note: 'a\u202eb' }],
+   ['details', JSON.parse('{"__proto__":"x"}')],
+   ['details', { note: 'x'.repeat(257) }],
+   ['locations', ['https://bank.example']],
+   ['payee', 7],
    ['payee', 'Acme\u202eLtd'], ['payee', 'Ac\nme'], ['amount', 125],
    ['amount', '1e3'], ['amount', '-5'], ['amount', '01'],
    ['currency', 'eur'], ['note', 'urgent']].forEach(function (pair) {
@@ -150,6 +173,17 @@ function transactions(t) {
     t.check(!!approvals.readTransaction(bad).error,
       'A. ' + pair[0] + ' ' + JSON.stringify(pair[1]) + ' is refused');
   });
+  const many = {};
+  for (let i = 0; i < Approvals.DETAIL_CAP; i += 1) {
+    many['n' + i] = 'v';
+  }
+  t.check(!approvals.readTransaction(Object.assign({}, action,
+    { details: many })).error, 'A. ten details are read');
+  many.more = 'v';
+  t.check(!!approvals.readTransaction(Object.assign({}, action,
+    { details: many })).error, 'A. and eleven are refused');
+  t.check(!!approvals.readTransaction(Object.assign({}, action,
+    { amount: '1.00' })).error, 'A. an amount alone is no payment');
   log.debug('Leaving transactions().');
 }
 
@@ -171,7 +205,9 @@ function hashes(t) {
     t.check(approvals.transactionHash(other) === '',
       'B. no ' + name + ' is no hash');
   });
-  const values = { payment_id: 'inv-2', payee: 'Acme', amount: '125.0',
+  const values = { transaction_id: 'inv-2', actions: ['refund'],
+                   identifier: 'https://bank.example/accounts/2',
+                   details: { note: 'x' }, payee: 'Acme', amount: '125.0',
                    currency: 'USD' };
   Object.keys(values).forEach(function (name) {
     const other = Object.assign({}, bound, {
@@ -180,10 +216,55 @@ function hashes(t) {
     t.check(approvals.transactionHash(other) !== whole,
       'B. another ' + name + ' is another hash');
   });
+  const act = function (changed) {
+    log.debug('Entering act().');
+    log.debug('Leaving act().');
+    return approvals.transactionHash(Object.assign({}, bound, {
+      transaction: Object.assign({}, ACTION, changed) }));
+  };
+  [{ name: 'Other', reason: 'Copy' }, { name: ACTION.details.name },
+   { name: ACTION.details.name, reason: 'Copy', more: 'x' },
+   { title: ACTION.details.name, reason: 'Copy' }, undefined]
+    .forEach(function (details) {
+      t.check(act({ details: details }) !== act() && act() !== '',
+        'B. details ' + JSON.stringify(details) + ' are another hash');
+    });
+  t.equal(act({ details: { reason: 'Copy', name: ACTION.details.name } }),
+    act(), 'B. the order of the details is not part of it');
   t.check(approvals.transactionHash(Object.assign({}, bound, {
     scopes: ['read', 'pay', 'pay'] })) === whole,
   'B. the order of the scopes is not part of it');
   log.debug('Leaving hashes().');
+}
+
+// What the message a person is sent says, rendered as the mail is: that
+// something waits, and nothing of the action, the agent or the session.
+function told(t, w, transaction, step) {
+  log.debug('Entering told().');
+  const sent = w.mails[w.mails.length - 1];
+  const template = mailTemplates.builtIn(sent.template);
+  const mail = mailTemplates.render(template,
+    Object.assign({ service: 'svc' }, sent.values));
+  const all = [mail.subject, mail.text, mail.html].join('\n');
+  t.check(all.indexOf('alice') >= 0 && all.indexOf('svc') >= 0,
+    step + ' the mail is rendered for the person', all);
+  const secret = [AGENT, w.rel, 'session-1'].concat(
+    [transaction.transaction_id, transaction.identifier, transaction.payee,
+     transaction.amount], transaction.actions.filter(function (one) {
+      // `pay` is part of ordinary words.
+      return one.length > 3;
+    }), Object.keys(transaction.details || {}).map(function (one) {
+      return transaction.details[one];
+    })).filter(Boolean);
+  const said = JSON.stringify(sent) + all;
+  t.check(!secret.some(function (one) {
+    return said.indexOf(one) >= 0;
+  }), step + ' and says nothing of the action', said);
+  t.check(!template.links.length && !/https?:|href/.test(all) &&
+    JSON.stringify(template.values) === '["user"]' &&
+    JSON.stringify(sent.values) === '{"user":"alice"}',
+  step + ' nor leads anywhere', said);
+  log.debug('Leaving told().');
 }
 
 async function asking(t) {
@@ -201,10 +282,12 @@ async function asking(t) {
     JSON.stringify(w.mails[0]).indexOf('Acme') < 0,
   'C. the person is told once, and not what it is',
   JSON.stringify(w.mails));
+  told(t, w, PAYMENT, 'C.');
   const row = w.book.waitingFor('alice')[0];
   t.check(w.book.waitingFor('alice').length === 1 &&
     row.payee === 'Acme Ltd' && row.amount === '125.00' &&
-    row.currency === 'EUR' && row.paymentId === 'inv-1' &&
+    row.currency === 'EUR' && row.transactionId === 'inv-1' &&
+    row.operation === 'pay' && row.resource === PAYMENT.identifier &&
     row.agentId === AGENT && row.relationshipId === w.rel &&
     row.sessionId === 'session-1' && row.risk === 'LOW' &&
     row.scopes.join() === 'pay,read', 'C. they see all of it',
@@ -212,12 +295,14 @@ async function asking(t) {
   t.equal(w.book.waitingFor('mallory').length, 0,
     'C. and nobody else sees it');
   const pairs = [['amount', '999.00'], ['payee', 'Mallory'],
-                 ['currency', 'USD']];
+                 ['currency', 'USD'], ['actions', ['refund']],
+                 ['identifier', 'https://bank.example/accounts/2'],
+                 ['details', { note: 'added' }]];
   for (const pair of pairs) {
     const other = Object.assign({}, PAYMENT);
     other[pair[0]] = pair[1];
     says(t, await w.settle({ transaction: other }), 'invalid_request',
-      'STS-AGENT-0491', 'C. the same payment with another ' + pair[0] +
+      'STS-AGENT-0491', 'C. the same transaction with another ' + pair[0] +
       ' is refused');
   }
   for (const other of [{ sessionId: 'session-2' }, { scopes: ['pay'] },
@@ -427,7 +512,7 @@ async function limits(t) {
   const w = world();
   for (let i = 0; i < Approvals.PENDING_CAP; i += 1) {
     await w.settle({ transaction: Object.assign({}, PAYMENT,
-      { payment_id: 'many-' + i }) });
+      { transaction_id: 'many-' + i }) });
   }
   says(t, await w.settle(), 'invalid_request', 'STS-AGENT-0498',
     'I. a delegation has so many requests waiting and no more');
@@ -472,6 +557,54 @@ function merging(t) {
   log.debug('Leaving merging().');
 }
 
+async function actions(t) {
+  log.debug('Entering actions().');
+  const w = world();
+  const act = function (changed) {
+    log.debug('Entering act().');
+    log.debug('Leaving act().');
+    return w.settle({ transaction: Object.assign({}, ACTION, changed) });
+  };
+  w.outside = true;
+  says(t, await act(), 'invalid_authorization_details', 'STS-AGENT-0505',
+    'K. one the delegation does not cover is refused');
+  t.check(w.mails.length === 0 && w.store.size() === 0,
+    'K. and nobody was asked');
+  w.outside = false;
+  says(t, await act(), 'authorization_pending', 'STS-AGENT-0492',
+    'K. deleting a record is asked for');
+  told(t, w, ACTION, 'K.');
+  const row = w.book.waitingFor('alice')[0];
+  t.check(row.operation === 'delete_record' &&
+    row.resource === ACTION.identifier && JSON.stringify(row.details) ===
+    JSON.stringify([{ name: 'name', value: ACTION.details.name },
+                    { name: 'reason', value: 'Copy' }]) &&
+    !('payee' in row) && !('amount' in row) && !('currency' in row),
+  'K. they see the operation, the resource and the details, and no payment',
+  JSON.stringify(row));
+  await w.book.answer(row.id, 'alice', true, {});
+  for (const changed of [{ actions: ['read_record'] },
+    { identifier: 'https://crm.example/records/4712' },
+    { details: { name: 'Another', reason: 'Copy' } },
+    { details: { name: ACTION.details.name } },
+    { details: Object.assign({ more: 'x' }, ACTION.details) }]) {
+    says(t, await act(changed), 'invalid_request', 'STS-AGENT-0491',
+      'K. its approval does not cover ' + JSON.stringify(changed));
+  }
+  w.outside = true;
+  says(t, await act(), 'invalid_authorization_details', 'STS-AGENT-0505',
+    'K. nor does it once the delegation no longer covers it');
+  w.outside = false;
+  t.equal((await act()).ok, true, 'K. it is spent');
+  says(t, await act(), 'invalid_grant', 'STS-AGENT-0495', 'K. once');
+  const detail = w.audits[0].detail;
+  t.check(detail.operation === 'delete_record' &&
+    detail.resource === ACTION.identifier &&
+    detail.transactionId === 'del-1' && !('payee' in detail),
+  'K. the log says what it was', JSON.stringify(detail));
+  log.debug('Leaving actions().');
+}
+
 async function runAll(t) {
   log.debug('Entering runAll().');
   transactions(t);
@@ -484,6 +617,7 @@ async function runAll(t) {
   await reading(t);
   await limits(t);
   merging(t);
+  await actions(t);
   log.debug('Leaving runAll().');
 }
 

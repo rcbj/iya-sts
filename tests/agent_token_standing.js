@@ -9,97 +9,71 @@
 // A STANDING APPROVAL IS NOT A CLAIM (#3028, section 13), in process.
 //
 // `projectTokenExchange()` once ran whatever approval the SUBJECT TOKEN
-// named. This holds that it does not: with standing approval on and an
-// approval that would match, a claim naming it neither runs it nor stands in
-// for the approval the delegation requires.
+// named. This holds that it does not: a claim naming one neither runs it nor
+// stands in for the approval the delegation requires. And a refusal about a
+// delegation is told to what stands under it, by its code.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
-const oauth2 = require('../oauth-oidc/oauth2');
-const hosts = require('../common/agent_hosts');
-const exchange = require('../oauth-oidc/agent_exchange');
-const facts = require('../risk/agent_facts');
-const delegations = require('../common/agent_delegations');
-const agents = require('../common/agents');
-const policy = require('../common/delegation_policy');
-const standing = require('../common/agent_standing');
+const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_token_standing',
   level: process.env.LOG_LEVEL || 'info' });
 
-const AGENT = 'urn:uuid:55555555-5555-4555-8555-555555555555';
-const PAY = 'https://api.example/pay';
-
-async function cases(t, state) {
+async function cases(t, k, state) {
   log.debug('Entering cases().');
-  const server = new oauth2.OAuth2Server(
-    oauth2.OAuth2Server.defaultDeps());
-  const project = function () {
-    return Promise.resolve(server.projectTokenExchange({
-      grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
-      clientId: 'standing-client', scope: 'pay', audiences: [PAY],
-      actorClaims: { sub: AGENT },
-      subject: { sub: 'ada', standingApprovalId: 'stand-1' } }));
+  const claimed = async function (w, over) {
+    return world.exchange(w, Object.assign({ subject: { sub: w.owner.name,
+      username: w.owner.name, jti: 'jti-' + Math.random(),
+      standingApprovalId: 'stand-1' } }, over || {}), 'agentProjection');
   };
-  const refused = await project();
+  const w = world.ready(k, { approval: 'ciba' });
+  const refused = await claimed(w);
   t.check(refused.refused === true && refused.code === 'STS-AGENT-0490' &&
-    state.runs === 0, 'a claim that names a standing approval is no approval',
-  JSON.stringify([refused, state.runs]));
-  state.approval = 'none';
-  const plain = await project();
+    state.runs === 0 &&
+    state.told.join() === w.relationship + ' STS-AGENT-0490' &&
+    refused.relationshipId === undefined,
+  'a claim that names a standing approval is no approval',
+  JSON.stringify([refused, state.runs, state.told]));
+  const plain = await claimed(world.ready(k));
   t.check(plain.refused === false && plain.approved === undefined &&
     state.runs === 0, 'and where none is required, it runs nothing',
   JSON.stringify([plain, state.runs]));
+  state.told.length = 0;
+  const outside = await claimed(w, { scope: 'openid-not-held' });
+  t.check(outside.code === 'STS-AGENT-0106' &&
+    state.told.join() === w.relationship + ' STS-AGENT-0106',
+  'a refusal is told to what stands under that delegation, by its code',
+  JSON.stringify([outside, state.told]));
   log.debug('Leaving cases().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
-  const state = { approval: 'ciba', runs: 0 };
-  const undo = [];
-  const stub = function (object, name, fn) {
-    const had = Object.prototype.hasOwnProperty.call(object, name);
-    const was = object[name];
-    object[name] = fn;
-    undo.push(function () {
-      if (had) {
-        object[name] = was;
-      } else {
-        delete object[name];
-      }
-    });
+  const k = world.registers();
+  const standing = require('../common/agent_standing');
+  const state = { runs: 0, told: [] };
+  const had = { noteError: standing.noteError, take: standing.take };
+  standing.noteError = function (relationshipId, code) {
+    state.told.push(relationshipId + ' ' + code);
+    return Promise.resolve(0);
   };
-  stub(hosts, 'hostForClient', function () {
-    return 'host-1';
-  });
-  stub(agents, 'agentForOauthClient', function () {
-    return { ok: true, agentId: '' };
-  });
-  stub(policy, 'agentParty', function (text) {
-    return text === AGENT;
-  });
-  stub(delegations, 'live', function () {
-    return { ok: true, relationship: { id: 'rel-standing', delegate: AGENT,
-      approval: state.approval, status: 'active' } };
-  });
-  stub(exchange, 'evaluate', function () {
-    return { ok: true, applies: true, scopes: ['pay'], audiences: [PAY],
-             sessionId: 's', relationshipId: 'rel-standing' };
-  });
-  stub(facts, 'evaluate', function () {
-    return { ok: true, level: 'LOW' };
-  });
-  stub(standing, 'run', function () {
+  standing.take = function () {
     state.runs += 1;
     return Promise.resolve({ ok: true, run: state.runs });
-  });
+  };
   try {
-    await cases(t, state);
-  } finally {
-    undo.reverse().forEach(function (one) {
-      one();
+    await world.inRealm(k, 'standing', function () {
+      return cases(t, k, state);
     });
+  } finally {
+    // They are the class's own methods.
+    delete standing.noteError;
+    delete standing.take;
+    if (standing.noteError !== had.noteError) {
+      Object.assign(standing, had);
+    }
   }
   log.debug('Leaving run().');
 }

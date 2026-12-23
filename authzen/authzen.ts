@@ -34,18 +34,13 @@
 // authorization is the one exception (#564, P4)**: its evaluations are
 // decided against ITS OWN policy, through `xacml/fga_pep.ts`'s
 // `decideAccess()`, with the same result rules — `evaluateOne()` argues it.
-// **An agent subject is the other (#3028).** `decideAgent()` reads the
-// relationship's `approval` field. `ciba` and `webauthn` require an
-// approval that was asked and redeemed for that agent, relationship,
-// operation and resource. Without it the decision is a denial and
-// redeem is not called. A restriction hold is per user per host. It
-// is checked only when the caller already carries a client id that
-// one agent host stores. A missing host is not a hold and is not a
-// denial: the agent PDP is still asked. A hold the register names is
-// a denial and the PDP is not asked. A hold that passed is still
-// `agent_decision.ts`. A denial is the answer. A permit still falls
-// through. Anyone else is decided exactly as before, and no AuthZEN
-// subject type is registered for an agent.
+// **An AI agent is decided TWICE (#3028).** `agent_decision.ts` first: its
+// delegation, its execution session, its holds and the realm's agent
+// authorization policy. A denial there is the answer. A permit there grants
+// nothing by itself: the evaluation is then decided as anybody's is, and
+// both must permit. Each decision about an agent is kept with its reasons
+// (`xacml/agent_explanations.ts`), and `context.sts_agent` of the answer
+// names it. The same holds for every candidate of a search, less the record.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -78,6 +73,7 @@ import exchange = require('./authzen_exchange');
 import accessRequests = require('./authzen_access_request');
 import authzenModel = require('./authzen_model');
 import agentDecision = require('./agent_decision');
+import agentExplanations = require('../xacml/agent_explanations');
 import HttpStatus = require('../common/http_status');
 
 const { log } = helpers;
@@ -126,6 +122,11 @@ const REQUEST_ID = /^[\x21-\x7e]{1,128}$/;
 const UNUSABLE_MESSAGE = 'The application\'s fine-grained authorization ' +
   'policy cannot be used, so the request could not be evaluated.';
 
+// What a PEP is told when a permit for an AI agent could not be recorded
+// (#3028, STS-AGENT-0447).
+const UNRECORDED_MESSAGE = 'The decision could not be recorded, so the ' +
+  'request was not permitted.';
+
 // One evaluation's result: a decision, or an error, with what was recorded.
 interface ItemResult {
   status: number;
@@ -133,6 +134,14 @@ interface ItemResult {
   context?: any;
   error?: { status: number; message: string };
   code?: string;
+}
+
+// A decision about an AI agent on its way through an evaluation: its id,
+// what decided and what was known, and the denial when it is one.
+interface AgentGate {
+  id: string;
+  answer: { verdict: any; facts: any };
+  denied: ItemResult | null;
 }
 
 interface SurfaceDeps {
@@ -447,652 +456,181 @@ class AuthzenSurface {
   }
 
   /**
-   * Whether one string is in a list. Anything that is not a list
-   * holds nothing, which never means every value.
-   *
-   * @param list - the candidate values
-   * @param value - the string to find
-   * @returns true when one entry is that string
-   */
-  private listHolds(list: unknown, value: string): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.listHolds().");
-    let found = false;
-    if (value && Array.isArray(list)) {
-      for (let i = 0; i < list.length; i += 1) {
-        if (String(list[i]) === value) {
-          found = true;
-        }
-      }
-    }
-    log.debug("Leaving AuthzenSurface.listHolds(). " + found);
-    return found;
-  }
-
-  /**
-   * Whether the immediate parent RDN is exactly `ou=agents`.
-   *
-   * `ou=agentsmith`, `ou=secret-agents` and a later `ou=agents` are
-   * not that RDN. The subject type is not read.
-   *
-   * @param text - a distinguished name
-   * @returns true when the second RDN is `ou=agents`
-   */
-  private directlyUnderAgents(text: string): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.directlyUnderAgents().");
-    const raw = String(text || '').trim();
-    let yes = false;
-    if (raw.indexOf('=') >= 0 && raw.indexOf(',') >= 0) {
-      const parts = raw.split(',');
-      if (parts.length >= 2) {
-        const rdn = parts[1].trim().toLowerCase();
-        const eq = rdn.indexOf('=');
-        const key = eq < 0 ? '' : (rdn.slice(0, eq).trim() + '=' +
-          rdn.slice(eq + 1).trim());
-        yes = key === 'ou=agents';
-      }
-    }
-    log.debug("Leaving AuthzenSurface.directlyUnderAgents(). " + yes);
-    return yes;
-  }
-
-  /**
-   * The register's entry for this agent id, or null when there is
-   * none. A throw is unreadable, which is not an entry.
-   *
-   * The directory's cn is the uuid. The urn is not the cn.
-   *
-   * @param id - the uuid `readAgentEntry` is called with
-   * @returns `{ entry, unreadable }`
-   */
-  private lookupAgent(id: string): { entry: any, unreadable: boolean } {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.lookupAgent().");
-    const key = String(id || '').trim();
-    let entry: any = null;
-    let unreadable = false;
-    if (!key) {
-      log.debug("Leaving AuthzenSurface.lookupAgent(). None.");
-      return { entry: null, unreadable: false };
-    }
-    try {
-      const credentials = require('../common/credentials');
-      const found = credentials.agentStore('readAgentEntry', [key]);
-      if (found && (found.dn || found.attributes)) {
-        entry = found;
-      }
-    } catch (e) {
-      // The register could not be read. The caller fails closed for
-      // a urn rather than deciding it as a person.
-      log.debug("Caught in AuthzenSurface.lookupAgent(): " +
-        ((e && (e as Error).message) || e));
-      unreadable = true;
-      entry = null;
-    }
-    log.debug("Leaving AuthzenSurface.lookupAgent(). " +
-      (unreadable ? 'Unreadable.' : (entry ? 'Found.' : 'None.')));
-    return { entry: entry, unreadable: unreadable };
-  }
-
-  /**
-   * Whether this subject is an agent (#3028).
-   *
-   * A `urn:uuid:` is an agent when `readAgentEntry` returns an entry,
-   * or when that read cannot be trusted. A distinguished name is an
-   * agent when it sits directly under `ou=agents`. A username, a
-   * client id and a bare UUID are not. `subject.type` is not read.
-   *
-   * @param subjectId - `subject.id`
-   * @returns true when the agent decision applies
-   */
-  private agentSubject(subjectId: string): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentSubject().");
-    const text = String(subjectId || '').trim();
-    let yes = false;
-    if (!text) {
-      log.debug("Leaving AuthzenSurface.agentSubject(). Empty.");
-      return false;
-    }
-    const lower = text.toLowerCase();
-    if (lower.indexOf('urn:uuid:') === 0) {
-      const id = text.slice('urn:uuid:'.length).trim();
-      const read = this.lookupAgent(id);
-      yes = read.unreadable || !!read.entry;
-    } else {
-      yes = this.directlyUnderAgents(text);
-    }
-    log.debug("Leaving AuthzenSurface.agentSubject(). " + yes);
-    return yes;
-  }
-
-  /**
-   * The cn `readAgentEntry` is keyed by. A urn contributes the uuid.
-   * A DN directly under `ou=agents` contributes its cn. Anything else
-   * is empty.
-   *
-   * @param subjectId - the subject id
-   * @returns the cn, or ''
-   */
-  private agentCn(subjectId: string): string {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentCn().");
-    const text = String(subjectId || '').trim();
-    const lower = text.toLowerCase();
-    let cn = '';
-    if (lower.indexOf('urn:uuid:') === 0) {
-      cn = text.slice('urn:uuid:'.length).trim();
-    } else if (this.directlyUnderAgents(text)) {
-      const match = /^cn=([^,]+)/i.exec(text);
-      cn = match ? match[1].trim() : '';
-    }
-    log.debug("Leaving AuthzenSurface.agentCn().");
-    return cn;
-  }
-
-  /**
-   * The identity two agent names share. A urn and a DN under
-   * `ou=agents` both become `agent:` plus the cn. A bare id stays
-   * the bare id, lower-cased. This does not decide that the text is
-   * an agent.
-   *
-   * @param text - a subject, a delegate or a session's agent id
-   * @returns the identity
-   */
-  private agentIdentity(text: string): string {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentIdentity().");
-    const raw = String(text || '').trim();
-    const lower = raw.toLowerCase();
-    let identity = lower;
-    if (lower.indexOf('urn:uuid:') === 0) {
-      identity = 'agent:' + raw.slice('urn:uuid:'.length).trim()
-        .toLowerCase();
-    } else if (this.directlyUnderAgents(raw)) {
-      const match = /^cn=([^,]+)/i.exec(raw);
-      const cn = match ? match[1].trim().toLowerCase() : '';
-      if (cn) {
-        identity = 'agent:' + cn;
-      }
-    }
-    log.debug("Leaving AuthzenSurface.agentIdentity().");
-    return identity;
-  }
-
-  /**
-   * Whether a stored agent id is this subject. A session opened with
-   * the uuid matches the urn and the DN of that uuid. An empty name
-   * matches nothing.
-   *
-   * @param stored - the id the server stored
-   * @param subjectId - the evaluation's subject
-   * @returns true when they name one agent
-   */
-  private namesThisAgent(stored: string, subjectId: string): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.namesThisAgent().");
-    if (!String(stored || '').trim() || !String(subjectId || '').trim()) {
-      log.debug("Leaving AuthzenSurface.namesThisAgent(). Empty.");
-      return false;
-    }
-    const left = this.agentIdentity(stored);
-    const right = this.agentIdentity(subjectId);
-    const leftBare = left.indexOf('agent:') === 0 ?
-      left.slice('agent:'.length) : '';
-    const rightBare = right.indexOf('agent:') === 0 ?
-      right.slice('agent:'.length) : '';
-    let yes = left === right;
-    if (!yes && leftBare &&
-        (leftBare === right || leftBare === rightBare)) {
-      yes = true;
-    }
-    if (!yes && rightBare && rightBare === left) {
-      yes = true;
-    }
-    log.debug("Leaving AuthzenSurface.namesThisAgent(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Capabilities stored on the agent entry. A capability is a
-   * description. The request's list is not read, so it cannot grant
-   * the operation it names.
-   *
-   * @param entry - `readAgentEntry`'s answer, or null
-   * @returns the stored names, possibly empty
-   */
-  private agentCapabilities(entry: any): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentCapabilities().");
-    const attributes = entry && entry.attributes;
-    const out: string[] = [];
-    if (attributes && typeof attributes === 'object') {
-      const names = Object.keys(attributes);
-      let raw: unknown = null;
-      for (let i = 0; i < names.length; i += 1) {
-        if (names[i].toLowerCase() === 'stsagentcapability') {
-          raw = attributes[names[i]];
-        }
-      }
-      if (Array.isArray(raw)) {
-        for (let j = 0; j < raw.length; j += 1) {
-          if (typeof raw[j] === 'string' && raw[j].trim()) {
-            out.push(raw[j].trim());
-          }
-        }
-      }
-    }
-    log.debug("Leaving AuthzenSurface.agentCapabilities().");
-    return out;
-  }
-
-  /**
-   * Resource owners this subject can be asked about, from server
-   * state. The resource id is an owner when the delegation register
-   * accepts it as a party. A stored relationship whose delegate is
-   * this subject and whose resources name that id contributes its
-   * delegator. The rows are that delegate's, including a revoked or
-   * expired one: `live()` later decides the relationship is live.
-   * The request's context is not an owner, and `authority` on the
-   * index is not an owner.
-   *
-   * @param subjectId - the agent
-   * @param resourceId - the question's resource id
-   * @returns the owner names, with no duplicates
-   */
-  private resourceOwners(subjectId: string, resourceId: string): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.resourceOwners().");
-    const owners: string[] = [];
-    const seen: { [key: string]: boolean } = {};
-    if (!subjectId) {
-      log.debug("Leaving AuthzenSurface.resourceOwners(). No subject.");
-      return owners;
-    }
-    try {
-      const delegations = require('../common/agent_delegations');
-      const party = delegations.AgentDelegations.party(resourceId);
-      if (party && !this.namesThisAgent(resourceId, subjectId)) {
-        seen[resourceId] = true;
-        owners.push(resourceId);
-      }
-      const listed = delegations.delegatorsOf(subjectId) || {};
-      const rows = listed.relationships || [];
-      for (let i = 0; i < rows.length; i += 1) {
-        const row = rows[i];
-        const delegate = row ? String(row.delegate || '') : '';
-        const delegator = row ? String(row.delegator || '').trim() : '';
-        if (!delegator || seen[delegator] ||
-            !this.namesThisAgent(delegate, subjectId)) {
-          continue;
-        }
-        if (this.listHolds(row.resources, resourceId)) {
-          seen[delegator] = true;
-          owners.push(delegator);
-        }
-      }
-    } catch (e) {
-      // No owner can be named. live() is not called, and the
-      // decision fails closed for want of a relationship.
-      log.debug("Caught in AuthzenSurface.resourceOwners(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AuthzenSurface.resourceOwners(). " + owners.length);
-    return owners;
-  }
-
-  /**
-   * The live relationship for this subject and one named owner.
-   *
-   * `live()` is called only when both are named. The relationship it
-   * returns is what is decided, not the row the list held. One that
-   * no longer names the resource is not used. A relationship that
-   * names the operation is preferred.
-   *
-   * @param subjectId - the delegate
-   * @param owners - the delegators that could be named
-   * @param resourceId - the question's resource
-   * @param action - the question's operation
-   * @returns the relationship, or null
-   */
-  private liveRelationship(subjectId: string, owners: string[],
-      resourceId: string, action: string): any {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.liveRelationship().");
-    let chosen: any = null;
-    let fallback: any = null;
-    if (!subjectId || owners.length === 0) {
-      log.debug("Leaving AuthzenSurface.liveRelationship(). Unnamed.");
-      return null;
-    }
-    try {
-      const delegations = require('../common/agent_delegations');
-      for (let i = 0; i < owners.length; i += 1) {
-        const hop = delegations.live(owners[i], subjectId);
-        const rel = hop && hop.ok === true ? hop.relationship : null;
-        if (!rel || !this.listHolds(rel.resources, resourceId)) {
-          continue;
-        }
-        if (this.listHolds(rel.operations, action)) {
-          chosen = rel;
-          break;
-        }
-        if (!fallback) {
-          fallback = rel;
-        }
-      }
-    } catch (e) {
-      log.debug("Caught in AuthzenSurface.liveRelationship(): " +
-        ((e && (e as Error).message) || e));
-      chosen = null;
-      fallback = null;
-    }
-    const out = chosen || fallback;
-    log.debug("Leaving AuthzenSurface.liveRelationship(). " + !!out);
-    return out;
-  }
-
-  /**
-   * One live execution session for this agent, from that agent's
-   * index. The first live row is the one a walk of the store would
-   * have reached first. An ended session is not live, and a second
-   * live session is left in place. The request does not name it.
-   *
-   * @param subjectId - the agent
-   * @returns the session, or null
-   */
-  private liveSession(subjectId: string): any {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.liveSession().");
-    let found: any = null;
-    try {
-      const sessions = require('../common/agent_sessions');
-      const listed = sessions.forAgent(subjectId) || {};
-      const rows = listed.sessions || [];
-      for (let i = 0; i < rows.length; i += 1) {
-        const row = rows[i];
-        if (row && row.live === true && row.id &&
-            this.namesThisAgent(String(row.agentId || ''), subjectId)) {
-          found = row;
-          break;
-        }
-      }
-    } catch (e) {
-      log.debug("Caught in AuthzenSurface.liveSession(): " +
-        ((e && (e as Error).message) || e));
-      found = null;
-    }
-    log.debug("Leaving AuthzenSurface.liveSession(). " + !!found);
-    return found;
-  }
-
-  /**
-   * The facts the agent decision re-reads. The entry's id is the
-   * subject, so the decision takes the agent path. The relationship
-   * id and the session id are the ones this server already found.
-   * `delegations.read`, `sessions.get` and `facts.evaluate` are the
-   * stores. A level object is not passed: the decision derives the
-   * level from the stored score. Capabilities are the entry's.
-   *
-   * @param subjectId - the agent
-   * @param action - the operation
-   * @param resourceId - the resource
-   * @param realm - the realm id
-   * @returns the second argument of `decide`
-   */
-  private agentServerFacts(subjectId: string, action: string,
-      resourceId: string, realm: string): any {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentServerFacts().");
-    const cn = this.agentCn(subjectId);
-    const read = cn ? this.lookupAgent(cn) : { entry: null,
-      unreadable: false };
-    const owners = this.resourceOwners(subjectId, resourceId);
-    const relationship = this.liveRelationship(subjectId, owners,
-      resourceId, action);
-    const session = this.liveSession(subjectId);
-    const facts: any = {
-      agent: {
-        id: subjectId,
-        capabilities: this.agentCapabilities(read.entry)
-      },
-      // What may be used now, not what is stored: an operation the
-      // delegator no longer holds is not on it.
-      delegations: {
-        read: function (id: string): any {
-          return require('../common/agent_delegations').liveById(id);
-        }
-      },
-      sessions: require('../common/agent_sessions'),
-      facts: require('../risk/agent_facts'),
-      realm: realm
-    };
-    if (relationship && relationship.id) {
-      facts.relationshipId = String(relationship.id);
-    }
-    if (session && session.live === true && session.id) {
-      facts.sessionId = String(session.id);
-    }
-    log.debug("Leaving AuthzenSurface.agentServerFacts().");
-    return facts;
-  }
-
-  /**
-   * The agent authorization decision for one evaluation (#3028).
-   *
-   * Null when the subject is not an agent, and the caller leaves the
-   * evaluation unchanged. A relationship whose `approval` is `ciba`
-   * or `webauthn` is a denial until a matching approval was asked and
-   * redeemed for this agent, relationship, operation and resource.
-   * Redeem is not called on that denial, so nothing is spent. The
-   * restriction hold is next, and only when the caller already
-   * carries a client id that one agent host stores. A missing host
-   * is not a hold and is not a denial: the agent PDP is still asked.
-   * A check refusal is a denial: the agent PDP is not asked, and
-   * nothing is granted. A hold that passed is still
-   * `agent_decision.decide`, and a permit still falls through the
-   * evaluation. Context is not a host and is not passed, so a
-   * relationship, a session, a policy, a risk or a capability on the
-   * request is not a fact. A host id on the request is not read.
+   * The decision about an AI agent, or null when the subject is not one
+   * (`agent_decision.ts`).
    *
    * @param evaluation - the evaluation `authzen_map.ts` read
-   * @param caller - the admitted caller; its client id may name one
-   *   agent host. The request is not a host
-   * @returns the decision, or null when this subject is not an agent
+   * @param caller - the admitted caller
+   * @returns `{ verdict, facts }`, or null
    */
-  private decideAgent(evaluation: any, caller?: any): any {
-    const { log, realms } = this.deps;
+  private decideAgent(evaluation: any, caller: any): any {
+    const { log } = this.deps;
     log.debug("Entering AuthzenSurface.decideAgent().");
-    const subjectId = String(evaluation && evaluation.subject &&
-      evaluation.subject.id || '').trim();
-    if (!this.agentSubject(subjectId)) {
-      log.debug("Leaving AuthzenSurface.decideAgent(). Not an agent.");
+    log.debug("Leaving AuthzenSurface.decideAgent().");
+    return agentDecision.decide(evaluation, caller);
+  }
+
+  /**
+   * Which records a decision about an agent is found by, for the audit row
+   * and for the answer. A name that was never learned is left out.
+   *
+   * @param gate - the decision, or null
+   * @returns `context.sts_agent`, or null
+   */
+  static agentContext(gate: AgentGate | null): any {
+    log.debug("Entering AuthzenSurface.agentContext().");
+    if (!gate) {
+      log.debug("Leaving AuthzenSurface.agentContext(). Not an agent.");
       return null;
     }
-    const action = String(evaluation && evaluation.action &&
-      evaluation.action.name || '').trim();
-    const resourceId = String(evaluation && evaluation.resource &&
-      evaluation.resource.id || '').trim();
-    const unapproved = this.approvalMissing(subjectId, action,
-      resourceId);
-    if (unapproved) {
-      log.debug("Leaving AuthzenSurface.decideAgent(). Unapproved.");
-      return unapproved;
+    const { verdict, facts } = gate.answer;
+    const out: any = { decision_id: gate.id };
+    if (verdict.policy.id) {
+      out.policy = verdict.policy.id;
     }
-    let result: any = null;
-    try {
-      // The hold is checked for every agent, and a caller whose client
-      // id is not one agent host's is refused there: which host an
-      // agent runs on cannot be known, so neither can its hold. A
-      // refusal is a denial and the PDP is not asked.
-      const held = this.agentHold(subjectId, caller);
-      if (held) {
-        log.debug("Leaving AuthzenSurface.decideAgent(). Held.");
-        return held;
-      }
-      const realm = String(realms.currentId() || '');
-      const supplied = this.agentServerFacts(subjectId, action,
-        resourceId, realm);
-      const question = {
-        subject: { id: subjectId },
-        action: { name: action },
-        resource: { id: resourceId }
-      };
-      result = agentDecision.decide(question, supplied);
-    } catch (e) {
-      // The PDP could not be asked. That is a denial, not the policy's
-      // answer and not a permit.
-      log.debug("Caught in AuthzenSurface.decideAgent(): " +
-        ((e && (e as Error).message) || e));
-      result = { ok: false, decision: 'deny', errors: [] };
+    if (verdict.policy.revision) {
+      out.policy_revision = verdict.policy.revision;
     }
-    if (!result || (result.decision !== 'deny' &&
-        result.decision !== 'permit')) {
-      result = { ok: false, decision: 'deny', errors: [] };
+    if (facts.relationshipId) {
+      out.delegation = facts.relationshipId;
     }
-    log.debug("Leaving AuthzenSurface.decideAgent(). " + result.decision);
-    return result;
+    if (facts.sessionId) {
+      out.session = facts.sessionId;
+    }
+    log.debug("Leaving AuthzenSurface.agentContext().");
+    return out;
   }
 
   /**
-   * The one agent-host id this caller already names, or ''.
+   * The same, as the end of an audit row's detail.
    *
-   * The id is `hostForClient` of the client id on the caller. None,
-   * or two, is ''. An empty client id is ''. The evaluation is not
-   * read: a host id on the request is not this id.
-   *
-   * @param caller - the admitted caller
-   * @returns the host id, or ''
+   * @param gate - the decision, or null
+   * @returns the text, '' when the subject is not an agent
    */
-  private agentHostId(caller: any): string {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentHostId().");
-    const clientId = caller && typeof caller.clientId === 'string'
-      ? caller.clientId : '';
-    const hosts = require('../common/agent_hosts');
-    const found = hosts.hostForClient(clientId);
-    const hostId = typeof found === 'string' ? found : '';
-    log.debug("Leaving AuthzenSurface.agentHostId().");
-    return hostId;
+  static agentText(gate: AgentGate | null): string {
+    log.debug("Entering AuthzenSurface.agentText().");
+    const context = AuthzenSurface.agentContext(gate);
+    const out = !gate || !context ? '' : '; agent ' +
+      String(gate.answer.facts.agentId || '').slice(0, 256) +
+      ', decision ' + context.decision_id +
+      (context.policy ? ', policy ' + context.policy + ' revision ' +
+        (context.policy_revision || 'not yet numbered') : '') +
+      (context.delegation ? ', delegation ' + context.delegation : '') +
+      (context.session ? ', session ' + context.session : '');
+    log.debug("Leaving AuthzenSurface.agentText().");
+    return out;
   }
 
   /**
-   * The restriction hold for an agent subject, or null when the
-   * agent may be asked of the agent PDP.
+   * Keeps one decision about an agent, under the id the answer names.
    *
-   * A hold is per user per host. The host id is the one
-   * `hostForClient` already bound to the caller's client id. None,
-   * or two, is no host, and the check refuses it: an agent with no
-   * known host is never let past its hold. When one host is known,
-   * the list is that host as the register holds it now. The
-   * evaluation body is not a host. A check refusal is a denial
-   * carrying the check's sentence and code. It does not call the
-   * agent PDP. A check that passes returns null, and the PDP is
-   * still asked.
-   *
-   * @param agentId - the subject id, already an agent
-   * @param caller - the admitted caller
-   * @returns the denial, or null
+   * @param gate - the decision, or null
+   * @param outcome - what the caller is told in the end
+   * @param batchId - the request id, or ''
+   * @returns false when it could not be kept
    */
-  private agentHold(agentId: string, caller: any): any {
+  private keepAgent(gate: AgentGate | null,
+                    outcome: 'permit' | 'deny' | 'error',
+                    batchId: string): boolean {
     const { log, errorCodes } = this.deps;
-    log.debug("Entering AuthzenSurface.agentHold().");
-    const hostId = this.agentHostId(caller);
-    const holds = require('../common/agent_holds');
-    const question: any = { agentId: agentId };
-    if (hostId) {
-      const got = require('../common/agent_hosts').get(hostId);
-      question.hostId = hostId;
-      question.hosts = got && got.ok === true ? [got.host] : [];
-    }
-    const checked = holds.check(question);
-    let refused: any = null;
-    if (!checked || checked.ok !== true) {
-      const errors = checked && Array.isArray(checked.errors)
-        ? checked.errors.slice() : [];
-      refused = { ok: false, decision: 'deny', errors: errors };
-      const marked = String((checked &&
-        errorCodes.codeOf(checked)) || '');
-      if (marked) {
-        errorCodes.mark(refused, marked);
+    log.debug("Entering AuthzenSurface.keepAgent().");
+    let kept = true;
+    if (gate) {
+      try {
+        agentExplanations.record(gate.id, gate.answer.facts,
+                                 gate.answer.verdict, outcome, batchId);
+      } catch (e) {
+        log.debug("Caught in AuthzenSurface.keepAgent(): " +
+                  ((e && e.message) || e));
+        log.error(errorCodes.tag('STS-AGENT-0447') + 'authzen: a decision ' +
+                  'about an agent could not be kept: ' +
+                  ((e && e.message) || e));
+        kept = false;
       }
     }
-    log.debug("Leaving AuthzenSurface.agentHold().");
-    return refused;
+    log.debug("Leaving AuthzenSurface.keepAgent(). " + kept);
+    return kept;
   }
 
   /**
-   * The missing-approval denial, or null when this decision does not
-   * need one.
+   * AN AI AGENT IS DECIDED BEFORE THE REALM'S OWN POLICY (#3028). A denial
+   * is recorded here and is the answer; a permit still has to be permitted
+   * by what follows, which then records both.
    *
-   * The relationship is the one `live()` already returns for this
-   * subject. `requiresApproval` reads its `approval` field. A
-   * relationship that does not require approval does not consult the
-   * approval list and does not redeem. One that does is a denial
-   * until an approval was asked and redeemed for this operation and
-   * resource. The denial is returned before redeem, so nothing is
-   * spent. The request body is not a host and is not an approval.
-   *
-   * @param subjectId - the agent
-   * @param action - the operation
-   * @param resourceId - the resource
-   * @returns the denial, or null
+   * @param evaluation - the evaluation read and scoped
+   * @param caller - the admitted caller
+   * @param application - the application asked about
+   * @param batchId - the request id, or ''
+   * @param where - the endpoint, for the audit row
+   * @returns the decision, `denied` set when it is the answer; null when
+   *   the subject is not an agent
    */
-  private approvalMissing(subjectId: string, action: string,
-      resourceId: string): any {
+  private agentGate(evaluation: any, caller: any, application: string,
+                    batchId: string, where: string): AgentGate | null {
+    const self = this;
+    const { log, audit } = this.deps;
+    log.debug("Entering AuthzenSurface.agentGate().");
+    const answer = self.decideAgent(evaluation, caller);
+    if (!answer) {
+      log.debug("Leaving AuthzenSurface.agentGate(). Not an agent.");
+      return null;
+    }
+    const gate: AgentGate = { id: agentExplanations.newId(), answer: answer,
+                              denied: null };
+    require('../common/agent_metrics').record(
+      answer.verdict.permit === true ? 'permits' : 'denies',
+      evaluation.subject.id);
+    if (answer.verdict.permit !== true) {
+      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
+      self.keepAgent(gate, 'deny', batchId);
+      audit.audit({
+        action: 'authzen.decision',
+        actor: caller.name,
+        protocol: 'AuthZEN',
+        errorCode: answer.verdict.code,
+        detail: where + ' decided false (an agent denial) for a ' +
+          evaluation.subject.type + ' to ' + evaluation.action.name +
+          ' a ' + evaluation.resource.type + ', application "' +
+          application + '"' + (batchId ? ', request ' + batchId : '') +
+          AuthzenSurface.agentText(gate) + '.'
+      });
+      gate.denied = { status: HttpStatus.OK, decision: false,
+        context: { sts_agent: AuthzenSurface.agentContext(gate) } };
+    }
+    log.debug("Leaving AuthzenSurface.agentGate(). " + !gate.denied);
+    return gate;
+  }
+
+  /**
+   * Runs an evaluation, after the policy repository has numbered a change
+   * still waiting for its revision when the question may be about an agent:
+   * what is recorded then names the revision that decided. Every other
+   * question runs at once.
+   *
+   * @param bodies - the evaluations asked
+   * @param run - evaluates and answers them
+   * @returns what `run` returned, or a promise of it
+   */
+  private numbered(bodies: unknown[], run: () => unknown): unknown {
     const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.approvalMissing().");
-    const owners = this.resourceOwners(subjectId, resourceId);
-    const rel = this.liveRelationship(subjectId, owners, resourceId,
-      action);
-    const approvals = require('../common/agent_approvals');
-    let denied: any = null;
-    if (approvals.requiresApproval(rel)) {
-      const covers = !!rel &&
-        this.listHolds(rel.operations, action) &&
-        this.listHolds(rel.resources, resourceId);
-      let matched = false;
-      if (covers) {
-        matched = approvals.matches({
-          agentId: subjectId,
-          relationshipId: String(rel.id || ''),
-          operation: action,
-          resource: resourceId
-        }) === true;
-      }
-      if (!matched) {
-        denied = this.approvalDenial();
-      }
+    log.debug("Entering AuthzenSurface.numbered().");
+    const store = require('../xacml/xacml_store');
+    const waits = store.revisionState().pending &&
+      bodies.some(function (one: any): boolean {
+        return agentDecision.names(one && one.subject);
+      });
+    if (!waits) {
+      log.debug("Leaving AuthzenSurface.numbered(). At once.");
+      return run();
     }
-    log.debug("Leaving AuthzenSurface.approvalMissing(). " + !!denied);
-    return denied;
-  }
-
-  /**
-   * The denial for an agent whose relationship requires an approval
-   * that was not redeemed.
-   *
-   * The sentence and the code are the approval module's mismatch.
-   * The code is marked on this object and is not one of its fields.
-   *
-   * @returns the denial
-   */
-  private approvalDenial(): any {
-    const { log, errorCodes } = this.deps;
-    log.debug("Entering AuthzenSurface.approvalDenial().");
-    const approvals = require('../common/agent_approvals');
-    const refused = approvals.unmatched();
-    const errors = refused && Array.isArray(refused.errors)
-      ? refused.errors.slice() : [];
-    const denied = { ok: false, decision: 'deny', errors: errors };
-    const marked = String((refused && errorCodes.codeOf(refused)) ||
-      '');
-    if (marked) {
-      errorCodes.mark(denied, marked);
-    }
-    log.debug("Leaving AuthzenSurface.approvalDenial().");
-    return denied;
+    log.debug("Leaving AuthzenSurface.numbered(). Waiting.");
+    return store.settleForAnswer().then(run, function (e: any): unknown {
+      // Not numbered in time: the record then carries the document's digest
+      // and no revision.
+      log.debug("Caught in AuthzenSurface.numbered(): " +
+                ((e && e.message) || e));
+      return run();
+    });
   }
 
   /**
@@ -1155,32 +693,11 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateOne(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
-    // PDP, BEFORE THE POLICY. A relationship that requires approval
-    // is denied until that approval was asked and redeemed. The hold
-    // is checked only when this caller already carries a client id
-    // that one agent host stores. A missing host is not a denial, so
-    // the agent PDP is still asked. A hold the register names is a
-    // denial and the PDP is not asked. A denial is the AuthZEN
-    // answer. A permit does not grant by itself: the evaluation
-    // below still runs. A subject that is not an agent is unchanged.
-    const agent = self.decideAgent(evaluation, caller);
-    if (agent && agent.decision !== 'permit') {
-      const agentCode = String(errorCodes.codeOf(agent) || '');
-      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
-      audit.audit({
-        action: 'authzen.decision',
-        actor: caller.name,
-        protocol: 'AuthZEN',
-        errorCode: agentCode || undefined,
-        detail: where + ' decided false (an agent denial) for a ' +
-          evaluation.subject.type + ' to ' + evaluation.action.name +
-          ' a ' + evaluation.resource.type + ', application "' +
-          scoped.application + '"' +
-          (batchId ? ', request ' + batchId : '') + '.'
-      });
+    const agent = self.agentGate(evaluation, caller, scoped.application,
+                                 batchId, where);
+    if (agent && agent.denied) {
       log.debug("Leaving AuthzenSurface.evaluateOne(). An agent denial.");
-      return { status: HttpStatus.OK, decision: false };
+      return agent.denied;
     }
     // A PRESENTED APPROVAL (#1180) IS VERIFIED BEFORE ANYTHING IS DECIDED,
     // and reaches the request only as trusted facts once it is: an
@@ -1203,6 +720,7 @@ class AuthzenSurface {
       // throw or an unreadable registry (0015). Not counted on the monitor:
       // no engine decided anything, and no access request can be built from
       // a decision nobody made (#1180).
+      self.keepAgent(agent, 'error', batchId);
       self.recordUnusable(caller, evaluation, scoped.application, batchId,
                           where, decided.unusable.code,
                           decided.unusable.policy);
@@ -1213,6 +731,12 @@ class AuthzenSurface {
     const outcome = decided.outcome;
     const faultCode = decided.faultCode;
     const decidedBy = decided.decidedBy;
+    if (!self.keepAgent(agent, outcome.fault ? 'error'
+      : (outcome.decision ? 'permit' : 'deny'), batchId) &&
+        outcome.decision) {
+      log.debug("Leaving AuthzenSurface.evaluateOne(). Not recorded.");
+      return failed(500, 'STS-AGENT-0447', UNRECORDED_MESSAGE);
+    }
     const approvalCodes: any = { approval_unverifiable: 'STS-AUTHZEN-0084',
                                  approval_expired: 'STS-AUTHZEN-0085',
                                  out_of_scope: 'STS-AUTHZEN-0086' };
@@ -1262,7 +786,7 @@ class AuthzenSurface {
           ? 'verified (' + verdict.task.id + ')'
           : 'not used: ' + verdict.reason) : '') +
         (denial ? '; the denial is requestable (' + denial.evaluation_id +
-          ')' : '') + '.'
+          ')' : '') + AuthzenSurface.agentText(agent) + '.'
     });
     if (outcome.fault) {
       log.error(errorCodes.tag('STS-AUTHZEN-0028') + 'authzen: the PDP ' +
@@ -1281,6 +805,10 @@ class AuthzenSurface {
     if (outcome.obligations.length) {
       out.context = Object.assign(out.context || {},
                                   { obligations: outcome.obligations });
+    }
+    if (agent) {
+      out.context = Object.assign(out.context || {},
+        { sts_agent: AuthzenSurface.agentContext(agent) });
     }
     // The context as it stands before a requestable denial's members, kept
     // for a deferred denial whose token cannot be signed (#1955 P8
@@ -1413,7 +941,7 @@ class AuthzenSurface {
   evaluateBinding(body: unknown, caller: any, rows: any[], batchId: string,
                   where: string, plan: any, entry: any): ItemResult {
     const self = this;
-    const { log, config, audit, errorCodes } = this.deps;
+    const { log, config, audit } = this.deps;
     log.debug("Entering AuthzenSurface.evaluateBinding(). " + entry.kind);
     const failed = function (status: number, code: string,
                              message: string): ItemResult {
@@ -1452,37 +980,21 @@ class AuthzenSurface {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " + scoped.code);
       return failed(scoped.status, scoped.code, scoped.message);
     }
-    // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
-    // PDP, BEFORE THE EXCHANGE. A relationship that requires approval
-    // is denied until that approval was asked and redeemed. The hold
-    // is checked only when this caller already carries a client id
-    // that one agent host stores. A missing host is not a denial, so
-    // the agent PDP is still asked. A hold the register names is a
-    // denial and the PDP is not asked. A permit does not grant by
-    // itself: the binding's answer below still runs. A subject that
-    // is not an agent is unchanged.
-    const agent = self.decideAgent(evaluation, caller);
-    if (agent && agent.decision !== 'permit') {
-      const agentCode = String(errorCodes.codeOf(agent) || '');
-      self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
-      audit.audit({
-        action: 'authzen.decision',
-        actor: caller.name,
-        protocol: 'AuthZEN',
-        errorCode: agentCode || undefined,
-        detail: where + ' decided false (an agent denial) for a ' +
-          evaluation.subject.type + ' to ' + evaluation.action.name +
-          ' a ' + evaluation.resource.type + ', application "' +
-          scoped.application + '"' +
-          (batchId ? ', request ' + batchId : '') + '.'
-      });
+    const agent = self.agentGate(evaluation, caller, scoped.application,
+                                 batchId, where);
+    if (agent && agent.denied) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). " +
-        "An agent denial.");
-      return { status: HttpStatus.OK, decision: false };
+                "An agent denial.");
+      return agent.denied;
     }
     const answer = self.deps.exchange.answer(plan, entry, body,
       context.fixed, evaluation,
       { caller: caller.name, application: scoped.application });
+    if (!self.keepAgent(agent, answer.fault ? 'error'
+      : (answer.decision ? 'permit' : 'deny'), batchId) && answer.decision) {
+      log.debug("Leaving AuthzenSurface.evaluateBinding(). Not recorded.");
+      return failed(500, 'STS-AGENT-0447', UNRECORDED_MESSAGE);
+    }
     // THE ROW: the evaluation's own, and what the exchange question
     // answered — the kind of tuple, the token type, the semantics and who
     // decided — never a claim, a property value or a credential.
@@ -1498,7 +1010,8 @@ class AuthzenSurface {
         evaluation.subject.type + ' to ' + evaluation.action.name + ' a ' +
         evaluation.resource.type + ', application "' + scoped.application +
         '"' + (batchId ? ', request ' + batchId : '') + '; ' +
-        exchange.AuthzenTokenExchange.describe(entry, answer) + '.'
+        exchange.AuthzenTokenExchange.describe(entry, answer) +
+        AuthzenSurface.agentText(agent) + '.'
     });
     if (answer.fault) {
       log.debug("Leaving AuthzenSurface.evaluateBinding(). A fault.");
@@ -1516,6 +1029,10 @@ class AuthzenSurface {
     // `authzen.returnReasons` says; the reasons are sent only when asked.
     if (answer.issuance) {
       out.context = { issuance: answer.issuance };
+    }
+    if (agent) {
+      out.context = Object.assign(out.context || {},
+        { sts_agent: AuthzenSurface.agentContext(agent) });
     }
     if (config.value('authzen.returnReasons') === true) {
       out.context = Object.assign(out.context || {}, {
@@ -1792,6 +1309,10 @@ class AuthzenSurface {
         one.resource.id = candidate;
       } else {
         one.action.name = candidate;
+      }
+      const agent = self.decideAgent(one, caller);
+      if (agent && agent.verdict.permit !== true) {
+        return;
       }
       const decided = self.decideEvaluation(one, caller.name, application);
       if (decided.unusable) {
@@ -2263,21 +1784,21 @@ class AuthzenSurface {
     // answer it (section 7.1: "backwards-compatible").
     if (!items.length) {
       const single = AuthzenSurface.merged(body, {});
-      let one: any = null;
-      const deferredOne = self.deferringDenials(function (): void {
-        one = self.evaluateOne(single, caller, rows, id, where,
-                               self.planOf([single], req), 0, req);
-      });
-      if (deferredOne) {
-        log.debug("Leaving AuthzenSurface.batch(). One, its token signed " +
-                  "off the event loop.");
-        return self.settleDenials(deferredOne).then(function (): void {
-          self.sendBatchOne(res, one);
-        });
-      }
-      self.sendBatchOne(res, one);
       log.debug("Leaving AuthzenSurface.batch(). One.");
-      return;
+      return self.numbered([single], function (): unknown {
+        let one: any = null;
+        const deferredOne = self.deferringDenials(function (): void {
+          one = self.evaluateOne(single, caller, rows, id, where,
+                                 self.planOf([single], req), 0, req);
+        });
+        if (deferredOne) {
+          // Its token is signed off the event loop.
+          return self.settleDenials(deferredOne).then(function (): void {
+            self.sendBatchOne(res, one);
+          });
+        }
+        return self.sendBatchOne(res, one);
+      });
     }
     // THE BATCH ID ON EVERY ROW: the caller's, or one made here, so the rows
     // of one batch are found together (decision 9).
@@ -2292,52 +1813,58 @@ class AuthzenSurface {
     const requests = items.map(function (item: unknown) {
       return AuthzenSurface.merged(body, item);
     });
-    const plan = self.planOf(requests, req);
-    const deferred = self.deferringDenials(function (): void {
-      for (let i = 0; i < items.length; i += 1) {
-        const request = requests[i];
-        const one = request === null
-          ? AuthzenSurface.itemRefused(items[i])
-          : self.evaluateOne(request, caller, rows,
-                             batchId + '#' + i, where, plan, i, req);
-        results.push(one);
-        const denied = !!one.error || one.decision === false;
-        if ((semantic === 'deny_on_first_deny' && denied) ||
-            (semantic === 'permit_on_first_permit' && !one.error &&
-             one.decision === true)) {
-          break;
-        }
-      }
-    });
-    const finish = function (): void {
-      log.debug("Entering finish().");
-      results.forEach(function (one: any) {
-        // AN ITEM'S FAILURE IS ITS OWN, said in its own context.error and
-        // never hidden by the batch's 200 (section 7.2). It is still
-        // false, which is the fail-closed reading of an item nobody could
-        // decide.
-        if (one.error) {
-          out.push({ decision: false, context: { error: one.error } });
-        } else {
-          out.push(one.context ? { decision: one.decision,
-                                   context: one.context }
-                               : { decision: one.decision });
+    const evaluate = function (): unknown {
+      log.debug("Entering evaluate().");
+      const plan = self.planOf(requests, req);
+      const deferred = self.deferringDenials(function (): void {
+        for (let i = 0; i < items.length; i += 1) {
+          const request = requests[i];
+          const one = request === null
+            ? AuthzenSurface.itemRefused(items[i])
+            : self.evaluateOne(request, caller, rows,
+                               batchId + '#' + i, where, plan, i, req);
+          results.push(one);
+          const denied = !!one.error || one.decision === false;
+          if ((semantic === 'deny_on_first_deny' && denied) ||
+              (semantic === 'permit_on_first_permit' && !one.error &&
+               one.decision === true)) {
+            break;
+          }
         }
       });
-      res.status(HttpStatus.OK).type('application/json')
-         .set('Cache-Control', 'no-store')
-         .send(JSON.stringify(authzenModel.held('evaluations-response',
-           { evaluations: out }, EVALUATIONS_PATH)));
-      log.debug("Leaving finish().");
+      const finish = function (): void {
+        log.debug("Entering finish().");
+        results.forEach(function (one: any) {
+          // AN ITEM'S FAILURE IS ITS OWN, said in its own context.error and
+          // never hidden by the batch's 200 (section 7.2). It is still
+          // false, which is the fail-closed reading of an item nobody could
+          // decide.
+          if (one.error) {
+            out.push({ decision: false, context: { error: one.error } });
+          } else {
+            out.push(one.context ? { decision: one.decision,
+                                     context: one.context }
+                                 : { decision: one.decision });
+          }
+        });
+        res.status(HttpStatus.OK).type('application/json')
+           .set('Cache-Control', 'no-store')
+           .send(JSON.stringify(authzenModel.held('evaluations-response',
+             { evaluations: out }, EVALUATIONS_PATH)));
+        log.debug("Leaving finish().");
+      };
+      if (deferred) {
+        log.debug("Leaving evaluate(). Its tokens are signed off the " +
+                  "event loop.");
+        return self.settleDenials(deferred).then(finish);
+      }
+      finish();
+      log.debug("Leaving evaluate(). " + out.length + " of " + items.length +
+                " answered.");
+      return undefined;
     };
-    if (deferred) {
-      log.debug("Leaving AuthzenSurface.batch(). Its tokens are signed off " +
-                "the event loop.");
-      return self.settleDenials(deferred).then(finish);
-    }
-    finish();
-    log.debug("Leaving AuthzenSurface.batch(). " + out.length + " of " +
-              items.length + " answered.");
+    log.debug("Leaving AuthzenSurface.batch().");
+    return self.numbered(requests, evaluate);
   }
 
   // The answer to a batch of no items: one evaluation's.
@@ -2389,39 +1916,45 @@ class AuthzenSurface {
         return;
       }
       const body = AuthzenSurface.bodyOf(req);
-      let result: any = null;
-      const deferred = self.deferringDenials(function (): void {
-        result = self.evaluateOne(body === undefined ? null : body,
-                                  caller, self.rows(), id,
-                                  'POST ' + EVALUATION_PATH, undefined,
-                                  undefined, req);
-      });
-      const send = function (): void {
-        log.debug("Entering send().");
-        if (result.error) {
-          errorCodes.mark(res, result.code);
-          callers.send(res, result.status, result.error.message);
-          log.debug('Leaving send(). ' + result.code);
-          return;
+      const evaluate = function (): unknown {
+        log.debug("Entering evaluate().");
+        let result: any = null;
+        const deferred = self.deferringDenials(function (): void {
+          result = self.evaluateOne(body === undefined ? null : body,
+                                    caller, self.rows(), id,
+                                    'POST ' + EVALUATION_PATH, undefined,
+                                    undefined, req);
+        });
+        const send = function (): void {
+          log.debug("Entering send().");
+          if (result.error) {
+            errorCodes.mark(res, result.code);
+            callers.send(res, result.status, result.error.message);
+            log.debug('Leaving send(). ' + result.code);
+            return;
+          }
+          const answer: any = { decision: result.decision };
+          if (result.context) {
+            answer.context = result.context;
+          }
+          res.status(HttpStatus.OK).type('application/json')
+             .set('Cache-Control', 'no-store')
+             .send(JSON.stringify(authzenModel.held('evaluation-response',
+                                                    answer, EVALUATION_PATH)));
+          log.debug('Leaving send(). ' + result.decision);
+        };
+        // A requestable denial's token signed off the event loop first, where
+        // the realm's keys are in the HSM (#1955 P8 follow-up).
+        if (deferred) {
+          log.debug('Leaving evaluate(). Signing.');
+          return self.settleDenials(deferred).then(send);
         }
-        const answer: any = { decision: result.decision };
-        if (result.context) {
-          answer.context = result.context;
-        }
-        res.status(HttpStatus.OK).type('application/json')
-           .set('Cache-Control', 'no-store')
-           .send(JSON.stringify(authzenModel.held('evaluation-response',
-                                                  answer, EVALUATION_PATH)));
-        log.debug('Leaving send(). ' + result.decision);
+        send();
+        log.debug("Leaving evaluate().");
+        return undefined;
       };
-      // A requestable denial's token signed off the event loop first, where
-      // the realm's keys are in the HSM (#1955 P8 follow-up).
-      if (deferred) {
-        log.debug('Leaving POST ' + EVALUATION_PATH + '. Signing.');
-        return self.settleDenials(deferred).then(send);
-      }
-      send();
       log.debug('Leaving POST ' + EVALUATION_PATH + '.');
+      return self.numbered([body], evaluate);
     });
 
     // -----------------------------------------------------------------------

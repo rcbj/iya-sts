@@ -3935,6 +3935,22 @@
     "en": "f51a30de72243d25",
     "text": "Los algoritmos OpenPGP que puede usar una clave, en orden de preferencia. Primero los algoritmos poscuánticos de RFC 9980: ML-DSA-65+Ed25519 y ML-DSA-87+Ed448 firman, igual que SLH-DSA-SHAKE-128s, SLH-DSA-SHAKE-128f y SLH-DSA-SHAKE-256s en una clave v6; ML-KEM-768+X25519 y ML-KEM-1024+X448 cifran. Después los nombres clásicos: ed25519, ed448, eddsaLegacy/ed25519Legacy, ecdsa sobre nistP256, nistP384 y nistP521, rsaSign y rsaEncryptSign, x25519, x448, ecdh sobre curve25519Legacy y las mismas curvas NIST, y rsaEncrypt. Un nombre ausente de esta lista se rechaza en el registro y en la verificación (STS-OPENPGP-0004). El valor predeterminado los nombra todos."
   },
+  "openpgp.requireAttestation|label": {
+    "en": "fe30b738fcbfc481",
+    "text": "Exigir la certificación de un dispositivo para las claves OpenPGP"
+  },
+  "openpgp.requireAttestation|description": {
+    "en": "2e0082b1448d2bfa",
+    "text": "Activado, una clave OpenPGP solo se registra con una certificación de YubiKey de cada una de sus claves que firma o para la que se cifra (STS-OPENPGP-0047), de modo que solo puede registrarse una clave generada en un dispositivo así. Desactivado, el valor predeterminado, una clave sin certificación se registra sin prueba de hardware; una certificación enviada que no se verifica se rechaza en ambos casos. Una clave ya registrada no se vuelve a juzgar."
+  },
+  "openpgp.attestationAnchors|label": {
+    "en": "d6dc936e865c5324",
+    "text": "Raíces de certificación OpenPGP (PEM)"
+  },
+  "openpgp.attestationAnchors|description": {
+    "en": "3e8153b58b4a2a4e",
+    "text": "Las raíces a las que debe encadenarse la certificación de una clave OpenPGP de YubiKey, como paquete PEM. Vacío usa las dos que publica Yubico (Yubico OpenPGP Attestation CA y Yubico Attestation Root 1 para el firmware 5.7.4 y posteriores), incluidas en common/pki_openpgp_anchors.json y fijadas allí por SHA-256. Un certificado aquí sustituye a las raíces incluidas."
+  },
   "openpgp.pqcOnly|label": {
     "en": "d3ff53ec011bbf1f",
     "text": "Registrar solo claves poscuánticas"
@@ -5078,6 +5094,14 @@
   "pki.paranoidPivAttestation|description": {
     "en": "fdb7c0eb631758ea",
     "text": "Caso de uso `piv-attestation` (#1955): el certificado de atestación de la ranura y el certificado de atestación f9 de un registro PIV. El modo paranoico comprueba la ventana de validez en el momento actual, la ruta hasta piv.attestationAnchors y la revocación cuando la cadena indica una lista. Desactivado, solo este caso de uso hace la comprobación de ruta sin las comprobaciones de campos, mientras que las demás filas y el maestro no cambian; desactivado en modo producto, se registra una vez (STS-PKI-0239) y se muestra en rojo en /admin/pki/trust."
+  },
+  "pki.paranoidOpenpgpAttestation|label": {
+    "en": "2c05585700276346",
+    "text": "Paranoico: una cadena de certificación de clave OpenPGP de YubiKey"
+  },
+  "pki.paranoidOpenpgpAttestation|description": {
+    "en": "1146b822b83de357",
+    "text": "Caso de uso `openpgp-attestation` (#3148): las certificaciones y el certificado de certificación del dispositivo enviados con una clave OpenPGP. El modo paranoico comprueba la ventana de validez en este momento, la ruta hasta openpgp.attestationAnchors y la revocación cuando la cadena nombra una lista. Desactivado, solo este caso de uso ejecuta la comprobación de la ruta sin las comprobaciones de campos, mientras que las demás filas y el interruptor principal no cambian; desactivado en modo producto se registra una vez (STS-PKI-0239) y se dibuja en rojo en /admin/pki/trust."
   },
   "pki.paranoidPivCard|label": {
     "en": "4078a93e7117d6f9",

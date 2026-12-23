@@ -176,7 +176,7 @@ class AgentHostPages {
   /**
    * One host. No id draws the card and no form. An owner is offered
    * operators, roles, owners and an add. The last owner has no Remove.
-   * An operator is offered roles only.
+   * An operator is offered no form: none of the three is an operator's.
    *
    * @param view - `{ kind, host, role }`
    * @param ctx - the render context
@@ -193,7 +193,6 @@ class AgentHostPages {
     }
     const role = String((view && view.role) || '');
     const owns = role === 'owner' || role === 'both';
-    const operates = role === 'operator' || owns;
     const owners: string[] = host.owners || [];
     const id = String(host.id || '');
     const operatorsLabel = t.html('portalAgents.host.operators');
@@ -233,8 +232,6 @@ class AgentHostPages {
           'addOwner') +
         '<button type="submit">' + t.html('portalAgents.host.addOwner') +
         '</button>', '');
-    } else if (operates) {
-      forms += rolesForm;
     }
     return heading +
       '<p><strong>' + kit.esc(host.displayName || id) + '</strong></p>' +

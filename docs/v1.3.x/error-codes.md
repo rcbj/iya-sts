@@ -5394,11 +5394,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0110` | A presented act chain was refused as authority. The chain is not the grant (#3028). | — |
 | `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
 | `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
-| `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
-| `STS-AGENT-0120` | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
+| `STS-AGENT-0113` *(retired)* | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0120` *(retired)* | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
 | `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
-| `STS-AGENT-0122` | An authorization was denied because an explicit deny wins over the delegation (#3028). | — |
-| `STS-AGENT-0123` | An authorization was denied because the subject, the operation, the resource, or the relationship was not named (#3028). | — |
+| `STS-AGENT-0122` | An authorization was denied because the realm's agent-authorization policy denied it (#3028). | — |
+| `STS-AGENT-0123` | An authorization was denied because a fact about the agent that every decision needs is not known (#3028). | — |
 | `STS-AGENT-0124` | An authorization was denied because there is no relationship (#3028). | — |
 | `STS-AGENT-0135` *(retired)* | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
 | `STS-AGENT-0136` *(retired)* | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
@@ -5417,20 +5417,20 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
 | `STS-AGENT-0182` | Name the relationship (#3028). | — |
 | `STS-AGENT-0200` *(retired)* | The approval requires a WebAuthn authentication (#3028). | — |
-| `STS-AGENT-0201` | Standing approval is off (#3028). | — |
-| `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
-| `STS-AGENT-0203` | Name the caller (#3028). | — |
-| `STS-AGENT-0204` | The schedule is longer than 90 days (#3028). | — |
-| `STS-AGENT-0205` | The end must be an ISO-8601 instant in UTC, (#3028). | — |
-| `STS-AGENT-0206` | That standing approval already exists (#3028). | — |
-| `STS-AGENT-0207` | That run is outside the standing approval (#3028). | — |
-| `STS-AGENT-0208` | That run is past the run limit (#3028). | — |
-| `STS-AGENT-0209` | That run is past the end of the standing approval (#3028). | — |
-| `STS-AGENT-0210` | The error class record is full (#3028). | — |
-| `STS-AGENT-0211` | The risk level could not be read (#3028). | — |
-| `STS-AGENT-0212` | The standing approval was revoked (#3028). | — |
-| `STS-AGENT-0213` | The run could not be counted (#3028). | — |
-| `STS-AGENT-0214` | A stored limit cannot be turned off or raised (#3028). | — |
+| `STS-AGENT-0201` | A person asked for a standing approval of an agent's payment, or an administrator restored one, and the agent's policy allows none (#3028). | — |
+| `STS-AGENT-0202` *(retired)* | Only a security administrator can set standing (#3028). | — |
+| `STS-AGENT-0203` *(retired)* | Name the caller (#3028). | — |
+| `STS-AGENT-0204` | A schedule for a standing approval went beyond the days or the runs the agent's policy allows (#3028). | — |
+| `STS-AGENT-0205` | A schedule for a standing approval was not a whole number of days and of runs (#3028). | — |
+| `STS-AGENT-0206` | An act named a standing approval that does not exist (#3028). | — |
+| `STS-AGENT-0207` *(retired)* | That run is outside the standing approval (#3028). | — |
+| `STS-AGENT-0208` | A standing approval ended because its runs are used up, or an act named one that is over (#3028). | — |
+| `STS-AGENT-0209` *(retired)* | That run is past the end of the standing approval (#3028). | — |
+| `STS-AGENT-0210` | A standing approval ended because the agent's request failed in a way it had not failed before (#3028). | — |
+| `STS-AGENT-0211` | A standing approval ended because the risk level of a run reached the policy's limit (#3028). | — |
+| `STS-AGENT-0212` | An act named a standing approval that was revoked (#3028). | — |
+| `STS-AGENT-0213` | A standing approval was revoked and the shared counter could not be moved, so another node may not know yet (#3028). | — |
+| `STS-AGENT-0214` | A new schedule for a standing approval was longer than the person approved (#3028). | — |
 | `STS-AGENT-0215` | Name the agent host (#3028). | — |
 | `STS-AGENT-0216` | Name the agent hosts (#3028). | — |
 | `STS-AGENT-0217` | That host is not an agent host (#3028). | — |
@@ -5472,35 +5472,35 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0258` | A client id is not a session (#3028). | — |
 | `STS-AGENT-0259` | This host already has (#3028). | — |
 | `STS-AGENT-0260` | Name the agent (#3028). | — |
-| `STS-AGENT-0261` | Name the workload-evidence digest (#3028). | — |
+| `STS-AGENT-0261` *(retired)* | Name the workload-evidence digest (#3028). | — |
 | `STS-AGENT-0262` | Name the person the link is for (#3028). | — |
-| `STS-AGENT-0263` | The link goes to the owner, an operator, or (#3028). | — |
+| `STS-AGENT-0263` | A workload-evidence link was asked for somebody who is not the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
 | `STS-AGENT-0264` | The address is not taken from the request (#3028). | — |
 | `STS-AGENT-0265` | The list of workload-evidence links is full (#3028). | — |
-| `STS-AGENT-0266` | That workload-evidence link has no token to reveal (#3028). | — |
+| `STS-AGENT-0266` *(retired)* | That workload-evidence link has no token to reveal (#3028). | — |
 | `STS-AGENT-0267` | Name the link (#3028). | — |
 | `STS-AGENT-0268` | No such workload-evidence link (#3028). | — |
 | `STS-AGENT-0269` | That workload-evidence link has expired (#3028). | — |
 | `STS-AGENT-0270` | Only the person the link was sent to can submit it (#3028). | — |
-| `STS-AGENT-0271` | Submit the evidence text (#3028). | — |
+| `STS-AGENT-0271` *(retired)* | Submit the evidence text (#3028). | — |
 | `STS-AGENT-0272` | That workload-evidence link was already used (#3028). | — |
 | `STS-AGENT-0273` | The workload-evidence link could not be (#3028). | — |
-| `STS-AGENT-0274` | Name the realm (#3028). | — |
+| `STS-AGENT-0274` *(retired)* | Name the realm (#3028). | — |
 | `STS-AGENT-0275` | Name the relationship (#3028). | — |
-| `STS-AGENT-0276` | The relationship is not live (#3028). | — |
-| `STS-AGENT-0277` | The requested scope is outside the relationship (#3028). | — |
-| `STS-AGENT-0278` | The requested audience is outside the relationship (#3028). | — |
+| `STS-AGENT-0276` *(retired)* | The relationship is not live (#3028). | — |
+| `STS-AGENT-0277` *(retired)* | The requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0278` *(retired)* | The requested audience is outside the relationship (#3028). | — |
 | `STS-AGENT-0279` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0280` | The clock cannot be read (#3028). | — |
 | `STS-AGENT-0281` | The issued-at time cannot be read (#3028). | — |
-| `STS-AGENT-0282` | Name the agent the grant is for (#3028). | — |
+| `STS-AGENT-0282` *(retired)* | Name the agent the grant is for (#3028). | — |
 | `STS-AGENT-0283` | Name the client credential (#3028). | — |
 | `STS-AGENT-0284` | Name the agent (#3028). | — |
 | `STS-AGENT-0285` | Name the relationship (#3028). | — |
-| `STS-AGENT-0286` | The named agent is not the delegate (#3028). | — |
+| `STS-AGENT-0286` *(retired)* | The named agent is not the delegate (#3028). | — |
 | `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
-| `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
+| `STS-AGENT-0289` *(retired)* | The delegate is not an agent (#3028). | — |
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
@@ -5508,7 +5508,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Restore one first (#3028). | — |
 | `STS-AGENT-0312` | A hold or a workload-evidence link named somebody who is not a person in this realm's directory (#3028). | — |
 | `STS-AGENT-0313` | An agent host's owner or operator is not a person or a group in this realm's directory (#3028). | — |
-| `STS-AGENT-0314` | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
+| `STS-AGENT-0314` *(retired)* | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
 | `STS-AGENT-0330` | The delegation register could not be read, so a delegation was refused (#3028). | — |
 | `STS-AGENT-0331` | The delegator of a delegation is missing from the realm's directory, disabled, or its authority could not be read (#3028). | — |
 | `STS-AGENT-0350` | The agent register could not say which agent records an OAuth client, a SPIFFE ID or an attestation: there is no directory to ask, or an agent's stored records cannot be parsed and name it. The request is refused, never treated as an ordinary client's (#3028). | — |
@@ -5528,7 +5528,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
 | `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
 | `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
-| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended, or the delegator has lost every scope or API it is for (#3028). | — |
 | `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
 | `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
 | `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
@@ -5540,8 +5540,43 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
 | `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
 | `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
+| `STS-AGENT-0417` | An agent marked as compromised asked for a token, or used one (#3028). | — |
+| `STS-AGENT-0418` | A request for an agent named a value no delegation can list: an address with a dot segment or an escaped slash, or a value with a control character (#3028). | — |
+| `STS-AGENT-0419` | An agent was refused because the sponsor of it, or of a delegation it acts on, is disabled, gone or could not be read (#3028). | — |
+| `STS-AGENT-0420` | An agent was refused a token, a renewal or the use of a token because a delegation of its chain lists no operations (#3028). | — |
+| `STS-AGENT-0421` | A delegation was refused, or an agent was refused on one, because one of its lists has more than 64 values or a value longer than 1024 characters (#3028). | — |
+| `STS-AGENT-0430` | An agent was refused because the realm has no agent-authorization policy (#3028). | — |
+| `STS-AGENT-0431` | An agent was refused because the realm's agent-authorization policy is disabled (#3028). | — |
+| `STS-AGENT-0432` | An agent was refused because the realm's agent-authorization policy does not load (#3028). | — |
+| `STS-AGENT-0433` | An agent was refused because no rule of the realm's agent-authorization policy applies to the request (#3028). | — |
+| `STS-AGENT-0434` | An agent was refused because the realm's agent-authorization policy could not be evaluated, for one because a fact it requires is absent (#3028). | — |
+| `STS-AGENT-0435` | An agent was refused because the realm's agent-authorization policy permitted it with an obligation, which nothing here can carry out (#3028). | — |
+| `STS-AGENT-0436` | An agent was refused because its risk could not be read (#3028). | — |
+| `STS-AGENT-0438` | An agent was refused because more than one of its delegations covers the request and the request names neither a delegation nor a session (#3028). | — |
+| `STS-AGENT-0439` | An agent was refused because the delegation the request names is not a live delegation to it (#3028). | — |
+| `STS-AGENT-0440` | An agent was refused because the session the request names is not a live session of that agent on that delegation (#3028). | — |
+| `STS-AGENT-0441` | An agent was refused because it has no live execution session on the delegation (#3028). | — |
+| `STS-AGENT-0442` | An agent was refused because a register about it could not be read (#3028). | — |
+| `STS-AGENT-0443` | An agent was refused because its delegation asks for an approval and the transaction the request names has none (#3028). | — |
+| `STS-AGENT-0445` | The agent-authorization policy of a realm could not be written when its first agent was registered (#3028). | — |
+| `STS-AGENT-0446` | A subject was refused because it is named as an agent and is not one agent of this realm (#3028). | — |
+| `STS-AGENT-0447` | A decision about an agent could not be kept. A permit is then refused (#3028). | — |
+| `STS-AGENT-0448` | A read of the decisions about agents was refused because of its query (#3028). | — |
+| `STS-AGENT-0449` | A read of the decisions about agents named one the realm does not hold (#3028). | — |
+| `STS-AGENT-0460` | A notice about an agent named nobody in this realm's directory and was not kept (#3028). | — |
+| `STS-AGENT-0461` | A notice about an agent was of a kind this service has no sentence for and was not kept (#3028). | — |
+| `STS-AGENT-0462` | A notice about an agent could not be stored, so the person does not find it in the portal. What it was about stands (#3028). | — |
+| `STS-AGENT-0463` | A message about an agent was not queued for somebody it was for: no mail transport, no address, or a ceiling, which the mail log says. What it was about stands (#3028). | — |
+| `STS-AGENT-0464` | A realm has no administrator of its own to tell about an agent, or its roster could not be read (#3028). | — |
+| `STS-AGENT-0465` | A realm has more administrators than one act tells, so some were not told about an agent (#3028). | — |
+| `STS-AGENT-0466` | A restore named a hold that is already restored. Nothing changed and nobody was told (#3028). | HTTP 400 |
+| `STS-AGENT-0467` | A hold was placed again, or restored by somebody else, while a restore of it was being answered, and that restore changed nothing (#3028). | HTTP 400 |
+| `STS-AGENT-0468` | The claims store could not say whether a hold's restore was the first, so the hold stays in place (#3028). | HTTP 503 |
+| `STS-AGENT-0469` | The standing approvals under a hold could not be read, so the answer says null in their place (#3028). | — |
+| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or restore a hold (#3028). | HTTP 403 |
+| `STS-AGENT-0471` | The person a hold is on asked to restore it as the host's owner or operator, and not as an administrator (#3028). | HTTP 403 |
 | `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
-| `STS-AGENT-0491` | An agent's token request was refused because the payment it names was already asked about with another amount, payee, currency, session, scope or audience (#3028). | — |
+| `STS-AGENT-0491` | An agent's token request was refused because the transaction it names was already asked about with another operation, resource, detail, payment, session, scope or audience (#3028). | — |
 | `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |
 | `STS-AGENT-0493` | An agent's token request was refused because a person denied its transaction, or withdrew the approval (#3028). | — |
 | `STS-AGENT-0494` | An agent's transaction was refused, or could not be answered, because its approval request expired (#3028). | — |
@@ -5555,6 +5590,23 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
 | `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
 | `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
+| `STS-AGENT-0505` | An agent's token request was refused because the transaction it names is an operation or a resource the delegation does not list (#3028). | — |
+| `STS-AGENT-0506` | A person or an administrator chose the schedule of a standing approval, which the agent's policy does not let them do (#3028). | — |
+| `STS-AGENT-0507` | A standing approval was refused because the delegation has as many as it may have (#3028). | — |
+| `STS-AGENT-0508` | A person asked for a standing approval with a limit that names no detail of the transaction, or a ceiling on one that is not a number (#3028). | — |
+| `STS-AGENT-0509` | An agent approval policy profile was named in a way no profile can be (#3028). | — |
+| `STS-AGENT-0510` | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
+| `STS-AGENT-0511` | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
+| `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
+| `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
+| `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
+| `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
+| `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
+| `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
+| `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
+| `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
+| `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
 
 ## STS-HWTOKEN
 
@@ -5789,6 +5841,20 @@ Raised from: common/openpgp_keys.ts, common/crypto.js (section 19), portal/accou
 | `STS-OPENPGP-0039` | The realm's EST Issuing CA did not issue the ML-KEM S/MIME certificate a person proved possession of (#2220): the email profile is not in est.allowedProfiles, the entry holds pki.enrollmentMaxCertificatesPerEntry certificates, or the authority refused. The refusal's own sentence says which. | none (HTTP 400 from /account-api) |
 | `STS-OPENPGP-0040` | Mail to an OpenPGP key whose cipher suite is OCB was not encrypted: openpgp.js is configured to compress (`preferredCompressionAlgorithm`), and the OCB data packet this service seals on OpenSSL (ASVS 5.0.0 11.2.4) carries the literal data uncompressed, so it would not be the message openpgp.js writes. Nothing in the service sets compression; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
 | `STS-OPENPGP-0041` | An OpenPGP message sealed with AES-OCB (a SEIPD v2 to a key whose suite is OCB, or an RFC 9980 composite key) was not written: this runtime's OpenSSL does not offer aes-*-ocb. OCB is not in OpenSSL's FIPS provider, so a node in FIPS mode refuses it. The service does not fall back to openpgp.js's JavaScript OCB, whose AES is table-driven; the mail send records STS-MAIL-0243 with the sentence. | none — the mail is not sent |
+| `STS-OPENPGP-0042` | The attestation sent with an OpenPGP key (#3148) is not one to three YubiKey attestation statements with the device's attestation certificate, as PEM. The key was not registered. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0043` | An attestation statement is of a public key that is not in the OpenPGP key it was sent with (#3148): the two public keys were compared, never the fingerprint in the statement, which its owner can change. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0044` | An OpenPGP attestation statement does not chain to an OpenPGP attestation anchor of the realm (openpgp.attestationAnchors, or the truststores of the use case openpgp-attestation; #3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0045` | An OpenPGP attestation statement does not say that the key was generated on the device (#3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0046` | An OpenPGP attestation statement names no serial number, or the statements sent together name two (#3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0047` | The realm requires a device attestation of every OpenPGP key that signs or is encrypted to (openpgp.requireAttestation), and none was sent or one of them is not attested (#3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0048` | A shipped OpenPGP attestation certificate (common/pki_openpgp_anchors.json) did not match its pinned SHA-256 and is not used (#3148). | — |
+| `STS-OPENPGP-0049` | Refused under paranoid PKI mode for openpgp-attestation: a YubiKey OpenPGP key attestation chain; nothing established what the use case needs, or the use case itself refused (a self-signed leaf, an anchor out of reach). | the use case's refusal (#1360, #3148) |
+| `STS-OPENPGP-0050` | An OpenPGP key was written to a person's entry, the device that attested it could not be recorded, and the key could not be taken back (#3148). The registration was refused; remove the key under Directory → OpenPGP keys. | — |
+| `STS-OPENPGP-0051` | The OpenPGP key on the entry was replaced or removed while an attestation of it was being verified (#3148). Nothing was changed. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0052` | A request to attest a registered OpenPGP key carried no attestation (#3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0053` | An OpenPGP attestation does not cover the key that signed the challenge (#3148). Anybody can bind another person's public encryption key to their own key, so its statement alone does not show that they have the device. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0054` | A registered OpenPGP key cannot be attested because which of its keys signed the challenge is not known: it was registered before that was kept and had several signing keys (#3148). Register it again. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0055` | A refused OpenPGP registration did not put back the key the person had before (#3148): its device was reported lost or stolen, or whether it was could not be read. They have to register a key again. | — |
 
 ## STS-SVCACCT
 

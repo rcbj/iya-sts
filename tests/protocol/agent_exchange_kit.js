@@ -37,7 +37,7 @@ const SCOPE = 'agw.read';
 async function world(base, more, resource) {
   log.debug('Entering world(). ' + base);
   const stamp = kit.stamp();
-  const scopes = [SCOPE].concat(more || []);
+  const scopes = [SCOPE, 'openid'].concat(more || []);
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
@@ -64,7 +64,7 @@ async function world(base, more, resource) {
     const identifier = 'agw-' + name + '-' + stamp;
     await application(identifier, {
       oauthAudience: ['https://' + identifier + '.example.com'],
-      oauthGrantType: [EXCHANGE, 'client_credentials'],
+      oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
@@ -80,13 +80,12 @@ async function world(base, more, resource) {
   }
 
   // A new token of the person's: one an agent exchanged is refused to
-  // another. `scope` is what to ask for besides `SCOPE`.
+  // another. `scope` is all of what to ask for, `SCOPE` when unsaid.
   async function signIn(scope) {
     log.debug('Entering signIn().');
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: username, password: password,
-      scope: [SCOPE].concat(scope || []).join(' '),
-      extra: { resource: audience } });
+      scope: scope || SCOPE, extra: { resource: audience } });
     const r = await token(web, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirect,
       code_verifier: granted.verifier });
@@ -125,7 +124,7 @@ async function world(base, more, resource) {
     const identifier = await client(name);
     const made = await kit.agent(base, username, identifier,
       name + ' ' + stamp);
-    await kit.host(base, dn, identifier);
+    made.host = (await kit.host(base, dn, identifier)).id;
     made.delegation = alone ? '' : (await delegation(made)).id;
     log.debug('Leaving agent().');
     return made;
