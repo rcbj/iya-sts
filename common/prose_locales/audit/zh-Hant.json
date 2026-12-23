@@ -212,8 +212,8 @@
     "text": "帳戶復原後的一次登入被限制為只能註冊密碼金鑰"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "帳戶復原後，密碼金鑰讓某人登入了"
+    "en": "f7e16a37fd478142",
+    "text": "帳戶復原後，密碼金鑰或 PIV 卡讓某人登入"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

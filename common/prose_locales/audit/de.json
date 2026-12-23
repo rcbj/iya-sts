@@ -212,8 +212,8 @@
     "text": "Eine Anmeldung nach einer Kontowiederherstellung war auf die Registrierung eines Passkeys beschränkt"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "Ein Passkey hat jemanden nach einer Kontowiederherstellung angemeldet"
+    "en": "f7e16a37fd478142",
+    "text": "Ein Passkey oder eine PIV-Karte hat jemanden nach einer Kontowiederherstellung angemeldet"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

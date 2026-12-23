@@ -2,6 +2,7 @@
 title: "A lost or stolen security key is blocked in its realm"
 kind: added
 issue: 3147
+pr: 3161
 ---
 
 Reporting a security key or smart card lost, or now **stolen**, blocks it in

@@ -1336,8 +1336,8 @@
     "text": "Kontowiederherstellung für eine Person, die einen Passkey hält"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1472,8 +1472,8 @@
     "text": "STANDARDMÄSSIG EIN: ein Schritt \"Passkey verwenden\", dessen Anfrage jeden einzelnen Passkey der Person aufführt, und der Browser bietet den an, der vorhanden ist. Ausgeschaltet wird einer Person mit mehr als einem je Passkey eine Wahl nach seinem Namen gezeigt, und die Anfrage nennt nur diesen einen."
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten."
+    "en": "71d3ab34e55087d9",
+    "text": "`any` STANDARDMÄSSIG IN DER ENTWICKLUNG, `not-weaker` IM PRODUKT. Ob ein Weg zurück in das Konto, der keinen Passkey verlangt — ein Link zum Zurücksetzen des Passworts, ein Aktivierungslink, ein Wiederherstellungscode, ein per E-Mail gesendeter Code oder Link — einer Person, die einen hält, den Zugang wiederherstellt. `any`: sofort. `not-weaker`: Die erste Anmeldung danach, die keine Passkey-Anmeldung ist, erreicht keine Anwendung; die Person registriert einen Passkey, der diese Richtlinie erfüllt, und meldet sich damit an. `operator-only`: wie not-weaker, und die Zugänge der Selbstbedienung (das Formular \"Passwort vergessen\", ein Wiederherstellungscode oder ein per E-Mail gesendeter Code oder Link bei der Anmeldung) werden abgelehnt; es bleiben nur der Zurücksetzungslink eines Administrators, ein erzeugtes Passwort oder ein Aktivierungslink. Beim Speichern weggelassen, bleibt der eingebaute Standard erhalten. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1504,8 +1504,8 @@
     "text": "Wofür das Profil gedacht ist, für die nächste Person."
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "Eine Wiederherstellung hat dieser Person, die einen Passkey hält, den Zugang zurückgegeben, und seither hat kein Passkey sie angemeldet: der Zugang und wann, als `<door> <ISO 8601 instant>`. Solange recoveryAssurance der Passkey-Richtlinie not-weaker oder operator-only ist, erreicht eine Anmeldung, die kein Passkey ist, keine Anwendung. Von diesem Dienst gepflegt."
+    "en": "390cdf5bfe62d4b1",
+    "text": "Eine Wiederherstellung hat dieser Person, die einen Passkey hält, den Zugang zurückgegeben, und seither hat kein Passkey sie angemeldet: der Zugang und wann, als `<door> <ISO 8601 instant>`. Solange recoveryAssurance der Passkey-Richtlinie not-weaker oder operator-only ist, erreicht eine Anmeldung, die kein Passkey ist, keine Anwendung. Von diesem Dienst gepflegt. Eine PIV-Karte zählt hier wie ein Passkey."
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1628,12 @@
     "text": "eine Kontowiederherstellung stellt den Zugang sofort wieder her, unabhängig davon, welchen Passkey die Person hält"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "nach einer Kontowiederherstellung erreicht eine Person, die einen Passkey hält, keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat"
+    "en": "8fd46912799a95d3",
+    "text": "nach einer Kontowiederherstellung erreicht eine Person, die einen Passkey hält, keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat (eine PIV-Karte zählt wie ein Passkey)"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "eine Person, die einen Passkey hält, stellt ihr Konto nur über einen Administrator wieder her und erreicht danach keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat"
+    "en": "bdc2253d91ed2897",
+    "text": "eine Person, die einen Passkey hält, stellt ihr Konto nur über einen Administrator wieder her und erreicht danach keine Anwendung, bis ein Passkey, der diese Richtlinie erfüllt, sie angemeldet hat (eine PIV-Karte zählt wie ein Passkey)"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",

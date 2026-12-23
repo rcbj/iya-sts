@@ -85,5 +85,10 @@ class TlsProperties {
   static readonly TICKET_NAME_BARRIERS = 4;
   // tls/tls_server.js
   static readonly TICKET_NAME_BARRIER_PAUSE_MS = 250;
+  // tls/tls_server.js: how long a verified TLS 1.3 ticket on a listener
+  // sharing the cluster's key waits for its row to be committed before it
+  // is sent anyway (#3105). Node sends nothing on the connection meanwhile,
+  // so this bounds the delay a slow store adds to the first response.
+  static readonly TICKET_RELEASE_WAIT_MS = 2000;
 }
 export = TlsProperties;
