@@ -91,6 +91,15 @@ pub struct Writing<'a> {
     pub derived_name: bool,
 }
 
+/// Whether what allowed a write allows it still. **Asked in the act that
+/// writes, before it writes**: a caller loses a role between the look and
+/// the write as an entry changes between them, and two Security
+/// Administrators who delete each other must not both succeed. Where it
+/// answers false nothing is written, and the store answers `Changed`; the
+/// service knows its own refusal. It reads the directory, so it is asked
+/// with no lock of the directory held.
+pub type Still<'a> = &'a dyn Fn() -> bool;
+
 /// A member of a group, as the group's entry names it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Member {
@@ -182,13 +191,14 @@ pub trait Directory: Send + Sync {
         read: &Entry,
         attributes: &Attributes,
         writing: Writing<'_>,
+        still: Still<'_>,
     ) -> Result<(), WriteRefused>;
     /// Deletes a person; `read` is what was looked at, where there was one.
     fn delete_person(
         &self,
         id: &str,
         read: Option<&Entry>,
-        by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused>;
 
     /// A group by SCIM id, or by DN.
@@ -206,12 +216,13 @@ pub trait Directory: Send + Sync {
         read: Option<&Entry>,
         attributes: &Attributes,
         by: &Caller,
+        still: Still<'_>,
     ) -> Result<bool, WriteRefused>;
     fn delete_group(
         &self,
         id: &str,
         read: Option<&Entry>,
-        by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused>;
 
     /// `resourceIdOfDn()`: the id of what is at a DN, or the DN.
