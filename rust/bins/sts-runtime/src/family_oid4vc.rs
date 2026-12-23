@@ -7,11 +7,13 @@
 //! runtime's directory, registers, keys and stores.
 //!
 //! A port with nothing behind it in this runtime REFUSES and says so where
-//! it is implemented: `ldp_vc` credentials, and a person's hosted did:web.
+//! it is implemented: a person's hosted did:web is one.
 
 mod fetched;
 mod issuer;
 mod keys;
+#[cfg(test)]
+mod ldp_tests;
 mod ports;
 mod publish;
 mod stores;

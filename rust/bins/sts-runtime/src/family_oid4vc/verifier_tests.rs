@@ -25,7 +25,8 @@ const JWT_VC: &str = "jwt_vc_json";
 const MDOC: &str = "mso_mdoc";
 
 /// A service whose `/admin-api` asks for no token.
-async fn open(more: Json) -> Running {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn open(more: Json) -> Running {
     let mut settings = json!({ "adminApi": { "authRequired": false } });
     for (group, values) in more.as_object().unwrap() {
         settings[group] = values.clone();
@@ -33,12 +34,14 @@ async fn open(more: Json) -> Running {
     start(settings).await
 }
 
-async fn started(run: &Running, base: &str, body: Json) -> Reply {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn started(run: &Running, base: &str, body: Json) -> Reply {
     let url = format!("{base}/admin-api/verifications/start");
     run.post(&url, "", &body).await
 }
 
-async fn outcome(run: &Running, base: &str, state: &Json) -> Json {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn outcome(run: &Running, base: &str, state: &Json) -> Json {
     let state = state.as_str().unwrap();
     let url = format!("{base}/admin-api/verifications?state={state}");
     let said = run.get(&url).await;
@@ -46,7 +49,12 @@ async fn outcome(run: &Running, base: &str, state: &Json) -> Json {
     said.json()
 }
 
-async fn answered(run: &Running, base: &str, form: &[(&str, &str)]) -> Reply {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn answered(
+    run: &Running,
+    base: &str,
+    form: &[(&str, &str)],
+) -> Reply {
     let body: Vec<String> = form
         .iter()
         .map(|(name, value)| {
@@ -58,7 +66,8 @@ async fn answered(run: &Running, base: &str, form: &[(&str, &str)]) -> Reply {
     run.send("POST", &url, &headers, &body.join("&")).await
 }
 
-fn failed(said: &Json) -> Vec<String> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn failed(said: &Json) -> Vec<String> {
     let checks = said["verdict"]["checks"].as_array().unwrap().iter();
     checks
         .filter(|one| one["ok"] != true)
@@ -68,7 +77,8 @@ fn failed(said: &Json) -> Vec<String> {
 
 /// The request a wallet reads: the parameters of the query, or the Request
 /// Object it points at.
-async fn read_request(run: &Running, start: &Json) -> Json {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn read_request(run: &Running, start: &Json) -> Json {
     if let Some(at) = start["request_uri"].as_str() {
         let object = run.get(at).await;
         assert_eq!(object.status, 200, "{}", object.text());

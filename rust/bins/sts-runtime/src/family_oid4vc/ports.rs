@@ -21,6 +21,7 @@ use sts_oid4vc::claims::{self, Known, Row};
 use sts_oid4vc::credential_request::{Enrolment, KemRecipients, People};
 use sts_oid4vc::did::RealmDid;
 use sts_oid4vc::issued::Withdrawn;
+use sts_oid4vc::ldp_vc::BbsKeys as _;
 use sts_oid4vc::ports::{
     CertificatePaths, DidApplication, DidApplications, DidKeys, HeldKey,
     HostedDid, PathAnswer, RealmDids, RsaPublished, StandbyKey, TrustedPath,
@@ -544,9 +545,9 @@ impl DidKeys for RealmKeys {
         jwk["kid"] = json!(key.kid());
         Ok((key.kid().to_string(), jwk))
     }
-    // A key set made here holds no BBS key (`bbsKey`).
     async fn bbs(&self) -> VcResult<Vec<(String, Vec<u8>)>> {
-        Ok(Vec::new())
+        let all = self.keys.generations().await?;
+        Ok(all.into_iter().map(|one| (one.kid, one.public)).collect())
     }
 }
 
