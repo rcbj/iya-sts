@@ -142,5 +142,12 @@ class OauthOidcProperties {
   static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
   // How often a client asking for a deleted name refreshes its marker.
   static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
+  // oauth-oidc/transaction_token_context.ts: the longest object a caller may
+  // add to a Transaction Token, and how deep it may be.
+  static readonly TXN_CONTEXT_BYTES = 4096;
+  static readonly TXN_CONTEXT_DEPTH = 5;
+  // oauth-oidc/self_signed_subject.ts: how old a self-signed subject token
+  // may be, and how long it may live.
+  static readonly SELF_SIGNED_AGE_S = 300;
 }
 export = OauthOidcProperties;

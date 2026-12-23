@@ -26629,6 +26629,101 @@ const CODES = [
       'the access token was issued to an agent\'s own OAuth ' +
       'client, or the register could not say (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0640',
+    summary: 'A Transaction Token was refused because the client had not ' +
+      'authenticated (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0641',
+    summary: 'A Transaction Token was refused because the realm\'s ' +
+      'transaction-token-issuance policy did not permit the client. By ' +
+      'default it permits only a client bound to an agent host (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0642',
+    summary: 'A Transaction Token was refused because the request had no ' +
+      'subject token, or one of a type that is not taken: a refresh token, ' +
+      'an ID Token, a SAML assertion or an unsigned JSON object among them ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0644',
+    summary: 'A Transaction Token was refused because the subject token is ' +
+      'not one this realm issued, or is not what it was declared as ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0645',
+    summary: 'A Transaction Token was refused because the subject token has ' +
+      'expired (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0646',
+    summary: 'A Transaction Token was refused because the subject token, or ' +
+      'the access token a Transaction Token was issued from, has been ' +
+      'revoked (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0647',
+    summary: 'A Transaction Token was refused because the scope of the ' +
+      'subject token cannot be determined (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0648',
+    summary: 'A Transaction Token was refused because the request named no ' +
+      'scope, or one the subject token does not have (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0649',
+    summary: 'A Transaction Token was refused because the audience was not ' +
+      'this trust domain alone (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0650',
+    summary: 'A Transaction Token was refused because the request carried ' +
+      'an actor token, or authorization_details beside a subject token that ' +
+      'is not self-signed (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0651',
+    summary: 'A Transaction Token was refused because request_details or ' +
+      'request_context was not a small JSON object, or held a credential ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0652',
+    summary: 'A Transaction Token was refused because the subject token was ' +
+      'neither issued to the client nor addressed to it (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0653',
+    summary: 'A Transaction Token was refused because the session, the ' +
+      'delegation or the agent behind it has ended (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0654',
+    summary: 'A Transaction Token was refused because the delegation ' +
+      'requires an approval and there is none in effect for the transaction ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0655',
+    summary: 'A Transaction Token was not replaced because it has been ' +
+      'replaced as often as agents.transactionTokenReplacements permits ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0656',
+    summary: 'A Transaction Token was not replaced because the claim store ' +
+      'that counts replacements could not be asked (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0657',
+    summary: 'A Transaction Token was refused where another credential ' +
+      'belongs: as the subject or the actor of an ordinary token exchange, ' +
+      'as a client assertion or as an authorization grant (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0658',
+    summary: 'A Transaction Token was refused because the self-signed ' +
+      'subject token could not be verified under a key the client ' +
+      'registered, or did not carry the claims it needs (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0659',
+    summary: 'A Transaction Token was refused because no standing approval ' +
+      'of that person covers the transaction for this client (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0660',
+    summary: 'A Transaction Token was refused because the risk of the agent ' +
+      'could not be read (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0661',
+    summary: 'A Transaction Token was not replaced because the request ' +
+      'tried to change its context (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

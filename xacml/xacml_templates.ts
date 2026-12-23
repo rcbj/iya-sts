@@ -4550,6 +4550,111 @@ const TEMPLATES: TemplateRow[] = [
   },
   {
     // -----------------------------------------------------------------------
+    // WHO MAY BE ISSUED A TRANSACTION TOKEN (#3028, section 22).
+    //
+    // Built in: with no entry named transaction-token-issuance in the realm,
+    // the default answers decide. They permit a client bound to an agent
+    // host and nobody else, so a realm that binds none issues none.
+    // -----------------------------------------------------------------------
+    id: 'transaction-token-issuance',
+    label: 'Transaction Token issuance',
+    blurb: 'Which clients this service issues a Transaction Token to. By ' +
+           'default, only a client that is bound to an agent host.',
+    what: 'Produces a Deny rule for the risk levels given, one Permit rule ' +
+          'for a client bound to an agent host and one for each client ' +
+          'named, under deny-overrides. The entry that decides is the one ' +
+          'named transaction-token-issuance.',
+    parameters: [
+      { name: 'boundClients', label: 'Clients bound to an agent host',
+        dflt: 'yes', type: 'string',
+        help: '"yes" permits a client that an administrator bound to an ' +
+              'agent host. Anything else builds no such rule.' },
+      { name: 'clients', label: 'Other clients permitted', dflt: '',
+        type: 'string',
+        help: 'Comma separated client ids. Empty names none.' },
+      { name: 'refuseRisk', label: 'Risk levels refused', dflt: 'HIGH',
+        type: 'string',
+        help: 'Comma separated: LOW, HIGH. The level is the agent\'s. ' +
+              '"none" builds no such rule.' }
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildTransactionTokenIssuance().');
+      const given = answers || {};
+      const text = function (name: string, dflt: string): string {
+        log.debug("Entering text(). " + name);
+        log.debug("Leaving text().");
+        return String(given[name] === undefined ? dflt : given[name]).trim();
+      };
+      const env = model.CATEGORY.ENVIRONMENT;
+      const subject = model.CATEGORY.ACCESS_SUBJECT;
+      const rules: any[] = [];
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any): void {
+        log.debug("Entering rule(). " + slug);
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, obligations: [], advice: [] });
+        log.debug("Leaving rule().");
+      };
+      const oneOf = function (category: string, id: string,
+                              values: string[]): any {
+        log.debug("Entering oneOf().");
+        log.debug("Leaving oneOf().");
+        return B.apply(F1 + 'string-at-least-one-member-of', [
+          B.requiredDesignator(category, id, TYPE.STRING),
+          B.apply(F1 + 'string-bag', values.map(function (one) {
+            return B.value(TYPE.STRING, one);
+          }))]);
+      };
+      // The word, because an empty answer is the default (`build()`).
+      const risks = B.listOf(text('refuseRisk', 'HIGH')).filter(
+        function (one: string) {
+          return one !== 'none';
+        });
+      if (risks.length) {
+        rule('risk', model.EFFECT.DENY, 'Refuse an agent whose risk is ' +
+             risks.join(' or ') + '.', oneOf(env, AGENT_ATTRIBUTE.RISK,
+                                             risks));
+      }
+      if (text('boundClients', 'yes').toLowerCase() === 'yes') {
+        // An absent host is an ordinary client, and no error.
+        rule('bound', model.EFFECT.PERMIT, 'Permit a client that is bound ' +
+             'to an agent host.', B.apply(F1 + 'integer-greater-than', [
+               B.apply(F1 + 'string-bag-size', [
+                 B.designator(env, AGENT_ATTRIBUTE.HOST, TYPE.STRING)]),
+               B.value(TYPE.INTEGER, '0')]));
+      }
+      const clients = B.listOf(text('clients', ''));
+      if (clients.length) {
+        rule('named', model.EFFECT.PERMIT, 'Permit ' + clients.join(', ') +
+             '.', oneOf(subject, model.ATTRIBUTE.SUBJECT_ID, clients));
+      }
+      if (!rules.some(function (one) {
+        return one.effect === model.EFFECT.PERMIT;
+      })) {
+        rule('nobody', model.EFFECT.DENY, 'Refuse every client.', null);
+      }
+      log.debug('Leaving buildTransactionTokenIssuance(). ' + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'WHO MAY BE ISSUED A TRANSACTION TOKEN. Asked for ' +
+                     'every request for one, a replacement included, after ' +
+                     'the client authenticated and its subject token was ' +
+                     'verified. Disabling this entry refuses every client. ' +
+                     'Deleting it brings back the built-in one.',
+        combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
     // THE ACCESS-CONTROL POLICY (2026-09-06). The second of this service's own
     // two, and the sibling of `role-issuance` above.
     //

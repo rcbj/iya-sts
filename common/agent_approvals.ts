@@ -472,6 +472,40 @@ class AgentApprovals {
     return this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
   }
 
+  /**
+   * The approval a token was issued on, while it is still good: spent, and
+   * within the life of what it was spent on. One a standing approval gave is
+   * gone with that approval, unless it only ran out of days or runs.
+   *
+   * @param query - `relationshipId` and `agentId`, with `transactionId` or
+   *   `approvalId`, and `sessionId` where the caller knows it
+   * @returns `{ approvalId, standingId, transaction }`, or null
+   */
+  evidence(query: Json): Json {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.evidence().");
+    const party = require('./agent_delegations').AgentDelegations.party;
+    const q = query || {};
+    const key = q.approvalId ? store.keys('id:' + q.approvalId)[0]
+      : (q.transactionId ? stsCrypto.digest('sha256', JSON.stringify(
+        [q.relationshipId, q.transactionId]), 'base64url') : '');
+    const row: Json = key ? store.get(key) : null;
+    const asked = party(q.agentId);
+    const held = row ? party(row.agentId) : null;
+    let good = !!row && !!asked && !!held &&
+      held.identity === asked.identity && row.state === 'spent' &&
+      row.goodUntil > now() && row.relationshipId === q.relationshipId &&
+      (q.sessionId === undefined || row.sessionId === q.sessionId);
+    if (good && row.standingId) {
+      const one = require('./agent_standing').get(row.standingId);
+      good = !!one && (one.state === 'active' || (one.state === 'ended' &&
+        (one.reason === 'date' || one.reason === 'runs')));
+    }
+    log.debug("Leaving AgentApprovals.evidence(). " + good);
+    return good ? { approvalId: row.id, standingId: row.standingId || '',
+      transaction: Object.assign({}, row.transaction) } : null;
+  }
+
   // A refusal. `error` is the token endpoint's, where it is not
   // `invalid_request`. The code is marked and is not a member.
   private refuse(code: string, sentence: string, error?: string): Json {
