@@ -37,6 +37,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
 
 use crate::clients::Clients;
+use crate::minted::{IssuedUnder, TokenRegister};
 use crate::token_endpoint::{Awaited, IdTokens, Signer};
 
 /// The core ID Token.
@@ -50,6 +51,8 @@ pub struct CoreIdTokens {
     pub pairwise: Option<Arc<crate::pairwise::PairwiseSubjects>>,
     /// The realm's claim sets, which every ID Token is given.
     pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
+    /// Where each one is recorded, as every other token issued is.
+    pub register: Arc<TokenRegister>,
 }
 
 /// `fapi.defaultSigningAlg()`: PS256 under FAPI 1.0 Advanced.
@@ -140,6 +143,39 @@ impl CoreIdTokens {
 }
 
 impl CoreIdTokens {
+    /// `recordJwt()` under `issuanceContext(opts)`. The kind is said, for an
+    /// ID Token has no `typ` claim to read it off (#118).
+    fn record(&self, claims: Map<String, Json>, signed: &str, issuing: &Json) {
+        let text = |name: &str| s(issuing.get(name));
+        let set_id = text("set_id");
+        let grant = text("grant");
+        let grant_id = match text("grant_id") {
+            id if !id.is_empty() => id,
+            _ => set_id.clone(),
+        };
+        self.register.record_jwt(
+            &sts_core::realm::current_id(),
+            &Json::Object(claims),
+            signed,
+            &IssuedUnder {
+                kind: "id_token".to_string(),
+                session_id: text("session_id"),
+                session_authenticated: issuing["session_authenticated"]
+                    != false,
+                origin_grant: match grant.as_str() {
+                    "refresh_token" => text("origin_grant"),
+                    _ => String::new(),
+                },
+                grant_refresh: issuing["grant_refresh"] == true,
+                grant,
+                set_id,
+                grant_id,
+                ..IssuedUnder::default()
+            },
+            sts_core::time::now_ms_f64() as i64,
+        );
+    }
+
     /// `idToken()`: the claims, and the token over them.
     async fn minted(&self, base: &str, issuing: &Json) -> Option<String> {
         let client_id = s(issuing.get("client_id"));
@@ -296,7 +332,10 @@ impl CoreIdTokens {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
         match self.sign(&p, &alg, &registered).await {
-            Ok(t) => Some(t),
+            Ok(signed) => {
+                self.record(p, &signed, issuing);
+                Some(signed)
+            }
             Err(e) => {
                 tracing::error!(
                     "{}the ID Token could not be signed: {}",

@@ -733,7 +733,7 @@ async fn the_code_flow() {
                 Arc::new(NoAssertionKeys),
                 clock.clone(),
             )),
-            register,
+            register: register.clone(),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
@@ -742,6 +742,7 @@ async fn the_code_flow() {
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 custom: None,
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -1059,6 +1060,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
         _: &str,
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
+    }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
     }
 }
 

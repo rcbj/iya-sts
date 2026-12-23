@@ -1629,8 +1629,9 @@ impl Views {
         });
         let rows: Vec<Json> = rows
             .into_iter()
-            .enumerate()
-            .map(|(i, (_, _, mut r))| {
+            .map(|(_, i, mut r)| {
+                // As recorded: a set lists its members in the order they
+                // were issued, which one millisecond does not tell.
                 r["order"] = json!(i);
                 r
             })
