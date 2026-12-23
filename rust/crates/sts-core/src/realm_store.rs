@@ -106,6 +106,12 @@ pub struct StoreSpec {
     /// A write is made at once and stands whatever becomes of the operation
     /// that made it (Node's `independent:`).
     pub independent: Option<Reason>,
+    /// A row is taken out by who WON the claim of this scope for it, and by
+    /// nobody before: the value is spent once by its claim, across nodes. A
+    /// unit that deletes a row without one is refused at its end. A loser
+    /// that deleted first would be committed first, and the winner refused
+    /// for it.
+    pub spent_by: Option<&'static str>,
     /// A write is a tally of what a request did, not a thing it did.
     pub observation: bool,
     pub retain: Retain,
@@ -123,6 +129,7 @@ impl StoreSpec {
             merge_row: None,
             on_conflict: OnConflict::Checked,
             independent: None,
+            spent_by: None,
             observation: false,
             retain: Retain::Keep,
             expires_at: None,
@@ -445,6 +452,7 @@ struct Inner<V> {
     /// A shared store reports every write under the realm `''`.
     shared: bool,
     independent: bool,
+    spent_by: Option<&'static str>,
     settle: Arc<ByDeclaration>,
 }
 
@@ -693,6 +701,7 @@ where
             reconcile,
             shared: false,
             independent: spec.independent.is_some(),
+            spent_by: spec.spent_by,
             settle: Arc::new(ByDeclaration::of(&spec)),
         });
         let handle = handles.declare(
@@ -899,7 +908,12 @@ where
     /// before anything read it still has a stored row to delete.
     pub fn delete(&self, key: &str) -> bool {
         match self.staged() {
-            Some(mine) => mine.put(key, None).is_some(),
+            Some(mine) => {
+                if let Some(scope) = self.inner.spent_by {
+                    unit::needs_won(scope, &self.inner.name);
+                }
+                mine.put(key, None).is_some()
+            }
             None => {
                 let was = self
                     .part
@@ -1041,6 +1055,7 @@ where
             reconcile: None,
             shared: true,
             independent: spec.independent.is_some(),
+            spent_by: spec.spent_by,
             settle: Arc::new(ByDeclaration::of(&spec)),
         });
         let handle = handles.declare(

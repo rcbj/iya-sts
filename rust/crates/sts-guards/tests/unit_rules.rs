@@ -238,6 +238,23 @@ const OUTBOUND: &[(&str, &str)] = &[
     ),
 ];
 
+/// `file|function`, and why what it takes out before a claim is nobody's
+/// used-once row.
+const TAKEN_BEFORE_A_CLAIM: &[(&str, &str)] = &[
+    (
+        "crates/sts-oauth/src/token_endpoint.rs|authorization_code",
+        "a code that has expired, which nobody can redeem",
+    ),
+    (
+        "crates/sts-oauth/src/token_endpoint.rs|spend_held_code",
+        "in a savepoint, which a lost claim rolls back",
+    ),
+    (
+        "crates/sts-spiffe/src/attest/join_token.rs|attest",
+        "a token that has expired, which attests nobody",
+    ),
+];
+
 fn sources() -> Vec<SourceFile> {
     let all = Workspace::here().sources().unwrap();
     let read: Vec<SourceFile> = all
@@ -379,4 +396,37 @@ fn a_connection_to_another_party_says_why_it_may_be_made_there() {
         OUTBOUND,
         "a write to another party is never made inside a unit",
     );
+}
+
+/// CLAIM FIRST, AND ONLY THE WINNER WRITES. A request that takes a used-once
+/// row out and then asks whether it had it is, where it had not, committed
+/// before the one that had, which is refused for it. A store can say so too
+/// (`StoreSpec::spent_by`); this finds the order where it is written.
+#[test]
+fn nothing_is_taken_out_before_the_claim_that_spends_it() {
+    let claim = Regex::new(r"\.\s*claim(?:_once)?\(").unwrap();
+    let takes = Regex::new(r"\.\s*(?:delete|remove)(?:_\w+)?\(").unwrap();
+    let mut found = Vec::new();
+    let mut claims = 0;
+    for f in sources() {
+        for g in f.functions() {
+            let Some((from, to)) = g.body else {
+                continue;
+            };
+            let body = &f.code[from..to];
+            let Some(claimed) = claim.find(body) else {
+                continue;
+            };
+            claims += 1;
+            if takes.is_match(&body[..claimed.start()]) {
+                found.push(format!("{}|{}", f.rel, g.name));
+            }
+        }
+    }
+    assert!(claims > 10, "the scan found the claims it checks");
+    let places: Vec<&str> = TAKEN_BEFORE_A_CLAIM
+        .iter()
+        .map(|(place, _)| *place)
+        .collect();
+    compare(found, &places, "a row is taken out by who won its claim");
 }

@@ -1373,10 +1373,13 @@ impl Claims for ClusterNode {
                 )
                 .await
             {
-                Ok(ClaimAnswer::Claimed { claimed_at }) => Ok(Claim {
-                    claimed_at,
-                    handle: json!({ "scope": scope, "realm": realm, "key": digest, "reservation": reservation }),
-                }),
+                Ok(ClaimAnswer::Claimed { claimed_at }) => {
+                    sts_core::unit::won(&scope);
+                    Ok(Claim {
+                        claimed_at,
+                        handle: json!({ "scope": scope, "realm": realm, "key": digest, "reservation": reservation }),
+                    })
+                }
                 Ok(ClaimAnswer::Used { .. }) => Err(ClaimRefused::Held),
                 Err(e) => {
                     tracing::error!(

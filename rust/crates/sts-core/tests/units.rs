@@ -689,6 +689,68 @@ async fn a_bulk_operation_commits_in_the_steps_it_declares() {
     assert!(!map.has("half"));
 }
 
+/// Three items, the second one's row changed by others while its first
+/// `beaten` tries are under way. Answers each item's end, how often the
+/// second was tried, and what its row came to.
+async fn three_items(beaten: usize, asks: bool) -> (Vec<bool>, usize, Json) {
+    let w = world(true);
+    let map = w.store("a.people");
+    map.set("person 1", json!(0));
+    let tried = std::cell::Cell::new(0);
+    let work = async {
+        map.set("before", json!(true));
+        let mut ends = Vec::new();
+        for i in 0..3 {
+            let key = format!("person {i}");
+            let each = || async {
+                if asks && i == 1 {
+                    unit::outside(async {}).await.unwrap();
+                }
+                let now = map.get(&key).and_then(|v| v.as_i64()).unwrap_or(0);
+                map.set(&key, json!(now + 1));
+                if i != 1 {
+                    return;
+                }
+                tried.set(tried.get() + 1);
+                if tried.get() <= beaten {
+                    let (units, map) = (w.units.clone(), map.clone());
+                    let other = async move {
+                        let add = async {
+                            let now = map.get("person 1").unwrap();
+                            let now = now.as_i64().unwrap();
+                            map.set("person 1", json!(now + 100));
+                        };
+                        units.run("another", add, |_| true).await
+                    };
+                    let ended = tokio::spawn(other).await.unwrap();
+                    assert!(committed(&ended));
+                }
+            };
+            ends.push(unit::item(3, each).await.is_ok());
+        }
+        ends
+    };
+    let end = w.units.run("bulk", work, |_| true).await;
+    let Ended::Committed(ends) = end else {
+        panic!("an item's refusal is not the operation's");
+    };
+    assert!(map.has("before") && map.has("person 0") && map.has("person 2"));
+    (ends, tried.get(), map.get("person 1").unwrap())
+}
+
+#[tokio::test]
+async fn an_item_somebody_else_was_faster_with_is_done_again() {
+    // Over what the other one wrote, and once.
+    let done = three_items(1, false).await;
+    assert_eq!(done, (vec![true, true, true], 2, json!(101)));
+    // Beaten every time, it alone is refused.
+    let lost = three_items(9, false).await;
+    assert_eq!(lost, (vec![true, false, true], 3, json!(300)));
+    // The other party was asked already.
+    let asked = three_items(1, true).await;
+    assert_eq!(asked, (vec![true, false, true], 1, json!(100)));
+}
+
 #[tokio::test]
 async fn a_call_to_another_party_is_made_with_no_unit_open() {
     let w = world(true);
@@ -1426,5 +1488,45 @@ async fn an_operation_overtaken_while_it_waited_is_refused() {
         let ended = w.units.run("waits", act, |()| true).await;
         assert!(matches!(ended, Ended::Refused(..)), "{savepoint:?}");
         assert_eq!(store.get("k"), None, "{savepoint:?}");
+    }
+}
+
+/// Claim first, and only the winner deletes: a row whose value is spent by a
+/// claim refuses the unit that takes it out without having won one, though
+/// nobody else is about.
+#[tokio::test]
+async fn a_row_spent_before_its_claim_is_won_refuses_the_unit() {
+    for (first, scope, kept) in [
+        (true, "a.claim", true),
+        (false, "a.claim", false),
+        (true, "another.claim", false),
+    ] {
+        let w = world(true);
+        let store = w.map(StoreSpec {
+            spent_by: Some("a.claim"),
+            ..StoreSpec::persisted("spent.store")
+        });
+        store.set("k", json!(1));
+        let act = async {
+            if first {
+                unit::won(scope);
+            }
+            // In a part of it, as a grant is redeemed.
+            let part = async {
+                assert!(store.delete("k"));
+                Ok::<_, ()>(())
+            };
+            unit::savepoint(part).await.unwrap();
+            if !first {
+                unit::won(scope);
+            }
+        };
+        let ended = w.units.run("spends", act, |()| true).await;
+        let committed = matches!(ended, Ended::Committed(()));
+        assert_eq!(committed, kept, "{first} {scope}");
+        assert_eq!(store.get("k").is_none(), kept, "{first} {scope}");
+        // Outside every unit, as without them, nobody asks.
+        store.set("k", json!(1));
+        assert!(store.delete("k"));
     }
 }

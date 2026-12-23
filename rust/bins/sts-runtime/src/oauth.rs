@@ -798,6 +798,7 @@ impl sts_cluster::scheduler::Claims for ProcessClaims {
             Err(sts_cluster::scheduler::ClaimRefused::Held)
         } else {
             held.insert(key.clone(), now + ttl_ms.max(1.0));
+            sts_core::unit::won(scope);
             Ok(sts_cluster::scheduler::Claim {
                 claimed_at: now,
                 handle: Json::String(key),

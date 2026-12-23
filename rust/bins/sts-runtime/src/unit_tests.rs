@@ -751,7 +751,11 @@ async fn every_declared_store_does_what_it_declares() {
         for (i, (first, second)) in cases.into_iter().enumerate() {
             let key = format!("unit-{i}");
             h.access.write(REALM, &key, Some(zero.clone())).unwrap();
-            let write = |v| h.access.write(REALM, &key, v).unwrap();
+            let write = |v| {
+                // Both hold the claim here: what is asked is the rows' rule.
+                h.spec.spent_by.into_iter().for_each(sts_core::unit::won);
+                h.access.write(REALM, &key, v).unwrap()
+            };
             let kept =
                 two_units(&stack.units, &write, first.clone(), second.clone())
                     .await;

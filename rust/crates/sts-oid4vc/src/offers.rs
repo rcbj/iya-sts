@@ -25,6 +25,10 @@ use crate::ports::{Claimed, OneTimeValues, Randomness, Settings};
 use crate::properties::{CLAIM_SKEW_MS, OFFER_TTL_MS};
 use crate::VcResult;
 
+/// The scope of the claim that spends a pre-authorized code: only who won it
+/// takes the row out (`StoreSpec::spent_by`).
+pub const CODE_CLAIM: &str = "oid4vci.pre-authorized-code";
+
 pub const PRE_AUTHORIZED_GRANT: &str =
     "urn:ietf:params:oauth:grant-type:pre-authorized_code";
 
@@ -434,7 +438,9 @@ impl Offers<'_> {
                 Claimed::First => self.store.remove_code(key),
                 Claimed::Used => {}
                 Claimed::Unavailable(why) => {
-                    self.store.remove_code(key);
+                    // No more guesses, whatever becomes of this request:
+                    // nobody is known to have won it.
+                    self.store.expire_code(key);
                     tracing::error!(
                         "{}vc_offers: a pre-authorized code could not be \
                          spent ({}).",
@@ -517,8 +523,7 @@ impl Offers<'_> {
 
     async fn claim(&self, code: &str, record: &PreAuthorized) -> Claimed {
         let ttl_ms = self.remaining_ms(record) + CLAIM_SKEW_MS;
-        let scope = "oid4vci.pre-authorized-code";
-        self.once.claim(scope, code, ttl_ms).await
+        self.once.claim(CODE_CLAIM, code, ttl_ms).await
     }
 
     /// `spendPreAuthorizedCode()`.
@@ -548,7 +553,6 @@ impl Offers<'_> {
                 )
             }
             Claimed::Unavailable(why) => {
-                self.store.remove_code(&key_of(&code)?);
                 tracing::error!(
                     "{}vc_offers: whether a pre-authorized code was already \
                      redeemed could not be asked of the claim store ({}). It \

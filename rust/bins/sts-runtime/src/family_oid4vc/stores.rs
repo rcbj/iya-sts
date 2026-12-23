@@ -21,11 +21,13 @@ use sts_core::realm_store::{
 };
 use sts_core::settings::Settings;
 use sts_oid4vc::claims::default_selection;
-use sts_oid4vc::credential_request::{Deferred, DeferredStore};
+use sts_oid4vc::credential_request::{Deferred, DeferredStore, DEFERRED_CLAIM};
 use sts_oid4vc::issued::{IssuedRow, IssuedStore};
-use sts_oid4vc::offers::{IssuerState, OfferRecord, OfferStore, PreAuthorized};
+use sts_oid4vc::offers::{
+    IssuerState, OfferRecord, OfferStore, PreAuthorized, CODE_CLAIM,
+};
 use sts_oid4vc::ports::{Claimed, OneTimeValues};
-use sts_oid4vc::proofs::NonceStore;
+use sts_oid4vc::proofs::{NonceStore, NONCE_CLAIM};
 use sts_oid4vc::status::{Entries, Row};
 use sts_oid4vc::vp_answer::TransactionStore;
 use sts_oid4vc::vp_request::{Transaction, RESPONSE_KID};
@@ -171,18 +173,25 @@ impl Stores {
             codes: RealmMap::new(
                 lifecycle,
                 handles,
-                expiring("vc_offers.preAuthorizedCodes"),
+                StoreSpec {
+                    spent_by: Some(CODE_CLAIM),
+                    ..expiring("vc_offers.preAuthorizedCodes")
+                },
             ),
             deferred: RealmMap::new(
                 lifecycle,
                 handles,
-                expiring("vc_offers.deferredTransactions"),
+                StoreSpec {
+                    spent_by: Some(DEFERRED_CLAIM),
+                    ..expiring("vc_offers.deferredTransactions")
+                },
             ),
             nonces: RealmMap::new(
                 lifecycle,
                 handles,
                 StoreSpec {
                     expires_at: Some(expiry_field(None, 1.0)),
+                    spent_by: Some(NONCE_CLAIM),
                     ..aged("vc_issuer.vciNonces")
                 },
             ),

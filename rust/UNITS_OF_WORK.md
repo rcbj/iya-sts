@@ -216,6 +216,23 @@ database the committer writes in one fixed order, as now.
 * **Claims** (`cluster_claims`) are settled in the database at once, as now.
   They remain what makes a value single-use ACROSS nodes. A unit registers the
   release of its claim as a compensation.
+  **CLAIM FIRST, AND ONLY THE WINNER WRITES OR DELETES.** A loser that took the
+  used-once row out before it claimed has little left to do, so it commits
+  first, and the winner, still signing, is refused for a row that moved: of 32
+  requests with one nonce nobody got a credential. The loser writes nothing.
+  Where a row has to be written before the claim is asked, both are in a
+  savepoint that a lost claim rolls back (`spend_held_code()`). Where the
+  claim could not be asked, the row is left alone too: who holds it is not
+  known. Two things enforce it. `StoreSpec::spent_by` names the claim that
+  spends a store's rows, and a unit that deletes one without having won that
+  claim is refused at its end (STS-STORE-0183), whoever else is about, so the
+  first test that spends a value finds the wrong order, not a race
+  (`unit::won()`, said by whatever answers claims). It is for a store whose
+  rows are deleted for no other reason; expired rows go by `retain()` or
+  `evict()`. And `unit_rules.rs` finds a delete written before the claim in
+  one function, with a two-way list of the reasoned ones. Neither sees a WRITE
+  before the claim, nor an order spread over functions of a store that does
+  not declare `spent_by`.
 * **Key sets** are replaced whole and are nobody's unit, as in Node.
 * **A realm's creation** opens sockets and builds a hierarchy. It keeps a
   compensation: the realm is defined at once, and removed if the unit fails.
@@ -264,6 +281,15 @@ write set. **It is not refused for its size: it commits in steps it declares.**
   steps already committed stand, and the answer says how far it got.
 * A step must be safe to repeat, because a client that was told 503 starts
   again. An import keyed by name already is.
+* **An item another operation was faster with is done again** (`unit::item()`),
+  over the rows as they are by then. The client of a request with one item
+  sends it again after a 503; the client of a bulk request can only send all of
+  it again. An item that asked another party on its way is not repeated, and
+  its refusal is its own answer. A SCIM Bulk is such an operation: RFC 7644
+  section 3.7 makes each of its operations succeed or fail by itself.
+* **A whole request is not repeated by the service.** Its body was read, a
+  peer may have been asked, and what stands after a rollback (an audit row, a
+  counted attempt) would be there twice. The 503 says that nothing was done.
 * An operation that passes the bound without declaring steps is a defect. It
   still commits whole, and is logged under a code so that it is found.
 

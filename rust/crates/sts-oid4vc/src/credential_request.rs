@@ -28,6 +28,10 @@ use crate::VcResult;
 
 type Outcome<T> = Result<T, VciRefusal>;
 
+/// The scope of the claim that spends a transaction_id: only who won it
+/// takes the row out (`StoreSpec::spent_by`).
+pub const DEFERRED_CLAIM: &str = "oid4vci.deferred-transaction";
+
 /// An access token as the credential endpoint was presented one
 /// (`presentedIssuerToken()`), which has been refused already if it is
 /// revoked, or not verified where the mode says it must be.
@@ -774,8 +778,7 @@ pub async fn collect(
         return Ok(Collected::Pending);
     }
     let ttl_ms = record.expires_ms - now_ms + CLAIM_SKEW_MS;
-    let scope = "oid4vci.deferred-transaction";
-    match once.claim(scope, transaction_id, ttl_ms).await {
+    match once.claim(DEFERRED_CLAIM, transaction_id, ttl_ms).await {
         Claimed::First => {
             store.remove(&key);
             Ok(Collected::Ready(Box::new(record)))

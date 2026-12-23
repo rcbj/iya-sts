@@ -33,7 +33,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -345,6 +345,8 @@ struct Kept {
     once: Mutex<IndexMap<usize, Box<dyn Send>>>,
     /// Its turns ([`hold_turn`]), by what each is at.
     turns: Mutex<IndexMap<usize, Arc<dyn Turn>>>,
+    /// The scopes it won a claim of ([`won`]).
+    won: Mutex<IndexSet<String>>,
 }
 
 impl Kept {
@@ -905,6 +907,43 @@ pub async fn step() -> Result<(), Refusal> {
     units.end(&scope, unit).await
 }
 
+/// ONE ITEM OF A REQUEST'S BULK OPERATION, a step of its own (5.7) that is
+/// done again, `tries` times in all, where another operation changed one of
+/// its rows first: as a request with one item is sent again by its client,
+/// which cannot send one item of many. `work` reads what it needs itself, so
+/// that another try is over the rows as they are by then. A refusal is the
+/// item's own answer, and the items around it stand.
+///
+/// An item that committed on its way, before it asked another party
+/// ([`outside`]), is not done again: that party would be asked twice.
+///
+/// For the request's own task, as [`step`] is. Outside a unit `work` runs
+/// once.
+#[tracing::instrument(level = "debug", skip(work))]
+pub async fn item<T, F>(
+    tries: usize,
+    mut work: impl FnMut() -> F,
+) -> Result<T, Refusal>
+where
+    F: Future<Output = T>,
+{
+    // What the operation wrote before is not this item's to lose.
+    step().await?;
+    let mut left = tries;
+    loop {
+        left = left.saturating_sub(1);
+        let began = steps();
+        let out = work().await;
+        let Err(refusal) = step().await else {
+            return Ok(out);
+        };
+        let whole = steps() == began + 1;
+        if left == 0 || !whole || refusal.conflict.is_none() {
+            return Err(refusal);
+        }
+    }
+}
+
 /// How many steps the operation has committed or had refused.
 // Hot path: no span.
 pub fn steps() -> u64 {
@@ -1009,6 +1048,35 @@ pub fn hold_turn(
     // for this one's.
     lock(&scope.held.turns).entry(of).or_insert_with(turn);
     None
+}
+
+/// The operation has won a claim of this scope: what the claim is of is its
+/// own to spend. Said by whoever answers claims.
+// Hot path (every single-use value): no span.
+pub fn won(scope_name: &str) {
+    if let Some(scope) = scope() {
+        lock(&scope.held.won).insert(scope_name.to_string());
+    }
+}
+
+/// CLAIM FIRST, AND ONLY THE WINNER DELETES. The operation spends a row of
+/// `store`, whose rows are spent by a claim of this scope: where it has won
+/// none it is refused at its end, whoever else is about, so that the wrong
+/// order is found by the first test that spends one and not by a race.
+// Hot path (every single-use value): no span.
+pub(crate) fn needs_won(scope_name: &str, store: &str) {
+    let Some(scope) = scope() else {
+        return;
+    };
+    if lock(&scope.held.won).contains(scope_name) {
+        return;
+    }
+    let refused = Refusal::permanent(format!(
+        "a row of \"{store}\" was deleted before its claim (\"{scope_name}\") \
+         was won; only the winner of the claim may take it out"
+    ));
+    tracing::error!("{}{refused}", tag(codes::STS_STORE_0183));
+    lock(&scope.unit().refused).get_or_insert(refused);
 }
 
 /// Registers what undoes a step no write set holds (a realm's sockets, a
