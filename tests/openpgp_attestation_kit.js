@@ -24,6 +24,7 @@
 // ===========================================================================
 
 const nodeCrypto = require('crypto');
+const openpgp = require('openpgp');
 const pkijs = require('pkijs');
 const kit = require('./webauthn_attestation_kit');
 
@@ -165,6 +166,33 @@ async function bundle(dev, key, o) {
 }
 
 /**
+ * A person's key with somebody else's PUBLIC subkey bound to it: the binding
+ * signature is the primary's alone, for a subkey that does not sign.
+ *
+ * @param made - the person's generated key
+ * @param foreign - the other person's public subkey
+ * @returns `{ publicKey, privateKey }`
+ */
+async function withForeignSubkey(made, foreign) {
+  log.debug("Entering withForeignSubkey().");
+  const flags = openpgp.enums.keyFlags;
+  const mine = made.privateKey.keyPacket;
+  const binding = new openpgp.SignaturePacket();
+  binding.signatureType = openpgp.enums.signature.subkeyBinding;
+  binding.publicKeyAlgorithm = mine.algorithm;
+  binding.hashAlgorithm = openpgp.enums.hash.sha256;
+  binding.keyFlags = [flags.encryptCommunication | flags.encryptStorage];
+  await binding.sign(mine, { key: mine, bind: foreign.keyPacket }, new Date(),
+                     false, openpgp.config);
+  const list = made.publicKey.toPacketList();
+  list.push(foreign.keyPacket, binding);
+  const publicKey = await openpgp.readKey({ armoredKey: openpgp.armor(
+    openpgp.enums.armor.publicKey, list.write()) });
+  log.debug("Leaving withForeignSubkey().");
+  return { publicKey: publicKey, privateKey: made.privateKey };
+}
+
+/**
  * A serial number no other run uses.
  *
  * @returns the number
@@ -179,5 +207,6 @@ module.exports = {
   device: device,
   statement: statement,
   bundle: bundle,
+  withForeignSubkey: withForeignSubkey,
   serial: serial
 };

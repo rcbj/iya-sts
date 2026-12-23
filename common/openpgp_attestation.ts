@@ -121,8 +121,9 @@ class OpenPgpAttestation {
    *
    * @param spec - `pem` (the statements and the device's attestation
    *   certificate, in any order; '' for none), `keys`
-   *   (`crypto.openpgpPublicKeys()`) and `inUse` (the fingerprints of the
-   *   keys that sign or are encrypted to)
+   *   (`crypto.openpgpPublicKeys()`), `inUse` (the fingerprints of the
+   *   keys that sign or are encrypted to) and `provenBy` (the fingerprint of
+   *   the key whose possession was proven, which must be attested)
    * @returns `{ ok: true, facts }`, facts null when none was sent; or a
    *   refusal
    */
@@ -206,12 +207,13 @@ class OpenPgpAttestation {
     let anchor = '';
     for (const one of block.statements) {
       const spki = c.canonicalSpki(p.spkiOf({ der: one.der }));
-      const match = (s.keys || []).filter(function (k: Json): boolean {
+      // One public key can be in the OpenPGP key twice.
+      const matches = (s.keys || []).filter(function (k: Json): boolean {
         return !!spki && !!k.spki && c.bytesEqualConstantTime(spki, k.spki);
-      })[0];
+      });
       const name = 'The attestation statement' +
         (one.slot ? ' of slot ' + one.slot : '');
-      if (!match) {
+      if (!matches.length) {
         log.debug("Leaving OpenPgpAttestation.verify(). Another key.");
         return this.refuse('STS-OPENPGP-0043', name + ' is of a public key ' +
           'that is neither the primary key nor a subkey of the OpenPGP key.');
@@ -250,12 +252,27 @@ class OpenPgpAttestation {
       anchor = String((top && top.x509 && top.x509.subject) || '')
         .replace(/\n/g, ', ') + ' (' + anchors.source + ')';
       device = one.facts;
-      if (!attested.some(function (a) {
-        return a.fingerprint === match.fingerprint;
-      })) {
-        attested.push({ fingerprint: match.fingerprint, slot: one.slot,
-                        touchPolicy: one.facts.touchPolicy });
-      }
+      matches.forEach(function (match: Json): void {
+        if (!attested.some(function (a) {
+          return a.fingerprint === match.fingerprint;
+        })) {
+          attested.push({ fingerprint: match.fingerprint, slot: one.slot,
+                          touchPolicy: one.facts.touchPolicy });
+        }
+      });
+    }
+    // THE KEY THAT SIGNED THE CHALLENGE MUST BE ON THE DEVICE. An encryption
+    // or authentication subkey is bound by the primary's signature alone, so
+    // a statement of one says only whose device made that key, not that this
+    // person has it.
+    if (!s.provenBy || !attested.some(function (a) {
+      return a.fingerprint === s.provenBy;
+    })) {
+      log.debug("Leaving OpenPgpAttestation.verify(). Not the signer.");
+      return this.refuse('STS-OPENPGP-0053', 'The attestation does not ' +
+        'cover the key that signed the challenge, so it does not show that ' +
+        'you have the device. Send the statement of the signing key too ' +
+        '(ykman openpgp keys attest sig).');
     }
     const missing = (s.inUse || []).filter(function (f: string): boolean {
       return !attested.some(function (a) {

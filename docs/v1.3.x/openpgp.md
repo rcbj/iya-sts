@@ -142,6 +142,13 @@ another key (`STS-OPENPGP-0043`), when it does not lead to a trusted root
 not used: whoever has the YubiKey's admin PIN can change them. The service
 compares the public keys.
 
+The attestation must cover the key that signed the challenge, or it is refused
+(`STS-OPENPGP-0053`). A statement is public, and anybody can add another
+person's public encryption key to their own key, so a statement of the
+encryption key alone does not show that you have the YubiKey. Always send the
+one for the signing key. A key registered before 1.3.0 that has more than one
+signing key has to be registered again to be attested (`STS-OPENPGP-0054`).
+
 If only some of the key's subkeys are attested, the page names the others. A
 primary key you keep elsewhere, and which only certifies, does not count.
 

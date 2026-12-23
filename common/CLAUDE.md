@@ -15183,9 +15183,15 @@ The file's header is the argument; what a maintainer needs beside it:
   the key registered already; the use case is `openpgp-attestation`, the
   shipped roots `common/pki_openpgp_anchors.json`. **Compared as public keys**
   (`crypto.openpgpPublicKeys()`), never by the fingerprint, name or date in
-  the statement, which the admin PIN can overwrite. **At registration the
+  the statement, which the admin PIN can overwrite. **The key that signed the
+  challenge must be among those attested** (STS-OPENPGP-0053): a foreign
+  public encryption key can be bound as anybody's subkey, and its statement
+  would otherwise put them on its holder's device. **At registration the
   entry is written before the device's record, and put back when the record
-  is refused** (`openpgp_keys.ts`'s header argues the order). A removed or
+  is refused** (`openpgp_keys.ts`'s header argues the order), the former key
+  only when the block register says it is not blocked: nothing asks again
+  when a key is encrypted to or published, as a sign-in does of a code token
+  or a passkey. A removed or
   replaced key STAYS on the record, because the same OpenPGP key can be
   registered again and a later loss must block it. No post-quantum OpenPGP
   key can be attested, so `post_login_mail.ts` offers no OpenPGP key while

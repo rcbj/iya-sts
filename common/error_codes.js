@@ -26703,6 +26703,31 @@ const CODES = [
       'taken back (#3148). The registration was refused; remove the key ' +
       'under Directory → OpenPGP keys.',
     spec: '' },
+  { code: 'STS-OPENPGP-0051',
+    summary: 'The OpenPGP key on the entry was replaced or removed while an ' +
+      'attestation of it was being verified (#3148). Nothing was changed.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0052',
+    summary: 'A request to attest a registered OpenPGP key carried no ' +
+      'attestation (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0053',
+    summary: 'An OpenPGP attestation does not cover the key that signed the ' +
+      'challenge (#3148). Anybody can bind another person\'s public ' +
+      'encryption key to their own key, so its statement alone does not ' +
+      'show that they have the device.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0054',
+    summary: 'A registered OpenPGP key cannot be attested because which of ' +
+      'its keys signed the challenge is not known: it was registered before ' +
+      'that was kept and had several signing keys (#3148). Register it again.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0055',
+    summary: 'A refused OpenPGP registration did not put back the key the ' +
+      'person had before (#3148): its device was reported lost or stolen, ' +
+      'or whether it was could not be read. They have to register a key ' +
+      'again.',
+    spec: '' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +

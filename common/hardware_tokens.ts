@@ -754,7 +754,8 @@ class HardwareTokens {
       'smart-card';
     const entry: TokenCredential = {
       kind: kind, ref: ref, holder: holder, addedAt: now,
-      evidence: { source: String(ev.source), hardware: true,
+      // False only where the door says the attestation covers part of it.
+      evidence: { source: String(ev.source), hardware: ev.hardware !== false,
                   smartCard: kind === 'x509' && smartCard }
     };
     entry.sinceLoss = String((base.previousLoss || {}).at || '');

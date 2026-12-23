@@ -5588,6 +5588,11 @@ Raised from: common/openpgp_keys.ts, common/crypto.js (section 19), portal/accou
 | `STS-OPENPGP-0048` | A shipped OpenPGP attestation certificate (common/pki_openpgp_anchors.json) did not match its pinned SHA-256 and is not used (#3148). | — |
 | `STS-OPENPGP-0049` | Refused under paranoid PKI mode for openpgp-attestation: a YubiKey OpenPGP key attestation chain; nothing established what the use case needs, or the use case itself refused (a self-signed leaf, an anchor out of reach). | the use case's refusal (#1360, #3148) |
 | `STS-OPENPGP-0050` | An OpenPGP key was written to a person's entry, the device that attested it could not be recorded, and the key could not be taken back (#3148). The registration was refused; remove the key under Directory → OpenPGP keys. | — |
+| `STS-OPENPGP-0051` | The OpenPGP key on the entry was replaced or removed while an attestation of it was being verified (#3148). Nothing was changed. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0052` | A request to attest a registered OpenPGP key carried no attestation (#3148). | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0053` | An OpenPGP attestation does not cover the key that signed the challenge (#3148). Anybody can bind another person's public encryption key to their own key, so its statement alone does not show that they have the device. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0054` | A registered OpenPGP key cannot be attested because which of its keys signed the challenge is not known: it was registered before that was kept and had several signing keys (#3148). Register it again. | none (HTTP 400 from /account-api) — audited |
+| `STS-OPENPGP-0055` | A refused OpenPGP registration did not put back the key the person had before (#3148): its device was reported lost or stolen, or whether it was could not be read. They have to register a key again. | — |
 
 ## STS-SVCACCT
 
