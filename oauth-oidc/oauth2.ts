@@ -9265,9 +9265,13 @@ class OAuth2Server {
   private refuseUndelegated(clientId: string, opts: Json): void {
     const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.refuseUndelegated().");
-    if (opts.grant !== 'client_credentials' && !opts.relationshipId) {
+    const itself = opts.grant === 'client_credentials';
+    // An agent's own token says whose it is. One about to be minted without
+    // that was decided before the client became the agent's.
+    if (!opts.relationshipId && !(itself && opts.sts_agent)) {
       const owner = this.exchangeClientAgent(clientId);
-      const refused = owner.ok !== true || (owner.agentId &&
+      const refused = owner.ok !== true || (owner.agentId && itself) ||
+        (owner.agentId &&
         require('../common/agent_issuance').issueItself({
           agentId: owner.agentId, clientIds: [clientId], door: 'oauth',
           grant: String(opts.grant || '') }).ok !== true);
@@ -9276,6 +9280,9 @@ class OAuth2Server {
         throw new AccessTokenRefused(log, errorCodes.mark(
           { error: 'invalid_grant', description: AGENT_UNDELEGATED },
           'STS-AGENT-0398'));
+      }
+      if (owner.agentId && !opts.sts_agent) {
+        opts.sts_agent = owner.agentId;
       }
     }
     log.debug("Leaving OAuth2Server.refuseUndelegated().");
@@ -21671,15 +21678,18 @@ class OAuth2Server {
         }
         // #550: who the actor IS, in every mode — the token must be the
         // exchanging client's own and addressed to it or to this server.
-        const actorProblem = actorClaims
-          ? self.actorTokenProblem(actorClaims, client, base) : null;
+        const actorProblem = !actorClaims ? null
+          : (self.actorTokenProblem(actorClaims, client, base) ||
+             (self.asDelegatedNow(actorClaims) ? null
+               : { code: 'STS-AGENT-0395', description: 'The actor_token is ' +
+                                                      'no longer good.' }));
         if (actorProblem) {
           log.info('oauth2: a token exchange by "' + client.client_id +
                    '" was refused: ' + actorProblem.description);
           errorCodes.mark(res, actorProblem.code);
           log.debug("Leaving OAuth2Server.tokenGrant(). " +
                     actorProblem.code);
-          // error-code: none — marked above: 0955 or 0956, by the problem.
+          // error-code: none — marked above: 0955, 0956 or STS-AGENT-0395.
           return self.oauthError(res, 400, 'invalid_request',
                                  actorProblem.description);
         }

@@ -298,6 +298,18 @@ releases the reference, so it can be recorded again. Rotating revokes
 the old reference and records another of the same kind. The agent's id
 does not change.
 
+**Recording an OAuth client ends what the client already holds.** Its access
+tokens and refresh tokens are revoked, the ones people signed in to it for
+included, because none of them names the agent. A code, a device
+request or a backchannel request that is still open is answered like any other
+of an agent's client: only with a live delegation from the person. A token
+that another node was issuing at that moment is refused when it is presented.
+Where the tokens cannot be revoked, the client is not recorded. The audit log
+has the number of tokens, under `oauth2.authorization-change-revoked`. The same
+happens when SCIM, LDAP or an agent platform records the client. A resource
+server that checks a token's signature and never asks this service accepts such
+a token until it expires.
+
 The credential starts **active** only when a reader sees the agent as
 active or restricted. Otherwise it starts **inactive**. It stays inactive
 until an administrator activates that credential, and only once the agent

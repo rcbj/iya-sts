@@ -1563,10 +1563,10 @@ class Dpop {
     }
 
     // AN AGENT'S TOKEN IS READ AGAIN AT EVERY USE (#3028): its delegation,
-    // its agent and its execution session. Required here and not at the top:
-    // this file may join no cycle, and any other token asks nothing.
-    const agentUse = verified && (claims.relationshipId || claims.sts_agent)
-      ? require('./agent_renewal').use(claims) : null;
+    // its agent and its execution session, and any other token whether its
+    // client has become an agent's. Required here and not at the top: this
+    // file may join no cycle.
+    const agentUse = verified ? require('./agent_renewal').use(claims) : null;
     const agentCode = agentUse ? agentUse.code : '';
     if (agentCode) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
@@ -1578,7 +1578,7 @@ class Dpop {
                'The access token is no longer active.');
       return null;
     }
-    if (agentUse && claims.scope) {
+    if (agentUse && claims.scope && agentUse.scope !== claims.scope) {
       claims = Object.assign({}, claims, { scope: agentUse.scope });
     }
 

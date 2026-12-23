@@ -789,6 +789,7 @@ function reportAuthenticateToken(req: any, res: any, presentation: any):
   const person = String(deps.helpers.nameForSubject(claims.sub) ||
     claims.username || '');
   if ((claims.jti && deps.stats.isRevoked(String(claims.jti))) ||
+      require('../oauth-oidc/agent_renewal').ended(claims) ||
       (person && deps.accountState.isDisabled(person))) {
     reportUnauthenticated(res, 'STS-REPORT-0012', 'invalid_token',
       'That access token has been revoked, or the account it was ' +

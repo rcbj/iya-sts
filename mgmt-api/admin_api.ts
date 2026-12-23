@@ -13814,8 +13814,10 @@ class AdminApi {
         // `invalid_token` for both: RFC 6750 section 3.1's "revoked".
         const { accountState } = self.deps;
         const person = String(claims.sub || '');
+        // Or one from before its client became an agent's (#3028).
         const revoked = !!(claims.jti &&
-          self.deps.stats.isRevoked(String(claims.jti)));
+          self.deps.stats.isRevoked(String(claims.jti))) ||
+          !!require('../oauth-oidc/agent_renewal').ended(claims);
         const account = !!(person &&
           person !== String(claims.client_id || ''));
         const disabled = !!(account && accountState.isDisabled(person));

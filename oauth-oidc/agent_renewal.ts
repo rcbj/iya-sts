@@ -33,6 +33,12 @@
 // A TOKEN AN AGENT WAS ISSUED FOR ITSELF names the agent (`sts_agent`) and no
 // delegation, and is asked about as that.
 //
+// A TOKEN THAT NAMES NO AGENT AND WAS ISSUED TO A CLIENT THAT IS NOW ONE'S is
+// from before the client was: every token an agent's client is issued since
+// says so. Its tokens were revoked when it was bound
+// (`authorization_revocation.ts`), and this refuses the one another process
+// was minting in that moment, on every process, whenever it is presented.
+//
 // `personRefusal()` IS THE FIRST QUESTION OF A PERSON'S OWN GRANT to an
 // agent's client (rcbj, 2026-12-23): is there a live delegation from them to
 // it. It is asked as soon as the person is known, before consent is drawn,
@@ -116,7 +122,7 @@ class AgentRenewal {
   /**
    * Why an agent's token is no longer good, or null while it is. A token
    * that names no agent, no delegation and no execution session is not an
-   * agent's: null is its answer and nothing is read.
+   * agent's: null is its answer, unless its client is one's (`former()`).
    *
    * @param claims - as `use()`'s
    * @returns the code to record, or null
@@ -158,8 +164,10 @@ class AgentRenewal {
     const agentId = String(body.sts_agent || '');
     const carried = String(body.scope || '');
     if (!relationshipId && !body.sessionId && !agentId) {
-      log.debug("Leaving AgentRenewal.use(). Not an agent's.");
-      return { code: '', scope: carried, scopes: [], targets: [] };
+      const code = AgentRenewal.former(body) ? 'STS-AGENT-0395' : '';
+      log.debug("Leaving AgentRenewal.use(). Not an agent's. " + code);
+      return { code: code, scope: code ? '' : carried, scopes: [],
+               targets: [] };
     }
     const rights = AgentRenewal.rights(body.access);
     const scopes = carried.split(/\s+/).filter(Boolean)
@@ -201,6 +209,27 @@ class AgentRenewal {
     }
     log.debug("Leaving AgentRenewal.use(). " + (out.code || 'Good.'));
     return out;
+  }
+
+  /**
+   * Whether a token that names no agent was issued to an OAuth client that
+   * has become one's. A register that cannot say is a yes.
+   *
+   * @param claims - the token's claims
+   * @returns true when it is no longer good
+   */
+  static former(claims: Json): boolean {
+    log.debug("Entering AgentRenewal.former().");
+    const client = String((claims && claims.client_id) || '');
+    let yes = !!client;
+    try {
+      yes = yes && require('../common/agents').recordsClient(client);
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.former(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentRenewal.former(). " + yes);
+    return yes;
   }
 
   /**
