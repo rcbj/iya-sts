@@ -26488,9 +26488,10 @@ const CODES = [
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0491',
-    summary: 'An agent\'s token request was refused because the payment ' +
-      'it names was already asked about with another amount, ' +
-      'payee, currency, session, scope or audience (#3028).',
+    summary: 'An agent\'s token request was refused because the ' +
+      'transaction it names was already asked about with another ' +
+      'operation, resource, detail, payment, session, scope or ' +
+      'audience (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0492',
     summary: 'An agent\'s token request waits: nobody has answered the ' +
@@ -26551,6 +26552,11 @@ const CODES = [
     summary: 'An answer to an agent\'s transaction was refused because ' +
       'the access token was issued to an agent\'s own OAuth ' +
       'client, or the register could not say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0505',
+    summary: 'An agent\'s token request was refused because the ' +
+      'transaction it names is an operation or a resource the ' +
+      'delegation does not list (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

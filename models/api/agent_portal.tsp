@@ -32,6 +32,11 @@ model AgentPortalTaskRow {
   `at`?: string;
 }
 
+model AgentPortalApprovalDetail {
+  `name`: string;
+  `value`: string;
+}
+
 @js(#{`description`:"One transaction an agent asks this person to approve."})
 model AgentPortalApprovalRow {
   `id`?: string;
@@ -47,7 +52,15 @@ model AgentPortalApprovalRow {
   `subject`?: string;
   @js(#{`description`:"`webauthn` needs a passkey or a security key."})
   `approval`?: "ciba" | "webauthn";
-  `paymentId`?: string;
+  @js(#{`description`:"The agent's own id for the transaction."})
+  `transactionId`?: string;
+  @js(#{`description`:"What the agent wants to do."})
+  `operation`?: string;
+  @js(#{`description`:"What it wants to do it to."})
+  `resource`?: string;
+  @js(#{`description`:"What else the agent said about it, exactly as sent."})
+  `details`?: AgentPortalApprovalDetail[];
+  @js(#{`description`:"Only a payment has a payee, an amount and a currency."})
   `payee`?: string;
   @js(#{`description`:"A decimal number as text, exactly as it is approved."})
   `amount`?: string;
@@ -183,7 +196,7 @@ model AgentPortalDelegationChanged {
     `operationId`:"getAgentApprovalTasks",
     `tags`:#["Approval tasks"],
     `summary`:"Approval tasks waiting for you",
-    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the payment, the payee, the amount and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
+    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
     `parameters`:#[
       #{
         `name`:"page",

@@ -20126,9 +20126,16 @@ token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
-it asks or spends in the same call.** The row's key is the delegation and the
-`payment_id`, so the same payment with another amount finds the first request
-and is refused, rather than putting a second question to the person. Until
+it asks or spends in the same call.** A transaction is any action: one
+operation (`actions`) on one resource (`identifier`), and a payment is the
+kind that has a payee, an amount and a currency (rcbj, 2026-12-23: general
+workflows). `coversNow()` holds both to the delegation's lists before anybody
+is asked. It reads the STORED list to know that there is a limit and the LIVE
+one to know what it is, because a delegator who lost an operation leaves an
+empty live list, which is not "no limit". The row's key is the delegation and
+the `transaction_id`, so the same transaction with anything changed finds the
+first request and is refused, rather than putting a second question to the
+person. Until
 #3028's section 12 the exchange asked and redeemed in one breath, from claims
 of the subject token, and nobody was ever asked. Three rules follow:
 

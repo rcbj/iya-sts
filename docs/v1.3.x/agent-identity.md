@@ -98,7 +98,8 @@ These checks are made in development mode and in product mode alike.
 | Execution sessions | In place |
 | Agent hosts | In place |
 | Restriction holds | In place at the token endpoints. Approvals and AuthZEN do not yet say whom the agent acts for, so there a hold on one person stops everybody's agents on that host |
-| One-transaction and standing approvals | Partly in place |
+| Approval of one transaction | In place for token exchange. GNAP cannot use a delegation that requires one yet |
+| Standing approvals | Planned |
 | Authorization through AuthZEN and XACML | Partly in place |
 | Risk facts and security events for agents | Partly in place |
 | Agent-host metrics | Planned |

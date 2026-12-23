@@ -53,9 +53,10 @@ activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
 
 **A delegation can require a person to approve each transaction.** The agent
-names the payment in its token exchange and waits. The person sees it on the
+names one action in its token exchange, such as deleting a record or paying
+an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
-so, and the approval is good for one token for exactly that payment.
+so, and the approval is good for one token for exactly that action.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the

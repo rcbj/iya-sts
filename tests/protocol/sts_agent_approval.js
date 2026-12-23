@@ -22,8 +22,8 @@
 // 3. Approved, eight exchanges at once: one token, which carries the
 //    payment, lives at most five minutes and has no refresh token.
 // 4. A replay is refused, from a new sign-in too.
-// 5. An approval covers what was shown: another payment id asks again, and
-//    another amount, payee, currency, scope or session is refused.
+// 5. An approval covers what was shown: another transaction id asks again,
+//    and any other changed member is refused.
 // 6. Denied, and withdrawn after approval: `access_denied`.
 // 7. A hold and an ended delegation stop an approved payment. The hold
 //    spends nothing.
@@ -33,6 +33,10 @@
 // 10. An unanswered request expires.
 // 11. A transaction is refused where nobody is asked, and when it is not
 //    whole.
+// 13. An action that is no payment, on a delegation that lists operations
+//    and resources: deleting one record is shown, approved and spent once.
+//    Its approval covers no other operation, resource or detail, and an
+//    operation or a resource outside the delegation asks nobody.
 // 12. The audit log says who was asked, who answered and what was spent.
 //
 // It waits a minute, the shortest time a request can be given. `local:
@@ -72,7 +76,9 @@ const BASE = ROOT + '/realm/' + REALM;
 const TOKEN_LIFETIME_S = 300;
 const SHORTEST_S = 60;
 const AT_ONCE = 8;
-const CHECKS = 38;
+const CHECKS = 52;
+
+const ACCOUNT = 'https://bank.example/accounts/1';
 
 const job = kit.counter(log);
 
@@ -87,8 +93,9 @@ function sleep(ms) {
 function payment(id, changed) {
   log.debug('Entering payment(). ' + id);
   log.debug('Leaving payment().');
-  return Object.assign({ type: 'agent_transaction', payment_id: id,
-    payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' }, changed || {});
+  return Object.assign({ type: 'agent_transaction', transaction_id: id,
+    actions: ['pay'], identifier: ACCOUNT, payee: 'Acme Ltd',
+    amount: '125.00', currency: 'EUR' }, changed || {});
 }
 
 function detailsOf(detail) {
@@ -115,13 +122,13 @@ function shows(r, error, what) {
   log.debug('Leaving shows().');
 }
 
-async function waiting(portal, paymentId) {
-  log.debug('Entering waiting(). ' + paymentId);
+async function waiting(portal, id) {
+  log.debug('Entering waiting(). ' + id);
   const r = await portal.page('/portal/agent-approvals');
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
   log.debug('Leaving waiting().');
   return r.json.rows.filter(function (row) {
-    return row.paymentId === paymentId;
+    return row.transactionId === id;
   })[0] || null;
 }
 
@@ -264,16 +271,18 @@ async function bound(w, alice, agent) {
   log.debug('Entering bound().');
   const two = await approved(w, alice, agent, 'two');
   for (const changed of [{ amount: '125.01' }, { payee: 'Acme Ltd.' },
-    { currency: 'USD' }]) {
+    { currency: 'USD' }, { actions: ['refund'] },
+    { identifier: 'https://bank.example/accounts/2' },
+    { details: { note: 'added' } }]) {
     shows(await two.go(changed), 'invalid_request',
       '5. an approval does not cover another ' + Object.keys(changed)[0]);
   }
-  shows(await two.go({ payment_id: 'two-b' }), 'authorization_pending',
-    '5. another payment id is another question');
+  shows(await two.go({ transaction_id: 'two-b' }), 'authorization_pending',
+    '5. another transaction id is another question');
   const row = await waiting(alice, 'two-b');
   const denied = await answer(alice, 'deny', row.id);
   assert.strictEqual(denied.status, HttpStatus.OK, denied.text);
-  shows(await two.go({ payment_id: 'two-b' }), 'access_denied',
+  shows(await two.go({ transaction_id: 'two-b' }), 'access_denied',
     '6. which she denies');
   const again = await answer(alice, 'approve', row.id);
   job.check('6. and cannot approve afterwards', function () {
@@ -447,6 +456,74 @@ async function notOffered(w) {
   log.debug('Leaving notOffered().');
 }
 
+// Deleting one record, under a delegation that lists what may be done.
+async function notAPayment(w, alice) {
+  log.debug('Entering notAPayment().');
+  const records = w.audience + '/records';
+  const agent = await approvedAgent(w, 'crm', {
+    operations: ['delete_record', 'read_record'] });
+  const subject = await w.signIn();
+  const act = function (changed) {
+    return w.exchange(agent.client, subject, detailsOf(
+      Object.assign({ type: 'agent_transaction', transaction_id: 'del',
+        actions: ['delete_record'], identifier: records + '/4711',
+        details: { name: 'Old <Acme>', reason: 'Copy' } }, changed || {})));
+  };
+  await kit.refusedAs(BASE, 'STS-AGENT-0505', function () {
+    return act({ transaction_id: 'no-1', actions: ['close_account'] });
+  }, saying('invalid_authorization_details'));
+  await kit.refusedAs(BASE, 'STS-AGENT-0505', function () {
+    return act({ transaction_id: 'no-1',
+      identifier: 'https://elsewhere.example/records/4711' });
+  }, saying('invalid_authorization_details'));
+  const asked = await waiting(alice, 'no-1');
+  job.check('13. an operation or a resource outside the delegation asks nobody',
+    function () {
+      assert.strictEqual(asked, null);
+    });
+  shows(await act(), 'authorization_pending', '13. deleting a record waits');
+  const row = await waiting(alice, 'del');
+  job.check('13. the portal says what, on what, and every detail',
+    function () {
+      assert.deepStrictEqual([row.operation, row.resource, row.details],
+        ['delete_record', records + '/4711',
+         [{ name: 'name', value: 'Old <Acme>' },
+          { name: 'reason', value: 'Copy' }]]);
+      assert.ok(!('payee' in row) && !('amount' in row),
+                JSON.stringify(row));
+    });
+  const drawn = await alice.draw('/portal/agent-approvals');
+  job.check('13. and draws it, escaped, with no payment', function () {
+    assert.ok(drawn.html.indexOf('Old &lt;Acme&gt;') >= 0 &&
+      drawn.html.indexOf('Old <Acme>') < 0 &&
+      drawn.html.indexOf('data-field="payee"') < 0,
+    drawn.html.slice(0, 2000));
+  });
+  const said = await answer(alice, 'approve', row.id);
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  for (const changed of [{ actions: ['read_record'] },
+    { identifier: records + '/4712' },
+    { details: { name: 'Another', reason: 'Copy' } },
+    { details: { name: 'Old <Acme>' } }]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0491', function () {
+      return act(changed);
+    }, saying('invalid_request'));
+    job.check('13. its approval is refused for ' + JSON.stringify(changed),
+      function () {});
+  }
+  const got = await act();
+  job.check('13. it is issued a token for that operation alone', function () {
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+    const claims = JSON.parse(Buffer.from(
+      got.json.access_token.split('.')[1], 'base64url').toString('utf8'));
+    assert.strictEqual(claims.authorization_details[0].identifier,
+                       records + '/4711');
+    assert.deepStrictEqual(claims.operations, ['delete_record']);
+  });
+  shows(await act(), 'invalid_grant', '13. once');
+  log.debug('Leaving notAPayment().');
+}
+
 async function audited(w, agent) {
   log.debug('Entering audited().');
   const rows = async function (action) {
@@ -457,7 +534,8 @@ async function audited(w, agent) {
   };
   const of = function (row) {
     return row.target === agent.urn &&
-      row.detail && row.detail.paymentId === 'one';
+      row.detail && row.detail.transactionId === 'one' &&
+      row.detail.operation === 'pay' && row.detail.resource === ACCOUNT;
   };
   const requested = (await rows('agent.approval.requested')).filter(of);
   const said = (await rows('agent.approval.approved')).filter(of);
@@ -497,6 +575,7 @@ async function main() {
   await askedAndSpent(w, alice, bob, agent);
   await bound(w, alice, agent);
   await stopped(w, alice, agent);
+  await notAPayment(w, alice);
   await notOffered(w);
   await inTime(w, alice, bob, bobName);
   await withPasskey(w, alice);

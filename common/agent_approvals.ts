@@ -17,15 +17,20 @@
 //   answer()   the person's approval or denial, from the portal.
 //   isApproved()  reads it for AuthZEN, and spends nothing.
 //
+// A TRANSACTION IS ANY ACTION: one operation (`actions`) on one resource
+// (`identifier`), with details the agent names. A payment is one kind of it,
+// with a payee, an amount and a currency. The operation and the resource
+// have to be the delegation's, where it lists any, before anybody is asked.
+//
 // THE ROW IS EVERY PROCESS'S (`agent_store.ts`) and its key is the
-// relationship and the payment id. So a payment is asked about once: the
-// same id with another amount, payee, session, scope or audience is a
-// mismatch and never a second request a tired person might wave through.
+// relationship and the transaction id. So a transaction is asked about once:
+// the same id with anything changed is a mismatch and never a second request
+// a tired person might wave through.
 //
 // THE HASH IS WHAT WAS SHOWN. It covers the agent, the relationship, the
-// execution session, every scope and audience of the token, and the payment
-// id, the payee, the amount and the currency. A missing field is refused
-// before anything is hashed, and nothing is filled in from the row.
+// execution session, every scope and audience of the token, and every member
+// of the transaction. A missing field is refused before anything is hashed,
+// and nothing is filled in from the row.
 //
 // ONE ANSWER AND ONE SPEND, ACROSS THE CLUSTER. Each is a claim
 // (`cluster/cluster_claims.js`) on the row's key, because two nodes can both
@@ -56,7 +61,13 @@ type Json = any;
 
 const TYPE = 'agent_transaction';
 
-const MEMBERS = ['type', 'payment_id', 'payee', 'amount', 'currency'];
+// `actions` and `identifier` are RFC 9396 section 2.2's own members.
+const MEMBERS = ['type', 'transaction_id', 'actions', 'identifier',
+                 'details', 'payee', 'amount', 'currency'];
+
+const PAYMENT = ['payee', 'amount', 'currency'];
+
+const DETAIL_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 const AMOUNT = /^(0|[1-9][0-9]{0,17})(\.[0-9]{1,8})?$/;
 
@@ -87,6 +98,9 @@ const NOBODY = 'There is nobody who can approve the transaction.';
 
 const FULL = 'Too many transactions of this delegation wait for an approval.';
 
+const OUTSIDE = 'The delegation does not cover that action on that ' +
+  'resource.';
+
 const NOT_YOURS = 'No such request is waiting for you.';
 
 const ANSWERED = 'That request has already been answered.';
@@ -103,11 +117,20 @@ const RANK: Record<State, number> = {
   pending: 0, expired: 1, approved: 2, denied: 3, cancelled: 3, spent: 4
 };
 
+/** One transaction, as its detail names it. */
 interface Transaction {
-  payment_id: string;
-  payee: string;
-  amount: string;
-  currency: string;
+  /** The caller's own id for it. */
+  transaction_id: string;
+  /** The operation: exactly one. */
+  actions: string[];
+  /** The resource it acts on. */
+  identifier: string;
+  /** What else the person has to know, by name. */
+  details?: Record<string, string>;
+  /** A payment has all three of these, and nothing else has any. */
+  payee?: string;
+  amount?: string;
+  currency?: string;
 }
 
 /** What one token would be issued for. */
@@ -204,6 +227,9 @@ interface ApprovalDeps {
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
   ended(row: ApprovalRow): Json;
+  /** Whether the delegation covers one operation on one resource. */
+  covers(relationshipId: string, operation: string,
+         resource: string): boolean;
   mail(): Json;
   audit(): Json;
   scheduler(): Json;
@@ -245,6 +271,10 @@ class AgentApprovals {
   static readonly CODE_ANSWERED = 'STS-AGENT-0500';
   static readonly CODE_UNSAVED = 'STS-AGENT-0501';
   static readonly CODE_ENDED = 'STS-AGENT-0502';
+  static readonly CODE_OUTSIDE = 'STS-AGENT-0505';
+
+  /** How many details one transaction names. */
+  static readonly DETAIL_CAP = 10;
 
   private readonly deps: ApprovalDeps;
 
@@ -278,6 +308,10 @@ class AgentApprovals {
       },
       ended: function (row: ApprovalRow): Json {
         return AgentApprovals.endedNow(row);
+      },
+      covers: function (relationshipId: string, operation: string,
+          resource: string): boolean {
+        return AgentApprovals.coversNow(relationshipId, operation, resource);
       },
       mail: function (): Json {
         return require('./mail');
@@ -318,6 +352,56 @@ class AgentApprovals {
     return out;
   }
 
+  // Whether a resource is part of one a delegation lists: an address under
+  // that address, which has no query. Both are as a URL parser writes them,
+  // so nothing climbs out with a dot segment or an escaped slash.
+  private static beneath(value: string, listed: string): boolean {
+    helpers.log.debug("Entering AgentApprovals.beneath().");
+    const base = listed.replace(/\/$/, '');
+    let yes = /^https?:\/\/[^?#]+$/.test(base) &&
+      value.indexOf(base + '/') === 0 && !/%2f|%5c/i.test(value);
+    try {
+      yes = yes && new URL(value).href === value &&
+        new URL(base + '/').href === base + '/';
+    } catch (e) {
+      helpers.log.debug("Caught in AgentApprovals.beneath(): " +
+        ((e && (e as Error).message) || e));
+      yes = false;
+    }
+    helpers.log.debug("Leaving AgentApprovals.beneath(). " + yes);
+    return yes;
+  }
+
+  // Whether a delegation covers one operation on one resource. A list it was
+  // granted without is its parent's, up the chain, and limits nothing only
+  // where no link has one. The link's STORED list says that it is limited
+  // and its live one says to what, so a delegator who no longer holds an
+  // operation cannot be read as one who was never limited.
+  private static coversNow(relationshipId: string, operation: string,
+      resource: string): boolean {
+    helpers.log.debug("Entering AgentApprovals.coversNow().");
+    const register = require('./agent_delegations');
+    const within = function (key: string, value: string): boolean {
+      let link = register.read(relationshipId);
+      while (link.ok === true && link.relationship[key].length === 0 &&
+             link.relationship.parent) {
+        link = register.read(link.relationship.parent);
+      }
+      const live = link.ok === true && link.relationship[key].length
+        ? register.liveById(link.relationship.id) : link;
+      return live.ok === true && (live === link ||
+        live.relationship[key].some(function (one: string) {
+          return one === value ||
+            (key === 'resources' && AgentApprovals.beneath(value, one));
+        }));
+    };
+    // Asked first: it refuses a chain that has ended, or that has no end.
+    const yes = register.liveById(relationshipId).ok === true &&
+      within('operations', operation) && within('resources', resource);
+    helpers.log.debug("Leaving AgentApprovals.coversNow(). " + yes);
+    return yes;
+  }
+
   /**
    * Whether this relationship issues only on an approval.
    *
@@ -335,7 +419,8 @@ class AgentApprovals {
   }
 
   /**
-   * Reads one `agent_transaction` detail. Every member is required, and one
+   * Reads one `agent_transaction` detail. An operation and a resource are
+   * required, the three members of a payment come together, and a member
    * this service does not know is refused, because nobody would be shown it.
    *
    * @param detail - the `authorization_details` entry
@@ -354,24 +439,63 @@ class AgentApprovals {
     const unknown = Object.keys(d).filter(function (name) {
       return MEMBERS.indexOf(name) < 0;
     });
+    // One member of a payment asks for the other two.
+    const paying = PAYMENT.some(function (name) {
+      return d[name] !== undefined;
+    });
     let error = '';
     if (d.type !== TYPE || unknown.length) {
       error = 'An ' + TYPE + ' detail has the members ' +
         MEMBERS.join(', ') + ' and no other.';
-    } else if (!plain(d.payment_id, 128)) {
-      error = 'payment_id must be 1 to 128 printable characters.';
-    } else if (!plain(d.payee, 256)) {
+    } else if (!plain(d.transaction_id, 128)) {
+      error = 'transaction_id must be 1 to 128 printable characters.';
+    } else if (!Array.isArray(d.actions) || d.actions.length !== 1 ||
+        !plain(d.actions[0], 128)) {
+      error = 'actions must be a list of one operation, of 1 to 128 ' +
+        'printable characters.';
+    } else if (!plain(d.identifier, 512)) {
+      error = 'identifier must be the resource, in 1 to 512 printable ' +
+        'characters.';
+    } else if (d.details !== undefined && !this.readDetails(d.details, plain)) {
+      error = 'details must be an object of 1 to ' +
+        AgentApprovals.DETAIL_CAP + ' members. A name is a letter and up to ' +
+        '63 letters, digits, "_", "." or "-", and not a member of a payment. ' +
+        'A value is a string of 1 to 256 printable characters.';
+    } else if (paying && !plain(d.payee, 256)) {
       error = 'payee must be 1 to 256 printable characters.';
-    } else if (typeof d.amount !== 'string' || !AMOUNT.test(d.amount)) {
+    } else if (paying && (typeof d.amount !== 'string' ||
+        !AMOUNT.test(d.amount))) {
       error = 'amount must be a decimal number in a string, such as ' +
         '"125.00".';
-    } else if (typeof d.currency !== 'string' || !CURRENCY.test(d.currency)) {
+    } else if (paying && (typeof d.currency !== 'string' ||
+        !CURRENCY.test(d.currency))) {
       error = 'currency must be three capital letters (ISO 4217).';
     }
     log.debug("Leaving AgentApprovals.readTransaction(). " + !error);
-    return error ? { error: error } : { transaction: {
-      payment_id: d.payment_id, payee: d.payee, amount: d.amount,
-      currency: d.currency } };
+    return error ? { error: error } : { transaction: Object.assign(
+      { transaction_id: d.transaction_id, actions: d.actions.slice(),
+        identifier: d.identifier },
+      d.details === undefined ? {} : { details: Object.assign({}, d.details) },
+      paying ? { payee: d.payee, amount: d.amount,
+                        currency: d.currency } : {}) };
+  }
+
+  // Whether these are details a person can be shown. A name that reads like
+  // a member of a payment would show a payment that is none.
+  private readDetails(details: Json,
+      plain: (value: Json, longest: number) => boolean): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.readDetails().");
+    const names = details && typeof details === 'object' &&
+      !Array.isArray(details) ? Object.keys(details) : [];
+    const whole = names.length > 0 &&
+      names.length <= AgentApprovals.DETAIL_CAP &&
+      names.every(function (name) {
+        return DETAIL_NAME.test(name) && plain(details[name], 256) &&
+          PAYMENT.indexOf(name.toLowerCase()) < 0;
+      });
+    log.debug("Leaving AgentApprovals.readDetails(). " + whole);
+    return whole;
   }
 
   /**
@@ -412,7 +536,10 @@ class AgentApprovals {
     // JSON keeps the fields apart: no value can run into the next one.
     const out = stsCrypto.digest('sha256', JSON.stringify([TYPE, 1,
       party.identity, b.relationshipId, b.sessionId, scopes, audiences,
-      t.payment_id, t.payee, t.amount, t.currency]), 'base64url');
+      t.transaction_id, t.actions[0], t.identifier,
+      Object.entries(t.details || {}).sort(function (x, y) {
+        return x[0] < y[0] ? -1 : 1;
+      }), t.payee ? [t.payee, t.amount, t.currency] : null]), 'base64url');
     log.debug("Leaving AgentApprovals.transactionHash().");
     return out;
   }
@@ -493,8 +620,13 @@ class AgentApprovals {
       target: row.agentId, outcome: outcome, summary: summary,
       detail: { approvalId: row.id, relationshipId: row.relationshipId,
                 sessionId: row.sessionId, transactionHash: row.hash,
-                paymentId: row.transaction.payment_id,
-                asked: row.asked.join(', '), answeredBy: row.answeredBy }
+                transactionId: row.transaction.transaction_id,
+                operation: row.transaction.actions[0],
+                resource: row.transaction.identifier,
+                asked: row.asked.join(', '), answeredBy: row.answeredBy,
+                ...(row.transaction.payee ? { payee: row.transaction.payee,
+                  amount: row.transaction.amount,
+                  currency: row.transaction.currency } : {}) }
     }, code ? { errorCode: code } : {}));
     require('./agent_correlation').append(row.sessionId, 'approval', row.id);
     log.debug("Leaving AgentApprovals.record().");
@@ -532,8 +664,15 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.settle(). Incomplete.");
       return this.refuse(AgentApprovals.CODE_NO_TRANSACTION, NO_TRANSACTION);
     }
+    // Before anybody is asked, and again before anything is spent.
+    if (!this.deps.covers(asked.relationshipId, asked.transaction.actions[0],
+                          asked.transaction.identifier)) {
+      log.debug("Leaving AgentApprovals.settle(). Outside the delegation.");
+      return this.refuse(AgentApprovals.CODE_OUTSIDE, OUTSIDE,
+                         'invalid_authorization_details');
+    }
     const key = stsCrypto.digest('sha256', JSON.stringify(
-      [asked.relationshipId, asked.transaction.payment_id]), 'base64url');
+      [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
     const row = store.get(key);
     let out: Json;
     if (!row || row.expiresAt + RETAIN_MS <= now()) {
@@ -594,7 +733,7 @@ class AgentApprovals {
       log.debug("Leaving AgentApprovals.ask(). Nobody.");
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
     }
-    // The wait above let another request for the same payment write it.
+    // The wait above let another request for the same transaction write it.
     const already = store.get(key);
     if (already && already.expiresAt + RETAIN_MS > at) {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
@@ -846,14 +985,20 @@ class AgentApprovals {
   // What a person is shown.
   private view(row: ApprovalRow): Json {
     const { log } = this.deps;
+    const t = row.transaction;
     log.debug("Entering AgentApprovals.view().");
     log.debug("Leaving AgentApprovals.view().");
     return {
       id: row.id, state: row.state, agentId: row.agentId,
       relationshipId: row.relationshipId, sessionId: row.sessionId,
       subject: row.subject, approval: row.approval,
-      paymentId: row.transaction.payment_id, payee: row.transaction.payee,
-      amount: row.transaction.amount, currency: row.transaction.currency,
+      transactionId: t.transaction_id, operation: t.actions[0],
+      resource: t.identifier,
+      details: Object.keys(t.details || {}).map(function (name) {
+        return { name: name, value: t.details[name] };
+      }),
+      ...(t.payee ? { payee: t.payee, amount: t.amount,
+                      currency: t.currency } : {}),
       scopes: row.scopes.slice(), audiences: row.audiences.slice(),
       risk: row.risk, answeredBy: row.answeredBy,
       at: new Date(row.askedAt).toISOString(),

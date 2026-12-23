@@ -321,7 +321,8 @@ async function approvalOf(t, relationship, hostId) {
     return approvals.settle({ agentId: AGENT,
       sessionId: opened.session.id,
       relationshipId: relationship.id, scopes: [READ], audiences: [PAY],
-      transaction: { payment_id: 'hold-3028', payee: 'Contractor',
+      transaction: { transaction_id: 'hold-3028', actions: ['pay'],
+                     identifier: PAY, payee: 'Contractor',
                      amount: '400.00', currency: 'USD' },
       approval: 'ciba', subject: PERSON, risk: 'LOW',
       refusal: function () {

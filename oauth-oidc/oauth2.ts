@@ -9640,7 +9640,10 @@ class OAuth2Server {
       };
     }
     log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). Spent.");
-    return Object.assign({}, finished, { approved: true, renewable: false });
+    // The token names the operation that was approved, and no other of the
+    // delegation's.
+    return Object.assign({}, finished, { approved: true, renewable: false,
+      operations: named.transaction.actions.slice() });
   }
 
   /**

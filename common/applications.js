@@ -7367,7 +7367,7 @@ function gnapMtlsTrustProblem(attribute, value) {
 // ---------------------------------------------------------------------------
 /**
  * The RFC 9396 authorization details types this service defines itself.
- * `agent_transaction` (#3028) is the payment an agent asks a person to
+ * `agent_transaction` (#3028) is the action an agent asks a person to
  * approve, read by `agent_approvals.ts` and taken only in a token exchange.
  */
 const AUTHORIZATION_DETAILS_BUILT_IN = ['openid_credential',

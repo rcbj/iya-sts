@@ -4,8 +4,8 @@ title: "Agent approvals"
 
 # Agent approvals
 
-> **Draft for 1.3.0.** Approvals are partly in place. The portal's approval
-> queue and the checks marked *(planned)* are still being built.
+> **Draft for 1.3.0.** Approval of one transaction is in place. What is marked
+> *(planned)* is still being built.
 > [Agent identity](agent-identity.md#status) lists the state of each part.
 
 Some actions should wait for a person. A delegation can say so with
@@ -17,21 +17,39 @@ Some actions should wait for a person. A delegation can say so with
 | `ciba` | A person approves the action |
 | `webauthn` | A person approves it with a passkey or a security key |
 
-The request travels over [CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10): the agent asks, the person answers
-on their own device, and the agent never handles their credential.
-
 ## One transaction
 
-This is the default in every realm. An approval is for one action, and it is
-spent once. It is bound to the agent, the delegation, the session, the
-resource, the operation and the transaction, the amount and payee included. A
-different payment is a different approval.
+This is the default in every realm. The agent names one action in its token
+exchange, waits while a person decides, and then gets one token for it.
 
-An approval is refused when it has expired, was rejected, was already spent,
-or was answered by somebody who was not asked. **An agent cannot approve its
-own action**, with its own client or any other credential bound to it.
+1. The agent sends `authorization_details` with the operation, the resource
+   and whatever else the person should know. That can be deleting a record,
+   sending a contract or paying an invoice. The members are in
+   [Approving one transaction](agents.md#approving-one-transaction).
+2. The answer is `authorization_pending`, and a person is asked.
+3. The person signs in to the user portal and opens **Agent approvals**. The
+   page shows the agent, whom it acts for, the operation, the resource, every
+   detail as the agent sent it, the permissions, the risk and the time left.
+   A payment also shows its payee, amount and currency.
+4. The agent repeats its request. Once approved, it is issued one short token.
 
-### Who is asked *(planned)*
+The agent never handles the person's credential, and the realm's
+[CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10) setting
+does not matter: `ciba` is the name of the kind only.
+
+An approval is for one action, and it is spent once. It is bound to the agent,
+the delegation, the session, the operation, the resource and every detail.
+Anything different is another action, and needs another approval.
+
+An approval is refused when it has expired, was denied, was already spent, or
+was answered by somebody who was not asked. **An agent cannot approve its own
+action**, with its own client or any other credential bound to it.
+
+**A transaction id is asked about once.** The same id is not put to anybody
+again until 24 hours after its request expired, even when it was denied. An
+agent cannot repeat a question until somebody says yes.
+
+### Who is asked
 
 The person who made the delegation is asked. When a group, an application or
 another agent made it, that is the person at the start of the chain, or the
@@ -39,16 +57,20 @@ sponsor when the sponsor is a person.
 
 When that person is not available, everybody in the group with an email
 address in the directory is asked, and the first answer decides. Not available
-means that the account is disabled, or that nobody answered in time. With
-nobody to ask, the action is refused.
+means that the account is disabled, or that nobody answered in the first half
+of the time. With nobody to ask, the action is refused.
 
 The mail only says that something is waiting. The answer is given signed in.
+
+Approving needs a sign-in of the last five minutes, and with `webauthn` one
+with a passkey or a security key. An approval that the agent has not used yet
+can be withdrawn on the same page.
 
 ### What an approval does not do
 
 Approving does not widen the delegation. An action outside it stays refused.
 
-## A recurring activity
+## A recurring activity *(planned)*
 
 Asking every Friday about the same payment teaches people to press *Approve*
 without reading. A standing approval covers one recurring activity instead:

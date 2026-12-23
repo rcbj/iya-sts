@@ -57,6 +57,25 @@ class AgentApprovalPages {
   }
 
   /**
+   * The details the agent sent, in a table of their own: a name the agent
+   * chose is never read as one of the lines this service wrote.
+   *
+   * @param row - the request
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static details(row: Json, t: Json): string {
+    const rows: Json[] = row.details || [];
+    return rows.length ? '<h4>' + t.html('portalAgents.approvals.details') +
+      '</h4><table class="agent-details">' +
+      rows.map(function (one: Json): string {
+        return '<tr><td><code>' + kit.esc(one.name) + '</code></td>' +
+          '<td data-detail="' + kit.esc(one.name) + '">' +
+          kit.esc(one.value) + '</td></tr>';
+      }).join('') + '</table>' : '';
+  }
+
+  /**
    * One transaction: exactly what an approval of it covers.
    *
    * @param row - the request
@@ -72,10 +91,15 @@ class AgentApprovalPages {
     };
     const waiting = row.state === 'pending';
     return '<div class="card agent-approval" data-id="' + kit.esc(row.id) +
-      '"><h3>' + t.html('portalAgents.approvals.pay', {
-        amount: row.amount, currency: row.currency, payee: row.payee }) +
+      '"><h3>' + (row.payee ? t.html('portalAgents.approvals.pay', {
+        amount: row.amount, currency: row.currency, payee: row.payee })
+        : t.html('portalAgents.approvals.act', {
+          operation: row.operation, resource: row.resource })) +
       '</h3><table>' +
-      line('payment', row.paymentId) +
+      line('operation', row.operation) + line('resource', row.resource) +
+      (row.payee ? line('payee', row.payee) +
+        line('amount', row.amount) + line('currency', row.currency) : '') +
+      line('transaction', row.transactionId) +
       line('agent', row.agentName
         ? row.agentName + ' (' + row.agentId + ')' : row.agentId) +
       line('for', row.subject) + line('scopes', row.scopes) +
@@ -85,6 +109,7 @@ class AgentApprovalPages {
         { level: String(row.risk || '') })) +
       line('when', t.date(Date.parse(row.at))) +
       line('expires', t.date(Date.parse(row.expiresAt))) + '</table>' +
+      AgentApprovalPages.details(row, t) +
       (waiting ? '' : '<p class="sub">' +
         t.html('portalAgents.approvals.waitingForAgent',
           { by: row.answeredBy }) + '</p>') +
