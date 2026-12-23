@@ -74,7 +74,7 @@ const DAY_MS = 86400000;
 const DAYS = 90;
 const RUNS = 100;
 const AT_ONCE = 8;
-const CHECKS = 55;
+const CHECKS = 60;
 const NO_ACCESS = 50;
 
 const job = kit.counter(log);
@@ -332,7 +332,9 @@ async function whoWrites(w, weak) {
   const client = ldapjs.createClient({ url: process.env.STS_LDAPS_URL ||
     'ldaps://' + host + ':' + (process.env.STS_LDAPS_PORT || 636),
   reconnect: false, timeout: 20000, connectTimeout: 15000,
-  tlsOptions: { rejectUnauthorized: true, servername: host } });
+  // Verified where the launcher has the run verify; `sts_ldaps.js` asserts it.
+  tlsOptions: { servername: host, rejectUnauthorized:
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' } });
   client.on('error', function (e) {
     // The operation in flight reports it.
     log.debug('The LDAP client emitted an error: ' + e.message);
