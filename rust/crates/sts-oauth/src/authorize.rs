@@ -1743,6 +1743,12 @@ impl AuthorizationEndpoint {
             json!({ "ok": false, "reason": reason, "params": params,
                     "why": why })
         };
+        // Said once the signature held (#1330): what the hint names is
+        // this service's own word then, and a caller's until then.
+        let signed = |mut refusal: Json| {
+            refusal["signatureVerified"] = json!(true);
+            refusal
+        };
         let parts: Vec<&str> = hint.split('.').collect();
         if parts.len() == 5 {
             return refused("encrypted", json!({}), "the id_token_hint is encrypted (a JWE), and this service reads only the signed ID Token it issued — send that, as section 3.1.2.1 has the client do.".into());
@@ -1832,7 +1838,7 @@ impl AuthorizationEndpoint {
         .issuer_for(&ask.base);
         let iss = s(claims.get("iss"));
         if iss != issuer {
-            return refused(
+            return signed(refused(
                 if iss.is_empty() { "noIssuer" } else { "issuer" },
                 json!({ "iss": iss, "issuer": issuer }),
                 format!(
@@ -1844,7 +1850,7 @@ impl AuthorizationEndpoint {
                     },
                     issuer
                 ),
-            );
+            ));
         }
         let audiences: Vec<String> = match claims.get("aud") {
             Some(Json::Array(l)) => l.iter().map(|a| s(Some(a))).collect(),
@@ -1852,7 +1858,7 @@ impl AuthorizationEndpoint {
             None => Vec::new(),
         };
         if !audiences.iter().any(|a| a == client_id) {
-            return refused(
+            return signed(refused(
                 "audience",
                 json!({ "aud": audiences.join(", "), "client": client_id }),
                 format!(
@@ -1862,18 +1868,18 @@ impl AuthorizationEndpoint {
                     ),
                     client_id
                 ),
-            );
+            ));
         }
         let typ = s(header.get("typ")).to_ascii_lowercase();
         if claims.get("events").is_some()
             || typ.contains("logout+jwt")
             || typ.contains("at+jwt")
         {
-            return refused(
+            return signed(refused(
                 "signature",
                 json!({}),
                 "the id_token_hint is not an ID Token.".into(),
-            );
+            ));
         }
         json!({ "ok": true, "sub": s(claims.get("sub")), "claims": claims })
     }
