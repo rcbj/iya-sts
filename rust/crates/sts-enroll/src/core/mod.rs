@@ -16,20 +16,18 @@
 //! | this file | the shapes, `resolveEntry()`, the authentication doors, `authorizeTarget()`, the profiles and an application's own rules, the transport rule and the throttles |
 //! | [`csr`] | `parseCsr()` and `pki.csrProofOfPossession()` |
 //! | [`issue`] | `targetFromRequest()`, `namesFor()`, `subjectFor()`, `issue()`, `issueWithServerKey()`, `findEnrolled()`, `revokeEnrolled()`, the records on an entry |
+//! | `devices` | `issueForDevice()`, `authorizeDevice()`, `attestationFreshness()` |
 //! | [`credentials`] | the EAB key and the SCEP challenge, host names |
 //! | [`trust`] | `pki.verifyLeaf()` and `authenticatePresentedCertificate()` |
 //!
-//! **NOT PORTED, AND HOW RUST ANSWERS MEANWHILE**: the `device` profile
-//! (`issueForDevice()` — no device register is in the runtime yet; asked
-//! for it, the core refuses with Node's `STS-DEVICE-0025` sentence for a
-//! family that does not issue it, and EST/SCEP answer it with
-//! `STS-ENROLL-0011`'s "no directory" refusal); cells (`credentialId()`
+//! **NOT PORTED, AND HOW RUST ANSWERS MEANWHILE**: cells (`credentialId()`
 //! stamps nothing, as a single-cell Node service stamps nothing); the
 //! cluster-SHARED throttle windows (`throttledShared()` is the local
 //! window here, as `sharesThrottle()` is false where no store shares one).
 
 pub mod credentials;
 pub mod csr;
+mod devices;
 pub mod issue;
 pub mod trust;
 
@@ -47,8 +45,8 @@ use sts_pki::authority::Authority;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::ports::{
-    Applications, Audit, CertificateFields, Entries, EntryRead, IssuanceGate,
-    Monitor, Passwords, Roster, Signals,
+    Applications, Audit, CertificateFields, Devices, Entries, EntryRead,
+    IssuanceGate, Monitor, Passwords, Roster, Signals,
 };
 
 /// The three enrollment families.
@@ -292,6 +290,7 @@ pub struct CoreDeps {
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub limits: Arc<RateLimiter>,
     pub crypto: Arc<CryptoPool>,
+    pub devices: Arc<dyn Devices>,
 }
 
 /// The core (`CertEnrollment`).

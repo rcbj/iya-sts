@@ -606,20 +606,8 @@ impl Turn<'_> {
         let Some(record) =
             relationship(&self.fed.shared, &id).filter(material::has_metadata)
         else {
-            let why = format!(
-                "There is no SAML or WS-Federation service-provider-side \
-                 relationship called \"{id}\". An OpenID Connect \
-                 relationship publishes its encryption key at {}/{{id}} \
-                 instead, and a plain OAuth 2.0 one publishes nothing.",
-                surface::path("jwks")
-            );
-            self.named = id;
-            return Err(Refused::new(
-                404,
-                codes::STS_FED_0003,
-                "No such metadata",
-                why,
-            ));
+            let out = self.pages().no_metadata(&id);
+            return Ok(sts_http::mark(out, codes::STS_FED_0003));
         };
         let deps = self.deps();
         let signing = if record.protocol() == "wsfed" {

@@ -42,18 +42,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetDevices
-        | Operation::CreateDevice
-        | Operation::UpdateDevice
-        | Operation::RemoveDevice
-        | Operation::AddDeviceKey
-        | Operation::RemoveDeviceKey
-        | Operation::SetDeviceCompliance
-        | Operation::SetDeviceStatus
-        | Operation::ReportDeviceCompliance
-        | Operation::GetDevicesMonitor
-        | Operation::GetServiceAccounts
-        | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler
@@ -69,41 +57,22 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
         | Operation::GetUserAppPasswords
-        | Operation::GetUserDevices
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
-        | Operation::GetUserVerifications
-        | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
-        | Operation::SetUserAttribute
-        | Operation::AddUserAttributeValue
-        | Operation::RemoveUserAttributeValue
-        | Operation::UpdateUserFields
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
-        | Operation::SetUserServiceAccount
-        | Operation::AddServiceAccountOwner
-        | Operation::RemoveServiceAccountOwner
-        | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
-        | Operation::SetUserNotDelegated
-        | Operation::SetUserMayAct
-        | Operation::SetUserDelegationSemantics
-        | Operation::RemoveUserDevice
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
         | Operation::DeactivateUserPublishedDid
-        | Operation::RecordUserVerification
-        | Operation::RemoveUserVerification
-        | Operation::LinkUserFederation
-        | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
@@ -116,7 +85,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectoryRoles
         | Operation::GetDirectoryPolicies
         | Operation::GetDirectoryPeps
-        | Operation::GetDirectoryDevices
         | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
         | Operation::GetSamlAssertions
@@ -140,19 +108,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::DiscoverFederationSignals
-        | Operation::CreateFederationSignalsStream
-        | Operation::ReadFederationSignalsStream
-        | Operation::UpdateFederationSignalsStream
-        | Operation::ReplaceFederationSignalsStream
-        | Operation::DeleteFederationSignalsStream
-        | Operation::ReadFederationSignalsStatus
-        | Operation::VerifyFederationSignalsStream
-        | Operation::PollFederationSignals
-        | Operation::SetFederationSignalsStatus
-        | Operation::AddFederationSignalsSubject
-        | Operation::RemoveFederationSignalsSubject
-        | Operation::UnblockFederationSignals
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::EnableApplicationFga
@@ -163,53 +118,7 @@ macro_rules! not_yet_ported {
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
         | Operation::ImportApplicationLdif
-        | Operation::GetXacml
-        | Operation::GetXacmlPolicies
-        | Operation::GetXacmlEditor
-        | Operation::GetXacmlDecision
-        | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
-        | Operation::CreateXacmlPolicy
-        | Operation::ImportXacmlAlfa
-        | Operation::EnableXacmlPolicy
-        | Operation::DisableXacmlPolicy
-        | Operation::SetXacmlRootPolicy
-        | Operation::DeleteXacmlPolicy
-        | Operation::EditXacmlPolicy
-        | Operation::AddXacmlRule
-        | Operation::EditXacmlMatch
-        | Operation::RemoveXacmlNode
-        | Operation::AddXacmlTargetClause
-        | Operation::AddXacmlAlternative
-        | Operation::AddXacmlMatch
-        | Operation::EditXacmlRule
-        | Operation::AddXacmlCondition
-        | Operation::SetXacmlApply
-        | Operation::SetXacmlValue
-        | Operation::SetXacmlDesignator
-        | Operation::SetXacmlVariable
-        | Operation::AddXacmlArgument
-        | Operation::EditXacmlApply
-        | Operation::EditXacmlValue
-        | Operation::EditXacmlDesignator
-        | Operation::AddXacmlRuleObligation
-        | Operation::AddXacmlPolicyObligation
-        | Operation::AddXacmlRuleAdvice
-        | Operation::AddXacmlPolicyAdvice
-        | Operation::EditXacmlObligation
-        | Operation::AddXacmlAssignment
-        | Operation::AddXacmlPolicyToSet
-        | Operation::AddXacmlPolicySetToSet
-        | Operation::AddXacmlPolicyReference
-        | Operation::AddXacmlPolicySetReference
-        | Operation::EditXacmlReference
-        | Operation::AddXacmlVariable
-        | Operation::RenameXacmlVariable
-        | Operation::SetXacmlExpressionSelector
-        | Operation::EditXacmlSelector
-        | Operation::SetXacmlExpressionFunction
-        | Operation::EditXacmlFunctionReference
-        | Operation::EditXacmlAssignment
         | Operation::DisableXacmlPep
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep
@@ -237,10 +146,6 @@ macro_rules! not_yet_ported {
         | Operation::PairKerberosTrust
         | Operation::GetErrorCodes
         | Operation::GetUsedAssertions
-        | Operation::GetDelegation
-        | Operation::GetDelegationUser
-        | Operation::GetDelegationApplication
-        | Operation::GetDelegationPolicy
         | Operation::GetPermissions
         | Operation::GetPermissionGroups
         | Operation::GetPolicyTransfer
@@ -344,22 +249,13 @@ macro_rules! not_yet_ported {
         | Operation::SendAccountCommand
         | Operation::SendTenantCommand
         | Operation::RetryCommandDelivery
-        | Operation::GetPartnerSignals
         | Operation::GetMalwareScanning
         | Operation::TestMalwareScanning
         | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
-        | Operation::GetDelegationMap
         | Operation::GetFederationMap
-        | Operation::GetDelegationCluster
-        | Operation::GetDelegationAllowed
-        | Operation::GetDelegationSettings
-        | Operation::GetDelegationChain
-        | Operation::GetConsoleDelegationUser
-        | Operation::GetConsoleDelegationApplication
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::GetNewDeviceForm
         | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser

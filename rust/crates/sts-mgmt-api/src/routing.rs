@@ -121,6 +121,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetUserPassword
         | Operation::ResetUserPassword
         | Operation::IssuePasswordResetLink
+        | Operation::IssueActivationLink
+        | Operation::SetUserServiceAccount
+        | Operation::AddServiceAccountOwner
+        | Operation::RemoveServiceAccountOwner
+        | Operation::SetServiceAccountDestination
+        | Operation::SetUserAttribute
+        | Operation::AddUserAttributeValue
+        | Operation::RemoveUserAttributeValue
+        | Operation::UpdateUserFields
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserSecurityKey
@@ -193,6 +202,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::CreateRole
         | Operation::RevokeAdminRole
         | Operation::GetDirectoryEntries
+        | Operation::GetDirectoryDevices
         | Operation::GetDirectoryService
         | Operation::GetAudit
         | Operation::GetSessions
@@ -207,6 +217,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
+        | Operation::GetServiceAccounts
         | Operation::SetOwnerProtected
         | Operation::GetNewRoleForm
         | Operation::SetRoleMembershipMode
@@ -254,7 +265,53 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SavePostLoginPolicy
         | Operation::ResetPostLoginPolicy
         | Operation::GetPolicies
-        | Operation::GetConfigDump => Some(Handler::View),
+        | Operation::GetConfigDump
+        | Operation::GetXacml
+        | Operation::GetXacmlPolicies
+        | Operation::GetXacmlEditor
+        | Operation::GetXacmlDecision
+        | Operation::GetXacmlMonitor
+        | Operation::CreateXacmlPolicy
+        | Operation::ImportXacmlAlfa
+        | Operation::EnableXacmlPolicy
+        | Operation::DisableXacmlPolicy
+        | Operation::SetXacmlRootPolicy
+        | Operation::DeleteXacmlPolicy
+        | Operation::EditXacmlPolicy
+        | Operation::AddXacmlRule
+        | Operation::EditXacmlMatch
+        | Operation::RemoveXacmlNode
+        | Operation::AddXacmlTargetClause
+        | Operation::AddXacmlAlternative
+        | Operation::AddXacmlMatch
+        | Operation::EditXacmlRule
+        | Operation::AddXacmlCondition
+        | Operation::SetXacmlApply
+        | Operation::SetXacmlValue
+        | Operation::SetXacmlDesignator
+        | Operation::SetXacmlVariable
+        | Operation::AddXacmlArgument
+        | Operation::EditXacmlApply
+        | Operation::EditXacmlValue
+        | Operation::EditXacmlDesignator
+        | Operation::AddXacmlRuleObligation
+        | Operation::AddXacmlPolicyObligation
+        | Operation::AddXacmlRuleAdvice
+        | Operation::AddXacmlPolicyAdvice
+        | Operation::EditXacmlObligation
+        | Operation::AddXacmlAssignment
+        | Operation::AddXacmlPolicyToSet
+        | Operation::AddXacmlPolicySetToSet
+        | Operation::AddXacmlPolicyReference
+        | Operation::AddXacmlPolicySetReference
+        | Operation::EditXacmlReference
+        | Operation::AddXacmlVariable
+        | Operation::RenameXacmlVariable
+        | Operation::SetXacmlExpressionSelector
+        | Operation::EditXacmlSelector
+        | Operation::SetXacmlExpressionFunction
+        | Operation::EditXacmlFunctionReference
+        | Operation::EditXacmlAssignment => Some(Handler::View),
         Operation::GetTlsConnection => Some(Handler::TlsConnection),
         Operation::CreateGroup
         | Operation::AddGroupMember
@@ -403,6 +460,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::LinkUserFederation
+        | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
         | Operation::AddFederationValue
@@ -413,6 +472,20 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RegisterAtFederationPartner
         | Operation::RotateFederationKey
         | Operation::DeleteFederationRelationship
+        | Operation::DiscoverFederationSignals
+        | Operation::CreateFederationSignalsStream
+        | Operation::ReadFederationSignalsStream
+        | Operation::UpdateFederationSignalsStream
+        | Operation::ReplaceFederationSignalsStream
+        | Operation::DeleteFederationSignalsStream
+        | Operation::ReadFederationSignalsStatus
+        | Operation::VerifyFederationSignalsStream
+        | Operation::PollFederationSignals
+        | Operation::SetFederationSignalsStatus
+        | Operation::AddFederationSignalsSubject
+        | Operation::RemoveFederationSignalsSubject
+        | Operation::UnblockFederationSignals
+        | Operation::GetPartnerSignals
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
@@ -431,6 +504,20 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UploadApplicationWsTrustDecryptionKey
         | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetSamlIdpInitiatedApplications
+        | Operation::SetUserNotDelegated
+        | Operation::SetUserMayAct
+        | Operation::SetUserDelegationSemantics
+        | Operation::GetDelegation
+        | Operation::GetDelegationUser
+        | Operation::GetDelegationApplication
+        | Operation::GetDelegationPolicy
+        | Operation::GetDelegationMap
+        | Operation::GetDelegationCluster
+        | Operation::GetDelegationAllowed
+        | Operation::GetDelegationSettings
+        | Operation::GetDelegationChain
+        | Operation::GetConsoleDelegationUser
+        | Operation::GetConsoleDelegationApplication
         | Operation::GetCredentialStatus
         | Operation::SuspendCredential
         | Operation::ReinstateCredential
@@ -441,7 +528,24 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
-        | Operation::PopulateDirectory => Some(Handler::Family),
+        | Operation::PopulateDirectory
+        | Operation::GetDevices
+        | Operation::CreateDevice
+        | Operation::UpdateDevice
+        | Operation::RemoveDevice
+        | Operation::AddDeviceKey
+        | Operation::RemoveDeviceKey
+        | Operation::SetDeviceCompliance
+        | Operation::SetDeviceStatus
+        | Operation::ReportDeviceCompliance
+        | Operation::GetDevicesMonitor
+        | Operation::GetDeviceRegistration
+        | Operation::GetUserDevices
+        | Operation::RemoveUserDevice
+        | Operation::GetUserVerifications
+        | Operation::RecordUserVerification
+        | Operation::RemoveUserVerification
+        | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
         | Operation::PostAdminTransactionsRevoke
@@ -474,7 +578,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/token-lifetimes/:action"
         | "/admin-api/logout/:action"
         | "/admin-api/consent/:action"
-        | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
+        | "/admin-api/userinfo-claims/:action"
+        | "/admin-api/xacml/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
@@ -499,7 +604,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/agents/:action"
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
-        | "/admin-api/saml2/:action" => Some(Handler::Family),
+        | "/admin-api/saml2/:action"
+        | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }
 }

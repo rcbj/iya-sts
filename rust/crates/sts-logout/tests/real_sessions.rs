@@ -146,6 +146,15 @@ impl Gate for Plain {
     fn device_requirement(&self) -> Vec<String> {
         Vec::new()
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 impl CredentialChecks for Plain {
@@ -378,7 +387,7 @@ fn world_at(product: bool, later_ms: i64) -> World {
         backchannel: unported.clone(),
         wsfed: unported.clone(),
         saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
-        federation_slo: unported.clone(),
+        federation_slo: Arc::new(sts_logout::wiring::FederationSlot::default()),
         oauth2: Arc::new(sts_logout::codes::Codes {
             grants: grants.clone(),
             keys: IdentityKeys { people },

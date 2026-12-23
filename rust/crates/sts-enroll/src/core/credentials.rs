@@ -30,6 +30,10 @@ use super::{
 /// How long an EAB key's claim is held — see `bind_eab_once()`.
 const EAB_CLAIM_TTL_MS: f64 = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
+/// CAEP's `credential_type` for an EAB key, which CAEP has no name for:
+/// this service's own URN (`ssf/account_signals.ts`).
+const EAB_CREDENTIAL_TYPE: &str = "urn:iya:sts:credential-type:acme-eab-key";
+
 /// `findEab()`'s answer.
 #[derive(Debug, Clone)]
 pub struct FoundEab {
@@ -154,7 +158,7 @@ impl Core {
         self.d.signals.credential_changed(&json!({
             "username": if entry.kind == "person" { entry.id.clone() } else { String::new() },
             "application": if entry.kind == "application" { entry.id.clone() } else { String::new() },
-            "credentialType": if which == "eab" { "acme-eab-key" } else { "password" },
+            "credentialType": if which == "eab" { EAB_CREDENTIAL_TYPE } else { "password" },
             "changeType": change,
             "initiatingEntity": if !by.is_empty() && by == entry.id { "user" } else { "admin" },
             "friendlyName": format!("{} {}", what, id),

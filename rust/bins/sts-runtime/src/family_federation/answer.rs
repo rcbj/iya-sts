@@ -408,7 +408,7 @@ impl Turn<'_> {
         );
         let answer = match Profile::of(record) {
             Some(_) => self.fapi_token(record, flow, &asked.form),
-            None => self.dial().token(record, &asked),
+            None => self.token(record, asked),
         };
         let Some(Json::Object(tokens)) = answer.document() else {
             return Err(not_redeemed(&answer));

@@ -53,6 +53,7 @@ use crate::client_auth::{
     ClientAuth, Clock, MethodHints, PeerCertificate, Presented, Verified,
 };
 use crate::clients::Clients;
+use crate::grant_signals::Act;
 use crate::js;
 use crate::jwt_access_token::{
     audience_plan, DetailAudience, PlannedScope, OIDC_SCOPES,
@@ -606,10 +607,23 @@ impl TokenEndpoint {
 
     async fn answer_inner(&self, ask: &TokenAsk) -> Answer {
         let pairs = crate::js::form_decode(&ask.body);
-        let spent = self.spend_presented_code(&crate::js::fold(&pairs)).await;
-        let folded = crate::js::fold(&pairs);
-        let body = match crate::model::check("token", &folded, "body") {
-            Ok(b) => b,
+        // `parseBody()`: of a name given twice the last value is read, and
+        // `bodyValues()` finds every one of those a grant may repeat.
+        let last: Map<String, Json> = pairs
+            .iter()
+            .map(|(name, value)| (name.clone(), json!(value)))
+            .collect();
+        let spent = self.spend_presented_code(&last).await;
+        let body = match crate::model::check("token", &last, "body") {
+            Ok(mut read) => {
+                let every = crate::js::fold(&pairs);
+                for name in ["audience", "resource", "exchange_semantics"] {
+                    if let Some(all @ Json::Array(_)) = every.get(name) {
+                        read.insert(name.to_string(), all.clone());
+                    }
+                }
+                read
+            }
             Err(r) => {
                 let mut a = self.refusal(
                     codes::STS_OAUTH_0196,
@@ -1491,6 +1505,31 @@ impl TokenEndpoint {
         } else {
             issuing.client.client_id.clone()
         };
+        // Recorded as a client rather than a person: these tokens have a
+        // subject and are in the token register, so the page of who signed
+        // in knows the name as well.
+        if let Some(records) = &self.records {
+            let proved = if issuing.observed_authenticated {
+                let method = match issuing.observed_method.as_str() {
+                    "" => "client authentication",
+                    method => method,
+                };
+                format!("its credential ({method}) was verified.")
+            } else {
+                "no client credential was verified.".to_string()
+            };
+            records.record_authentication(
+                &json!({
+                    "presented": id, "protocol": "OAuth 2.0",
+                    "method": "client_credentials", "isClient": true,
+                    "sub": id, "client_id": issuing.client.client_id,
+                    "note": format!("A client authenticating as itself. No \
+                        human and no browser is behind this token, and \
+                        {proved}"),
+                }),
+                None,
+            );
+        }
         let subject = if self.bcp_mode().enabled {
             format!("urn:sts:client:{}", id)
         } else {
@@ -1926,11 +1965,10 @@ impl TokenEndpoint {
         }
     }
 
-    fn revoke(&self, jti: &str, via: &str, superseded: bool, exp: i64) {
+    fn revoke(&self, jti: &str, via: &str, act: Act<'_>) {
         let realm = sts_core::realm::current_id();
-        let _ = exp;
-        self.register
-            .revoke(&realm, jti, via, superseded, self.clock.now_ms());
+        let now = self.clock.now_ms();
+        self.register.revoke(&realm, jti, via, act, now);
     }
 
     /// `replayOrRefuseRedemption()`: a code with no record is unknown, or
@@ -1974,12 +2012,12 @@ impl TokenEndpoint {
         let family = s(done.get("family"));
         if !family.is_empty() {
             for jti in self.grants.grant_members_of(&family, "") {
-                self.revoke(&jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+                self.revoke(&jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
             }
             self.revoke_family(&family, &client).await;
         }
         for jti in &jtis {
-            self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+            self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
         }
         self.refusal(codes::STS_OAUTH_0143, 400, "invalid_grant", &format!(
             "RFC 6749 section 4.1.2 and RFC 9700 section 4.5: an authorization code is single use. This one was redeemed {} second(s) ago by client \"{}\". A code presented twice means two holders and this server cannot tell which of them is the client, so the {} token(s) it bought have been revoked as well (RFC 6749 section 10.5). Start a new authorization request.",
@@ -1997,7 +2035,7 @@ impl TokenEndpoint {
             &sts_core::realm::current_id(),
             jti,
             via,
-            false,
+            Act::by("user"),
             self.clock.now_ms(),
         )
     }
@@ -2340,7 +2378,7 @@ impl TokenEndpoint {
         });
         if again {
             for jti in &jtis {
-                self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+                self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
             }
             tracing::warn!("oauth2: an authorization code was presented again while its first presentation was being answered; the tokens that presentation issued are revoked (RFC 6749 section 10.5).");
         }
@@ -2401,9 +2439,12 @@ impl TokenEndpoint {
         if token.is_empty() {
             return None;
         }
-        let opened =
-            crate::refresh_crypto::open(token, &self.signer.refresh_keys())
-                .ok()?;
+        let opened = crate::refresh_crypto::open(
+            token,
+            &self.signer.refresh_keys(),
+            crate::jwe_policy::of(&self.mode),
+        )
+        .ok()?;
         js::segment_json(&opened, 1).ok()
     }
 
@@ -2441,6 +2482,7 @@ impl TokenEndpoint {
         let opened = crate::refresh_crypto::open(
             &s(body.get("refresh_token")),
             &self.signer.refresh_keys(),
+            crate::jwe_policy::of(&self.mode),
         )
         .map_err(|r| (r.code, r.message.clone()))
         .and_then(|jws| {
@@ -2511,7 +2553,7 @@ impl TokenEndpoint {
                     "RFC 9700 section 2.2.2: refresh token {} was already redeemed and has been presented again. Revoking all {} refresh token(s) in family {} — a replayed refresh token means the chain has been copied, and there is no way to tell which holder is the legitimate one.",
                     jti, members.len(), family);
                 for m in &members {
-                    self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                    self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                 }
                 self.revoke_family(&family, &claim_client).await;
                 return self.refusal(codes::STS_OAUTH_0138, 400, "invalid_grant", &format!(
@@ -2582,7 +2624,7 @@ impl TokenEndpoint {
             let client = s(claims.get("client_id"));
             let family = self.grants.family_of_refresh(&claims);
             for member in self.grants.grant_members_of(&family, &jti) {
-                self.revoke(&member, via, false, 0);
+                self.revoke(&member, via, Act::by("policy"));
             }
             if !family.is_empty() {
                 self.revoke_family(&family, &client).await;
@@ -2732,7 +2774,7 @@ impl TokenEndpoint {
                         let (members, _) =
                             self.grants.members_of(&family, &jti);
                         for m in &members {
-                            self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                            self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                         }
                         return self.refusal(codes::STS_OAUTH_0517, 400, "invalid_grant", "RFC 9700 section 2.2.2: this refresh token descends from a grant whose refresh chain was revoked after a refresh token in it was presented twice. Start a new authorization request.");
                     }
@@ -2763,7 +2805,7 @@ impl TokenEndpoint {
                     let (members, _) = self.grants.members_of(&family, &jti);
                     tracing::warn!("RFC 9700 section 2.2.2: refresh token {} was redeemed by another request at the same moment, on this node or another. Revoking family {} by id and the {} member(s) known here — a refresh token redeemed twice means the chain has been copied.", jti, if family.is_empty() { "(unknown)" } else { &family }, members.len());
                     for m in &members {
-                        self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                        self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                     }
                     self.revoke_family(&family, &claim_client).await;
                     return self.refusal(codes::STS_OAUTH_0516, 400, "invalid_grant", "RFC 9700 section 2.2.2: this refresh token was already redeemed. Presenting it again means the chain has been copied, and this server cannot tell the legitimate holder from the attacker — so the refresh tokens descended from the original grant have been revoked. Start a new authorization request.");
@@ -2842,12 +2884,10 @@ impl TokenEndpoint {
                 &jti,
                 self.clock.now_ms() as f64,
             );
-            let exp = js::to_number(&claims["exp"]) as i64;
             self.revoke(
                 &jti,
                 "RFC 9700 section 2.2.2: rotated on use",
-                true,
-                exp,
+                Act::superseded(),
             );
         }
         self.respond(refreshed)
@@ -2902,6 +2942,9 @@ impl TokenEndpoint {
                 }
             }
         }
+        // Before the policy is asked: a role may be held by an
+        // authenticated application alone.
+        opts.client_authenticated = issuing.observed_authenticated;
         let subject = opts.issuance_subject();
         if let Err(refused) = crate::issuance::check_tokens(
             self.issuance.as_ref(),
@@ -2983,7 +3026,6 @@ impl TokenEndpoint {
                 ));
             }
         }
-        opts.client_authenticated = issuing.observed_authenticated;
         opts.x5t = issuing.x5t.clone();
         // A direct grant's details are the ones it asks for; a code's and a
         // refresh token's were narrowed out of the grant already.
@@ -3069,6 +3111,7 @@ impl TokenEndpoint {
                 &subject,
                 &opts.client_id,
                 &opts.grant,
+                opts.selection_session(),
             );
             if narrowed.get("emptied") == Some(&Json::Bool(true)) {
                 return Err(self.refusal(
@@ -3160,6 +3203,11 @@ impl TokenEndpoint {
                 .as_ref()
                 .map(|p| crate::mtls::certificate_key_thumbprint(&p.der))
                 .unwrap_or_default(),
+            origin_grant: if opts.grant == "refresh_token" {
+                opts.origin_grant.clone()
+            } else {
+                String::new()
+            },
             ..IssuedUnder::default()
         };
         let (access, payload) = self
@@ -3218,9 +3266,11 @@ impl TokenEndpoint {
                     "nonce": opts.nonce, "auth_time": opts.auth_time,
                     "amr": opts.amr, "acr": opts.acr,
                     "session_id": opts.session_id, "grant": opts.grant,
+                    "origin_grant": opts.origin_grant,
                     "set_id": set_id, "access_token": access, "scope": scope,
-                    "grant_family": family,
-                    "session_authenticated": !opts.nobody_signed_in,
+                    "session_authenticated": under.session_authenticated,
+                    "grant_id": under.grant_id,
+                    "grant_refresh": under.grant_refresh,
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
                     "ciba_auth_req_id": opts.ciba_auth_req_id,
@@ -3376,6 +3426,7 @@ impl TokenEndpoint {
             &self.signer.refresh_keys(),
             &alg,
             &enc,
+            crate::jwe_policy::of(&self.mode),
         )
         .map_err(|r| self.refusal(r.code, 500, "server_error", &r.message))?;
         let payload = Json::Object(p);
@@ -3457,7 +3508,7 @@ impl TokenEndpoint {
             &payload,
             &opts.user,
             &opts.grant,
-            &opts.session_id,
+            opts.selection_session(),
         );
         let mut configured = custom.jwt_claims("access_token", &context);
         let mut also = Vec::new();
@@ -3873,6 +3924,15 @@ struct Mint {
 }
 
 impl Mint {
+    /// `selectionSessionOf(opts)`.
+    fn selection_session(&self) -> &str {
+        crate::issuance::selection_session(
+            &self.grant,
+            &self.origin_grant,
+            &self.session_id,
+        )
+    }
+
     /// `issuanceSubjectOf(opts)`: the client is the subject of a
     /// client-credentials grant, and a person of every other one. Asked
     /// even where no name is known: nobody holds a role.

@@ -117,6 +117,7 @@ impl ClientEncryption {
                 // RFC 7519 section 5.2: a nested JWT says so.
                 cty: Some("JWT"),
                 jwk: Some(&jwk),
+                policy: crate::jwe_policy::of(&self.mode),
                 ..sts_crypto::jwe::EncryptOptions::default()
             },
         )

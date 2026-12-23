@@ -350,9 +350,19 @@ impl Federation {
         let at = |name: &str| format!("{base}{}", local(name));
         let login = local("login");
         let mut sign_out = Map::new();
-        if relying && oidc {
-            let at = at("backchannelLogout");
-            sign_out.insert("backchannelLogout".into(), json!(at));
+        let ends: &[_] = match record.protocol() {
+            _ if !relying => &[],
+            "saml2" => &[("singleLogout", "slo")],
+            "wsfed" => &[("signOutCleanup", "slo")],
+            "oidc" => &[
+                ("backchannelLogout", "backchannelLogout"),
+                ("frontchannelLogout", "frontchannelLogout"),
+                ("postLogoutRedirect", "slo"),
+            ],
+            _ => &[],
+        };
+        for (name, path) in ends {
+            sign_out.insert(name.to_string(), json!(at(path)));
         }
         let mut endpoints = json!({
             "assertionConsumerService": at("acs"),
@@ -429,12 +439,17 @@ impl Federation {
                     "realmOn": rules::consumer_providers_on(&facts),
                 })
             });
+        let [signals, arrivals, outbound] = match self.shared.signals() {
+            Some(signals) => signals.shown_of(&record),
+            None => [Json::Null, json!([]), Json::Null],
+        };
         let more = json!({
             "endpoints": endpoints,
             "fields": fields,
             "editable": fields_of(&record, |_| true),
             "unmappedAttributes": unmapped,
-            "signals": null, "signalArrivals": [], "outboundSignals": null,
+            "signals": signals, "signalArrivals": arrivals,
+            "outboundSignals": outbound,
             "encryption": material::encryption_view(&facts, &record, now),
             "clientCertificate": material::certificate_view(&facts, &record),
             "links": shown, "linksPaging": paging.to_json(),

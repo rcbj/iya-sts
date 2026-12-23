@@ -18,27 +18,33 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use indexmap::IndexSet;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
 use sts_core::unit;
 use sts_credentials::js::string_or;
 use sts_directory::{Directory as Tree, EntryExt as _};
+use sts_oauth::grant_signals::EndedGrant;
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
-    certificate_changed, credential_compromised, CertificateNames,
+    certificate_changed, credential_change_required, credential_compromised,
+    device_event, recovery_activated, sessions_revoked, CertificateNames,
 };
+use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
 use tokio::runtime::Handle;
 
+use super::claims::{releases, FanOut, Members};
 use super::here::Here;
 use super::observe::{Emitted, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
-use crate::account_events::{Change, Listener};
+use crate::account_events::{Change, Holder, Listener};
+use sts_mgmt_api::identity_verifications::LevelChange;
 
 const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
                          operation's that changed it";
@@ -47,10 +53,28 @@ const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
 enum Due {
     Credential(Json),
     Compromised(Json),
+    ChangeRequired(Json),
+    Recovery(Json),
     Certificate(Json),
-    ApplicationRemoved { identifier: String, dn: String },
+    Grant(Box<EndedGrant>),
+    ApplicationRemoved {
+        identifier: String,
+        dn: String,
+    },
+    Device(Json),
+    SessionsRevoked(Json),
     Withdrawn(Withdrawn),
     Entry(Written),
+    Members(Arc<Members>),
+    Claims(FanOut),
+    Verified {
+        username: String,
+        claims: Json,
+    },
+    Assurance {
+        username: String,
+        level: LevelChange,
+    },
 }
 
 impl Due {
@@ -69,19 +93,52 @@ impl Due {
         match self {
             Due::Credential(change)
             | Due::Compromised(change)
+            | Due::ChangeRequired(change)
+            | Due::Recovery(change)
+            | Due::Device(change)
+            | Due::SessionsRevoked(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
             }
+            Due::Grant(ended) if ended.username.is_empty() => {
+                format!("a {}", ended.application)
+            }
+            Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Entry(written) => format!("p {}", written.username),
+            Due::Verified { username, .. }
+            | Due::Assurance { username, .. } => format!("p {username}"),
+            // About many, each step after the one before it.
+            Due::Members(_) => "members".to_string(),
+            Due::Claims(_) => "claims".to_string(),
         }
     }
 }
 
 /// The lines, by realm and account. One that is here has a task on it.
 #[derive(Default)]
-pub(super) struct Lines(Mutex<HashMap<String, VecDeque<Due>>>);
+pub(super) struct Lines(
+    Mutex<HashMap<String, VecDeque<Due>>>,
+    // The grants told of, by realm: the last ones, and a grant told of twice
+    // is a duplicate a receiver takes (CAEP section 3.1).
+    Mutex<IndexSet<(String, String)>>,
+);
+
+/// How many grants a process remembers having told of.
+const GRANTS_TOLD: usize = 5000;
+
+impl Lines {
+    // Whether this grant of the ambient realm was not told of here before.
+    fn first_of(&self, grant: &str) -> bool {
+        let mut told = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = told.insert((realm::current_id(), grant.to_string()));
+        while told.len() > GRANTS_TOLD {
+            told.shift_remove_index(0);
+        }
+        first
+    }
+}
 
 impl Lines {
     // Whether the line was empty, and so wants a task.
@@ -136,6 +193,33 @@ impl Here {
         });
     }
 
+    // An account's event of RISC, as `account_signals.ts` raises it.
+    fn raised(
+        &self,
+        rt: &Handle,
+        raised: &sts_credentials::js::Object,
+    ) -> Result<Emitted, StoreError> {
+        let text = |name: &str| string_or(raised.get(name), "");
+        self.account_act(
+            rt,
+            &AccountNotice {
+                act: &text("act"),
+                username: &text("username"),
+                application: &text("application"),
+                values: raised.get("values").cloned().unwrap_or_default(),
+                context: ActContext {
+                    initiating_entity: &text("initiatingEntity"),
+                    reason_admin: &text("reasonAdmin"),
+                    device_subject: Some(text("deviceId"))
+                        .filter(|id| !id.is_empty())
+                        .map(|id| self.device_subject(&id)),
+                    ..ActContext::default()
+                },
+                ..AccountNotice::default()
+            },
+        )
+    }
+
     fn change_event(
         &self,
         rt: &Handle,
@@ -147,31 +231,34 @@ impl Here {
             Due::Credential(change) => {
                 self.credential_event(rt, &object(change))
             }
-            // `accountSignals.credentialCompromised()`.
+            Due::Device(notice) => {
+                self.device_event(rt, &device_event(&object(notice)).notice)
+            }
+            Due::SessionsRevoked(notice) => {
+                self.raised(rt, &sessions_revoked(&object(notice)).notice)
+            }
             Due::Compromised(notice) => {
-                let raised = credential_compromised(&object(notice)).notice;
-                let text = |name: &str| string_or(raised.get(name), "");
-                self.account_act(
-                    rt,
-                    &AccountNotice {
-                        act: &text("act"),
-                        username: &text("username"),
-                        application: &text("application"),
-                        values: raised["values"].clone(),
-                        context: ActContext {
-                            initiating_entity: &text("initiatingEntity"),
-                            reason_admin: &text("reasonAdmin"),
-                            ..ActContext::default()
-                        },
-                        ..AccountNotice::default()
-                    },
-                )
+                self.raised(rt, &credential_compromised(&object(notice)).notice)
+            }
+            Due::ChangeRequired(notice) => {
+                let raised = credential_change_required(&object(notice));
+                self.raised(rt, &raised.notice)
+            }
+            Due::Recovery(notice) => {
+                self.raised(rt, &recovery_activated(&object(notice)).notice)
             }
             Due::Certificate(change) => {
                 let change = object(change);
                 let names = names_in(&string_or(change.get("pem"), ""));
                 let raised = certificate_changed(&change, &names);
                 self.credential_event(rt, &raised.notice)
+            }
+            // One act revokes a grant as several tokens: it is told once.
+            Due::Grant(ended) => {
+                if !self.lines.first_of(&ended.grant_id) {
+                    return Ok(Emitted::default());
+                }
+                self.oauth_grant_event(rt, &ended)
             }
             // `accountSignals.applicationPurged()`.
             Due::ApplicationRemoved { identifier, dn } => self.account_act(
@@ -184,7 +271,22 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
-            Due::Entry(written) => self.entry_written(rt, &written),
+            Due::Entry(written) => {
+                let account = self.entry_written(rt, &written);
+                // The one not sent is not the other's.
+                let claims = self.entry_claims(rt, &written);
+                let mut all = account?;
+                all.add(claims?);
+                Ok(all)
+            }
+            Due::Members(of) => self.member_claims(rt, &of),
+            Due::Claims(of) => self.reshaped(rt, &of),
+            Due::Verified { username, claims } => {
+                self.verified_claims(rt, &username, &claims)
+            }
+            Due::Assurance { username, level } => {
+                self.assurance(rt, &username, &level)
+            }
         }
     }
 }
@@ -231,6 +333,7 @@ impl Hearing {
         realm: &Realm,
         writes: Vec<EntryWrite>,
         reason: &str,
+        with_groups: bool,
     ) -> Vec<Written> {
         let base = ssf.shared.deps.registry.base_dn_of(realm);
         let users = format!(",ou=users,{}", base.to_lowercase());
@@ -273,6 +376,7 @@ impl Hearing {
                 username: Tree::person_name_of(entry),
                 dn: entry.dn.clone(),
                 reason: reason.to_string(),
+                with_groups,
                 before: one.before,
                 after: one.after,
             });
@@ -298,7 +402,21 @@ impl Listener for Hearing {
                 let Some(realm) = ssf.shared.deps.registry.get(&id) else {
                     return;
                 };
-                let people = Self::people(&ssf, &realm, writes, &reason);
+                // Who is in a group or holds a role, and what a partner is
+                // released, where somebody is told of it.
+                let told =
+                    realm::run_sync(realm.clone(), || here.acts_on("claims"));
+                let base = ssf.shared.deps.registry.base_dn_of(&realm);
+                let members =
+                    told.then(|| Members::among(&writes, &base)).flatten();
+                let released = if told {
+                    releases(&ssf, &realm, &writes)
+                } else {
+                    Vec::new()
+                };
+                let with_groups = members.is_some();
+                let people =
+                    Self::people(&ssf, &realm, writes, &reason, with_groups);
                 return realm::run_sync(realm, || {
                     for one in people {
                         // With Shared Signals off, only a name that has a
@@ -309,12 +427,30 @@ impl Listener for Hearing {
                             here.clone().told(Due::Entry(one));
                         }
                     }
+                    if let Some(of) = members {
+                        here.clone().told(Due::Members(of));
+                    }
+                    for of in released {
+                        here.clone().told(Due::Claims(of));
+                    }
                 });
             }
             _ if !on => return,
+            Change::Reshaped(of) => Due::Claims(of.into()),
+            Change::Verified { username, claims } => {
+                Due::Verified { username, claims }
+            }
+            Change::Assurance { username, level } => {
+                Due::Assurance { username, level }
+            }
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
+            Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
+            Change::Recovery(notice) => Due::Recovery(notice),
+            Change::Device(notice) => Due::Device(notice),
+            Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
+            Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {
                 identifier,
                 dn,
@@ -336,6 +472,26 @@ impl Listener for Hearing {
             }),
         };
         here.told(due);
+    }
+
+    fn inbox_about(&self, person: &Holder<'_>) -> Json {
+        let about = About {
+            username: person.username.to_string(),
+            sub: person.sub.to_string(),
+            mail: person.mail.to_string(),
+        };
+        let ssf = self.0.upgrade();
+        ssf.map_or(Json::Null, |ssf| ssf.inbox_about(&about))
+    }
+
+    fn participation(&self, username: &str) -> Option<Json> {
+        self.0.upgrade()?.participation(username)
+    }
+
+    fn move_participation(&self, username: &str, act: &str) {
+        if let Some(ssf) = self.0.upgrade() {
+            ssf.move_participation(username, act);
+        }
     }
 }
 

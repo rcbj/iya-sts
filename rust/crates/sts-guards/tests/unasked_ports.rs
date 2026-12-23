@@ -34,6 +34,18 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "bins/sts-runtime/src/devices.rs|Devices for Recogniser",
+        "client_hello",
+        "UNTIL FILLED: nothing is known of a connection's client hello, \
+         which only the risk of a sign-in reads.",
+    ),
+    (
+        "crates/sts-devices/src/register.rs|trait World",
+        "hold_key",
+        "a default: a register of one process claims a key from nobody. The \
+         runtime's claims it.",
+    ),
+    (
         "bins/sts-runtime/src/admin_policies.rs|PolicyDirectory for ConsolePolicies",
         "installed",
         "The tree is made with its containers.",
@@ -42,17 +54,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "bins/sts-runtime/src/admin_policies.rs|PolicyEnvironment for ConsolePolicies",
         "destination_count passkey_clients_act",
         "The first is `not known`, which draws no warning; the second refuses.",
-    ),
-    (
-        "bins/sts-runtime/src/admin_api.rs|Applications for RegApps",
-        "owner_protected",
-        "UNTIL FILLED: an owner list is not marked protected.",
-    ),
-    (
-        "bins/sts-runtime/src/admin_api.rs|ServiceAccounts for NoServiceAccounts",
-        "write_refusal check of is_service_account_name",
-        "UNTIL FILLED: a create takes the service-account fields unchecked. \
-         The doors do not ask this one.",
     ),
     (
         "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
@@ -83,9 +84,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
-        "current_device note_admin_allowed kerberos_service_of",
-        "UNTIL FILLED: no device is recognised, which refuses where one is \
-         required.",
+        "kerberos_service_of",
+        "UNTIL FILLED: no application is a Kerberos service's.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos.rs|TrustRecords for NoTrusts",
@@ -94,10 +94,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "risk current_device note_admin_allowed mechanisms_of \
-         second_factors_of",
-        "UNTIL FILLED: no risk, device or factor is reported; a policy that \
-         needs one refuses.",
+        "risk mechanisms_of second_factors_of",
+        "UNTIL FILLED: no risk or factor is reported; a policy that needs \
+         one refuses.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
@@ -145,32 +144,28 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "None sends the caller to the published document.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for Reads",
-        "write delete groups_naming_policy people_naming_policy holders",
+        "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for PolicyReads",
+        "installed write delete groups_naming_policy people_naming_policy holders",
         "The write half of a port asked here for reads; a write says that it \
-         was not made.",
+         was not made. Every container is there.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for Reads",
+        "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for PolicyReads",
         "by_client_id by_identifier naming_policy",
-        "No application names an attribute policy.",
+        "No application names an attribute policy. UNTIL FILLED: the \
+         language a new person is given is never the application's own \
+         policy's.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for Reads",
+        "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for PolicyReads",
         "recovers_weaker_than_passkeys mail_available destination_count \
-         service_account_reference service_accounts_naming is_service_account \
-         offers_post_quantum passkey_clients_act",
-        "Facts the attribute policy never asks for.",
+         service_accounts_naming offers_post_quantum passkey_clients_act",
+        "Facts that no policy read here asks for.",
     ),
     (
         "bins/sts-runtime/src/family_ssf/own.rs|SurfaceRealm for Here",
         "end_sessions",
         "The surfaces are static and hold no session.",
-    ),
-    (
-        "bins/sts-runtime/src/family_ssf/partner.rs|PartnerRealm for Here",
-        "device",
-        "UNTIL FILLED: a partner's event names a device nobody knows.",
     ),
     (
         "bins/sts-runtime/src/family_ws_trust/ports.rs|Claims for Asking",
@@ -360,7 +355,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
-        "entry_uuids read_password_reset_expiry",
+        "entry_uuids read_activation read_password_reset_expiry",
         "a default: overridden by `DirectoryPorts`.",
     ),
     (
@@ -440,11 +435,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-logout/src/wiring.rs|WsFedPort for Unported",
         "cleanup_targets_for",
         "UNTIL FILLED: no WS-Federation clean-up at a sign-out.",
-    ),
-    (
-        "crates/sts-logout/src/wiring.rs|FederationSloPort for Unported",
-        "render_partner_logouts",
-        "UNTIL FILLED: no partner is told of a sign-out.",
     ),
     (
         "crates/sts-logout/src/wiring.rs|LdapPort for Unported",
@@ -578,11 +568,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "No claim is answered.",
     ),
     (
-        "crates/sts-registers/src/port.rs|trait AccountSignals",
-        "credential_change_required credential_compromised recovery_activated",
-        "UNTIL FILLED: an administrator's reset sends no signal.",
-    ),
-    (
         "crates/sts-registers/src/port.rs|trait Credentials",
         "consume_password_reset recovery_hold_required",
         "Defaults: overridden by the realm's credentials.",
@@ -595,9 +580,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-registers/src/applications/checks/values.rs|ValueSources for NoSources",
-        "check_claim_entries check_claim_names permission_claims_problem \
-         policy_names",
-        "UNTIL FILLED: claim rows and policy names are saved unchecked.",
+        "check_claim_entries check_claim_names offered_asymmetric_jws_algs \
+         permission_claims_problem policy_names",
+        "For tests: each register of the runtime is given `Sources`.",
     ),
     (
         "crates/sts-registers/src/applications/env.rs|AppEnv for CoreEnv",
@@ -665,6 +650,86 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
+        "crates/sts-logout/src/wiring.rs|clear_sign_out",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|delete_pre_authorized_code",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|disown",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|dispatch",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|find",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|kerberos_realm_of",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_addresses_for",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_targets_for",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|on_expiry",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|plan",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|pre_authorized_codes",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|realm",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|rows_for_subject",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|sign_ins_awaiting_collection",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|sign_out",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|signed_out_at",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|withdraw_sign_in",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-registers/src/applications/mod.rs|sources",
+        "each register of the runtime is given its value sources as it is built",
+    ),
+    (
+        "crates/sts-registers/src/cascade.rs|selected_for",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
+        "crates/sts-registers/src/roles.rs|selected_roles_of",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
         "crates/sts-oauth/src/ciba.rs|expire",
         "a request that expired ends all the same; without the notices its push client is not told, and no push request is approved without them (answer() refuses)",
     ),
@@ -685,6 +750,38 @@ const UNFILLED: &[(&str, &str)] = &[
         "says whether there is a store",
     ),
     (
+        "bins/sts-runtime/src/account_events.rs|inbox_about",
+        "a person is shown no event of their account",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|move_participation",
+        "nobody's events are shared, so there is nothing to move",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|end_grants",
+        "an act that ends something is refused before it, with no families",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|end_sessions",
+        "as end_grants",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|revoke_certificates",
+        "as end_grants",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|is_administrator",
+        "read where an allowed sign-in may arm the requirement, and the gate that allows one is a family's",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|is_live",
+        "a session is said to have ended, on a page",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|security_keys",
+        "a person has no passkey to link, so the link is refused",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|credential_compromised",
         "its answer is whether anybody hears, and nobody does",
     ),
@@ -701,8 +798,20 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
-        "crates/sts-store/src/live_directory.rs|tell",
-        "the observer is set as the runtime is built; without one a write is not announced, and is written all the same",
+        "crates/sts-authn/src/home_realms.rs|offered",
+        "filled with the federation family: without it no partner is offered on the sign-in screen",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|can_tell_partner",
+        "filled with the federation family: without it the answer is that no partner can be told, and why",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|partner_logout_for",
+        "the same answer; the session here ends all the same",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|render_partner_logouts",
+        "nothing is drawn for partners that nobody named",
     ),
     (
         "bins/sts-runtime/src/application_documents.rs|sp_metadata",
@@ -719,6 +828,22 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_issuance.rs|device_requirement",
         "a compliant device is required",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_application",
+        "the name as given; the check of the session refuses it",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_box_offered",
+        "no box is drawn, and no dynamic role is chosen",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_eligible",
+        "nobody is eligible for the role",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_offer",
+        "a role is required and none is offered, so no session starts",
     ),
     (
         "bins/sts-runtime/src/family_oid4vc/keys.rs|certificate_header",
@@ -821,8 +946,12 @@ const UNFILLED: &[(&str, &str)] = &[
         "says which are not filled",
     ),
     (
-        "crates/sts-store/src/mariadb.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
+        "crates/sts-directory/src/shared.rs|lock",
+        "no layers is a tree every operation sees alike, as one test's is; the runtime's copies are given theirs as they are made",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|view",
+        "what holds off the commits is there wherever there are units of work; without it every write is there at once, and nothing is half made",
     ),
     (
         "crates/sts-store/src/minted.rs|note",
@@ -831,10 +960,6 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/minted.rs|set_scheduler",
         "fills it",
-    ),
-    (
-        "crates/sts-store/src/postgres.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
     ),
     (
         "bins/sts-runtime/src/stack.rs|router",

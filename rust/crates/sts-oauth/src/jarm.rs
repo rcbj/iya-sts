@@ -71,7 +71,7 @@ pub async fn respond(
     client_id: &str,
     now_s: i64,
     lifetime_s: i64,
-    cbc_allowed: bool,
+    policy: sts_crypto::jwe::JwePolicy,
 ) -> Result<String, Refusal> {
     let text = |name: &str| -> String {
         crate::js::string_of(registered.get(name))
@@ -153,7 +153,7 @@ pub async fn respond(
     }
     let enc = match text("authorization_encrypted_response_enc") {
         e if !e.is_empty() => e,
-        _ if cbc_allowed => "A128CBC-HS256".to_string(),
+        _ if policy.cbc => "A128CBC-HS256".to_string(),
         _ => "A256GCM".to_string(),
     };
     let jwk = recipient_key(registered, &alg, ENC_MEMBER)
@@ -166,6 +166,7 @@ pub async fn respond(
             typ: Some("JWT"),
             cty: Some("JWT"),
             jwk: Some(&jwk),
+            policy,
             ..sts_crypto::jwe::EncryptOptions::default()
         },
     )

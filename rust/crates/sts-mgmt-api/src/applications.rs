@@ -23,7 +23,7 @@
 //! The answer is 200 for `ok`, 400 otherwise, marked with the register's
 //! code or STS-API-0050, as the route's handler marks it.
 
-use serde_json::{Map, Value as Json};
+use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 
 use crate::gate::Caller;
@@ -69,6 +69,48 @@ fn families_of_choices(values: &[String]) -> Vec<String> {
     out
 }
 
+/// `applications.PAGE_TAB_ATTRIBUTES`: what a tab of its own edits.
+const PAGE_TAB_ATTRIBUTES: [&str; 2] = ["appCorsOrigin", "appRequiredRole"];
+
+/// The page's Configuration tab (`applicationPageData()`'s `config`): every
+/// field but the credentials and those another tab edits, with the entry's
+/// values. What the application was seen doing, and the scopes its grants
+/// declare, are not read here.
+fn configuration(setup: &Setup<'_>, row: &Json) -> Json {
+    let form = &crate::tables::tables().new_application_form;
+    let mut fields = form["fields"].as_array().cloned().unwrap_or_default();
+    fields.retain(|one| {
+        let own = one["attribute"].as_str().unwrap_or("");
+        one["sensitive"] != json!(true) && !PAGE_TAB_ATTRIBUTES.contains(&own)
+    });
+    let mut values = Map::new();
+    for one in &mut fields {
+        if one.get("described").is_some() {
+            let key = one["overrides"].as_str().unwrap_or("").to_string();
+            one["described"] = setup.described(&key);
+        }
+        let name = one["attribute"].as_str().unwrap_or("");
+        let held = match &row["fields"][name] {
+            Json::Null => Vec::new(),
+            Json::Array(all) => all.iter().map(js_string).collect(),
+            one => vec![js_string(one)],
+        };
+        values.insert(name.to_string(), json!(held));
+    }
+    json!({
+        "fields": fields, "values": values, "groups": form["fieldGroups"],
+        "familyChoices": form["familyChoices"],
+        "protocols": form["protocols"],
+        "longTextAttributes": form["longTextAttributes"],
+        "fieldSearches": {
+            "appAllowedToDelegateTo": "applications",
+            "appAllowedToActOnBehalfOf": "applications",
+            "appDelegationSubjectGroup": "groups",
+            "appMayAct": "parties",
+        },
+    })
+}
+
 /// `GET /admin-api/applications`: the list, or one application's
 /// drill-down with `?application=` (`applicationsJson(req)`), in part.
 #[tracing::instrument(level = "debug", skip(setup, query))]
@@ -87,11 +129,17 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
         let one = one.trim();
         let mut body = registry.application_detail_json(&q, one, base);
         if let Some(row) = registry.get(one) {
-            let ports = &setup.ports;
-            if let Some(held) = ports.application_credentials(&row) {
+            if let Some(held) = setup.ports.application_credentials(&row) {
                 body["credentials"] = held;
             }
-            if let Some(held) = ports.application_software_statements(&row) {
+            if let Some(roles) = setup.ports.application_roles(&row) {
+                body["applicationRoles"] = roles.clone();
+                body["page"]["roles"] = roles;
+            }
+            body["page"]["config"] = configuration(setup, &row);
+            if let Some(held) =
+                setup.ports.application_software_statements(&row)
+            {
                 body["softwareStatements"] = held;
             }
         }

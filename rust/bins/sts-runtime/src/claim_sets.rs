@@ -21,9 +21,10 @@
 //! it is and carried by the type of its syntax; one named as a claim of the
 //! catalogue is not offered (`STS-REG-0366`).
 //!
-//! NOT HERE: the CAEP token-claims-change event a changed set announces
-//! (`announceClaimsReshaped()`), and a role chosen at a sign-in, which no
-//! register here reads.
+//! A changed set is said to whoever tells the receivers
+//! (`announceClaimsReshaped()`, [`Signals`]).
+//!
+//! NOT HERE: a role chosen at a sign-in, which no register here reads.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -40,6 +41,7 @@ use sts_directory::EntryExt;
 use sts_oauth::custom_claims::{CustomClaims, ResourceLayer};
 use sts_oauth::requested_claims::{Catalogue, Produced};
 use sts_oid4vc::claims::{self, Known, Said, CATALOGUE};
+use sts_policy::kinds::attributes::Definition;
 use sts_registers::app_permissions::permissions_of;
 use sts_registers::applications::actions::{ActionPorts, NoActionPorts};
 use sts_registers::applications::ApplicationRegistry;
@@ -51,8 +53,9 @@ use sts_registers::persona::Persona;
 use sts_registers::port as rp;
 use sts_registers::roles::{Roles, Who};
 
+use crate::account_events::{Change, Reshaped, Signals};
 use crate::admin_api::{
-    owners::OwnerDir, LiveDir, RegApps, RegSettings, RegisterParts, Registers,
+    owners::OwnerDir, LiveDir, RegSettings, RegisterParts, Registers,
 };
 use crate::family_policy::PersonAttributes;
 
@@ -215,6 +218,7 @@ pub struct Resolver {
     roles: Arc<Roles>,
     pub groups: GroupClaims,
     custom: PersonAttributes,
+    signals: Signals,
 }
 
 struct Tables;
@@ -255,6 +259,109 @@ fn named(dir: &LiveDir, name: &str) -> String {
     sts_registers::persona::plain_identity_key(text)
 }
 
+/// `rowsInRealm()`: the catalogue, and the realm's own attributes.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn rows_with(custom: Vec<Definition>) -> Vec<Row> {
+    let mut out: Vec<Row> = CATALOGUE
+        .iter()
+        .map(|row| Row {
+            ldap: row.ldap.to_string(),
+            claim: row.claim.iter().map(|c| c.to_string()).collect(),
+            label: row.label.to_string(),
+            schema: row.schema.to_string(),
+            ldp_term: row.ldp_term,
+            generated: !row.from.is_empty(),
+            listed: Some(row),
+            syntax: String::new(),
+            multi: false,
+        })
+        .collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    for row in &out {
+        taken.insert(row.key());
+        taken.insert(row.flat().to_lowercase());
+        taken.insert(row.claim[0].to_lowercase());
+    }
+    taken.insert("address.country_code".into());
+    for one in custom {
+        if one.name.is_empty() {
+            continue;
+        }
+        if taken.contains(&one.name.to_lowercase()) {
+            tracing::warn!(
+                "{}claims: the custom attribute {} in realm {} is named \
+                 as a catalogue claim is, so it is not offered to the \
+                 claim sets; an attribute claim (#94) can carry it under \
+                 another name.",
+                tag(codes::STS_REG_0366),
+                one.name,
+                realm::current_id()
+            );
+            continue;
+        }
+        let syntax = match one.syntax.as_str() {
+            "" => "string".to_string(),
+            some => some.to_string(),
+        };
+        out.push(Row {
+            claim: vec![one.name.clone()],
+            label: if one.label.is_empty() {
+                one.name.clone()
+            } else {
+                one.label
+            },
+            schema: format!("Custom attribute of this realm ({syntax})"),
+            ldap: one.name,
+            ldp_term: "",
+            generated: false,
+            listed: None,
+            syntax,
+            multi: one.multi,
+        });
+    }
+    out
+}
+
+/// `checkNames(names)` over these rows.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn check_names(
+    mut rows: Vec<Row>,
+    names: &[Json],
+    with_custom: bool,
+) -> (Vec<String>, Vec<String>) {
+    if !with_custom {
+        rows.retain(|row| !row.custom());
+    }
+    let (mut wanted, mut errors) = (HashSet::new(), Vec::new());
+    for name in names {
+        let text = js::unless_null(Some(name));
+        let key = js::trim(&text).to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        if rows.iter().any(|row| row.key() == key) {
+            wanted.insert(key);
+        } else {
+            errors.push(format!(
+                "There is no attribute called \"{}\" in the \
+                 catalogue{}.",
+                js::slice_utf16(&text, 80),
+                if with_custom {
+                    " or among this realm's custom attributes"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    let names = rows
+        .into_iter()
+        .filter(|row| wanted.contains(&row.key()))
+        .map(|row| row.ldap)
+        .collect();
+    (names, errors)
+}
+
 impl Resolver {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
@@ -272,7 +379,7 @@ impl Resolver {
             audit: audit.clone(),
             groups: GroupClaims::new(
                 Some(Arc::new(OwnerDir(dir.clone()))),
-                Arc::new(RegApps(apps.clone())),
+                apps.clone(),
                 Arc::new(Keys(dir.clone())),
                 Arc::new(Tables),
                 Arc::new(RegSettings(settings.clone())),
@@ -285,70 +392,74 @@ impl Resolver {
             dir: dir.clone(),
             apps: apps.clone(),
             roles: roles.clone(),
+            signals: Signals::default(),
         }
+    }
+
+    /// Says a changed set there.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn telling(self, signals: &Signals) -> Resolver {
+        Resolver {
+            signals: signals.clone(),
+            ..self
+        }
+    }
+
+    // `announceClaimsReshaped()` of one set.
+    fn announce(&self, id: &str, names: Vec<String>, why: String) {
+        if !names.is_empty() {
+            self.signals.say(Change::Reshaped(Reshaped {
+                sets: vec![id.to_string()],
+                names,
+                why,
+            }));
+        }
+    }
+
+    // The claims attributes make, as the set names them: the whole of a
+    // nested one in a JWT, its path in SAML, the attribute in a PAC.
+    fn claims_of(&self, id: &str, attributes: &[String]) -> Vec<String> {
+        let rows = self.rows();
+        let mut out: Vec<String> = Vec::new();
+        for attribute in attributes {
+            let key = attribute.to_lowercase();
+            let Some(row) = rows.iter().find(|row| row.key() == key) else {
+                continue;
+            };
+            let name = match id {
+                "kerberos-pac" => row.ldap.clone(),
+                "saml2" | "saml11" => row.flat(),
+                _ => row.claim.first().cloned().unwrap_or_default(),
+            };
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    /// `groupsOf(username)` as a claim: its name and its values; `None`
+    /// where no token carries one.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn groups_held(&self, username: &str) -> Option<(String, Vec<String>)> {
+        let held = self.groups.groups_of(username, "").answer;
+        let name = js::or_empty(held.get("claim"));
+        let on = held["enabled"] != json!(false) && !name.is_empty();
+        on.then(|| (name, js::strings(held.get("values"))))
+    }
+
+    /// `roles.claimFor()` of a person: `None` where they hold no role.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn roles_held(&self, username: &str) -> Option<Vec<String>> {
+        let context = json!({ "username": username });
+        let claim = self.role_claims(&context);
+        claim.values().next().map(|held| js::strings(Some(held)))
     }
 
     /// `rowsInRealm()`: the catalogue, and the realm's own attributes.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn rows(&self) -> Vec<Row> {
-        let mut out: Vec<Row> = CATALOGUE
-            .iter()
-            .map(|row| Row {
-                ldap: row.ldap.to_string(),
-                claim: row.claim.iter().map(|c| c.to_string()).collect(),
-                label: row.label.to_string(),
-                schema: row.schema.to_string(),
-                ldp_term: row.ldp_term,
-                generated: !row.from.is_empty(),
-                listed: Some(row),
-                syntax: String::new(),
-                multi: false,
-            })
-            .collect();
-        let mut taken: HashSet<String> = HashSet::new();
-        for row in &out {
-            taken.insert(row.key());
-            taken.insert(row.flat().to_lowercase());
-            taken.insert(row.claim[0].to_lowercase());
-        }
-        taken.insert("address.country_code".into());
-        for one in self.custom.definitions() {
-            if one.name.is_empty() {
-                continue;
-            }
-            if taken.contains(&one.name.to_lowercase()) {
-                tracing::warn!(
-                    "{}claims: the custom attribute {} in realm {} is named \
-                     as a catalogue claim is, so it is not offered to the \
-                     claim sets; an attribute claim (#94) can carry it under \
-                     another name.",
-                    tag(codes::STS_REG_0366),
-                    one.name,
-                    realm::current_id()
-                );
-                continue;
-            }
-            let syntax = match one.syntax.as_str() {
-                "" => "string".to_string(),
-                some => some.to_string(),
-            };
-            out.push(Row {
-                claim: vec![one.name.clone()],
-                label: if one.label.is_empty() {
-                    one.name.clone()
-                } else {
-                    one.label
-                },
-                schema: format!("Custom attribute of this realm ({syntax})"),
-                ldap: one.name,
-                ldp_term: "",
-                generated: false,
-                listed: None,
-                syntax,
-                multi: one.multi,
-            });
-        }
-        out
+        rows_with(self.custom.definitions())
     }
 
     fn picked(&self, keys: &[String]) -> Vec<Row> {
@@ -376,38 +487,7 @@ impl Resolver {
         names: &[Json],
         with_custom: bool,
     ) -> (Vec<String>, Vec<String>) {
-        let mut rows = self.rows();
-        if !with_custom {
-            rows.retain(|row| !row.custom());
-        }
-        let (mut wanted, mut errors) = (HashSet::new(), Vec::new());
-        for name in names {
-            let text = js::unless_null(Some(name));
-            let key = js::trim(&text).to_lowercase();
-            if key.is_empty() {
-                continue;
-            }
-            if rows.iter().any(|row| row.key() == key) {
-                wanted.insert(key);
-            } else {
-                errors.push(format!(
-                    "There is no attribute called \"{}\" in the \
-                     catalogue{}.",
-                    js::slice_utf16(&text, 80),
-                    if with_custom {
-                        " or among this realm's custom attributes"
-                    } else {
-                        ""
-                    }
-                ));
-            }
-        }
-        let names = rows
-            .into_iter()
-            .filter(|row| wanted.contains(&row.key()))
-            .map(|row| row.ldap)
-            .collect();
-        (names, errors)
+        check_names(self.rows(), names, with_custom)
     }
 
     // ---- an application's own ---------------------------------------------
@@ -749,8 +829,31 @@ impl Resolver {
                 Who::subject(true, &client, true)
             }
         };
+        let applications = self.applications_of(context);
+        // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072) are for the application
+        // the sign-in was for: the client a token is issued to, never the
+        // resource it is for; with no client, the application the caller
+        // resolved, or the one an assertion is for.
+        let session_id = [context.get("session_id"), context.get("sessionId")]
+            .into_iter()
+            .map(js::or_empty)
+            .find(|id| !id.is_empty())
+            .unwrap_or_default();
+        let client = js::or_empty(context.get("client_id"));
+        let resolved = js::or_empty(context.get("application"));
+        let chosen_for = if !client.is_empty() {
+            let found = self.apps.for_client_id(&client);
+            let id = found.map(|view| js::unless_null(view.get("identifier")));
+            vec![id.filter(|id| !id.is_empty()).unwrap_or(client)]
+        } else if !resolved.is_empty() {
+            vec![resolved]
+        } else {
+            applications.clone()
+        };
         let who = Who {
-            applications: self.applications_of(context),
+            session_id,
+            selection_applications: Some(chosen_for),
+            applications,
             ..who
         };
         match self.roles.claim_for(&who) {
@@ -1089,6 +1192,18 @@ impl Resolver {
             or_none(&now)
         );
         self.record(id, HOW, (&added, &removed), now.len(), None);
+        // One kept under its name with another value moved too.
+        let changed = checked.claims.iter().filter(|claim| {
+            before
+                .iter()
+                .any(|one| one["name"] == claim["name"] && one != *claim)
+        });
+        let changed = changed.map(|c| js::unless_null(c.get("name")));
+        let all: Vec<String> =
+            added.into_iter().chain(removed).chain(changed).collect();
+        let why =
+            format!("The {} claim set changed {}", set.label, all.join(", "));
+        self.announce(id, all, why);
         Outcome::ok(json!({ "ok": true, "errors": [],
                             "claims": checked.claims }))
     }
@@ -1150,6 +1265,13 @@ impl Resolver {
             or_none(&now)
         );
         self.record(id, how, (&added, &removed), now.len(), None);
+        let all = [added.as_slice(), removed.as_slice()].concat();
+        let why = format!(
+            "The {} set changed which directory attributes it carries ({})",
+            set.label,
+            all.join(", ")
+        );
+        self.announce(id, self.claims_of(id, &all), why);
         Outcome::ok(json!({ "ok": true, "set": id, "attributes": now,
                             "added": added, "removed": removed }))
     }

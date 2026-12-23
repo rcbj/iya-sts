@@ -65,7 +65,7 @@ impl AppEffects for Checks {
 fn register(checks: &Arc<Checks>) -> ApplicationRegistry {
     let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
     let register = ApplicationRegistry::new(
-        Some(Arc::new(Mutex::new(Directory::new("dc=example,dc=com")))),
+        Some(Arc::new(Directory::new("dc=example,dc=com").into())),
         Arc::new(CoreEnv {
             settings: settings.clone(),
             mode: Mode::shared(settings),

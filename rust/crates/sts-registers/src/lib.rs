@@ -56,4 +56,5 @@ pub mod role_permissions;
 pub mod roles;
 pub mod schema;
 pub mod security_roster;
+pub mod service_accounts;
 pub mod settings;

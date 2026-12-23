@@ -69,6 +69,8 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml2"
             | "saml11"
             | "wstrust-decryption-key"
+            | "devices"
+            | "device-compliance"
             | "federation"
     )
 }
@@ -105,6 +107,15 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
         }
+        // Two acts on a person that are federation's.
+        "users/federation-link" | "users/federation-unlink" => {
+            return "federation";
+        }
+        // A person's devices, on the users' routes.
+        "users/devices" | "users/remove-device" => return "devices",
+        "users/verifications"
+        | "users/record-verification"
+        | "users/remove-verification" => return "identity-verifications",
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"
@@ -112,6 +123,9 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        "users/set-not-delegated"
+        | "users/set-may-act"
+        | "users/set-delegation-semantics" => return "delegation",
         "certificates" | "console/certificates/inspect" => {
             return "certificates";
         }
@@ -127,6 +141,10 @@ pub fn family_of(path: &str) -> &'static str {
         }
         _ => {}
     }
+    let page = under.strip_prefix("console/").unwrap_or("");
+    if page == "delegation-settings" || page.starts_with("delegation/") {
+        return "delegation";
+    }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
         "deliveries" => "deliveries",
@@ -137,6 +155,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "xacml" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",
@@ -151,6 +170,7 @@ pub fn family_of(path: &str) -> &'static str {
         "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
+        "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",
@@ -162,6 +182,9 @@ pub fn family_of(path: &str) -> &'static str {
         "token-lifetimes" => "token-lifetimes",
         "logout" => "logout",
         "consent" => "consent",
+        "devices" => "devices",
+        "device-registration" => "device-registration",
+        "device-compliance" => "device-compliance",
         _ => "",
     }
 }

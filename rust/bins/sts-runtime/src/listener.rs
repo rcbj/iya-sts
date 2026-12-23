@@ -102,6 +102,8 @@ pub struct Applied {
     pub require_verified: bool,
     /// What the policy was, so a re-application can tell what moved.
     pub policy: ListenerPolicy,
+    /// Whether h2 is offered; `None` for a listener that is not HTTP.
+    pub http2: Option<bool>,
 }
 
 fn ssl_version(v: TlsVersion) -> SslVersion {
@@ -268,6 +270,7 @@ pub fn build_context(
         context: b.build(),
         require_verified: reject,
         policy: policy.clone(),
+        http2: alpn,
     })
 }
 
@@ -303,7 +306,6 @@ pub struct TlsListener {
     applied: RwLock<Arc<Applied>>,
     held: AtomicUsize,
     told_full: AtomicBool,
-    http2: bool,
     clients: std::sync::OnceLock<Arc<dyn ClientHold>>,
     pub status: Mutex<ListenerStatus>,
 }
@@ -467,7 +469,6 @@ impl TlsListener {
         label: &str,
         port: u16,
         applied: Applied,
-        http2: bool,
     ) -> Arc<TlsListener> {
         Arc::new(TlsListener {
             id: id.to_string(),
@@ -476,7 +477,6 @@ impl TlsListener {
             applied: RwLock::new(Arc::new(applied)),
             held: AtomicUsize::new(0),
             told_full: AtomicBool::new(false),
-            http2,
             clients: std::sync::OnceLock::new(),
             status: Mutex::new(ListenerStatus {
                 id: id.to_string(),
@@ -497,10 +497,10 @@ impl TlsListener {
         }
     }
 
-    /// Whether the listener offers h2.
+    /// Whether the listener offers h2; `None` where it is not HTTP.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn offers_http2(&self) -> bool {
-        self.http2
+    pub fn offers_http2(&self) -> Option<bool> {
+        self.current().http2
     }
 
     /// `setSecureContext()`: the next handshake uses `applied`.
@@ -1203,7 +1203,7 @@ mod tests {
         let p = policy_for(&s, &ListenerKind::Main);
         let applied =
             build_context("t", &p, &[certificate()], &[], Some(true)).unwrap();
-        let listener = TlsListener::new("main", "t", 0, applied, true);
+        let listener = TlsListener::new("main", "t", 0, applied);
         let tcp = listener.bind("127.0.0.1:0").await.unwrap();
         let port = tcp.local_addr().unwrap().port();
         let router = axum::Router::new().route(
@@ -1355,7 +1355,7 @@ mod tests {
             let applied =
                 build_context("t", &p, &[certificate()], &ca, Some(true))
                     .unwrap();
-            let listener = TlsListener::new("main", "t", 0, applied, true);
+            let listener = TlsListener::new("main", "t", 0, applied);
             listener.hold_clients_by(Arc::new(Admits));
             let tcp = listener.bind("127.0.0.1:0").await.unwrap();
             let port = tcp.local_addr().unwrap().port();

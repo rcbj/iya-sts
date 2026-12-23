@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use sts_core::realm;
 use sts_crypto::jws::{generate_key, sign_jws, SignOptions};
+use sts_crypto::keys::JwsKey;
+use sts_guards::databases::Database;
 use sts_oauth::authorize::GatedScopes;
 
 use super::role_tests::PATIENCE;
@@ -17,10 +19,83 @@ const VERIFIER: &str = "a-verifier-of-this-test-which-is-long-enough";
 const CLAIMED: &str = "stsconsoleclaimedat";
 
 /// A browser: its cookies, and where a redirect took it.
-pub(super) struct Browser<'a> {
+pub(crate) struct Browser<'a> {
     on: &'a Service,
     realm: String,
+    surface: Surface,
     cookies: HashMap<String, String>,
+}
+
+/// The surface whose sign-in the browser makes.
+#[derive(Clone, Copy)]
+struct Surface {
+    client: &'static str,
+    path: &'static str,
+    api: &'static str,
+    scope: &'static str,
+}
+
+const CONSOLE: Surface = Surface {
+    client: "sts-admin-console",
+    path: "/admin",
+    api: "/admin-api",
+    scope: "openid admin:read admin:write",
+};
+
+const PORTAL: Surface = Surface {
+    client: "sts-user-portal",
+    path: "/portal",
+    api: "/account-api",
+    scope: "openid account:manage",
+};
+
+/// A token of the portal's, and the key it is bound to.
+pub(crate) struct Portal<'a> {
+    on: &'a Service,
+    base: String,
+    prefix: String,
+    key: JwsKey,
+    token: String,
+}
+
+impl Portal<'_> {
+    /// One operation of `/account-api`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn ask(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Json>,
+    ) -> (u16, Json) {
+        let bare = path.split('?').next().unwrap();
+        let url = format!("{}/account-api{bare}", self.base);
+        let proof = proof(&self.key, method, &url, Some(&self.token));
+        let credential = format!("DPoP {}", self.token);
+        let mut headers = vec![
+            ("Authorization", credential.as_str()),
+            ("DPoP", proof.as_str()),
+        ];
+        let body = body.map_or(String::new(), |body| body.to_string());
+        if !body.is_empty() {
+            headers.push(("Content-Type", "application/json"));
+        }
+        let path = format!("{}/account-api{path}", self.prefix);
+        let said = self.on.send(method, &path, &headers, &body).await;
+        assert!(!said.text.contains("Cannot "), "{path}: {}", said.text);
+        (said.status, said.json())
+    }
+
+    /// The same person with the same token at another node.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn at_node<'b>(&self, on: &'b Service) -> Portal<'b> {
+        Portal {
+            on,
+            base: self.base.clone(),
+            prefix: self.prefix.clone(),
+            key: self.key.clone(),
+            token: self.token.clone(),
+        }
+    }
 }
 
 /// The value of a query's parameter.
@@ -32,13 +107,17 @@ fn parameter(url: &str, name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A DPoP proof (RFC 9449), of a key of its own.
-fn proof(method: &str, url: &str) -> String {
-    let key = generate_key("ES256").unwrap();
+/// A DPoP proof (RFC 9449), beside a token or for the token endpoint.
+fn proof(key: &JwsKey, method: &str, url: &str, token: Option<&str>) -> String {
     let jwk = key.public_jwk().unwrap().unwrap();
     let now = chrono::Utc::now().timestamp();
     let jti = sts_crypto::random::random_uuid().unwrap();
-    let claims = json!({ "jti": jti, "htm": method, "htu": url, "iat": now });
+    let mut claims =
+        json!({ "jti": jti, "htm": method, "htu": url, "iat": now });
+    if let Some(token) = token {
+        let digest = sts_crypto::jws_alg::Hash::Sha256.digest(token.as_bytes());
+        claims["ath"] = json!(sts_crypto::b64::encode(&digest));
+    }
     let header = json!({ "typ": "dpop+jwt", "jwk": jwk });
     let options = SignOptions {
         algorithm: Some("ES256".into()),
@@ -46,7 +125,7 @@ fn proof(method: &str, url: &str) -> String {
         now: Some(now),
         ..SignOptions::default()
     };
-    sign_jws(claims.as_object().unwrap(), &key, &options).unwrap()
+    sign_jws(claims.as_object().unwrap(), key, &options).unwrap()
 }
 
 fn form(pairs: &[(&str, &str)]) -> String {
@@ -58,8 +137,33 @@ fn form(pairs: &[(&str, &str)]) -> String {
 impl<'a> Browser<'a> {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn new(on: &'a Service, realm: &str) -> Browser<'a> {
+        Browser::at(on, realm, CONSOLE)
+    }
+
+    /// Somebody signed in to the portal, in development mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn portal(
+        on: &'a Service,
+        realm: &str,
+        who: &str,
+    ) -> Portal<'a> {
+        let mut browser = Browser::at(on, realm, PORTAL);
+        browser.password(who).await;
+        let key = generate_key("ES256").unwrap();
+        let said = browser.redeemed(&key).await.unwrap();
+        Portal {
+            on,
+            base: browser.base(),
+            prefix: browser.prefix(),
+            key,
+            token: said["access_token"].as_str().unwrap().to_string(),
+        }
+    }
+
+    fn at(on: &'a Service, realm: &str, surface: Surface) -> Browser<'a> {
         Browser {
             on,
+            surface,
             realm: realm.to_string(),
             cookies: HashMap::new(),
         }
@@ -96,18 +200,18 @@ impl<'a> Browser<'a> {
         got
     }
 
-    /// Asks the authorization endpoint as the console does.
+    /// Asks the authorization endpoint as the surface does.
     async fn authorize(&mut self) -> String {
-        let back = self.console();
+        let back = self.callback();
         let challenge = sts_crypto::b64::encode(
             &sts_crypto::jws_alg::Hash::Sha256.digest(VERIFIER.as_bytes()),
         );
         let query = form(&[
-            ("client_id", "sts-admin-console"),
+            ("client_id", self.surface.client),
             ("response_type", "code"),
             ("redirect_uri", &back),
-            ("scope", "openid admin:read admin:write"),
-            ("resource", &format!("{}/admin-api", self.base())),
+            ("scope", self.surface.scope),
+            ("resource", &format!("{}{}", self.base(), self.surface.api)),
             ("state", "s"),
             ("nonce", "n"),
             ("code_challenge", &challenge),
@@ -131,8 +235,8 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn console(&self) -> String {
-        format!("{}/admin/callback", self.base())
+    fn callback(&self) -> String {
+        format!("{}{}/callback", self.base(), self.surface.path)
     }
 
     /// Posts an act of a sign-in's page, with the token the page was given.
@@ -143,6 +247,17 @@ impl<'a> Browser<'a> {
         act: &str,
         body: Json,
     ) -> Json {
+        let (code, done) = self.asked(page, act, body).await;
+        assert_eq!(code, 200, "{done}");
+        done
+    }
+
+    async fn asked(
+        &mut self,
+        page: &str,
+        act: &str,
+        body: Json,
+    ) -> (u16, Json) {
         let shown = self.send("GET", page, &[], "").await;
         assert_eq!(shown.status, 200, "{}", shown.text);
         let token = shown.json()["csrf"].as_str().unwrap().to_string();
@@ -153,31 +268,46 @@ impl<'a> Browser<'a> {
         ];
         let path = format!("{page}{act}");
         let done = self.send("POST", &path, &headers, &body.to_string()).await;
-        assert_eq!(done.status, 200, "{}", done.text);
-        done.json()
+        (done.status, done.json())
     }
 
     /// The password at the sign-in screen, which leaves a session and has
     /// not been back to the authorization endpoint.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn password(&mut self, who: &str) -> Json {
+        let (code, done) = self.tried(who).await;
+        assert_eq!(code, 200, "{done}");
+        done
+    }
+
+    /// The same, whatever is answered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn tried(&mut self, who: &str) -> (u16, Json) {
         let screen = self.authorize().await;
         let id = parameter(&screen, "authn");
         assert!(!id.is_empty(), "{screen}");
         let page = format!("/authn-api/pending/{id}");
         let body = json!({ "username": who, "password": "any" });
-        let done = self.act(&page, "/password", body).await;
+        let (code, done) = self.asked(&page, "/password", body).await;
         // An administrator is asked to set up a second factor, and may say
         // later.
         if done["step"] != "enrol" {
-            return done;
+            return (code, done);
         }
         let page = format!("/authn-api/mfa/{}", done["id"].as_str().unwrap());
-        self.act(&page, "/skip", json!({})).await
+        self.asked(&page, "/skip", json!({})).await
     }
 
     /// The scopes of the token a signed-in person's console gets.
     async fn token(&mut self) -> Result<Vec<String>, String> {
+        let said = self.redeemed(&generate_key("ES256").unwrap()).await?;
+        // Not there at all where nothing is left of what was asked for.
+        let scope = said["scope"].as_str().unwrap_or_default();
+        Ok(scope.split_whitespace().map(str::to_string).collect())
+    }
+
+    /// What the token endpoint gives the surface, bound to a key.
+    async fn redeemed(&mut self, key: &JwsKey) -> Result<Json, String> {
         let back = self.authorize().await;
         let code = parameter(&back, "code");
         if code.is_empty() {
@@ -185,21 +315,18 @@ impl<'a> Browser<'a> {
         }
         let body = form(&[
             ("grant_type", "authorization_code"),
-            ("client_id", "sts-admin-console"),
+            ("client_id", self.surface.client),
             ("code", &code),
-            ("redirect_uri", &self.console()),
+            ("redirect_uri", &self.callback()),
             ("code_verifier", VERIFIER),
         ]);
         let kind = "application/x-www-form-urlencoded";
         let url = format!("{}/oauth2/token", self.base());
-        let proof = proof("POST", &url);
+        let proof = proof(key, "POST", &url, None);
         let headers = [("Content-Type", kind), ("DPoP", proof.as_str())];
         let got = self.send("POST", "/oauth2/token", &headers, &body).await;
         assert_eq!(got.status, 200, "{}", got.text);
-        // Not there at all where nothing is left of what was asked for.
-        let said = got.json();
-        let scope = said["scope"].as_str().unwrap_or_default();
-        Ok(scope.split_whitespace().map(str::to_string).collect())
+        Ok(got.json())
     }
 }
 
@@ -434,8 +561,7 @@ async fn claims_that_overlap_are_recorded_once() {
 /// Two nodes of one cluster, on the store `STS_TEST_SSF_DATABASE_URL` names
 /// (unset: this says so and passes).
 async fn claimed_at_two_nodes(units: bool, at_once: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let id = a_realm();
@@ -454,8 +580,11 @@ async fn claimed_at_two_nodes(units: bool, at_once: bool) {
                       "kekFile": kek.to_str().unwrap() },
             "global": { "publicBaseUrl": "http://sts.example" },
             "adminApi": { "authRequired": false },
-            // The store keeps the realms of every run before this one.
+            // The store keeps the realms of every run before this one, and
+            // their entries: over the ceiling, a realm is made without its
+            // administrator.
             "realms": { "maxCount": 100_000 },
+            "ldap": { "maxEntries": 1_000_000 },
         })
     };
     let here = Service::start(more("one")).await;

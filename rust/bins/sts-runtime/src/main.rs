@@ -43,16 +43,18 @@
 //! history over minted persistence and the read barrier a `syncNow()` pull:
 //! `store.rs`), the cluster, the scheduler (with this module's
 //! `tls.listener-renew` job), the caches, the HTTP layer and the settings
-//! are the phase-3 crates as merged on `feature/444`. `Settings` offers no change notification
-//! (`config.onOverridesChanged()`): whoever writes a setting through
-//! `set_override()` — the management API, phase 4 — calls
-//! `Listeners::reapply(true)` after it; the truststore doors (`/admin-api/tls/trust`,
+//! are the phase-3 crates as merged on `feature/444`. A setting that is written,
+//! here or at another node, moves `Settings::changes()`, which
+//! `Listeners::follow_settings()` waits on; the truststore doors (`/admin-api/tls/trust`,
 //! phase 4) call `Truststore::add`/`remove` and then `reapply(false)`; a
 //! rebuilt hierarchy (`build-root`, phase 6) replaces `Listeners::material`
 //! and calls `reapply(false)` — the front-process reconcile, with no worker
 //! to tell.
 
 #![forbid(unsafe_code)]
+// A future is on the stack of whoever polls it, and once more at every step
+// down to it. A stack that runs out ends the process, not the request.
+#![cfg_attr(not(test), deny(clippy::large_futures))]
 
 mod account_events;
 mod admin_api;
@@ -67,8 +69,11 @@ mod browser_sso;
 mod certificates;
 mod claim_sets;
 mod client_registration;
+mod devices;
 mod family;
 mod family_account;
+mod family_delegation;
+mod family_devices;
 mod family_federation;
 mod family_gate;
 mod family_gnap;
@@ -85,20 +90,33 @@ mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
+mod family_verifications;
 mod family_ws_trust;
 mod identity_funnel;
 mod issuance;
 mod key_certification;
 mod launch_links;
 mod ldap_listener;
+mod let_go;
 mod listener;
 mod listeners;
 mod live_copy;
+mod minted_index;
+#[cfg(test)]
+mod minted_index_tests;
 mod oauth;
 mod outbound;
+mod own_rows;
+mod person_editing;
+mod person_rules;
+#[cfg(test)]
+mod person_rules_tests;
 mod pki;
+mod policy_watch;
+mod remote_intents;
 mod request_uris;
 mod saml;
+mod serial_turn;
 mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
@@ -106,6 +124,8 @@ mod solo;
 mod stack;
 #[cfg(test)]
 mod stack_slots_tests;
+#[cfg(test)]
+mod standing_tests;
 mod store;
 mod surface_callbacks;
 mod threads;
@@ -114,7 +134,10 @@ mod transactions;
 mod transactions_tests;
 mod trust;
 #[cfg(test)]
+mod turn_tests;
+#[cfg(test)]
 mod unit_tests;
+mod value_sources;
 mod who;
 
 use std::collections::HashMap;
@@ -504,6 +527,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(listeners.clone().follow_authorities());
     tasks.spawn(listeners.clone().follow_directory());
+    tasks.spawn(listeners.clone().follow_settings());
     let label = format!("the main port ({})", port);
     if https {
         let applied =
@@ -513,7 +537,6 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             &label,
             u16::try_from(port).unwrap_or(0),
             applied,
-            listeners::http2_for(&settings, &ListenerKind::Main),
         );
         main.hold_clients_by(stack.trust.clone());
         let tcp = match main.bind(&bind).await {
@@ -614,13 +637,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
                     continue;
                 }
             };
-        let l = TlsListener::new(
-            &one.id,
-            &label,
-            one.port,
-            applied,
-            listeners::http2_for(&settings, &kind),
-        );
+        let l = TlsListener::new(&one.id, &label, one.port, applied);
         l.hold_clients_by(stack.trust.clone());
         listeners.register(l.clone(), kind, Some(certificate));
         match l.bind(&format!("{}:{}", host, one.port)).await {
@@ -709,7 +726,10 @@ fn main() {
             &format!("runtime: could not start: {}", e),
         ),
     };
-    if let Err(e) = runtime.block_on(run(settings)) {
+    let ended = runtime.block_on(run(settings));
+    // Dropped, it would wait for work on a blocking thread for ever.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    if let Err(e) = ended {
         tracing::error!("{}", e);
         std::process::exit(1);
     }

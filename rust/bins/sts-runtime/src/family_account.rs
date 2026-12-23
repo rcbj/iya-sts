@@ -13,8 +13,10 @@
 //! handler may verify, hash and wait for the directory. What it redeems is
 //! asked of the registry on its own task, between the gate and the handler.
 
+mod activation;
 mod certificates;
 mod claim_locales;
+mod devices;
 mod factors;
 mod gnap;
 mod grants;
@@ -25,7 +27,9 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod signals;
 mod signing_keys;
+mod ssh_certificates;
 mod wallet;
 
 use std::sync::Arc;
@@ -36,6 +40,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm;
+use sts_core::realm_store::RealmMap;
 use sts_core::settings::SettingValue;
 use sts_core::windows::{SharedWindows, RATE_LIMIT_SCOPE};
 use sts_credentials::limits::Limit;
@@ -84,6 +89,8 @@ pub(crate) struct Account {
     counted: ProcessCounter,
     windows: StoreWindows,
     wrong_codes: grants::WrongCodes,
+    /// `ssh_user_ca.issued`.
+    ssh_issued: RealmMap<Json>,
 }
 
 /// What a removed credential's sessions came to.
@@ -141,6 +148,10 @@ impl AccountFamily {
             counted: ProcessCounter::default(),
             windows: StoreWindows::new(&deps.persistence),
             wrong_codes: grants::WrongCodes::default(),
+            ssh_issued: ssh_certificates::declare(
+                &deps.lifecycle,
+                &deps.handles,
+            ),
         });
         let api = Arc::new(AccountApi {
             services,
@@ -615,6 +626,8 @@ impl AccountPorts for Account {
         // Each of the model's operations this runtime has; what is not
         // here is answered as not ported.
         Some(match asked.id {
+            "getActivation" => self.open_activation(asked),
+            "activate" => self.activate(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
@@ -638,6 +651,13 @@ impl AccountPorts for Account {
             "answerDeviceRequest" => self.answer_device(asked),
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getDevices" => self.devices(asked),
+            "actOnDevices" => self.act_on_devices(asked),
+            "deviceChallenge" => self.device_challenge(asked),
+            "deviceProof" => self.device_proof(asked),
+            "getSecurityActivity" => self.security_activity(asked),
+            "moveRiscParticipation" => self.move_participation(asked),
+            "listSshCertificates" => self.ssh_certificates(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "answerSignInRequest" => self.answer_sign_in(asked),
             "getCertificates" => return self.certificates(asked),

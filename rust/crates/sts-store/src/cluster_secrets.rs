@@ -384,7 +384,7 @@ impl ClusterSecrets {
             };
             // THE DATA-KEY ROW LANDS FIRST (#391): another node opening
             // this secret must find the DEK it was sealed under.
-            keys.settle().await;
+            keys.settle().await?;
             let row = driver
                 .ensure_shared_secret(name, &sealed)
                 .await

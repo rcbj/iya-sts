@@ -140,8 +140,9 @@ async fn encrypted_tokens(units: bool) {
             "key" => encrypted(&token, &other, "A256GCM"),
             _ => {
                 let mut all = encrypted(&token, &old, "A256GCM");
-                let last = if all.ends_with('A') { "B" } else { "A" };
-                all.replace_range(all.len() - 4..all.len() - 3, last);
+                let at = all.len() - 4;
+                let other = if &all[at..=at] == "A" { "B" } else { "A" };
+                all.replace_range(at..=at, other);
                 all
             }
         });
@@ -311,7 +312,7 @@ pub(super) async fn over_tls(
     policy.client_auth = Some(ClientAuth::Optional);
     let all = std::slice::from_ref(&own);
     let applied = build_context("p", &policy, all, &[], Some(true)).unwrap();
-    let listener = TlsListener::new("p", "p", 0, applied, true);
+    let listener = TlsListener::new("p", "p", 0, applied);
     let tcp = listener.bind("127.0.0.1:0").await.unwrap();
     let port = tcp.local_addr().unwrap().port();
     let serving = tokio::spawn(async move {

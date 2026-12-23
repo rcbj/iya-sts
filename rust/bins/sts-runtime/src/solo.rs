@@ -74,6 +74,7 @@ impl Claims for LocalClaims {
             Err(ClaimRefused::Held)
         } else {
             held.insert(key.clone(), now + ttl_ms);
+            sts_core::unit::won(scope);
             Ok(Claim {
                 claimed_at: now,
                 handle: Json::String(key),

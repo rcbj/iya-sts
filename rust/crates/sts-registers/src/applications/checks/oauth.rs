@@ -135,6 +135,14 @@ fn offered_jws_algs(
         .collect()
 }
 
+/// `helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS)`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn offered_asymmetric_jws_algs(reg: &ApplicationRegistry) -> Vec<String> {
+    let mut all = jws_signing_algs();
+    all.retain(|alg| jose_family(alg) != "hmac");
+    offered_jws_algs(reg, all)
+}
+
 // `helpers.signableJwsAlgs(base)`.
 fn signable_jws_algs(
     reg: &ApplicationRegistry,

@@ -388,40 +388,46 @@ impl AccessPep {
     /// `accessPolicyState()`: what the console says of the policy.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn policy_state(&self, realm: &str) -> Asked<Value> {
-        let snapshot = self.engine.snapshot(realm)?;
-        let in_force = self.engine.in_force(realm, BuiltIn::Access, &snapshot);
-        let name = &in_force.name;
-        let row = snapshot.read(name);
-        let why = match &in_force.policy {
-            Ok(_) => String::new(),
-            Err(why) => not_loaded(name, why).1,
-        };
-        let effect = if in_force.policy.is_err() {
-            format!(
-                "NOTHING IS BEING EVALUATED, and every gated surface is \
+        policy_state_of(&self.engine, realm)
+    }
+}
+
+/// [`AccessPep::policy_state`], for a page that enforces nothing.
+#[tracing::instrument(level = "debug", skip(engine))]
+pub fn policy_state_of(engine: &Engine, realm: &str) -> Asked<Value> {
+    let snapshot = engine.snapshot(realm)?;
+    let in_force = engine.in_force(realm, BuiltIn::Access, &snapshot);
+    let name = &in_force.name;
+    let row = snapshot.read(name);
+    let why = match &in_force.policy {
+        Ok(_) => String::new(),
+        Err(why) => not_loaded(name, why).1,
+    };
+    let effect = if in_force.policy.is_err() {
+        format!(
+            "NOTHING IS BEING EVALUATED, and every gated surface is \
                  ALLOWED — refusing would lock every operator out of the \
                  console that is the only place to fix it: {why}"
-            )
-        } else if in_force.built_in {
-            "The BUILT-IN document decides. It is what the `access-control` \
+        )
+    } else if in_force.built_in {
+        "The BUILT-IN document decides. It is what the `access-control` \
              template builds, called rather than seeded, so every realm has \
              it with nothing written down and nothing to delete."
-                .to_string()
-        } else {
-            format!(
-                "The repository entry \"{name}\" decides. It overrides the \
+            .to_string()
+    } else {
+        format!(
+            "The repository entry \"{name}\" decides. It overrides the \
                  built-in document."
-            )
-        };
-        Ok(json!({
-            "name": name, "ok": in_force.policy.is_ok(),
-            "builtIn": in_force.built_in, "why": why,
-            "setting": BuiltIn::Access.setting(),
-            "template": BuiltIn::Access.template(),
-            "entry": row.is_some(), "enabled": row.map(|r| r.enabled),
-            "effect": effect,
-        }))
-    }
+        )
+    };
+    Ok(json!({
+        "name": name, "ok": in_force.policy.is_ok(),
+        "builtIn": in_force.built_in, "why": why,
+        "setting": BuiltIn::Access.setting(),
+        "template": BuiltIn::Access.template(),
+        "entry": row.is_some(), "enabled": row.map(|r| r.enabled),
+        "effect": effect,
+    }))
 }
 
 /// Why no access policy is in force, with its code.

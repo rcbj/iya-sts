@@ -167,11 +167,20 @@ async fn acme_end_to_end() {
     }
     w.directory.put("person", "alicew", &sound);
     assert!(w.core.find_eab(&spoiled.kid).is_some());
+    w.told.0.lock().unwrap().clear();
 
     let eab = w
         .core
         .create_eab(&Entry::new("person", "alicew"), None, "test")
         .unwrap();
+    // CAEP has no name for this kind of credential: a receiver is told it
+    // under this service's own URN.
+    let said = w.told.0.lock().unwrap().clone();
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        said[0]["credentialType"],
+        "urn:iya:sts:credential-type:acme-eab-key"
+    );
     alice.nonce(&w).await;
     let url = format!("{}/enroll/acme/new-account", BASE);
     let protected = b64(json!({ "alg": "HS256", "kid": eab.kid, "url": url })

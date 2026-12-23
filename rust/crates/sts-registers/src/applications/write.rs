@@ -1279,11 +1279,16 @@ impl ApplicationRegistry {
             let mut seen_values: Vec<String> = Vec::new();
             for one in values_of(Some(value)) {
                 let problem = nz(values::did_value_problem(self, name, &one))
-                    .or_else(|| nz(values::claim_rows_problem(name, &one)))
-                    .or_else(|| nz(values::claim_selection_problem(name, &one)))
+                    .or_else(|| {
+                        nz(values::claim_rows_problem(self, name, &one))
+                    })
+                    .or_else(|| {
+                        nz(values::claim_selection_problem(self, name, &one))
+                    })
                     .or_else(|| {
                         if name == "oauthPermissionClaims" {
                             nz(values::permission_claims_problem(
+                                self,
                                 &one,
                                 &given.fields,
                             ))
@@ -1310,7 +1315,7 @@ impl ApplicationRegistry {
         let mut choice_problems = Vec::new();
         for (name, value) in &given.fields {
             for one in values_of(Some(value)) {
-                if let Some(p) = nz(values::choice_problem(name, &one)) {
+                if let Some(p) = nz(values::choice_problem(self, name, &one)) {
                     choice_problems.push(p);
                 }
             }
@@ -1706,23 +1711,26 @@ impl ApplicationRegistry {
             if let Some(p) = did {
                 return refused(codes::STS_REG_0204, vec![p]);
             }
-            if let Some(p) = nz(values::claim_rows_problem(&attribute, &value))
+            if let Some(p) =
+                nz(values::claim_rows_problem(self, &attribute, &value))
             {
                 return refused(codes::STS_REG_0206, vec![p]);
             }
             if let Some(p) =
-                nz(values::claim_selection_problem(&attribute, &value))
+                nz(values::claim_selection_problem(self, &attribute, &value))
             {
                 return refused(codes::STS_REG_0215, vec![p]);
             }
             if attribute == "oauthPermissionClaims" {
                 if let Some(p) =
-                    nz(values::permission_claims_problem(&value, fields))
+                    nz(values::permission_claims_problem(self, &value, fields))
                 {
                     return refused(codes::STS_REG_0344, vec![p]);
                 }
             }
-            if let Some(p) = nz(values::choice_problem(&attribute, &value)) {
+            if let Some(p) =
+                nz(values::choice_problem(self, &attribute, &value))
+            {
                 return refused(codes::STS_REG_0203, vec![p]);
             }
             if attribute == "oauthAllowedTokenResponseTypes" {

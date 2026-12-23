@@ -46,6 +46,7 @@ use sts_core::realm::RealmRegistry;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
@@ -155,6 +156,8 @@ pub struct OAuthParts {
     /// The page footer's facts, for the error page (#1326).
     pub footer: sts_http::footer::Facts,
     pub pending: RealmMap<Json>,
+    /// The partners people sign in through, filled by their family.
+    pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
     /// The realm's stored policies, which say what a sign-in allows.
     pub profiles: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     pub people: Arc<dyn sts_authn::ports::People>,
@@ -504,7 +507,7 @@ impl AppEnv for SealingEnv {
 /// `ldap_server.js`'s `readDelegationFacts()` reads them.
 struct DelegationEntries {
     apps: Arc<ApplicationRegistry>,
-    tree: Arc<Mutex<Directory>>,
+    tree: Arc<SharedDirectory>,
     roles: Arc<sts_registers::roles::Roles>,
 }
 
@@ -618,7 +621,7 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
 
 /// `ou=roles` read off the stack's directory, for `roles.rolesOf()`: the
 /// token endpoint reads roles and writes none.
-struct RoleEntries(Arc<Mutex<Directory>>);
+struct RoleEntries(Arc<SharedDirectory>);
 
 impl sts_registers::port::RoleDirectory for RoleEntries {
     fn all_roles(&self) -> Vec<Json> {
@@ -957,7 +960,7 @@ impl OAuthStack {
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
-        let directory = Arc::new(Mutex::new(Directory::new(&root)));
+        let directory = Arc::new(SharedDirectory::from(Directory::new(&root)));
         let gnap = parts.gnap.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
@@ -977,6 +980,11 @@ impl OAuthStack {
                 gnap.clone(),
             ),
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: directory.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =
             Arc::new(RegisterClients {
@@ -1067,6 +1075,10 @@ impl OAuthStack {
         let acts = Arc::new(sts_oauth::delegation_acts::DelegationActs {
             settings: settings.clone(),
             acts: sts_oauth::delegation_acts::DelegationActs::declare(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
+            tally: sts_oauth::delegation_acts::DelegationActs::declare_tally(
                 &parts.lifecycle,
                 &parts.handles,
             ),
@@ -1213,8 +1225,8 @@ impl OAuthStack {
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 encryption,
-                register,
                 custom: Some(parts.custom.clone()),
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -1337,6 +1349,7 @@ impl OAuthStack {
                 pending: parts.pending.clone(),
                 settings: settings.clone(),
                 mechanisms: Arc::new(NamedPolicies(parts.profiles.clone())),
+                homes: parts.homes.clone(),
                 random_id: Arc::new(random_id),
                 now_ms: Arc::new(sts_core::time::now_ms_f64),
             }),
@@ -2410,8 +2423,24 @@ impl OAuthStack {
     /// `sendAsMetadata()` and `sendOidcMetadata()`: the document of the
     /// request's authorization server, its profile applied (twice for the
     /// OpenID one, as Node applies it: the OpenID members are merged after
-    /// `asMetadata()` ran), signed.
+    /// `asMetadata()` ran), signed. Built inside that server's own FAPI
+    /// profile, whichever address it was asked at: the endpoints under its
+    /// name put the profile in force themselves, and these addresses are
+    /// not under it.
     async fn metadata(
+        self: Arc<Self>,
+        http: Arc<sts_http::HttpLayer>,
+        request: AxumRequest,
+        oidc: bool,
+        issuer: Option<String>,
+    ) -> Response {
+        let own = self.servers.fapi_of(&named::current());
+        let made = Box::pin(self.document(http, request, oidc, issuer));
+        named::with_fapi(own, made).await
+    }
+
+    /// The document itself, the server and its profile in force.
+    async fn document(
         self: Arc<Self>,
         http: Arc<sts_http::HttpLayer>,
         request: AxumRequest,

@@ -62,6 +62,9 @@ use crate::threads::Threads;
 pub struct Stack {
     /// Who else holds something in a person's name, filled by its family.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// What a sign-out tells the partner a session came from through,
+    /// filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Who hears of a changed or compromised credential.
     pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
@@ -435,6 +438,7 @@ impl Stack {
         // What changes an account, said to the receivers (`family_ssf`).
         let signals = crate::account_events::Signals::default();
         directory.observed_by(Arc::new(signals.clone()));
+        signals.hear_settings(&settings);
         let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
@@ -468,6 +472,7 @@ impl Stack {
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
         let units = Units::new(settings.clone());
+        directory.published_through(units.publication());
         units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into
@@ -840,6 +845,10 @@ impl Stack {
                 }
             }),
         ))?;
+        // What a passkey setting may not be set to.
+        sts_credentials::webauthn::write_rules::WebauthnWriteRules::install(
+            &settings,
+        );
         // The HTTP layer, the static surfaces' host, and the write rule
         // that holds a realm's colours to WCAG 2.2 AA.
         settings.add_write_rule(sts_http::branding::ContrastRule::new(
@@ -900,6 +909,10 @@ impl Stack {
             settings.clone(),
             revoked,
         );
+        let hears = signals.clone();
+        tokens.tell_of_grants(Arc::new(move |ended| {
+            hears.say(crate::account_events::Change::Grant(Box::new(ended)));
+        }));
         // What this realm issues that is no JWT, and which of it is revoked.
         let artifacts = {
             let bytes = sts_crypto::random::random_bytes(4);
@@ -987,6 +1000,20 @@ impl Stack {
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
         let told = Arc::new(sts_logout::wiring::BackSlot::default());
+        // THE REGISTER OF DEVICES (`common/devices.ts`), before the sign-in
+        // service, which recognises them.
+        let devices =
+            crate::devices::Register::declare(crate::devices::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                lifecycle: lifecycle.clone(),
+                handles: handles.clone(),
+                live: directory.clone(),
+                index: index.clone(),
+                audit: audit.clone(),
+                signals: signals.clone(),
+            });
         let signin_gate =
             Arc::new(crate::family_issuance::SignInGateSlot::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
@@ -1002,6 +1029,9 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                devices: Some(Arc::new(crate::devices::Recogniser(
+                    devices.clone(),
+                ))),
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
@@ -1053,8 +1083,11 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        let watch = crate::policy_watch::PolicyWatch::new();
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
+                watch: watch.clone(),
+                devices: devices.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 lifecycle: lifecycle.clone(),
@@ -1087,6 +1120,7 @@ impl Stack {
         let gnap = crate::family_gnap::Seam::default();
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
+                devices: devices.clone(),
                 signals: signals.clone(),
                 // It reads claims, and changes no application.
                 gnap: Default::default(),
@@ -1106,7 +1140,7 @@ impl Stack {
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
                 node_name: node_name.clone(),
                 signals: signals.clone(),
-                custom,
+                custom: custom.clone(),
                 gnap,
                 policies: policies.clone(),
                 index: index.clone(),
@@ -1127,6 +1161,7 @@ impl Stack {
                     Some(surfaces.shells().surfaces.rules.clone()),
                 ),
                 pending: signin.signin.stores.pending.clone(),
+                homes: signin.signin.homes.clone(),
                 profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
@@ -1164,6 +1199,8 @@ impl Stack {
             oauth.channels.back.clone();
         told.set(&back);
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_federation =
+            Arc::new(sts_logout::wiring::FederationSlot::default());
         let logout_wallet = Arc::new(sts_logout::wiring::Oid4vcSlot::default());
         let logout_kerberos = Arc::new(sts_logout::wiring::Krb5Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
@@ -1179,6 +1216,7 @@ impl Stack {
                 surfaces: surfaces.clone(),
                 channels: oauth.channels.clone(),
                 saml2: logout_saml2.clone(),
+                federation: logout_federation.clone(),
                 artifacts: artifacts.clone(),
                 wallet: logout_wallet.clone(),
                 kerberos: logout_kerberos.clone(),
@@ -1194,7 +1232,9 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                watch: watch.clone(),
                 artifacts: artifacts.clone(),
+                devices: devices.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1263,7 +1303,9 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            watch: watch.clone(),
             signals: signals.clone(),
+            issuing: custom.clone(),
             policies: policies.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
@@ -1288,6 +1330,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            logout_federation: logout_federation.clone(),
             artifacts: artifacts.clone(),
             logout_wallet,
             logout_kerberos,
@@ -1302,6 +1345,7 @@ impl Stack {
             clustered,
             selected,
             forgetters: forgetters.clone(),
+            devices: devices.clone(),
             transactions: transactions.clone(),
         })?;
         for job in families.jobs() {
@@ -1346,6 +1390,7 @@ impl Stack {
         ))));
         Ok(Stack {
             forgetters,
+            logout_federation,
             signals,
             settings,
             mode,
@@ -1473,6 +1518,7 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
             load: self.load.clone(),
+            challenges: self.enroll.est.challenges(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
@@ -1518,6 +1564,10 @@ impl Stack {
         let mut routes = self
             .authn_routes
             .clone()
+            .layer(axum::middleware::from_fn_with_state(
+                self.trust.clone(),
+                crate::devices::certificate_of,
+            ))
             .route("/oauth2/jwks", axum::routing::get(jwks_get))
             .route(
                 "/{as}/oauth2/jwks",
@@ -1564,6 +1614,9 @@ impl Stack {
                     gate: Arc::new(crate::issuance::CertificateIssuance {
                         policies: self.policies.clone(),
                     }),
+                    devices: Arc::new(crate::devices::Certifier(
+                        self.admin.dir.devices.clone(),
+                    )),
                 },
                 authority.clone(),
             );
@@ -1629,7 +1682,8 @@ impl Stack {
     }
 
     /// Finishes what is in flight, writes what is pending and closes the
-    /// store.
+    /// store. Each step has a limit of its own and says what it waited for
+    /// (`Threads::stop()`, `Persistence::stop()`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
         self.families.stop();
@@ -1642,7 +1696,7 @@ impl Stack {
         if let Err(e) = self.persistence.stop().await {
             tracing::error!(
                 "{}runtime: the store could not be closed cleanly: {}",
-                tag(codes::STS_STORE_0001),
+                tag(codes::STS_STORE_0008),
                 e
             );
         }
@@ -1842,11 +1896,17 @@ mod tests {
     /// answered.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_flood_of_sign_ins_leaves_the_request_threads_answering() {
+        for atomic in [false, true] {
+            flood(atomic).await;
+        }
+    }
+
+    async fn flood(atomic: bool) {
         const QUEUE: usize = 6;
         const SENT: usize = 40;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.
@@ -1907,10 +1967,16 @@ mod tests {
     /// and what comes after is refused.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_answers_what_is_in_flight() {
+        for atomic in [false, true] {
+            stop_in_flight(atomic).await;
+        }
+    }
+
+    async fn stop_in_flight(atomic: bool) {
         const SENT: usize = 12;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.

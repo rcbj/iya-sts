@@ -438,7 +438,7 @@ impl DelegationPorts for World {
         self.event(
             "act",
             json!({
-                "type": row.kind,
+                "type": row.kind.row_type(),
                 "outcome": if row.issued { "issued" } else { "refused" },
                 "subject": row.subject, "actor": row.actor,
                 "target": row.target, "reason": row.reason,

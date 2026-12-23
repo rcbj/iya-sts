@@ -81,11 +81,25 @@ pub struct Token {
     pub note: String,
 }
 
+/// The delegation mechanisms of this KDC, by the register's names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum ActKind {
+    #[default]
+    #[serde(rename = "krb5-s4u2self")]
+    S4u2self,
+    #[serde(rename = "krb5-s4u2proxy-classic")]
+    S4u2proxyClassic,
+    #[serde(rename = "krb5-s4u2proxy-rbcd")]
+    S4u2proxyRbcd,
+    #[serde(rename = "krb5-forwarded")]
+    Forwarded,
+}
+
 /// One delegation, issued or refused.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DelegationRecord {
-    pub r#type: &'static str,
+    pub r#type: ActKind,
     pub initial: Party,
     pub intermediary: Party,
     pub target: Party,

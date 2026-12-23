@@ -19,43 +19,81 @@
 //! Without units a process that stops in between can leave a role naming
 //! somebody who is gone, as Node can.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
 use sts_directory::ports::{Owed, Told};
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 
 use crate::applications::ApplicationRegistry;
 use crate::port::{Approvals, Audit};
-use crate::roles::Roles;
+use crate::roles::{Roles, SelectedRoles};
 
 /// WHO ELSE HOLDS SOMETHING IN A PERSON'S NAME, filled at the start by the
 /// families that do: every [`Registers`] of the runtime shares one. A slot
 /// nobody filled would leave a deleted person's approvals alive with no
 /// sign of it, so [`Forgetters::unfilled`] names each, the start logs them
 /// and a test over the assembled runtime holds the list.
+///
+/// With it goes the one question a role register asks outside itself, for
+/// the same reason: the dynamic roles a session chose. A register that is
+/// not told issues a token without them.
 #[derive(Clone, Default)]
-pub struct Forgetters(Arc<OnceLock<Arc<dyn Approvals>>>);
+pub struct Forgetters(Arc<Slots>);
+
+#[derive(Default)]
+struct Slots {
+    approvals: OnceLock<Arc<dyn Approvals>>,
+    chosen: OnceLock<Arc<dyn SelectedRoles>>,
+}
+
+impl SelectedRoles for Forgetters {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn selected_for(
+        &self,
+        username: &str,
+        session_id: &str,
+        applications: &[String],
+    ) -> Vec<String> {
+        self.0
+            .chosen
+            .get()
+            .map(|r| r.selected_for(username, session_id, applications))
+            .unwrap_or_default()
+    }
+}
 
 impl Forgetters {
     /// Fills the slot, once: false where it was filled already.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn approvals(&self, held: Arc<dyn Approvals>) -> bool {
-        self.0.set(held).is_ok()
+        self.0.approvals.set(held).is_ok()
+    }
+
+    /// `roles.setSelectionReader()`, for every register of the runtime.
+    /// False where it was given already.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn chosen(&self, reader: Arc<dyn SelectedRoles>) -> bool {
+        self.0.chosen.set(reader).is_ok()
     }
 
     /// What nobody has filled.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn unfilled(&self) -> Vec<&'static str> {
-        match self.0.get() {
-            Some(_) => Vec::new(),
-            None => vec!["GNAP approvals"],
+        let mut out = Vec::new();
+        if self.0.approvals.get().is_none() {
+            out.push("GNAP approvals");
         }
+        if self.0.chosen.get().is_none() {
+            out.push("the roles a session chose");
+        }
+        out
     }
 
     fn person_gone(&self, name: &str) {
-        if let Some(held) = self.0.get() {
+        if let Some(held) = self.0.approvals.get() {
             held.forget_approver(name);
         }
     }
@@ -76,7 +114,7 @@ impl Registers {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<R>(
         &self,
-        shared: &Mutex<Directory>,
+        shared: &SharedDirectory,
         realms: &RealmRegistry,
         work: impl FnOnce(&mut Directory) -> R,
     ) -> R {

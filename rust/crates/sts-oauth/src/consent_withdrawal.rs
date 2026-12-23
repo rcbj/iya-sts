@@ -19,6 +19,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 
 use crate::consent::{Agreed, ConsentRegister, USER_ATTRIBUTE};
+use crate::grant_signals::Act;
 use crate::token_endpoint::TokenEndpoint;
 
 /// The attribute that holds a person's withdrawals, one per application
@@ -364,7 +365,9 @@ impl TokenEndpoint {
             register
                 .directory
                 .replace_values(&key, USER_ATTRIBUTE, &gone, &[]);
-        let via = if actor.is_empty() || actor == key {
+        let own = actor.is_empty() || actor == key;
+        let act = Act::by(if own { "user" } else { "admin" });
+        let via = if own {
             "consent withdrawn by the person".to_string()
         } else {
             format!("consent withdrawn by {actor}")
@@ -381,7 +384,13 @@ impl TokenEndpoint {
                 .map(|g| g.scope.as_str())
                 .collect();
             revoked += self
-                .revoke_issued_under(Whose::Person(&key), client, &scopes, &via)
+                .revoke_issued_under(
+                    Whose::Person(&key),
+                    client,
+                    &scopes,
+                    &via,
+                    act,
+                )
                 .await;
         }
         if let Err(why) = removed {
@@ -467,7 +476,13 @@ impl TokenEndpoint {
             via.push_str(&format!(" by {actor}"));
         }
         let revoked = self
-            .revoke_issued_under(Whose::NobodysOwn, client, &[scope], &via)
+            .revoke_issued_under(
+                Whose::NobodysOwn,
+                client,
+                &[scope],
+                &via,
+                Act::by("admin"),
+            )
             .await;
         tracing::info!(
             "consent: \"{client}\" no longer consents \"{scope}\" for \
@@ -523,9 +538,10 @@ impl TokenEndpoint {
         client: &str,
         scopes: &[&str],
         via: &str,
+        act: Act<'_>,
     ) -> usize {
         let (mut count, refreshes) =
-            self.revoke_carriers_of(whose, client, scopes, via);
+            self.revoke_carriers_of(whose, client, scopes, via, act);
         let realm = sts_core::realm::current_id();
         let now = self.clock.now_ms();
         let with = format!("{via}, with the refresh token of its grant");
@@ -533,7 +549,7 @@ impl TokenEndpoint {
             let family = self.grants.family_of_refresh(&json!({ "jti": jti }));
             for member in self.grants.grant_members_of(&family, &jti) {
                 count += usize::from(
-                    self.register.revoke(&realm, &member, &with, false, now),
+                    self.register.revoke(&realm, &member, &with, act, now),
                 );
             }
             // By id too, for a member minted at another node this instant;
@@ -555,6 +571,7 @@ impl TokenEndpoint {
         client: &str,
         scopes: &[&str],
         via: &str,
+        act: Act<'_>,
     ) -> (usize, Vec<String>) {
         let Some(register) = &self.consents else {
             return (0, Vec::new());
@@ -603,7 +620,7 @@ impl TokenEndpoint {
             }
             true
         };
-        let count = self.register.revoke_where(&realm, &under, via, now);
+        let count = self.register.revoke_where(&realm, &under, via, act, now);
         (count, refreshes.into_inner())
     }
 }

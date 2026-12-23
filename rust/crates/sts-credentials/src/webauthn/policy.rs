@@ -159,17 +159,38 @@ fn is_pq(name: &str) -> bool {
     PQC_ALGS.contains(&name)
 }
 
-/// `WebauthnPolicy.appIdProblem(appid)` is null: an https URL naming a
-/// host, with no user, password or fragment.
+/// `WebauthnPolicy.appIdProblem(appid)`: what is wrong with an AppID as a
+/// U2F AppID, `None` for an https URL naming a host, with no user, password
+/// or fragment.
+// A hot path (every AppID at every ceremony), so no span.
+pub(super) fn app_id_problem(text: &str) -> Option<String> {
+    let url = if text.encode_utf16().count() <= 2048 {
+        url::Url::parse(text).ok()
+    } else {
+        None
+    };
+    let problem = match url {
+        None => "is not an absolute URL of at most 2048 characters",
+        Some(url) if url.scheme() != "https" => "is not an https URL",
+        Some(url) if url.host_str().is_none_or(str::is_empty) => {
+            "names no host"
+        }
+        Some(url)
+            if !url.username().is_empty()
+                || url.password().is_some_and(|p| !p.is_empty()) =>
+        {
+            "carries a user name or password"
+        }
+        Some(_) if text.contains('#') => "carries a fragment",
+        Some(_) => return None,
+    };
+    let shown: String = text.chars().take(200).collect();
+    Some(format!("\"{shown}\" {problem}"))
+}
+
+/// Whether it is one.
 fn is_app_id(text: &str) -> bool {
-    text.encode_utf16().count() <= 2048
-        && !text.contains('#')
-        && url::Url::parse(text).is_ok_and(|url| {
-            url.scheme() == "https"
-                && url.host_str().is_some_and(|h| !h.is_empty())
-                && url.username().is_empty()
-                && url.password().is_none()
-        })
+    app_id_problem(text).is_none()
 }
 
 /// `WebauthnPolicy.appIdRelatesTo(appid, rpId)`: the AppID's host is the RP

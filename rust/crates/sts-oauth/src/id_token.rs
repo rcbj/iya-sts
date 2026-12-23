@@ -50,10 +50,9 @@ pub struct CoreIdTokens {
     pub pairwise: Option<Arc<crate::pairwise::PairwiseSubjects>>,
     /// The realm's claim sets, which every ID Token is given.
     pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
-    pub encryption: crate::id_token_encryption::ClientEncryption,
-    /// Where each is recorded, so that it is listed with the response it
-    /// went back in, and is revoked with its session.
+    /// Where each one is recorded, as every other token issued is.
     pub register: Arc<TokenRegister>,
+    pub encryption: crate::id_token_encryption::ClientEncryption,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -139,15 +138,47 @@ pub async fn client_signature(
 }
 
 impl CoreIdTokens {
-    /// Signed and recorded, then encrypted where the client registered it.
-    /// What is recorded is the token inside, which is the credential.
+    /// `recordJwt()` under `issuanceContext(opts)`. The kind is said, for an
+    /// ID Token has no `typ` claim to read it off (#118).
+    fn record(&self, claims: Map<String, Json>, signed: &str, issuing: &Json) {
+        let text = |name: &str| s(issuing.get(name));
+        let set_id = text("set_id");
+        let grant = text("grant");
+        let grant_id = match text("grant_id") {
+            id if !id.is_empty() => id,
+            _ => set_id.clone(),
+        };
+        self.register.record_jwt(
+            &sts_core::realm::current_id(),
+            &Json::Object(claims),
+            signed,
+            &IssuedUnder {
+                kind: "id_token".to_string(),
+                session_id: text("session_id"),
+                session_authenticated: issuing["session_authenticated"]
+                    != false,
+                origin_grant: match grant.as_str() {
+                    "refresh_token" => text("origin_grant"),
+                    _ => String::new(),
+                },
+                grant_refresh: issuing["grant_refresh"] == true,
+                grant,
+                set_id,
+                grant_id,
+                ..IssuedUnder::default()
+            },
+            sts_core::time::now_ms_f64() as i64,
+        );
+    }
+
+    /// Signed, then encrypted where the client registered it: both, for
+    /// the register is told the one and the client is given the other.
     async fn sealed(
         &self,
         claims: &Map<String, Json>,
         alg: &str,
         registered: &Json,
-        under: &IssuedUnder,
-    ) -> Result<String, String> {
+    ) -> Result<(String, String), String> {
         let signed = client_signature(
             &self.settings,
             self.signer.as_ref(),
@@ -157,15 +188,11 @@ impl CoreIdTokens {
             registered,
         )
         .await?;
-        self.register.record_jwt(
-            &sts_core::realm::current_id(),
-            &Json::Object(claims.clone()),
-            &signed,
-            under,
-            chrono::Utc::now().timestamp_millis(),
-        );
-        let made = self.encryption.protect(signed, registered, "JWT").await?;
-        Ok(made.token)
+        let made = self
+            .encryption
+            .protect(signed.clone(), registered, "JWT")
+            .await?;
+        Ok((signed, made.token))
     }
 
     /// `idToken()`: the claims, and the token over them.
@@ -283,12 +310,17 @@ impl CoreIdTokens {
                 }
             }
         }
+        let grant = s(issuing.get("grant"));
         let context = crate::custom_claims::context_of(
             base,
             &p,
             &user,
-            &s(issuing.get("grant")),
-            &sid,
+            &grant,
+            crate::issuance::selection_session(
+                &grant,
+                &s(issuing.get("origin_grant")),
+                &sid,
+            ),
         );
         if let Some(custom) = &self.custom {
             let mut configured = custom.jwt_claims("id_token", &context);
@@ -336,25 +368,11 @@ impl CoreIdTokens {
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
-        let set_id = s(issuing.get("set_id"));
-        let family = s(issuing.get("grant_family"));
-        let under = IssuedUnder {
-            kind: "id_token".to_string(),
-            grant: s(issuing.get("grant")),
-            session_id: sid.clone(),
-            session_authenticated: issuing.get("session_authenticated")
-                != Some(&Json::Bool(false)),
-            grant_refresh: !family.is_empty(),
-            grant_id: if family.is_empty() {
-                set_id.clone()
-            } else {
-                family
-            },
-            set_id,
-            ..IssuedUnder::default()
-        };
-        match self.sealed(&p, &alg, &registered, &under).await {
-            Ok(t) => Some(t),
+        match self.sealed(&p, &alg, &registered).await {
+            Ok((signed, token)) => {
+                self.record(p, &signed, issuing);
+                Some(token)
+            }
             Err(e) => {
                 tracing::error!(
                     "{}the ID Token could not be made: {}",

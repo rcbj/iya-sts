@@ -54,6 +54,7 @@ use sts_store::persistence::Persistence;
 use super::claims::Door;
 use super::factors;
 use super::groups::Groups;
+use super::user_rows::UserRows;
 use super::LiveDir;
 
 /// `admin_stats.users`' handle.
@@ -196,43 +197,13 @@ impl IdentityRegister {
     }
 }
 
-/// The views.
 /// `MAX_USERS`, the identity register's cap (`registryKeeps`).
 const MAX_USERS: i64 = 2000;
 
 /// `holdingAttributes()`: whose credential facts the tiles read.
 const CREDENTIALS: [&str; 2] = ["stswebauthncredential", "ststotpcredential"];
 
-/// `countedRows(counts, nameKey)`: one row per name, by count, highest
-/// first (a stable sort, as `Array.prototype.sort` is).
-fn counted_rows(counts: &Json, name_key: &str) -> Json {
-    let mut rows: Vec<Json> = counts
-        .as_object()
-        .map(|o| {
-            o.iter()
-                .map(|(name, count)| {
-                    let mut row = Map::new();
-                    row.insert("count".into(), count.clone());
-                    row.insert(name_key.into(), json!(name));
-                    Json::Object(row)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    rows.sort_by(|a, b| {
-        let n = |v: &Json| v["count"].as_f64().unwrap_or(0.0);
-        n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    Json::Array(rows)
-}
-
-fn bump(map: &mut Json, key: &str) {
-    if let Some(o) = map.as_object_mut() {
-        let n = o.get(key).and_then(Json::as_f64).unwrap_or(0.0) + 1.0;
-        o.insert(key.into(), json!(n as i64));
-    }
-}
-
+/// The views.
 pub struct Views {
     pub mode: Arc<sts_core::mode::Mode>,
     pub roster: Arc<super::RosterRoles>,
@@ -242,8 +213,12 @@ pub struct Views {
     pub roles: Arc<super::roles::ConsoleRoles>,
     /// The claim sets' views and actions (`admin_claims.rs`).
     pub claims: super::claims::ConsoleClaims,
+    /// The policy repository and its editor (`admin_xacml.rs`).
+    pub xacml: super::xacml::ConsoleXacml,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
+    /// The service accounts (`admin_service_accounts.rs`).
+    pub service_accounts: super::service_accounts_views::ConsoleServiceAccounts,
     /// Who holds which second factor (`admin_factors.rs`).
     pub factors: super::factors::ConsoleFactors,
     /// Who is signed in, and ending it (`admin_sessions.rs`).
@@ -349,6 +324,7 @@ impl Views {
                 self.factors.roster(&self.users_list_json(asked))
             }
             "getDirectoryEntries" => self.directory_entries_json(asked),
+            "getDirectoryDevices" => self.directory_devices_json(asked),
             "getDirectoryService" => self.directory_service_json(asked),
             "getAudit" => self.audit_json(asked, setup),
             // `verifyIntegrity()` over every process's rows of the realm.
@@ -406,6 +382,13 @@ impl Views {
                     self.sessions.logout_act(&self.with_action(asked)),
                 );
             }
+            _ if asked.family == "xacml" => {
+                return self.xacml.answer(
+                    asked,
+                    setup,
+                    &self.with_action(asked),
+                )
+            }
             _ if asked.family == "policies" => {
                 let o = self
                     .policies
@@ -419,6 +402,7 @@ impl Views {
                 self.roles.eligibility(asked, &actor_of(asked))
             }
             "getOwnership" => self.roles.owned(asked),
+            "getServiceAccounts" => self.service_accounts.view(asked),
             "setOwnerProtected" => {
                 let o = self.roles.set_protected(asked.body, &actor_of(asked));
                 return Some(answered_of(o, codes::STS_API_0134));
@@ -1375,7 +1359,7 @@ impl Views {
         let mut by: indexmap::IndexMap<String, Json> =
             indexmap::IndexMap::new();
         for key in self.register.user_keys() {
-            if let Some(mut row) = self.user_row(&key) {
+            if let Some(mut row) = self.rows().one(&key) {
                 row["inDirectory"] = json!(false);
                 by.insert(key, row);
             }
@@ -1466,8 +1450,11 @@ impl Views {
             spellings.get(key).cloned().unwrap_or_default()
         };
         let credentials = &self.factors.credentials;
+        let service_names = self.service_accounts.folded_names();
         for row in all.iter_mut() {
-            row["serviceAccount"] = json!(false);
+            // Tagged from one read of the flag's holders, not one per row.
+            let key = row["key"].as_str().unwrap_or("").to_lowercase();
+            row["serviceAccount"] = json!(service_names.contains(&key));
             row["factors"] =
                 names_of(row).iter().fold(Json::Null, |held, name| {
                     factors::merged(held, &credentials.factor_facts(name))
@@ -1512,7 +1499,9 @@ impl Views {
                 {
                     return false;
                 }
-                wanted_kind != "service"
+                let service = row["serviceAccount"] == true;
+                (wanted_kind.is_empty()
+                    || service == (wanted_kind == "service"))
                     && factors::matches(&row["factors"], &wanted_factor)
             })
             .cloned()
@@ -1579,7 +1568,10 @@ impl Views {
                         "protocol": or_null(&wanted_protocol),
                         "factor": or_null(&wanted_factor),
                         "kind": or_null(&wanted_kind) },
-            "serviceAccounts": 0,
+            "serviceAccounts": all
+                .iter()
+                .filter(|row| row["serviceAccount"] == true)
+                .count(),
             "protocols": protocols,
             "page": paging.page, "pages": paging.pages,
             "perPage": paging.per_page, "firstRow": paging.first_row,
@@ -1648,118 +1640,12 @@ impl Views {
         })
     }
 
-    /// `userRow(key)` (`buildUserRowsResolved(key)`): the register's record
-    /// and the tokens it holds, or None for nobody either names.
-    fn user_row(&self, wanted: &str) -> Option<Json> {
-        let record = self
-            .register
-            .records()
-            .into_iter()
-            .map(|(_, v)| v)
-            .find(|v| v.get("key").and_then(Json::as_str) == Some(wanted));
-        let blank = |key: &str, name: &str| {
-            json!({ "key": key, "name": name, "forms": {}, "realms": {},
-                    "protocols": {}, "authentications": 0, "firstAt": 0,
-                    "lastAt": 0, "isClient": false, "authenticated": false,
-                    "events": [], "eventsForgotten": 0,
-                    "tokens": { "issued": 0, "valid": 0, "expired": 0,
-                                "revoked": 0, "other": 0 },
-                    "artifactKinds": {}, "artifacts": 0,
-                    "lastActivityAt": 0 })
-        };
-        let mut row: Option<Json> = record.map(|r| {
-            let name = r["name"].as_str().unwrap_or(wanted).to_string();
-            let mut row = blank(wanted, &name);
-            for k in [
-                "forms",
-                "realms",
-                "protocols",
-                "authentications",
-                "firstAt",
-                "lastAt",
-                "isClient",
-                "eventsForgotten",
-            ] {
-                if let Some(v) = r.get(k) {
-                    row[k] = v.clone();
-                }
-            }
-            let known_by = r
-                .get("knownBy")
-                .and_then(Json::as_str)
-                .filter(|k| !k.is_empty());
-            row["authenticated"] = json!(known_by.is_none());
-            row["knownBy"] = json!(known_by.unwrap_or("authentication"));
-            row["events"] = r.get("events").cloned().unwrap_or(json!([]));
-            row["lastActivityAt"] =
-                r.get("lastAt").cloned().unwrap_or(json!(0));
-            row
-        });
-        let now_ms = chrono::Utc::now().timestamp_millis() as f64;
-        for record in self.register.tokens.records_in(&realm::current_id()) {
-            let text = |k: &str| {
-                record
-                    .get(k)
-                    .and_then(Json::as_str)
-                    .unwrap_or("")
-                    .to_string()
-            };
-            let holder =
-                self.register.holder_key_of(&text("username"), &text("sub"));
-            let (key, _) = self.register.identity_of(&holder);
-            if key.is_empty() || key != wanted {
-                continue;
-            }
-            let row = row.get_or_insert_with(|| blank(&key, &key));
-            bump(&mut row["forms"], holder.trim());
-            if !text("sub").is_empty() && !text("username").is_empty() {
-                bump(&mut row["forms"], &text("sub"));
-            }
-            if text("grant") == "client_credentials" {
-                row["isClient"] = json!(true);
-            }
-            bump(&mut row["tokens"], "issued");
-            let state = match self.issued.token_state(&record, now_ms) {
-                "valid" => "valid",
-                "expired" => "expired",
-                "revoked" => "revoked",
-                _ => "other",
-            };
-            bump(&mut row["tokens"], state);
-            let issued =
-                record.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
-            if issued > row["lastActivityAt"].as_f64().unwrap_or(0.0) {
-                row["lastActivityAt"] = record["issuedAt"].clone();
-            }
+    /// The identity register's rows.
+    fn rows(&self) -> UserRows<'_> {
+        UserRows {
+            register: &self.register,
+            settings: &self.settings,
         }
-        let mut row = row?;
-        let forms = counted_rows(&row["forms"], "form");
-        let realms = counted_rows(&row["realms"], "realm");
-        let kinds = counted_rows(&row["artifactKinds"], "kind");
-        let mut protocols: Vec<Json> = row["protocols"]
-            .as_object()
-            .map(|o| {
-                o.values()
-                    .map(|f| {
-                        json!({ "protocol": f["protocol"],
-                                     "count": f["count"],
-                                     "firstAt": f["firstAt"],
-                                     "lastAt": f["lastAt"],
-                                     "methods": counted_rows(&f["methods"],
-                                                             "method") })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        protocols.sort_by(|a, b| {
-            let n = |v: &Json| v["lastAt"].as_f64().unwrap_or(0.0);
-            n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        row["forms"] = forms;
-        row["realms"] = realms;
-        row["artifactKinds"] = kinds;
-        row["protocols"] = json!(protocols);
-        Some(row)
     }
 
     /// `ldapObjectJson(key)` (`withoutSecrets(objectFor(name))`): where the
@@ -1861,7 +1747,7 @@ impl Views {
             return Some(self.users_list_json(asked));
         }
         let realm_id = realm::current_id();
-        let row = self.user_row(&wanted).or_else(|| {
+        let row = self.rows().one(&wanted).or_else(|| {
             let in_directory = self.dir.with(|t| {
                 t.realms()
                     .iter()
@@ -1886,12 +1772,24 @@ impl Views {
                                 "registryKeeps": MAX_USERS }));
         };
         let subject = self.dir.with(|t| t.subject_for_name(&realm_id, &wanted));
+        let entry = self.dir.with(|t| {
+            let r = t.realms().iter().position(|x| x.id == realm_id)?;
+            t.locate(r, &wanted).cloned()
+        });
+        let (links, paging) = crate::family_federation::people::links_of(
+            &self.dir,
+            entry.as_ref(),
+            asked.query,
+        );
         let mut out = json!({
             "known": true,
             "user": row,
             "subject": subject,
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
+            "serviceAccount": self.service_accounts.one(&wanted),
+            "federationLinks": links,
+            "federationLinksPaging": paging,
         });
         let key = out["user"]["key"].as_str().unwrap_or(&wanted).to_string();
         if let Some(gnap) = self.gnap.person_page(&key, asked.query) {
@@ -2034,6 +1932,32 @@ fn directory_entry_matches(
     })
 }
 
+// `deviceEntryMatches()`: the DN, or a value that is not a verifier.
+fn device_matches(entry: &sts_store::model::StoredEntry, find: &str) -> bool {
+    let model = sts_directory::DirectoryModel::get();
+    entry.dn.to_lowercase().contains(find)
+        || entry.attributes.iter().any(|(name, values)| {
+            !model.is_secret(name)
+                && values.iter().any(|v| v.to_lowercase().contains(find))
+        })
+}
+
+// `deviceShownAttributes()`.
+fn device_entry_row(entry: &sts_store::model::StoredEntry) -> Json {
+    let model = sts_directory::DirectoryModel::get();
+    let withheld = json!(["(withheld: a verifier, as from every LDAP read)"]);
+    let mut attributes = Map::new();
+    for (name, values) in &entry.attributes {
+        let shown = if model.is_secret(name) {
+            withheld.clone()
+        } else {
+            json!(values)
+        };
+        attributes.insert(model.canonical_name(name), shown);
+    }
+    json!({ "dn": entry.dn, "attributes": attributes })
+}
+
 impl Views {
     /// `directoryWindow`: the people and devices held as a window over
     /// the store (`persistence.directoryWindowWanted()`): `postgres-lru`,
@@ -2145,6 +2069,93 @@ impl Views {
                 "search": search,
                 "entries": shown,
             })
+        })
+    }
+
+    /// `ldapDevicesView(req)`'s JSON (`GET /admin-api/ldap/devices`): the
+    /// entries under `ou=devices`, the verifier withheld; and where Node
+    /// windows the directory, `windowedDevicesView()`'s, as above.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn directory_devices_json(&self, asked: &Asked<'_>) -> Json {
+        let realm_id = realm::current_id();
+        let wanted = text_of(asked.query, "q").trim().to_string();
+        let needle = wanted.to_lowercase();
+        let windowed = self.windowed();
+        self.dir.with(|t| {
+            let Some(r) = t.realms().iter().position(|x| x.id == realm_id)
+            else {
+                return json!({ "directory": false });
+            };
+            let base = &t.realms()[r].base;
+            let container = format!("ou=devices,{base}");
+            let under = format!(
+                ",{}",
+                sts_ldap::service_dn::normalize_dn(Some(&container))
+            );
+            let mut listed: Vec<&sts_store::model::StoredEntry> = t.realms()[r]
+                .entries
+                .iter()
+                .filter(|(key, _)| key.ends_with(&under))
+                .map(|(_, entry)| entry)
+                .collect();
+            listed.sort_by(|a, b| {
+                if windowed {
+                    store_order(&a.dn, &b.dn)
+                } else {
+                    sts_registers::js::locale_compare(&a.dn, &b.dn)
+                }
+            });
+            let count = listed.len();
+            let scanned = if windowed && !needle.is_empty() {
+                count.min(DIRECTORY_SEARCH_SCAN)
+            } else {
+                count
+            };
+            let filtered: Vec<&sts_store::model::StoredEntry> = listed
+                [..scanned]
+                .iter()
+                .filter(|e| needle.is_empty() || device_matches(e, &needle))
+                .copied()
+                .collect();
+            let options = Options {
+                noun: if windowed { "entries" } else { "devices" },
+                ..Options::default()
+            };
+            let paging = Paging::of(asked.query, filtered.len(), options);
+            // Past the furthest the store's walk goes nothing is shown, and
+            // `pageCap` says why.
+            let before = (paging.page - 1).saturating_mul(paging.per_page);
+            let is_past =
+                windowed && needle.is_empty() && before >= WINDOWED_PAGE_CAP;
+            let shown: Vec<Json> = paging
+                .slice(&filtered)
+                .into_iter()
+                .filter(|_| !is_past)
+                .map(device_entry_row)
+                .collect();
+            let told = sts_devices::admin::directory_table();
+            let mut out = json!({
+                "baseDn": base, "container": container,
+                "count": count, "matched": filtered.len(),
+                "shown": shown.len(),
+                "filter": { "q": (!wanted.is_empty()).then_some(&wanted) },
+                "page": paging.page, "pages": paging.pages,
+                "perPage": paging.per_page,
+                "firstRow": paging.first_row, "lastRow": paging.last_row,
+                "sourceOfTruth": told["sourceOfTruth"],
+                "schema": told["schema"],
+                "entries": shown, "paging": paging.to_json(),
+            });
+            if windowed && !needle.is_empty() {
+                out["search"] = json!({
+                    "complete": count < DIRECTORY_SEARCH_SCAN,
+                    "scanned": scanned, "scanLimit": DIRECTORY_SEARCH_SCAN,
+                });
+            }
+            if is_past {
+                out["pageCap"] = json!(WINDOWED_PAGE_CAP);
+            }
+            out
         })
     }
 

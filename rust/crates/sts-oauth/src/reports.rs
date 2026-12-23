@@ -59,6 +59,21 @@ pub struct Reports<'a> {
     pub mode: &'a Mode,
 }
 
+// `implicitWaived()`.
+fn waived(settings: &Settings) -> bool {
+    let flag = |key: &str| settings.value_of(key).as_bool();
+    flag("oauth2.allowImplicitTokenResponses")
+        && !flag("oauth2.oauth21")
+        && crate::authorization_servers::fapi_profile(settings).is_empty()
+}
+
+/// `tokenResponsesAllowed()`: whether the authorization endpoint may answer
+/// with an access token.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn token_responses_allowed(settings: &Settings, mode: &Mode) -> bool {
+    !crate::bcp::enabled(settings, mode) || waived(settings)
+}
+
 impl Reports<'_> {
     // A hot path: the token endpoint asks it, so no span.
     pub(crate) fn flag(&self, key: &str) -> bool {
@@ -85,9 +100,7 @@ impl Reports<'_> {
     /// `implicitWaived()`.
     // A hot path: the token endpoint asks it, so no span.
     pub(crate) fn implicit_waived(&self) -> bool {
-        self.flag("oauth2.allowImplicitTokenResponses")
-            && !self.oauth21()
-            && self.fapi().is_empty()
+        waived(self.settings)
     }
 
     /// `fapi.forbidsRotation()`: FAPI 2.0.

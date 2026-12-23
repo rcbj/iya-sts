@@ -321,7 +321,11 @@ impl FederationSloPort for Replay {
     fn partner_logout_for(&self, s: &Value, b: &str) -> Value {
         self.call("federationSlo", "partnerLogoutFor", json!([s, b]))
     }
-    fn render_partner_logouts(&self, t: &[Value]) -> String {
+    fn render_partner_logouts(
+        &self,
+        t: &[Value],
+        _: &sts_http::i18n::Translator<'_>,
+    ) -> String {
         text(self.call("federationSlo", "renderPartnerLogouts", json!([t])))
     }
 }

@@ -135,6 +135,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
+    /// The roles an application holds and those it requires
+    /// (`applicationRolesState()`); None where the process does not say.
+    fn application_roles(&self, row: &Json) -> Option<Json> {
+        let _ = row;
+        None
+    }
     /// The `softwareStatements` of an application's page, of its view; None
     /// where the process does not say.
     fn application_software_statements(&self, row: &Json) -> Option<Json> {

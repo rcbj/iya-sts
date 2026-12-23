@@ -157,6 +157,18 @@ impl Seam {
         i64::try_from(ended).unwrap_or(i64::MAX)
     }
 
+    /// `endForDeviceKeys()`: the grants bound to a key of a device, by any
+    /// of the names the key has.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn end_for_device(&self, keys: &[String], how: &Json) -> usize {
+        let how = ending(how);
+        self.family()
+            .and_then(|family| {
+                family.apart(|_, grants| grants.end_for_device_keys(keys, &how))
+            })
+            .unwrap_or(0)
+    }
+
     /// `personGrantsView()`, a page of it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn person_view(&self, username: &str, page: i64) -> Option<Json> {

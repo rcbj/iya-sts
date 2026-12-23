@@ -30,7 +30,7 @@ use sts_directory::funnel::LEGACY_SUBJECT_PREFIX;
 use sts_gnap::application::Application;
 use sts_gnap::approval::{ApprovalPorts, ApprovalSettings, Screen};
 use sts_gnap::delegation::{
-    ActRow, ActorNames, Asked, Decision, DelegationPorts,
+    Act as GnapAct, ActRow, ActorNames, Asked, Decision, DelegationPorts,
 };
 use sts_gnap::js;
 use sts_gnap::keys::{CertificateRules, Held, PresentedKey};
@@ -49,6 +49,7 @@ use sts_gnap::service::{
 use sts_gnap::store::{Claim, Claiming, StorePorts, Table};
 use sts_gnap::subject::{Person, Release, SamlRead, SubjectPorts};
 use sts_oauth::client_auth::CertificateDoor as _;
+use sts_oauth::delegation_acts::Act;
 use sts_oauth::delegation_policy;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
@@ -650,19 +651,26 @@ impl DelegationPorts for World {
             })
             .collect();
         let (kind, identifier, note) = &row.consumed;
-        acts.record(&json!({
-            "protocol": PROTOCOL, "type": row.kind,
-            "outcome": if row.issued { "issued" } else { "refused" },
-            "initial": { "presented": row.subject, "what": row.subject_is },
-            "intermediary": { "presented": row.actor,
-                              "application": row.actor,
-                              "what": row.actor_is },
-            "target": { "application": row.target, "what": row.target_is },
-            "authorizedBy": row.authorized_by, "reason": row.reason,
-            "consumed": [{ "kind": kind, "identifier": identifier,
-                           "note": note }],
-            "produced": produced, "sessionId": "", "note": row.note,
-        }));
+        let act = match row.kind {
+            GnapAct::Impersonation => Act::GnapImpersonation,
+            GnapAct::Derivation => Act::GnapDerivation,
+        };
+        acts.record(
+            act,
+            &json!({
+                "protocol": PROTOCOL,
+                "outcome": if row.issued { "issued" } else { "refused" },
+                "initial": { "presented": row.subject, "what": row.subject_is },
+                "intermediary": { "presented": row.actor,
+                                  "application": row.actor,
+                                  "what": row.actor_is },
+                "target": { "application": row.target, "what": row.target_is },
+                "authorizedBy": row.authorized_by, "reason": row.reason,
+                "consumed": [{ "kind": kind, "identifier": identifier,
+                               "note": note }],
+                "produced": produced, "sessionId": "", "note": row.note,
+            }),
+        );
     }
     fn max_depth(&self) -> i64 {
         self.number("gnap.maxDerivationDepth")
@@ -1274,7 +1282,7 @@ impl Service for World {
             &realm::current_id(),
             jti,
             why,
-            false,
+            sts_oauth::grant_signals::Act::default(),
             chrono::Utc::now().timestamp_millis(),
         );
     }

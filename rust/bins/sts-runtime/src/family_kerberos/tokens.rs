@@ -476,14 +476,15 @@ impl KerberosFamily {
     ) -> Result<T, No> {
         let found: Arc<Mutex<Option<T>>> = Arc::default();
         let (family, kept) = (self.clone(), found.clone());
-        let work = async move {
+        // Boxed: the KDC's whole state would lie in every caller's.
+        let work = Box::pin(async move {
             let look = move |kdc: &ProtocolKdc<'_>| {
                 let made = look(kdc);
                 *kept.lock().unwrap_or_else(PoisonError::into_inner) =
                     Some(made);
             };
             family.ask(&[], Ask::Look(Box::new(look))).await;
-        };
+        });
         on_pool(&self.shared.deps.threads.crypto, work)
             .await
             .map_err(|why| No(codes::STS_KRB_0204, why))?;
@@ -543,9 +544,9 @@ impl KerberosFamily {
             let request = tgs_request(&current, &wanted.spn, &hop, Utc::now())
                 .map_err(unread)?;
             let family = self.clone();
-            let work = async move {
+            let work = Box::pin(async move {
                 family.ask(&request, Ask::Answer { pinned: false }).await
-            };
+            });
             let crypto = &self.shared.deps.threads.crypto;
             let reply = on_pool(crypto, ambient::run(there, work))
                 .await

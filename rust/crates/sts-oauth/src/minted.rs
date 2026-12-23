@@ -22,7 +22,7 @@
 //! (`indexBy`) and holds it on demand; a store of this runtime's size scans
 //! it, which finds the same rows.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{json, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -31,6 +31,7 @@ use sts_core::realm_store::{
 };
 use sts_core::settings::Settings;
 
+use crate::grant_signals::{ended_by, Act, GrantObserver};
 use crate::revocation::RevokedTokens;
 
 /// The store's handle.
@@ -116,15 +117,26 @@ pub struct IssuedUnder {
     pub grant_id: String,
     pub grant_refresh: bool,
     pub cert_spki: String,
+    /// The grant a refreshed chain descends from; empty for any other.
+    pub origin_grant: String,
 }
 
 /// `admin_stats.tokens`.
 pub struct TokenRegister {
     tokens: RealmMap<Json>,
     revoked: Arc<RevokedTokens>,
+    grants: OnceLock<GrantObserver>,
 }
 
 impl TokenRegister {
+    /// Names who is told of a grant that ended, once, at start.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_of_grants(&self, observer: GrantObserver) {
+        if self.grants.set(observer).is_err() {
+            tracing::warn!("the register of tokens has its observer already");
+        }
+    }
+
     /// Declares the store.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
@@ -156,6 +168,7 @@ impl TokenRegister {
         Arc::new(TokenRegister {
             tokens: RealmMap::new(lifecycle, handles, spec),
             revoked,
+            grants: OnceLock::new(),
         })
     }
 
@@ -230,7 +243,7 @@ impl TokenRegister {
         };
         let cnf = payload.get("cnf");
         let x5t = or_text(cnf.and_then(|c| c.get("x5t#S256")));
-        let record = json!({
+        let mut record = json!({
             "key": jti,
             "jti": jti,
             "kind": kind,
@@ -266,6 +279,10 @@ impl TokenRegister {
             "revokedVia": "",
             "length": signed.encode_utf16().count(),
         });
+        // Only on a refresh, so every other row is the shape it always was.
+        if !under.origin_grant.is_empty() {
+            record["originGrant"] = json!(under.origin_grant);
+        }
         if !jti.is_empty() {
             self.tokens.in_realm(realm).set(&jti, record.clone());
         }
@@ -279,6 +296,12 @@ impl TokenRegister {
         self.revoked.is_revoked(jti)
     }
 
+    /// [`crate::revocation::RevokedTokens::act_while_not_revoked`].
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_while_not_revoked(&self, jti: &str) {
+        self.revoked.act_while_not_revoked(jti);
+    }
+
     /// One record.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn get(&self, realm: &str, jti: &str) -> Option<Json> {
@@ -286,14 +309,14 @@ impl TokenRegister {
     }
 
     /// `revoke(jti, via, how)`: into the revoked-token register, and the
-    /// record marked unless `superseded`. True the first time.
+    /// record marked unless superseded. True the first time.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn revoke(
         &self,
         realm: &str,
         jti: &str,
         via: &str,
-        superseded: bool,
+        act: Act<'_>,
         now_ms: i64,
     ) -> bool {
         if jti.is_empty() {
@@ -308,7 +331,14 @@ impl TokenRegister {
         // The revoked-token register is the AMBIENT realm's, as every
         // caller here runs in the realm it names.
         let first = self.revoked.revoke(jti, via, exp, now_ms);
-        if let (Some(mut record), false) = (held, superseded) {
+        if let (true, Some(record), Some(tell)) =
+            (first, &held, self.grants.get())
+        {
+            if let Some(ended) = ended_by(record, via, act) {
+                tell(ended);
+            }
+        }
+        if let (Some(mut record), false) = (held, act.superseded) {
             if record.get("revokedAt").map_or(0.0, crate::js::to_number) == 0.0
             {
                 record["revokedAt"] = json!(now_ms);
@@ -355,6 +385,7 @@ impl TokenRegister {
         realm: &str,
         predicate: &dyn Fn(&Json) -> bool,
         via: &str,
+        act: Act<'_>,
         now_ms: i64,
     ) -> usize {
         let found: Vec<String> = self
@@ -378,7 +409,7 @@ impl TokenRegister {
             .collect();
         found
             .iter()
-            .filter(|jti| self.revoke(realm, jti, via, false, now_ms))
+            .filter(|jti| self.revoke(realm, jti, via, act, now_ms))
             .count()
     }
 }
@@ -397,13 +428,13 @@ pub struct SessionTokens {
 
 impl SessionTokens {
     /// `dropSession()`'s `revokeWhere()`.
-    #[tracing::instrument(level = "debug", skip(self, _opts, _tags))]
+    #[tracing::instrument(level = "debug", skip(self, opts, _tags))]
     pub fn revoke_session_tokens(
         &self,
         sid: &str,
         revokes_access: bool,
         reason: &str,
-        _opts: &Json,
+        opts: &Json,
         _tags: &[String],
     ) -> usize {
         let realm = sts_core::realm::current_id();
@@ -424,8 +455,16 @@ impl SessionTokens {
                     || HOSTED_SURFACE_CLIENT_IDS.contains(&client.as_str()))
                 && refresh_on_logout(&client)
         };
-        self.register
-            .revoke_where(&realm, &predicate, reason, (self.now_ms)())
+        // The sign-out says who signed out.
+        let entity = or_text(opts.get("initiatingEntity"));
+        let act = Act::by(&entity);
+        self.register.revoke_where(
+            &realm,
+            &predicate,
+            reason,
+            act,
+            (self.now_ms)(),
+        )
     }
 }
 

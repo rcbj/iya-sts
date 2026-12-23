@@ -66,23 +66,32 @@ mod policies;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
 #[path = "admin_roles.rs"]
-mod roles;
+pub(crate) mod roles;
+#[path = "admin_service_accounts.rs"]
+mod service_accounts_views;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_tokens.rs"]
 mod tokens;
+#[path = "admin_user_rows.rs"]
+pub(crate) mod user_rows;
 #[path = "admin_views.rs"]
-mod views;
+pub(crate) mod views;
+#[path = "admin_xacml.rs"]
+mod xacml;
 
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
 mod create_cost;
 #[cfg(test)]
 #[path = "admin_operation_tests.rs"]
-mod operation_tests;
+pub(crate) mod operation_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
+#[cfg(test)]
+#[path = "admin_xacml_tests.rs"]
+mod xacml_tests;
 
 use crate::application_documents::{ApplicationDocuments, DocumentSlot};
 use axum::http::HeaderMap;
@@ -92,7 +101,10 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt, Grant};
+use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::console::ConsolePorts;
 use sts_mgmt_api::gate::{Caller, ConsoleOperation, Effective, GatePorts};
@@ -107,6 +119,7 @@ use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence, WriteOver};
 
 use crate::live_copy::LiveCopy;
+use crate::serial_turn::{self, SerialTurn};
 
 /// The first path segment of every route Node's router serves
 /// (`realms.reserved()`, as `GET /admin-api/realms` answers it): a realm
@@ -162,6 +175,8 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     pub trust: Arc<crate::trust::Trust>,
     pub documents: Arc<DocumentSlot>,
     pub signals: crate::account_events::Signals,
@@ -189,6 +204,8 @@ pub struct AdminParts {
     pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -213,11 +230,16 @@ pub struct AdminParts {
 pub struct LiveDir {
     settings: Arc<Settings>,
     persistence: Arc<Persistence>,
-    pub(crate) tree: Arc<Mutex<Directory>>,
+    pub(crate) tree: Arc<SharedDirectory>,
     copy: LiveCopy,
+    // Whose devices go when a person does.
+    pub(crate) devices: Arc<crate::devices::Register>,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
 }
+
+/// The attributes a group lists people in.
+const MEMBERS: &[&str] = &["member", "uniquemember", "memberuid"];
 
 /// What was under a container: as of which change it was looked at, the
 /// change it was last different after, and its entries.
@@ -233,15 +255,63 @@ impl LiveDir {
         registry: Arc<RealmRegistry>,
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
-        tree: Arc<Mutex<Directory>>,
+        tree: Arc<SharedDirectory>,
+        devices: Arc<crate::devices::Register>,
     ) -> Arc<LiveDir> {
         Arc::new(LiveDir {
+            devices,
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
+            copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
         })
+    }
+
+    /// Whoever asks which groups a person is in decides something by the
+    /// answer: the operation is refused at its end where the person has been
+    /// taken out of one by then (`unit::provided()`). `found` is
+    /// [`groups_of_user`]'s.
+    fn act_while_member(&self, realm_id: &str, found: &Json) {
+        if !sts_core::unit::inside() {
+            return;
+        }
+        let key_of = |dn: &Json| normalize_dn(dn.as_str());
+        let person = key_of(&found["dn"]);
+        for group in found["groups"].as_array().into_iter().flatten() {
+            let names = [&found["dn"], &found["key"]];
+            let names: Vec<String> = names
+                .into_iter()
+                .filter_map(Json::as_str)
+                .map(str::to_lowercase)
+                .collect();
+            let of = key_of(&group["dn"]);
+            if of != person {
+                self.act_while_listed(realm_id, &of, MEMBERS, names);
+            }
+        }
+    }
+
+    /// Whoever acts by being listed in an entry acts while it lists them.
+    /// Where it does not now, by one of these names, nothing is asked: they
+    /// are let in by something else.
+    fn act_while_listed(
+        &self,
+        realm_id: &str,
+        key: &str,
+        attributes: &'static [&'static str],
+        names: Vec<String>,
+    ) {
+        let what = names.join(" ");
+        let listed = move |e: Option<&StoredEntry>| {
+            attributes.iter().any(|a| {
+                let held = e.and_then(|e| e.attributes.get(*a));
+                let mut held = held.into_iter().flatten();
+                held.any(|v| names.contains(&v.to_lowercase()))
+            })
+        };
+        let live = &self.copy.live;
+        live.stops(realm_id, key, &what, move |e| !listed(e));
     }
 
     /// The copy itself, held until the guard is dropped.
@@ -253,7 +323,7 @@ impl LiveDir {
     /// Whether the copy shows something of a realm that is not committed.
     #[cfg(test)]
     pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
-        self.copy.differs(|id, _| id == realm_id)
+        self.copy.own().differs(|id, _| id == realm_id)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -261,6 +331,27 @@ impl LiveDir {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
         self.copy.reload();
+    }
+
+    /// The same for whoever has no turn at writing it
+    /// ([`LiveCopy::refresh`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.copy.refresh();
+    }
+
+    /// Takes out what somebody wrote and will not take back any more. For
+    /// whoever has the turn.
+    // A hot path (the end of every turn), so it carries no span.
+    pub(crate) fn drop_unwritten(&self) {
+        let left = {
+            let _tree =
+                self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+            self.copy.touched.any(&|_, _| true)
+        };
+        if left {
+            self.reload();
+        }
     }
 
     /// Puts every entry the request wrote back into the live directory and
@@ -288,9 +379,15 @@ impl LiveDir {
 
     fn put_back(&self, unmoved: bool) -> bool {
         let as_of = unmoved.then(|| self.copy.seen());
-        let touched = self.copy.touched.take();
+        // The lock first: it is what makes the writes noted the caller's.
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut touched = self.copy.touched.take();
         if touched.is_empty() {
             return true;
+        }
+        let owed = self.forget_devices(&mut tree, &touched);
+        if !owed.is_empty() {
+            touched.extend(self.copy.touched.take());
         }
         let in_a_unit = sts_core::unit::inside();
         let mut by_realm: indexmap::IndexMap<String, Vec<String>> =
@@ -301,7 +398,6 @@ impl LiveDir {
                 .or_default()
                 .push(key.clone());
         }
-        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, keys) in by_realm {
@@ -311,7 +407,7 @@ impl LiveDir {
             let writes: Vec<WriteOver> = keys
                 .into_iter()
                 .map(|key| WriteOver {
-                    was: self.copy.base(&realm_id, &key),
+                    was: self.copy.own().base(&(realm_id.clone(), key.clone())),
                     mine: tree.get(r, &key).cloned(),
                     key,
                 })
@@ -322,7 +418,6 @@ impl LiveDir {
             let live = &self.copy.live;
             let over = live.write_all_over(&realm_id, as_of, writes.clone());
             let Some(over) = over else {
-                drop(tree);
                 self.copy.touched.add(touched);
                 return false;
             };
@@ -341,20 +436,69 @@ impl LiveDir {
                         None => tree.forget(&realm_id, &key),
                     }
                 }
-                self.copy.set_base(&realm_id, &key, over.held);
+                let at = (realm_id.clone(), key);
+                self.copy.own().cover(&at);
+                self.copy.own().set_base(&at, over.held);
             }
         }
-        drop(tree);
         if in_a_unit {
-            // The copy shows these before they are committed, and is to
-            // show them no longer where they never are. In a unit nothing
+            // The copy shows these to the caller alone. In a unit nothing
             // is in the live directory yet: the commit logs each entry
             // there, and the next refill takes them from the log.
-            self.copy.undone_unless_committed(touched);
+            self.copy.own().undone_unless_committed(touched);
         } else {
             self.copy.wrote(before, applied);
         }
+        drop(tree);
+        self.devices.follow_kept(owed);
         true
+    }
+
+    // The devices of the people an act deleted go in the same act, through
+    // whichever door it came: a person made again under the name would own
+    // them.
+    fn forget_devices(
+        &self,
+        tree: &mut Directory,
+        touched: &[(String, String)],
+    ) -> Vec<(String, Vec<sts_devices::follow::Step>)> {
+        let mut gone = Vec::new();
+        let mut realms: Vec<&String> = touched.iter().map(|t| &t.0).collect();
+        realms.dedup();
+        for id in realms {
+            let Some(r) = Self::realm_index(tree, id) else {
+                continue;
+            };
+            let taken: Vec<WriteOver> = touched
+                .iter()
+                .filter(|(one, _)| one == id)
+                .map(|(_, key)| WriteOver {
+                    was: self.copy.own().base(&(id.clone(), key.clone())),
+                    mine: tree.get(r, key).cloned(),
+                    key: key.clone(),
+                })
+                .collect();
+            let base = tree.realms()[r].base.clone();
+            for dn in crate::devices::people_gone(&taken, &base) {
+                gone.push((id.clone(), dn));
+            }
+        }
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        self.devices.forget_owners(tree, &gone)
+    }
+
+    /// The live directory's change count.
+    // A hot path (every wait outside), so it carries no span.
+    pub(crate) fn changes(&self) -> u64 {
+        self.copy.live.changes()
+    }
+
+    /// [`LiveCopy::overtaken`].
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn overtaken(&self, since: u64) -> Option<(String, String)> {
+        self.copy.overtaken(since)
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
@@ -371,24 +515,21 @@ impl LiveDir {
         realm_id: &str,
         ou: &str,
     ) -> Option<(Option<u64>, Arc<Vec<sts_directory::Entry>>)> {
-        use sts_ldap::service_dn::normalize_dn;
         let seen = self.copy.seen();
-        let base = self.with(|t| {
-            Self::realm_index(t, realm_id).map(|r| t.realms()[r].base.clone())
-        })?;
+        // One look at the tree: between two of them it may be changed over
+        // to another operation's.
+        let t = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let r = Self::realm_index(&t, realm_id)?;
+        let base = &t.realms()[r].base;
         let under = normalize_dn(Some(&format!("ou={ou},{base}")));
         let under = format!(",{under}");
         let read = || {
-            Arc::new(self.with(|t| {
-                Self::realm_index(t, realm_id)
-                    .map(|r| t.in_container(r, ou).into_iter().cloned())
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }))
+            let held = t.in_container(r, ou);
+            Arc::new(held.into_iter().cloned().collect::<Vec<_>>())
         };
         if self
             .copy
+            .own()
             .differs(|id, key| id == realm_id && key.ends_with(&under))
         {
             return Some((None, read()));
@@ -549,7 +690,9 @@ impl rp::RosterDirectory for Roster {
         })
     }
     fn groups_of_user(&self, name: &str) -> Json {
-        self.dir.with(|t| groups_of_user(t, self.r(t), name))
+        let found = self.dir.with(|t| groups_of_user(t, self.r(t), name));
+        self.dir.act_while_member(&self.realm, &found);
+        found
     }
 }
 
@@ -559,6 +702,13 @@ impl rp::RosterDirectory for Roster {
 pub(crate) struct RoleDir(Arc<LiveDir>, Arc<Settings>);
 
 impl rp::RoleDirectory for RoleDir {
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let names = names.iter().map(|n| n.to_lowercase()).collect();
+        let key = normalize_dn(Some(dn));
+        let here = realm::current_id();
+        let listed = &["rolememberuser", "rolememberapplication"];
+        self.0.act_while_listed(&here, &key, listed, names);
+    }
     fn all_roles(&self) -> Vec<Json> {
         self.0.with(|t| {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
@@ -719,7 +869,9 @@ impl rp::RoleDirectory for RoleDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            groups_of_user(t, r, name)["groups"]
+            let found = groups_of_user(t, r, name);
+            self.0.act_while_member(&realm::current_id(), &found);
+            found["groups"]
                 .as_array()
                 .map(|g| {
                     g.iter()
@@ -838,53 +990,6 @@ impl rp::Audit for LogAudit {
     }
     fn failure(&self, code: sts_core::errors::ErrorCode, row: &Json) {
         self.0.failure(code.as_str(), row);
-    }
-}
-
-/// The application register's answers the other registers ask.
-pub(crate) struct RegApps(pub(crate) Arc<ApplicationRegistry>);
-
-impl rp::Applications for RegApps {
-    fn get(&self, identifier: &str) -> Json {
-        self.0.get(identifier).unwrap_or(Json::Null)
-    }
-    fn list(&self) -> Vec<Json> {
-        self.0.list()
-    }
-    fn required_roles_of(&self, identifier: &str) -> Vec<String> {
-        self.0.required_roles_of(identifier)
-    }
-    fn role_gating_for(&self, id: &str) -> Json {
-        self.0.role_gating_for(id).unwrap_or(Json::Null)
-    }
-    fn for_permission(&self, id: &str) -> Json {
-        self.0.for_permission(id).unwrap_or(Json::Null)
-    }
-    fn setting_for(&self, identifier: &str, key: &str) -> Json {
-        self.0.setting_for(identifier, key)
-    }
-    fn update_application(
-        &self,
-        _identifier: &str,
-        _change: &Json,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_internal_identifier(&self, identifier: &str) -> bool {
-        self.0.is_internal_identifier(identifier)
-    }
-    fn owner_protected(&self, _identifier: &str) -> bool {
-        false
-    }
-    fn set_owner_protected(
-        &self,
-        _identifier: &str,
-        _flag: bool,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn owner_values(&self) -> Vec<Vec<String>> {
-        self.0.owner_values()
     }
 }
 
@@ -1212,7 +1317,12 @@ impl PersonWriter {
             // the catalogue and the editor's rows (STS-LDAP-0047, 0106).
             let supplied = match sts_registers::persona::person_attributes_from(
                 &options["attributes"],
-                &sts_registers::persona::EditableRow::of_realm(&tree, r),
+                &crate::family_policy::PolicyReads::within(
+                    &tree,
+                    &self.dir.settings,
+                    &self.mode,
+                )
+                .editable_rows(&realm::current_id()),
             ) {
                 Ok(s) => s,
                 Err((code, value)) => {
@@ -1289,14 +1399,17 @@ impl PersonWriter {
                 .as_str()
                 .is_some_and(|e| !e.is_empty());
             if !exempt {
-                use sts_directory::ports::PersonRules;
                 let enforced = !self
                     .mode
                     .predicate("createsIncompletePeople")
                     .unwrap_or(false);
-                if let Some(refusal) = sts_directory::ports::DefaultPersonRules
-                    .attribute_create_refusal(&attributes, enforced)
-                {
+                let refusal = tree.rules().attribute_create_refusal(
+                    tree.place(r),
+                    &wanted,
+                    &attributes,
+                    enforced,
+                );
+                if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
                                        "errors": [refusal.message] }),
@@ -1701,6 +1814,9 @@ impl rp::Credentials for PeopleCredentials {
             Err(e) => rp::Marked::plain(json!({ "ok": false, "errors": [e] })),
         }
     }
+    fn password_reset_required(&self, name: &str) -> bool {
+        self.credentials.password_reset_required(name)
+    }
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Json {
         json!(self.credentials.set_password_reset_required(name, flag))
     }
@@ -1779,37 +1895,12 @@ impl rp::Credentials for PeopleCredentials {
             code: v.code,
         }
     }
-    fn issue_activation(&self, _name: &str) -> Json {
-        json!({ "ok": false,
-                "errors": ["An activation link is not ported to this runtime yet."] })
-    }
-}
-
-/// Service accounts: not ported. Nothing is refused, nothing is one.
-struct NoServiceAccounts;
-
-impl rp::ServiceAccounts for NoServiceAccounts {
-    fn write_refusal(&self, _fields: &Json) -> Option<rp::PolicyRefusal> {
-        None
-    }
-    fn check(&self, _body: &Json, _existing: &str) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": true }))
-    }
-    fn set(&self, _username: &str, _change: &Json) -> Json {
-        json!({ "ok": false,
-                "errors": ["Service accounts are not ported to this runtime yet."] })
-    }
-    fn list(&self) -> Vec<Json> {
-        Vec::new()
-    }
-    fn of(&self, _name: &str) -> Json {
-        Json::Null
-    }
-    fn set_owner_protected(&self, _name: &str, _flag: bool) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_service_account_name(&self, _name: &str) -> bool {
-        false
+    fn issue_activation(&self, name: &str) -> rp::Marked {
+        let v = self.credentials.issue_activation(name);
+        rp::Marked {
+            value: v.value,
+            code: v.code,
+        }
     }
 }
 
@@ -2080,7 +2171,13 @@ impl GatePorts for Gate {
         })
     }
     fn revoked(&self, realm_id: &str, jti: &str) -> bool {
-        self.in_realm(realm_id, || self.tokens.is_revoked(jti))
+        self.in_realm(realm_id, || {
+            let revoked = self.tokens.is_revoked(jti);
+            if !revoked {
+                self.tokens.act_while_not_revoked(jti);
+            }
+            revoked
+        })
     }
     fn disabled(&self, realm_id: &str, sub: &str) -> bool {
         self.in_realm(realm_id, || self.credentials.account_disabled(sub))
@@ -2092,12 +2189,17 @@ impl GatePorts for Gate {
                 .get(realm_id, jti)
                 .and_then(|row| row["sessionId"].as_str().map(str::to_string))
                 .unwrap_or_default();
-            !sid.is_empty()
-                && !sts_oauth::token_endpoint::GrantSessions::ended(
-                    self.sessions.as_ref(),
-                    &sid,
-                )
-                .is_empty()
+            if sid.is_empty() {
+                return false;
+            }
+            let why = sts_oauth::token_endpoint::GrantSessions::ended(
+                self.sessions.as_ref(),
+                &sid,
+            );
+            if why.is_empty() {
+                self.sessions.act_while_live(&sid);
+            }
+            !why.is_empty()
         })
     }
     fn client_method(&self, realm_id: &str, client: &str) -> String {
@@ -2367,6 +2469,19 @@ impl SetupPorts for Setup {
         let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
         self.families.application_credentials(row, max)
     }
+    fn application_roles(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        let required = match &row["fields"]["appRequiredRole"] {
+            Json::Null => Vec::new(),
+            Json::Array(all) => all.clone(),
+            one => vec![one.clone()],
+        };
+        let required: Vec<String> = required
+            .iter()
+            .filter_map(|one| one.as_str().map(str::to_string))
+            .collect();
+        Some(self.views.roles.of_application(identifier, &required))
+    }
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
@@ -2575,6 +2690,7 @@ pub(crate) struct RegisterParts {
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    pub devices: Arc<crate::devices::Register>,
     pub audit: Arc<sts_audit::AuditLog>,
     /// Which certificates an application may register.
     pub trust: Arc<sts_trust::door::Door>,
@@ -2591,6 +2707,8 @@ pub(crate) struct Registers {
     pub scopes: Arc<sts_oauth::scopes::ScopePolicy>,
     pub roles: Arc<sts_registers::roles::Roles>,
     pub ownership: Arc<sts_registers::ownership::Ownership>,
+    pub service_accounts:
+        Arc<sts_registers::service_accounts::ServiceAccountRegister>,
     pub roster: Arc<RosterRoles>,
     forgetters: sts_registers::cascade::Forgetters,
 }
@@ -2601,9 +2719,15 @@ impl Registers {
         let settings = parts.settings.clone();
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
-        let tree = Arc::new(Mutex::new(
+        // The settings say who the bootstrap administrator is, whom no
+        // delete removes.
+        let tree = Arc::new(SharedDirectory::from(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
-                .with_settings(settings.clone()),
+                .with_settings(settings.clone())
+                .with_rules(Arc::new(crate::person_rules::RealmRules {
+                    settings: settings.clone(),
+                    mode: mode.clone(),
+                })),
         ));
         let dir = LiveDir::new(
             settings.clone(),
@@ -2611,6 +2735,7 @@ impl Registers {
             parts.live.clone(),
             parts.persistence.clone(),
             tree.clone(),
+            parts.devices.clone(),
         );
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
@@ -2631,6 +2756,11 @@ impl Registers {
             }),
             effects.clone(),
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: dir.tree.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         effects.of(&apps);
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
@@ -2673,21 +2803,37 @@ impl Registers {
             Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
             Arc::new(RegSettings(settings.clone())),
         ));
+        roles.set_selection_reader(Arc::new(parts.forgetters.clone()));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
+        let service_accounts =
+            crate::person_rules::register(&dir, &settings, &mode);
         let ownership = Arc::new(sts_registers::ownership::Ownership::new(
             sts_registers::ownership::OwnershipDeps {
                 settings: Arc::new(RegSettings(settings.clone())),
                 directory: Arc::new(owners::OwnerDir(dir.clone())),
                 roles: roles.clone(),
-                applications: Arc::new(RegApps(apps.clone())),
-                service_accounts: Arc::new(NoServiceAccounts),
+                applications: apps.clone(),
+                service_accounts: service_accounts.clone(),
                 scope_policy: Arc::new(owners::OwnerScopes {
                     settings: settings.clone(),
                     scopes: scopes.clone(),
                 }),
             },
         ));
+        // Weak: the ownership register holds the accounts it is told to.
+        let owners = Arc::downgrade(&ownership);
+        service_accounts.callers_are(Arc::new(move |who| {
+            let Some(owners) = owners.upgrade() else {
+                return (String::new(), Vec::new());
+            };
+            let found = owners.identity_of(who);
+            let keys = found["keys"].as_array().into_iter().flatten();
+            (
+                found["dn"].as_str().unwrap_or("").to_string(),
+                keys.filter_map(|k| k.as_str().map(String::from)).collect(),
+            )
+        }));
         // An application removed leaves no role that names it.
         effects.told(&sts_registers::cascade::Registers {
             roles: roles.clone(),
@@ -2703,6 +2849,7 @@ impl Registers {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
         }
     }
@@ -2719,7 +2866,7 @@ impl Registers {
         };
         Arc::new(RolePermissions::new(RolePermissionsDeps {
             roles: self.roles.clone(),
-            applications: Arc::new(RegApps(self.apps.clone())),
+            applications: self.apps.clone(),
             audit: Arc::new(LogAudit(audit)),
             roster: self.roster.clone(),
             ownership: Arc::new(owners::Owns(self.ownership.clone())),
@@ -2808,6 +2955,19 @@ pub struct AdminStack {
     pub(crate) registers: sts_registers::cascade::Registers,
 }
 
+/// The request with its body here in full, before it takes the turn: a
+/// client may take its time over it. One that is too long, or that breaks
+/// off, is none, as the handlers read it.
+async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
+    let body = body.unwrap_or_else(|e| {
+        tracing::debug!("the body could not be read: {e}");
+        axum::body::Bytes::new()
+    });
+    axum::extract::Request::from_parts(head, body.into())
+}
+
 impl AdminStack {
     /// Builds the API over the runtime, declaring its one store (the
     /// announcements a broadcast leaves) before the store opens.
@@ -2818,6 +2978,7 @@ impl AdminStack {
         // The registers over the directory this module keeps, made as each
         // protocol family's own are (`family.rs`).
         let register_parts = RegisterParts {
+            devices: parts.devices.clone(),
             signals: parts.signals.clone(),
             claims: parts.claims.clone(),
             settings: settings.clone(),
@@ -2831,7 +2992,7 @@ impl AdminStack {
             gnap: parts.oauth.gnap.clone(),
         };
         let registers = Registers::over(&register_parts);
-        let resolver = Arc::new(crate::claim_sets::Resolver::new(
+        let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),
             &settings,
             &mode,
@@ -2839,7 +3000,8 @@ impl AdminStack {
             &registers.dir,
             &registers.apps,
             &registers.roles,
-        ));
+        );
+        let resolver = Arc::new(resolver.telling(&parts.signals));
         let console_claims = claims::ConsoleClaims {
             requested: sts_oauth::requested_claims::RequestedClaims {
                 directory: Arc::new(crate::oauth::ClaimEntries(
@@ -2856,13 +3018,23 @@ impl AdminStack {
             resolver,
             people: parts.directory_ports.clone(),
         };
-        let console_roles = Arc::new(roles::ConsoleRoles::new(
+        let engines = crate::family_gate::Engines::over(
             &settings,
             &mode,
             &parts.registry,
             &parts.audit,
             &registers,
-        ));
+            &parts.watch,
+        );
+        let console_roles =
+            Arc::new(roles::ConsoleRoles::new(&settings, &registers, &engines));
+        let console_xacml = xacml::ConsoleXacml::new(
+            &engines,
+            &registers,
+            &parts.registry,
+            &mode,
+            &parts.watch,
+        );
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),
@@ -2884,6 +3056,7 @@ impl AdminStack {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
             forgetters,
         } = registers;
@@ -2923,9 +3096,17 @@ impl AdminStack {
                     audit: Some(parts.audit.clone()),
                 })),
                 credentials: credentials.clone(),
-                service_accounts: Arc::new(NoServiceAccounts),
+                service_accounts: service_accounts.clone(),
                 signals: Arc::new(parts.signals.clone()),
                 mailer: Arc::new(NoMailer),
+                editing: Arc::new(crate::person_editing::Editing {
+                    dir: dir.clone(),
+                    policies: crate::family_policy::PersonAttributes::new(
+                        dir.clone(),
+                        settings.clone(),
+                        mode.clone(),
+                    ),
+                }),
                 mode: Arc::new(RegMode {
                     mode: mode.clone(),
                     registry: parts.registry.clone(),
@@ -2969,6 +3150,7 @@ impl AdminStack {
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
             crypto: parts.threads.crypto.clone(),
+            policies: engines.store.clone(),
         };
         // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
         // (rule 3bq), and the claim the console's sign-in makes, over
@@ -3053,7 +3235,7 @@ impl AdminStack {
                     role_actions: Arc::new(
                         sts_registers::role_actions::RoleActions::new(
                             roles.clone(),
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                             Arc::new(LogAudit(parts.audit.clone())),
                             console_roles.clone(),
                         ),
@@ -3074,6 +3256,15 @@ impl AdminStack {
                         back: parts.oauth.channels.back.clone(),
                         audit: parts.audit.clone(),
                     },
+                    service_accounts:
+                        service_accounts_views::ConsoleServiceAccounts {
+                            accounts: service_accounts.clone(),
+                            ownership: ownership.clone(),
+                            dir: dir.clone(),
+                            settings: settings.clone(),
+                            mode: mode.clone(),
+                        },
+                    xacml: console_xacml,
                     consents: consents::ConsoleConsents {
                         apps: apps.clone(),
                         dir: dir.clone(),
@@ -3099,7 +3290,7 @@ impl AdminStack {
                     },
                     app_permissions: Arc::new(
                         sts_registers::app_permissions::AppPermissions::new(
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                         ),
                     ),
                     apps: apps.clone(),
@@ -3206,14 +3397,23 @@ impl AdminStack {
                   next: axum::middleware::Next| {
                 let (dir, serial) = (dir.clone(), serial.clone());
                 async move {
-                    let one = serial.lock_owned().await;
+                    let request = received(request).await;
+                    let one = serial.clone().lock_owned().await;
+                    let of = serial_turn::at(&serial);
+                    let turn = SerialTurn::new(dir.clone(), serial, one);
                     dir.reload();
-                    let response = next.run(request).await;
+                    // In a unit it is the unit's, to its end: the next
+                    // request works on what this one committed.
+                    let run = next.run(request);
+                    // Outside one it is this function's, until what the
+                    // request wrote is taken back.
+                    let mine = unit::hold_turn(of, || turn);
+                    let response = match &mine {
+                        None => run.await,
+                        Some(turn) => unit::in_turn(turn.clone(), run).await,
+                    };
                     dir.write_back();
-                    // To the unit's end: the copy shows what the request
-                    // wrote, and the next one may read it once that is
-                    // committed or put back.
-                    sts_core::unit::hold(one);
+                    drop(mine);
                     response
                 }
             },

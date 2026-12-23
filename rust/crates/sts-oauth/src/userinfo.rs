@@ -672,7 +672,7 @@ impl UserInfo {
             &claims.as_object().cloned().unwrap_or_default(),
             &user,
             "",
-            &s(claims.get("sid")),
+            &self.selection_session(&claims),
         );
         let mut body = Map::new();
         if let Some(custom) = &self.tokens.custom {
@@ -928,6 +928,35 @@ impl UserInfo {
         }
     }
 
+    /// `userinfoSelectionSession(claims)`: the session whose chosen dynamic
+    /// roles the answer may carry. A refresh whose origin is not on the
+    /// record is read as a grant with no browser in it, which leaves a role
+    /// off and never grants one.
+    fn selection_session(&self, claims: &Json) -> String {
+        let jti = s(claims.get("jti"));
+        let row = self
+            .tokens
+            .register
+            .get(&sts_core::realm::current_id(), &jti)
+            .unwrap_or_default();
+        let descends = match (s(row.get("grant")), s(row.get("originGrant"))) {
+            (grant, origin)
+                if grant == "refresh_token" && !origin.is_empty() =>
+            {
+                origin
+            }
+            (grant, _) => grant,
+        };
+        if descends == "refresh_token" {
+            return String::new();
+        }
+        let session = match s(claims.get("sid")) {
+            sid if sid.is_empty() => s(row.get("sessionId")),
+            sid => sid,
+        };
+        crate::issuance::selection_session(&descends, "", &session).to_string()
+    }
+
     /// `stats.sessionIdOfJti(jti)`.
     fn session_of(&self, jti: &str) -> String {
         self.tokens
@@ -1033,6 +1062,7 @@ impl UserInfo {
                 typ: Some("JWT"),
                 cty: (sign_alg != "none").then_some("JWT"),
                 jwk: Some(&jwk),
+                policy: crate::jwe_policy::of(mode),
                 ..sts_crypto::jwe::EncryptOptions::default()
             },
         )

@@ -891,6 +891,19 @@ impl HttpLayer {
         self.address_rules().client_address(peer, headers)
     }
 
+    /// What the listener's process decides for one request, decided as its
+    /// realm has it: a realm may be in product mode where the process is
+    /// not, or the other way round (`common/app.js` enters the realm before
+    /// anything else reads a setting).
+    fn in_realm_of<R>(&self, path: &str, ask: impl FnOnce() -> R) -> R {
+        match self.registry.match_path(path) {
+            Some(found) => realm::run_sync(found.realm.clone(), ask),
+            None => ask(),
+        }
+    }
+
+    /// Read in the request's realm, and once: its cookies are unwrapped on
+    /// the way in and wrapped on the way out by the same answer.
     fn wire_rules(&self, over_tls: bool) -> cookie_wire::WireRules {
         let Some(mode) = &self.mode else {
             return cookie_wire::WireRules {
@@ -994,7 +1007,10 @@ async fn serve(
         .unwrap_or_else(|| "/".to_string());
     let query = call_log::query_map(request.uri().query().unwrap_or(""));
     let peer = request.extensions().get::<client_address::Peer>().copied();
-    let address = layer.client_address_of(request.headers(), peer.as_ref());
+    let path = request.uri().path();
+    let address = layer.in_realm_of(path, || {
+        layer.client_address_of(request.headers(), peer.as_ref())
+    });
     let realm = layer
         .registry
         .match_path(request.uri().path())
@@ -1004,7 +1020,9 @@ async fn serve(
         let mut headers = request.headers().clone();
         let over_tls =
             request.extensions().get::<cookie_wire::OverTls>().is_some();
-        cookie_wire::on_request(&mut headers, layer.wire_rules(over_tls));
+        let rules = layer
+            .in_realm_of(request.uri().path(), || layer.wire_rules(over_tls));
+        cookie_wire::on_request(&mut headers, rules);
         call_log::Asker {
             resolver,
             headers,
@@ -1066,9 +1084,9 @@ async fn serve_inner(
     let method = request.method().clone();
     let request_headers = request.headers().clone();
     let over_tls = request.extensions().get::<cookie_wire::OverTls>().is_some();
-    let rules = layer.wire_rules(over_tls);
-    cookie_wire::on_request(request.headers_mut(), rules);
     let path = request.uri().path().to_string();
+    let rules = layer.in_realm_of(&path, || layer.wire_rules(over_tls));
+    cookie_wire::on_request(request.headers_mut(), rules);
     request.extensions_mut().insert(OriginalPath(path.clone()));
     let found = layer.registry.match_path(&path);
     let response = match found {

@@ -43,6 +43,7 @@ use sts_core::errors::codes;
 use crate::answer::{Answer, Body};
 use crate::bcp::{self, Question};
 use crate::client_auth::{MethodHints, PeerCertificate, Presented, Verified};
+use crate::grant_signals::Act;
 use crate::token_endpoint::{client_from, TokenEndpoint};
 
 /// `introspection_jwt.MEDIA_TYPE`.
@@ -345,6 +346,7 @@ impl TokenEndpoint {
             match crate::refresh_crypto::open(
                 token,
                 &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
             ) {
                 Ok(j) => j,
                 Err(_) => return inactive,
@@ -646,6 +648,7 @@ impl TokenEndpoint {
                 typ: Some(TYP),
                 cty: Some("JWT"),
                 jwk: Some(&jwk),
+                policy: crate::jwe_policy::of(&self.mode),
                 ..sts_crypto::jwe::EncryptOptions::default()
             },
         )
@@ -756,8 +759,12 @@ impl TokenEndpoint {
         }
         let sealed = token.split('.').count() == 5;
         let jws = if sealed {
-            crate::refresh_crypto::open(&token, &self.signer.refresh_keys())
-                .ok()
+            crate::refresh_crypto::open(
+                &token,
+                &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
+            )
+            .ok()
         } else {
             Some(token.clone())
         };
@@ -882,6 +889,7 @@ impl TokenEndpoint {
                     &sts_core::realm::current_id(),
                     &|r: &Json| s(r.get("grantId")) == family,
                     &format!("{}, with the refresh token of its grant", via),
+                    Act::by("user"),
                     self.clock.now_ms(),
                 );
                 self.revoke_family_by_id(&family, &owner).await;

@@ -31,6 +31,7 @@ use sts_crypto::CryptoError;
 use sts_directory::LiveIndex;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
+use sts_oauth::delegation_acts;
 use sts_oid4vc::ports::HeldKey;
 use sts_registers::applications::ApplicationRegistry;
 use sts_ws_trust::capabilities::{self, Capabilities};
@@ -591,22 +592,27 @@ impl WsTrust {
         let Some(acts) = &self.deps().oauth.tokens.acts else {
             return;
         };
-        acts.record(&json!({
-            "protocol": PROTOCOL,
-            "type": match act.element {
-                DelegationElement::ActAs => "wstrust-actas",
-                DelegationElement::OnBehalfOf => "wstrust-onbehalfof",
-            },
-            "outcome": if act.issued { "issued" } else { "refused" },
-            "initial": party(&act.initial),
-            "intermediary": party(&act.intermediary),
-            "target": party(&act.target),
-            "authorizedBy": act.authorized_by,
-            "reason": act.reason,
-            "consumed": artifacts(&act.consumed),
-            "produced": artifacts(&act.produced),
-            "note": act.note,
-        }));
+        let kind = match act.element {
+            DelegationElement::ActAs => delegation_acts::Act::WstrustActas,
+            DelegationElement::OnBehalfOf => {
+                delegation_acts::Act::WstrustOnbehalfof
+            }
+        };
+        acts.record(
+            kind,
+            &json!({
+                "protocol": PROTOCOL,
+                "outcome": if act.issued { "issued" } else { "refused" },
+                "initial": party(&act.initial),
+                "intermediary": party(&act.intermediary),
+                "target": party(&act.target),
+                "authorizedBy": act.authorized_by,
+                "reason": act.reason,
+                "consumed": artifacts(&act.consumed),
+                "produced": artifacts(&act.produced),
+                "note": act.note,
+            }),
+        );
     }
 
     /// The session a token's issue starts. The token was permitted in its

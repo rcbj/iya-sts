@@ -20,7 +20,7 @@ use sts_core::settings::Settings;
 use sts_credentials::limits::{MemoryBuckets, RateLimiter};
 use sts_enroll::acme::store::AcmeStore;
 use sts_enroll::acme::Acme;
-use sts_enroll::core::{Core, CoreDeps};
+use sts_enroll::core::{Core, CoreDeps, Entry, Outcome, Refusal};
 use sts_enroll::est::{Est, EstStore};
 use sts_enroll::http::Req;
 use sts_enroll::ports::*;
@@ -38,6 +38,44 @@ struct Declares;
 impl IssuanceGate for Declares {
     fn certificate_allowed(&self, _application: &str, _family: &str) -> bool {
         true
+    }
+}
+
+/// A register of devices that holds none and takes none.
+struct NoDevices;
+
+fn no_register<T>() -> Outcome<T> {
+    let code = sts_core::errors::codes::STS_DEVICE_0028;
+    Err(Refusal::new(code, 503, "no register of devices"))
+}
+
+#[async_trait::async_trait]
+impl Devices for NoDevices {
+    async fn by_id(&self, _: &str) -> Outcome<Option<Device>> {
+        Ok(None)
+    }
+    async fn holder(&self, _: &str) -> Outcome<Option<String>> {
+        Ok(None)
+    }
+    async fn attested(&self, _: Option<Vec<u8>>, _: &str) -> Outcome<Attested> {
+        no_register()
+    }
+    async fn spend_nonce(&self, _: &[u8], _: &str, _: &str) -> Outcome<()> {
+        no_register()
+    }
+    fn refused(&self, _: &str) {}
+    async fn create(
+        &self,
+        _: &Entry,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Outcome<String> {
+        no_register()
+    }
+    async fn withdraw(&self, _: &str, _: &str) {}
+    async fn keep(&self, _: DeviceCertificate) -> Outcome<()> {
+        no_register()
     }
 }
 
@@ -258,7 +296,19 @@ impl sts_credentials::ports::Environment for Env {
     }
 }
 
+/// What was said of a credential.
+#[derive(Default)]
+pub struct Told(pub std::sync::Mutex<Vec<Json>>);
+impl sts_enroll::ports::Signals for Told {
+    fn certificate_changed(&self, _: &Json) {}
+    fn credential_changed(&self, event: &Json) {
+        self.0.lock().unwrap().push(event.clone());
+    }
+    fn credential_compromised(&self, _: &Json) {}
+}
+
 pub struct World {
+    pub told: Arc<Told>,
     pub core: Arc<Core>,
     pub directory: Arc<Directory>,
     pub acme: Arc<Acme>,
@@ -296,6 +346,7 @@ pub fn world() -> World {
     );
     directory.add("person", "bobw", &[("mail", &["bobw@example.test"])]);
     let quiet = Arc::new(Quiet);
+    let told = Arc::new(Told::default());
     let fields = Arc::new(Fields {
         authority: authority.clone(),
         refuse: Default::default(),
@@ -311,11 +362,12 @@ pub fn world() -> World {
         applications: Arc::new(NoApplications),
         passwords: Arc::new(AnyPassword),
         crypto: CryptoPool::start(2, 64).unwrap(),
+        devices: Arc::new(NoDevices),
         roster: Arc::new(NoRoster),
         gate: Arc::new(Declares),
         fields: fields.clone(),
         audit: quiet.clone(),
-        signals: quiet.clone(),
+        signals: told.clone(),
         monitor: quiet,
         keystore: Arc::new(Plain),
         claims: Arc::new(HeldClaims::default()),
@@ -325,6 +377,7 @@ pub fn world() -> World {
         )),
     });
     World {
+        told,
         acme: Acme::new(core.clone(), AcmeStore::declare(&lifecycle, &handles)),
         est: Est::new(core.clone(), EstStore::declare(&lifecycle, &handles)),
         scep: Scep::new(core.clone(), ScepStore::declare(&lifecycle, &handles)),

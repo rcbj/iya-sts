@@ -67,6 +67,14 @@ struct Service {
 impl Service {
     /// A stack answering on a port of its own, with a second realm, `acme`.
     async fn start(more: Json) -> Service {
+        Service::start_over(more, sts_tls::ConnectionFacts::default()).await
+    }
+
+    /// One whose every connection is as `facts` says.
+    async fn start_over(
+        more: Json,
+        facts: sts_tls::ConnectionFacts,
+    ) -> Service {
         let mut operator = json!({ "persistence": { "mode": "memory" } });
         for (key, value) in more.as_object().unwrap() {
             operator[key] = value.clone();
@@ -83,7 +91,7 @@ impl Service {
         }
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let router = stack.router();
+        let router = stack.router().layer(axum::Extension(facts));
         let serving = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
@@ -222,9 +230,7 @@ impl Service {
 
 /// The settings, with the units of work set on or left unset.
 fn in_units(units: bool, mut more: Json) -> Json {
-    if units {
-        more["persistence"] = json!({ "mode": "memory", "atomicUnits": true });
-    }
+    more["persistence"] = json!({ "mode": "memory", "atomicUnits": units });
     more
 }
 
@@ -677,7 +683,10 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
     on.stop().await;
 }
 
+mod account_tests;
 mod change_tests;
 mod claim_tests;
+mod device_tests;
 mod door_tests;
+mod partner_act_tests;
 mod role_tests;

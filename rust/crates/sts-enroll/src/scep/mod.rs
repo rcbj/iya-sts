@@ -663,6 +663,7 @@ impl Scep {
                 key_source: "client".into(),
                 key_alg: csr.key_alg.clone(),
                 via: "scep".into(),
+                attestations: csr.attestations.clone(),
                 ..Default::default()
             })
             .await;

@@ -10,7 +10,7 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
@@ -25,6 +25,7 @@ use sts_mgmt_api::setup::Answered;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
+use crate::serial_turn::{self, SerialTurn};
 
 /// A socket of a family's own, bound by `SocketOwners` and never by a
 /// constructor: binding can fail, and a failure is the family's to report.
@@ -107,12 +108,18 @@ pub struct Opened {
     /// An operation of such a socket is a unit of work it opens itself.
     pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+    /// `devices.challenges`, which EST's nonces are rows of too.
+    pub challenges: sts_core::realm_store::RealmMap<serde_json::Value>,
 }
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// The claims a token is issued with.
+    pub issuing: Arc<crate::claim_sets::Issuing>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -132,6 +139,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
@@ -152,6 +161,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// And federation's, filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// What was issued that is no JWT (`admin_stats.artifacts`).
     pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     pub logout_wallet: Arc<sts_logout::wiring::Oid4vcSlot>,
@@ -221,7 +232,7 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refresh(&self) {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
-        self.dir.reload();
+        self.dir.refresh();
     }
 
     /// Reads the ambient realm's directory; `None` where the realm has
@@ -238,10 +249,11 @@ impl Door {
     /// An operation that also waits for a name takes this FIRST ([`Names`]):
     /// whoever has the name may be waiting for this.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    pub fn turn(&self) -> Option<Arc<dyn sts_core::unit::Turn>> {
         let serial = &self.serial;
-        sts_core::unit::hold_once(Arc::as_ptr(serial) as usize, || {
-            serial.clone().blocking_lock_owned()
+        sts_core::unit::hold_turn(serial_turn::at(serial), || {
+            let one = serial.clone().blocking_lock_owned();
+            SerialTurn::new(self.dir.clone(), serial.clone(), one)
         })
     }
 
@@ -389,12 +401,24 @@ pub struct Shared {
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
     pub partner_blocks: OnceLock<RealmMap<Json>>,
+    /// What is being changed at another party, and how it is undone.
+    pub(crate) intents: crate::remote_intents::RemoteIntents,
+    /// A partner's Shared Signals, for its relationship's page and acts.
+    /// Unset until that family is declared.
+    pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
 }
 
 impl Shared {
+    /// The family that asks a federation partner about its signals.
+    // A hot path: no span.
+    pub(crate) fn signals(&self) -> Option<Arc<crate::family_ssf::Ssf>> {
+        self.partner_signals.get().and_then(Weak::upgrade)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
             settings: deps.settings.clone(),
@@ -415,11 +439,22 @@ impl Shared {
             &deps.registry,
             &deps.audit,
             &registers,
+            &deps.watch,
         ));
+        deps.watch.number(crate::policy_watch::Numbering {
+            store: engines.store.clone(),
+            door: door.clone(),
+            persistence: deps.persistence.clone(),
+            claims: deps.claims.clone(),
+            threads: deps.threads.clone(),
+        });
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
+        let intents = crate::remote_intents::RemoteIntents::declare(&deps);
         let shared = Arc::new(Shared {
+            intents,
+            partner_signals: OnceLock::new(),
             deps,
             door,
             registers,
@@ -436,6 +471,11 @@ impl Shared {
         }
         shared.deps.oauth.registrations.through(shared.clone());
         shared.deps.signin_gate.set(&shared);
+        let chosen =
+            Arc::new(crate::family_issuance::RoleSelection::over(&shared));
+        if !shared.deps.forgetters.chosen(chosen) {
+            tracing::warn!("the roles a session chose were given twice");
+        }
         shared
     }
 
@@ -509,17 +549,25 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
+    shared.deps.devices.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let [saml2, saml11, ws_trust] =
         crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
+    let delegation = crate::family_delegation::Delegation::family(
+        shared.clone(),
+        kerberos.clone(),
+    )?;
     Ok(Families(vec![
+        delegation,
         saml2,
         saml11,
         ws_trust,
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
+        crate::family_devices::Devices::family(shared.clone()),
+        crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

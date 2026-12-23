@@ -2719,7 +2719,10 @@ impl SignIn {
                 "application": text(said.get("application")),
                 "credential": said.get("credential").cloned().unwrap_or(Json::Null),
                 "gated": said.get("gated") == Some(&json!(true)),
-                "method": text(said.get("method")) },
+                "method": text(said.get("method")),
+                "rolesDone": said.get("rolesDone") == Some(&json!(true)),
+                "selectedRoles":
+                    said.get("selectedRoles").cloned().unwrap_or(json!([])) },
             "risk": said.get("risk").cloned().unwrap_or(Json::Null),
             "riskDecision": said.get("riskDecision").cloned().unwrap_or(Json::Null),
             "expires": num(self.facts.now_ms() + self.mfa_step_ttl_ms()) });
@@ -2773,6 +2776,14 @@ impl SignIn {
         let username = text(step.get("username"));
         let mut said = Map::new();
         said.insert("postLoginDone".into(), json!(true));
+        // The roles are asked before this step: settled, and what the role
+        // step chose is kept.
+        said.insert("rolesSettled".into(), json!(true));
+        said.insert(
+            "rolesDone".into(),
+            json!(held["rolesDone"] == json!(true)),
+        );
+        said.insert("selectedRoles".into(), held["selectedRoles"].clone());
         said.insert("gated".into(), json!(held["gated"] == json!(true)));
         said.insert("application".into(), json!(text(held.get("application"))));
         said.insert(

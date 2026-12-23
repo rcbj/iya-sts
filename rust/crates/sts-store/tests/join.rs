@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sts_cluster::membership::ClusterStore;
+use sts_guards::databases::Database;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::postgres::PostgresDriver;
 use sts_store::Driver;
@@ -76,8 +77,7 @@ async fn no_nodes(url: &str) {
 
 #[tokio::test]
 async fn postgres_refuses_a_node_in_another_mode() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: the join is not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     no_nodes(&url).await;
@@ -88,8 +88,7 @@ async fn postgres_refuses_a_node_in_another_mode() {
 
 #[tokio::test]
 async fn mariadb_refuses_a_node_in_another_mode() {
-    let Ok(url) = std::env::var("STS_TEST_MARIADB_URL") else {
-        eprintln!("STS_TEST_MARIADB_URL is not set: the join is not checked");
+    let Some(url) = Database::Mariadb.address() else {
         return;
     };
     let d = Arc::new(MariadbDriver::new(&url, false, "", 2).unwrap());

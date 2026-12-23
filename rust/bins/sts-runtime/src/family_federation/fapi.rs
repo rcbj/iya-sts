@@ -22,7 +22,7 @@ use sts_federation::relying::asks::Parameters;
 use sts_federation::relying::fapi::{self, Profile};
 use sts_federation::relying::flow::{Flow, Started};
 use sts_federation::relying::jwt::Expected;
-use sts_federation::relying::oauth::{self, Sent};
+use sts_federation::relying::oauth::{self, Sent, TokenRequest};
 use sts_federation::relying::{Refused, Said};
 use sts_federation::surface;
 
@@ -97,6 +97,31 @@ impl Turn<'_> {
             sign_jws(&claims, &key, &options).map_err(|e| e.to_string())
         });
         self.rt.block_on(work).map_err(|e| e.to_string())?
+    }
+
+    /// The token endpoint of a partner with no FAPI profile, asked as its
+    /// relationship says who asks: with a shared secret, with nothing, or
+    /// with an assertion under this realm's own key.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn token(&self, record: &Record, mut asked: TokenRequest) -> Fetched {
+        if oauth::is_key_client(record) {
+            let made = oauth::client_assertion(record, now_s())
+                .map_err(|e| e.to_string())
+                .and_then(|claims| self.sign(claims, oauth::KEY_ALG, "JWT"));
+            match made {
+                Ok(made) => asked = oauth::asserted(record, asked, made),
+                Err(why) => {
+                    return Fetched::failed(
+                        record.text("fedTokenUrl"),
+                        codes::STS_FED_0245,
+                        format!(
+                            "the private_key_jwt could not be signed: {why}"
+                        ),
+                    )
+                }
+            }
+        }
+        self.dial().token(record, &asked)
     }
 
     fn client_assertion(&self, record: &Record) -> Result<String, String> {

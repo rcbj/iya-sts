@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
+use sts_authn::home_realms::HomeRealmsSlot;
 use sts_authn::ports::Request;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
@@ -472,6 +473,7 @@ async fn the_code_flow() {
                 pending: pending.clone(),
                 settings: settings.clone(),
                 mechanisms: Arc::new(EveryMechanism),
+                homes: Arc::<HomeRealmsSlot>::default(),
                 random_id: Arc::new(|n| {
                     sts_crypto::b64::encode(
                         &sts_crypto::random::random_bytes(n).unwrap(),
@@ -741,7 +743,7 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
-                register,
+                register: register.clone(),
                 encryption: sts_oauth::id_token_encryption::ClientEncryption {
                     mode: mode.clone(),
                     keys: Arc::new(NoAssertionKeys),
@@ -976,8 +978,12 @@ async fn the_code_flow() {
             ) {
                 swapped.insert(node_rt.clone(), rust_rt.clone());
                 let keys = &realm_row["blob"]["refreshTokenEncKeys"];
-                let rust_jws =
-                    sts_oauth::refresh_crypto::open(&rust_rt, keys).unwrap();
+                let rust_jws = sts_oauth::refresh_crypto::open(
+                    &rust_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 let rust_claims = decode(&rust_jws);
                 let node_claims = case["refreshClaims"].clone();
                 if steady_claims(&rust_claims) != steady_claims(&node_claims) {
@@ -989,8 +995,12 @@ async fn the_code_flow() {
                     ));
                 }
                 // NODE'S refresh token opens and verifies here.
-                let node_jws =
-                    sts_oauth::refresh_crypto::open(&node_rt, keys).unwrap();
+                let node_jws = sts_oauth::refresh_crypto::open(
+                    &node_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 // Node signed it as it answered, a moment after the case's
                 // instant was read.
                 let verified = signer.verify_own(
@@ -1065,6 +1075,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
         _: &str,
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
+    }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
     }
 }
 

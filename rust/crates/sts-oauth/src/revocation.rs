@@ -110,6 +110,14 @@ impl RevokedTokens {
         !jti.is_empty() && self.set.has(jti)
     }
 
+    /// An operation let in by the token is refused at its end where the
+    /// token has been revoked by then ([`sts_core::unit::provided`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_while_not_revoked(&self, jti: &str) {
+        let here = self.set.in_realm(&sts_core::realm::current_id());
+        here.provided(jti, |row| row.is_none());
+    }
+
     /// How many the ambient realm holds.
     pub fn len(&self) -> usize {
         self.set.len()

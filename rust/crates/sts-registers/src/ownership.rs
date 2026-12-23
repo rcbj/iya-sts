@@ -164,14 +164,7 @@ impl Ownership {
         if !self.deps.directory.groups_owned_by(&dns).is_empty() {
             return true;
         }
-        if self.deps.service_accounts.list().iter().any(|one| {
-            let owners: Vec<String> = one
-                .get("owners")
-                .and_then(Value::as_array)
-                .map(|l| l.iter().map(|o| js::string(&o["dn"])).collect())
-                .unwrap_or_default();
-            Ownership::names(&owners, &keys)
-        }) {
+        if self.deps.service_accounts.owned_by_any(&keys) {
             return true;
         }
         self.deps

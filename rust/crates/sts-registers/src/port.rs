@@ -77,6 +77,13 @@ pub trait RoleDirectory: Send + Sync {
         let _ = subject;
         String::new()
     }
+    /// Somebody acts by being listed under one of `names` in the role entry
+    /// at `dn`: an operation is refused at its end where the role no longer
+    /// lists them (`unit::provided()`). Nothing, for a directory that has no
+    /// units of work.
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let _ = (dn, names);
+    }
 }
 
 /// What the console roster asks of the directory (`ldap_server.js`'s
@@ -150,6 +157,8 @@ pub trait Applications: Send + Sync {
     fn role_gating_for(&self, id: &str) -> Value;
     /// `applications.forPermission(permissionId)`: as above without `gated`.
     fn for_permission(&self, id: &str) -> Value;
+    /// `applications.forClientId(clientId)`: the view, or `null`.
+    fn for_client_id(&self, client_id: &str) -> Value;
     /// `applications.settingFor(identifier, key, config)`: the
     /// application's own override of a setting, else the setting.
     fn setting_for(&self, identifier: &str, key: &str) -> Value;
@@ -213,6 +222,8 @@ pub trait Credentials: Send + Sync {
     ) -> Marked;
     /// `setPasswordResetRequired(name, flag)`.
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value;
+    /// `passwordResetRequired(name)`.
+    fn password_reset_required(&self, name: &str) -> bool;
     /// `noteRecovery(name, door)` (#724): a pending recovery written where
     /// the person holds a passkey and the policy holds a recovery to it.
     fn note_recovery(&self, name: &str, door: &str) -> bool;
@@ -250,8 +261,9 @@ pub trait Credentials: Send + Sync {
         Marked::plain(json!({"ok": false,
             "errors": ["No credential store is installed."]}))
     }
-    /// `issueActivation(name)`: `{ok, token, expiresAt}` or `{ok, errors}`.
-    fn issue_activation(&self, name: &str) -> Value;
+    /// `issueActivation(name)`: `{ok, token, expiresAt}` or a marked
+    /// refusal.
+    fn issue_activation(&self, name: &str) -> Marked;
 }
 
 /// A factor taken away: what the store said, and for a key what it was
@@ -385,6 +397,25 @@ pub trait ServiceAccounts: Send + Sync {
     fn check(&self, body: &Value, existing: &str) -> Marked;
     /// `set(username, change)`.
     fn set(&self, username: &str, change: &Value) -> Value;
+    /// `set(username, change, {caller})`, with the refusal's own code.
+    fn set_by(&self, username: &str, change: &Value, caller: &str) -> Marked;
+    /// `addOwner(username, owner, {caller})`, or `removeOwner()`.
+    fn change_owner(
+        &self,
+        username: &str,
+        owner: &str,
+        add: bool,
+        caller: &str,
+    ) -> Marked;
+    /// `setDestination(username, destination, secretName)`.
+    fn set_destination(
+        &self,
+        username: &str,
+        destination: &str,
+        secret_name: &str,
+    ) -> Marked;
+    /// Whether its policy keeps a service account out of every browser.
+    fn refuses_browser(&self, username: &str) -> bool;
     /// `list()`.
     fn list(&self) -> Vec<Value>;
     /// `of(name)`: `{username, dn, owners, ownerProtected}` or null.
@@ -393,6 +424,17 @@ pub trait ServiceAccounts: Send + Sync {
     fn set_owner_protected(&self, name: &str, flag: bool) -> Marked;
     /// `isServiceAccountName(name)`; `false` where it could not be read.
     fn is_service_account_name(&self, name: &str) -> bool;
+    /// Whether any of these DNs, a person's and their groups', owns one:
+    /// asked at every administrator's request, so not of the whole list.
+    fn owned_by_any(&self, dns: &[String]) -> bool {
+        self.list().iter().any(|one| {
+            let owners = one["owners"].as_array().into_iter().flatten();
+            owners.into_iter().any(|owner| {
+                let dn = crate::js::string(&owner["dn"]);
+                dns.contains(&crate::ownership::dn_key(&dn))
+            })
+        })
+    }
 }
 
 /// `xacml/role_eligibility.ts`: the eligibility policy a dynamic role owns
@@ -410,11 +452,11 @@ pub trait RolePolicies: Send + Sync {
 pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
     /// RISC's account-credential-change-required.
-    fn credential_change_required(&self, _change: &Value) {}
+    fn credential_change_required(&self, change: &Value);
     /// RISC's recovery-activated.
-    fn recovery_activated(&self, _change: &Value) {}
+    fn recovery_activated(&self, change: &Value);
     /// RISC's credential-compromise.
-    fn credential_compromised(&self, _change: &Value) {}
+    fn credential_compromised(&self, change: &Value);
 }
 
 /// What other protocols hold in a person's name and give up when the person

@@ -126,6 +126,18 @@ impl<'a> ServiceAccountPolicy<'a> {
         &DOORS
     }
 
+    /// `allowsDoor(door, profile)`: a door the policy does not name is
+    /// closed.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn allows(profile: &Value, door: &str) -> bool {
+        let key = if door == "browser" {
+            Some("allowBrowserSignIn")
+        } else {
+            DOORS.iter().find(|d| d.id == door).map(|d| d.key.as_str())
+        };
+        key.and_then(|key| profile.get(key)) == Some(&Value::Bool(true))
+    }
+
     // `authn_policy.ts`'s parse without its enum.
     fn parse(field: &Field, raw: &Value) -> Result<Value, String> {
         let text = common::raw_text(raw);

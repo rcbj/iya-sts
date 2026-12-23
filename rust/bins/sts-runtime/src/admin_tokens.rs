@@ -12,6 +12,7 @@
 //! Every answer that marks one says so.
 
 use std::sync::Arc;
+use sts_oauth::grant_signals::Act;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -181,6 +182,9 @@ fn group(rows: Vec<Json>) -> Vec<Json> {
         })
         .collect()
 }
+
+/// What a receiver is told of a revocation made here (`ADMIN_ACT`).
+const ADMIN_ACT: Act<'static> = Act::by("admin");
 
 impl ConsoleTokens {
     /// `issuedList()`: every token and artifact, the newest first; among
@@ -441,12 +445,13 @@ impl ConsoleTokens {
 
     fn revoke(&self, jti: &str, via: &str) -> bool {
         let realm = realm::current_id();
-        self.register.revoke(&realm, jti, via, false, now())
+        self.register.revoke(&realm, jti, via, ADMIN_ACT, now())
     }
 
     fn revoke_all(&self, via: &str, pick: &dyn Fn(&Json) -> bool) -> usize {
         let realm = realm::current_id();
-        self.register.revoke_where(&realm, pick, via, now())
+        self.register
+            .revoke_where(&realm, pick, via, ADMIN_ACT, now())
     }
 
     /// `tokenAction()`.
