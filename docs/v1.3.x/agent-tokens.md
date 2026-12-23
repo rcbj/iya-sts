@@ -94,10 +94,10 @@ This is about an agent's client. A person still signs an
 
 The same delegation decides in both. An agent that presents a token to derive
 another one with [GNAP](gnap.md) gets no more than the exchange would have
-given it. When a person approves an agent's own GNAP request, the approval is
-not a delegation either: the token is issued on the person's delegation, or
-not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the same rule.
-`OnBehalfOf` hides the actor, so it is refused for an agent.
+given it. A person who has not delegated to the agent is refused before the
+approval page of its own GNAP request, and what they do approve is issued on
+their delegation, or not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the
+same rule. `OnBehalfOf` hides the actor, so it is refused for an agent.
 
 A delegation that requires an approval can be used by a token exchange only.
 
@@ -111,9 +111,14 @@ A delegation that requires an approval can be used by a token exchange only.
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
 
+In a GNAP token `act` names each client that derived it, an agent's client as
+the agent.
+
 Introspection returns the same members, and reads the agent, the delegation
-and the session again. `act` describes the chain. It grants nothing to whoever
-presents it.
+and the session again. **It answers only the scopes the person still holds**:
+one that needed a role they have since lost is left out. A token with no scope
+left, or for an API the person may no longer use, is not active. `act`
+describes the chain. It grants nothing to whoever presents it.
 
 ## Agents from an outside platform *(planned)*
 

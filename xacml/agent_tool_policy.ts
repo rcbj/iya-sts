@@ -6,481 +6,335 @@
 // File: agent_tool_policy.ts
 //
 // ---------------------------------------------------------------------------
-// THE AGENT TOOL POLICY (#3028, section 10).
+// THE POLICY AN AGENT'S ACTION IS DECIDED BY (#3028, section 10).
 //
-// One policy in the existing repository, `ou=policies`, named
-// `agent-tool`. `install` and `replaceDeny` write it through
-// `xacml_store.write`. The document is ALFA compiled the same way a
-// route policy is compiled. It is not a second store and it is not
-// seeded when this module loads.
+// The realm's `agent-authorization` entry in `ou=policies`, evaluated by the
+// XACML engine. It is read from the directory for every question, so an edit
+// made on any node changes the next decision on every node, and nothing here
+// remembers a policy.
 //
-// The repository is already the ambient realm's. The realm argument
-// is the decision realm the caller names; it is not a host for a
-// second repository. A later judge records explanations under that
-// realm in `agent_authorization`, and the revision on the row is
-// `xacml_store.revision()` read at that call. A number the caller
-// passes is not that revision.
+// IT CAN ONLY REFUSE. `agent_authorization.ts` has already held the question
+// against the delegation when this is asked, so a policy that permits
+// everything gives an agent exactly what it was delegated.
 //
-// `judge` loads the relationship with `agent_delegations.liveById`. A
-// relationship object, a policy, a revision and a gateway on the
-// input are not read. A row that is missing, not active, expired, or
-// not yet in force is not a relationship. The deny list is the
-// `agent-deny` descriptions in the stored document, read back on
-// every call. `high` appends this operation and resource on a copy.
-// The stored document is not modified. A description of what the
-// agent can do is handed to the decision as the caller named it, and
-// the decision's own rule is what refuses it. This module has no
-// laboratory decision.
+// ONLY A PERMIT WITH NOTHING ATTACHED PERMITS. A Deny, NotApplicable, an
+// Indeterminate, a Permit with an obligation (nothing here can discharge
+// one), a policy that is missing, disabled or will not load, and an engine
+// that throws are each a refusal with a code of its own.
+//
+// THERE IS NO BUILT-IN POLICY TO FALL BACK TO, unlike `access-control` and
+// its siblings: a policy an administrator removed must not be replaced by
+// one they did not write. So the realm is given one when its first agent is
+// registered (`seed()`), as an ordinary entry anybody may edit, and one that
+// was deleted while the realm has agents is not put back.
+//
+// A LIBRARY: it registers no route.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
+import errorCodes = require('../common/error_codes');
+import model = require('./xacml_model');
+import templates = require('./xacml_templates');
+import xacmlRequest = require('./xacml_request');
 
-const POLICY_NAME = 'agent-tool';
+const { AuthorizationRequest } = xacmlRequest;
 
-const POLICY_ID = 'urn:sts:xacml:policy:agent-tool';
+type Json = any;
 
-const MARK = 'agent-deny|';
+const AGENT = templates.AGENT_ATTRIBUTE;
 
-const PLAIN = /^[A-Za-z0-9._:/-]+$/;
+// The directory entry's name, and the template that builds the seeded one.
+const POLICY_NAME = 'agent-authorization';
 
-interface DenyRule {
+/** What the policy is asked about. Every value is this service's own. */
+interface Facts {
+  agentId: string;
+  owner: string;
+  sponsor: string;
+  lifecycle: string;
+  capabilities: string[];
+  workloads: string[];
   operation: string;
   resource: string;
+  relationshipId: string;
+  delegator: string;
+  principal: string;
+  depth: number;
+  sessionId: string;
+  hostIds: string[];
+  risk: string;
+  approval: string;
 }
 
-interface JudgeInput {
-  subject?: unknown;
-  operation?: unknown;
-  resource?: unknown;
-  relationshipId?: unknown;
-  capabilities?: unknown;
-  realm?: unknown;
-  high?: unknown;
+/** Which document decided. The digest names it whatever its number is. */
+interface PolicyRef {
+  name: string;
+  id: string;
+  revision: number;
+  digest: string;
 }
 
-// The same two shapes `agent_authorization.decide` returns. Named
-// here so this module still requires that one inside `judge`, when
-// it is called, rather than at load.
-interface JudgedPermit {
-  ok: true;
-  decision: 'permit';
+interface Verdict {
+  permit: boolean;
+  code: string;
+  why: string;
+  policy: PolicyRef;
 }
 
-interface JudgedDeny {
-  ok: false;
-  errors: string[];
-  decision: 'deny';
+interface PolicyDeps {
+  log: typeof helpers.log;
+  errorCodes: { tag(code: string): string };
+  store(): Json;
+  pdp(): Json;
+  pip(): Json;
+  // Whether the realm has an agent.
+  hasAgents(): boolean;
 }
-
-type Judged = JudgedPermit | JudgedDeny;
 
 /**
- * The tool policy in the XACML repository, and the decision that
- * reads it. One instance. It holds no deny list of its own.
+ * The realm's agent authorization policy, and the engine's answer to it.
  */
 class AgentToolPolicy {
+  /** The name of the entry in `ou=policies` that decides. */
+  static readonly POLICY_NAME = POLICY_NAME;
+
   /**
-   * Builds the policy. There is nothing to inject: the repository
-   * and the decision are the modules this one requires when called.
+   * @param deps - the logger, the error codes, the policy repository, the
+   *   engine, its attribute resolver and whether the realm has an agent
    */
-  constructor() {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.constructor().");
-    log.debug("Leaving AgentToolPolicy.constructor().");
+  constructor(private readonly deps: PolicyDeps) {
+    deps.log.debug("Entering AgentToolPolicy.constructor().");
+    deps.log.debug("Leaving AgentToolPolicy.constructor().");
   }
 
   /**
-   * A trimmed string, or empty when the value is not one.
+   * The real modules, required when they are first used.
    *
-   * @param value - the caller's field
-   * @returns the trimmed text, or ''
+   * @returns the default dependency set
    */
-  private text(value: unknown): string {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.text().");
-    let out = '';
-    if (typeof value === 'string') {
-      out = value.trim();
-    }
-    log.debug("Leaving AgentToolPolicy.text().");
-    return out;
-  }
-
-  /**
-   * Whether this text can sit in an ALFA string and in the deny
-   * mark. A quote, a bar or markup would be a second encoding.
-   *
-   * @param value - one operation or resource
-   * @returns true when the text is safe to write
-   */
-  private plain(value: string): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.plain().");
-    const yes = PLAIN.test(value);
-    log.debug("Leaving AgentToolPolicy.plain().");
-    return yes;
-  }
-
-  /**
-   * An ALFA double-quoted string. The caller has already kept the
-   * text inside `plain`.
-   *
-   * @param value - the text
-   * @returns the quoted literal
-   */
-  private quote(value: string): string {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.quote().");
-    const out = '"' + value + '"';
-    log.debug("Leaving AgentToolPolicy.quote().");
-    return out;
-  }
-
-  /**
-   * The deny rules the caller named, dropping one that cannot be
-   * written as a single mark. The caller's array is not modified.
-   *
-   * @param rules - the caller's list
-   * @returns the rules that can be stored
-   */
-  private rulesOf(rules: unknown): DenyRule[] {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.rulesOf().");
-    const out: DenyRule[] = [];
-    const list = Array.isArray(rules) ? rules : [];
-    for (let i = 0; i < list.length; i += 1) {
-      const row = list[i];
-      if (!row || typeof row !== 'object') {
-        continue;
+  static defaultDeps(): PolicyDeps {
+    helpers.log.debug("Entering AgentToolPolicy.defaultDeps().");
+    helpers.log.debug("Leaving AgentToolPolicy.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      store: function (): Json {
+        return require('./xacml_store');
+      },
+      pdp: function (): Json {
+        return require('./xacml_pdp');
+      },
+      pip: function (): Json {
+        return require('./xacml_pip');
+      },
+      hasAgents: function (): boolean {
+        return require('../common/credentials')
+          .agentStore('hasAgentEntries', []) === true;
       }
-      const operation = this.text(
-        (row as { operation?: unknown }).operation);
-      const resource = this.text(
-        (row as { resource?: unknown }).resource);
-      if (this.plain(operation) && this.plain(resource)) {
-        out.push({ operation: operation, resource: resource });
-      }
-    }
-    log.debug("Leaving AgentToolPolicy.rulesOf().");
-    return out;
+    };
   }
 
   /**
-   * The ALFA document. The permit clause names the delegation
-   * attribute. It does not name a description of the agent. Each
-   * deny rule carries `agent-deny|operation|resource` so the next
-   * read can find it in the stored XML. resource-id is anyURI, the
-   * standard type of that attribute.
+   * Gives the realm its policy, where it has none and no agent yet. Called
+   * before the first agent is stored.
    *
-   * @param rules - the deny rules to embed
-   * @returns the ALFA text
-   */
-  private alfa(rules: DenyRule[]): string {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.alfa().");
-    let denies = '';
-    for (let i = 0; i < rules.length; i += 1) {
-      const rule = rules[i];
-      const mark = MARK + rule.operation + '|' + rule.resource;
-      denies += '        rule deny' + i + ' {\n' +
-        '            description = ' + this.quote(mark) + '\n' +
-        '            deny\n' +
-        '            target clause actionId == ' +
-        this.quote(rule.operation) + '\n' +
-        '            target clause resourceId == anyURI(' +
-        this.quote(rule.resource) + ')\n' +
-        '        }\n';
-    }
-    const text = 'namespace agentTool {\n' +
-      '    attribute delegated {\n' +
-      '        category = subjectCat\n' +
-      '        id = "urn:sts:agent:delegated"\n' +
-      '        type = string\n' +
-      '    }\n' +
-      '    attribute actionId {\n' +
-      '        category = actionCat\n' +
-      '        id = "urn:oasis:names:tc:xacml:1.0:action:action-id"\n' +
-      '        type = string\n' +
-      '    }\n' +
-      '    attribute resourceId {\n' +
-      '        category = resourceCat\n' +
-      '        id = "urn:oasis:names:tc:xacml:1.0:resource:resource-id"\n' +
-      '        type = anyURI\n' +
-      '    }\n' +
-      '    policy tool {\n' +
-      '        id = ' + this.quote(POLICY_ID) + '\n' +
-      '        version = "1.0"\n' +
-      '        description = "The operation must be in the stored' +
-      ' delegation."\n' +
-      '        apply denyOverrides\n' +
-      denies +
-      '        rule allowDelegated {\n' +
-      '            permit\n' +
-      '            target clause delegated == "true"\n' +
-      '        }\n' +
-      '    }\n' +
-      '}\n';
-    log.debug("Leaving AgentToolPolicy.alfa().");
-    return text;
-  }
-
-  /**
-   * Compiles the ALFA to the XML the repository stores.
+   * Two nodes registering a first agent at once write the same document.
    *
-   * @param rules - the deny rules to embed
-   * @returns the XML document
+   * @returns whether this call wrote it
    */
-  private compile(rules: DenyRule[]): string {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.compile().");
-    const alfa = require('./xacml_alfa');
-    const xml = require('./xacml_xml');
-    const document = xml.writePolicy(alfa.parse(this.alfa(rules)));
-    log.debug("Leaving AgentToolPolicy.compile().");
-    return String(document || '');
-  }
-
-  /**
-   * Writes the document when it differs from the stored one. An
-   * unchanged document does not bump the revision.
-   *
-   * @param realm - the decision realm, for the log
-   * @param rules - the deny rules to store
-   * @returns the repository's write result, or the unchanged row
-   */
-  private publish(realm: unknown, rules: DenyRule[]): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.publish().");
-    log.debug("AgentToolPolicy.publish() realm " +
-      this.text(realm) + ".");
-    const store = require('./xacml_store');
-    const document = this.compile(rules);
-    const prior = store.read(POLICY_NAME);
-    if (prior && prior.document === document && prior.enabled) {
-      log.debug("Leaving AgentToolPolicy.publish(). Unchanged.");
-      return { ok: true, id: POLICY_NAME, kind: 'unchanged' };
-    }
-    const written = store.write(POLICY_NAME, document, {
-      enabled: true,
-      isRoot: false,
-      description: 'The operation must be in the stored delegation.'
-    });
-    log.debug("Leaving AgentToolPolicy.publish().");
-    return written;
-  }
-
-  /**
-   * The deny rules in the stored document. A missing policy is an
-   * empty list, which the decision then treats as no explicit deny.
-   * The document is not modified.
-   *
-   * @returns the rules, in document order
-   */
-  private storedRules(): DenyRule[] {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.storedRules().");
-    const store = require('./xacml_store');
-    const row = store.read(POLICY_NAME);
-    const document = row && typeof row.document === 'string' ?
-      row.document : '';
-    const out: DenyRule[] = [];
-    const pattern = /agent-deny\|([^|<]+)\|([^<|]+)/g;
-    let found = pattern.exec(document);
-    while (found) {
-      const operation = String(found[1] || '').trim();
-      const resource = String(found[2] || '').trim();
-      if (this.plain(operation) && this.plain(resource)) {
-        out.push({ operation: operation, resource: resource });
-      }
-      found = pattern.exec(document);
-    }
-    log.debug("Leaving AgentToolPolicy.storedRules().");
-    return out;
-  }
-
-  /**
-   * Whether the row can be decided. Active, not expired, and already
-   * in force. Suspended, revoked, expired and a future start are not.
-   *
-   * @param row - the relationship `read` returned
-   * @returns true when the row is live
-   */
-  private live(row: unknown): boolean {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.live().");
-    const record = row && typeof row === 'object' ?
-      row as { status?: unknown; expiresAt?: unknown;
-        notBefore?: unknown } : null;
-    let yes = false;
-    if (record && record.status === 'active') {
-      const expires = this.text(record.expiresAt);
-      const starts = this.text(record.notBefore);
-      const now = Date.now();
-      const expired = !!expires && Date.parse(expires) <= now;
-      const waiting = !!starts && Date.parse(starts) > now;
-      yes = !expired && !waiting;
-    }
-    log.debug("Leaving AgentToolPolicy.live().");
-    return yes;
-  }
-
-  /**
-   * The live relationship for this id. A throw, a missing row and a
-   * row that is not live are no relationship. The caller's object is
-   * not consulted.
-   *
-   * @param id - the relationship id
-   * @returns the row, or null
-   */
-  private relationshipOf(id: string): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.relationshipOf().");
-    const delegations = require('../common/agent_delegations');
-    let loaded: unknown = null;
+  seed(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.seed().");
+    let written: Json = null;
     try {
-      // Not read(): what may be used now, less what the delegator lost.
-      loaded = delegations.liveById(id);
+      const store = this.deps.store();
+      if (store.read(POLICY_NAME) || this.deps.hasAgents()) {
+        log.debug("Leaving AgentToolPolicy.seed(). Not needed.");
+        return false;
+      }
+      const built = templates.build(POLICY_NAME, {}, { name: POLICY_NAME });
+      written = built.ok ? store.write(POLICY_NAME,
+        require('./xacml_xml').writePolicy(built.policy),
+        { enabled: true, isRoot: false,
+          description: 'What an agent may do with a delegation it holds.' })
+        : built;
     } catch (e) {
-      // The register could not be read. That is not a relationship
-      // the caller supplied, and it is not a permit.
-      const err = e as { message?: string };
-      log.debug("Caught in AgentToolPolicy.relationshipOf(): " +
-        ((err && err.message) || e));
-      log.debug("Leaving AgentToolPolicy.relationshipOf(). Thrown.");
-      return null;
+      log.debug("Caught in AgentToolPolicy.seed(): " +
+        ((e && (e as Error).message) || e));
+      written = { ok: false, why: String((e && (e as Error).message) || e) };
     }
-    const answer = loaded && typeof loaded === 'object' ?
-      loaded as { ok?: unknown; relationship?: unknown } : null;
-    const row = answer && answer.ok === true ?
-      answer.relationship : null;
-    const out = this.live(row) ? row : null;
-    log.debug("Leaving AgentToolPolicy.relationshipOf().");
+    if (written.ok !== true) {
+      // The agent is still registered; until the policy exists every
+      // decision about it is a refusal that says so.
+      log.warn(this.deps.errorCodes.tag('STS-AGENT-0445') +
+        'agents: the realm\'s agent authorization policy could not be ' +
+        'written: ' + written.why);
+    }
+    log.debug("Leaving AgentToolPolicy.seed(). " + (written.ok === true));
+    return written.ok === true;
+  }
+
+  /**
+   * The policy as the directory holds it now.
+   *
+   * @returns the parsed policy and which document it is, or why none can
+   *   decide
+   */
+  private load(): { policy: Json, ref: PolicyRef, code: string,
+                    why: string } {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.load().");
+    const ref: PolicyRef = { name: POLICY_NAME, id: '', revision: 0,
+                             digest: '' };
+    const out = { policy: null as Json, ref: ref, code: '', why: '' };
+    try {
+      const store = this.deps.store();
+      const row = store.read(POLICY_NAME);
+      if (!row) {
+        out.code = 'STS-AGENT-0430';
+        out.why = 'there is no policy ' + POLICY_NAME;
+      } else {
+        const digest = String(store.contentDigestOf(row) || '');
+        ref.id = String(row.id || '');
+        ref.digest = digest;
+        // A document changed and not yet numbered has no revision, rather
+        // than the number of the document before it.
+        ref.revision = row.revisionDigest === digest
+          ? Number(row.revision || 0) : 0;
+        if (row.enabled !== true) {
+          out.code = 'STS-AGENT-0431';
+          out.why = 'the policy ' + POLICY_NAME + ' is disabled';
+        } else {
+          out.policy = store.parseDocument(row.document);
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AgentToolPolicy.load(): " +
+        ((e && (e as Error).message) || e));
+      out.policy = null;
+      out.code = 'STS-AGENT-0432';
+      out.why = 'the policy ' + POLICY_NAME + ' does not load: ' +
+        String((e && (e as Error).message) || e);
+    }
+    if (!out.policy && !out.code) {
+      out.code = 'STS-AGENT-0432';
+      out.why = 'the policy ' + POLICY_NAME + ' does not load';
+    }
+    log.debug("Leaving AgentToolPolicy.load(). " + (out.code || 'Loaded.'));
     return out;
   }
 
   /**
-   * Writes the tool policy with the deny rules already stored, or
-   * with none the first time. The caller's realm is logged and is
-   * not a second repository.
+   * The XACML request for one question. A fact that is empty is an empty
+   * bag, which the seeded policy's designators refuse.
    *
-   * @param realm - the decision realm
-   * @returns the repository's answer
+   * @param facts - the question and what the registers say about it
+   * @returns the request
    */
-  install(realm: unknown): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.install().");
-    const written = this.publish(realm, this.storedRules());
-    log.debug("Leaving AgentToolPolicy.install().");
-    return written;
+  buildRequest(facts: Facts): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.buildRequest().");
+    const one = function (value: string): string[] {
+      return value ? [value] : [];
+    };
+    const request = new AuthorizationRequest({ includeInResult: false })
+      .principal(facts.agentId)
+      .subject(AGENT.OWNER, one(facts.owner))
+      .subject(AGENT.SPONSOR, one(facts.sponsor))
+      .subject(AGENT.LIFECYCLE, one(facts.lifecycle))
+      .subject(AGENT.CAPABILITY, facts.capabilities)
+      .subject(AGENT.WORKLOAD, facts.workloads)
+      .target(facts.resource)
+      .requestedAction(facts.operation)
+      .environment(AGENT.DELEGATION, one(facts.relationshipId))
+      .environment(AGENT.DELEGATOR, one(facts.delegator))
+      .environment(AGENT.PRINCIPAL, one(facts.principal))
+      .environment(AGENT.DEPTH, facts.depth > 0 ? [facts.depth] : [],
+                   model.TYPE.INTEGER)
+      .environment(AGENT.SESSION, one(facts.sessionId))
+      .environment(AGENT.HOST, facts.hostIds)
+      .environment(AGENT.RISK, one(facts.risk))
+      .environment(AGENT.APPROVAL, one(facts.approval))
+      .build();
+    log.debug("Leaving AgentToolPolicy.buildRequest().");
+    return request;
   }
 
   /**
-   * Replaces the stored deny list. The next judge reads the document
-   * back. The previous explanation is not rewritten.
+   * What the engine's answer means here.
    *
-   * @param realm - the decision realm
-   * @param rules - `{ operation, resource }` entries
-   * @returns the repository's answer
+   * @param answer - the engine's result, or null when it threw
+   * @returns the code and the administrator's sentence; no code permits
    */
-  replaceDeny(realm: unknown, rules: unknown): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.replaceDeny().");
-    const written = this.publish(realm, this.rulesOf(rules));
-    log.debug("Leaving AgentToolPolicy.replaceDeny().");
-    return written;
-  }
-
-  /**
-   * Decides one operation. The revision is the repository's, read
-   * here. The relationship is the stored row. `high` adds one deny
-   * on a copy of the list the document held.
-   *
-   * @param input - subject, operation, resource, relationshipId,
-   *   capabilities, realm, and high
-   * @returns the decision `agent_authorization` returned
-   */
-  judge(input: unknown): Judged {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.judge().");
-    const body = input && typeof input === 'object' ?
-      input as JudgeInput : {};
-    const store = require('./xacml_store');
-    const authorization = require('./agent_authorization');
-    const denies = this.storedRules().slice();
-    if (body.high === true) {
-      denies.push({
-        operation: this.text(body.operation),
-        resource: this.text(body.resource)
-      });
+  private read(answer: Json): { code: string, why: string } {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.read().");
+    const decision = answer && answer.decision;
+    const obligations = (answer && answer.obligations) || [];
+    let out = { code: '', why: 'the policy permitted it' };
+    if (decision === model.DECISION.DENY) {
+      out = { code: 'STS-AGENT-0122', why: 'the policy denied it' };
+    } else if (decision === model.DECISION.NOT_APPLICABLE) {
+      out = { code: 'STS-AGENT-0433', why: 'no rule of the policy applies' };
+    } else if (decision !== model.DECISION.PERMIT) {
+      const status = (answer && answer.status) || {};
+      out = { code: 'STS-AGENT-0434', why: 'the policy could not be ' +
+        'evaluated: ' + String(status.message || status.code ||
+          'the engine gave no reason') };
+    } else if (obligations.length) {
+      out = { code: 'STS-AGENT-0435', why: 'the policy permitted it with an ' +
+        'obligation, which nothing here can carry out' };
     }
-    const result = authorization.decide({
-      subject: body.subject,
-      operation: body.operation,
-      resource: body.resource,
-      relationship: this.relationshipOf(
-        this.text(body.relationshipId)),
-      capabilities: body.capabilities,
-      policy: { revision: store.revision(), deny: denies },
-      realm: body.realm
-    });
-    log.debug("Leaving AgentToolPolicy.judge().");
-    return result;
+    log.debug("Leaving AgentToolPolicy.read(). " + (out.code || 'Permit.'));
+    return out;
   }
 
   /**
-   * The explanations the decision recorded for that realm.
+   * Asks the realm's policy one question.
    *
-   * @param realm - the realm argument
-   * @returns the copied rows
+   * @param facts - the question and what the registers say about it
+   * @returns whether it permits, with the code, the reason and the document
    */
-  explanations(realm: unknown): unknown {
-    const { log } = helpers;
-    log.debug("Entering AgentToolPolicy.explanations().");
-    const authorization = require('./agent_authorization');
-    const rows = authorization.explanations(realm);
-    log.debug("Leaving AgentToolPolicy.explanations().");
-    return rows;
+  judge(facts: Facts): Verdict {
+    const { log } = this.deps;
+    log.debug("Entering AgentToolPolicy.judge().");
+    const loaded = this.load();
+    if (!loaded.policy) {
+      log.debug("Leaving AgentToolPolicy.judge(). No policy.");
+      return { permit: false, code: loaded.code, why: loaded.why,
+               policy: loaded.ref };
+    }
+    let answer: Json = null;
+    try {
+      const request = this.buildRequest(facts);
+      answer = this.deps.pdp().evaluate(loaded.policy, request, {
+        repository: this.deps.store().repository(),
+        resolver: this.deps.pip().resolverFor(request) });
+    } catch (e) {
+      log.debug("Caught in AgentToolPolicy.judge(): " +
+        ((e && (e as Error).message) || e));
+      answer = { status: { message: String((e && (e as Error).message) ||
+        e) } };
+    }
+    const read = this.read(answer);
+    log.debug("Leaving AgentToolPolicy.judge(). " +
+              (read.code || 'Permitted.'));
+    return { permit: !read.code, code: read.code, why: read.why,
+             policy: loaded.ref };
   }
 }
 
-const agentToolPolicy = new AgentToolPolicy();
+const shared = new AgentToolPolicy(AgentToolPolicy.defaultDeps());
 
-function install(realm: unknown): unknown {
-  const { log } = helpers;
-  log.debug("Entering install().");
-  const written = agentToolPolicy.install(realm);
-  log.debug("Leaving install().");
-  return written;
-}
-
-function replaceDeny(realm: unknown, rules: unknown): unknown {
-  const { log } = helpers;
-  log.debug("Entering replaceDeny().");
-  const written = agentToolPolicy.replaceDeny(realm, rules);
-  log.debug("Leaving replaceDeny().");
-  return written;
-}
-
-function judge(input: unknown): Judged {
-  const { log } = helpers;
-  log.debug("Entering judge().");
-  const result = agentToolPolicy.judge(input);
-  log.debug("Leaving judge().");
-  return result;
-}
-
-function explanations(realm: unknown): unknown {
-  const { log } = helpers;
-  log.debug("Entering explanations().");
-  const rows = agentToolPolicy.explanations(realm);
-  log.debug("Leaving explanations().");
-  return rows;
-}
-
+/**
+ * The policy an agent's action is decided by (#3028).
+ *
+ * @namespace
+ */
 export = {
   AgentToolPolicy: AgentToolPolicy,
-  install: install,
-  replaceDeny: replaceDeny,
-  judge: judge,
-  explanations: explanations
+  POLICY_NAME: POLICY_NAME,
+  seed: (): boolean => shared.seed(),
+  buildRequest: (facts: Facts): Json => shared.buildRequest(facts),
+  judge: (facts: Facts): Verdict => shared.judge(facts)
 };

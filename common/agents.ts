@@ -2082,6 +2082,9 @@ class Agents {
       log.debug("Leaving Agents.create(). Policy.");
       return refused;
     }
+    // Before the entry, so that no agent is ever there without the policy
+    // its actions are decided by.
+    require('../xacml/agent_tool_policy').seed();
     if (!this.write(held)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -4959,6 +4962,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   list: slot.forward('list'),
+  one: slot.forward('one'),
   act: slot.forward('act'),
   person: slot.forward('person'),
   principal: slot.forward('principal'),

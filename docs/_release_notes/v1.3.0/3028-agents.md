@@ -31,13 +31,13 @@ with a JWT-SVID, and a Security Administrator can require an attestation.
 `admin.securityGroup` set or reset for a trust realm now needs that role too.
 
 A relationship is an entry under `ou=delegations`. Where a token is issued
-about an agent, its `act` claim is that stored chain: the non-Kerberos
-token exchange, a JWT bearer grant this service has accepted as an agent
-grant, a WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion
-about an agent names that chain. A token about a person keeps the act the
-request already produced, and a SAML assertion about a person still names
-the RST delegates. A GNAP derived token's `act` is still the
-resource server that derived it. The chain does not grant anything.
+about an agent, its `act` claim is that stored chain: the non-Kerberos token
+exchange, a JWT bearer grant this service has accepted as an agent grant, a
+WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion about an agent
+names that chain. A token about a person keeps the act the request already
+produced, and a SAML assertion about a person still names the RST delegates. A
+GNAP derived token's `act` still names the client that derived it, and names
+an agent's client as the agent. The chain does not grant anything.
 
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
@@ -46,8 +46,8 @@ sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
 assertion, a workload grant, an identity assertion, a GNAP derivation and a
 WS-Trust request included. A refresh token and a GNAP rotation are decided
 on the delegation again. **A person cannot sign in to an agent's own client
-without a delegation to that agent**, by authorization code, device grant or
-CIBA; with one the token names the agent.
+without a delegation to that agent**, by authorization code, device grant, CIBA
+or GNAP; with one the token names the agent.
 **An OAuth client credential that was never
 activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
@@ -87,5 +87,14 @@ digest as `attestWorkload` does. The link works once, for fifteen minutes.
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
-process at once. A hold on one person's agents at a host no longer stops
+process at once. Introspection leaves out a scope the person has since lost.
+A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+**What an agent may do is decided by an XACML policy of the realm**,
+`agent-authorization`, on top of its delegation. An AuthZEN question about an
+agent reads the delegation, the session, the lifecycle, the host, the risk and
+the approval from this service's own records. An edit of the policy decides
+the next question, and a realm with none refuses its agents. Each decision is
+kept with its reason and the policy's revision, and read at
+`GET /admin-api/agent-decisions`.

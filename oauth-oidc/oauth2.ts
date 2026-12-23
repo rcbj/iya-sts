@@ -23703,7 +23703,8 @@ class OAuth2Server {
 
   /**
    * Whether a verified token is an agent's whose delegation, agent or
-   * execution session has ended (#3028). Any other token is not.
+   * execution session has ended (#3028), or whose delegator has lost every
+   * scope or API it is for. Any other token is not.
    *
    * @param claims - the token's claims
    * @returns true when it is no longer good
@@ -23719,6 +23720,26 @@ class OAuth2Server {
     }
     log.debug("Leaving OAuth2Server.agentTokenEnded(). " + !!code);
     return !!code;
+  }
+
+  /**
+   * An agent's token with the scopes its delegation still passes on
+   * (#3028). Any other token as it is.
+   *
+   * @param claims - the token's claims
+   * @returns the claims to answer from
+   */
+  private asDelegatedNow(claims: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.asDelegatedNow().");
+    const named = claims.scope && (claims.relationshipId ||
+      (claims.agent_binding && claims.agent_binding.relationshipId));
+    const out = named ? Object.assign({}, claims, { scope:
+      require('./agent_renewal').scopeNow({ relationshipId: named,
+        scope: claims.scope, aud: claims.resources || claims.aud }) })
+      : claims;
+    log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!named);
+    return out;
   }
 
   private introspectionOf(token: Json,
@@ -23752,7 +23773,7 @@ class OAuth2Server {
           return inactive;
         }
         log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, active.");
-        return answerOf(found.claims);
+        return answerOf(self.asDelegatedNow(found.claims));
       }
       if (found.kind === 'inactive' ||
           (found.kind === 'unknown' && opaqueAccessToken.issuesOpaque())) {
@@ -23798,12 +23819,13 @@ class OAuth2Server {
       return inactive;
     }
     if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
-      ? claims.agent_binding : claims)) {
+      ? Object.assign({ scope: claims.scope, aud: claims.resources },
+                      claims.agent_binding) : claims)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
       return inactive;
     }
     log.debug("Leaving OAuth2Server.introspectionOf(). Active.");
-    return answerOf(claims);
+    return answerOf(self.asDelegatedNow(claims));
   }
 
   // ---------------------------------------------------------------------------

@@ -77,5 +77,11 @@ class XacmlProperties {
   static readonly OUTAGE_RETRY_MS = 5000;
   // xacml/xacml_store.ts
   static readonly FLIGHT_ROUNDS = 3;
+  // xacml/agent_explanations.ts: how long one agent decision is kept, how
+  // many a realm keeps, how many one answer lists, and the longest text.
+  static readonly EXPLANATION_RETAIN_MS = 30 * 24 * 60 * 60 * 1000;
+  static readonly EXPLANATION_CAP = 10000;
+  static readonly EXPLANATION_PAGE = 200;
+  static readonly EXPLANATION_TEXT_MAX = 1024;
 }
 export = XacmlProperties;

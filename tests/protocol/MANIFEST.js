@@ -310,6 +310,10 @@ const JOBS = [
   { file: 'sts_agent_token.js',          browser: false, local: true },
   { file: 'sts_agent_gnap.js',           browser: false, local: true },
   { file: 'sts_agent_wstrust.js',        browser: false, local: true },
+  // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
+  // over mutual TLS, the policy edited between them, and each decision read
+  // back. In two realms of its own. `local: true`: the policy is ours.
+  { file: 'sts_agent_authz.js',          browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets

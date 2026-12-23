@@ -19,8 +19,9 @@
 // none of the four gains no situation members; a sessionId it still
 // holds is copied. A value planted only on the request body is not
 // the answer. sts_agent is not copied. Nothing is read from the proof
-// or invented. Reversing a control fails the check that names it.
-// STS-AGENT-0215 is not a pass.
+// or invented. A right loses what the delegation no longer passes on, and
+// a token with none left is inactive. Reversing a control fails the check
+// that names it. STS-AGENT-0215 is not a pass.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -67,6 +68,7 @@ const VALUE_BAD = 'agi.bad';
 const VALUE_MISS = 'agi.miss';
 const VALUE_SPACE = 'agi.space';
 const VALUE_NONE = 'agi.none';
+const VALUE_LESS = 'agi.less';
 const VALUE_DEAD = 'agi.dead';
 const VALUE_SID_EMPTY = 'agi.sidempty';
 const VALUE_SID_NULL = 'agi.sidnull';
@@ -317,7 +319,7 @@ async function ask(value, planted) {
 function capture() {
   log.debug('Entering capture().');
   const saved = { identifyCaller: grants.identifyCaller,
-    ended: renewal.ended };
+    ended: renewal.ended, scopesOf: renewal.scopesOf };
   log.debug('Leaving capture().');
   return saved;
 }
@@ -326,6 +328,7 @@ function restore(saved) {
   log.debug('Entering restore().');
   grants.identifyCaller = saved.identifyCaller;
   renewal.ended = saved.ended;
+  renewal.scopesOf = saved.scopesOf;
   log.debug('Leaving restore().');
 }
 
@@ -546,6 +549,29 @@ async function planted(t) {
   log.debug('Leaving planted().');
 }
 
+async function narrowed(t) {
+  log.debug('Entering narrowed().');
+  const right = { type: 'agi', actions: ['read', 'pay'] };
+  put(VALUE_LESS, { situation: SITUATION, relationshipId: REL,
+                    access: [right] });
+  const seen = [];
+  for (const left of [['read', 'pay'], ['read'], []]) {
+    renewal.scopesOf = function (id) {
+      return id === REL ? left : ['read', 'pay'];
+    };
+    const call = await ask(VALUE_LESS, false);
+    const body = (call.result && call.result.body) || {};
+    seen.push(body.active === true ? body.access[0].actions.join() :
+      JSON.stringify(body));
+  }
+  t.check(seen.join(' ') === 'read,pay read {"active":false}',
+    '8. a right has the actions the delegation still passes on, and a ' +
+      'token with none is inactive', seen.join(' '));
+  t.check(store.tokenByValue(VALUE_LESS).access[0].actions.length === 2,
+    '8. and the stored token is unchanged');
+  log.debug('Leaving narrowed().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const saved = capture();
@@ -569,6 +595,7 @@ async function run(t) {
     await inactive(t);
     await none(t);
     await planted(t);
+    await narrowed(t);
   } finally {
     restore(saved);
   }

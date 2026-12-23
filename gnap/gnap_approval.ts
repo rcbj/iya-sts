@@ -679,6 +679,10 @@ class GnapApproval {
     if (selection.approve) {
       const refused: Json = await this.deps.grants().approverRefusal(
         selection.req || { headers: {} }, grant, username);
+      if (refused && refused.errorCode === 'STS-AGENT-0398') {
+        log.debug("Leaving GnapApproval.answer(). No delegation.");
+        return { ok: false, code: 'STS-AGENT-0398', why: refused.why };
+      }
       if (refused) {
         log.debug("Leaving GnapApproval.answer(). Not the owner.");
         return { ok: false, code: 'STS-GNAP-0862',

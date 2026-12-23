@@ -358,6 +358,7 @@
   "endpoints.route./admin-api/agent-sessions.name": "Agent sessions",
   "endpoints.route./admin-api/agent-sessions/open.name": "Open an agent session",
   "endpoints.route./admin-api/agent-sessions/terminate.name": "Terminate an agent session",
+  "endpoints.route./admin-api/agent-decisions.name": "Agent decisions",
   "endpoints.route./admin-api/agent-standing/enable.name": "Enable standing approval",
   "endpoints.route./admin-api/agent-standing/grant.name": "Grant standing approval",
   "endpoints.route./admin-api/agent-standing/run.name": "Run a standing approval",
