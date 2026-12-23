@@ -22,6 +22,7 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_guards::databases::Database;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
 
@@ -142,10 +143,7 @@ async fn raw(url: &str, sql: &str) -> Vec<tokio_postgres::Row> {
 
 #[tokio::test]
 async fn minted_state_on_postgres() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!(
-            "STS_TEST_DATABASE_URL is not set: minted state is not checked"
-        );
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     raw(&url, "DELETE FROM sts_minted WHERE handle LIKE 'test.%'").await;

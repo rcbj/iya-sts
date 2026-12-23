@@ -34,13 +34,16 @@ sts-ws-trust.workspace = true
 sts-xml.workspace = true
 sts-enroll.workspace = true
 sts-mgmt-api.workspace = true
+sts-pap.workspace = true
 sts-pdp.workspace = true
 sts-xacml.workspace = true
+sts-transactions.workspace = true
 sts-spiffe.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 # SPIFFE's gRPC APIs, and the process at the other end of a Unix socket.
 base64.workspace = true
+flate2.workspace = true
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
@@ -55,6 +58,7 @@ sts-kerberos.workspace = true
 sts-policy.workspace = true
 sts-scim.workspace = true
 sts-oid4vc.workspace = true
+sts-federation.workspace = true
 sts-ssf.workspace = true
 sts-mail.workspace = true
 chrono.workspace = true
@@ -72,6 +76,8 @@ tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 roxmltree.workspace = true
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.
 postgres-openssl.workspace = true
@@ -80,6 +86,7 @@ tokio-postgres.workspace = true
 # listeners in the tests.
 sts-spiffe = { workspace = true, features = ["client"] }
 hyper = { workspace = true, features = ["client"] }
+reqwest.workspace = true
 
 [lints]
 workspace = true

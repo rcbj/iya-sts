@@ -261,6 +261,13 @@ async fn what_is_not_committed_is_not_kept() {
 /// the operation's own version, must not go on showing it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_write_that_a_deletion_overtook_is_not_shown() {
+    for looked in [true, false] {
+        overtaken_by_a_deletion(looked).await;
+    }
+}
+
+/// `looked`: the operation asks again before it ends.
+async fn overtaken_by_a_deletion(looked: bool) {
     let world = world(true).await;
     let (live, stands) = (world.stack.directory.clone(), world.door.clone());
     let kept = world.operation(true, move |door, key| {
@@ -275,9 +282,14 @@ async fn a_write_that_a_deletion_overtook_is_not_shown() {
         std::thread::scope(|s| {
             s.spawn(|| live.apply_entry(REALM, key, None));
         });
-        // The refill that learns of it shows the operation its own again.
+        if !looked {
+            return;
+        }
+        // The refill that learns of it shows the operation the deletion too:
+        // an account that is gone may not act, whatever was written to it.
         door.refresh();
-        assert_eq!(door.read(sn), Some(7));
+        let there = door.read(|t, r| t.get(r, key).is_some());
+        assert_eq!(there, Some(false));
     });
     assert!(kept.await);
     assert_eq!(world.stack.directory.row(REALM, &world.key), None);

@@ -135,6 +135,12 @@ pub trait SetupPorts: Send + Sync {
         let _ = row;
         None
     }
+    /// The roles an application holds and those it requires
+    /// (`applicationRolesState()`); None where the process does not say.
+    fn application_roles(&self, row: &Json) -> Option<Json> {
+        let _ = row;
+        None
+    }
     /// A read answered over what the runtime holds (`GET /admin-api/groups`
     /// and the views ported after it, #444 phase 5's `apis3` slice): the
     /// answer, or None where this process has nothing to answer it with,

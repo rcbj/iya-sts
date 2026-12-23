@@ -23,6 +23,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::entries::Field;
 use sts_directory::ports::DirectoryJournal as _;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt as _};
 use sts_ldap::service_dn::{is_under, normalize_dn};
 use sts_oauth::delegation_policy::{values_of, DelegationDirectory};
@@ -52,7 +53,7 @@ pub struct Register {
 pub struct View {
     pub apps: Arc<ApplicationRegistry>,
     pub roles: Arc<Roles>,
-    tree: Arc<Mutex<Directory>>,
+    tree: Arc<SharedDirectory>,
 }
 
 /// `kerberosServiceOf()`: the application a service principal is.
@@ -113,7 +114,7 @@ impl Register {
         effects: Arc<crate::solo::AuditedEffects>,
     ) -> Register {
         let domain = settings.value_of("global.domain");
-        let tree = Arc::new(Mutex::new(Directory::new(
+        let tree = Arc::new(SharedDirectory::from(Directory::new(
             &realm::base_dn_of_domain(domain.as_str()),
         )));
         let env = Arc::new(crate::oauth::SealingEnv {
@@ -128,13 +129,25 @@ impl Register {
             env,
             effects,
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: tree.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),
             Arc::new(Settled(settings.clone())),
         ));
         Register {
             section: Mutex::new(()),
-            copy: LiveCopy::new(settings, registry, live.clone(), tree.clone()),
+            // Written back by itself (below); the copy keeps what each entry
+            // was for the caller's own rows.
+            copy: LiveCopy::written_back(
+                settings,
+                registry,
+                live.clone(),
+                tree.clone(),
+            ),
             persistence,
             live,
             said: Mutex::new(HashSet::new()),
@@ -154,8 +167,22 @@ impl Register {
             let seen = self.live.changes();
             self.copy.reload();
             let answer = act(&self.view);
-            let touched = self.copy.touched.take();
-            if touched.is_empty() || self.write_back(seen, &touched) {
+            let touched = {
+                // Under the lock, where what was touched is the caller's.
+                let _tree = self.view.tree.lock();
+                self.copy.touched.take()
+            };
+            if touched.is_empty() {
+                return answer;
+            }
+            if self.write_back(seen, &touched) {
+                if sts_core::unit::inside() {
+                    // Not committed yet: nobody else's to see.
+                    let _tree = self.view.tree.lock();
+                    let own = self.copy.own();
+                    touched.iter().for_each(|at| own.cover(at));
+                    own.undone_unless_committed(touched);
+                }
                 return answer;
             }
             // The next reload puts these back to what the directory holds.
@@ -390,6 +417,12 @@ fn whole_groups(
 }
 
 impl View {
+    /// The entries themselves, for a test that writes one.
+    #[cfg(test)]
+    pub fn entries(&self) -> &SharedDirectory {
+        &self.tree
+    }
+
     // Asks the tree in the ambient realm.
     fn tree<R>(&self, ask: impl FnOnce(&Directory, usize) -> R) -> Option<R> {
         let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
@@ -634,7 +667,7 @@ fn entries_under(tree: &Directory, r: usize, ou: &str) -> Vec<Json> {
 }
 
 /// `ou=roles`, read: the KDC writes no role.
-struct RoleEntries(Arc<Mutex<Directory>>);
+struct RoleEntries(Arc<SharedDirectory>);
 
 impl RoleEntries {
     fn ask<R>(&self, ask: impl FnOnce(&Directory, usize) -> R) -> Option<R> {
@@ -680,7 +713,7 @@ impl RoleDirectory for RoleEntries {
 pub struct Delegating {
     pub apps: Arc<ApplicationRegistry>,
     pub roles: Arc<Roles>,
-    pub tree: Arc<Mutex<Directory>>,
+    pub tree: Arc<SharedDirectory>,
 }
 
 impl Register {

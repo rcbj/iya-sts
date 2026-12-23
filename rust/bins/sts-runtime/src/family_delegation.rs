@@ -36,7 +36,6 @@ use sts_registers::app_permissions::AppPermissions;
 
 use crate::admin_api::user_rows::UserRows;
 use crate::admin_api::views::IdentityRegister;
-use crate::admin_api::RegApps;
 use crate::family::{Family, Shared};
 use crate::family_kerberos::KerberosFamily;
 
@@ -91,7 +90,7 @@ impl Delegation {
             tokens.register.clone(),
             shared.registers.dir.clone(),
         );
-        let apps = Arc::new(RegApps(shared.registers.apps.clone()));
+        let apps = shared.registers.apps.clone();
         Ok(Arc::new(Delegation {
             permissions: AppPermissions::new(apps),
             identities,

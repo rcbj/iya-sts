@@ -555,7 +555,6 @@ impl Gating {
     fn look<R>(&self, ask: impl FnOnce(&Gating) -> R) -> Option<R> {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = &self.seeder.dir;
-        dir.copy.forget_uncommitted();
         dir.reload();
         let id = realm::current_id();
         let held = dir.with(|t| {

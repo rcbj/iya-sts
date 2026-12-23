@@ -52,7 +52,6 @@ macro_rules! not_yet_ported {
         | Operation::SetDeviceStatus
         | Operation::ReportDeviceCompliance
         | Operation::GetDevicesMonitor
-        | Operation::GetServiceAccounts
         | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
@@ -73,22 +72,13 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
-        | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
-        | Operation::SetUserAttribute
-        | Operation::AddUserAttributeValue
-        | Operation::RemoveUserAttributeValue
-        | Operation::UpdateUserFields
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
-        | Operation::SetUserServiceAccount
-        | Operation::AddServiceAccountOwner
-        | Operation::RemoveServiceAccountOwner
-        | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
         | Operation::AnswerUserCibaRequest
         | Operation::RemoveUserDevice
@@ -100,8 +90,6 @@ macro_rules! not_yet_ported {
         | Operation::DeactivateUserPublishedDid
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
-        | Operation::LinkUserFederation
-        | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
@@ -135,16 +123,6 @@ macro_rules! not_yet_ported {
         | Operation::GetTokenLifetimes
         | Operation::SetTokenLifetimes
         | Operation::ResetTokenLifetimes
-        | Operation::GetFederationRelationships
-        | Operation::CreateFederationRelationship
-        | Operation::SetFederationField
-        | Operation::AddFederationValue
-        | Operation::RemoveFederationValue
-        | Operation::EnableFederationRelationship
-        | Operation::DisableFederationRelationship
-        | Operation::CheckFederationPartner
-        | Operation::RegisterAtFederationPartner
-        | Operation::RotateFederationKey
         | Operation::DiscoverFederationSignals
         | Operation::CreateFederationSignalsStream
         | Operation::ReadFederationSignalsStream
@@ -158,7 +136,6 @@ macro_rules! not_yet_ported {
         | Operation::AddFederationSignalsSubject
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
-        | Operation::DeleteFederationRelationship
         | Operation::GetAuthorizationServers
         | Operation::CreateAuthorizationServer
         | Operation::SetAuthorizationServerMember
@@ -177,53 +154,7 @@ macro_rules! not_yet_ported {
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
         | Operation::ImportApplicationLdif
-        | Operation::GetXacml
-        | Operation::GetXacmlPolicies
-        | Operation::GetXacmlEditor
-        | Operation::GetXacmlDecision
-        | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
-        | Operation::CreateXacmlPolicy
-        | Operation::ImportXacmlAlfa
-        | Operation::EnableXacmlPolicy
-        | Operation::DisableXacmlPolicy
-        | Operation::SetXacmlRootPolicy
-        | Operation::DeleteXacmlPolicy
-        | Operation::EditXacmlPolicy
-        | Operation::AddXacmlRule
-        | Operation::EditXacmlMatch
-        | Operation::RemoveXacmlNode
-        | Operation::AddXacmlTargetClause
-        | Operation::AddXacmlAlternative
-        | Operation::AddXacmlMatch
-        | Operation::EditXacmlRule
-        | Operation::AddXacmlCondition
-        | Operation::SetXacmlApply
-        | Operation::SetXacmlValue
-        | Operation::SetXacmlDesignator
-        | Operation::SetXacmlVariable
-        | Operation::AddXacmlArgument
-        | Operation::EditXacmlApply
-        | Operation::EditXacmlValue
-        | Operation::EditXacmlDesignator
-        | Operation::AddXacmlRuleObligation
-        | Operation::AddXacmlPolicyObligation
-        | Operation::AddXacmlRuleAdvice
-        | Operation::AddXacmlPolicyAdvice
-        | Operation::EditXacmlObligation
-        | Operation::AddXacmlAssignment
-        | Operation::AddXacmlPolicyToSet
-        | Operation::AddXacmlPolicySetToSet
-        | Operation::AddXacmlPolicyReference
-        | Operation::AddXacmlPolicySetReference
-        | Operation::EditXacmlReference
-        | Operation::AddXacmlVariable
-        | Operation::RenameXacmlVariable
-        | Operation::SetXacmlExpressionSelector
-        | Operation::EditXacmlSelector
-        | Operation::SetXacmlExpressionFunction
-        | Operation::EditXacmlFunctionReference
-        | Operation::EditXacmlAssignment
         | Operation::DisableXacmlPep
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep
@@ -456,11 +387,6 @@ macro_rules! not_yet_ported {
         | Operation::GetAccountReview
         | Operation::GetPortalPages
         | Operation::GetMdocIaca
-        | Operation::PostAdminTransactions
-        | Operation::PostAdminTransactionsStatus
-        | Operation::PostAdminTransactionsRevoke
-        | Operation::PostAdminTransactionsProbe
-        | Operation::PostAdminTransactionsProbeNavigation
         | Operation::GetConditionalAccess
         | Operation::SaveConditionalAccess
         | Operation::RemoveConditionalAccess

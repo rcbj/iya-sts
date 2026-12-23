@@ -57,7 +57,7 @@ impl FamilyPorts for NoFamilies {}
 /// Signals' do not: an act there signs on the crypto pool itself and waits
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
-/// they do.
+/// they do, or federation's, which dial a partner.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -70,6 +70,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml11"
             | "wsfed"
             | "wstrust-decryption-key"
+            | "federation"
     )
 }
 
@@ -97,6 +98,10 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/issue-tls-client-certificate"
         | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
+        }
+        // Two acts on a person that are federation's.
+        "users/federation-link" | "users/federation-unlink" => {
+            return "federation";
         }
         "users/certificates"
         | "users/add-certificate"
@@ -129,9 +134,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
-        // The access types an application declares, which GNAP's rights and
-        // RFC 9396's authorization_details are both read against.
-        "applications" => "gnap",
+        "xacml" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",
@@ -143,6 +146,7 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
         "wsfed" => "wsfed",

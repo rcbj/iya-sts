@@ -970,6 +970,15 @@ for byte. Where a scheme is randomised, the test is cross-verification.
 this repository commits no key material (`tests/tools/crypto-vectors.js`
 writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 
+**A test without its vectors or its database passes and checks nothing**, so
+that a crate can be tested on any machine. A run that is to prove something
+sets `STS_TEST_REQUIRE_VECTORS=1` (every file of Node's answers any test names
+is there: `sts-guards`, `test_inputs.rs`, so that crate is in the run) and
+`STS_TEST_REQUIRE_DATABASES=1` (a database test with no address fails:
+`sts_guards::databases`, the only reader of the addresses
+`STS_TEST_DATABASE_URL`, `STS_TEST_MARIADB_URL` and
+`STS_TEST_SSF_DATABASE_URL`).
+
 ## 7. Libraries
 
 | Need | Crate | Why this one |
@@ -1205,3 +1214,15 @@ meets one asserts Rust's answer and names this section.
 * **An application's certificate that is no certificate is refused**, 400 in
   both modes, wherever one is given: at its creation, and at an add, a set or
   an upload. In Node a creation keeps the text as it is.
+
+### 11.5 A deliberate difference in a pre-authorized code
+
+On the cutover release's list (D21) as well.
+
+* **A pre-authorized code whose redemption could not be claimed is kept.** In
+  product mode a code is redeemed by winning its claim in the shared store.
+  Where the store cannot be asked, both runtimes refuse with `STS-VC-0051`.
+  Node has removed the code by then, so the holder's next attempt is refused
+  with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
+  only for whoever won it, so the holder may try again once the store answers.
+  It is still redeemed once: the claim decides that, not the removal.

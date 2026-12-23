@@ -56,6 +56,7 @@ use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
 use sts_core::unit::{Ended, Units};
 use sts_directory::EntryExt;
+use sts_pdp::store::PolicyStore;
 use sts_store::persistence::Persistence;
 use sts_threads::crypto::CryptoPool;
 
@@ -80,6 +81,8 @@ pub struct FirstStart {
     pub claims: Arc<dyn Claims>,
     pub persistence: Arc<Persistence>,
     pub crypto: Arc<CryptoPool>,
+    /// The console's policies, whose first one is seeded here.
+    pub policies: Arc<PolicyStore>,
 }
 
 /// What a realm's step answered: the password file it wrote, taken away
@@ -277,12 +280,33 @@ impl FirstStart {
             self.builder.reseed(&one.id)?;
         } else {
             self.builder.build(&one.id)?;
+            if one.id == realm::DEFAULT_ID {
+                self.first_policy(&one.id);
+            }
         }
         self.builder.dir.write_back();
         seeder.seed_account(&one.id);
         let done = self.password(&one.id)?;
         seeder.report_closed_console(&one.id);
         Ok(done)
+    }
+
+    /// The root policy a new service starts with, in the default realm alone
+    /// and only where there is no policy at all.
+    fn first_policy(&self, id: &str) {
+        let seeded = self.policies.snapshot(id).and_then(|held| {
+            if held.rows.is_empty() {
+                self.policies.seed(id)
+            } else {
+                Ok(false)
+            }
+        });
+        if let Err(fault) = seeded {
+            tracing::warn!(
+                "{}xacml: the first policy was not written: {fault}",
+                tag(codes::STS_XACML_0059)
+            );
+        }
     }
 
     /// `bootstrap()`: the password a product realm is entered with, where

@@ -83,6 +83,8 @@ pub struct RosterRole {
     pub what: &'static str,
 }
 
+#[path = "roles_of_application.rs"]
+mod of_application;
 pub use table::{BUILT_IN, NATIVE_ROLES, ROSTER_ROLES};
 
 /// `APPLICATION_SEPARATOR`: an application's role is `<role>@<app>`.
@@ -1756,10 +1758,20 @@ impl Roles {
                 if role.is_dynamic() {
                     return contains(&chosen, &role.name);
                 }
-                if !who.is_user() {
-                    return contains(&role.applications, &who.name);
+                let listed = if who.is_user() {
+                    names.iter().any(|one| contains(&role.users, one))
+                } else {
+                    contains(&role.applications, &who.name)
+                };
+                if listed {
+                    if let Some(directory) = self.directory.as_ref() {
+                        directory.act_while_listed(&role.dn, &names);
+                    }
                 }
-                names.iter().any(|one| contains(&role.users, one))
+                if !who.is_user() {
+                    return listed;
+                }
+                listed
                     || role
                         .groups
                         .iter()

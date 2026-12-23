@@ -39,11 +39,14 @@
 //! reader takes either shape, as Node's does, so the two can meet in one
 //! table.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
+use sts_core::errors::codes;
+use sts_core::log::tag;
 
+use crate::driver::{StoreError, StoreResult};
 use crate::keystore::DataKeys;
 
 /// The data-key label an entry's blob is sealed under (`LABEL`).
@@ -351,6 +354,55 @@ fn sealed_value_ids(text: &str) -> Vec<String> {
     out
 }
 
+/// THE DATA KEYS A DRIVER SEALS ENTRIES UNDER, settled once, when they are
+/// handed to it as the store is opened (`Driver::adopt_data_keys()`), and not
+/// guessed again at a row: a store that seals nothing, having no durable key,
+/// is one thing, and a store whose keys are gone is another. That one refuses
+/// to read and to write an entry, as a store that is out does; taken for the
+/// first, it would write people in the clear.
+#[derive(Default)]
+pub struct EntryKeys(RwLock<Adopted>);
+
+#[derive(Clone, Default)]
+enum Adopted {
+    #[default]
+    Nothing,
+    /// Nothing is sealed here.
+    Clear,
+    Under(Weak<DataKeys>),
+}
+
+impl EntryKeys {
+    /// The keys of this process, now that its keystore has started.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn adopt(&self, keys: &Arc<DataKeys>) {
+        let adopted = if EntryCodec::new(keys.clone()).sealing() {
+            Adopted::Under(Arc::downgrade(keys))
+        } else {
+            Adopted::Clear
+        };
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = adopted;
+    }
+
+    // A hot path (every read and write of an entry), so it carries no span.
+    /// The codec over them.
+    pub fn codec(&self) -> StoreResult<EntryCodec> {
+        let held = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let keys = match &*held {
+            Adopted::Clear => return Ok(EntryCodec::plain()),
+            Adopted::Under(keys) => keys.upgrade(),
+            Adopted::Nothing => None,
+        };
+        keys.map(EntryCodec::new).ok_or_else(|| {
+            StoreError::new(format!(
+                "{}the keys the directory's entries are sealed under are not \
+                 in this process: none is read or written",
+                tag(codes::STS_STORE_0072)
+            ))
+        })
+    }
+}
+
 /// The entry codec one driver uses, over the process's data keys.
 #[derive(Clone)]
 pub struct EntryCodec {
@@ -450,22 +502,29 @@ impl EntryCodec {
     }
 
     /// `sealAttributes()`: the `attrs` column — the sealed blob, a JSON
-    /// string, or the attributes themselves.
+    /// string, or the attributes themselves where nothing is sealed. An
+    /// error where it is and cannot be.
     pub fn seal_attributes(
         &self,
         realm: &str,
         dn_key: &str,
         attrs: &Attributes,
-    ) -> Json {
+    ) -> StoreResult<Json> {
         if !self.sealing() {
-            return json!(attrs);
+            return Ok(json!(attrs));
         }
         let blob = json!({ "dn": dn_key, "a": attrs }).to_string();
-        match self.keys.seal(&blob, LABEL, realm) {
-            Some(sealed) => Json::String(sealed),
-            // Node's seal answers null and the row carries null: a write
-            // that cannot seal is never written in the clear.
-            None => Json::Null,
+        // Without the digest key the lookups would be the names themselves.
+        let digests = self.keys.keyed_digest(DIGEST_LABEL, "").is_some();
+        let sealed = self.keys.seal(&blob, LABEL, realm);
+        match sealed.filter(|_| digests) {
+            Some(sealed) => Ok(Json::String(sealed)),
+            // Written without its attributes, the entry would be lost.
+            None => Err(StoreError::new(format!(
+                "{}the directory entry {dn_key} cannot be sealed in this \
+                 process, so it is not written",
+                tag(codes::STS_STORE_0072)
+            ))),
         }
     }
 

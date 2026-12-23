@@ -436,6 +436,10 @@ impl Credentials for Replay {
             json!([name, password, options]),
         )
     }
+    fn password_reset_required(&self, name: &str) -> bool {
+        self.answer("credentials", "passwordResetRequired", json!([name]))
+            == json!(true)
+    }
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value {
         self.answer(
             "credentials",
@@ -443,8 +447,8 @@ impl Credentials for Replay {
             json!([name, flag]),
         )
     }
-    fn issue_activation(&self, name: &str) -> Value {
-        self.answer("credentials", "issueActivation", json!([name]))
+    fn issue_activation(&self, name: &str) -> Marked {
+        self.marked("credentials", "issueActivation", json!([name]))
     }
 }
 
@@ -592,6 +596,36 @@ impl ServiceAccounts for Replay {
     fn set(&self, username: &str, change: &Value) -> Value {
         self.answer("serviceAccounts", "set", json!([username, change]))
     }
+    fn set_by(&self, username: &str, change: &Value, caller: &str) -> Marked {
+        let asked = json!([username, change, { "caller": caller }]);
+        self.marked("serviceAccounts", "set", asked)
+    }
+    fn change_owner(
+        &self,
+        username: &str,
+        owner: &str,
+        add: bool,
+        caller: &str,
+    ) -> Marked {
+        let act = if add { "addOwner" } else { "removeOwner" };
+        let asked = json!([username, owner, { "caller": caller }]);
+        self.marked("serviceAccounts", act, asked)
+    }
+    fn set_destination(
+        &self,
+        username: &str,
+        destination: &str,
+        secret_name: &str,
+    ) -> Marked {
+        let asked = json!([username, destination, secret_name]);
+        self.marked("serviceAccounts", "setDestination", asked)
+    }
+    fn refuses_browser(&self, username: &str) -> bool {
+        let policy = "serviceAccountPolicy";
+        let profile = self.answer(policy, "profileFor", json!([username]));
+        let asked = json!(["browser", profile]);
+        self.answer(policy, "allowsDoor", asked) == json!(false)
+    }
     fn list(&self) -> Vec<Value> {
         self.answer("serviceAccounts", "list", json!([]))
             .as_array()
@@ -630,6 +664,19 @@ impl RolePolicies for Replay {
 impl AccountSignals for Replay {
     fn credential_changed(&self, change: &Value) {
         self.call("accountSignals", "credentialChanged", json!([change]));
+    }
+    fn credential_change_required(&self, change: &Value) {
+        self.call(
+            "accountSignals",
+            "credentialChangeRequired",
+            json!([change]),
+        );
+    }
+    fn recovery_activated(&self, change: &Value) {
+        self.call("accountSignals", "recoveryActivated", json!([change]));
+    }
+    fn credential_compromised(&self, change: &Value) {
+        self.call("accountSignals", "credentialCompromised", json!([change]));
     }
 }
 
@@ -735,4 +782,52 @@ impl RosterClaims for Replay {
         Ok(key.to_string())
     }
     fn release(&self, _handle: &str) {}
+}
+
+/// The attribute acts are held to Node over HTTP: no vector replays one.
+pub struct NoEditing;
+
+impl sts_registers::people::editor::PersonEditing for NoEditing {
+    fn locate(
+        &self,
+        _: &str,
+    ) -> Option<sts_registers::people::editor::EditedPerson> {
+        None
+    }
+    fn rows(&self) -> Vec<sts_registers::persona::EditableRow> {
+        Vec::new()
+    }
+    fn holder_refusal(
+        &self,
+        _: &str,
+        _: &sts_registers::people::editor::EditedPerson,
+    ) -> Option<PolicyRefusal> {
+        None
+    }
+    fn edit_refusal(
+        &self,
+        _: &serde_json::Map<String, Value>,
+        _: &serde_json::Map<String, Value>,
+        _: &serde_json::Map<String, Value>,
+    ) -> Option<String> {
+        None
+    }
+    fn stored_form(&self, _: &str, value: &str) -> String {
+        value.to_string()
+    }
+    fn value_refusal(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[String],
+    ) -> Option<PolicyRefusal> {
+        None
+    }
+    fn write(
+        &self,
+        _: &str,
+        _: &[(String, Vec<String>)],
+    ) -> Result<bool, PolicyRefusal> {
+        Ok(false)
+    }
 }

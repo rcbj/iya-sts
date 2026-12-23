@@ -106,6 +106,22 @@ pub trait CredentialDirectory: Send + Sync {
     fn read_password_reset_expiry(&self, _name: &str) -> Hook<Option<i64>> {
         Ok(None)
     }
+    /// `readActivation(name)`: the activation link outstanding.
+    fn read_activation(
+        &self,
+        _name: &str,
+    ) -> Hook<Option<crate::credentials::ActivationLink>> {
+        Ok(None)
+    }
+    /// `writeActivation(name, hash, expires)`: the two written together, or
+    /// cleared together; false where nobody has that name.
+    fn write_activation(
+        &self,
+        _name: &str,
+        _link: Option<crate::credentials::ActivationLink>,
+    ) -> Hook<bool> {
+        Err("no activation link is kept here".into())
+    }
     /// `isPerson(name)`.
     fn is_person(&self, name: &str) -> Hook<bool>;
     /// `personExists(name)`.
@@ -168,6 +184,10 @@ pub trait CredentialDirectory: Send + Sync {
 pub trait AccountSignals: Send + Sync {
     /// `credentialChanged(facts)`: CAEP's credential-change.
     fn credential_changed(&self, _facts: &Json) {}
+    /// `certificateChanged(facts)`: the same of a certificate. `pem` is the
+    /// certificate, which whoever sends the event names by its issuer and
+    /// serial, and does not send.
+    fn certificate_changed(&self, _facts: &Json) {}
     /// `credentialCompromised(facts)`: RISC's credential-compromise, and
     /// whether anybody was there to be told.
     fn credential_compromised(&self, _facts: &Json) -> bool {

@@ -30,11 +30,10 @@
 //! runtime fills them.
 //!
 //! NOT PORTED, each because what it rests on is not: opaque access tokens
-//! (#501, off by default; a handle answers STS-API-0002 here), the
+//! (#501, off by default; a handle answers STS-API-0002 here), and the
 //! registration gate on a person an administrator has not yet approved
-//! (#1395), and a POST that only reads being asked for `admin:read` (#2447;
-//! no such operation is routed, so one is asked for more, never less). What
-//! a write is asked AFTER this gate is [`crate::acts`].
+//! (#1395). What a write is asked AFTER this gate is [`crate::acts`] and
+//! [`crate::transactions`].
 
 use std::sync::Arc;
 
@@ -822,7 +821,9 @@ impl Gate<'_> {
             "admin:console"
         } else if security_change.is_some() {
             "admin:security"
-        } else if arrived.method == "GET" {
+        } else if arrived.method == "GET"
+            || crate::acts::only_reads(arrived.method, arrived.path)
+        {
             "admin:read"
         } else {
             "admin:write"
@@ -1114,6 +1115,9 @@ impl Gate<'_> {
     ) -> Result<Caller, Box<Refused>> {
         let path = arrived.path.trim_end_matches('/');
         let read = arrived.method == "GET";
+        // A POST that only reads is asked for what a read is.
+        let reads =
+            read || crate::acts::only_reads(arrived.method, arrived.path);
         let person = text_or_empty(claims.get("sub"));
         let client = text_or_empty(claims.get("client_id"));
         let carried: Vec<String> = text_or_empty(claims.get("scope"))
@@ -1383,13 +1387,13 @@ impl Gate<'_> {
             vec!["ADMIN_READ".into(), "ADMIN_CONSOLE".into()]
         } else if security_change.is_some() {
             vec!["SECURITY_ADMIN".into()]
-        } else if read {
+        } else if reads {
             vec!["ADMIN_READ".into()]
         } else {
             vec!["ADMIN_WRITE".into()]
         };
         let required_all: Vec<String> = if console_op && !frame_only {
-            vec![if read {
+            vec![if reads {
                 "ADMIN_READ".into()
             } else {
                 "ADMIN_WRITE".into()
@@ -1400,7 +1404,7 @@ impl Gate<'_> {
         if self.settings.value_of("xacml.enforceAccess").as_bool() {
             let mut asked = json!({
                 "resource": "management-api",
-                "action": if read { "read" } else { "write" },
+                "action": if reads { "read" } else { "write" },
                 "subject": { "name": who, "authenticated": true },
                 "requiredAllRoles": required_all,
             });
@@ -1473,7 +1477,7 @@ impl Gate<'_> {
                 } else if security_change.is_some() {
                     "This change needs admin:security (SECURITY_ADMIN)"
                         .to_string()
-                } else if read {
+                } else if reads {
                     "A read needs admin:read (ADMIN_READ)".to_string()
                 } else {
                     "A write needs admin:write (ADMIN_WRITE)".to_string()

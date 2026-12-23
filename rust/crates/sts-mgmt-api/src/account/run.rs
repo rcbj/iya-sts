@@ -7,33 +7,33 @@
 //! a field the operation does not take; its body; the transaction it
 //! redeems; and the handler, with who is writing stated to the directory.
 //!
-//! It is synchronous and may wait, so it is for a thread that may: the
-//! runtime runs it on the blocking pool, where the token's signature, a
-//! password's hash and a directory write are all in place.
-//!
-//! **THE TRANSACTION REGISTRY IS NOT PORTED** (`common/transactions.ts`,
-//! #444's phase 3), and it is refused as Node refuses while its registry
-//! cannot be reached, never passed by: a marked operation runs only where
-//! the realm does not insist (`transactions.enforce` at `warn`, recorded,
-//! or `off`). The index says that no operation redeems one, so the portal
-//! asks for none.
+//! It is three steps. [`AccountApi::admit`] and [`AccountApi::act`] are
+//! synchronous and may wait, so they are for a thread that may: the runtime
+//! runs them on the blocking pool, where the token's signature, a password's
+//! hash and a directory write are all in place. Between them is
+//! [`AccountApi::transactions`], which asks the registry and belongs to the
+//! request's own task: its layer settles what the request redeemed.
 
 use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
+use sts_core::transactions::declared;
 use sts_http::method_refusal;
+use sts_transactions::{Ask, Caller, Refusal};
 
 use super::{
-    body_schema, operation_of, refuse, send, text, AccountApi, AccountCaller,
-    Out, BASE, DOCUMENT, READ_SCOPE, SCOPE, SHARED,
+    body_schema, operation_of, refuse, send, send_as, text, AccountApi,
+    AccountCaller, Out, BASE, DOCUMENT, READ_SCOPE, SCOPE, SHARED,
 };
 use crate::request::{check_declared, check_headers, parse_query};
 
 /// `AccountApi.API_VERSION`: the document's version where the build may not
 /// be shown.
 const API_VERSION: &str = "1";
+/// This document's name in the table of marked operations.
+const DOC: &str = "account";
 /// `ssh_user_ca.ts`'s narrower scope for its three operations.
 const SSH_SCOPE: &str = "ssh:certificate";
 
@@ -62,6 +62,16 @@ pub struct Arrived {
     pub body: Vec<u8>,
     /// The caller's address.
     pub address: String,
+}
+
+/// A request that nothing refused before the transaction it redeems.
+pub struct Admitted {
+    path: String,
+    id: String,
+    caller: Option<AccountCaller>,
+    query: Map<String, Json>,
+    body: Map<String, Json>,
+    base: String,
 }
 
 /// What an operation's handler is given: the person, and the query and the
@@ -127,34 +137,42 @@ fn query_schema(parameters: &[Json]) -> Json {
             "required": required })
 }
 
-/// `getIndex`: every operation, in the document's order.
+/// Every operation, in the document's order: its path, its verb, its entry.
+fn operations(
+) -> impl Iterator<Item = (&'static str, &'static str, &'static Json)> {
+    let paths = DOCUMENT.get("paths").and_then(Json::as_object);
+    paths.into_iter().flatten().flat_map(|(path, verbs)| {
+        let verbs = verbs.as_object().into_iter().flatten();
+        verbs.map(move |(verb, entry)| (path.as_str(), verb.as_str(), entry))
+    })
+}
+
+/// `getIndex`.
 fn index() -> Json {
     let mut rows = Vec::new();
-    let paths = DOCUMENT.get("paths").and_then(Json::as_object);
-    for (path, verbs) in paths.into_iter().flatten() {
-        for (verb, entry) in verbs.as_object().into_iter().flatten() {
-            let Some(id) = entry.get("operationId") else {
-                continue;
-            };
-            let mut row = json!({
-                "method": verb.to_uppercase(), "path": path,
-                "operationId": id,
-                "tag": entry.pointer("/tags/0"),
-                "access": entry.get("x-access"),
-                "mirrors": entry.get("x-mirrors"),
-                "summary": entry.get("summary"),
-                "transaction": Json::Null,
-            });
-            if verb == "get" {
-                let names: Vec<Json> = parameters_of(entry)
-                    .into_iter()
-                    .filter(|p| p["in"] == json!("query"))
-                    .map(|p| p["name"].clone())
-                    .collect();
-                row["query"] = json!(names);
-            }
-            rows.push(row);
+    for (path, verb, entry) in operations() {
+        let Some(id) = entry.get("operationId") else {
+            continue;
+        };
+        let mut row = json!({
+            "method": verb.to_uppercase(), "path": path,
+            "operationId": id,
+            "tag": entry.pointer("/tags/0"),
+            "access": entry.get("x-access"),
+            "mirrors": entry.get("x-mirrors"),
+            "summary": entry.get("summary"),
+            "transaction": id.as_str().and_then(|id| declared(DOC, id))
+                .map(|kind| json!({ "type": kind })),
+        });
+        if verb == "get" {
+            let names: Vec<Json> = parameters_of(entry)
+                .into_iter()
+                .filter(|p| p["in"] == json!("query"))
+                .map(|p| p["name"].clone())
+                .collect();
+            row["query"] = json!(names);
         }
+        rows.push(row);
     }
     json!({ "api": "IYA STS Account API",
             "document": format!("{BASE}/openapi.json"),
@@ -171,9 +189,10 @@ fn unrouted(method: &Method, path: &str) -> Response {
 }
 
 impl AccountApi {
-    /// One request, answered.
+    /// Everything that may refuse a request before it redeems anything; an
+    /// `Err` is the answer.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn run(&self, arrived: &Arrived) -> Response {
+    pub fn admit(&self, arrived: &Arrived) -> Result<Admitted, Box<Response>> {
         let parts = &arrived.parts;
         let path = parts.uri.path().to_string();
         let trimmed = match path.trim_end_matches('/') {
@@ -188,24 +207,121 @@ impl AccountApi {
         };
         let asked = parts.extensions.get::<method_refusal::MethodsAsked>();
         if asked.is_some() {
-            return method_refusal::refused(&listed());
+            return Err(Box::new(method_refusal::refused(&listed())));
         }
         let Some((id, entry)) = operation_of(parts.method.as_str(), trimmed)
         else {
-            return match listed() {
+            return Err(Box::new(match listed() {
                 none if none.is_empty() => unrouted(&parts.method, &path),
                 some => method_refusal::refused(&some),
-            };
+            }));
         };
-        match self.operation(arrived, trimmed, &id, entry) {
-            Ok(Some(out)) | Err(out) => send(&parts.method, trimmed, out),
-            Ok(None) => {
+        self.operation(arrived, trimmed, id, entry)
+            .map_err(|out| Box::new(send(&parts.method, trimmed, out)))
+    }
+
+    /// The registry's part (`redeemIfProtected()` and
+    /// `account_transactions.ts`, #2447): `None` and the operation may run,
+    /// or the answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn transactions(
+        &self,
+        arrived: &Arrived,
+        admitted: &Admitted,
+    ) -> Option<Response> {
+        let registry = &self.services.transactions;
+        let method = &arrived.parts.method;
+        let id = admitted.id.as_str();
+        // A person's token is never a program's: the gate refuses one that
+        // names nobody.
+        let caller = admitted.caller.as_ref().map(|c| Caller {
+            sub: c.sub.clone(),
+            realm: c.realm.clone(),
+            client_id: c.client_id.clone(),
+            scopes: c.scopes.clone(),
+            jti: c.jti.clone(),
+            sid: String::new(),
+            program: false,
+        });
+        let caller = caller.as_ref();
+        let body = || Json::Object(admitted.body.clone());
+        let answered = match id {
+            "postTransactions" => {
+                let named = admitted.body.get("operation");
+                let known = named.is_some_and(|name| {
+                    operations().any(|(_, _, entry)| {
+                        entry.get("operationId") == Some(name)
+                    })
+                });
+                let scopes: &[&str] = if known { &[SCOPE] } else { &[] };
+                registry.create(DOC, caller, &body(), scopes).await
+            }
+            "postTransactionsStatus" => registry.status(caller, &body()).await,
+            "postTransactionsRevoke" => registry.revoke(caller, &body()).await,
+            _ => {
+                declared(DOC, id)?;
+                let ask = Ask {
+                    document: DOC,
+                    operation: id,
+                    method: method.as_str(),
+                    headers: &arrived.parts.headers,
+                    caller,
+                };
+                let refusal = registry.enforce(&ask).await.err()?;
+                let out = refused(&refusal);
+                return Some(send_as(method, &admitted.path, out, true));
+            }
+        };
+        let out = match answered {
+            Ok(body) => Out::ok(body),
+            Err(refusal) => refused(&refusal),
+        };
+        Some(send(method, &admitted.path, out))
+    }
+
+    /// The operation of a request that nothing refused.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act(&self, arrived: &Arrived, admitted: Admitted) -> Response {
+        let parts = &arrived.parts;
+        let Admitted {
+            path,
+            id,
+            caller,
+            query,
+            body,
+            base,
+        } = admitted;
+        let who = caller.as_ref().map_or("", |c| c.username.as_str());
+        // WHO IS WRITING (#2971): the person, for the directory's
+        // protected-field question at every write the operation makes.
+        let _writing = sts_directory::ProtectedFields::enter(
+            sts_directory::WritePrincipal {
+                who: who.to_string(),
+                admin_write: parts.method == Method::POST
+                    && !who.is_empty()
+                    && self.ports.holds_admin_write(who),
+                ..Default::default()
+            },
+        );
+        let asked = Asked {
+            id: &id,
+            caller: caller.as_ref(),
+            query,
+            body,
+            headers: &parts.headers,
+            base: &base,
+            address: &arrived.address,
+        };
+        tracing::debug!("account-api: {} {path} is {id}.", parts.method);
+        match self.own(&asked).or_else(|| self.ports.answer(&asked)) {
+            Some(out) => send(&parts.method, &path, out),
+            None => {
                 tracing::info!(
-                    "account-api: {} {trimmed} ({id}) is not ported to this \
+                    "account-api: {} {path} ({id}) is not ported to this \
                      runtime yet.",
                     parts.method
                 );
-                unrouted(&parts.method, &path)
+                unrouted(&parts.method, parts.uri.path())
             }
         }
     }
@@ -231,9 +347,9 @@ impl AccountApi {
         &self,
         arrived: &Arrived,
         path: &str,
-        id: &str,
+        id: String,
         entry: &Json,
-    ) -> Result<Option<Out>, Out> {
+    ) -> Result<Admitted, Out> {
         let parts = &arrived.parts;
         let over_tls = parts
             .extensions
@@ -242,13 +358,13 @@ impl AccountApi {
         let base = self.base(&parts.headers, over_tls);
         let writes = parts.method == Method::POST;
         let caller = if entry_text(entry, "x-access") == "person" {
-            Some(self.person(parts, &base, id, writes)?)
+            Some(self.person(parts, &base, &id, writes)?)
         } else {
             None
         };
         if let Some(caller) = &caller {
-            if self.sign_in_is_stale(id, caller) {
-                return Ok(Some(Out::ok(self.step_up_answer())));
+            if self.sign_in_is_stale(&id, caller) {
+                return Err(Out::ok(self.step_up_answer()));
             }
             // A status asked for changes nothing (`readsOnly`, #2447).
             if writes && id != "postTransactionsStatus" {
@@ -282,30 +398,14 @@ impl AccountApi {
         } else {
             Map::new()
         };
-        self.redeem(parts, id, entry, caller.as_ref())?;
-        let who = caller.as_ref().map_or("", |c| c.username.as_str());
-        // WHO IS WRITING (#2971): the person, for the directory's
-        // protected-field question at every write the operation makes.
-        let _writing = sts_directory::ProtectedFields::enter(
-            sts_directory::WritePrincipal {
-                who: who.to_string(),
-                admin_write: writes
-                    && !who.is_empty()
-                    && self.ports.holds_admin_write(who),
-                ..Default::default()
-            },
-        );
-        let asked = Asked {
+        Ok(Admitted {
+            path: path.to_string(),
             id,
-            caller: caller.as_ref(),
+            caller,
             query,
             body,
-            headers: &parts.headers,
-            base: &base,
-            address: &arrived.address,
-        };
-        tracing::debug!("account-api: {} {path} is {id}.", parts.method);
-        Ok(self.own(&asked).or_else(|| self.ports.answer(&asked)))
+            base,
+        })
     }
 
     /// The gate, with the scopes this operation takes.
@@ -347,6 +447,15 @@ impl AccountApi {
             }),
             ("getMe", Some(c)) => self.me(c, asked.headers),
             ("getOverview", Some(c)) => self.overview(c),
+            // Neither says more than that its identifier was redeemed, and
+            // one the model no longer marks redeems none and says so.
+            (
+                "postTransactionsProbe" | "postTransactionsProbeNavigation",
+                _,
+            ) => match declared(DOC, asked.id) {
+                Some(_) => json!({ "ok": true }),
+                None => return Some(unmarked()),
+            },
             ("getAnnouncements", Some(_)) => {
                 let since = asked.asked("since").trim().parse::<f64>();
                 let since = since.unwrap_or(0.0);
@@ -475,52 +584,25 @@ impl AccountApi {
         }
         self.ports.checked(&parsed, "body", schema).map_err(refused)
     }
+}
 
-    /// `redeemIfProtected()`: see the head of this file.
-    fn redeem(
-        &self,
-        parts: &Parts,
-        id: &str,
-        entry: &Json,
-        caller: Option<&AccountCaller>,
-    ) -> Result<(), Out> {
-        if entry.get("x-iya-transaction").is_none() {
-            return Ok(());
-        }
-        let enforce = self.services.settings.value_of("transactions.enforce");
-        let sent = parts.headers.contains_key("iya-transaction-id");
-        match enforce.as_str() {
-            "off" => return Ok(()),
-            "warn" if !sent => {
-                self.ports.audit(&json!({
-                    "action": "transaction.missing", "outcome": "success",
-                    "channel": "http", "target": id,
-                    "actor": caller.map_or("", |c| c.sub.as_str()),
-                    "errorCode": codes::STS_TXN_0027.as_str(),
-                    "detail": { "operation": id, "document": "account",
-                                "enforce": "warn" },
-                }));
-                return Ok(());
-            }
-            _ => {}
-        }
-        if !sent {
-            return Err(refuse(
-                400,
-                codes::STS_TXN_0007,
-                "This operation needs a transaction identifier.".into(),
-                json!({ "error": "transaction_required" }),
-            ));
-        }
-        Err(refuse(
-            503,
-            codes::STS_TXN_0014,
-            "The transaction registry could not be reached. Try the same \
-             identifier again."
-                .into(),
-            json!({ "error": "transaction_unavailable" }),
-        ))
+/// A refusal of the registry's, with its headers.
+fn refused(refusal: &Refusal) -> Out {
+    Out {
+        status: refusal.status,
+        body: refusal.body(),
+        code: Some(refusal.code),
+        headers: refusal.headers(),
     }
+}
+
+fn unmarked() -> Out {
+    refuse(
+        503,
+        codes::STS_TXN_0014,
+        "The transaction registry could not be reached.".into(),
+        json!({ "error": "transaction_unavailable" }),
+    )
 }
 
 /// `unknownFields()`: A FIELD THE OPERATION DOES NOT TAKE IS REFUSED, NOT

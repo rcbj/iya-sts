@@ -175,7 +175,16 @@ impl Threads {
                 DRAIN.as_secs()
             );
         }
-        self.crypto.stop().await;
+        if tokio::time::timeout(DRAIN, self.crypto.stop())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "threads: the crypto threads had not finished what they had \
+                 taken after {} s and are not waited for any longer.",
+                DRAIN.as_secs()
+            );
+        }
     }
 
     /// The batch lane's place for a request of that lane; nothing to hold
@@ -309,6 +318,23 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_stop_does_not_wait_for_a_stuck_thread_for_ever() {
+        let settings = Settings::new(json!({}), HashMap::new());
+        let threads = Threads::start(&settings).unwrap();
+        let (go_on, stuck) = std::sync::mpsc::channel::<()>();
+        let (begun, at_work) = tokio::sync::oneshot::channel();
+        let work = threads.crypto.run(move || {
+            begun.send(()).unwrap();
+            stuck.recv().is_err()
+        });
+        at_work.await.unwrap();
+        let stopped = tokio::time::timeout(3 * DRAIN, threads.stop()).await;
+        assert!(stopped.is_ok(), "it waited for the thread for ever");
+        drop(go_on);
+        assert!(work.await.unwrap());
+    }
 
     #[test]
     fn a_late_window_says_so_and_what_was_running() {

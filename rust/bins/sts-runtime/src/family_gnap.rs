@@ -19,8 +19,6 @@
 //!
 //! * the biscuit and zcap formats: no engine, so neither is offered;
 //! * a SAML assertion, released or presented;
-//! * transaction identifiers (`transactions.enforce`): no registry, so an
-//!   act that has to carry one is refused;
 //! * mail to a resource owner: the request waits on their portal;
 //! * Shared Signals events, the device register and the account review.
 
@@ -467,6 +465,7 @@ impl Gnap {
         ));
         let policies = Policies::new(
             Arc::new(PolicyWorld {
+                watch: d.watch.clone(),
                 settings: d.settings.clone(),
                 mode: d.mode.clone(),
                 lifecycle: d.lifecycle.clone(),

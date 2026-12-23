@@ -1282,7 +1282,7 @@ impl Service for World {
             &realm::current_id(),
             jti,
             why,
-            false,
+            sts_oauth::grant_signals::Act::default(),
             chrono::Utc::now().timestamp_millis(),
         );
     }

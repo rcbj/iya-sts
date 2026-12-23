@@ -439,7 +439,8 @@ const MINTED_LIMITS: &[(&str, usize)] =
 /// The engine's failure as a store failure, and what may be done about it
 /// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`): 1213 is a
 /// deadlock and 1205 a lock wait that ran out.
-fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+// Hot path (a value is built): no span.
+pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
     let any: &dyn std::any::Any = &e;
     let fault = match any
         .downcast_ref::<mysql_async::Error>()
@@ -729,9 +730,9 @@ fn entry_write(
     realm: &str,
     key: &str,
     entry: &StoredEntry,
-) -> EntryWrite {
+) -> StoreResult<EntryWrite> {
     let index = codec.index_of(&entry.attributes);
-    let sealed = codec.seal_attributes(realm, key, &entry.attributes);
+    let sealed = codec.seal_attributes(realm, key, &entry.attributes)?;
     let dek_keys = EntryCodec::dek_keys_of(&entry.attributes, &sealed);
     let keys = entry_key_rows(codec, &entry.attributes, &dek_keys);
     let values = vec![
@@ -750,7 +751,7 @@ fn entry_write(
         Value::from(json!(index.attr_names).to_string()),
         Value::from(dek_keys.to_string()),
     ];
-    EntryWrite {
+    Ok(EntryWrite {
         values,
         keys,
         state: EntryState {
@@ -759,7 +760,7 @@ fn entry_write(
             attr_names: index.attr_names.clone(),
             dek_keys: Some(dek_keys),
         },
-    }
+    })
 }
 
 /// An entry's `sts_ldap_entry_keys` rows (`entryWrite()`'s keys): its
@@ -850,11 +851,18 @@ fn keys_match(columns: &[&str], count: usize) -> String {
     format!("({})", vec![one.as_str(); count].join(" OR "))
 }
 
+const SIDE_CONNECTIONS: usize = 2;
+
 /// The MariaDB store.
 pub struct MariadbDriver {
     pool: Pool,
+    /// Where a count row is made to exist while a flush's transaction is
+    /// open (Node's `tallyPool`). NEVER THE POOL THE TRANSACTION CAME FROM:
+    /// with every connection of that one held or waiting on a row the flush
+    /// has locked, the flush would wait for a connection for ever.
+    side: Pool,
     origin: Origin,
-    keys: std::sync::RwLock<std::sync::Weak<crate::keystore::DataKeys>>,
+    keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
     txns: TxnNumbers,
@@ -883,8 +891,11 @@ impl MariadbDriver {
         if !ca.trim().is_empty() {
             ssl = ssl.with_root_certs(vec![ca.as_bytes().to_vec().into()]);
         }
-        let constraints = PoolConstraints::new(0, pool_max.max(2))
-            .ok_or_else(|| err("the pool's bounds are not a range"))?;
+        let of_at_most = |n| {
+            PoolConstraints::new(0, n)
+                .map(|c| PoolOpts::default().with_constraints(c))
+                .ok_or_else(|| err("the pool's bounds are not a range"))
+        };
         let opts = OptsBuilder::default()
             .ip_or_hostname(dial.host.clone())
             .tcp_port(dial.port)
@@ -895,27 +906,26 @@ impl MariadbDriver {
             .client_found_rows(true)
             .ssl_opts(Some(ssl))
             .init(SESSION.iter().map(|s| s.to_string()).collect())
-            .pool_opts(PoolOpts::default().with_constraints(constraints));
+            .pool_opts(of_at_most(pool_max.max(2))?);
+        let side = opts.clone().pool_opts(of_at_most(SIDE_CONNECTIONS)?);
         Ok(MariadbDriver {
             pool: Pool::new(Opts::from(opts)),
+            side: Pool::new(Opts::from(side)),
             origin: Origin::new()?,
-            keys: std::sync::RwLock::new(std::sync::Weak::new()),
+            keys: crate::codec::EntryKeys::default(),
             txns: TxnNumbers::new()?,
             commits: CommitCounts::default(),
             waiting_keys: KeyQueue::default(),
         })
     }
 
-    async fn conn(&self) -> StoreResult<Conn> {
+    // Hot path (every statement): no span.
+    pub(crate) async fn conn(&self) -> StoreResult<Conn> {
         self.pool.get_conn().await.map_err(err)
     }
 
-    fn codec(&self) -> EntryCodec {
-        self.keys
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .upgrade()
-            .map_or_else(EntryCodec::plain, EntryCodec::new)
+    fn codec(&self) -> StoreResult<EntryCodec> {
+        self.keys.codec()
     }
 
     fn entry_of(codec: &EntryCodec, row: &Row) -> Option<StoredEntry> {
@@ -1075,20 +1085,48 @@ impl MariadbDriver {
         Ok(())
     }
 
-    /// `foldInto()`: one table's changes into one shard, in key order — the
-    /// rows made to exist on another connection first, then one UPDATE a
-    /// chunk under the transaction.
-    async fn fold_into(
-        &self,
-        tx: &mut Tx,
+    /// The rows a fold adds to, made to exist OUTSIDE ITS TRANSACTION, so
+    /// that the UPDATE is the only lock it takes on them, in key order with
+    /// the rest.
+    async fn count_rows_exist(
+        side: &mut Conn,
         table: &str,
-        key_columns: &str,
         write_columns: &str,
         rows: &[(Vec<String>, i64)],
         shard: i64,
     ) -> StoreResult<()> {
+        for chunk in rows.chunks(COUNT_ROWS_PER_STATEMENT) {
+            let mut values = Vec::new();
+            for (k, _) in chunk {
+                values.extend(k.iter().map(|v| Value::from(v.as_str())));
+                values.push(Value::from(shard));
+            }
+            let row = format!("({}, 0)", marks(values.len() / chunk.len()));
+            side.exec_drop(
+                format!(
+                    "INSERT IGNORE INTO {} ({}) VALUES {}",
+                    table,
+                    write_columns,
+                    vec![row; chunk.len()].join(", ")
+                ),
+                values,
+            )
+            .await
+            .map_err(err)?;
+        }
+        Ok(())
+    }
+
+    /// `foldInto()`: one table's changes into one shard, in key order, one
+    /// UPDATE a chunk.
+    async fn fold_into(
+        tx: &mut Tx,
+        table: &str,
+        key_columns: &str,
+        rows: &[(Vec<String>, i64)],
+        shard: i64,
+    ) -> StoreResult<()> {
         let columns: Vec<&str> = key_columns.split(", ").collect();
-        let width = columns.len();
         let matching = key_columns
             .split(", ")
             .map(|c| format!("{} = ?", c))
@@ -1099,27 +1137,6 @@ impl MariadbDriver {
                 .iter()
                 .flat_map(|(k, _)| k.iter().map(|v| Value::from(v.as_str())))
                 .collect();
-            // MADE TO EXIST OUTSIDE THE TRANSACTION, so the UPDATE below is
-            // the only lock taken on them, in key order with the rest.
-            let mut ensure = vec![];
-            for (k, _) in chunk {
-                ensure.extend(k.iter().map(|v| Value::from(v.as_str())));
-                ensure.push(Value::from(shard));
-            }
-            let mut side = self.conn().await?;
-            side.exec_drop(
-                format!(
-                    "INSERT IGNORE INTO {} ({}) VALUES {}",
-                    table,
-                    write_columns,
-                    vec![format!("({}, 0)", marks(width + 1)); chunk.len()]
-                        .join(", ")
-                ),
-                ensure,
-            )
-            .await
-            .map_err(err)?;
-            drop(side);
             let mut values = Vec::new();
             let mut cases = Vec::new();
             for (k, n) in chunk {
@@ -1174,24 +1191,27 @@ impl MariadbDriver {
         let shard = sts_crypto::random::random_int(0, COUNT_SHARDS)
             .map_err(|e| StoreError::new(e.to_string()))?
             as i64;
-        self.fold_into(
-            tx,
-            "sts_ldap_counts",
-            COUNT_KEY,
-            COUNT_WRITE,
-            &counts,
-            shard,
-        )
-        .await?;
-        self.fold_into(
-            tx,
-            "sts_ldap_dek_counts",
-            DEK_COUNT_KEY,
-            DEK_COUNT_WRITE,
-            &deks,
-            shard,
-        )
-        .await
+        // BOTH TABLES' ROWS BEFORE EITHER IS LOCKED: a fold that holds a
+        // count row waits for no connection, so whoever waits for that row
+        // on one is let go.
+        let mut side = self.side.get_conn().await.map_err(err)?;
+        for (table, columns, rows) in [
+            ("sts_ldap_counts", COUNT_WRITE, &counts),
+            ("sts_ldap_dek_counts", DEK_COUNT_WRITE, &deks),
+        ] {
+            MariadbDriver::count_rows_exist(
+                &mut side, table, columns, rows, shard,
+            )
+            .await?;
+        }
+        drop(side);
+        for (table, columns, rows) in [
+            ("sts_ldap_counts", COUNT_KEY, &counts),
+            ("sts_ldap_dek_counts", DEK_COUNT_KEY, &deks),
+        ] {
+            MariadbDriver::fold_into(tx, table, columns, rows, shard).await?;
+        }
+        Ok(())
     }
 
     /// `removeRealm()`: what its rows hold under each data key subtracted, a
@@ -1317,7 +1337,7 @@ impl MariadbDriver {
             let Some(entry) = verdict.entry.as_ref() else {
                 return Ok(false);
             };
-            let write = entry_write(codec, &row.realm, &row.key, entry);
+            let write = entry_write(codec, &row.realm, &row.key, entry)?;
             let replace = old.is_some();
             if MariadbDriver::put_entry(tx, &write, replace).await? {
                 if let Some(o) = old.as_ref() {
@@ -1495,6 +1515,36 @@ impl MariadbDriver {
         .map_err(err)
     }
 
+    /// `reassertOrigin()`, by the reservation: by whoever asks, on the
+    /// connection it has.
+    async fn reassert_on(
+        conn: &mut impl Queryable,
+        claim: &OriginClaim,
+    ) -> StoreResult<bool> {
+        let update = format!(
+            "UPDATE sts_cluster_claims SET expires_at = {} + ? WHERE \
+             scope = ? AND realm = '' AND `key` = ? AND reservation = ?",
+            NOW
+        );
+        let args = (
+            claim.ttl_ms,
+            ORIGIN_SCOPE,
+            claim.key.as_str(),
+            claim.reservation.as_str(),
+        );
+        let done = conn.exec_iter(update, args).await.map_err(err)?;
+        let extended = done.affected_rows() > 0;
+        done.drop_result().await.map_err(err)?;
+        if extended {
+            tracing::debug!(
+                "persistence: the claim on origin {} had lapsed with nobody \
+                 else taking it, and was extended.",
+                claim.key
+            );
+        }
+        Ok(extended)
+    }
+
     /// `checkOriginFence()` on this engine (`originFence()`).
     async fn check_origin_fence(&self, tx: &mut Tx) -> StoreResult<()> {
         let Some(held) = self.origin.held() else {
@@ -1526,7 +1576,9 @@ impl MariadbDriver {
         {
             return Ok(());
         }
-        if !OriginEngine::reassert(self, &held).await? {
+        // On this connection: with a transaction open, no second one is
+        // waited for.
+        if !MariadbDriver::reassert_on(tx, &held).await? {
             return Err(self.origin.lost(fenced(&format!(
                 "this process no longer holds its origin {} (another process took it after the claim lapsed), \
                  so it may not write.",
@@ -1654,7 +1706,7 @@ impl MariadbDriver {
             )
             .await
             .map_err(err)?;
-        let codec = self.codec();
+        let codec = self.codec()?;
         Ok(rows
             .iter()
             .filter_map(|r| MariadbDriver::entry_of(&codec, r))
@@ -1709,14 +1761,16 @@ impl Driver for MariadbDriver {
     }
 
     fn adopt_data_keys(&self, keys: &Arc<crate::keystore::DataKeys>) {
-        *self
-            .keys
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Arc::downgrade(keys);
+        self.keys.adopt(keys);
     }
 
     fn change_log(&self) -> Option<&dyn ChangeLog> {
+        Some(self)
+    }
+
+    fn transactions(
+        &self,
+    ) -> Option<&dyn crate::transactions::TransactionRows> {
         Some(self)
     }
 
@@ -1794,16 +1848,17 @@ impl Driver for MariadbDriver {
     }
 
     fn close(&self) -> StoreFuture<'_, ()> {
-        Box::pin(
-            async move { self.pool.clone().disconnect().await.map_err(err) },
-        )
+        Box::pin(async move {
+            let side = self.side.clone().disconnect().await;
+            self.pool.clone().disconnect().await.and(side).map_err(err)
+        })
     }
 
     // A PRIMARY-KEY PAGE AT A TIME, in key order (`loadRows()`).
     fn load_directory(&self) -> StoreFuture<'_, Option<Directory>> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
-            let codec = self.codec();
+            let codec = self.codec()?;
             let mut out = Directory::new();
             let mut any = false;
             let mut unreadable = 0;
@@ -2710,7 +2765,11 @@ impl MariadbDriver {
     /// is refused before anything is written.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn store(&self, batch: &FlushBatch) -> StoreResult<FlushAnswer> {
-        let codec = self.codec();
+        // Only entries are sealed here: a key row is written without.
+        let codec = match &batch.directory {
+            Some(_) => self.codec()?,
+            None => EntryCodec::plain(),
+        };
         if let Some(change) = batch.directory.as_ref() {
             MariadbDriver::check_sizes(change)?;
             // THE KEYS FIRST (`prepareKeys()`), as on PostgreSQL.
@@ -2720,7 +2779,8 @@ impl MariadbDriver {
                 realms.sort();
                 realms.dedup();
                 codec.prepare_keys(&realms);
-                codec.keys().settle().await;
+                let settled = codec.keys().settle().await;
+                settled.map_err(StoreError::new)?;
             }
         }
         MariadbDriver::check_minted(batch)?;
@@ -3486,7 +3546,7 @@ impl ChangeLog for MariadbDriver {
                 .map_err(err)?;
             match row {
                 None => Ok(None),
-                Some(r) => MariadbDriver::entry_of(&self.codec(), &r).map(Some).ok_or_else(|| {
+                Some(r) => MariadbDriver::entry_of(&self.codec()?, &r).map(Some).ok_or_else(|| {
                     StoreError::new(format!(
                         "{}the directory entry {} is sealed and does not open in this process",
                         tag(codes::STS_STORE_0072),
@@ -4019,24 +4079,7 @@ impl OriginEngine for MariadbDriver {
     fn reassert<'a>(&'a self, claim: &'a OriginClaim) -> StoreFuture<'a, bool> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
-            conn.exec_drop(
-                format!(
-                    "UPDATE sts_cluster_claims SET expires_at = {} + ? WHERE scope = ? AND realm = '' AND `key` = ? AND \
-                     reservation = ?",
-                    NOW
-                ),
-                (claim.ttl_ms, ORIGIN_SCOPE, claim.key.as_str(), claim.reservation.as_str()),
-            )
-            .await
-            .map_err(err)?;
-            let n = conn.affected_rows();
-            if n > 0 {
-                tracing::debug!(
-                    "persistence: the claim on origin {} had lapsed with nobody else taking it, and was extended.",
-                    claim.key
-                );
-            }
-            Ok(n > 0)
+            MariadbDriver::reassert_on(&mut conn, claim).await
         })
     }
 

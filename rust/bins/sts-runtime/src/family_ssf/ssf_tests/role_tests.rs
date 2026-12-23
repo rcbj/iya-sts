@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use sts_guards::databases::Database;
 use sts_oauth::authorize::{GatedScopes, IssuanceSubject};
 
 use super::*;
@@ -491,10 +492,10 @@ async fn no_directory_grants_nothing() {
 /// (unset: this says so and passes): what one takes away, the other's next
 /// token is without, once the store has brought it there.
 async fn at_two_nodes(units: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
+    let _alone = crate::standing_tests::ADMINISTRATORS.lock().await;
     let run = sts_crypto::random::random_uuid().unwrap();
     let kek = std::env::temp_dir().join(format!("sts-role-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();

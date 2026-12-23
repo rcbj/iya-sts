@@ -498,7 +498,7 @@ impl Door {
             .rules
             .within_async(
                 &realm,
-                self.assess_in(purpose, material, ask, &realm),
+                Box::pin(self.assess_in(purpose, material, ask, &realm)),
             )
             .await
         {
@@ -1340,7 +1340,10 @@ impl Door {
         let realm = self.rules.realm_id(ask.realm.as_deref());
         match self
             .rules
-            .within_async(&realm, self.peer_in(purpose, peer, ask, &realm))
+            .within_async(
+                &realm,
+                Box::pin(self.peer_in(purpose, peer, ask, &realm)),
+            )
             .await
         {
             Ok(answer) => answer,

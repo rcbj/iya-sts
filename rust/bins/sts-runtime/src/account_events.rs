@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
+use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 
@@ -25,8 +26,14 @@ pub(crate) enum Change {
     Credential(Json),
     /// `credentialCompromised(notice)`.
     Compromised(Json),
+    /// `credentialChangeRequired(notice)`.
+    ChangeRequired(Json),
+    /// `recoveryActivated(notice)`.
+    Recovery(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
+    /// An OAuth grant that a revocation ended.
+    Grant(Box<EndedGrant>),
     /// `noteApplicationRemoved()`: an application's entry is gone.
     ApplicationRemoved {
         identifier: String,
@@ -124,6 +131,9 @@ impl sts_credentials::ports::AccountSignals for Signals {
     fn credential_changed(&self, facts: &Json) {
         self.say(Change::Credential(facts.clone()));
     }
+    fn certificate_changed(&self, facts: &Json) {
+        self.say(Change::Certificate(facts.clone()));
+    }
     // Whether it was handed over, which is what Node answers with the
     // events switched off too.
     fn credential_compromised(&self, facts: &Json) -> bool {
@@ -139,5 +149,14 @@ impl sts_credentials::ports::AccountSignals for Signals {
 impl rp::AccountSignals for Signals {
     fn credential_changed(&self, change: &Json) {
         self.say(Change::Credential(change.clone()));
+    }
+    fn credential_change_required(&self, notice: &Json) {
+        self.say(Change::ChangeRequired(notice.clone()));
+    }
+    fn recovery_activated(&self, notice: &Json) {
+        self.say(Change::Recovery(notice.clone()));
+    }
+    fn credential_compromised(&self, notice: &Json) {
+        self.say(Change::Compromised(notice.clone()));
     }
 }

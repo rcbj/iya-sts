@@ -231,7 +231,11 @@ pub trait FederationSloPort: Send + Sync {
     /// `partnerLogoutFor(session, base)`: `{ ok, why, target }`.
     fn partner_logout_for(&self, session: &Value, base: &str) -> Value;
     /// `renderPartnerLogouts(targets)`.
-    fn render_partner_logouts(&self, targets: &[Value]) -> String;
+    fn render_partner_logouts(
+        &self,
+        targets: &[Value],
+        t: &sts_http::i18n::Translator<'_>,
+    ) -> String;
 }
 
 /// `oauth-oidc/oauth2.ts`: the authorization codes and the issuer.

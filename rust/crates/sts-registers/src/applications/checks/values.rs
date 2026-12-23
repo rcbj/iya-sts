@@ -17,8 +17,8 @@
 //! `oauth2_bcp.tokenResponsesAllowed()`, `helpers.offeredJwsAlgs()`, the
 //! five named policy registers' `list()`/`named()`, and `crypto.js`'s
 //! `xmlSignatureKeyProblem()` (whose policy is the realm's settings). They
-//! are the [`ValueSources`] slot here — filled by the composition root,
-//! the way `setFgaLifecycle()` is — and until it is filled [`NoSources`]
+//! are the [`ValueSources`] a REGISTER holds — given by the composition
+//! root, the way `setFgaLifecycle()` is — and until it has them [`NoSources`]
 //! answers: no claim check, every policy list empty (only `default`), the
 //! classical asymmetric JWS algorithms, implicit token responses allowed
 //! only by `oauth2.allowImplicitTokenResponses`, and the development XML
@@ -31,8 +31,6 @@
 //! `didSameness()` compares is replaced by the canonical JSON it hashes:
 //! the comparison is for equality, and the canonical text is equal exactly
 //! when its SHA-256 is.
-
-use std::sync::{Arc, LazyLock, RwLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -63,7 +61,10 @@ pub trait ValueSources: Send + Sync {
     /// `oauth2_bcp.tokenResponsesAllowed()`.
     fn token_responses_allowed(&self, reg: &ApplicationRegistry) -> bool;
     /// `helpers.offeredJwsAlgs(stsCrypto.JWS_ASYMMETRIC_ALGS)`.
-    fn offered_asymmetric_jws_algs(&self) -> Vec<String>;
+    fn offered_asymmetric_jws_algs(
+        &self,
+        reg: &ApplicationRegistry,
+    ) -> Vec<String>;
     /// The names a policy register lists (`authn_policy.named()`, or
     /// `list()` of `passkey`, `locale`, `password`, `post_login`).
     fn policy_names(&self, kind: &str) -> Vec<String>;
@@ -94,7 +95,10 @@ impl ValueSources for NoSources {
         )
     }
 
-    fn offered_asymmetric_jws_algs(&self) -> Vec<String> {
+    fn offered_asymmetric_jws_algs(
+        &self,
+        _: &ApplicationRegistry,
+    ) -> Vec<String> {
         [
             "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256",
             "ES384", "ES512", "EdDSA",
@@ -115,24 +119,6 @@ impl ValueSources for NoSources {
         )
         .unwrap_or_default()
     }
-}
-
-static SOURCES: LazyLock<RwLock<Arc<dyn ValueSources>>> =
-    LazyLock::new(|| RwLock::new(Arc::new(NoSources)));
-
-/// Fills the [`ValueSources`] slot (`None` empties it again).
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn set_value_sources(sources: Option<Arc<dyn ValueSources>>) {
-    if let Ok(mut held) = SOURCES.write() {
-        *held = sources.unwrap_or_else(|| Arc::new(NoSources));
-    }
-}
-
-fn sources() -> Arc<dyn ValueSources> {
-    SOURCES
-        .read()
-        .map(|h| h.clone())
-        .unwrap_or_else(|_| Arc::new(NoSources))
 }
 
 fn trimmed(value: &str) -> String {
@@ -560,8 +546,12 @@ pub const CLAIM_SELECTION_ATTRIBUTES: &[&str] = &[
 ];
 
 /// `claimRowsProblem(attribute, value)`.
-#[tracing::instrument(level = "debug")]
-pub fn claim_rows_problem(attribute: &str, value: &str) -> String {
+#[tracing::instrument(level = "debug", skip(reg))]
+pub fn claim_rows_problem(
+    reg: &ApplicationRegistry,
+    attribute: &str,
+    value: &str,
+) -> String {
     let Some((_, set_id)) =
         CLAIM_ROW_SETS.iter().find(|(a, _)| *a == attribute)
     else {
@@ -573,21 +563,26 @@ pub fn claim_rows_problem(attribute: &str, value: &str) -> String {
     }
     match serde_json::from_str::<Value>(&text) {
         Ok(rows @ Value::Array(_)) => {
-            sources().check_claim_entries(set_id, &rows).join(" ")
+            reg.sources().check_claim_entries(set_id, &rows).join(" ")
         }
         _ => format!("{} holds a JSON array of claim rows.", attribute),
     }
 }
 
 /// `claimSelectionProblem(attribute, value)`.
-#[tracing::instrument(level = "debug")]
-pub fn claim_selection_problem(attribute: &str, value: &str) -> String {
+#[tracing::instrument(level = "debug", skip(reg))]
+pub fn claim_selection_problem(
+    reg: &ApplicationRegistry,
+    attribute: &str,
+    value: &str,
+) -> String {
     let text = trimmed(value);
     if !CLAIM_SELECTION_ATTRIBUTES.contains(&attribute) || text.is_empty() {
         return String::new();
     }
     match serde_json::from_str::<Value>(&text) {
-        Ok(names @ Value::Array(_)) => sources()
+        Ok(names @ Value::Array(_)) => reg
+            .sources()
             .check_claim_names(
                 attribute == "vcCredentialClaimAttributes",
                 &names,
@@ -598,8 +593,12 @@ pub fn claim_selection_problem(attribute: &str, value: &str) -> String {
 }
 
 /// `permissionClaimsProblem(value, record)`, `fields` the record's.
-#[tracing::instrument(level = "debug", skip(fields))]
-pub fn permission_claims_problem(value: &str, fields: &Fields) -> String {
+#[tracing::instrument(level = "debug", skip(reg, fields))]
+pub fn permission_claims_problem(
+    reg: &ApplicationRegistry,
+    value: &str,
+    fields: &Fields,
+) -> String {
     let mut source = serde_json::Map::new();
     source.insert("fields".into(), Value::Object(fields.clone()));
     let exposed: Vec<String> =
@@ -607,7 +606,7 @@ pub fn permission_claims_problem(value: &str, fields: &Fields) -> String {
             .iter()
             .map(|one| crate::js::or_empty(one.get("name")))
             .collect();
-    sources().permission_claims_problem(value, &exposed)
+    reg.sources().permission_claims_problem(value, &exposed)
 }
 
 // ---------------------------------------------------------------------------
@@ -827,10 +826,10 @@ pub fn setting_values(key: &str) -> Vec<String> {
 
 // `['default'].concat(<policy register>.list() names, 'default' dropped)`;
 // the authentication policy's `named()` is not filtered.
-fn policy_choices(kind: &str) -> Vec<String> {
+fn policy_choices(reg: &ApplicationRegistry, kind: &str) -> Vec<String> {
     let mut out = vec!["default".to_string()];
     out.extend(
-        sources()
+        reg.sources()
             .policy_names(kind)
             .into_iter()
             .filter(|n| kind == "authn" || n != "default"),
@@ -840,8 +839,11 @@ fn policy_choices(kind: &str) -> Vec<String> {
 
 /// `attributeChoices(attribute)`: what an attribute may hold, or None for
 /// an attribute with no closed list here.
-#[tracing::instrument(level = "debug")]
-pub fn attribute_choices(attribute: &str) -> Option<Vec<String>> {
+#[tracing::instrument(level = "debug", skip(reg))]
+pub fn attribute_choices(
+    reg: &ApplicationRegistry,
+    attribute: &str,
+) -> Option<Vec<String>> {
     let realm_modes =
         || owned(&["application", "union", "intersection", "realm"]);
     let profiles = |device: bool| {
@@ -863,7 +865,7 @@ pub fn attribute_choices(attribute: &str) -> Option<Vec<String>> {
         "oauthTokenEndpointAuthMethod" => owned(CLIENT_AUTH_METHODS),
         "oauthBackchannelTokenDeliveryMode" => owned(&["poll", "ping", "push"]),
         "oauthBackchannelAuthenticationRequestSigningAlg" => {
-            sources().offered_asymmetric_jws_algs()
+            reg.sources().offered_asymmetric_jws_algs(reg)
         }
         "oauthSubjectType" => owned(&["public", "pairwise", "ephemeral"]),
         "gnapKeyProof" => owned(&["httpsig", "jwsd", "jws"]),
@@ -874,11 +876,11 @@ pub fn attribute_choices(attribute: &str) -> Option<Vec<String>> {
             setting_values("gnap.interactionStartModes")
         }
         "gnapAccessTokenFormat" => setting_values("gnap.accessTokenFormat"),
-        "appAuthnPolicy" => policy_choices("authn"),
-        "appPasskeyPolicy" => policy_choices("passkey"),
-        "appLocalePolicy" => policy_choices("locale"),
-        "appPasswordPolicy" => policy_choices("password"),
-        "appPostLoginPolicy" => policy_choices("post_login"),
+        "appAuthnPolicy" => policy_choices(reg, "authn"),
+        "appPasskeyPolicy" => policy_choices(reg, "passkey"),
+        "appLocalePolicy" => policy_choices(reg, "locale"),
+        "appPasswordPolicy" => policy_choices(reg, "password"),
+        "appPostLoginPolicy" => policy_choices(reg, "post_login"),
         "acmeAllowedProfiles" | "acmeDefaultProfile" => profiles(false),
         "estAllowedProfiles"
         | "estDefaultProfile"
@@ -915,13 +917,17 @@ pub fn attribute_choices(attribute: &str) -> Option<Vec<String>> {
 }
 
 /// `choiceProblem(attribute, value)`: '' for a value the attribute takes.
-#[tracing::instrument(level = "debug")]
-pub fn choice_problem(attribute: &str, value: &str) -> String {
+#[tracing::instrument(level = "debug", skip(reg))]
+pub fn choice_problem(
+    reg: &ApplicationRegistry,
+    attribute: &str,
+    value: &str,
+) -> String {
     let text = trimmed(value);
     if !CHOICES_CHECKED_HERE.contains(&attribute) || text.is_empty() {
         return String::new();
     }
-    match attribute_choices(attribute) {
+    match attribute_choices(reg, attribute) {
         Some(choices) if !choices.contains(&text) => format!(
             "\"{}\" is not a value {} takes. It is one of {}.",
             text,
@@ -958,7 +964,7 @@ pub fn token_response_types_problem(
         .map(|one| trimmed(one))
         .filter(|one| !one.is_empty())
         .collect();
-    if asked.is_empty() || sources().token_responses_allowed(reg) {
+    if asked.is_empty() || reg.sources().token_responses_allowed(reg) {
         return String::new();
     }
     format!(
@@ -1276,7 +1282,7 @@ pub fn saml_certificate_problem(
     let Some(bytes) = saml_certificate_der(&der) else {
         return "it is not base64".into();
     };
-    let problem = sources().xml_signature_key_problem(&der);
+    let problem = reg.sources().xml_signature_key_problem(&der);
     if !problem.is_empty() {
         return problem;
     }

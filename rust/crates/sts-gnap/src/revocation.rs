@@ -112,17 +112,14 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         out
     }
 
-    /// `liveHeldGrants()`: the live grants that have a resource owner,
-    /// newest first.
+    /// `liveHeldGrants()`: the live grants somebody approved,
+    /// the last changed first.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn live_held_grants(&self) -> Vec<Grant> {
-        let owned = |grant: &Grant| {
-            grant["ro"]["username"]
-                .as_str()
-                .is_some_and(|name| !name.is_empty())
-        };
         let mut held = self.store.grants();
-        held.retain(|grant| is_live(grant) && owned(grant));
+        held.retain(|grant| {
+            is_live(grant) && js::truthy(&grant["ro"]["username"])
+        });
         held
     }
 

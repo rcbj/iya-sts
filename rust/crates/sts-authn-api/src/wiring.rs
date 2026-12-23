@@ -614,6 +614,41 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         }))
     }
 
+    fn read_activation(
+        &self,
+        name: &str,
+    ) -> Hook<Option<sts_credentials::credentials::ActivationLink>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            let hash = first(&e, "stsActivationToken")?;
+            let expires = first(&e, "stsActivationExpires");
+            Some(sts_credentials::credentials::ActivationLink {
+                hash: hash.to_string(),
+                expires_ms: expires.and_then(|v| v.parse().ok()).unwrap_or(0),
+            })
+        }))
+    }
+
+    fn write_activation(
+        &self,
+        name: &str,
+        link: Option<sts_credentials::credentials::ActivationLink>,
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        let (hash, expires) = match link {
+            Some(l) => {
+                (Some(vec![l.hash]), Some(vec![l.expires_ms.to_string()]))
+            }
+            None => (None, None),
+        };
+        let changes = [
+            ("stsActivationToken", hash),
+            ("stsActivationExpires", expires),
+        ];
+        Ok(self.write_all(&realm, &key, None, &changes) == Some(true))
+    }
+
     fn is_person(&self, name: &str) -> Hook<bool> {
         Ok(self.person(name).is_some())
     }
@@ -623,8 +658,13 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
     }
 
     fn read_account_disabled(&self, name: &str) -> Hook<bool> {
-        Ok(self.person(name).is_some_and(|(_, _, e)| {
-            first(&e, "pwdAccountLockedTime").is_some()
+        // Of the committed entry too, now and when the operation ends: what
+        // it wrote to the entry itself, signing the person in, does not
+        // hide a lock set meanwhile. An account deleted since may not act.
+        Ok(self.person(name).is_some_and(|(realm, key, _)| {
+            self.directory.stops(&realm, &key, "lock", |e| {
+                e.is_none_or(|e| first(e, "pwdAccountLockedTime").is_some())
+            })
         }))
     }
 
@@ -1415,6 +1455,8 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
+    /// The transaction registry, one for the process.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 impl SignInStack {
@@ -1567,6 +1609,7 @@ impl SignInStack {
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
+            transactions: parts.transactions,
         });
         SignInStack {
             sessions,
