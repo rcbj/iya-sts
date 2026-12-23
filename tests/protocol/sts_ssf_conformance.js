@@ -29,6 +29,11 @@
 //      the issuer it names, and spec_version "1_0".
 //   5. VERIFICATION: 204, and a SET that is explicitly typed and carries a
 //      txn.
+//   5b. THE KEY A SET NAMES: with `keys.kidFormat` and
+//      `ssf.setCertificateHeader` set in the realm, the SET's kid is a
+//      thumbprint URI the realm's JWK Set holds, that key verifies it, and
+//      its x5c begins with a certificate over the same key; off again, it
+//      carries the internal kid and no certificate.
 //   6. STATUS (section 8.1.5): a paused poll stream hands out its
 //      stream-updated event and holds a RISC event until it is enabled.
 //   7. WHAT A RECEIVER CHECKS: in every mode, a real RFC 8935 PUSH to the
@@ -159,7 +164,8 @@ function decode(token) {
   log.debug("Entering decode().");
   const parts = String(token).split(".");
   log.debug("Leaving decode().");
-  return { header: JSON.parse(Buffer.from(parts[0], "base64url")
+  return { token: String(token),
+           header: JSON.parse(Buffer.from(parts[0], "base64url")
                                 .toString("utf8")),
            claims: JSON.parse(Buffer.from(parts[1], "base64url")
                                 .toString("utf8")) };
@@ -394,6 +400,94 @@ async function pushToTheTestPeer(issuer) {
   return 5;
 }
 
+// One realm setting, or its default again.
+async function realmSetting(key, value) {
+  log.debug("Entering realmSetting().");
+  await ok(base + "/admin-api/realms/set", { id: REALM, key: key,
+                                             value: value },
+           "set " + key);
+  log.debug("Leaving realmSetting().");
+}
+
+// The verification SET a stream hands out now.
+async function verificationNow(receiver, stream, state) {
+  log.debug("Entering verificationNow().");
+  const asked = await receiver.send("POST", "/ssf/verify",
+                                    { stream_id: stream, state: state });
+  assert.strictEqual(asked.status, HttpStatus.NO_CONTENT, asked.text);
+  const mine = function (one) {
+    return typeOf(one) === VERIFICATION &&
+           one.claims.events[VERIFICATION].state === state;
+  };
+  const got = await drainUntil(receiver, stream, function (list) {
+    return list.some(mine);
+  });
+  const found = got.filter(mine)[0];
+  assert.ok(found, "no verification SET: " + JSON.stringify(got));
+  log.debug("Leaving verificationNow().");
+  return found;
+}
+
+// Whether a public key verifies a SET signed with RS256.
+function verifiedBy(set, key) {
+  log.debug("Entering verifiedBy().");
+  const parts = set.token.split(".");
+  log.debug("Leaving verifiedBy().");
+  return nodeCrypto.verify("sha256", Buffer.from(parts[0] + "." + parts[1]),
+                           key, Buffer.from(parts[2], "base64url"));
+}
+
+async function keyOfASet(receiver, stream) {
+  log.debug("Entering keyOfASet().");
+  await realmSetting("keys.kidFormat", "jwk-thumbprint-uri");
+  await realmSetting("ssf.setCertificateHeader", "x5c");
+  // A realm's keys are certified after it is created, and its first SET may
+  // be signed before that, as sts_jose_certificate_header.js says of the
+  // first token: asked again until one carries a chain, for fifteen seconds.
+  const deadline = Date.now() + 15000;
+  let set = null;
+  for (let at = 0; ; at += 1) {
+    set = await verificationNow(receiver, stream, "conf-key-" + at);
+    if (set.header.x5c || Date.now() >= deadline) {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 500);
+    });
+  }
+  const jwks = await call("GET", realmBase + "/oauth2/jwks");
+  const named = ((jwks.json && jwks.json.keys) || []).filter(function (one) {
+    return one.kid === set.header.kid;
+  });
+  check("5b. a SET's kid is the thumbprint URI of a key in the realm's JWK " +
+        "Set, and that key verifies it", function () {
+    assert.ok(/^urn:ietf:params:oauth:jwk-thumbprint:sha-256:/
+      .test(set.header.kid), JSON.stringify(set.header));
+    assert.strictEqual(set.header.alg, "RS256");
+    assert.strictEqual(named.length, 1, set.header.kid);
+    assert.ok(verifiedBy(set, nodeCrypto.createPublicKey(
+      { key: named[0], format: "jwk" })), "the named key does not verify it");
+  });
+  check("5b. its x5c begins with a certificate over that key", function () {
+    assert.ok(Array.isArray(set.header.x5c) && set.header.x5c.length > 1,
+              JSON.stringify(set.header));
+    const leaf = new nodeCrypto.X509Certificate(
+      Buffer.from(set.header.x5c[0], "base64"));
+    assert.ok(verifiedBy(set, leaf.publicKey), "another key's certificate");
+  });
+  await realmSetting("ssf.setCertificateHeader", "none");
+  await realmSetting("keys.kidFormat", "internal");
+  const plain = await verificationNow(receiver, stream, "conf-plain");
+  check("5b. off again, a SET carries the internal kid and no certificate",
+        function () {
+    assert.ok(plain.header.kid && !/^urn:/.test(plain.header.kid),
+              JSON.stringify(plain.header));
+    assert.strictEqual(plain.header.x5c, undefined);
+    assert.strictEqual(plain.header.x5u, undefined);
+  });
+  log.debug("Leaving keyOfASet().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving SSF 1.0 conformance at " + realmBase);
@@ -623,6 +717,9 @@ async function test() {
           assert.strictEqual(verification.claims.aud, ALICE);
         });
 
+  log.info("=== 5b. the key a SET names ===");
+  await keyOfASet(alice, aliceStream);
+
   log.info("=== 6. status, in section 8.1.5's order ===");
   r = await alice.send("POST", "/ssf/status", { stream_id: aliceStream,
                                                 status: "paused",
@@ -670,9 +767,9 @@ async function test() {
     assert.strictEqual(r.status, HttpStatus.NO_CONTENT, r.text);
   });
 
-  // The floor: the 29 checks every run makes, and whatever section 7 said it
+  // The floor: the 32 checks every run makes, and whatever section 7 said it
   // made — 7b only with a peer.
-  const floor = 29 + pushChecks;
+  const floor = 32 + pushChecks;
   assert.ok(checks >= floor, "only " + checks + " of " + floor + " checks " +
                              "ran; a section has stopped being called.");
   log.info(checks + " check(s) passed.");
