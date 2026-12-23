@@ -697,7 +697,9 @@ class AgentApprovals {
           return require('./agent_issuance').mayIssue({
             agentId: issue.agentId, relationshipId: relationshipId,
             sessionId: issue.sessionId, audience: issue.audiences[0],
-            audiences: issue.audiences, scopes: issue.scopes,
+            // A GNAP location is on either list of a delegation.
+            [issue.door === 'gnap' ? 'targets' : 'audiences']:
+              issue.audiences, scopes: issue.scopes,
             hostIds: hostId ? [hostId] : [], door: issue.door,
             grant: issue.grant, approval: issue.transaction && {
               operation: issue.transaction.actions[0],

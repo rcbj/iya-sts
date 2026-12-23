@@ -347,11 +347,18 @@ class AgentExchange {
         return self.deps.issue(Object.assign({ agentId: presenter,
           relationshipId: id, audience: norm.audience, door: norm.door,
           grant: norm.grant, clientIds: norm.clientId ? [norm.clientId] : [],
-          hostIds: host ? [host] : [], settles: true,
+          hostIds: host ? [host] : [],
+          // An RST has no transaction to approve.
+          settles: norm.door !== 'ws-trust',
           semantics: norm.onBehalfOf ? ['impersonation'] : [],
           scopes: list(asked.scopes),
-          audiences: audiences.length ? audiences : [norm.audience],
-          resources: list(asked.resources) }, at));
+          resources: list(asked.resources) },
+        // A location is on either list, and one that is not delegated is
+        // left out: the session is for the first that is.
+        norm.door === 'gnap' && audiences.length
+          ? { audience: '', targets: audiences }
+          : { audiences: audiences.length ? audiences : [norm.audience] },
+        at));
       }
     }) as Answer;
     log.debug("Leaving AgentExchange.bind(). " + out.ok);
@@ -895,7 +902,7 @@ class AgentExchange {
    * token's access is the ask only when the request did not send one.
    *
    * @param body - the caller's object
-   * @returns the actions and the locations
+   * @returns the actions and reference strings, and the locations
    */
   private gnapAccess(body: Record<string, unknown>):
       { scopes: string[]; audiences: string[] } {
@@ -909,17 +916,9 @@ class AgentExchange {
         list = existing.access;
       }
     }
-    const scopes: string[] = [];
-    const audiences: string[] = [];
-    let i = 0;
-    while (i < list.length) {
-      const item = this.record(list[i]) || {};
-      this.addAll(scopes, this.scopeList(item.actions));
-      this.addAll(audiences, this.scopeList(item.locations));
-      i += 1;
-    }
+    const rights = require('./agent_renewal').rights(list);
     log.debug("Leaving AgentExchange.gnapAccess().");
-    return { scopes: scopes, audiences: audiences };
+    return { scopes: rights.scopes, audiences: rights.targets };
   }
 
   /**

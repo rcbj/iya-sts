@@ -58,6 +58,8 @@ const FACT = Object.freeze({
   LINK_START: NS + 'link-start',
   LINK_DEPTH: NS + 'link-depth',
   LINK_APPROVAL: NS + 'link-approval',
+  // The links that list at least one operation, by id.
+  LISTS_OPERATIONS: NS + 'link-lists-operations',
   // "<parent id> <party>": who each link below a parent is from, and to; whom
   // the parent let act, and whom it named.
   LINK_FROM: NS + 'link-from',
@@ -271,6 +273,12 @@ class AgentBoundary {
       ['approval-unknown', 'Every link asks for an approval this service ' +
         'knows, or for none.', chain(
         A.not(A.within(A.env(FACT.LINK_APPROVAL), A.words(APPROVALS))))],
+      // A link nobody could say this of is not in the second bag.
+      ['no-operations', 'Every link lists the operations its agent may ' +
+        'carry out. One that lists none gets no token, approved or not.',
+        when([ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.USE],
+          chain(A.not(A.within(A.env(FACT.LINK),
+                               A.bag(FACT.LISTS_OPERATIONS)))))],
       ['widened', 'A link lists, asks for and lasts no more than its parent.',
         chain(A.any([A.below(FACT.MARGIN, '0'),
           A.not(A.covered(FACT.LINK_LISTS, FACT.PARENT_PASSES))]))],
