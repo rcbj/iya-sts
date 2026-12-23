@@ -1021,8 +1021,26 @@ impl Stack {
             }),
             None,
         ));
+        // THE CLAIM SETS, which a token is issued from and the console
+        // changes: the one declaration of both stores.
+        let claim_sets =
+            crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
+        let custom = Arc::new(crate::claim_sets::Issuing::over(
+            &crate::admin_api::RegisterParts {
+                claims: enroll_claims.clone(),
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                persistence: persistence.clone(),
+                live: directory.clone(),
+                audit: audit.clone(),
+                forgetters: forgetters.clone(),
+            },
+            claim_sets.clone(),
+        ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                custom,
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1042,6 +1060,7 @@ impl Stack {
                     Some(surfaces.shells().surfaces.rules.clone()),
                 ),
                 pending: signin.signin.stores.pending.clone(),
+                profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
                 client_display: {
@@ -1088,6 +1107,9 @@ impl Stack {
         // before the store opens.
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                trust: trust.clone(),
+                claim_sets,
+                directory_ports: directory_ports.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1419,6 +1441,7 @@ impl Stack {
                     persistence: self.persistence.clone(),
                     credentials: self.signin.signin.credentials.clone(),
                     claims: self.claims.clone(),
+                    signals: self.signals.clone(),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
                     fields: self.trust.clone(),

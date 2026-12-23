@@ -11,6 +11,7 @@
 //! |---|---|
 //! | [`families`] | `buildFamilies()`'s table: the order a person reads, `endOrder`, the prose |
 //! | [`logout`] | the model — one row per live thing, read from its owner — `inventoryFor()`, `terminate()`, `heldIds()`, `terminateEach()`, `revokeGrantsOf()`, `endFactorSessions()`, `endPartnerSession()`, `endBoundSession()` |
+//! | [`live`] | `liveSessions()` and `SESSION_EXPIRY_RULES`: who is signed in at all, for `/admin/sessions` |
 //! | [`signout`] | `subjectOf()`, `endFor()`, the account step (#561), `signOutView()` / `signOutAct()`, `fanOutOf()`, `sealResult()` / `openResult()` |
 //! | [`door`] | `registerRoutes()`: `GET`/`POST /logout`, `POST /logout/signed-out`, and the page's operations behind `/authn-api/logout` |
 //! | [`document`] | the console's fold and tabs, the language chooser, for the signed-out document |
@@ -40,6 +41,7 @@ pub mod document;
 pub mod door;
 pub mod families;
 pub mod js;
+pub mod live;
 pub mod logout;
 pub mod ports;
 pub mod signout;

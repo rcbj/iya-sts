@@ -234,7 +234,7 @@ pub struct CertifySpec {
 
 /// Where the authority's settings come from.
 enum Configured {
-    Fixed(PkiConfig),
+    Fixed(Box<PkiConfig>),
     /// Read at each use, as Node's `config.value()` is: every `pki.*` row
     /// may be set on a realm, and changed while the service runs.
     Read(ReadConfig),
@@ -299,11 +299,13 @@ pub fn ms_of(text: &str) -> Option<i64> {
         .map(|t| t.with_timezone(&Utc).timestamp_millis())
 }
 
-fn str_of<'a>(v: &'a Json, key: &str) -> &'a str {
+// Hot path (every member of every row read): no span.
+pub(super) fn str_of<'a>(v: &'a Json, key: &str) -> &'a str {
     v.get(key).and_then(Json::as_str).unwrap_or("")
 }
 
-fn now_ms() -> i64 {
+// Hot path (every reading of the clock): no span.
+pub(super) fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 
@@ -312,7 +314,7 @@ impl Authority {
     pub fn new(rows: Arc<dyn RowStore>, config: PkiConfig) -> Arc<Authority> {
         Arc::new(Authority {
             rows,
-            config: RwLock::new(Configured::Fixed(config)),
+            config: RwLock::new(Configured::Fixed(Box::new(config))),
             builds: Mutex::new(()),
             row: Mutex::new(()),
             crl_numbers: Mutex::new(BTreeMap::new()),
@@ -327,7 +329,7 @@ impl Authority {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
         {
-            Configured::Fixed(config) => return config.clone(),
+            Configured::Fixed(config) => return (**config).clone(),
             Configured::Read(read) => read.clone(),
         };
         read()
@@ -344,7 +346,7 @@ impl Authority {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_config(&self, config: PkiConfig) {
         *self.config.write().unwrap_or_else(PoisonError::into_inner) =
-            Configured::Fixed(config);
+            Configured::Fixed(Box::new(config));
     }
 
     /// Whether the hierarchy outlives the process.
@@ -2170,7 +2172,8 @@ fn unknown_use_case(id: &str) -> Refusal {
 
 /// `alternativeSignatureBy(ca)`: a hybrid authority signs with its
 /// alternative key too.
-fn add_alternative_signature(issue: &mut Json, ca: &Json) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn add_alternative_signature(issue: &mut Json, ca: &Json) {
     let (alg, key) = (str_of(ca, "altKeyAlg"), str_of(ca, "altPrivateKeyPem"));
     if !alg.is_empty() && !key.is_empty() {
         issue["altSignature"] = json!({ "signatureAlg": alg,

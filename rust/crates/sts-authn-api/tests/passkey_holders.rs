@@ -46,6 +46,17 @@ fn stack_where(one_factor: bool) -> SignInStack {
 
 /// `policy`: the realm's stored authentication policy, by attribute.
 fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
+    stack_holding(one_factor, policy, &[])
+}
+
+/// An entry below the realm's base: its container, name and attributes.
+type Held<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+
+fn stack_holding(
+    one_factor: bool,
+    policy: &[(&str, &str)],
+    more: &[Held<'_>],
+) -> SignInStack {
     let settings = Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" },
                 "mode": "product",
@@ -74,6 +85,11 @@ fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
         };
         e.attributes.insert("uid".into(), vec![uid.into()]);
         e.attributes.insert(name.into(), vec![value]);
+        // Without one there is no subject to give a session.
+        e.attributes.insert(
+            "entryuuid".into(),
+            vec![sts_directory::uuid::backfilled_entry_uuid("default", uid)],
+        );
         e.attributes
             .insert("preferredlanguage".into(), vec!["pt".into()]);
         directory.put("default", e);
@@ -106,6 +122,20 @@ fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
         for (name, value) in policy {
             e.attributes
                 .insert(name.to_lowercase(), vec![value.to_string()]);
+        }
+        directory.put("default", e);
+    }
+    for (ou, name, attributes) in more {
+        let mut e = StoredEntry {
+            dn: format!("cn={name},ou={ou},{base}"),
+            ..StoredEntry::default()
+        };
+        e.attributes.insert("cn".into(), vec![name.to_string()]);
+        for (key, value) in *attributes {
+            e.attributes
+                .entry(key.to_lowercase())
+                .or_default()
+                .push(value.to_string());
         }
         directory.put("default", e);
     }
@@ -357,4 +387,87 @@ fn a_realms_own_authentication_policy_is_in_force() {
     assert!(allows(&s, "hotp", false));
     let demand = s.signin.credentials.second_factor_demand(PLAIN);
     assert_eq!(demand["needed"], json!(true), "{demand}");
+}
+
+/// A password typed for a sign-in to an application.
+async fn typed(s: &SignInStack, application: &str) -> Answer {
+    let id = format!("pending-{application}");
+    let record = json!({ "id": id, "returnTo": "/after", "protocol": "test",
+        "application": application,
+        "expires": sts_core::time::now_ms_f64() + 600_000.0 });
+    s.signin.stores.pending.set(&id, record.clone());
+    let fields = Fields {
+        action: "login".into(),
+        username: PLAIN.into(),
+        password: "a password nobody guesses".into(),
+        ..Fields::default()
+    };
+    answered(s.signin.screen_act(&call(), record, &fields).await)
+}
+
+/// The named authentication policy an application or a group names decides
+/// what may sign in, the lowest precedence first, and one that does not
+/// exist allows nobody.
+#[tokio::test]
+async fn a_named_authentication_policy_is_held_at_the_sign_in() {
+    let held: &[Held<'_>] = &[
+        (
+            "authnPolicies",
+            "keys",
+            &[
+                ("stsAuthnPolicyMechanism", "webauthn"),
+                ("stsAuthnPolicyPrecedence", "10"),
+            ],
+        ),
+        (
+            "authnPolicies",
+            "words",
+            &[
+                ("stsAuthnPolicyMechanism", "password"),
+                ("stsAuthnPolicyPrecedence", "5"),
+            ],
+        ),
+        ("applications", "free-app", &[("appIdentifier", "free-app")]),
+        (
+            "applications",
+            "keys-app",
+            &[("appIdentifier", "keys-app"), ("appAuthnPolicy", "keys")],
+        ),
+        (
+            "applications",
+            "lost-app",
+            &[("appIdentifier", "lost-app"), ("appAuthnPolicy", "nowhere")],
+        ),
+    ];
+    let s = stack_holding(true, &[], held);
+    let base = s
+        .profiles
+        .registry
+        .base_dn_of(&s.profiles.registry.default_realm());
+    assert_eq!(typed(&s, "free-app").await.code, None);
+    assert_eq!(
+        typed(&s, "keys-app").await.code,
+        Some(codes::STS_AUTHN_0298)
+    );
+    assert_eq!(
+        typed(&s, "lost-app").await.code,
+        Some(codes::STS_AUTHN_0298)
+    );
+    let lost = s.profiles.mechanisms_for("lost-app", "");
+    assert_eq!(lost.missing.as_deref(), Some("nowhere"));
+
+    // A group of theirs names the policy with the lower precedence.
+    let mut e = StoredEntry {
+        dn: format!("cn=typists,ou=groups,{base}"),
+        ..StoredEntry::default()
+    };
+    for (key, value) in [
+        ("cn", "typists".to_string()),
+        ("stsauthnpolicy", "words".to_string()),
+        ("member", format!("uid={PLAIN},ou=users,{base}")),
+    ] {
+        e.attributes.insert(key.into(), vec![value]);
+    }
+    s.profiles.directory.put("default", e);
+    assert_eq!(typed(&s, "keys-app").await.code, None);
 }

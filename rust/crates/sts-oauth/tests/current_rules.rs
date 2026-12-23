@@ -49,8 +49,13 @@ impl sts_oauth::clients::Clients for Declared {
         None
     }
     fn allowed_scopes_of(&self, client_id: &str) -> Option<Vec<String>> {
-        (client_id == "declares")
-            .then(|| vec!["openid".to_string(), "tickets".to_string()])
+        let held: &[&str] = match client_id {
+            "declares" => &["openid", "tickets"],
+            "manages" => &["ssf.manage"],
+            "reads" => &["ssf.read"],
+            _ => return None,
+        };
+        Some(held.iter().map(|one| one.to_string()).collect())
     }
 }
 
@@ -70,6 +75,28 @@ impl sts_oauth::token_endpoint::People for Dora {
     }
     fn has_subject_resolver(&self) -> bool {
         true
+    }
+}
+
+/// The registers, for a token about dora used at one resource.
+struct Staff;
+impl sts_oauth::custom_claims::CustomClaims for Staff {
+    fn jwt_claims(&self, set: &str, about: &Json) -> Map<String, Json> {
+        assert_eq!((set, &about["username"]), ("userinfo", &json!("dora")));
+        assert_eq!(about["audience"], "https://sts.example/resource");
+        json!({ "roles": ["staff"], "sub": "somebody", "scope": "all" })
+            .as_object()
+            .unwrap()
+            .clone()
+    }
+    fn release(&self, _: &mut Map<String, Json>, _: &Json, _: &str) {}
+    fn resource_layer(
+        &self,
+        _: &[String],
+        _: &str,
+        _: &str,
+    ) -> Option<sts_oauth::custom_claims::ResourceLayer> {
+        None
     }
 }
 
@@ -211,6 +238,23 @@ fn every_scope_of_this_services_own_apis_needs_a_declaration() {
     }
 }
 
+#[test]
+fn a_client_that_declares_ssf_manage_may_ask_for_ssf_read() {
+    let renamed = json!({ "ssf": { "authScopeWrite": "signals:write" } });
+    for file in [json!({}), json!({ "mode": "product" }), renamed] {
+        let w = world(file.clone());
+        let refused = |scope: &str, client: &str| {
+            policy(&w).refusal(scope, client).is_some()
+        };
+        assert!(!refused("ssf.read ssf.manage", "manages"), "{file}");
+        assert!(!refused("ssf.read", "reads"), "{file}");
+        assert!(refused("ssf.manage", "reads"), "{file}");
+        assert!(refused("ssf.read", "declares"), "{file}");
+        // Only a Shared Signals scope is covered by another.
+        assert!(refused("scim:read", "manages"), "{file}");
+    }
+}
+
 fn code_ttl(file: Json) -> f64 {
     let w = world(file);
     sts_oauth::grants::GrantStores::declare(
@@ -293,11 +337,13 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         used: None,
         records: None,
         requested: None,
+        custom: None,
         delegation: None,
         acts: None,
         devices: None,
         ciba: None,
         consents: None,
+        offers: none_offered(),
     }
 }
 
@@ -312,6 +358,7 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
 #[tokio::test]
 async fn userinfo_refuses_the_token_of_a_person_who_was_deleted() {
     let ask = |sub: &str| UserinfoAsk {
+        any_audience: false,
         base: "https://sts.example".into(),
         method: "GET".into(),
         htu: "https://sts.example/oauth2/userinfo".into(),
@@ -337,6 +384,17 @@ async fn userinfo_refuses_the_token_of_a_person_who_was_deleted() {
     );
     // A subject no directory entry is named by is not a deleted person.
     assert_eq!(endpoint.answer(&ask("sts-user-x")).await.status, 200);
+    // What the registers say of the person is under the protocol's own.
+    let mut told = userinfo(&w, Arc::new(Dora::default()));
+    let tokens = Arc::get_mut(&mut told.tokens).unwrap();
+    tokens.custom = Some(Arc::new(Staff));
+    let body = told.answer(&ask(DORA)).await;
+    let sts_oauth::answer::Body::Raw(body) = body.body else {
+        panic!("no document: {body:?}")
+    };
+    let body: Json = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["roles"], json!(["staff"]), "{body}");
+    assert_eq!(body["sub"], DORA);
     // Development answers under the token's name, as Node does.
     let w = world(json!({}));
     let people = Arc::new(Dora::default());
@@ -599,4 +657,43 @@ async fn what_the_metadata_advertises_the_token_endpoint_answers() {
             assert!(!unknown, "{mode}: {method} is advertised, not verified");
         }
     }
+}
+
+/// Credential Offers of which none was made.
+struct NoneOffered;
+impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
+    for NoneOffered
+{
+    fn redeem<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> sts_oauth::token_endpoint::Awaited<
+        'a,
+        Result<
+            sts_oauth::token_endpoint::pre_authorized::Offered,
+            (sts_core::errors::ErrorCode, String),
+        >,
+    > {
+        Box::pin(async {
+            Err((
+                sts_core::errors::codes::STS_OAUTH_0207,
+                "Unknown or already-used pre-authorized code.".to_string(),
+            ))
+        })
+    }
+    fn answered(
+        &self,
+        _: &sts_oauth::token_endpoint::pre_authorized::Offered,
+        _: &str,
+    ) {
+    }
+}
+fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+    let slot = std::sync::OnceLock::new();
+    let filled: Arc<
+        dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
+    > = Arc::new(NoneOffered);
+    slot.set(filled).ok();
+    slot
 }

@@ -74,6 +74,7 @@ pub mod client_auth;
 pub mod clients;
 pub mod consent;
 pub mod consent_withdrawal;
+pub mod custom_claims;
 pub mod delegation_acts;
 pub mod delegation_policy;
 pub mod device_authorization;

@@ -5,13 +5,15 @@
 //! `applicationsAction()` for the acts this runtime has the register for —
 //! `create`, `set`, `add`, `remove`, `update-fields`, `confirm-address`,
 //! `discard-address`, `add-owner`, `remove-owner`, `regenerate-secret`,
-//! `rotate-secret`, `add-secret`, `remove-secret` and `forget` — with
+//! `rotate-secret`, `add-secret`, `remove-secret`, `reveal-secret` and
+//! `forget`, with those on its access types (`access_types.rs`) and its
+//! claims (`own_claims.rs`) — with
 //! `applicationFieldsFrom()`, `emptyListBoxesIn()`, `fieldsCoveredBy()`,
 //! `updateApplicationFields()`, `withScopeWarnings()` and
 //! `refusedBy()`.
 //!
 //! An act of another family (a certificate issued, a software statement
-//! signed, a DID key made, a claim set, an FGA policy) is the not-yet-
+//! signed, a DID key made, an FGA policy) is the not-yet-
 //! ported list's in `sts-mgmt-api`, and is never answered here; an action
 //! nobody knows is refused as Node refuses it (STS-ADMIN-0500), naming
 //! every action Node's switch takes.
@@ -19,11 +21,12 @@
 use serde_json::{json, Map, Value};
 use sts_core::errors::{codes, ErrorCode};
 
-use super::checks::values;
-use super::record::{values_of, Record};
+use super::checks::{values, SEALED_FIELDS};
+use super::read::{withhold_fields, WITHHELD_FIELDS};
+use super::record::{first_of, values_of, Record};
 use super::tables::Tables;
 use super::write::primary_name_attributes;
-use super::{refused, ApplicationRegistry, Marked};
+use super::{access_types, own_claims, refused, ApplicationRegistry, Marked};
 
 /// `APPLICATION_ACTIONS`: every action Node's switch takes, in its order.
 pub const APPLICATION_ACTIONS: &[&str] = &[
@@ -76,24 +79,6 @@ pub const APPLICATION_ACTIONS: &[&str] = &[
     "forget",
     "add-owner",
     "remove-owner",
-];
-
-/// The acts this module answers.
-pub const PORTED_ACTIONS: &[&str] = &[
-    "create",
-    "set",
-    "add",
-    "remove",
-    "update-fields",
-    "confirm-address",
-    "discard-address",
-    "add-owner",
-    "remove-owner",
-    "regenerate-secret",
-    "rotate-secret",
-    "add-secret",
-    "remove-secret",
-    "forget",
 ];
 
 // The actions that name an application (`needsOne`).
@@ -175,6 +160,16 @@ pub trait ActionPorts: Send + Sync {
     ) -> Value;
     /// `scope_policy.configuredScopeWarnings(identifier)`: `[{text, …}]`.
     fn scope_warnings(&self, identifier: &str) -> Vec<Value>;
+    /// `checkNames(names)` of the catalogue a claim set's attributes come
+    /// from: the names there are, and why another is not one.
+    fn check_claim_names(
+        &self,
+        set: &str,
+        names: &[Value],
+    ) -> (Vec<String>, Vec<String>);
+    /// The attributes a set selects for an application now, and whether the
+    /// selection is its own.
+    fn claim_selection(&self, set: &str, entry: &Value) -> (Vec<String>, bool);
 }
 
 /// No SAML metadata consumer and no scope policy.
@@ -190,6 +185,19 @@ impl ActionPorts for NoActionPorts {
 
     fn scope_warnings(&self, _: &str) -> Vec<Value> {
         Vec::new()
+    }
+
+    fn check_claim_names(
+        &self,
+        _: &str,
+        _: &[Value],
+    ) -> (Vec<String>, Vec<String>) {
+        let why = "This runtime holds no catalogue of claims.";
+        (Vec::new(), vec![why.to_string()])
+    }
+
+    fn claim_selection(&self, _: &str, _: &Value) -> (Vec<String>, bool) {
+        (Vec::new(), false)
     }
 }
 
@@ -611,10 +619,20 @@ impl ApplicationRegistry {
                     self.remove_client_secret(&identifier, &o),
                 )
             }
+            "reveal-secret" => {
+                let asked = crate::js::trim(&text(body, "secret")).to_string();
+                self.reveal_secret(&identifier, &asked, actor)
+            }
             "forget" => refused_by(
                 codes::STS_ADMIN_0535,
                 self.delete_application(&identifier, &json!({})),
             ),
+            one if access_types::ACTIONS.contains(&one) => {
+                self.access_type_action(one, &identifier, body)
+            }
+            one if own_claims::ACTIONS.contains(&one) => {
+                self.own_claims_action(one, &identifier, body, ports)
+            }
             _ => refused(
                 codes::STS_ADMIN_0500,
                 vec![format!(
@@ -625,6 +643,85 @@ impl ApplicationRegistry {
                 )],
             ),
         }
+    }
+
+    // The `reveal-secret` act: one credential of an application, by a client
+    // secret's id, `registration-access-token`, or a sealed credential's
+    // attribute. A withheld one never leaves this service, and a DID's
+    // private keys are handed over when they are made and only then. The
+    // audit row names what was revealed, never the value.
+    fn reveal_secret(
+        &self,
+        identifier: &str,
+        asked: &str,
+        actor: &str,
+    ) -> Marked {
+        let held = self.load(identifier);
+        let may_be_opened = |name: &str| {
+            SEALED_FIELDS.contains(&name)
+                && !WITHHELD_FIELDS.contains(&name)
+                && name != "didPrivateKeys"
+        };
+        let value = if !held.known || asked.is_empty() {
+            String::new()
+        } else if asked == "registration-access-token" || may_be_opened(asked) {
+            let fields = self.open_sealed_fields(
+                &withhold_fields(&held.record.fields),
+                identifier,
+            );
+            let name = if may_be_opened(asked) {
+                asked
+            } else {
+                "appRegistrationAccessToken"
+            };
+            // One that would not open is still sealed: that is no value.
+            let value = first_of(&fields, name);
+            if self.env.is_sealed(&value) {
+                String::new()
+            } else {
+                value
+            }
+        } else {
+            self.client_secret_records_of(&held.record.fields)
+                .into_iter()
+                .rfind(|one| one.id == asked)
+                .map(|one| one.secret)
+                .unwrap_or_default()
+        };
+        if value.is_empty() {
+            let why = if !held.known {
+                format!(
+                    "No application called \"{identifier}\" is recorded here."
+                )
+            } else if asked == "registration-access-token" {
+                "This application holds no registration access token."
+                    .to_string()
+            } else if SEALED_FIELDS.contains(&asked) {
+                format!(
+                    "This application holds no {asked} that can be revealed."
+                )
+            } else {
+                format!(
+                    "This application holds no client secret with the id \
+                     \"{asked}\". The ids are in its \
+                     credentials.clientSecret.secrets."
+                )
+            };
+            return refused(codes::STS_ADMIN_0842, vec![why]);
+        }
+        self.effects.audit(&json!({
+            "category": "application",
+            "action": "application.secret-revealed",
+            "actor": actor, "target": identifier, "outcome": "success",
+            "summary": format!(
+                "A credential of {identifier} was revealed: {asked}."
+            ),
+            "detail": { "application": identifier, "secret": asked },
+        }));
+        Marked::ok(json!({
+            "ok": true, "changed": false, "application": identifier,
+            "secret": asked, "value": value,
+        }))
     }
 
     // The `create` act.

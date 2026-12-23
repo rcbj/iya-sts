@@ -14,6 +14,7 @@ mod issuer;
 mod keys;
 mod ports;
 mod publish;
+mod redeemed;
 mod stores;
 mod verifier;
 mod verifier_config;
@@ -188,8 +189,18 @@ impl Vc {
             authority: OnceLock::new(),
             certifying: Arc::default(),
         });
+        let stores = Arc::new(stores);
+        let offers = Arc::new(redeemed::Redeemed {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            stores: stores.clone(),
+            once: Once(d.claims.clone()),
+        });
+        if d.oauth.tokens.offers.set(offers).is_err() {
+            tracing::debug!("the token endpoint has its offers already");
+        }
         let vc = Arc::new(Vc {
-            stores: Arc::new(stores),
+            stores,
             keys,
             once: Once(d.claims.clone()),
             algorithms: Algorithms::new(
