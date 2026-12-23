@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value as Json};
 use sts_mgmt_api::account::{Asked, Out};
 use sts_oauth::consent::{Agreed, ConsentRegister, APPLIED_ATTRIBUTE};
+use sts_pdp::issuance::kind;
 use sts_registers::applications::checks::uris::permission_operator_code_problem;
 use sts_registers::applications::tables::Tables;
 use sts_registers::js::locale_compare;
@@ -36,11 +37,11 @@ const OIDC_SCOPES: [&str; 6] = [
 /// `SIGN_IN_FAMILIES`: the family, what the gate is asked about, and how
 /// the page says it.
 const SIGN_IN_FAMILIES: [(&str, &str, &str); 5] = [
-    ("oidc", "issue-id-token", "an ID Token"),
-    ("oauth2", "issue-access-token", "an access token"),
-    ("saml2", "issue-saml-assertion", "a SAML 2.0 assertion"),
-    ("saml11", "issue-saml-assertion", "a SAML 1.1 assertion"),
-    ("wsfed", "issue-wsfed-token", "a WS-Federation token"),
+    ("oidc", kind::ID_TOKEN, "an ID Token"),
+    ("oauth2", kind::ACCESS_TOKEN, "an access token"),
+    ("saml2", kind::SAML_ASSERTION, "a SAML 2.0 assertion"),
+    ("saml11", kind::SAML_ASSERTION, "a SAML 1.1 assertion"),
+    ("wsfed", kind::WSFED_TOKEN, "a WS-Federation token"),
 ];
 
 fn text(value: &Json) -> String {

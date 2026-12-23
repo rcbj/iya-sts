@@ -69,10 +69,12 @@ mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
 mod claim_sets;
+mod conditional_access;
 #[cfg(test)]
 mod decision_count_tests;
 mod family;
 mod family_account;
+mod family_conditional_access;
 mod family_federation;
 mod family_gate;
 mod family_gnap;

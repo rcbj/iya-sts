@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sts_core::realm;
-use sts_oauth::issuance::{IssuanceGate, Question, Refused};
+use sts_oauth::issuance::{
+    kind, Caps, IssuanceGate, Question, Refused, Restrictions,
+};
 
 use crate::family_kerberos::policy::Policies;
 
@@ -24,7 +26,7 @@ pub struct TokenIssuance {
 }
 
 impl IssuanceGate for TokenIssuance {
-    fn check(&self, question: &Question<'_>) -> Result<(), Refused> {
+    fn check(&self, question: &Question<'_>) -> Result<Caps, Refused> {
         let subject = question.subject;
         let mut asked = json!({
             "application": question.application,
@@ -39,6 +41,9 @@ impl IssuanceGate for TokenIssuance {
             "client": question.application,
             "grantType": question.grant,
             "claims": null,
+            // A code goes back through the person's browser; a token is the
+            // client's.
+            "browser": question.kind == kind::AUTHORIZATION_CODE,
         });
         if !question.act.is_null() {
             asked["actor"] = question.act.clone();
@@ -53,7 +58,9 @@ impl IssuanceGate for TokenIssuance {
         }
         let answer = self.policies.issuance(&realm::current_id(), &asked);
         if answer.allowed {
-            return Ok(());
+            return Ok(answer.detail.get("conditionalAccess").and_then(
+                |found| Restrictions::of_json(&found["restrictions"]),
+            ));
         }
         let why = answer.why.text();
         let is = |name: &str| answer.detail.get(name) == Some(&json!(true));
@@ -95,7 +102,7 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
     fn certificate_allowed(&self, application: &str, family: &str) -> bool {
         let asked = json!({
             "application": application,
-            "kind": "issue-certificate",
+            "kind": kind::CERTIFICATE,
             "protocolFamilies": [family],
             "rolesWaived": true,
             "deviceDeferred": true,

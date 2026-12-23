@@ -50,6 +50,7 @@ use sts_gnap::store::{Claim, Claiming, StorePorts, Table};
 use sts_gnap::subject::{Person, Release, SamlRead, SubjectPorts};
 use sts_oauth::client_auth::CertificateDoor as _;
 use sts_oauth::delegation_policy;
+use sts_pdp::issuance::kind;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
 use sts_trust::ports::Outbound as _;
@@ -469,7 +470,7 @@ impl SubjectPorts for World {
         });
         let tokens = &deps.oauth.tokens;
         let minted = match &tokens.id_tokens {
-            Some(all) => all.id_token(&release.base, &issuing).await,
+            Some(all) => all.id_token(&release.base, &issuing, &None).await,
             None => None,
         };
         let signed = minted.ok_or("the ID Token could not be made")?;
@@ -1191,7 +1192,7 @@ impl Service for World {
                     .to_string(),
             });
         }
-        let (kind, name) = match username {
+        let (subject, name) = match username {
             Some(name) => ("user", name),
             None => ("application", application),
         };
@@ -1200,12 +1201,12 @@ impl Service for World {
             &json!({
                 "application": application,
                 "kind": match what {
-                    Issued::AccessToken => "issue-access-token",
-                    Issued::IdToken => "issue-id-token",
-                    Issued::SamlAssertion => "issue-saml-assertion",
+                    Issued::AccessToken => kind::ACCESS_TOKEN,
+                    Issued::IdToken => kind::ID_TOKEN,
+                    Issued::SamlAssertion => kind::SAML_ASSERTION,
                 },
                 "protocolFamilies": ["gnap"],
-                "subject": { "kind": kind, "name": name,
+                "subject": { "kind": subject, "name": name,
                              "authenticated": true },
                 "claims": null, "session": session,
             }),

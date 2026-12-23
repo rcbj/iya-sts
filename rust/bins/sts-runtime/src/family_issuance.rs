@@ -8,9 +8,8 @@
 //!
 //! WHAT IS NOT BUILT YET REFUSES, where something would have been decided on
 //! it. There is no device register here, so nobody has a compliant device;
-//! conditional access that is turned on is answered by nobody; and no risk
-//! is assessed, so where its engines are enforced a person is refused
-//! unless the session carries an assessment a Node service made.
+//! and no risk is assessed, so where its engines are enforced a person is
+//! refused unless the session carries an assessment a Node service made.
 //!
 //! [`SignInGateSlot`] is the same gate as the central sign-in asks it, where
 //! a session starts.
@@ -31,10 +30,7 @@ use sts_credentials::phishing::PhishingResistance;
 use sts_directory::{AccountLock, EntryExt};
 use sts_pdp::answer::Answer;
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
-use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate,
-    Known, SignIn,
-};
+use sts_pdp::issuance::{HeldToken, IssuanceFacts, IssuanceGate, SignIn};
 use sts_pdp::ports::{Asked, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
 use sts_pdp::say::Sentence;
@@ -288,24 +284,6 @@ impl SignInFacts for Facts {
     }
 }
 
-/// Conditional access: whether it is on is known, what it says is not.
-struct Conditional(Arc<Settings>);
-
-impl ConditionalAccess for Conditional {
-    fn enabled(&self, _: &str) -> Asked<bool> {
-        Ok(self.0.value_of("conditionalAccess.enabled").as_bool())
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &Json,
-        _: &Answer,
-        _: &Known,
-    ) -> Asked<Option<Condition>> {
-        missing("conditional access")
-    }
-}
-
 fn role_row(row: sts_registers::roles::RoleRow) -> RoleRow {
     RoleRow {
         is_dynamic: row.is_dynamic(),
@@ -403,7 +381,7 @@ impl Issuance {
                 facts.engines.environment.clone(),
                 facts.clone(),
                 Some(pep),
-                Some(Arc::new(Conditional(deps.settings.clone()))),
+                Some(deps.conditional.clone()),
             ),
             eligibility: RoleEligibility::new(
                 engines.engine.clone(),

@@ -477,6 +477,14 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::GetConditionalAccess
+        | Operation::SaveConditionalAccess
+        | Operation::RemoveConditionalAccess
+        | Operation::ImportConditionalAccess
+        | Operation::ExportConditionalAccess
+        | Operation::SimulateConditionalAccess
+        | Operation::HistoryConditionalAccess
+        | Operation::ClearConditionalAccess
         | Operation::PopulateDirectory => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
@@ -528,7 +536,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/agents/:action"
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
-        | "/admin-api/saml2/:action" => Some(Handler::Family),
+        | "/admin-api/saml2/:action"
+        | "/admin-api/conditional-access/:action" => Some(Handler::Family),
         _ => None,
     }
 }

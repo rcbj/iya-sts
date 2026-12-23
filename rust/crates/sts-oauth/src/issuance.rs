@@ -10,16 +10,34 @@
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
+pub use sts_pdp::ca::evaluate::Restrictions;
+use sts_pdp::ca::service::{cap_lifetime, constrain_scopes, tighter};
+pub use sts_pdp::issuance::kind;
 
 use crate::authorize::IssuanceSubject;
 
-/// The kinds of issuance the policy is asked about here
-/// (`gate.ISSUANCE`).
-pub mod kind {
-    pub const ACCESS_TOKEN: &str = "issue-access-token";
-    pub const REFRESH_TOKEN: &str = "issue-refresh-token";
-    pub const ID_TOKEN: &str = "issue-id-token";
-    pub const AUTHORIZATION_CODE: &str = "issue-authorization-code";
+/// What conditional access holds an issuance to (#1396), decided for its
+/// subject, client and grant and stored nowhere.
+pub type Caps = Option<Restrictions>;
+
+/// `capLifetime()`, of a lifetime in whole seconds.
+/// A hot path, so it carries no span (the logging rule's exemption).
+pub fn capped(ttl: i64, caps: &Caps) -> i64 {
+    match caps {
+        Some(caps) => cap_lifetime(ttl as f64, Some(caps)) as i64,
+        None => ttl,
+    }
+}
+
+/// `constrainScopes()`, of a scope as a token carries it.
+/// A hot path, so it carries no span (the logging rule's exemption).
+pub fn constrained(scope: &str, caps: &Caps) -> String {
+    if caps.is_none() {
+        return scope.to_string();
+    }
+    let held: Vec<String> =
+        scope.split_whitespace().map(String::from).collect();
+    constrain_scopes(&held, caps.as_ref()).join(" ")
 }
 
 /// One question.
@@ -96,7 +114,8 @@ impl Refused {
 
 /// `issuance_gate.check()` and `role_selection.noBrowserRefusal()`.
 pub trait IssuanceGate: Send + Sync {
-    fn check(&self, question: &Question<'_>) -> Result<(), Refused>;
+    /// Allowed, and held to what is answered.
+    fn check(&self, question: &Question<'_>) -> Result<Caps, Refused>;
     /// Whether this person would have to choose a role for this
     /// application, which the grant named cannot ask.
     fn role_to_choose(
@@ -120,21 +139,24 @@ const ASKS_NOBODY: [&str; 7] = [
 ];
 
 /// `checkIssuance()`: every kind of token about to be minted, and the role
-/// nobody can be asked for.
+/// nobody can be asked for. All of them are held to the tighter of every
+/// answer's restrictions.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn check_tokens(
     gate: &dyn IssuanceGate,
     asked: &Question<'_>,
     with_refresh: bool,
-) -> Result<(), Refused> {
+) -> Result<Caps, Refused> {
     let openid = asked.scope.split_whitespace().any(|w| w == "openid");
     let kinds = [
         Some(kind::ACCESS_TOKEN),
         with_refresh.then_some(kind::REFRESH_TOKEN),
         openid.then_some(kind::ID_TOKEN),
     ];
+    let mut caps = None;
     for kind in kinds.into_iter().flatten() {
-        gate.check(&Question { kind, ..*asked })?;
+        let more = gate.check(&Question { kind, ..*asked })?;
+        caps = tighter(caps.as_ref(), more.as_ref());
     }
     if !asked.subject.application
         && !asked.subject.name.is_empty()
@@ -146,5 +168,5 @@ pub fn check_tokens(
             asked.grant,
         )?;
     }
-    Ok(())
+    Ok(caps)
 }

@@ -28,6 +28,7 @@ use sts_oauth::delegation_policy;
 use sts_oauth::presented::AccessToken;
 use sts_oauth::used_assertions::{ClaimAsk, Handle, NotClaimed};
 use sts_oid4vc::credential_request::People as _;
+use sts_pdp::issuance::kind;
 use sts_registers::applications::record::values_of;
 use sts_saml::assertion::AttributeRow;
 use sts_saml::saml11::Attribute11;
@@ -798,7 +799,7 @@ impl IssuancePolicy for Asking<'_> {
     fn may_issue(&self, asked: &IssueQuestion<'_>) -> Result<(), NotAllowed> {
         let mut question = json!({
             "application": asked.application,
-            "kind": "issue-wstrust-token",
+            "kind": kind::WSTRUST_TOKEN,
             "subject": {
                 "kind": "user", "name": asked.subject,
                 "authenticated": asked.authenticated,

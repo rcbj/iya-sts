@@ -5839,6 +5839,7 @@ dependencies = [
  "sts-crypto",
  "sts-directory",
  "sts-http",
+ "sts-pdp",
  "sts-registers",
  "sts-store",
  "sts-threads",

@@ -22,6 +22,7 @@ sts-xml.workspace = true
 url.workspace = true
 sts-http.workspace = true
 sts-store.workspace = true
+sts-pdp.workspace = true
 sts-registers.workspace = true
 sts-authn.workspace = true
 sts-credentials.workspace = true
