@@ -18,7 +18,7 @@
 //!   signals operations, discovery among them): each is a request to the
 //!   partner that the act waits for, and an act of the management API may
 //!   not dial while it holds that API's one-at-a-time lock;
-//! * a GNAP access token and a client certificate (`gate.rs`): refused;
+//! * a client certificate (`gate.rs`): refused;
 //! * GNAP's grants, the register of devices and conditional access, which
 //!   this runtime does not have: they name nobody and nothing;
 //! * a credential the person themself changed, and the claims an entry, a

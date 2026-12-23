@@ -16,8 +16,6 @@ pub const X5CHAIN: i64 = 33;
 pub const BITSTRING_MIN_ENTRIES: u64 = 131_072;
 /// The most a compressed status list may expand to.
 pub const DEFAULT_MAX_INFLATED: usize = 32 * 1024 * 1024;
-/// How deep a CBOR item may nest.
-pub const CBOR_MAX_DEPTH: usize = 64;
 /// How long a `c_nonce` lives.
 pub const VCI_NONCE_TTL_MS: i64 = 5 * 60 * 1000;
 /// How long a credential offer lives.

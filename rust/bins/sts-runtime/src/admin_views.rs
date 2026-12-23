@@ -26,7 +26,8 @@
 //! tokens it holds, counted by state; the artifacts it was issued are not
 //! counted, `admin_stats.artifacts` not being read here), `subject` and
 //! `ldap` (`objectFor()`, its secrets masked), or `known: false` with
-//! `registryKeeps` for nobody. Every other member of the drill-down is
+//! `registryKeeps` for nobody, and the person's GNAP grants
+//! (`gnapGrantsOf()`, from that family). Every other member of the drill-down is
 //! absent rather than empty. The LIST (no `user`) is not ported and answers
 //! as an operation not yet ported.
 //!
@@ -242,6 +243,8 @@ pub struct Views {
     /// The audit log `GET /admin-api/audit` reads (`sts-audit`).
     pub audit: Arc<sts_audit::AuditLog>,
     pub persistence: Arc<sts_store::persistence::Persistence>,
+    /// A person's GNAP grants, from that family.
+    pub gnap: crate::family_gnap::Seam,
 }
 
 /// What `auditView()` reads from outside the log, for one request: the
@@ -1902,12 +1905,19 @@ impl Views {
                                 "registryKeeps": MAX_USERS }));
         };
         let subject = self.dir.with(|t| t.subject_for_name(&realm_id, &wanted));
-        Some(json!({
+        let mut out = json!({
             "known": true,
             "user": row,
             "subject": subject,
             "ldap": self.ldap_object(&wanted),
-        }))
+        });
+        let key = out["user"]["key"].as_str().unwrap_or(&wanted).to_string();
+        if let Some(gnap) = self.gnap.person_page(&key, asked.query) {
+            out["gnapGrants"] = gnap["rows"].clone();
+            out["gnapGrantsPaging"] = gnap["paging"].clone();
+            out["gnapGrantsCells"] = gnap["cells"].clone();
+        }
+        Some(out)
     }
 }
 

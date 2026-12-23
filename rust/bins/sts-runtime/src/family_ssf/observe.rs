@@ -43,6 +43,7 @@ use tokio::runtime::Handle;
 use super::here::Here;
 use super::stores::Object;
 use super::Ssf;
+use crate::family_gnap::signals::ProtocolEvent;
 
 /// What an event came to.
 #[derive(Clone, Copy, Default)]
@@ -223,6 +224,43 @@ impl Here {
         }
         let event = self.event_of(&due.uri, &due.payload, Some(&due.subject));
         Ok(self.send_all(rt, &to, &event))
+    }
+
+    // ---- another protocol's ----------------------------------------------
+
+    /// What GNAP says of a grant.
+    fn grant_event(
+        &self,
+        rt: &Handle,
+        said: &ProtocolEvent,
+    ) -> Result<Emitted, StoreError> {
+        let mut subject = json!({ "format": "complex" });
+        let sub = match said.username.as_str() {
+            "" => String::new(),
+            name => self.world().people.subject_for_name(name),
+        };
+        if !sub.is_empty() {
+            subject["user"] = json!({
+                "format": "iss_sub",
+                "iss": self.issuer(said.base.as_deref()), "sub": sub,
+            });
+        }
+        subject["session"] = json!({ "format": "opaque", "id": said.session });
+        self.protocol_event(
+            rt,
+            Raising {
+                protocol: "GNAP",
+                uri: format!("{CAEP_PREFIX}{}", said.kind),
+                subject: Some(subject),
+                values: said.values.clone(),
+                why: Reasons {
+                    initiating_entity: said.entity.clone(),
+                    admin: said.reason.clone(),
+                    user: said.reason.clone(),
+                    ..Reasons::default()
+                },
+            },
+        )
     }
 
     // ---- an account ------------------------------------------------------
@@ -816,9 +854,39 @@ fn failed(why: &StoreError) {
     );
 }
 
-/// Installs it.
+// What GNAP says of itself, sent once its operation is kept.
+fn of_gnap(ssf: &Weak<Ssf>, runtime: &Handle, said: ProtocolEvent) {
+    let Some(ssf) = ssf.upgrade() else {
+        return;
+    };
+    let here = ssf.here("http");
+    if !here.on("ssf.enabled") {
+        return;
+    }
+    here.after(
+        runtime,
+        "an event of a grant is the receivers' and not the grant's",
+        |here| async move {
+            let me = here.clone();
+            let sent = here.apart(move |rt| me.grant_event(rt, &said)).await;
+            if let Some(Err(e)) = sent {
+                tracing::error!(
+                    "{}ssf: a CAEP event from GNAP could not be delivered: \
+                     {e}",
+                    tag(codes::STS_SSF_0075)
+                );
+            }
+        },
+    );
+}
+
+/// Installs it, and what sends GNAP's events.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn watch(ssf: &Arc<Ssf>) {
+    let of = Arc::downgrade(ssf);
+    ssf.shared.deps.oauth.gnap.transmit_through(Box::new(
+        move |runtime, said| of_gnap(&of, runtime, said),
+    ));
     let sessions = &ssf.shared.deps.sessions;
     sessions.set_session_observer(Arc::new(Watching(Arc::downgrade(ssf))));
 }

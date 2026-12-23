@@ -323,7 +323,7 @@ pub fn formats_supported(algorithms: &Algorithms, cose: &[i64]) -> Json {
     if algorithms.settings().flag("oid4vc.bbs2023LegacyFormat") {
         suites.push("iya-bbs-2023-legacy");
     }
-    suites.extend(crate::data_integrity::SUITES.iter().map(|one| one.id));
+    suites.extend(crate::data_integrity::supported());
     let mut out = Map::new();
     let mut put = |format: Format, value| {
         out.insert(format.as_str().to_string(), value);

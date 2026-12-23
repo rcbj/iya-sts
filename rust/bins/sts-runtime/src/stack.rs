@@ -1055,6 +1055,7 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));

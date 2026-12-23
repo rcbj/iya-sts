@@ -665,7 +665,9 @@ pub fn unlinkable_times(settings: &dyn Settings, now_s: i64) -> (i64, i64) {
     (nbf, (until + HOUR - 1).div_euclid(HOUR) * HOUR)
 }
 
-fn lifetime_s(settings: &dyn Settings) -> i64 {
+/// `credentialLifetimeSeconds()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn lifetime_s(settings: &dyn Settings) -> i64 {
     match settings.number("oid4vci.credentialLifetimeS") {
         seconds if seconds > 0 => seconds,
         _ => 30 * 24 * 3600,

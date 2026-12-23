@@ -11,10 +11,10 @@
 //! pieces, and replace these one for one.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use sts_registers::applications::env::NoEffects as NoAppEffects;
-use sts_registers::applications::AppEffects;
+use sts_registers::applications::{AppEffects, ApplicationRegistry};
 
 use serde_json::Value as Json;
 use sts_cluster::schedule::{compare_rows, BoxFuture};
@@ -177,6 +177,10 @@ pub struct AuditedEffects {
     /// `scope_policy.judge()` over the same register, which is made after
     /// it. Left empty by a register no act of which removes a scope.
     pub kept: OnceLock<ScopeKept>,
+    gnap: crate::family_gnap::Seam,
+    /// The register these are the effects of: what it holds may not have
+    /// reached another copy of the directory yet.
+    register: OnceLock<Weak<ApplicationRegistry>>,
     gone: OnceLock<ApplicationGone>,
 }
 
@@ -187,13 +191,23 @@ impl AuditedEffects {
     pub fn new(
         audit: Arc<sts_audit::AuditLog>,
         signals: Signals,
+        gnap: crate::family_gnap::Seam,
     ) -> Arc<AuditedEffects> {
         Arc::new(AuditedEffects {
             audit,
             signals,
             kept: OnceLock::new(),
+            gnap,
+            register: OnceLock::new(),
             gone: OnceLock::new(),
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn of(&self, register: &Arc<ApplicationRegistry>) {
+        if self.register.set(Arc::downgrade(register)).is_err() {
+            tracing::debug!("applications: these effects have a register.");
+        }
     }
 
     /// Names the registers an application removed is taken out of, once.
@@ -247,7 +261,10 @@ impl AppEffects for AuditedEffects {
         });
     }
     fn end_gnap_grants(&self, id: &str, changed: bool, how: &Json) -> i64 {
-        NoAppEffects.end_gnap_grants(id, changed, how)
+        let register = self.register.get().and_then(Weak::upgrade);
+        let entry = register.and_then(|r| r.get(id));
+        self.gnap
+            .end_for_application(id, changed.then_some(entry), how)
     }
     fn claims_fan_out(&self, id: &str, a: &str, removed: &str, aud: &str) {
         self.signals.say(Change::ScopeRemoved {

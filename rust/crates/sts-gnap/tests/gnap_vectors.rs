@@ -16,9 +16,10 @@ use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::algorithms::{AcceptAll, Cause, SignaturePolicy, Surface};
+use sts_crypto::httpsig::{self, Request};
 use sts_crypto::keys::KeyPolicy;
+use sts_crypto::structured_fields as sf;
 use sts_gnap::access::{self, Confirmation, Narrowed, Presentation};
-use sts_gnap::httpsig::{self, Request};
 use sts_gnap::keys::{self, CertificateRules, Format, Held, Resolved};
 use sts_gnap::proof::{self, Claimed, MtlsTrust, ProofHistory, Proving};
 use sts_gnap::push::{self, Delivery, PushDoor, PushSettings};
@@ -27,7 +28,7 @@ use sts_gnap::rights::{
     self, Client, Context, Interaction, LeftOut, Nonconformance, Question,
     Rights, RightsPorts, Ruling, Stage, Verdict,
 };
-use sts_gnap::{js, limits, merge, model, request, sf};
+use sts_gnap::{js, limits, merge, model, request};
 
 static VECTORS: LazyLock<Option<Json>> = LazyLock::new(|| {
     let Some(dir) = std::env::var_os("STS_CRYPTO_VECTORS") else {

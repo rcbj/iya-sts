@@ -64,6 +64,7 @@ mod assertion_keys_tests;
 mod certificates;
 mod family;
 mod family_gate;
+mod family_gnap;
 mod family_kerberos;
 mod family_oid4vc;
 mod family_policy;

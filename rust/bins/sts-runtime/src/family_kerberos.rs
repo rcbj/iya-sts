@@ -18,14 +18,14 @@
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
-mod basics;
+pub(crate) mod basics;
 #[cfg(test)]
 mod kerberos_tests;
 mod keys;
-mod policy;
+pub(crate) mod policy;
 mod principals;
 mod realm;
-mod register;
+pub(crate) mod register;
 mod sockets;
 mod spnego;
 
@@ -140,6 +140,8 @@ impl KerberosFamily {
             crate::solo::AuditedEffects::new(
                 parts.audit.clone(),
                 parts.signals.clone(),
+                // This family writes no GNAP member of an application.
+                Default::default(),
             ),
         ));
         let principals = Arc::new(Principals::declare(
