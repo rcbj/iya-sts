@@ -116,6 +116,7 @@ pub struct Seeder {
     pub secrets: Arc<ClusterSecrets>,
     pub audit: Arc<sts_audit::AuditLog>,
     pub selected: crate::family_oid4vc::SelectedClaims,
+    pub remote_peps: Arc<super::remote_peps::Designator>,
 }
 
 impl Seeder {
@@ -265,8 +266,11 @@ impl Seeder {
         }
         // `mode.isProduct()` in the realm the create was asked in.
         let product_here = self.mode.current() == "product";
-        let seeded =
-            realm::run_sync(one.clone(), || self.seed_account(realm_id));
+        let seeded = realm::run_sync(one.clone(), || {
+            let seeded = self.seed_account(realm_id);
+            self.remote_peps.everybody(realm_id, "a realm created");
+            seeded
+        });
         if !(seeded.ran && seeded.created && product_here) {
             return seeded;
         }

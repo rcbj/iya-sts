@@ -63,6 +63,8 @@ pub(crate) mod owners;
 mod policies;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
+#[path = "admin_remote_peps.rs"]
+pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 mod roles;
 pub(crate) use roles::application_choices;
@@ -750,6 +752,7 @@ impl rp::RoleDirectory for RoleDir {
             dir: self.0.clone(),
             settings: self.1.clone(),
             audit: None,
+            remote_peps: None,
         };
         let made = writer.create_group(&wanted, options).value;
         if made.get("ok") == Some(&Json::Bool(true)) {
@@ -2799,6 +2802,22 @@ pub struct AdminStack {
     pub(crate) registers: sts_registers::cascade::Registers,
 }
 
+/// The remote PEPs' service accounts, over a directory of the registers.
+fn designator_over(
+    parts: &AdminParts,
+    dir: Arc<LiveDir>,
+) -> remote_peps::Designator {
+    remote_peps::Designator {
+        dir,
+        settings: parts.settings.clone(),
+        mode: parts.mode.clone(),
+        secrets: parts.persistence.cluster_secrets(),
+        credentials: parts.credentials.clone(),
+        logout: parts.logout.clone(),
+        audit: parts.audit.clone(),
+    }
+}
+
 impl AdminStack {
     /// Builds the API over the runtime, declaring its one store (the
     /// announcements a broadcast leaves) before the store opens.
@@ -2916,6 +2935,7 @@ impl AdminStack {
                 credentials: parts.credentials.clone(),
                 webauthn: parts.webauthn.clone(),
             });
+        let designator = Arc::new(designator_over(&parts, dir.clone()));
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
                 people: Some(Arc::new(PersonWriter {
@@ -2927,6 +2947,7 @@ impl AdminStack {
                     dir: dir.clone(),
                     settings: settings.clone(),
                     audit: Some(parts.audit.clone()),
+                    remote_peps: Some(designator.clone()),
                 })),
                 credentials: credentials.clone(),
                 service_accounts: Arc::new(NoServiceAccounts),
@@ -2962,6 +2983,7 @@ impl AdminStack {
             secrets: parts.persistence.cluster_secrets(),
             audit: parts.audit.clone(),
             selected: parts.selected.clone(),
+            remote_peps: designator.clone(),
         });
         let registers = sts_registers::cascade::Registers {
             roles: roles.clone(),
@@ -2984,7 +3006,7 @@ impl AdminStack {
         parts.oauth.console_claim.install(bootstrap::Gating {
             permissions: live.permissions(reg_mode, parts.audit.clone()),
             seeder: bootstrap::Seeder {
-                dir: live.dir,
+                dir: live.dir.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: parts.registry.clone(),
@@ -2993,6 +3015,7 @@ impl AdminStack {
                 secrets: parts.persistence.cluster_secrets(),
                 audit: parts.audit.clone(),
                 selected: parts.selected.clone(),
+                remote_peps: Arc::new(designator_over(&parts, live.dir)),
             },
             one: Mutex::default(),
             recorded: Arc::default(),
