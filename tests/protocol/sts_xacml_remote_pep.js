@@ -214,6 +214,12 @@
 //      `XACML_PEP_UPSTREAM_URL`; started here, the job builds and starts
 //      the companion beside its own PEP.
 //
+//  12. **AN AI AGENT AT THE CONTAINER'S AuthZEN EDGE (#3028)**: under a
+//      policy that permits everything, the edge permits a person and never
+//      an agent, whichever way it is named, alone or in a batch: refused
+//      while the service does not admit this PEP, decided by the service
+//      once it does.
+//
 // ---------------------------------------------------------------------------
 // THREE THINGS IT DELIBERATELY DOES NOT ASSERT, each because somewhere else
 // asserts it better:
@@ -398,6 +404,7 @@ function sleep(ms) {
 const https = require("https");
 const serviceTrust = require("../tools/service_trust.js");
 const credentials = require("../tools/pep-credential.js");
+const agentKit = require("./agent_job_kit.js");
 // Roots this job minted. Removed when it finishes, pass or fail (#335). The
 // launcher's PEP anchor is not one of them: the container stays up for the
 // task. The truststore is service-wide and holds 32. tests/CLAUDE.md.
@@ -2019,9 +2026,10 @@ async function itRegistersAndPulls() {
 // ===========================================================================
 
 // A TLS request to the PEP's HTTPS listener, trusting ONLY `anchorPem`, with
-// hostname checking left on. Answers the status, the parsed body, and what
+// hostname checking left on, and presenting `identity`'s certificate when one
+// is given. Answers the status, the parsed body, and what
 // the handshake saw of the chain.
-function pepHttpsGet(p, anchorPem, post) {
+function pepHttpsGet(p, anchorPem, post, identity) {
   log.debug("Entering pepHttpsGet(). path=" + p);
   const target = new URL(pep.httpsUrl + p);
   const sent = post ? JSON.stringify(post) : "";
@@ -2031,6 +2039,8 @@ function pepHttpsGet(p, anchorPem, post) {
       host: target.hostname, port: target.port, path: target.pathname +
       target.search, method: post ? "POST" : "GET", ca: [anchorPem],
       servername: target.hostname, agent: false,
+      cert: identity ? identity.certPem : undefined,
+      key: identity ? identity.keyPem : undefined,
       headers: post ? { "Content-Type": "application/json",
                         "Content-Length": Buffer.byteLength(sent) } : {}
     }, function (response) {
@@ -3270,6 +3280,194 @@ async function theNudgeCarriesNothing() {
   log.info("[body] OK — 401 in " + answeredIn + "ms, and the body changed " +
            "nothing.");
   log.debug("Leaving theNudgeCarriesNothing().");
+}
+
+// ===========================================================================
+// 12. AN AI AGENT IS NEVER DECIDED AT THE EDGE (#3028).
+//
+// The container answers AuthZEN from the policies it pulled, and holds none
+// of what decides an agent: its delegation, its session, its state, the
+// realm's agent-authorization policy. The root policy here PERMITS every
+// AuthZEN question, so a permit made at the edge would show.
+//
+// Until the realm has an agent, a subject of type "agent" is the realm's own
+// word and the edge decides it. From the first agent on, every form that may
+// name one is the service's to decide: refused (403, with no decision) while
+// the service does not admit this PEP, and answered by the service once it
+// does. A person is decided at the edge throughout.
+//
+// Before the outage (9), because the service has to answer.
+// ===========================================================================
+const EDGE_APP = "pep-agent-app";
+const EDGE_OPEN = "remote-pep-agents-open";
+const EDGE_API = "https://pep-agent.example.test/api";
+
+async function admittedAtTheEdge() {
+  log.debug("Entering admittedAtTheEdge().");
+  const name = "pep-agent-caller";
+  const caller = await credentials.mint({
+    subject: "CN=" + name + ",OU=authzen,O=iya-sts tests" });
+  const posted = await credentials.trustRecorded(base, caller.anchorPem,
+                                                 addedAnchors);
+  assert.ok(posted.ok, "the AuthZEN caller's Root CA was refused: " +
+    posted.status);
+  await admit(name, "authzen-peps", caller.leaf.pem);
+  await act("authzen/set-scope", { caller: name, applications: [EDGE_APP] },
+            "scoped the AuthZEN caller");
+  fs.writeFileSync(path.join(pep.serverCertDir, "authzen-anchors.pem"),
+                   caller.anchorPem + caller.issuing.pem, { mode: 0o644 });
+  await act("set-pep-environment-tuning", { name: PEP_NAME,
+    listener: "api-https", tuning: { askClientCertificate: true,
+      trustAnchorsFile: "/certs/server/authzen-anchors.pem" } },
+            "made the PEP's listener ask for a certificate");
+  await until("the PEP to admit an AuthZEN caller", async function () {
+    const now = await pepOverview();
+    const pulled = (now.authzen && now.authzen.pulledCallers) || {};
+    return { ok: !!(now.https && now.https.asksForClientCertificates) &&
+                 Number(pulled.callers || 0) > 0,
+             note: JSON.stringify([now.https, now.authzen]).slice(0, 500) };
+  });
+  log.debug("Leaving admittedAtTheEdge().");
+  return caller;
+}
+
+async function anAgentIsNeverDecidedAtTheEdge() {
+  log.debug("Entering anAgentIsNeverDecidedAtTheEdge().");
+  log.info("=== An AI agent, asked about at the container's AuthZEN edge ===");
+  const realm = realmUrl("");
+  await act("import-alfa", { name: EDGE_OPEN, alfa: [
+    "namespace pepagent {",
+    "    attribute protocol { category = environmentCat",
+    "        id = \"urn:sts:xacml:protocol\" type = string }",
+    "    policy open {",
+    "        apply firstApplicable",
+    "        target clause protocol == \"authzen\"",
+    "        rule all { permit }",
+    "    }",
+    "}"].join("\n") }, "imported a policy that permits every question");
+  await act("set-root", { name: EDGE_OPEN }, "made it the root");
+  const caller = await admittedAtTheEdge();
+
+  const question = function (type, id, operation) {
+    return { subject: { type: type, id: id },
+             action: { name: operation || "read" },
+             resource: { type: "api", id: EDGE_API },
+             context: { application: EDGE_APP } };
+  };
+  const ask = function (p, body) {
+    return pepHttpsGet("/access/v1/" + p, pep.listenerAnchorPem, body,
+                       caller);
+  };
+  const said = function (r) {
+    return r.status + " " + String(r.text || r.error).slice(0, 400);
+  };
+  const permitted = function (r) {
+    return r.status === HttpStatus.OK && r.body && r.body.decision === true;
+  };
+  await until("the edge to permit by the open policy", async function () {
+    const r = await ask("evaluation", question("user", STAFF_PERSON));
+    return { ok: permitted(r), note: said(r) };
+  });
+  const word = await ask("evaluation", question("agent", "anything"));
+  check("in a realm with no agent, the edge decides the type \"agent\" as " +
+        "any other", function () {
+    assert.ok(permitted(word), said(word));
+  });
+
+  // THE AGENT, with an OAuth client, a host, a delegation of one operation
+  // and a session.
+  const owner = await agentKit.personDn(realm, ADMIN_PERSON);
+  const client = "pep-agent-client";
+  await createApplication(client, ["oauth2"], {
+    oauthClientId: [client], oauthConfidential: "TRUE",
+    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
+    oauthGrantType: ["client_credentials"] }, "registered an agent's client");
+  const agent = await agentKit.agent(realm, owner, client, "the edge PDP");
+  await agentKit.host(realm, owner, client);
+  const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
+    { scopes: ["openid"], audiences: [EDGE_API], resources: [EDGE_API],
+      operations: ["read"], approval: "none" });
+  const session = await agentKit.openSession(realm, agent.urn, delegation.id,
+                                             EDGE_API);
+  const forms = [["agent", agent.urn, "its urn"], ["agent", agent.id, "its id"],
+                 ["user", agent.urn, "its urn, called a user"],
+                 ["client", client, "its OAuth client"]];
+
+  await until("the edge to learn that the realm has an agent",
+              async function () {
+    const r = await ask("evaluation", question("agent", agent.urn));
+    return { ok: !permitted(r), note: said(r) };
+  });
+  for (const form of forms) {
+    const r = await ask("evaluation", question(form[0], form[1]));
+    check("while the service does not admit this PEP, " + form[2] +
+          " is refused with no decision", function () {
+      assert.ok(r.status === HttpStatus.FORBIDDEN && r.body &&
+        r.body.decision === undefined, said(r));
+      assert.ok(r.text.indexOf("STS-") < 0, "a code was sent: " + said(r));
+    });
+  }
+  const person = await ask("evaluation", question("user", STAFF_PERSON));
+  check("and a person is still decided at the edge", function () {
+    assert.ok(permitted(person), said(person));
+  });
+
+  await postJson(api("/groups/add-member"),
+                 { group: "authzen-peps", member: PEP_NAME });
+  await act("authzen/set-scope", { caller: PEP_NAME,
+                                   applications: [EDGE_APP] },
+            "let this PEP ask the service");
+  await until("the service to answer for the agent", async function () {
+    const r = await ask("evaluation", question("agent", agent.urn));
+    return { ok: r.status === HttpStatus.OK, note: said(r) };
+  });
+  const sent = function (r) {
+    return (r.body && r.body.context && r.body.context.sts_agent) || {};
+  };
+  for (const form of forms) {
+    const yes = await ask("evaluation", question(form[0], form[1]));
+    const no = await ask("evaluation", question(form[0], form[1], "pay"));
+    check("the service decides " + form[2] + ": what is delegated is " +
+          "permitted, what is not is false", function () {
+      assert.ok(permitted(yes) && sent(yes).decision_id &&
+        sent(yes).session === session.id, said(yes));
+      assert.ok(no.status === HttpStatus.OK && no.body.decision === false &&
+        sent(no).decision_id, said(no));
+    });
+  }
+  const named = question("agent", agent.urn);
+  named.context.sts_agent = { session: "no-such-session" };
+  const other = await ask("evaluation", named);
+  check("the session the caller names reaches the service", function () {
+    assert.ok(other.status === HttpStatus.OK && other.body.decision === false,
+              said(other));
+  });
+  const batch = await ask("evaluations", { evaluations: [
+    question("user", STAFF_PERSON), question("agent", agent.urn),
+    question("client", client, "pay")] });
+  check("a batch answers each of its questions the same way", function () {
+    const list = (batch.body && batch.body.evaluations) || [];
+    assert.deepStrictEqual(list.map(function (one) {
+      return [one.decision, !!(one.context && one.context.sts_agent)];
+    }), [[true, false], [true, true], [false, true]], said(batch));
+  });
+  const search = await ask("search/subject", { subject: { type: "agent" },
+    action: { name: "read" }, resource: { type: "api", id: EDGE_API },
+    context: { application: EDGE_APP } });
+  check("a search is not answered at the edge at all", function () {
+    assert.strictEqual(search.status, HttpStatus.FORBIDDEN, said(search));
+  });
+
+  // THE LAST SECTION'S REALM: the widened policy is the root again.
+  await act("set-root", { name: POLICY_B }, "made the widened policy the " +
+            "root again");
+  await until("the PEP to start from the widened policy", async function () {
+    const now = await pepOverview();
+    return { ok: now.holding.root === ID_OF[POLICY_B],
+             note: "it starts from " + now.holding.root };
+  });
+  log.info("[agent] OK — the edge permitted no agent by itself.");
+  log.debug("Leaving anAgentIsNeverDecidedAtTheEdge().");
 }
 
 // ===========================================================================
@@ -6018,6 +6216,7 @@ async function test() {
       // Section 11 (#1827's follow-up, phase 3) before section 9 too: its
       // two PEPs need the PDP.
       await twoPepsOnKeysAlone();
+      await anAgentIsNeverDecidedAtTheEdge();
       await itKeepsEnforcingWhenThePdpIsGone();
     } finally {
       stopThePep();

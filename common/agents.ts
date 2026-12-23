@@ -1840,6 +1840,43 @@ class Agents {
   }
 
   /**
+   * Everybody else a verified token speaks for: the agent it was issued to
+   * act as, and every actor in its `act` chain.
+   *
+   * An actor whose `iss` is not the token's own issuer is that issuer's
+   * name, so it is answered as the pair and never as a bare subject.
+   * `/admin-api` and SCIM both build the actor `actorIsAgent()` judges from
+   * this, so the two doors cannot come to differ.
+   *
+   * @param claims - the claims of a token this service verified, or null
+   * @returns the names and the pairs
+   */
+  static partiesOf(claims: Json): (string | Pair)[] {
+    helpers.log.debug("Entering Agents.partiesOf().");
+    const out: (string | Pair)[] = [];
+    if (claims && typeof claims.sts_agent === 'string') {
+      out.push(claims.sts_agent);
+    }
+    let act = claims && claims.act;
+    while (act && typeof act === 'object') {
+      const sub = String(act.sub || '');
+      if (act.iss && act.iss !== claims.iss) {
+        out.push({ issuer: String(act.iss), subject: sub });
+      } else {
+        // Outside RFC 9700 mode the chain spells a client by its bare id,
+        // which alone is nobody: it is asked as the client as well.
+        out.push(sub);
+        if (sub && !/^urn:sts:client:/i.test(sub)) {
+          out.push('urn:sts:client:' + sub);
+        }
+      }
+      act = act.act;
+    }
+    helpers.log.debug("Leaving Agents.partiesOf(). " + out.length);
+    return out;
+  }
+
+  /**
    * Whether this actor is an agent and therefore does not administer
    * the register.
    *
@@ -1899,28 +1936,6 @@ class Agents {
         this.credentialHeld('spiffe', String(parsed.id))));
     log.debug("Leaving Agents.partyIsAgent(). " + yes);
     return yes;
-  }
-
-  /**
-   * The SPIFFE ID this actor presents, canonical, or empty. SCIM's own
-   * guard (`scim/scim.ts` `callerIsAgent()`) asks it.
-   *
-   * @param actor - the token's subject
-   * @returns the SPIFFE ID, or empty
-   */
-  spiffeSubject(actor: { name: string, sub: string }): string {
-    const { log } = this.deps;
-    log.debug("Entering Agents.spiffeSubject().");
-    let found = '';
-    [actor.name, actor.sub].forEach(function (raw: string): void {
-      const parsed = found || raw.indexOf('spiffe://') !== 0 ? null :
-        spiffeId.parse(raw);
-      if (parsed && parsed.ok && parsed.id) {
-        found = String(parsed.id);
-      }
-    });
-    log.debug("Leaving Agents.spiffeSubject(). " + !!found);
-    return found;
   }
 
   /**
@@ -3874,12 +3889,20 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Claim.");
         return refused;
       }
-      const fresh = self.one(held.identifier) || held;
-      const again = Agents.bundle(fresh.records);
-      if (!again) {
+      // Read again: the claim was an await, and another act may have
+      // revoked the credential, or ended the agent, meanwhile.
+      const fresh = self.one(held.identifier);
+      const again = fresh && Agents.bundle(fresh.records);
+      if (!fresh || !again) {
         const refused = self.refuse('STS-AGENT-0006',
           'The agent could not be stored.');
         log.debug("Leaving Agents.storeDigest(). Unreadable after.");
+        return refused;
+      }
+      const bound = Agents.findCredential(again, credentialId);
+      if (!bound || bound.status === 'revoked') {
+        const refused = self.refuse('STS-AGENT-0015', CRED_ACT);
+        log.debug("Leaving Agents.storeDigest(). Revoked meanwhile.");
         return refused;
       }
       if (self.seen(hashed)) {

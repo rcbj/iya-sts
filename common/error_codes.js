@@ -29848,7 +29848,8 @@ const CODES = [
   { code: 'STS-XPEP-0055',
     summary: 'The remote PEP\'s edge PDP could not forward an AuthZEN ' +
       'evaluation about an application that enforces fine-grained ' +
-      'authorization to the service: the service could not be reached, ' +
+      'authorization, or about a subject that may be an AI agent ' +
+      '(#3028), to the service: the service could not be reached, ' +
       'or did not answer within PEP_AUTHZEN_FORWARD_TIMEOUT_MS (#564). ' +
       'The evaluation is an error, never false.',
     spec: 'HTTP 403 (a PEP failure, #2208), or a batch item\'s ' +
@@ -29856,7 +29857,8 @@ const CODES = [
   { code: 'STS-XPEP-0056',
     summary: 'The service refused the remote PEP itself when its edge PDP ' +
       'forwarded an AuthZEN evaluation about an application that ' +
-      'enforces fine-grained authorization (401 or 403): the PEP\'s ' +
+      'enforces fine-grained authorization, or about a subject that ' +
+      'may be an AI agent (#3028) (401 or 403): the PEP\'s ' +
       'directory entry must hold AUTHZEN_PEPS and have the application ' +
       'in its stsAuthzenApplication scope (#564).',
     spec: 'HTTP 403 (a PEP failure, #2208), or a batch item\'s ' +
@@ -29864,7 +29866,8 @@ const CODES = [
   { code: 'STS-XPEP-0057',
     summary: 'The service answered an error to an AuthZEN evaluation the ' +
       'remote PEP\'s edge PDP forwarded (an application that enforces ' +
-      'fine-grained authorization), never turned into false (#564): a ' +
+      'fine-grained authorization, or a subject that may be an AI ' +
+      'agent, #3028), never turned into false (#564): a ' +
       '400 or 413 is passed to the caller with the service\'s message, ' +
       'and any other status — a 5xx included — is a PEP failure, 403 with ' +
       'the service\'s status and message (#2208).',
@@ -29879,8 +29882,9 @@ const CODES = [
   { code: 'STS-XPEP-0059',
     summary: 'The AuthZEN catalogue the remote PEP pulled carried an ' +
       'fgaApplications member that is not an array of application ' +
-      'identifiers. The catalogue is refused whole and the one held is ' +
-      'kept: which evaluations must be forwarded cannot be told (#564).',
+      'identifiers, or an agentSubjects member that is not { held, ' +
+      'personTypes } (#3028). The catalogue is refused whole and the one ' +
+      'held is kept: which evaluations must be forwarded cannot be told (#564).',
     spec: 'none; the edge keeps what it holds' },
   { code: 'STS-XPEP-0060',
     summary: 'The remote PEP could not reach the PDP to pull its reverse ' +

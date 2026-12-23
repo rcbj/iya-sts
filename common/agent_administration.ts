@@ -283,17 +283,7 @@ class AgentAdministration {
    */
   static partiesOf(claims: Json): Json[] {
     log.debug("Entering AgentAdministration.partiesOf().");
-    const out: Json[] = [];
-    if (claims && typeof claims.sts_agent === 'string') {
-      out.push(claims.sts_agent);
-    }
-    let act = claims && claims.act;
-    while (act && typeof act === 'object') {
-      const sub = String(act.sub || '');
-      out.push(act.iss && act.iss !== claims.iss ?
-        { issuer: String(act.iss), subject: sub } : sub);
-      act = act.act;
-    }
+    const out: Json[] = require('./agents').Agents.partiesOf(claims);
     log.debug("Leaving AgentAdministration.partiesOf(). " + out.length);
     return out;
   }

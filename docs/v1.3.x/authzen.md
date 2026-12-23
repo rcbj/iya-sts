@@ -43,7 +43,9 @@ catalogue it pulls from the realm — so a PEP in its network can ask a PDP
 nearby, and gets the answer the service would give. An evaluation about an
 application that enforces fine-grained authorization, whose policy the edge
 PDP is never sent, it forwards to this service (see
-[Applications with their own policy](#applications-with-their-own-policy)).
+[Applications with their own policy](#applications-with-their-own-policy)). It
+also forwards every question
+[about an agent](remote-pep.md#questions-about-an-agent-forwarded).
 **It admits the callers
 this realm admits**, pulled from the service: who holds `AUTHZEN_PEPS` as the
 access-control policy decides it, by their certificates, with their

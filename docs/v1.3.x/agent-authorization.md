@@ -35,9 +35,11 @@ An agent may do what all of these allow at once:
 
 1. what the delegator holds now;
 2. every delegation on the chain;
-3. the realm's policy for agents;
-4. the resource's policy;
-5. the outcome of the risk assessment.
+3. the realm's agent policy, `agent-authorization`: one policy for every agent
+   of the realm, not one for each agent. It also decides what the agent's
+   level of risk means;
+4. the policy that decides the same question for anyone else: the realm's
+   ordinary policy, or the application's own where it has one.
 
 ## Risk *(planned)*
 

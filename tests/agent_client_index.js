@@ -239,6 +239,15 @@ function perRealm(t, ctx) {
   t.check(made.ok !== false && there === '' && ownerOf(client) === agent.urn,
     '4. a client held in one realm is nobody\'s in another',
     JSON.stringify([made, there]));
+  realms.run(realmId, function () {
+    return ownerOf(client);
+  });
+  const back = reads(function () {
+    return ownerOf(client);
+  });
+  t.check(back.answer === agent.urn && back.described === 0,
+    '4. and asking in the other realm costs this one no reading',
+    JSON.stringify(back));
   log.debug('Leaving perRealm().');
 }
 
