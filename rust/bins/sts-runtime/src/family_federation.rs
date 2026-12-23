@@ -6,23 +6,26 @@
 //! are the realm's stores, the partner on the wire, the person and their
 //! session.
 //!
-//! What is here signs somebody in through an OpenID Connect, a FAPI 2.0, a
+//! What is here signs somebody in through an OpenID Connect, a FAPI, a
 //! plain OAuth 2.0, a SAML 2.0, a SAML 1.1 or a WS-Federation partner.
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * FAPI 1.0 Advanced, a registration at the partner, and the AT Protocol
+//! * a registration at the partner, and the AT Protocol
 //!   (`start::not_served()`);
 //! * a relationship under a trust anchor: OpenID Federation is not there to
 //!   resolve a chain;
 //! * a sign-in whose risk has to be decided on: there is no risk engine;
 //! * a group a partner names: nobody is put into one.
 
+mod admin;
 mod answer;
 mod consumer_answer;
 mod dial;
 mod fapi;
 mod finish;
+mod jobs;
+mod keys;
 mod pages;
 mod ports;
 mod saml_answer;
@@ -33,7 +36,7 @@ mod wire;
 #[cfg(test)]
 mod federation_tests;
 
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, OnceLock, Weak};
 
 use axum::extract::Request as HttpRequest;
 use axum::http::{header, HeaderValue};
@@ -48,15 +51,17 @@ use sts_core::unit;
 use sts_federation::record::Record;
 use sts_federation::relying::{sign_in, Refused};
 use sts_federation::{rules, surface, usage};
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_oauth::signin::{EveryMechanism, PendingSignIns};
+use sts_pki::authority::hierarchy::Authority;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
 use self::ports::{entry_of, record_of, relationships, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
-use crate::admin_api::LiveDir;
-use crate::family::{Family, FamilyDeps, Shared};
+use crate::family::{Family, FamilyDeps, Opened, Shared, Turns};
 
 /// An answer, or the refusal a page is drawn of.
 type Step<T> = Result<T, Box<Refused>>;
@@ -80,6 +85,9 @@ pub struct Federation {
     stores: Stores,
     /// A sign-in here, for an account that is to be linked.
     begin: PendingSignIns,
+    /// The realms' certificate authority, once it has started.
+    pki: OnceLock<Arc<Authority>>,
+    me: Weak<Federation>,
 }
 
 /// One request's work.
@@ -175,8 +183,7 @@ impl Turn<'_> {
                 "id": record.id(), "protocol": protocol,
                 "peer": record.text("fedPeer"), "state": state,
                 "missing": missing,
-                // Its metadata is not published yet.
-                "metadata": false,
+                "metadata": matches!(record.protocol(), "saml2" | "saml11"),
             }));
         }
         let buttons = self.deps().settings.value_of("federation.loginButtons");
@@ -212,9 +219,12 @@ impl Federation {
             now_ms: Arc::new(now_ms_f64),
         };
         pages::register_script(deps);
-        Arc::new(Federation {
-            stores: Stores::declare(deps),
+        let stores = Stores::declare(deps);
+        Arc::new_cyclic(|me| Federation {
+            me: me.clone(),
+            stores,
             begin,
+            pki: OnceLock::new(),
             shared,
         })
     }
@@ -224,35 +234,41 @@ impl Federation {
         settings.value_of("federation.enabled").as_bool()
     }
 
-    // A relationship's own row, changed as it stands now.
-    fn note(&self, id: &str, change: impl Fn(&mut Record, &str)) {
+    // A relationship's own row, changed as it stands now. Nothing is written
+    // where the change says so with `None`, or where the row is gone.
+    fn change<T>(
+        &self,
+        turns: Turns,
+        id: &str,
+        mut change: impl FnMut(&mut Record, &str) -> Option<T>,
+    ) -> Result<Option<T>, String> {
         let shared = &self.shared;
         let now =
             sts_oauth::consent::ConsentRegister::generalized_time(now_ms_f64());
-        let kept = shared.door.act(
+        shared.door.act_in(
+            turns,
             |dir| {
                 let all = relationships(shared);
                 let Some(entry) = entry_of(&all, id) else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 let mut record = record_of(entry);
-                change(&mut record, &now);
-                let here = realm::current_id();
-                let mut tree =
-                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let r = LiveDir::realm_index(&tree, &here)
-                    .ok_or("the realm has no directory")?;
-                let origin = entry.origin.as_deref().or(Some("federation"));
-                let written = record.attributes();
-                tree.put_entry(r, &entry.dn, &written, origin, None)
-                    .map_err(|e| e.message)?;
-                if let Some(created) = &entry.created_at {
-                    tree.restamp_created(r, &entry.dn, created);
-                }
-                Ok(())
+                let Some(done) = change(&mut record, &now) else {
+                    return Ok(None);
+                };
+                admin::write(shared, dir, &record)?;
+                Ok(Some(done))
             },
             || "the directory never held still".to_string(),
-        );
+        )
+    }
+
+    // What became of a sign-in, on the relationship's own row.
+    fn note(&self, id: &str, change: impl Fn(&mut Record, &str)) {
+        let kept = self.change(Turns::Taken, id, |record, now| {
+            change(record, now);
+            Some(())
+        });
         if let Err(why) = kept {
             tracing::error!(
                 "{}federation: the register could not record what became of \
@@ -366,6 +382,20 @@ impl Family for Federation {
         "federation"
     }
 
+    fn opened(&self, services: &Opened) {
+        if self.pki.set(services.pki.clone()).is_err() {
+            tracing::error!("federation: the authority was opened twice.");
+        }
+    }
+
+    fn jobs(self: Arc<Self>) -> Vec<sts_cluster::schedule::JobSpec> {
+        jobs::all(&self)
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.me.upgrade()?.administer(asked)
+    }
+
     fn routes(self: Arc<Self>) -> axum::Router {
         use axum::routing::get;
         let me = &self;
@@ -394,6 +424,11 @@ impl Family for Federation {
                 ),
                 get(at(|turn| turn.request_object())).fallback(none),
             )
+            .route(
+                &one("metadata"),
+                get(at(|turn| turn.metadata())).fallback(none),
+            )
+            .route(&one("jwks"), get(at(|turn| turn.jwks())).fallback(none))
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
             .route(
                 surface::path("fragmentScript"),

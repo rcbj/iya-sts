@@ -41,10 +41,9 @@ pub(super) fn not_served(record: &Record) -> &'static str {
     if !matches!(record.protocol(), "oidc" | "oauth2") {
         return "a partner of this protocol";
     }
-    if Profile::of(record) == Some(Profile::Advanced) {
-        return "FAPI 1.0 Advanced";
-    }
-    if record.text("fedTokenAuth") == "private_key_jwt" {
+    if Profile::of(record).is_none()
+        && record.text("fedTokenAuth") == "private_key_jwt"
+    {
         return "private_key_jwt";
     }
     if record.registers() {
@@ -403,10 +402,10 @@ mod tests {
         assert_eq!(of(json!({})), Ok(()));
         assert_eq!(of(json!({ "fedProvider": "tiktok" })), Ok(()));
         assert_eq!(of(json!({ "fedFapi": "2-security" })), Ok(()));
+        assert_eq!(of(json!({ "fedFapi": "1-advanced" })), Ok(()));
         assert_eq!(of(json!({ "fedRequestObject": "request" })), Ok(()));
         for more in [
             json!({ "fedProtocol": "another" }),
-            json!({ "fedFapi": "1-advanced" }),
             json!({ "fedTokenAuth": "private_key_jwt" }),
             json!({ "fedProvider": "bluesky" }),
         ] {

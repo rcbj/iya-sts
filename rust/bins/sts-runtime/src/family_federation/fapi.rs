@@ -293,6 +293,9 @@ impl Turn<'_> {
         flow: &mut Flow,
         asked: &Parameters,
     ) -> Fetched {
+        if Profile::of(record).is_some_and(Profile::uses_mutual_tls) {
+            return self.token_with_certificate(record, asked);
+        }
         let address = record.text("fedTokenUrl").to_string();
         let held = flow.fapi_nonce.clone();
         let send = |nonce: &str| {
@@ -321,6 +324,35 @@ impl Turn<'_> {
         answer
     }
 
+    // The same, of a FAPI 1.0 Advanced partner: over mutual TLS, which is
+    // the client's authentication too where `tls_client_auth` is.
+    fn token_with_certificate(
+        &self,
+        record: &Record,
+        asked: &Parameters,
+    ) -> Fetched {
+        let mut form = asked.clone();
+        form.set("client_id", record.text("fedClientId"));
+        if !fapi::is_tls_client(record) {
+            form.set("client_assertion_type", fapi::CLIENT_ASSERTION_TYPE);
+            match self.client_assertion(record) {
+                Ok(made) => form.set("client_assertion", made),
+                Err(why) => {
+                    return Fetched::failed(
+                        record.text("fedTokenUrl"),
+                        codes::STS_FED_0245,
+                        format!(
+                            "the private_key_jwt could not be signed: {why}"
+                        ),
+                    )
+                }
+            }
+        }
+        self.presenting(record, "fedTokenUrl", |identity| {
+            self.dial().presented(record, &form, identity)
+        })
+    }
+
     /// `userinfoFetch()`: a profile, asked for with a token that is bound
     /// to the sign-in's key.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -330,6 +362,11 @@ impl Turn<'_> {
         flow: &Flow,
         token: &str,
     ) -> Fetched {
+        if Profile::of(record).is_some_and(Profile::uses_mutual_tls) {
+            return self.presenting(record, "fedUserinfoUrl", |identity| {
+                self.dial().presented_profile(record, token, identity)
+            });
+        }
         let address = record.text("fedUserinfoUrl").to_string();
         let send = |nonce: &str| match self
             .proof(flow, "GET", &address, nonce, token)

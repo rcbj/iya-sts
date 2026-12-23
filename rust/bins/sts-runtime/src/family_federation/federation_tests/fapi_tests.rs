@@ -155,6 +155,7 @@ async fn document(headers: HeaderMap) -> Response {
     .into_response()
 }
 
+#[tracing::instrument(level = "debug")]
 pub(super) fn routes() -> axum::Router<Arc<Partner>> {
     axum::Router::new()
         .route("/.well-known/openid-configuration", get(document))
@@ -165,7 +166,8 @@ pub(super) fn routes() -> axum::Router<Arc<Partner>> {
 
 impl Run {
     /// Claims this service signed, checked under the keys it publishes.
-    fn ours(&self, token: &str, alg: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn ours(&self, token: &str, alg: &str) -> Json {
         let header = sts_federation::relying::jwt::header_of(token).unwrap();
         assert_eq!(header["typ"], "oauth-authz-req+jwt");
         let keys = self.stack.persistence.key_sets().unwrap();

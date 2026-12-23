@@ -323,8 +323,8 @@ pub fn certificate_view(facts: &dyn Facts, record: &Record) -> Option<Json> {
     };
     let ends = instant(&row, "notAfter");
     let renews = ends - days.as_f64().unwrap_or(0.0) * DAY_MS;
-    let renews = Some(renews)
-        .filter(|_| ends > 0.0)
+    let renews = (ends > 0.0)
+        .then_some(renews)
         .and_then(|at| chrono::DateTime::from_timestamp_millis(at as i64))
         .map(iso)
         .unwrap_or_default();

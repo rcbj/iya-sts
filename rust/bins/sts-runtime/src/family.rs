@@ -75,8 +75,8 @@ pub trait Family: Send + Sync {
 
     /// An operation of its console page. `None` for one it does not have,
     /// which is answered as a route that is not there. It is asked while
-    /// the request holds the registers' lock, so it may read and may not
-    /// call [`Door::act`].
+    /// the request holds the registers' lock, so it may read, and writes
+    /// through [`Door::act_in`] and never through [`Door::act`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
         None
@@ -153,6 +153,13 @@ pub struct Door {
     serial: Arc<tokio::sync::Mutex<()>>,
 }
 
+/// Whether an act waits for the registers' turn, or its request has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turns {
+    Taken,
+    Held,
+}
+
 // How often an act is worked out again before it is given up as contended.
 const TRIES: usize = 8;
 
@@ -214,10 +221,25 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<T, E>(
         &self,
+        f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        contended: impl FnOnce() -> E,
+    ) -> Result<T, E> {
+        self.act_in(Turns::Taken, f, contended)
+    }
+
+    /// [`Door::act`], where the caller may be an operation of the management
+    /// API ([`Family::admin`]): that has the turn already.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_in<T, E>(
+        &self,
+        turns: Turns,
         mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
         contended: impl FnOnce() -> E,
     ) -> Result<T, E> {
-        let _turn = self.turn();
+        let _turn = match turns {
+            Turns::Taken => self.turn(),
+            Turns::Held => None,
+        };
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         for _ in 0..TRIES {
             self.dir.reload();

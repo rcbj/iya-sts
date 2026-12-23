@@ -26,6 +26,7 @@ use crate::stack::Stack;
 
 mod consumer_tests;
 mod fapi_tests;
+mod key_tests;
 mod saml_tests;
 
 const FED: &str = "partner";
@@ -318,6 +319,16 @@ impl Run {
         let found = all.iter().find(|e| e.dn.starts_with(&at)).unwrap();
         let held = found.attributes.get(&name.to_lowercase());
         held.and_then(|v| v.first().cloned()).unwrap_or_default()
+    }
+
+    /// What an attribute of the relationship holds, as JSON.
+    fn rows(&self, name: &str) -> Vec<Json> {
+        let at = format!("cn={FED},ou=federations,");
+        let all = self.entries("default");
+        let found = all.iter().find(|e| e.dn.starts_with(&at)).unwrap();
+        let held = found.attributes.get(&name.to_lowercase());
+        let held = held.into_iter().flatten();
+        held.map(|row| serde_json::from_str(row).unwrap()).collect()
     }
 
     async fn begun(&self, browser: &mut Browser, prefix: &str) -> Sent {
@@ -652,7 +663,6 @@ async fn what_is_not_served_sends_nobody_anywhere() {
     let index = browser.ask(&run, "GET", "/federation").await;
     assert_eq!(index.status, 200, "{}", index.text);
     for more in [
-        json!({ "fedFapi": "1-advanced" }),
         json!({ "fedFapi": "2-security" }),
         json!({ "fedTokenAuth": "private_key_jwt" }),
         json!({ "fedTrustAnchor": "https://anchor.example" }),

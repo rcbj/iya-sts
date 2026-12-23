@@ -18,6 +18,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_federation::record::Record;
 use sts_federation::relying::asks::Parameters;
+use sts_federation::relying::fapi::Profile;
 use sts_federation::relying::id_token::Keys;
 use sts_federation::relying::oauth::{form_encoded, TokenRequest};
 use sts_registers::js;
@@ -26,7 +27,7 @@ use sts_trust::outbound::policy::FEDERATION;
 use tokio::runtime::Handle;
 
 use crate::family::FamilyDeps;
-use crate::outbound::{Answer, Ask, Effect, How, Unanswered};
+use crate::outbound::{Answer, Ask, Effect, How, Identity, Unanswered};
 
 /// What came of a request.
 #[derive(Debug, Clone, Default)]
@@ -91,6 +92,8 @@ struct With {
     authorization: Option<String>,
     /// A DPoP proof.
     proof: Option<String>,
+    /// The certificate this service presents.
+    identity: Option<Identity>,
 }
 
 /// The way out, for one request's work.
@@ -134,7 +137,7 @@ impl Dial<'_> {
             ),
             cap: usize::try_from(cap).unwrap_or(0),
             ca: Vec::new(),
-            identity: None,
+            identity: with.identity,
             exemption: Exemption::default(),
             signed_artifact: false,
             effect: Effect::Asks,
@@ -191,6 +194,39 @@ impl Dial<'_> {
             ..With::default()
         };
         self.dial(name, url, with)
+    }
+
+    /// The token endpoint, over a connection this service presents its
+    /// certificate on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn presented(
+        &self,
+        record: &Record,
+        form: &Parameters,
+        identity: Identity,
+    ) -> Fetched {
+        let with = With {
+            form: Some(form.encoded()),
+            identity: Some(identity),
+            ..With::default()
+        };
+        self.fetch(record, "fedTokenUrl", with)
+    }
+
+    /// The profile, asked for with a token bound to that certificate.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn presented_profile(
+        &self,
+        record: &Record,
+        token: &str,
+        identity: Identity,
+    ) -> Fetched {
+        let with = With {
+            authorization: Some(format!("Bearer {token}")),
+            identity: Some(identity),
+            ..With::default()
+        };
+        self.fetch(record, "fedUserinfoUrl", with)
     }
 
     /// The profile, asked for with a token bound to a DPoP key.
@@ -293,13 +329,21 @@ impl Dial<'_> {
                 ),
             ));
         }
+        // Where a client that presents a certificate is to ask (RFC 8705
+        // section 5).
+        let mutual = Profile::of(record).is_some_and(Profile::uses_mutual_tls);
+        let aliases = &doc["mtls_endpoint_aliases"];
+        let endpoint = |name: &str| match aliases[name].as_str() {
+            Some(alias) if mutual && !alias.is_empty() => alias.to_string(),
+            _ => named(name),
+        };
         Ok(json!({
             "fedSsoUrl": named("authorization_endpoint"),
-            "fedTokenUrl": named("token_endpoint"),
-            "fedUserinfoUrl": named("userinfo_endpoint"),
+            "fedTokenUrl": endpoint("token_endpoint"),
+            "fedUserinfoUrl": endpoint("userinfo_endpoint"),
             "fedJwksUri": named("jwks_uri"),
             "fedRegistrationUrl": named("registration_endpoint"),
-            "fedParUrl": named("pushed_authorization_request_endpoint"),
+            "fedParUrl": endpoint("pushed_authorization_request_endpoint"),
         }))
     }
 

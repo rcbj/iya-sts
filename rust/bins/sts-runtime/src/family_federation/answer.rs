@@ -872,6 +872,14 @@ fn not_redeemed(answer: &Fetched) -> Box<Refused> {
                 answer.why.clone(),
             )
         }
+        Some(code @ codes::STS_FED_0252) => {
+            return Refused::new(
+                500,
+                code,
+                "The client certificate could not be presented",
+                answer.why.clone(),
+            )
+        }
         _ => {}
     }
     let (error, description) = answer.partner_error();
