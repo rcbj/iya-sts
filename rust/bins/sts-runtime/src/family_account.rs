@@ -27,6 +27,7 @@ mod person;
 mod person_doors;
 mod resources;
 mod secrets;
+mod sharing;
 mod signals;
 mod signing_keys;
 mod ssh_certificates;
@@ -650,6 +651,9 @@ impl AccountPorts for Account {
             "answerDeviceRequest" => self.answer_device(asked),
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getShared" => return self.shared_resources(asked),
+            "actShared" => return self.act_on_shared(asked),
+            "getSharedWithMe" => return self.shared_with_me(asked),
             "getDevices" => self.devices(asked),
             "actOnDevices" => self.act_on_devices(asked),
             "deviceChallenge" => self.device_challenge(asked),

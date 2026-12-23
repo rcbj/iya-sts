@@ -12,7 +12,7 @@ use sts_mgmt_api::account::{refuse, AccountPorts as _, Asked, Out};
 use super::Account;
 
 // A page's number; the first where none is said.
-fn page(value: Option<&Json>) -> i64 {
+pub(super) fn page(value: Option<&Json>) -> i64 {
     let read = match value {
         Some(Json::String(text)) => text.trim().parse().ok(),
         Some(value) => value.as_i64(),

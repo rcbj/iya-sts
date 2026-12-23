@@ -68,6 +68,7 @@ mod exchange_assertion;
 mod native_sso;
 pub mod pre_authorized;
 pub mod proxied;
+pub mod uma;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]
@@ -317,6 +318,8 @@ pub struct TokenEndpoint {
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
+    /// User-Managed Access, which its family fills in likewise.
+    pub uma: Arc<uma::UmaSlot>,
     /// Where the clients seen here are written; empty, nowhere.
     /// The named authorization servers, whose tokens may be signed with an
     /// algorithm of their own.
@@ -499,6 +502,9 @@ impl TokenEndpoint {
             .as_bool()
         {
             out.push("urn:ietf:params:oauth:grant-type:device_code".into());
+        }
+        if self.offers_uma() {
+            out.push(uma::GRANT.into());
         }
         if self.bcp_mode().enabled {
             // The response types left after the mode drops `token` still
@@ -1156,6 +1162,7 @@ impl TokenEndpoint {
             pre_authorized::GRANT => {
                 self.pre_authorized_grant(&issuing, &resources).await
             }
+            uma::GRANT => self.uma_grant(&issuing).await,
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
             }
@@ -2834,6 +2841,20 @@ impl TokenEndpoint {
         issuing: &Issuing<'_>,
         mut opts: Mint,
     ) -> Result<Json, Answer> {
+        self.admitted(issuing, &mut opts).map_err(|refused| {
+            let code = refused.token_code;
+            self.refusal(code, 400, refused.token_error, &refused.why)
+        })?;
+        self.issue_admitted(issuing, opts).await
+    }
+
+    /// Whether the issuance policy lets this grant's tokens be issued, with
+    /// what it is asked about settled first.
+    fn admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        opts: &mut Mint,
+    ) -> Result<(), crate::issuance::Refused> {
         let declared = issuing
             .flows
             .as_ref()
@@ -2853,9 +2874,9 @@ impl TokenEndpoint {
         // Before the policy is asked: a role may be held by an
         // authenticated application alone.
         opts.client_authenticated = issuing.observed_authenticated;
-        opts.device = self.device_of(issuing, &opts, "");
+        opts.device = self.device_of(issuing, opts, "");
         let subject = opts.issuance_subject();
-        if let Err(refused) = crate::issuance::check_tokens(
+        crate::issuance::check_tokens(
             self.issuance.as_ref(),
             &crate::issuance::Question {
                 kind: crate::issuance::kind::ACCESS_TOKEN,
@@ -2872,14 +2893,15 @@ impl TokenEndpoint {
                 device: &opts.device,
             },
             opts.with_refresh,
-        ) {
-            return Err(self.refusal(
-                refused.token_code,
-                400,
-                refused.token_error,
-                &refused.why,
-            ));
-        }
+        )
+    }
+
+    /// What `issue()` does once the policy has permitted it.
+    async fn issue_admitted(
+        &self,
+        issuing: &Issuing<'_>,
+        mut opts: Mint,
+    ) -> Result<Json, Answer> {
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -3067,7 +3089,10 @@ impl TokenEndpoint {
         let opts = &Mint {
             scope: scope.clone(),
             resources,
-            most_s: life,
+            most_s: [life, opts.cap_s.map(|cap| cap as f64)]
+                .into_iter()
+                .flatten()
+                .reduce(f64::min),
             ..opts.clone()
         };
         if opts.x5t.is_empty() {
@@ -3839,6 +3864,8 @@ struct Mint {
     grant_details: Json,
     /// The longest its details let the access token live, in seconds.
     most_s: Option<f64>,
+    /// The longest the grant lets it live, in seconds.
+    cap_s: Option<i64>,
     /// The registered device the request proved, `Null` for none.
     device: Json,
     /// Native SSO's secret: the one the second application exchanged.

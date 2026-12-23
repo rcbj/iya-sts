@@ -453,6 +453,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetGnapMonitor
         | Operation::RevokeGnapGrant
         | Operation::DeleteGnapResourceSet
+        | Operation::GetUma
+        | Operation::GetUmaMonitor
+        | Operation::EnableUmaResourceServer
+        | Operation::DisableUmaResourceServer
+        | Operation::SetUmaOwnsResources
+        | Operation::DeleteUmaResource
+        | Operation::RevokeUmaRpt
+        | Operation::ShareUmaResource
+        | Operation::UnshareUmaResource
+        | Operation::ApproveUmaRequest
+        | Operation::RefuseUmaRequest
         | Operation::GetVerifierRequest
         | Operation::SelectRequestedClaims
         | Operation::AddRequestedClaim
@@ -631,6 +642,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
+        | "/admin-api/uma/:action"
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"

@@ -1166,6 +1166,7 @@ impl Stack {
                 signals: signals.clone(),
                 custom: custom.clone(),
                 gnap,
+                uma: Default::default(),
                 devices: devices.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
@@ -1249,6 +1250,7 @@ impl Stack {
                 kerberos: logout_kerberos.clone(),
                 grants: oauth.tokens.grants.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
+                uma: Some(Arc::new(oauth.uma.clone())),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));

@@ -365,6 +365,16 @@ impl Bag {
 pub struct XacmlError {
     pub status: StatusCode,
     pub message: String,
+    /// The attribute a policy requires and nobody sent, where that is why.
+    pub missing: Option<Box<MissingAttribute>>,
+}
+
+/// The attribute a designator requires (`MustBePresent`) and found nowhere:
+/// what an enforcement point may ask for and come back with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingAttribute {
+    pub category: String,
+    pub attribute_id: String,
 }
 
 impl XacmlError {
@@ -372,13 +382,24 @@ impl XacmlError {
         XacmlError {
             status: StatusCode::MissingAttribute,
             message: message.into(),
+            missing: None,
         }
+    }
+
+    /// The same, saying which attribute it is.
+    pub fn naming(mut self, category: &str, attribute_id: &str) -> XacmlError {
+        self.missing = Some(Box::new(MissingAttribute {
+            category: category.to_string(),
+            attribute_id: attribute_id.to_string(),
+        }));
+        self
     }
 
     pub fn syntax(message: impl Into<String>) -> XacmlError {
         XacmlError {
             status: StatusCode::SyntaxError,
             message: message.into(),
+            missing: None,
         }
     }
 
@@ -386,6 +407,7 @@ impl XacmlError {
         XacmlError {
             status: StatusCode::ProcessingError,
             message: message.into(),
+            missing: None,
         }
     }
 }

@@ -53,6 +53,7 @@ rustix.workspace = true
 indexmap.workspace = true
 sts-credentials.workspace = true
 sts-gnap.workspace = true
+sts-uma.workspace = true
 serde.workspace = true
 jsonschema.workspace = true
 sts-kdc.workspace = true

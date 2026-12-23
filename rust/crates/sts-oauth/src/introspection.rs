@@ -29,8 +29,11 @@
 //! Token or anything else this realm signed `unsupported_token_type`, and a
 //! token that does not verify is answered 200 with nothing revoked.
 //!
-//! NOT PORTED, and how this answers meanwhile: UMA's gate (`uma_gate.ts`:
-//! a PCT, a permission ticket's `permissions`), opaque access tokens (#501,
+//! User-Managed Access answers first for a caller that holds one of its
+//! protection API tokens, and for its own claims tokens at revocation
+//! (`token_endpoint/uma.rs`).
+//!
+//! NOT PORTED, and how this answers meanwhile: opaque access tokens (#501,
 //! off by default: a handle is inactive), the per-client view of RFC 9396
 //! `authorization_details`, a named server's advertised authentication
 //! methods (the default advertises every method), and an x5c in a JWT
@@ -43,6 +46,7 @@ use crate::answer::{Answer, Body};
 use crate::bcp::{self, Question};
 use crate::client_auth::{MethodHints, PeerCertificate, Presented, Verified};
 use crate::grant_signals::Act;
+use crate::token_endpoint::uma::{Introspected, RevokedPct};
 use crate::token_endpoint::{client_from, TokenEndpoint};
 
 /// `introspection_jwt.MEDIA_TYPE`.
@@ -60,6 +64,8 @@ pub struct EndpointAsk {
     pub base: String,
     pub authorization: String,
     pub accept: String,
+    /// The `DPoP` header, where one was sent.
+    pub dpop: Option<String>,
     pub body: String,
     pub address: String,
     pub peer: Option<PeerCertificate>,
@@ -128,6 +134,36 @@ pub fn wants_jwt(accept: &str) -> bool {
         }
     }
     best.is_none_or(|json| *named >= json)
+}
+
+/// `presentedClientIds()` where it is one: the client a request names in one
+/// place, or `""` where it names none or names it twice.
+fn one_client_id(ask: &EndpointAsk, body: &Map<String, Json>) -> String {
+    let sent = client_from(&ask.authorization, body);
+    let mut named = Vec::new();
+    if sent.basic {
+        named.push(sent.client_id);
+    }
+    named.push(s(body.get("client_id")));
+    let assertion = s(body.get("client_assertion"));
+    if assertion.split('.').count() == 3 {
+        match crate::js::segment_json(&assertion, 1) {
+            Ok(claims) => named.push(s(claims.get("sub"))),
+            Err(e) => tracing::debug!("an assertion names nobody: {e}"),
+        }
+    }
+    named.retain(|one| !one.is_empty());
+    match named.as_slice() {
+        [one] => one.clone(),
+        _ => String::new(),
+    }
+}
+
+/// An answer in JSON.
+fn plain(answer: &Json) -> Answer {
+    let mut a = Answer::new(200, Body::Raw(answer.to_string()));
+    a.set("Content-Type", "application/json; charset=utf-8");
+    a
 }
 
 impl TokenEndpoint {
@@ -429,6 +465,15 @@ impl TokenEndpoint {
                 ));
             }
         }
+        let token = s(body.get("token"));
+        if let Some(uma) = self.uma.get().filter(|uma| uma.offered()) {
+            let asked = || self.introspection_of(&token);
+            match uma.introspect(ask, &asked).await {
+                Introspected::NotOurs => {}
+                Introspected::Said(answer) => return finish(plain(&answer)),
+                Introspected::Refused(answer) => return finish(answer),
+            }
+        }
         let mut client_id = client_from(&ask.authorization, &body).client_id;
         let mut authenticated = false;
         if jwt || !self.mode.opens_introspection() {
@@ -480,7 +525,7 @@ impl TokenEndpoint {
                 Err(a) => return finish(a),
             }
         }
-        let mut answer = self.introspection_of(&s(body.get("token")));
+        let mut answer = self.introspection_of(&token);
         if authenticated
             && answer.get("active") == Some(&Json::Bool(true))
             && !self.intended_for(&answer, &client_id, &ask.base)
@@ -495,10 +540,24 @@ impl TokenEndpoint {
             );
             answer = json!({ "active": false });
         }
+        if let Some(uma) = self.uma.get().filter(|uma| uma.offered()) {
+            // A caller that proved nothing is taken at the name its request
+            // carries once, and at none where it carries several.
+            let named = if authenticated {
+                client_id.clone()
+            } else {
+                one_client_id(ask, &body)
+            };
+            let held = (!named.is_empty())
+                .then(|| uma.permissions_for(&answer, &named))
+                .flatten();
+            if let (Some(held), Json::Object(all)) = (held, &mut answer) {
+                all.shift_remove("scope");
+                all.insert("permissions".into(), held);
+            }
+        }
         if !jwt {
-            let mut a = Answer::new(200, Body::Raw(answer.to_string()));
-            a.set("Content-Type", "application/json; charset=utf-8");
-            return finish(a);
+            return finish(plain(&answer));
         }
         let mut registered = self.clients.client_config_of(&client_id);
         if let Json::Object(m) = &mut registered {
@@ -745,6 +804,22 @@ impl TokenEndpoint {
         } else {
             ""
         };
+        if let Some(uma) = self.uma.get() {
+            let by = caller.identified.then_some(caller.client_id.as_str());
+            match uma.revoke_pct(&token, by) {
+                RevokedPct::NotFound => {}
+                RevokedPct::Gone => return ok(),
+                RevokedPct::Anothers => {
+                    return finish(self.refusal(
+                        codes::STS_UMA_0218,
+                        400,
+                        "invalid_grant",
+                        "RFC 7009 section 2.1: this persisted claims token \
+                         was issued to another client. Nothing was revoked.",
+                    ))
+                }
+            }
+        }
         if let Some(done) = self.device_secret_revoked(&token, named).await {
             return done.map_or_else(finish, |()| ok());
         }

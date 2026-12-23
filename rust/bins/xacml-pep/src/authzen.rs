@@ -1242,6 +1242,7 @@ impl Pep {
                         "The root policy the PDP sent would not load here."
                             .to_string(),
                     ),
+                    missing: None,
                 },
                 obligations: Vec::new(),
                 advice: Vec::new(),
@@ -1804,6 +1805,7 @@ mod tests {
             status: Status {
                 code: sts_xacml::model::StatusCode::Ok,
                 message: None,
+                missing: None,
             },
             obligations: Vec::new(),
             advice: Vec::new(),

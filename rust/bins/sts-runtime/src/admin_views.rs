@@ -242,6 +242,7 @@ pub struct Views {
     pub persistence: Arc<sts_store::persistence::Persistence>,
     /// A person's GNAP grants, from that family.
     pub gnap: crate::family_gnap::Seam,
+    pub uma: crate::family_uma::Seam,
 }
 
 /// What `auditView()` reads from outside the log, for one request: the
@@ -1804,6 +1805,7 @@ impl Views {
             out["gnapGrantsPaging"] = gnap["paging"].clone();
             out["gnapGrantsCells"] = gnap["cells"].clone();
         }
+        out["uma"] = json!(self.uma.person_view(&key));
         let sessions = self.session_rows_for(&key)?;
         let tokens = self.tokens_held_by(&key);
         person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);

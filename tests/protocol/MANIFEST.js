@@ -3240,6 +3240,11 @@ const JOBS = [
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
     optIn: '444' },
+  // The uma.* settings (#444): twelve of the fifteen, each one acting on
+  // what a client, a resource owner or an administrator is answered (the
+  // other three are sts_uma_codes.js's).
+  { file: 'sts_uma_settings.js', browser: false, local: true,
+    optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
   // for a client declaring it (and refused one that does not), PAR required

@@ -182,7 +182,9 @@ impl Monitor {
         out
     }
 
-    fn rows(&self, realm: &str) -> Vec<Json> {
+    /// Every asker, with what was counted of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn rows(&self, realm: &str) -> Vec<Json> {
         surface::rows("askers")
             .iter()
             .map(|one| {

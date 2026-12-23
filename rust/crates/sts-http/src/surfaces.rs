@@ -724,7 +724,7 @@ const DESCRIPTION: &str = "/description.js";
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
 // the XACML family's client-certificate gate, so that family serves it
 // ([`SurfaceHost::description_script`]).
-const DESCRIBED: &[&str] = &["saml2", "saml11", "ssf", "scim", "spiffe"];
+const DESCRIBED: &[&str] = &["saml2", "saml11", "ssf", "scim", "spiffe", "uma"];
 
 /// The surfaces' stylesheets, held to Node's bytes by the harness.
 const STYLESHEETS: &[(&str, &str)] = &[
