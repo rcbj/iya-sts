@@ -31,16 +31,17 @@ const SCOPE = 'agw.read';
  *
  * @param base - the realm's base URL
  * @param more - scopes every client here may be issued besides `SCOPE`
+ * @param resource - the audience to use instead of the tool's own address
  * @returns the world: its people, its secrets and the ways to a token
  */
-async function world(base, more) {
+async function world(base, more, resource) {
   log.debug('Entering world(). ' + base);
   const stamp = kit.stamp();
   const scopes = [SCOPE].concat(more || []);
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
-  const audience = 'https://' + tool + '.example.com';
+  const audience = resource || 'https://' + tool + '.example.com';
   const redirect = 'https://' + web + '.example.com/callback';
   const username = 'agw-p-' + stamp;
   const password = 'Agent-' + kit.stamp() + '-9a!B';

@@ -113,7 +113,9 @@ function claimsOf(token) {
 
 async function walk() {
   log.debug('Entering walk().');
-  const world = await exchangeKit.world(SITE, [SCIM]);
+  // SCIM takes a token addressed to this realm and no other.
+  const world = await exchangeKit.world(SITE, [SCIM],
+    SITE + '/resource');
   await provisioning(world.username);
   const scope = [exchangeKit.SCOPE, SCIM];
   const own = await world.signIn(SCIM);
@@ -162,21 +164,16 @@ async function walk() {
     return scim('DELETE', '/Groups/' + id, token);
   }, denied);
   job.check('3. and deletes none of it', function () {});
-  // An ordinary client exchanges that token onward: it is the client now,
-  // and the agent is only behind it in `act`.
+  // Nor is there a way round: an ordinary client cannot exchange that token
+  // for one of its own, on which the agent would only be behind it in `act`.
   const relay = await world.client('relay');
   const passed = await world.exchange(relay, token,
     { scope: scope.join(' ') });
-  assert.ok(exchangeKit.issued(passed), passed.text.slice(0, 400));
-  const onward = passed.json.access_token;
-  await kit.refusedAs(SITE, 'STS-AGENT-0004', function () {
-    return scim('PATCH', '/Groups/' + id, onward, change('on-' + STAMP));
-  }, denied);
-  job.check('3b. nor does a client that exchanged the agent\'s token',
+  job.check('3b. nor can another client exchange the agent\'s token onward',
     function () {
-      assert.strictEqual(claimsOf(onward).client_id, relay);
-      assert.ok(JSON.stringify(claimsOf(onward).act).indexOf(agent.urn) > 0,
-        JSON.stringify(claimsOf(onward)));
+      assert.strictEqual(passed.status, HttpStatus.BAD_REQUEST,
+        passed.text.slice(0, 400));
+      assert.ok(!passed.json.access_token);
     });
   const made = await scim('POST', '/Groups', token, {
     schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
