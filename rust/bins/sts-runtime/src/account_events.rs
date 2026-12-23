@@ -55,6 +55,21 @@ pub(crate) enum Change {
 /// yet be put back: it keeps what it is told and works on it later.
 pub(crate) trait Listener: Send + Sync {
     fn changed(&self, change: Change);
+    /// The events the portal took in about one person: `received`, and
+    /// `why`, the reasons nothing more arrives.
+    fn inbox_about(&self, person: &Holder<'_>) -> Json;
+    /// Whether RISC events of the account are shared, and the moves its
+    /// holder may make; `None` while RISC is off.
+    fn participation(&self, username: &str) -> Option<Json>;
+    /// `optOutMoved()`: the holder's own move.
+    fn move_participation(&self, username: &str, act: &str);
+}
+
+/// The person an event may be about.
+pub(crate) struct Holder<'a> {
+    pub username: &'a str,
+    pub sub: &'a str,
+    pub mail: &'a str,
 }
 
 /// The one place every register and the directory say it.
@@ -74,6 +89,27 @@ impl Signals {
     pub(crate) fn say(&self, change: Change) {
         if let Some(listener) = self.0.get() {
             listener.changed(change);
+        }
+    }
+
+    /// The person's own events; nothing, and nothing said of why, where no
+    /// family hears.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn inbox_about(&self, person: &Holder<'_>) -> Json {
+        self.0.get().map_or(Json::Null, |l| l.inbox_about(person))
+    }
+
+    /// The person's participation in RISC.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn participation(&self, username: &str) -> Option<Json> {
+        self.0.get()?.participation(username)
+    }
+
+    /// The person's own move of it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn move_participation(&self, username: &str, act: &str) {
+        if let Some(listener) = self.0.get() {
+            listener.move_participation(username, act);
         }
     }
 }

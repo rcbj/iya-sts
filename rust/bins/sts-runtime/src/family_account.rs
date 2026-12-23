@@ -23,6 +23,7 @@ mod passkeys;
 mod person;
 mod resources;
 mod secrets;
+mod signals;
 
 use std::sync::Arc;
 
@@ -596,6 +597,8 @@ impl AccountPorts for Account {
             "answerDeviceRequest" => self.answer_device(asked),
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getSecurityActivity" => self.security_activity(asked),
+            "moveRiscParticipation" => self.move_participation(asked),
             "getSignInRequests" => self.sign_in_requests(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),

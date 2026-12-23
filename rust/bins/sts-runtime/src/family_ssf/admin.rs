@@ -1048,17 +1048,10 @@ impl Here {
 
     // ---- /admin-api/signals -----------------------------------------------
 
-    // `signalsJson()`: the console's own inbox.
-    fn signals_view(&self, asked: &Asked<'_>, console: &Surface) -> Json {
-        let rows: Vec<Json> = self
-            .stores
-            .inbox_of(console.id)
-            .iter()
-            .rev()
-            .map(|(_, entry)| console::describe_entry(entry))
-            .collect();
-        let total = rows.len();
-        let record = self.stream_of(console);
+    /// `signals.status(surfaceId)`, with `held` events in its inbox.
+    #[tracing::instrument(level = "debug", skip(self, surface))]
+    pub(super) fn status_of(&self, surface: &Surface, held: usize) -> Json {
+        let record = self.stream_of(surface);
         let feed = record.as_ref().map(|record| {
             let id = field(record, "stream_id");
             Feed {
@@ -1073,13 +1066,26 @@ impl Here {
             }
         });
         let here = realm::current_id();
-        let status = console::surface_status(
+        console::surface_status(
             self.world(),
             &here,
-            console,
-            total,
+            surface,
+            held,
             feed.as_ref(),
-        );
+        )
+    }
+
+    // `signalsJson()`: the console's own inbox.
+    fn signals_view(&self, asked: &Asked<'_>, console: &Surface) -> Json {
+        let rows: Vec<Json> = self
+            .stores
+            .inbox_of(console.id)
+            .iter()
+            .rev()
+            .map(|(_, entry)| console::describe_entry(entry))
+            .collect();
+        let total = rows.len();
+        let status = self.status_of(console, total);
         let wanted = one_of(asked, "sigq").to_lowercase();
         let members = [
             "name",

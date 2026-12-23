@@ -677,6 +677,7 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
     on.stop().await;
 }
 
+mod account_tests;
 mod change_tests;
 mod claim_tests;
 mod door_tests;

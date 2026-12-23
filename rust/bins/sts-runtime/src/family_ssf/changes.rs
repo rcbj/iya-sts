@@ -29,6 +29,7 @@ use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_compromised, CertificateNames,
 };
+use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
@@ -38,7 +39,7 @@ use super::here::Here;
 use super::observe::{Emitted, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
-use crate::account_events::{Change, Listener};
+use crate::account_events::{Change, Holder, Listener};
 
 const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
                          operation's that changed it";
@@ -335,6 +336,26 @@ impl Listener for Hearing {
             }),
         };
         here.told(due);
+    }
+
+    fn inbox_about(&self, person: &Holder<'_>) -> Json {
+        let about = About {
+            username: person.username.to_string(),
+            sub: person.sub.to_string(),
+            mail: person.mail.to_string(),
+        };
+        let ssf = self.0.upgrade();
+        ssf.map_or(Json::Null, |ssf| ssf.inbox_about(&about))
+    }
+
+    fn participation(&self, username: &str) -> Option<Json> {
+        self.0.upgrade()?.participation(username)
+    }
+
+    fn move_participation(&self, username: &str, act: &str) {
+        if let Some(ssf) = self.0.upgrade() {
+            ssf.move_participation(username, act);
+        }
     }
 }
 

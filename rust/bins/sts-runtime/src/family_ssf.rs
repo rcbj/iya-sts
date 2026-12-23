@@ -27,6 +27,7 @@
 //!   administrator sets, and every write of a person's entry do
 //!   (`changes.rs`).
 
+mod account;
 mod admin;
 mod changes;
 mod dial;
