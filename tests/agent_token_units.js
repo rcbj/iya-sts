@@ -34,6 +34,7 @@ const applications = require('../common/applications');
 const agents = require('../common/agents');
 const delegations = require('../common/agent_delegations');
 const hosts = require('../common/agent_hosts');
+const hostSessions = require('../common/agent_host_sessions');
 const sessions = require('../common/agent_sessions');
 const correlation = require('../common/agent_correlation');
 const projection = require('../common/agent_projection');
@@ -121,6 +122,7 @@ async function exchanges(t, w) {
   const got = [];
   for (const unit of units) {
     got.push(await writeScope.run(unit, function () {
+      hostSessions.acting(w.client, true, 'client_secret_post');
       return w.server.projectTokenExchange({
         grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
         clientId: w.client, scope: SCOPE, audiences: [AUDIENCE],
@@ -168,6 +170,9 @@ async function exchanges(t, w) {
   const bound = projection.deps.exchanges.get('subject-1');
   t.check(!!bound && bound.sessionId === id, 'C. and the token the two ' +
     'presented is still bound to it', JSON.stringify(bound));
+  const at = hosts.latestSession(hosts.hostForClient(w.client));
+  t.check(!!at && at.live === true, 'C. so is the host\'s session it opened',
+    JSON.stringify(at));
   // A level two of them read is one event, and does not go with either.
   const pair = open(2, 'level');
   pair.forEach(function (unit) {

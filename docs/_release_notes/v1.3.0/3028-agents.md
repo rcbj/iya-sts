@@ -99,6 +99,11 @@ process at once. Introspection leaves out a scope the person has since lost.
 A hold on one person's agents at a host no longer stops
 another person's agents there.
 
+An agent host's session opens when the host's own client authenticates, and
+the metrics page and `GET /admin-api/metrics` now count what agents do, for
+the realm and for each host session. **An operator of a host can no longer
+change its roles**, and a client id can belong to one host only.
+
 **What an agent may do is decided by an XACML policy of the realm**,
 `agent-authorization`, on top of its delegation. An AuthZEN question about an
 agent reads the delegation, the session, the lifecycle, the host, the risk and

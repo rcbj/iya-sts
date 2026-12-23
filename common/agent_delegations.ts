@@ -98,7 +98,7 @@
 // here.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import realms = require('./realms');
 import AgentDelegationIndex = require('./agent_delegation_index');
@@ -2110,7 +2110,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.save().");
     this.seq += 1;
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const row: Row = {
       id: id,
       dn: 'cn=' + id + ',ou=delegations',
@@ -2135,6 +2135,7 @@ class AgentDelegations {
     this.makeRoom(id);
     this.writeRow(row);
     this.follow('grant', row, by);
+    this.counted('delegationsRecorded', row);
     const out = {
       ok: true,
       authority: false,
@@ -2558,6 +2559,21 @@ class AgentDelegations {
   }
 
   /**
+   * Tells the statistics of a relationship made or ended (#3028).
+   *
+   * @param counter - which count
+   * @param row - the relationship
+   * @param once - its id, where two processes may both have ended it
+   */
+  private counted(counter: string, row: Row, once?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.counted(). " + counter);
+    require('./agent_metrics').record(counter,
+      [row.delegator, row.delegate], once);
+    log.debug("Leaving AgentDelegations.counted().");
+  }
+
+  /**
    * Stores revoked on this row and on every descendant. A missing id is
    * refused, and a register that cannot be read throws before anything is
    * stored. Calling it again leaves the rows revoked.
@@ -2588,6 +2604,7 @@ class AgentDelegations {
         next.status = 'revoked';
         this.writeRow(next);
         this.follow('revoke', next, by, root.id);
+        this.counted('delegationsRevoked', next, next.id);
         if (next.id === root.id) {
           current = next;
         }

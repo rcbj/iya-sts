@@ -29,6 +29,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
 const agents = require('../common/agents');
+const HttpStatus = require('../common/http_status');
 const api = require('../mgmt-api/agent_evidence_api');
 const portal = require('../portal/portal_agent_evidence');
 const page = require('../portal/web_agent_evidence');
@@ -177,7 +178,7 @@ function scopeList(t) {
     addresseeRole: 'operator'
   }), stranger).then(function () {
     const body = jsonOf(stranger);
-    t.check(stranger.statusCode === 403 && body &&
+    t.check(stranger.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(stranger) === WRITE_CODE && clean(stranger.body) &&
       uncached(stranger),
@@ -186,7 +187,8 @@ function scopeList(t) {
     return post(OFFER, fields(), writer);
   }).then(function () {
     const body = jsonOf(writer);
-    t.check(writer.statusCode !== 403 && writer.statusCode === 200 &&
+    t.check(writer.statusCode !== HttpStatus.FORBIDDEN &&
+      writer.statusCode === HttpStatus.OK &&
       body && body.ok === true && clean(writer.body) &&
       uncached(writer),
       'admin:write offers the link',
@@ -214,7 +216,7 @@ function bearer(t) {
     authorization: 'Bearer ' + weak
   }).then(function () {
     const body = jsonOf(read);
-    t.check(read.statusCode === 403 && body &&
+    t.check(read.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(read) === WRITE_CODE && clean(read.body) &&
       uncached(read),
@@ -225,7 +227,7 @@ function bearer(t) {
     });
   }).then(function () {
     const body = jsonOf(garbage);
-    t.check(garbage.statusCode === 403 && body &&
+    t.check(garbage.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(garbage) === WRITE_CODE && clean(garbage.body) &&
       uncached(garbage),
@@ -320,7 +322,7 @@ async function holders(t) {
     const res = asCaller(made[what], ['admin:read']);
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 200 && body && body.ok === true &&
+    t.check(res.statusCode === HttpStatus.OK && body && body.ok === true &&
       clean(res.body) && uncached(res),
       'the ' + what + ' offers without admin:write',
       'status=' + res.statusCode);
@@ -335,7 +337,8 @@ async function holders(t) {
   for (const [who, res] of barred) {
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 403 && body && body.ok === false &&
+    t.check(res.statusCode === HttpStatus.FORBIDDEN && body &&
+      body.ok === false &&
       sentence(body) === NEEDS_WRITE && codeOf(res) === WRITE_CODE &&
       clean(res.body) && uncached(res),
       who + ' is not an owner or an operator',
@@ -349,7 +352,8 @@ async function opened(t) {
   log.debug('Entering opened().');
   const res = response();
   await post(OFFER, fields(), res);
-  t.equal(res.statusCode, 200, '1. a request with no token offers one');
+  t.equal(res.statusCode, HttpStatus.OK,
+    '1. a request with no token offers one');
   log.debug('Leaving opened().');
 }
 
@@ -382,7 +386,8 @@ async function refusals(t) {
     const res = asCaller(made.stranger, ['admin:write']);
     await post(OFFER, fields(over), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 400 && body && body.ok === false &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST && body &&
+      body.ok === false &&
       codeOf(res) === code && clean(res.body) && uncached(res) &&
       res.body.indexOf(MAILBOX) < 0,
     '2. ' + what + ' is refused',
@@ -391,7 +396,7 @@ async function refusals(t) {
   t.equal(sent.length, mailed, '2. and nothing was mailed');
   const res = asCaller(made.stranger, ['admin:write']);
   await post(OFFER, fields(), res);
-  t.check(res.statusCode === 200 && sent.length === mailed + 1 &&
+  t.check(res.statusCode === HttpStatus.OK && sent.length === mailed + 1 &&
     Object.keys(jsonOf(res)).sort().join() === 'expiresAt,offerId,ok' &&
     res.body.indexOf(lastToken()) < 0,
   '2. an offer answers its id and its expiry, and not the token', res.body);
@@ -430,7 +435,7 @@ function door() {
     })[0];
     const read = method === 'POST' ? op.body.safeParse(given || {}) :
       { success: true, data: {} };
-    last = { status: 400, body: null, code: 'the model' };
+    last = { status: HttpStatus.BAD_REQUEST, body: null, code: 'the model' };
     if (read.success) {
       await op.handler({ headers: method === 'GET' && given ?
         { 'x-link-token': given } : {} }, {},
@@ -456,14 +461,15 @@ async function answering(t, ask) {
   await post(OFFER, fields(), asCaller(made.stranger, ['admin:write']));
   const token = lastToken();
   const shown = await ask(made.owner, 'GET', token);
-  t.check(shown.status === 200 && shown.body.agent === made.agent &&
+  t.check(shown.status === HttpStatus.OK && shown.body.agent === made.agent &&
     shown.body.credentials.length === 1 && shown.body.token === token,
   '4. the page says what the link asks for', JSON.stringify(shown));
   const barred = [
-    ['no link', made.owner, '', 400, 'STS-AGENT-0267'],
-    ['a guess', made.owner, 'guess', 400, 'STS-AGENT-0268'],
-    ['somebody else', made.stranger, token, 403, 'STS-AGENT-0270'],
-    ['nobody', '', token, 403, 'STS-AGENT-0270']
+    ['no link', made.owner, '', HttpStatus.BAD_REQUEST, 'STS-AGENT-0267'],
+    ['a guess', made.owner, 'guess', HttpStatus.BAD_REQUEST, 'STS-AGENT-0268'],
+    ['somebody else', made.stranger, token, HttpStatus.FORBIDDEN,
+      'STS-AGENT-0270'],
+    ['nobody', '', token, HttpStatus.FORBIDDEN, 'STS-AGENT-0270']
   ];
   for (const [what, who, given, status, code] of barred) {
     const said = await ask(who, 'GET', given);
@@ -477,7 +483,8 @@ async function answering(t, ask) {
   for (const extra of [{ expiresInDays: 0 }, { expiresInDays: 366 },
     { text: '' }]) {
     t.equal((await ask(made.owner, 'POST', answerOf(token, extra))).status,
-      400, '4. ' + Object.keys(extra)[0] + ' has its bounds');
+      HttpStatus.BAD_REQUEST,
+      '4. ' + Object.keys(extra)[0] + ' has its bounds');
   }
   const text = 'our own build ' + made.agent;
   const done = await ask(made.owner, 'POST', answerOf(token,
@@ -485,14 +492,15 @@ async function answering(t, ask) {
   const held = agents.list({ agent: made.agent }).agent.attestations;
   const days = held.length ?
     (Date.parse(held[0].expiresAt) - Date.now()) / 86400000 : 0;
-  t.check(done.status === 200 && done.body.view.submitted === true &&
+  t.check(done.status === HttpStatus.OK && done.body.view.submitted === true &&
     held.length === 1 && held[0].digest === nodeCrypto.createHash('sha256')
       .update(text, 'utf8').digest('hex') && days > 6.9 && days <= 7 &&
     JSON.stringify(done).indexOf(text) < 0,
   '4. what the person wrote is recorded as its digest',
   JSON.stringify([done, held]));
   const again = await ask(made.owner, 'POST', answerOf(token));
-  t.check(again.status === 400 && again.code === 'STS-AGENT-0272',
+  t.check(again.status === HttpStatus.BAD_REQUEST &&
+    again.code === 'STS-AGENT-0272',
     '4. once', JSON.stringify(again));
   log.debug('Leaving answering().');
 }
@@ -513,7 +521,8 @@ async function unreadable(t, ask) {
     } });
   await rows[1].handler({ headers: {} }, {}, { username: made.owner },
     { body: answerOf(token) });
-  t.check(said && said.status === 503 && said.code === 'STS-AGENT-0273',
+  t.check(said && said.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    said.code === 'STS-AGENT-0273',
     '5. the page refuses when the link cannot be read',
     JSON.stringify(said));
   const Api = api.AgentEvidenceApi;
@@ -522,9 +531,10 @@ async function unreadable(t, ask) {
   const res = asCaller(made.owner, ['admin:write']);
   await offering.offer({ headers: { 'content-type': 'application/json' },
     body: JSON.stringify(fields()) }, res);
-  t.check(res.statusCode === 503 && codeOf(res) === 'STS-AGENT-0273' &&
+  t.check(res.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
+    codeOf(res) === 'STS-AGENT-0273' &&
     clean(res.body), '5. and so does the offer', res.body);
-  t.equal((await ask(made.owner, 'GET', token)).status, 200,
+  t.equal((await ask(made.owner, 'GET', token)).status, HttpStatus.OK,
     '5. and the link is still there');
   log.debug('Leaving unreadable().');
 }

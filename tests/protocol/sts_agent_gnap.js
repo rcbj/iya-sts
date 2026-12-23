@@ -32,6 +32,10 @@
 //    anything in it.
 // 9. A hold on the person's agents at the host stops the derivation and the
 //    rotation for that person, and neither for another person.
+// 10. What the person approved for the agent's client before is remembered
+//    while the delegation lives, and does not stand in for it afterwards.
+// 11. A request that waits for the person on their portal, who is not there,
+//    is not approved there without the delegation, and is with it.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
@@ -41,6 +45,8 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./gnap_chain_kit.js');
+const flow = require('./gnap_flow.js');
+const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
 
 let appconfig;
@@ -71,7 +77,8 @@ function denied(r) {
   log.debug('Entering denied().');
   const error = r.json && r.json.error;
   log.debug('Leaving denied().');
-  return r.status >= 400 && !!error && !(r.json || {}).access_token;
+  return r.status >= HttpStatus.BAD_REQUEST && !!error &&
+    !(r.json || {}).access_token;
 }
 
 function deriving(G, cast, value, session) {
@@ -259,7 +266,7 @@ async function assertion(G, cast) {
   });
   job.check('7. nor is an answer taken once the delegation is gone',
     function () {});
-  const held = await delegate();
+  let held = await delegate();
   const given = await ask();
   job.check('7. with one, the approval is issued on it', function () {
     assert.ok((given.released || {}).access_token,
@@ -273,6 +280,26 @@ async function assertion(G, cast) {
       assert.strictEqual(about.json.situation, 'agent-for-person');
       assert.strictEqual((about.json.act || {}).sub, agent.urn, about.text);
     });
+  // The same request again, as far as the approval page's own answer.
+  const again = async function () {
+    const r = await cast.webapp.client.send('POST', G.h.GRANT, {
+      json: G.h.grantBody(cast.webapp.client, {
+        access_token: { access: chain.rightsFor(cast, cast.gateway) } }) });
+    return (await G.h.reachApproval(G.h.browser(), r.json.interact.redirect,
+      cast.user)).page;
+  };
+  const followed = await again();
+  await undo(held);
+  await kit.refusedAs(G.base, 'STS-AGENT-0398', again, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && !r.location;
+  });
+  job.check('10. a remembered approval needs the delegation still',
+    function () {
+      assert.ok(followed.status === HttpStatus.SEE_OTHER &&
+        /interact_ref=/.test(followed.location), 'the approval was not ' +
+        'remembered: ' + followed.status + ' ' + followed.location);
+    });
+  held = await delegate();
   // Something happens between the approval and the continuation.
   const between = function (act) {
     const late = Object.create(cast.webapp.client);
@@ -303,6 +330,66 @@ async function assertion(G, cast) {
     function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
   log.debug('Leaving assertion().');
+}
+
+// In a realm of its own: the setting is the realm's. Last, because a second
+// harness takes over the keys the first one registers.
+async function absentOwner(root) {
+  log.debug('Entering absentOwner().');
+  const id = TAG.replace(/[^a-z0-9]/g, '').slice(0, 30);
+  await kit.admin(root, '/realms/create', { id: id,
+    domain: id + '.example.net', name: 'agent GNAP (#3028)',
+    overrides: { 'mail.transport': 'off', 'gnap.ownerApproval': true } });
+  const base = root + '/realm/' + id;
+  const cast = chain.castFor('ro' + TAG);
+  const h = flow.harness({ base: root, realm: id, password: cast.password,
+    log: log });
+  cast.tiers.forEach(function (tier) {
+    h.noteJobKey({ fields: { gnapKey: JSON.stringify(
+      tier.client.keyObject()) } });
+  });
+  await chain.provisionCast({ base: base, api: base + '/admin-api', h: h },
+    cast, { webapp1: DELEGATES }, { finish: h.FINISH });
+  const person = await kit.personDn(base, cast.user);
+  const client = cast.webapp.client;
+  const agent = await kit.agent(base, cast.user, cast.webapp.identifier,
+    'gnap absent ' + TAG);
+  await kit.host(base, person, cast.webapp.identifier);
+  // No way to reach the person through the client, so it waits for them.
+  const asked = await client.send('POST', h.GRANT, { json: {
+    client: { key: client.keyObject() },
+    access_token: { access: chain.rightsFor(cast, cast.gateway) },
+    user: { sub_ids: [{ format: 'email',
+      email: cast.user + '@suite.example.test' }] } } });
+  assert.ok(asked.json && asked.json.continue && !asked.json.access_token,
+    asked.status + ' ' + asked.text.slice(0, 400));
+  const portal = await portalSignin.signInToThePortal(base, cast.user, null,
+    { password: cast.password });
+  const page = await portal.page('/portal/ciba');
+  const waiting = ((page.json && page.json.gnap) || [])[0];
+  assert.ok(waiting, JSON.stringify(page.json).slice(0, 400));
+  const approve = async function () {
+    const r = await portal.act('/portal/ciba', { action: 'gnap-approve',
+      id: waiting.id, shown: waiting.shown,
+      right: waiting.rights.map(function (one) {
+        return one.field;
+      }) });
+    return { status: r.status, json: r.json || {},
+             text: JSON.stringify(r.json) };
+  };
+  await kit.refusedAs(base, 'STS-AGENT-0398', approve, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.ok !== true;
+  });
+  await kit.delegate(base, person, agent.urn, person, { scopes: ['read'],
+    heldScopes: ['read'], audiences: [cast.gateway.uri] });
+  const given = await approve();
+  job.check('11. an absent owner\'s answer on the portal needs the ' +
+    'delegation', function () {
+    assert.ok(given.status === HttpStatus.OK && given.json.ok === true,
+      given.status + ' ' + given.text.slice(0, 400));
+  });
+  await kit.admin(root, '/realms/remove', { id: id });
+  log.debug('Leaving absentOwner().');
 }
 
 async function test() {
@@ -419,7 +506,8 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 25, 'only ' + job.checks + ' checks ran');
+  await absentOwner(G.base);
+  assert.ok(job.checks >= 27, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
