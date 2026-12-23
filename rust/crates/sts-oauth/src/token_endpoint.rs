@@ -1378,6 +1378,31 @@ impl TokenEndpoint {
         } else {
             issuing.client.client_id.clone()
         };
+        // Recorded as a client rather than a person: these tokens have a
+        // subject and are in the token register, so the page of who signed
+        // in knows the name as well.
+        if let Some(records) = &self.records {
+            let proved = if issuing.observed_authenticated {
+                let method = match issuing.observed_method.as_str() {
+                    "" => "client authentication",
+                    method => method,
+                };
+                format!("its credential ({method}) was verified.")
+            } else {
+                "no client credential was verified.".to_string()
+            };
+            records.record_authentication(
+                &json!({
+                    "presented": id, "protocol": "OAuth 2.0",
+                    "method": "client_credentials", "isClient": true,
+                    "sub": id, "client_id": issuing.client.client_id,
+                    "note": format!("A client authenticating as itself. No \
+                        human and no browser is behind this token, and \
+                        {proved}"),
+                }),
+                None,
+            );
+        }
         let subject = if self.bcp_mode().enabled {
             format!("urn:sts:client:{}", id)
         } else {

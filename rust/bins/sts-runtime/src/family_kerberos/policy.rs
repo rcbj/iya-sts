@@ -446,7 +446,7 @@ impl Policies {
     }
 
     /// `authn.roleChoiceOwed()`: whether this session still owes a choice.
-    // Its span is the one below.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
         crate::family_issuance::role_choice_owed(
             &self.eligibility,

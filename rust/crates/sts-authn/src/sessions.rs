@@ -1761,9 +1761,13 @@ impl Sessions {
         }));
         stats = js::assign(&stats, &Self::stats_extra(detail));
         stats.insert("sessionId".into(), json!(session_id));
-        self.deps
-            .records
-            .record_authentication(&Value::Object(stats), request);
+        // `recorded`: the door wrote this authentication's row itself, with
+        // its own protocol and method (WS-Trust's requester).
+        if stats.shift_remove("recorded") != Some(json!(true)) {
+            self.deps
+                .records
+                .record_authentication(&Value::Object(stats), request);
+        }
         let user = self.deps.people.user_for(username);
         if !js::truthy(user.get("sub"))
             && authenticated
@@ -2198,9 +2202,13 @@ impl Sessions {
         );
         stats = js::assign(&stats, &Self::stats_extra(detail));
         stats.insert("sessionId".into(), json!(id));
-        self.deps
-            .records
-            .record_authentication(&Value::Object(stats), request);
+        // `recorded`: the door wrote this authentication's row itself, with
+        // its own protocol and method (WS-Trust's requester).
+        if stats.shift_remove("recorded") != Some(json!(true)) {
+            self.deps
+                .records
+                .record_authentication(&Value::Object(stats), request);
+        }
         let application = js::or_empty(detail.get("application"));
         let count = s["events"].as_array().map_or(0, Vec::len) as f64
             + js::number_or_zero(s.get("eventsDropped"));

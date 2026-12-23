@@ -701,6 +701,14 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
+        "crates/sts-registers/src/cascade.rs|selected_for",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
+        "crates/sts-registers/src/roles.rs|selected_roles_of",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|credential_compromised",
         "its answer is whether anybody hears, and nobody does",
     ),

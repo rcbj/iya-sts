@@ -524,7 +524,7 @@ impl Issuance {
     }
 
     /// `authn.roleChoiceOwed(session, application)`, of this realm.
-    // Its span is the one below.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
         role_choice_owed(&self.eligibility, session, application)
     }

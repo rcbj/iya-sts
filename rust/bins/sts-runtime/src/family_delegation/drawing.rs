@@ -86,6 +86,7 @@ pub struct Drawn {
 // Hot paths, all the helpers below (each word of a picture): no span.
 
 /// Node's `round()`: a coordinate to a tenth, as JavaScript writes it.
+// A hot path (each coordinate): no span.
 pub fn round(n: f64) -> f64 {
     (n * 10.0 + 0.5).floor() / 10.0 + 0.0
 }
