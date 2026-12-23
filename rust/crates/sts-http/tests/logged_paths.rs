@@ -38,6 +38,9 @@ impl Write for Captured {
     }
 }
 
+/// A request, and a word of the line that is written of it.
+type Asked<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a str);
+
 fn faults() -> &'static str {
     panic!("a fault of this test")
 }
@@ -74,8 +77,7 @@ async fn a_logged_path_has_no_handle_in_it() {
         [from_elsewhere[0], ("access-control-request-method", "POST")];
     let refused_value = format!("{pending}?a=%0d");
     let faulted = format!("/authn-api/consent/{HANDLE}");
-    // Each request, and a word of the line that is written of it.
-    let asked: [(&str, &str, &[(&str, &str)], &str); 5] = [
+    let asked: [Asked<'_>; 5] = [
         ("POST", &pending, &unreadable, "http: the request body of"),
         ("GET", &refused_value, &[], "validation: refused a request"),
         ("OPTIONS", &pending, &preflight, "cors: the preflight for"),

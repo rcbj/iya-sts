@@ -363,11 +363,11 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     let digest = pwned_password_digest(KNOWN);
     assert_eq!(w.peer.asked(), [format!("/range/{}", &digest[..5])]);
     // The list in the service is asked before anybody else is.
-    let (status, no) = w.create("joe", "Password123!").await;
-    assert_eq!(status, 200, "joe");
-    if no["credentialError"].is_null() {
-        panic!("a listed password was set");
-    }
+    let (status, no) = w.create("joe", "Unbelievable").await;
+    assert_eq!(status, 200, "{no}");
+    let why = no["credentialError"].as_str().unwrap_or("");
+    assert!(why.contains("appeared in a data breach"), "{no}");
+    assert_eq!(w.peer.asked().len(), 1);
 
     // One the service lists with a count of zero, a decoy, is not breached.
     const DECOY: &str = "A-Decoy-Of-The-Padding-9!";
@@ -515,7 +515,13 @@ async fn a_breached_password_is_changed_at_the_sign_in() {
     let mut browser = Browser::new(&w.router, "");
     let (status, on) = browser.signs_in("emil", OLD).await;
     assert_eq!(status, 200, "{on}");
-    assert_ne!(who(&on), json!("password-change"), "{on}");
+    // It is changed all the same, being one an administrator chose; nothing
+    // is said of a breach.
+    assert_eq!(who(&on), json!("password-change"), "{on}");
+    let id = on["id"].as_str().unwrap().to_string();
+    let (_, view, _) = browser.asks("GET", step, &id, json!({})).await;
+    assert_eq!(view["view"]["username"], "emil", "{view}");
+    assert_eq!(view["view"]["notice"], "", "{view}");
     assert_eq!(w.peer.asked().len(), before);
     w.stack.stop().await;
 }
