@@ -367,6 +367,10 @@ async function checkTogether(t) {
             merge(copy(lost), copy(nodeA))),
           '1x. a loss reported while a credential is added stands',
           JSON.stringify(racing));
+  t.check(Cls.unsettled(racing).some(function (one) {
+    return one.ref === 'b';
+  }), '1x-ii. and that credential is known to be still live',
+          JSON.stringify(racing.lost));
   const again = copy(lost, { rev: 3, status: 'active', lost: null,
     previousLoss: lost.lost, credentials: [cred('d', 6)],
     removed: [{ kind: 'fido', ref: 'a', at: at(6) }] });
@@ -374,6 +378,40 @@ async function checkTogether(t) {
   t.check(back.status === 'active' && refs(back) === 'd',
           '1y. and a device registered again after a loss is in use, with ' +
           'none of its old credentials', JSON.stringify(back));
+  // A report that stopped half way, and a retirement that failed.
+  const s5 = 'tg5-' + RUN;
+  seed(CAROL, s5, 'Example Keys');
+  const stopped = new Cls(Cls.defaultDeps());
+  stopped.noteLossRecoveries = function () {
+    throw new Error('stopped');
+  };
+  await stopped.markLost({ key: 'example-keys/' + s5, actor: 'admin-' + RUN,
+                           via: 'admin' }).catch(function (e) {
+    log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
+  });
+  const half = tokens.byKey('example-keys/' + s5);
+  const renewed = seed(CAROL, s5, 'Example Keys Inc.');
+  t.check(half.status === 'lost' && renewed.ok &&
+          tokens.byKey('example-keys/' + s5).credentials.length ===
+            half.credentials.length + 1,
+          '1y-ii. A DEVICE REGISTERED AGAIN KEEPS WHAT ITS LOSS NEVER ' +
+          'RETIRED, so the next report finds it', JSON.stringify(
+            [half, renewed]));
+  const e5 = make();
+  let works = false;
+  e5.own.registerRetirer('hotp', { label: 'HOTP secret',
+    retire: function () {
+      return works ? { ok: true } : { ok: false, why: 'not now' };
+    } });
+  const tried = await e5.own.markLost({ key: 'example-keys/' + s5,
+    actor: 'admin-' + RUN, via: 'admin' });
+  works = true;
+  const retried = await e5.own.markLost({ key: 'example-keys/' + s5,
+    actor: 'admin-' + RUN, via: 'admin' });
+  t.check(tried.notRetired.length === 2 && retried.ok &&
+          retried.retired.length === 2 && !retried.notRetired.length,
+          '1y-iii. AND A SECOND REPORT TRIES AGAIN WHAT FAILED',
+          JSON.stringify([tried, retried]));
   // The removals are written by the register itself.
   const s4 = 'tg4-' + RUN;
   const mine = await makersKey(s4, 'Example Keys');

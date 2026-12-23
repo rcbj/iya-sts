@@ -17,8 +17,14 @@ only where their makers' names are the same without the legal form ("Inc.",
 
 **Reporting a device lost now covers every record of it**, including records
 filed separately before this release where they name the same maker or model.
-A record filed under a model and one from a seed file share neither: report
-each of them lost.
+
+**Some devices still have two records, and each must be reported lost.** A
+seed file names no model, so its record joins only by the maker's name. If the
+file says "Example" and the device's certificate says "Example Technologies
+Co., Ltd.", those are two names, and the two records stay apart. So does a
+record filed under a model before this release. Nothing says so when one of
+them is reported: look the serial number up in the console's hardware token
+list, which shows every record that has it.
 
 **An access policy that names a vendor may need a second value.** A new key
 that is not Yubico's is filed as `<maker>/<serial>` where it was
@@ -27,4 +33,6 @@ vendor `aaguid:...` does not match tokens registered from now on. Add the
 maker's name as the console shows it. Existing records keep their keys.
 
 Two servers that add a credential to one token at the same moment both keep
-it. The later write used to replace the other.
+it. The later write used to replace the other. A credential added at the
+moment the token is reported lost is retired a few minutes later, or by
+reporting the token again, which now retries anything that was not retired.

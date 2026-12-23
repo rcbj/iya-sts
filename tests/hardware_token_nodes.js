@@ -19,7 +19,8 @@
 //      write or after it
 //   C  a credential the other node removed is not written back by this one
 //   D  the other node reports the token lost while this one adds a
-//      credential: it stays lost
+//      credential: it stays lost, and that credential ends retired, by the
+//      entries job or by a second report, whichever is first
 //   E  each node makes a record of its own for one device: a report here
 //      retires what is on both
 //   F  CONCURRENCY: twenty tokens written at both nodes at once
@@ -33,7 +34,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 10;
+const ASSERTIONS = 14;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -82,6 +83,9 @@ function sectionA(t, merge) {
     row({ rev: 2, status: 'lost', lost: lost }),
     row({ rev: 3, status: 'lost', lost: Object.assign({}, lost,
       { retired: [{ kind: 'fido', ref: 'a', ok: true }] }) }),
+    row({ rev: 3, status: 'lost', lost: Object.assign({}, lost,
+      { retired: [{ kind: 'fido', ref: 'a', ok: false },
+                  { kind: 'fido', ref: 'b', ok: true }] }) }),
     row({ rev: 4, status: 'active', lost: null, previousLoss: lost,
           credentials: [cred('d', 6)], removed: [{ kind: 'fido', ref: 'a',
                                                    at: at(6) }] }),
@@ -208,19 +212,69 @@ async function body(t, node) {
   await node.minted.flush();
   t.equal(node.stored(HANDLE, four).status + ' ' + here(four).status,
           'lost lost', 'D. A LOSS REPORTED AT THE OTHER NODE stands');
+  // The other node's report ends, having retired only what it saw.
+  const finish = function (key, ref) {
+    log.debug("Entering finish().");
+    there(key, function (row) {
+      row.lost.retired = [{ kind: 'hotp', ref: ref, ok: true,
+                            errorCode: '' }];
+    });
+    log.debug("Leaving finish().");
+  };
+  finish(four, 'd-' + RUN + '-1');
+  await node.arrives(HANDLE, four);
+  const gone = [];
+  const register = function (deps) {
+    log.debug("Entering register().");
+    const made = new Cls(Object.assign(Cls.defaultDeps(), deps));
+    made.registerRetirer('hotp', { label: 'HOTP secret',
+      retire: function (token, credential) {
+        gone.push(credential.ref);
+        return { ok: true };
+      } });
+    log.debug("Leaving register().");
+    return made;
+  };
+  const own = register({});
+  const later = register({ now: function () {
+    return Date.now() + 600000;
+  } });
+  await own.syncEntries();
+  t.check(!gone.length, 'D. the entries job leaves a report its time to ' +
+          'finish', gone.join(','));
+  await later.syncEntries();
+  await node.minted.flush();
+  t.equal(gone.splice(0).join(',') + ' ' + node.stored(HANDLE, four).lost
+            .retired.map(function (one) {
+              return one.ref + ':' + one.ok;
+            }).sort().join(','), 'mine d-' + RUN + '-1:true,mine:true',
+          'D. AND THEN RETIRES THE CREDENTIAL THE REPORT NEVER SAW, once');
+  const six = await make('d2-' + RUN);
+  there(six, function (row) {
+    row.status = 'lost';
+    row.lost = { at: new Date().toISOString(), by: 'x', via: 'test',
+                 retired: [] };
+  });
+  seed('d2-' + RUN, 'mine');
+  await node.minted.flush();
+  finish(six, 'd2-' + RUN + '-1');
+  await node.arrives(HANDLE, six);
+  const second = await own.markLost({ key: six, actor: 'admin',
+                                      via: 'test' });
+  await node.minted.flush();
+  t.check(second.ok && gone.splice(0).join(',') === 'mine' &&
+          !Cls.unsettled(node.stored(HANDLE, six)).length,
+          'D. A SECOND REPORT RETIRES IT TOO, and only it',
+          JSON.stringify(second));
+  const third = await own.markLost({ key: six, actor: 'admin', via: 'test' });
+  t.check(!third.ok && !gone.length, 'D. and a third has nothing to do',
+          JSON.stringify(third));
 
   // E. A node whose lookup by serial finds nothing yet.
   const blind = new Cls(Cls.defaultDeps());
   blind.sameDevice = function () {
     return null;
   };
-  const gone = [];
-  const own = new Cls(Cls.defaultDeps());
-  own.registerRetirer('hotp', { label: 'HOTP secret',
-    retire: function (token, credential) {
-      gone.push(credential.ref);
-      return { ok: true };
-    } });
   const five = await make('e-' + RUN);
   const split = seed('e-' + RUN, 'other', 'Example Keys Inc.', blind);
   await node.minted.flush();
