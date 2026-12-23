@@ -69,6 +69,7 @@ const errorCodes = require('../common/error_codes');
 const agentsApi = require('../mgmt-api/agents_api');
 const WebKit = require('../admin-ui/web_kit');
 const AgentsPage = require('../admin-ui/web_agents');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({ name: 'agents',
   level: process.env.LOG_LEVEL || 'info' });
@@ -1936,39 +1937,39 @@ async function sections(t, alice, bob, stamp) {
       return row.method === 'POST';
     })[0];
     const ownerRes = response();
-    ownerRes.locals.apiCaller = {
+    ownerRes.locals.apiCaller = gated({
       name: ownerName, kind: 'person', scopes: ['owner:write']
-    };
+    });
     await posted(post, 'update', {
       id: heldId, sponsor: bob
     }, ownerRes);
     const ownerJson = JSON.parse(ownerRes.body);
     const opRes = response();
-    opRes.locals.apiCaller = {
+    opRes.locals.apiCaller = gated({
       name: opName, kind: 'person', scopes: ['owner:write']
-    };
+    });
     await posted(post, 'update', {
       id: heldId, sponsor: alice
     }, opRes);
     const opJson = JSON.parse(opRes.body);
     const stranger = response();
-    stranger.locals.apiCaller = {
+    stranger.locals.apiCaller = gated({
       name: 'reader', kind: 'person', scopes: ['owner:write']
-    };
+    });
     await posted(post, 'update', {
       id: heldId, sponsor: bob
     }, stranger);
     const createRes = response();
-    createRes.locals.apiCaller = {
+    createRes.locals.apiCaller = gated({
       name: ownerName, kind: 'person', scopes: ['owner:write']
-    };
+    });
     await posted(post, 'create', {
       owner: ownerName, sponsor: alice, purpose: 'door ' + stamp
     }, createRes);
     const writeRes = response();
-    writeRes.locals.apiCaller = {
+    writeRes.locals.apiCaller = gated({
       name: opName, kind: 'person', scopes: ['admin:write']
-    };
+    });
     await posted(post, 'update', {
       id: heldId, sponsor: bob
     }, writeRes);
@@ -2474,25 +2475,25 @@ function scopeDoor(t, post) {
   t.check(made && made.ok !== false,
     '7 precondition: the scope person exists', JSON.stringify(made));
   const weak = response();
-  weak.locals.apiCaller = { name: 'reader', scopes: ['admin:read'] };
+  weak.locals.apiCaller = gated({ name: 'reader', scopes: ['admin:read'] });
   const update = response();
-  update.locals.apiCaller = { name: 'reader', scopes: ['admin:read'] };
+  update.locals.apiCaller = gated({ name: 'reader', scopes: ['admin:read'] });
   const life = response();
-  life.locals.apiCaller = { name: 'reader', scopes: [] };
+  life.locals.apiCaller = gated({ name: 'reader', scopes: [] });
   const garbage = response();
   const readRes = response();
   const writeRes = response();
   const client = 'agt-door-client-' + stamp;
   const clientRes = response();
-  clientRes.locals.apiCaller = {
+  clientRes.locals.apiCaller = gated({
     name: client, kind: 'application', sub: '', clientId: client,
     scopes: ['admin:write']
-  };
+  });
   const boundRes = response();
-  boundRes.locals.apiCaller = {
+  boundRes.locals.apiCaller = gated({
     name: client, kind: 'application', sub: '', clientId: client,
     scopes: ['admin:write']
-  };
+  });
   const work = posted(post, 'create', { owner: who, sponsor: who,
     purpose: 'weak ' + stamp }, weak).then(function () {
     const json = JSON.parse(weak.body);

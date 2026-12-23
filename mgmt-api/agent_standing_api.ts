@@ -20,14 +20,14 @@
 // GNAP request. What a realm allows is its agent-approval policy's.
 //
 // `admin_api.ts` spreads `ROUTES` behind its gate, which asks for
-// admin:read or admin:write. The actor is the gate's caller, and the
-// access-control policy decides each act (`agent_administration.ts`).
+// admin:read or admin:write. The actor is the gate's caller.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -35,9 +35,10 @@ interface AgentStandingApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   // Lazily: requiring the register here would build it while this loads.
   loadStanding(): Json;
-  loadAdministration(): Json;
 }
 
 const BASE = '/admin-api/agent-standing';
@@ -75,11 +76,9 @@ class AgentStandingApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadStanding: function (): Json {
         return require('../common/agent_standing');
-      },
-      loadAdministration: function (): Json {
-        return require('../common/agent_administration');
       }
     };
   }
@@ -136,18 +135,17 @@ class AgentStandingApi {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentStandingApi.act(). " + action);
     const body = this.deps.parseBody(req) || {};
-    const caller = (res.locals && res.locals.apiCaller) || {};
-    const actor = String(caller.name || caller.clientId || '').slice(0, 256);
+    const caller = this.deps.door.admit(req, res, { kind: 'agent-standing',
+      id: String(body.id || ''), act: action,
+      refusedAs: 'agent.administration.refused' });
+    if (!caller) {
+      log.debug("Leaving AgentStandingApi.act(). Not admitted.");
+      return;
+    }
+    const actor = caller.name;
     const standing = this.deps.loadStanding();
-    const who = this.deps.loadAdministration().fromManagement(req, res);
-    let result: Json = this.deps.loadAdministration().decide({
-      kind: 'agent-standing', id: String(body.id || ''), act: action,
-      caller: who, relations: who.kind === 'person'
-        ? standing.relationsTo(body.id, who.name) : [] });
-    const forbidden = !!result;
-    if (forbidden) {
-      log.debug("AgentStandingApi.act(): the policy refused.");
-    } else if (action === 'revoke') {
+    let result: Json;
+    if (action === 'revoke') {
       result = await standing.revoke(body.id, actor);
     } else if (action === 'restore') {
       result = standing.restore(body.id, actor);
@@ -160,8 +158,7 @@ class AgentStandingApi {
       const code = codes.codeOf(result);
       // error-code: none — the register's own code, read off the result
       codes.mark(res, code);
-      status = forbidden ? HttpStatus.FORBIDDEN
-        : code === 'STS-AGENT-0206' ? HttpStatus.NOT_FOUND
+      status = code === 'STS-AGENT-0206' ? HttpStatus.NOT_FOUND
         : (code === 'STS-AGENT-0213' ? HttpStatus.SERVICE_UNAVAILABLE
           : HttpStatus.BAD_REQUEST);
     }

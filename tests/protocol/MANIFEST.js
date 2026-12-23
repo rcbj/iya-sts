@@ -319,6 +319,11 @@ const JOBS = [
   // only the realm's policy, is changed and each door must answer alike. In a
   // realm of its own. `local: true`: the policies are ours.
   { file: 'sts_agent_policy.js',         browser: false, local: true },
+  // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
+  // an owner, an operator, a stranger and an administrator ask the same
+  // thing before and after the policy is edited, and with none deciding.
+  // `local: true`: the policy is ours. The realm is removed.
+  { file: 'sts_agent_admin_policy.js',   browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets

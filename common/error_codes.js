@@ -26050,10 +26050,10 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0202',
     summary: 'Only a security administrator can set standing (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0203',
     summary: 'Name the caller (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0204',
     summary: 'A schedule for a standing approval went beyond the days or ' +
       'the runs the agent\'s policy allows (#3028).',
@@ -26786,6 +26786,11 @@ const CODES = [
       'person, asked to administer a delegation, a host, a session, ' +
       'a workload-evidence link or a standing approval (#3028).',
     spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0522',
+    summary: 'Whether a person is held on an agent host could not be said, ' +
+      'because the directory names nobody by what was given or could not ' +
+      'be read, so the agent was refused (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

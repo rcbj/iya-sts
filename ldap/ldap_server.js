@@ -16721,8 +16721,12 @@ function writeAgentEntry(cn, attributes) {
     log.debug('Leaving writeAgentEntry(). The directory is full.');
     return false;
   }
-  const stored = putEntry(dn, attributes, {
-    origin: existing ? existing.origin : 'agent'
+  // The register's own write, already decided at its door: every field here
+  // is protected from a write that comes any other way (#2971, #3028).
+  const stored = ProtectedFields.asDirectory(function () {
+    return putEntry(dn, attributes, {
+      origin: existing ? existing.origin : 'agent'
+    });
   });
   if (!stored || stored.ok === false) {
     log.debug('Leaving writeAgentEntry(). Not stored.');
@@ -16821,8 +16825,12 @@ function writeDelegationEntry(cn, attributes) {
     log.debug('Leaving writeDelegationEntry(). The directory is full.');
     return false;
   }
-  const stored = putEntry(dn, attributes, {
-    origin: existing ? existing.origin : 'delegation'
+  // The register's own write, already decided at its door: every field here
+  // is protected from a write that comes any other way (#2971, #3028).
+  const stored = ProtectedFields.asDirectory(function () {
+    return putEntry(dn, attributes, {
+      origin: existing ? existing.origin : 'delegation'
+    });
   });
   if (!stored || stored.ok === false) {
     log.debug('Leaving writeDelegationEntry(). Not stored.');

@@ -152,13 +152,20 @@ interface Actor {
   // The management API sets it from admin:write. A string actor has
   // none, so the operator gate does not treat that actor as one.
   administrator?: boolean;
-  // Admitted by owning or operating the agent, not by admin:write.
+  // An owner's or an operator's own token, not an administrator's.
   steward?: boolean;
   // Every other party the caller's token names: each `act.sub`, and the
   // agent a delegated token carries. An agent among them is an agent
   // calling, whoever the token's subject is. A pair is a party another
   // issuer named.
   parties?: (string | Pair)[];
+}
+
+// Who asks for an act, as `agent_administration.ts` describes them.
+interface Caller {
+  name: string;
+  standing: string[];
+  [fact: string]: unknown;
 }
 
 interface CredEvent {
@@ -304,7 +311,10 @@ const PERSON_CODE: Record<string, string> = {
 const SELF_ADMIN =
   'An agent cannot own or sponsor an agent, including itself.';
 
-const NOT_ADMIN = 'An agent does not administer the register.';
+// What an update may change: who answers for the agent, and the rest.
+const PEOPLE = ['owner', 'sponsor', 'operators'];
+const CHANGEABLE = PEOPLE.concat(['displayName', 'purpose', 'description',
+  'expiresAt', 'capabilities']);
 
 const NOT_OWNER = 'The agent\'s owner is not an active person.';
 
@@ -342,12 +352,6 @@ const DIGEST_SLOT = 'attestation-digest';
 // The index's kind for the owner and the operators, which is how a person
 // is told they own an agent without the register being read.
 const STEWARD_SLOT = 'steward';
-
-const NOT_STEWARDS = 'Only an administrator may bind that credential, ' +
-  'except an OAuth client whose application you own.';
-
-const INTERNAL_CLIENT = 'This service\'s own application is not an ' +
-  'agent\'s credential.';
 
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
@@ -1078,34 +1082,6 @@ class Agents {
   }
 
   /**
-   * Whether this actor is held to what an operator may do: they operate the
-   * agent and do not own it. A realm administrator is not, one who is also
-   * listed as an operator included. The owner may be a group, so the groups
-   * the person is in are asked too; a steward who is neither is held to it.
-   *
-   * @param actor - the token's subject
-   * @param held - the agent
-   * @returns true when the operator gate applies
-   */
-  operatorOnly(actor: Actor, held: Held): boolean {
-    const { log } = this.deps;
-    log.debug("Entering Agents.operatorOnly().");
-    if (actor.administrator === true) {
-      log.debug("Leaving Agents.operatorOnly(). Administrator.");
-      return false;
-    }
-    const ownership = require('./ownership');
-    const keys: string[] = ownership.identityOf(actor.name).keys;
-    const mine = function (dn: string): boolean {
-      return keys.indexOf(ownership.dnKey(dn)) >= 0;
-    };
-    const yes = !mine(held.owner) &&
-      (actor.steward === true || held.operators.some(mine));
-    log.debug("Leaving Agents.operatorOnly(). " + yes);
-    return yes;
-  }
-
-  /**
    * An expiry. Empty clears it. Anything else must be an ISO-8601
    * instant in UTC.
    *
@@ -1423,7 +1399,7 @@ class Agents {
   /**
    * An agent's ownership, for `common/ownership.ts`: the owners it answers
    * are the owner and the operators, and what an operator may not do is
-   * this register's own rule (`operatorOnly()`).
+   * the access-control policy's rule (`xacml/agent_admin_rules.ts`).
    *
    * @param id - the agent's id
    * @returns `{ id, dn, owners }`, or null when there is no such agent
@@ -1908,6 +1884,57 @@ class Agents {
   }
 
   /**
+   * Who asks, as the access-control policy is asked about them. A door
+   * passes the caller it built; anything else is a caller inside this
+   * service, whose standing is what it states.
+   *
+   * @param actorIn - a caller, `{ name, kind, sub, clientId, administrator,
+   *   steward }`, or a name
+   * @returns the caller
+   */
+  private callerOf(actorIn: unknown): Caller {
+    const { log } = this.deps;
+    log.debug("Entering Agents.callerOf().");
+    const row: Json = actorIn && typeof actorIn === 'object' &&
+      !Array.isArray(actorIn) ? actorIn : { name: actorIn };
+    if (Array.isArray(row.standing)) {
+      log.debug("Leaving Agents.callerOf(). A door's.");
+      return row;
+    }
+    const caller = require('./agent_administration').describe({
+      name: row.name == null ? '' : String(row.name),
+      kind: String(row.kind || 'person'),
+      sub: row.sub, clientId: row.clientId, parties: row.parties,
+      standing: row.administrator === true ? ['administrator'] :
+        [row.steward === true ? 'owner' : 'internal'] });
+    log.debug("Leaving Agents.callerOf().");
+    return caller;
+  }
+
+  /**
+   * Asks the access-control policy whether this caller may do this to this
+   * agent.
+   *
+   * @param caller - who asks
+   * @param id - the agent, or empty when it is being created
+   * @param act - the act
+   * @param more - the attributes a change writes, the aspect, and states
+   * @returns the refusal, or null
+   */
+  private barred(caller: Caller, id: string, act: string,
+      more: Json = {}): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.barred(). " + act);
+    const administration = require('./agent_administration');
+    const held = administration.objectFacts(caller, 'agent', id);
+    const refused = administration.decide(Object.assign({ kind: 'agent',
+      id: id, act: act, caller: caller, relations: held.relations }, more,
+    { state: held.state.concat(more.state || []) }));
+    log.debug("Leaving Agents.barred(). " + !!refused);
+    return refused;
+  }
+
+  /**
    * The act `act()` was asked for.
    *
    * @param action - the act
@@ -1918,42 +1945,15 @@ class Agents {
   private perform(action: string, body: Json, actorIn: unknown): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.perform(). " + action);
-    let rawName = '';
-    let rawKind = '';
-    let rawSub = '';
-    let rawClient = '';
-    let administrator = false;
-    let steward = false;
-    let parties: (string | Pair)[] = [];
-    if (actorIn && typeof actorIn === 'object' &&
-        !Array.isArray(actorIn)) {
-      const row: Json = actorIn;
-      rawName = String(row.name == null ? '' : row.name);
-      rawKind = String(row.kind == null ? '' : row.kind).trim();
-      rawSub = String(row.sub == null ? '' : row.sub);
-      rawClient = String(row.clientId == null ? '' : row.clientId);
-      administrator = row.administrator === true;
-      steward = row.steward === true;
-      parties = (Array.isArray(row.parties) ? row.parties : []).map(
-        function (one: Json): string | Pair {
-          return one && typeof one === 'object' ?
-            { issuer: String(one.issuer), subject: String(one.subject) } :
-            String(one);
-        });
-    } else {
-      rawName = String(actorIn == null ? '' : actorIn);
-    }
-    const actor: Actor = {
-      name: rawName.trim().slice(0, 256),
-      kind: rawKind || 'person',
-      sub: rawSub.trim().slice(0, 256),
-      clientId: rawClient.trim().slice(0, 256),
-      administrator: administrator,
-      steward: steward,
-      parties: parties
-    };
+    const actor = this.callerOf(actorIn);
     const asked = String(action || '');
     const form = body && typeof body === 'object' ? body : {};
+    // Who may is decided before anything of the body is judged.
+    const barred = this.barred(actor, Agents.identity(form), asked);
+    if (barred) {
+      log.debug("Leaving Agents.perform(). Not permitted.");
+      return barred;
+    }
     if (ACTIONS.indexOf(asked) < 0) {
       const refused = this.refuse('STS-AGENT-0003',
         'That lifecycle act is not allowed from the agent\'s ' +
@@ -2009,17 +2009,14 @@ class Agents {
    * @param actor - the token's subject
    * @returns the result
    */
-  private namePolicy(held: Held, form: Json, actor: Actor): Json {
+  private namePolicy(held: Held, form: Json, actor: Caller): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.namePolicy().");
     let refused: Json = null;
     const asked = String(form.policy == null ? '' : form.policy)
       .trim();
     const name = asked === 'default' ? '' : asked;
-    if (actor.steward === true || this.actorIsAgent(actor)) {
-      refused = this.refuse('STS-AGENT-0514',
-        'Only a security administrator names an approval policy.');
-    } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+    if (UPDATABLE.indexOf(held.lifecycle) < 0) {
       refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
         'that way.');
@@ -2104,14 +2101,9 @@ class Agents {
    * @param actor - the token's subject
    * @returns the result
    */
-  create(form: Json, actor: Actor): Json {
+  create(form: Json, actor: Caller): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.create().");
-    if (this.actorIsAgent(actor)) {
-      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
-      log.debug("Leaving Agents.create(). An agent.");
-      return refused;
-    }
     const display = this.takeText(form, 'displayName',
       properties.AGENT_DISPLAY_NAME_MAX);
     if (!display.ok) {
@@ -2248,14 +2240,9 @@ class Agents {
    * @param actor - the token's subject
    * @returns the result
    */
-  update(held: Held, form: Json, actor: Actor): Json {
+  update(held: Held, form: Json, actor: Caller): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.update().");
-    if (this.actorIsAgent(actor)) {
-      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
-      log.debug("Leaving Agents.update(). An agent.");
-      return refused;
-    }
     if (UPDATABLE.indexOf(held.lifecycle) < 0) {
       const refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
@@ -2337,18 +2324,6 @@ class Agents {
       log.debug("Leaving Agents.update(). Policy.");
       return refused;
     }
-    if (this.operatorOnly(actor, held)) {
-      const operatorsChanged = operators.value.join('\n') !==
-        held.operators.join('\n');
-      if (owner.dn !== held.owner || sponsor.dn !== held.sponsor ||
-          operatorsChanged) {
-        const refused = this.refuse('STS-AGENT-0064',
-          'An operator cannot change the owner, the sponsor, or ' +
-          'the operators.');
-        log.debug("Leaving Agents.update(). Operator.");
-        return refused;
-      }
-    }
     const next: Held = {
       identifier: held.identifier,
       dn: held.dn,
@@ -2367,6 +2342,17 @@ class Agents {
       operators: operators.value.slice(),
       approvalPolicy: held.approvalPolicy
     };
+    const changed = CHANGEABLE.filter(function (field): boolean {
+      return String((next as Json)[field]) !==
+        String((held as Json)[field]);
+    });
+    // What an operator may not change is the policy's to say.
+    const kept = changed.length ? this.barred(actor, held.identifier,
+      'update', { attributes: changed }) : null;
+    if (kept) {
+      log.debug("Leaving Agents.update(). Not theirs to change.");
+      return kept;
+    }
     if (owner.dn !== held.owner) {
       next.lifecycleChange = Agents.appendHistory(
         held.lifecycleChange, {
@@ -2411,14 +2397,12 @@ class Agents {
         'operators changed',
         { previous: held.operators, next: next.operators });
     }
-    const changed = ['displayName', 'purpose', 'description', 'expiresAt',
-      'capabilities'].filter(function (field): boolean {
-        return String((next as Json)[field]) !==
-          String((held as Json)[field]);
-      });
-    if (changed.length) {
+    const texts = changed.filter(function (field): boolean {
+      return PEOPLE.indexOf(field) < 0;
+    });
+    if (texts.length) {
       this.recorded('agent.update', held.identifier, actor.name,
-        'changed ' + changed.join(', '), { changed: changed });
+        'changed ' + texts.join(', '), { changed: texts });
     }
     const out = {
       ok: true,
@@ -2447,14 +2431,9 @@ class Agents {
    * @param actor - the token's subject
    * @returns the result
    */
-  move(held: Held, action: string, form: Json, actor: Actor): Json {
+  move(held: Held, action: string, form: Json, actor: Caller): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.move(). " + action);
-    if (this.actorIsAgent(actor)) {
-      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
-      log.debug("Leaving Agents.move(). An agent.");
-      return refused;
-    }
     const stored = held.lifecycle;
     const terminal = stored === 'revoked' || stored === 'terminated' ||
       stored === 'expired';
@@ -3191,33 +3170,38 @@ class Agents {
    * who is no administrator binds only a client whose application they own
    * and that is open to its owners.
    *
+   * @param held - the agent
+   * @param act - the act that binds it
    * @param kind - the credential kind
    * @param ref - the canonical reference
-   * @param actor - the token's subject
+   * @param caller - who asks
    * @returns the refusal, or null
    */
-  private bindingRefusal(kind: string, ref: string,
-      actor: Actor): Json | null {
+  private bindingRefusal(held: Held, act: string, kind: string,
+      ref: string, caller: Caller): Json | null {
     const { log } = this.deps;
     log.debug("Entering Agents.bindingRefusal().");
-    let identifier = '';
+    const state: string[] = [];
     if (kind === 'oauth-client') {
       const applications = require('./applications');
+      const ownership = require('./ownership');
       const entry = applications.forClientId(ref) || applications.get(ref);
-      identifier = entry ? String(entry.identifier || '') : ref;
+      const identifier = entry ? String(entry.identifier || '') : ref;
       if (applications.isInternalIdentifier(identifier)) {
-        log.debug("Leaving Agents.bindingRefusal(). This service's own.");
-        return this.refuse('STS-AGENT-0371', INTERNAL_CLIENT);
+        state.push('client-internal');
+      }
+      if (identifier &&
+          ownership.owns(caller.name, 'application', identifier)) {
+        state.push('client-owned');
+      }
+      if (identifier &&
+          ownership.protectionOf('application', identifier).length) {
+        state.push('client-protected');
       }
     }
-    let ok = actor.steward !== true;
-    if (!ok && identifier) {
-      const ownership = require('./ownership');
-      ok = ownership.owns(actor.name, 'application', identifier) &&
-        ownership.protectionOf('application', identifier).length === 0;
-    }
-    const out = ok ? null : this.refuse('STS-AGENT-0370', NOT_STEWARDS);
-    log.debug("Leaving Agents.bindingRefusal(). " + ok);
+    const out = this.barred(caller, held.identifier, act,
+      { aspect: 'bind-credential', state: state });
+    log.debug("Leaving Agents.bindingRefusal(). " + !!out);
     return out;
   }
 
@@ -3230,7 +3214,7 @@ class Agents {
    * @param who - the token's subject
    * @returns the result
    */
-  issue(held: Held, form: Json, who: Actor): Json {
+  issue(held: Held, form: Json, who: Caller): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.issue().");
     const actor = who.name;
@@ -3248,7 +3232,8 @@ class Agents {
       log.debug("Leaving Agents.issue(). Reference.");
       return refused;
     }
-    const kept = this.bindingRefusal(kind, named.ref, who);
+    const kept = this.bindingRefusal(held, 'issueCredential', kind,
+      named.ref, who);
     if (kept) {
       log.debug("Leaving Agents.issue(). Not this actor's to bind.");
       return kept;
@@ -3299,7 +3284,7 @@ class Agents {
    * @param who - the token's subject
    * @returns the result
    */
-  rotate(held: Held, form: Json, who: Actor): Json {
+  rotate(held: Held, form: Json, who: Caller): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.rotate().");
     const actor = who.name;
@@ -3328,7 +3313,8 @@ class Agents {
       log.debug("Leaving Agents.rotate(). Reference.");
       return refused;
     }
-    const kept = this.bindingRefusal(current.kind, named.ref, who);
+    const kept = this.bindingRefusal(held, 'rotateCredential',
+      current.kind, named.ref, who);
     if (kept) {
       log.debug("Leaving Agents.rotate(). Not this actor's to bind.");
       return kept;
@@ -3855,14 +3841,9 @@ class Agents {
    * @param actor - the token's subject
    * @returns the result
    */
-  credentialAct(action: string, form: Json, actor: Actor): Json {
+  credentialAct(action: string, form: Json, actor: Caller): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.credentialAct(). " + action);
-    if (this.actorIsAgent(actor)) {
-      const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
-      log.debug("Leaving Agents.credentialAct(). An agent.");
-      return refused;
-    }
     if (action === 'resolveCredential') {
       const answered = this.resolve(form);
       log.debug("Leaving Agents.credentialAct(). Resolve.");
@@ -4871,13 +4852,8 @@ class Agents {
       log.debug("Leaving Agents.suspendForCompromise(). Left.");
       return;
     }
-    const actor: Actor = {
-      name: '',
-      kind: 'person',
-      sub: '',
-      clientId: '',
-      administrator: false
-    };
+    // This service's own act, on a report it accepted. Nobody asked.
+    const actor: Caller = { name: '', standing: ['internal'] };
     this.move(held, 'suspend', { reason: 'runtime-compromise' },
       actor);
     log.debug("Leaving Agents.suspendForCompromise().");

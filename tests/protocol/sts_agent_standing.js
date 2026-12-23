@@ -493,7 +493,7 @@ async function ended(w, alice, bob, agent) {
   const third = await agentFor(w, 'third', true);
   await started(alice, third);
   runs(await third.act(), '13. one more runs');
-  await kit.admin(BASE, '/xacml/delete-policy', { name: POLICY });
+  await kit.admin(BASE, '/xacml/delete', { name: POLICY });
   asks(await third.act(), '13. until there is no such policy');
   log.debug('Leaving ended().');
 }
