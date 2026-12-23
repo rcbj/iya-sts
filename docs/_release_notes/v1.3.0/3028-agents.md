@@ -90,6 +90,15 @@ what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**Agents over SCIM, and credentials about agents**, both off by default. With
+`scim.agents` on, `/scim/v2/Agents` manages the register under the rules of
+`/admin-api/agents`: `scim:write` alone changes nothing, and an agent is
+refused. Its schema follows an expired individual Internet-Draft, not a
+standard. With `oid4vci.agentCredentials` on, the OpenID4VCI issuer offers an
+agent, its owner or an administrator a signed credential about the agent or a
+delegation to it. The credential grants nothing: the Verifier reads the
+register again, and the status list follows it.
+
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every

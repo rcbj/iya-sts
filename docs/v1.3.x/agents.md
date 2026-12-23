@@ -251,7 +251,8 @@ answers:
 | `permitAgentAdministration` | `yes` | `no` refuses every one of these operations |
 | `ownerAgentActions` | every act but `create`, `releaseQuarantine`, `review` and the approval policy | What an owner or an operator may do to an agent |
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
-| `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
+| `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
+| `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -377,6 +378,12 @@ The OpenAPI document is the [management API reference](openapi/). A
 refusal names what was wrong in `errors` and does not carry an error code.
 An operator finds the code on the audit row and in the log. The codes are
 listed on [Error codes](error-codes.md).
+
+**The same register over SCIM.** With `scim.agents` on, `/scim/v2/Agents` is a
+second door to these acts, under the same rules; see
+[SCIM](scim.md#agents). **An agent can hold a credential about itself**, in a
+wallet, with `oid4vci.agentCredentials` on; it grants nothing. See
+[OpenID4VCI](oid4vci.md#credentials-about-agents). Both are off by default.
 
 ## What an agent may do
 

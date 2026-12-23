@@ -242,11 +242,11 @@ async function noOperations(t, k) {
 }
 
 // Its own token, from its own client.
-function ownToken(w) {
+function ownToken(w, more) {
   log.debug('Entering ownToken().');
-  const got = require('../common/agent_issuance').issueItself({
+  const got = require('../common/agent_issuance').issueItself(Object.assign({
     agentId: w.agent.urn, clientIds: [w.agent.client], door: 'oauth',
-    grant: 'client_credentials', scopes: ['openid'] });
+    grant: 'client_credentials', scopes: ['openid'] }, more));
   log.debug('Leaving ownToken().');
   return got.ok ? '' : require('../common/error_codes').codeOf(got) ||
     'refused';
@@ -295,6 +295,8 @@ function itself(t, k) {
   try {
     t.equal(ownToken(twice), 'STS-AGENT-0223', '8. a hold at one of two ' +
       'hosts of its client is found', JSON.stringify(hold));
+    t.equal(ownToken(twice, { hostIds: [] }), 'STS-AGENT-0223',
+      '8. and a door that names no host has not named one');
   } finally {
     k.hosts.hostForClient = single;
     k.hosts.hostsOfClient = both;

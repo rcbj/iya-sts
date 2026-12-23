@@ -19,9 +19,10 @@
 // does not administer the register." The code is marked and is not in
 // the JSON. A stored OAuth client id, urn:uuid: of an agent id, a
 // stored SPIFFE ID, and a DN whose immediate parent RDN is exactly
-// ou=agents are that caller. A bare username is not. A client id is
-// not an agent id. An application is not an agent because its kind is
-// application. The refusal writes nothing.
+// ou=agents are that caller, and so is a token that names one of them as
+// the agent it acts for or in its `act` chain (section 10). A bare
+// username is not. A client id is not an agent id. An application is not
+// an agent because its kind is application. The refusal writes nothing.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -107,6 +108,63 @@ function issue(id, kind, ref) {
   }, "the-admin");
   log.debug("Leaving issue().");
   return result;
+}
+
+// 10. A TOKEN THAT SPEAKS FOR SOMEBODY ELSE. Its subject and its client are
+// a person and an ordinary application, and an agent is named only by
+// `sts_agent` or in the `act` chain. The claims are what `scim_auth.ts`
+// carries of the verified token, and the same rows are put to /admin-api's
+// function, which must answer alike.
+function delegated(t, w) {
+  log.debug("Entering delegated().");
+  const iss = "https://sts.example.test";
+  const outside = "https://platform.example.test";
+  const workload = "repo:one/two:ref:main";
+  const bound = agents.act("issueCredential", { id: w.agentId,
+    kind: "workload", issuer: outside, subject: workload }, "the-admin");
+  t.check(bound.ok === true,
+    "10. precondition: the outside workload was stored",
+    JSON.stringify(bound));
+  const urn = "urn:uuid:" + w.agentId;
+  const person = "urn:uuid:11111111-1111-4111-8111-111111111111";
+  const actorIsAgent = function (claims) {
+    return agents.actorIsAgent({ name: w.alice, kind: "person", sub: person,
+      clientId: w.unbound, parties: agents.Agents.partiesOf(claims) });
+  };
+  [
+    ["the agent it was issued to act as", { sts_agent: urn }, true],
+    ["an agent that acts", { act: { sub: urn } }, true],
+    ["an agent's client that acts",
+      { act: { sub: "urn:sts:client:" + w.client } }, true],
+    ["an agent's client that acts, by its bare id",
+      { act: { sub: "relay", act: { iss: iss, sub: w.client } } }, true],
+    ["that bare id under another issuer",
+      { act: { iss: outside, sub: w.client } }, false],
+    ["an agent's workload that acts", { act: { sub: w.spiffe } }, true],
+    ["an agent behind another actor",
+      { act: { sub: person, act: { sub: urn } } }, true],
+    ["an outside workload, by its issuer and subject",
+      { act: { iss: outside, sub: workload } }, true],
+    ["that subject under another issuer",
+      { act: { iss: "https://other.example.test", sub: workload } }, false],
+    ["that subject with no issuer", { act: { sub: workload } }, false],
+    ["an agent's urn that another issuer gave",
+      { act: { iss: outside, sub: urn } }, false],
+    ["a person who acts", { act: { sub: person } }, false],
+    ["nobody else", {}, false]
+  ].forEach(function (row) {
+    const claims = Object.assign({ iss: iss }, row[1]);
+    const who = { principal: w.alice, sub: person, clientId: w.unbound,
+      claims: claims };
+    const judge = row[2] ? refused : open;
+    judge(t, ask(who, w.agentDn), "10. a token naming " + row[0] + " is " +
+      (row[2] ? "refused" : "not refused"));
+    t.equal(actorIsAgent(claims), row[2],
+      "10. and /admin-api answers the same: " + row[0]);
+    open(t, ask(who, w.personDn),
+      "10. it still writes a person: " + row[0]);
+  });
+  log.debug("Leaving delegated().");
 }
 
 function run(t) {
@@ -206,14 +264,18 @@ function run(t) {
     principal: alice, sub: "urn:uuid:" + agentId
   }, agentDn),
     "4. the same subject on sub does not either");
-  open(t, ask({ principal: "URN:uuid:" + agentId }, agentDn),
-    "4. a URN prefix in another case is not that subject");
+  // A urn's scheme is compared without case (RFC 8141 section 3.1), as
+  // /admin-api compares it.
+  refused(t, ask({ principal: "URN:uuid:" + agentId }, agentDn),
+    "4. a URN prefix in another case is the same subject");
   const stray = "11111111-1111-4111-8111-" +
     nodeCrypto.randomBytes(6).toString("hex");
   open(t, ask({ principal: "urn:uuid:" + stray }, agentDn),
     "4. urn:uuid of an id the register does not hold is not an agent");
-  open(t, ask({ principal: agentId }, agentDn),
-    "4. the bare agent id is a username, not an agent");
+  // /admin-api has always read a bare agent id as that agent, and this door
+  // asks the same function. Nobody else is named by an agent's UUID.
+  refused(t, ask({ principal: agentId }, agentDn),
+    "4. the bare agent id is the agent, as /admin-api reads it");
 
   refused(t, ask({ principal: spiffe }, agentDn),
     "5. a stored SPIFFE ID does not administer the register");
@@ -238,8 +300,7 @@ function run(t) {
     "6. a missing request is not an agent");
 
   open(t, ask({
-    principal: agentId, isClient: true, clientId: agentId,
-    kind: "application"
+    principal: alice, clientId: agentId
   }, agentDn),
     "7. a client id equal to the agent id is not that agent");
   open(t, ask({
@@ -267,12 +328,18 @@ function run(t) {
   refused(t, ask(resolved, "cn=asc\\,x,ou=agents," + base),
     "8. an escaped comma stays in the first RDN");
 
+  delegated(t, { alice: alice, unbound: unbound, agentId: agentId,
+    client: client, spiffe: spiffe, agentDn: agentDn, personDn: personDn });
+
   const source = fs.readFileSync(path.join(__dirname, "..", "scim",
     "scim.ts"), "utf8");
   const calls = source.split("this.agentRegisterRefusal(").length - 1;
   t.check(calls === 4,
     "9. the guard is asked at both writes and both deletes",
     String(calls));
+  t.check(source.indexOf("credentialHeld(") < 0 &&
+    source.indexOf("agents.actorIsAgent(") > 0,
+    "9. and it is the register's own question, with no copy of it here");
   log.debug("Leaving run().");
 }
 

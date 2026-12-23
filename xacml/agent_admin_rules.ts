@@ -64,7 +64,7 @@ const ATTRIBUTE = {
   IDENTITY: NS + 'caller-identity',
   // What the caller is to the object: `owner`, `operator`, `delegator`,
   // `approver`, `giver`, `held-person`, `addressee`, `deputy`, `offered`,
-  // `accountable`.
+  // `accountable`, `self` (the caller is that very agent).
   RELATION: NS + 'relation',
   // On the RESOURCE. What is true of it now, one word each.
   STATE: NS + 'state',
@@ -96,9 +96,10 @@ const DEFAULTS = {
     'rotateCredential, activateCredential, suspendCredential, ' +
     'revokeCredential, attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
-  operator: 'owner, deputy, sponsor, operators, owners, ' +
+  operator: 'owner, deputy, sponsor, operators, owners, roles, ' +
     'forbiddenOperations, forbiddenResources, operationClasses, ' +
-    'pauseRules, pauseConditions'
+    'pauseRules, pauseConditions',
+  credential: 'self, owner'
 };
 
 /** The template's parameters these rules read. */
@@ -118,9 +119,17 @@ const PARAMETERS = [
     help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor`, ' +
           '`operators`, `forbiddenOperations`, `forbiddenResources`, ' +
           '`operationClasses`, `pauseRules` and `pauseConditions` of an ' +
-          'agent, `owners` and `operators` of an agent host. An operator ' +
-          'is a person listed as one who is neither its owner nor an ' +
-          'administrator.' },
+          'agent; `owners`, `operators` and `roles` of an agent host. An ' +
+          'operator is a person listed as one who is neither its owner ' +
+          'nor an administrator.' },
+  { name: 'agentCredentialRelations',
+    label: 'Who is issued a credential about an agent',
+    dflt: DEFAULTS.credential, type: 'list',
+    help: 'Comma- or newline-separated, besides an administrator: `self`, ' +
+          'the agent; `owner`, its owner, or its deputy in the owner\'s ' +
+          'place; `operator`. It is the verifiable credential about an ' +
+          'agent, or about a delegation to it, that the OpenID4VCI issuer ' +
+          'offers. `none` leaves the administrator.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
     dflt: 'yes', type: 'string',
@@ -222,6 +231,17 @@ class AgentAdminRules {
     const owners = (word: string): Json => byToken ? standing(word)
       : B.value(TYPE.BOOLEAN, 'false');
 
+    // A CREDENTIAL ABOUT AN AGENT is the one thing here an agent may ask
+    // for, and only for the one about itself.
+    const receivers = listed('agentCredentialRelations',
+      DEFAULTS.credential);
+    const receives = (word: string, one: Json): Json[] =>
+      receivers.indexOf(word) >= 0 ? [one] : [];
+    const never = B.value(TYPE.BOOLEAN, 'false');
+    const credential = and(kind('agent-credential'), act('issue'));
+    const itself = and(credential, caller('agent'), or(never,
+      ...receives('self', relation('self'))));
+
     // WHAT ONE NAMED PERSON DOES, and nobody does for them.
     const personal = kind('agent-accountability', 'agent-sponsorship',
       'agent-approval');
@@ -243,8 +263,15 @@ class AgentAdminRules {
       // A report on every agent, for somebody the console shows them to.
       and(standing('administrator-read'), kind('agent'), act('read')),
       // An owner's read, with owner:read.
-      and(owners('owner-read'), steward, kind('agent', 'agent-hold'),
-        act('read')),
+      and(owners('owner-read'), steward, act('read'), or(
+        and(kind('agent'),
+          act(...listed('ownerAgentActions', DEFAULTS.agent))),
+        and(kind('agent-hold'),
+          act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
+      itself,
+      and(credential, caller('person'), owners('owner-read'), or(never,
+        ...receives('owner', owner),
+        ...receives('operator', relation('operator')))),
       // The owners and operators of an agent or a host, with owner:write or
       // in the portal, for the acts this policy lists.
       and(or(owners('owner'), standing('person')), steward, or(
@@ -297,7 +324,7 @@ class AgentAdminRules {
             empty(S, ATTRIBUTE.IDENTITY)))],
       ['agent', 'An agent, or a token somebody acts with for another ' +
         'person, administers nothing and approves nothing.',
-        caller('agent', 'delegated')],
+        and(caller('agent', 'delegated'), not(itself))],
       ['nobody', 'The signed-in name is no enabled person of this realm.',
         and(portal, caller('nobody'))],
       ['security-setting', 'The user portal does not change what a ' +
@@ -340,6 +367,8 @@ class AgentAdminRules {
           act('askSponsor')))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
+      ['operator-roles', 'An operator does not change what an agent host ' +
+        'may do.', and(operatorOnly, guards('roles'))],
       ['operator-limits', 'An operator does not change what the agent may ' +
         'never do, does only with an approval, or is stopped for.',
         and(operatorOnly, guards('forbiddenOperations', 'forbiddenResources',

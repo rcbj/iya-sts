@@ -79,10 +79,10 @@ async function run(t) {
           'the generated SCIM model is clean against the directory objects',
           lib.checkScim(generated, held).join('; '));
   t.check(['User', 'Group', 'EnterpriseUser', 'IyaStsUser',
-           'CustomAttributes'].join(',') ===
+           'CustomAttributes', 'Agent', 'IyaStsAgent'].join(',') ===
           generated.schemas.map(function (one) {
             return one.name;
-          }).join(','), 'it states the five schemas /Schemas lists, in order');
+          }).join(','), 'it states every schema /Schemas can list, in order');
   t.check(generated.mapping.user.length === 38 &&
           generated.mapping.group.length === 5,
           'it states the User table\'s 38 rows and the Group table\'s 5',

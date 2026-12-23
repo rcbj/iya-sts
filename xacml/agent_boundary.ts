@@ -200,11 +200,16 @@ class AgentBoundary {
                    [AgentBoundary.env(id, type)]);
   }
 
-  // Every value of the first bag begins with one of the second.
+  // Every value of the first bag begins with one of the second. The subset is
+  // asked first because it is most often true and compares without calling a
+  // function for each pair, of which the longest chain has a hundred thousand.
   static covered(asked: string, passed: string): Json {
-    return B.apply(F1 + 'any-of-all', [
-      AgentBoundary.fn(F3 + 'string-starts-with'),
-      AgentBoundary.bag(passed), AgentBoundary.bag(asked)]);
+    return AgentBoundary.any([
+      AgentBoundary.within(AgentBoundary.bag(asked),
+                           AgentBoundary.bag(passed)),
+      B.apply(F1 + 'any-of-all', [
+        AgentBoundary.fn(F3 + 'string-starts-with'),
+        AgentBoundary.bag(passed), AgentBoundary.bag(asked)])]);
   }
 
   // Whether a bag has a dateTime that is not after the question.
@@ -265,15 +270,16 @@ class AgentBoundary {
       ['pause-drill', 'The last shutdown drill of the agent is not longer ' +
         'ago than its own rule allows.', paused(A.past(FACT.DRILL_DUE))],
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
-        'with client credentials, on no delegation.', A.both([
+        'with client credentials, or for a credential about itself, on no ' +
+        'delegation.', A.both([
         A.doing(HOSTED.concat([ACTION.USE])),
         A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                    B.value(TYPE.STRING, 'delegation'))),
         A.not(A.both([
           same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                B.value(TYPE.STRING, 'itself')),
-          same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
-               B.value(TYPE.STRING, 'client_credentials'))]))])],
+          A.within(A.env(AGENT.GRANT), A.words(['client_credentials',
+                                                'agent-credential']))]))])],
       // Before the direction, which would refuse some of the same chains.
       ['not-person', 'An identity assertion is about a person, who let the ' +
         'agent act.', when([ACTION.ISSUE], chain(A.both([

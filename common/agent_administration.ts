@@ -23,6 +23,10 @@
 // an administrator may still place a hold, suspend and revoke. Reading is the
 // management API's own gate's, which stays as it was.
 //
+// `self` IS A RELATION A DOOR ADDS: the caller is the agent the question is
+// about, by its own credential and not as a party of somebody's token. The
+// credential issuer sends it (`oid4vc/vc_agent.ts`).
+//
 // NO ERROR CODE IS IN THE POLICY. The rule that denied gives a word, and
 // `REFUSALS` below turns it into the code and the sentence.
 //
@@ -159,6 +163,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
       'An operator cannot change the owners.'],
     'operator-operators': ['STS-AGENT-0251',
       'An operator cannot change the operators.'],
+    'operator-roles': ['STS-AGENT-0581',
+      'An operator cannot change the roles.'],
     'only-caller': ['STS-AGENT-0252',
       'The owners cannot be only the caller.'],
     'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.']

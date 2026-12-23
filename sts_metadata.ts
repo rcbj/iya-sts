@@ -5296,7 +5296,7 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'User and Group, with the schema and the endpoint of each (RFC ' +
           '7643 section 6) — and, on User, the enterprise extension as a ' +
           'schemaExtension, because the extension is DECLARED here rather ' +
-          'than only mapped.' },
+          'than only mapped. Agent as well, where scim.agents is on.' },
   { path: '/scim/v2/ResourceTypes/:id', group: 'SCIM',
     name: 'One resource type',
     specs: ['rfc7643'],
@@ -5372,6 +5372,29 @@ const ENDPOINTS: EndpointEntry[] = [
           'find the group still populated. A member naming nothing is ' +
           'REFUSED (400 invalidValue): a group lists only what is there, ' +
           'and a delete takes an entry out of every group.' },
+  { path: '/scim/v2/Agents', group: 'SCIM', name: 'Agents: list and create',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'POST registers an agent, and activates it when active is true',
+    what: 'Off by default (scim.agents): 501. The agent register over SCIM, ' +
+          'through the same acts as /admin-api/agents. A list needs ' +
+          'ADMIN_READ or ADMIN_WRITE beside the read scope, and a create ' +
+          'ADMIN_WRITE beside the write scope. The names are those of ' +
+          'draft-wzdk-scim-agent-resource-00, an expired individual draft; ' +
+          'no conformance to it is claimed.' },
+  { path: '/scim/v2/Agents/.search', group: 'SCIM', name: 'Agents: search by ' +
+      'POST',
+    specs: ['rfc7644'],
+    what: 'Section 3.4.3, for agents. Off with scim.agents.' },
+  { path: '/scim/v2/Agents/:id', group: 'SCIM', name: 'One agent: read, ' +
+                                                      'replace, modify, delete',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'PUT and PATCH update the agent, and active moves its lifecycle; ' +
+            'DELETE terminates it',
+    what: 'For an administrator, or for whoever owns or operates that agent. ' +
+          'An agent is refused, whatever its client holds. active: false ' +
+          'suspends, active: true activates or resumes, and nothing lifts a ' +
+          'restriction or revives an ended agent. A PUT leaves out what it ' +
+          'does not say of this service\'s own extension.' },
   { path: '/scim/v2/.search', group: 'SCIM', name: 'Search across both ' +
                                                    'resource types',
     specs: ['rfc7644'],

@@ -6,198 +6,155 @@
 // File: agent_door_kit.js
 //
 // ---------------------------------------------------------------------------
-// THE DOORS AN AGENT IS STOPPED AT, AND THE PEOPLE WHO ANSWER FOR IT (#3028,
-// section 23), for a job that changes something about one and looks at every
-// door: the token exchange, client credentials, introspection and AuthZEN.
-// AuthZEN is asked over mutual TLS, by an enforcement point of the realm.
-// Not a job.
+// WHAT THE SCIM AGENT JOB AND THE AGENT CREDENTIAL JOB SHARE (#3028): a realm
+// of their own, people who sign in through a web application, applications
+// with a secret, and the tokens of both. Each is written through /admin-api.
 // ---------------------------------------------------------------------------
 
 const assert = require('assert');
-const https = require('https');
-const { URL } = require('url');
 const HttpStatus = require('../../common/http_status');
-const serviceTrust = require('../tools/service_trust.js');
-const credentials = require('../tools/pep-credential.js');
 const kit = require('./agent_job_kit.js');
-const exchangeKit = require('./agent_exchange_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const registry = require('./sts_applications.js');
 
 const log = require('bunyan').createLogger({ name: 'agent_door_kit',
   level: process.env.LOG_LEVEL || 'info' });
 
-const APPLICATION = 'agent-door-app';
-const OPERATION = 'read';
-const OWNER_SCOPE = 'openid owner:read owner:write';
-
-// Lets every AuthZEN question through the realm's own policy, so a denial is
-// the agent decision's.
-const OPEN = ['namespace doors {',
-  '    attribute protocol { category = environmentCat',
-  '        id = "urn:sts:xacml:protocol" type = string }',
-  '    policy open {', '        apply firstApplicable',
-  '        target clause protocol == "authzen"',
-  '        rule all { permit }', '    }', '}'].join('\n');
-
 /**
- * Makes the enforcement point of a realm.
+ * Makes a realm with one web application, and the ways into it.
  *
  * @param root - the service's base URL
- * @param realm - the realm's id
- * @returns `{ ask, close }`: a question to AuthZEN, and the clean-up
+ * @param tag - the start of every name made here
+ * @param scopes - the scopes each application may ask for
+ * @returns the realm's base, and `person`, `client`, `personToken`,
+ *   `clientToken` and `remove`
  */
-async function enforcementPoint(root, realm) {
-  log.debug('Entering enforcementPoint(). ' + realm);
-  const base = root + '/realm/' + realm;
-  const name = 'door-pep-' + kit.stamp();
-  const anchors = [];
-  await kit.admin(base, '/users/create', { username: name, invent: false,
-    attributes: { cn: name, sn: name, givenName: name } });
-  const pep = await credentials.mint({
-    subject: 'CN=' + name + ',OU=agents,O=iya-sts tests' });
-  const trusted = await credentials.trustRecorded(root, pep.anchorPem,
-                                                  anchors);
-  assert.ok(trusted.ok, 'the trust anchor was refused: ' + trusted.status);
-  const http = {
-    get: async function (url) {
-      const r = await kit.call('GET', url);
-      return { status: r.status, body: r.json, text: r.text };
-    },
-    post: async function (url, body) {
-      const r = await kit.call('POST', url, body);
-      return { status: r.status, body: r.json, text: r.text };
-    }
-  };
-  await credentials.storeOnEntry(http, root, '/realm/' + realm, name,
-                                 pep.leaf.pem);
-  await kit.admin(base, '/groups/add-member',
-                  { group: 'authzen-peps', member: name });
-  await kit.admin(base, '/xacml/authzen/set-scope',
-                  { caller: name, applications: [APPLICATION] });
-  await kit.admin(base, '/xacml/import-alfa', { name: 'doors-open',
-                                                alfa: OPEN });
-  await kit.admin(base, '/xacml/set-root', { name: 'doors-open' });
+async function realm(root, tag, scopes) {
+  log.debug('Entering realm(). ' + tag);
+  const id = (tag + kit.stamp()).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const base = root + '/realm/' + id;
+  const web = id + '-web';
+  const redirect = 'https://' + web + '.example.com/callback';
+  const secrets = {};
+  const people = {};
+  await kit.admin(root, '/realms/create', { id: id, name: id,
+    domain: id + '.example.net', overrides: { 'mail.transport': 'off' } });
 
-  function ask(agentUrn, operation, resource, more) {
-    log.debug('Entering ask(). ' + operation);
-    const target = new URL(base + '/access/v1/evaluation');
-    const data = JSON.stringify({ subject: { type: 'agent', id: agentUrn },
-      action: { name: operation }, resource: { type: 'api', id: resource },
-      context: Object.assign({ application: APPLICATION }, more || {}) });
-    log.debug('Leaving ask().');
-    return new Promise(function (resolve, reject) {
-      const request = https.request({ host: target.hostname,
-        port: target.port || 443, path: target.pathname, method: 'POST',
-        ca: serviceTrust.trustedCa(), cert: pep.certPem, key: pep.keyPem,
-        headers: { 'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(data) } },
-      function (response) {
-        let text = '';
-        response.on('data', function (chunk) {
-          text += chunk;
-        });
-        response.on('end', function () {
-          let json = {};
-          try {
-            json = JSON.parse(text);
-          } catch (e) {
-            // Not JSON; `text` says what it was.
-            log.debug('Caught in ask(): ' + ((e && e.message) || e));
-          }
-          resolve({ status: response.statusCode, json: json, text: text });
-        });
+  async function client(name, fields) {
+    log.debug('Entering client(). ' + name);
+    const identifier = id + '-' + name;
+    secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
+    await kit.admin(base, '/applications/create', { identifier: identifier,
+      kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+      fields: Object.assign({ oauthClientId: [identifier],
+        oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
+        oauthTokenEndpointAuthMethod: 'client_secret_post',
+        oauthGrantType: ['client_credentials'],
+        oauthAllowedScope: scopes }, fields || {}) });
+    log.debug('Leaving client().');
+    return identifier;
+  }
+
+  // A person with a password: `{ username, dn, id }`, the id their entryUUID.
+  async function person(name) {
+    log.debug('Entering person(). ' + name);
+    const username = id + '-' + name;
+    const password = 'Agent-' + kit.stamp() + '-9a!B';
+    await registry.ensurePerson(base, username, password);
+    people[username] = password;
+    const dn = await kit.personDn(base, username);
+    log.debug('Leaving person().');
+    return { username: username, dn: dn };
+  }
+
+  function token(identifier, form) {
+    log.debug('Entering token(). ' + form.grant_type);
+    log.debug('Leaving token().');
+    return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
+      Object.assign({ client_id: identifier,
+        client_secret: secrets[identifier] }, form)));
+  }
+
+  function issued(r, what) {
+    log.debug('Entering issued().');
+    assert.ok(r.status === HttpStatus.OK && r.json.access_token,
+      what + ': ' + r.status + ' ' + r.text.slice(0, 400));
+    log.debug('Leaving issued().');
+    return r.json.access_token;
+  }
+
+  async function personToken(username, scope) {
+    log.debug('Entering personToken(). ' + username);
+    const granted = await chain.authorizationCode(base, { clientId: web,
+      redirectUri: redirect, username: username,
+      password: people[username], scope: scope });
+    const r = await token(web, { grant_type: 'authorization_code',
+      code: granted.code, redirect_uri: redirect,
+      code_verifier: granted.verifier });
+    log.debug('Leaving personToken().');
+    return issued(r, username + '\'s code');
+  }
+
+  async function clientToken(identifier, scope) {
+    log.debug('Entering clientToken(). ' + identifier);
+    const r = await token(identifier, { grant_type: 'client_credentials',
+      scope: scope });
+    log.debug('Leaving clientToken().');
+    return issued(r, identifier + '\'s token');
+  }
+
+  async function remove() {
+    log.debug('Entering remove(). ' + id);
+    await kit.admin(root, '/realms/remove', { id: id });
+    log.debug('Leaving remove().');
+  }
+
+  function set(key, value) {
+    log.debug('Entering set(). ' + key);
+    log.debug('Leaving set().');
+    return kit.admin(base, '/config/set', { key: key, value: value });
+  }
+
+  // One of the realm's own policies, from its template with these answers, or
+  // the built-in one again for null.
+  async function policy(name, answers) {
+    log.debug('Entering policy(). ' + name);
+    if (answers === null) {
+      await kit.admin(base, '/xacml/delete', { name: name });
+    } else {
+      const form = { name: name, template: name };
+      Object.keys(answers).forEach(function (one) {
+        form['p_' + one] = answers[one];
       });
-      request.on('error', reject);
-      request.end(data);
-    });
-  }
-
-  log.debug('Leaving enforcementPoint().');
-  return { ask: ask, close: function (failed) {
-    log.debug('Entering close().');
-    log.debug('Leaving close().');
-    return credentials.settleAnchors(root, anchors, failed);
-  } };
-}
-
-/**
- * The doors of one agent that has a token, each as `[name, () => whether it
- * answered]`.
- *
- * @param w - the world of `agent_exchange_kit.js`
- * @param pep - the enforcement point
- * @param agent - the agent, with its delegation
- * @param held - an access token it holds
- * @returns the doors
- */
-function doorsOf(w, pep, agent, held) {
-  log.debug('Entering doorsOf().');
-  const out = [
-    ['an exchange', async function () {
-      return exchangeKit.issued(await w.exchange(agent.client,
-                                                 await w.signIn()));
-    }],
-    ['client credentials', async function () {
-      return exchangeKit.issued(await w.token(agent.client,
-        { grant_type: 'client_credentials' }));
-    }],
-    ['introspection', async function () {
-      const r = await kit.call('POST', w.base + '/oauth2/introspect',
-        new URLSearchParams({ token: held }));
-      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-      return r.json.active === true;
-    }],
-    ['AuthZEN', async function () {
-      const r = await pep.ask(agent.urn, OPERATION, w.audience);
-      assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-      assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
-      return r.json.decision === true;
-    }]];
-  log.debug('Leaving doorsOf().');
-  return out;
-}
-
-// The names of the doors that did not answer as they should.
-async function wrong(doors, open) {
-  log.debug('Entering wrong(). ' + open);
-  const out = [];
-  for (const door of doors) {
-    if (await door[1]() !== open) {
-      out.push(door[0]);
+      await kit.admin(base, '/xacml/create-from-template', form);
     }
+    log.debug('Leaving policy().');
   }
-  log.debug('Leaving wrong(). ' + out.length);
-  return out;
+
+  await client('web', { oauthRedirectUri: [redirect],
+    oauthGrantType: ['authorization_code'], oauthResponseType: ['code'] });
+  log.debug('Leaving realm().');
+  return { id: id, base: base, client: client, person: person,
+    personToken: personToken, clientToken: clientToken, set: set,
+    policy: policy, remove: remove };
 }
 
 /**
- * Makes the client people sign in to for an `owner:write` token.
+ * Runs a job: its realm is removed when it passes and kept when it fails.
  *
- * @param base - the realm's base URL
- * @returns `(username, password, scope, api) =>` an access token
+ * @param jobLog - the job's logger
+ * @param test - the job, answering the realm it made
  */
-async function owners(base) {
-  log.debug('Entering owners().');
-  const client = 'door-owners-' + kit.stamp();
-  const secret = 'Secret-' + kit.stamp() + kit.stamp();
-  await kit.admin(base, '/applications/create', { identifier: client,
-    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
-    fields: { oauthClientId: [client], oauthClientSecret: secret,
-      oauthConfidential: 'TRUE', oauthGrantType: ['password'],
-      oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthAllowedScope: OWNER_SCOPE.split(' '),
-      oauthDelegatedPermission: ['urn:sts:admin-api:owner:read',
-        'urn:sts:admin-api:owner:write'] } });
-  log.debug('Leaving owners().');
-  return async function (username, password) {
-    log.debug('Entering tokenOf(). ' + username);
-    const r = await kit.call('POST', base + '/oauth2/token',
-      new URLSearchParams({ grant_type: 'password', username: username,
-        password: password, client_id: client, client_secret: secret,
-        scope: OWNER_SCOPE, resource: base + '/admin-api' }));
-    log.debug('Leaving tokenOf().');
-    return exchangeKit.issued(r) ? r.json.access_token : '';
-  };
+function main(jobLog, test) {
+  log.debug('Entering main().');
+  test().then(async function (made) {
+    await made.remove();
+    jobLog.info('Test completed successfully.');
+  }).catch(function (e) {
+    jobLog.error(e.stack || e.message);
+    process.exit(1);
+  });
+  log.debug('Leaving main().');
 }
 
-module.exports = { enforcementPoint: enforcementPoint, doorsOf: doorsOf,
-                   wrong: wrong, owners: owners, OPERATION: OPERATION };
+module.exports = { realm: realm, main: main };
