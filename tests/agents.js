@@ -2166,6 +2166,11 @@ function signalsOf(t, alice, bob, stamp) {
   t.check(thrown.ok === true && thrown.agent.lifecycle === 'active',
     '14h. a thrown emit does not fail the act', JSON.stringify(thrown));
   compromisedOf(t, thrownAgent.agent.id);
+  markedOf(t, function (purpose) {
+    const made = make(alice, alice, { purpose: purpose + ' ' + stamp });
+    move(made.agent.id, 'activate');
+    return made.agent.id;
+  });
   log.debug('Leaving signalsOf().');
 }
 
@@ -2197,6 +2202,46 @@ function compromisedOf(t, id) {
     'urn:uuid:11111111-2222-4333-8444-555555555555', { actor: 'x' }),
   'STS-AGENT-0561', 'No such agent.', '14j. an agent not here is refused');
   log.debug('Leaving compromisedOf().');
+}
+
+// The mark the policy reads, of an agent that runs and of a stopped one, and
+// one that cannot be stored.
+function markedOf(t, agentOf) {
+  log.debug('Entering markedOf().');
+  const facts = require('../risk/agent_facts');
+  const marked = function (id) {
+    return facts.compromised(id, '');
+  };
+  const running = agentOf('sig-mark');
+  const before = marked(running);
+  agents.compromised(urnOf(running), { actor: 'federation:mdm' });
+  t.check(before === false && marked(running) === true,
+    '14k. a reported agent is marked compromised', String(before));
+
+  const stopped = agentOf('sig-stopped');
+  move(stopped, 'suspend');
+  const late = agents.compromised(urnOf(stopped), { actor: 'x' });
+  t.check(late.ok === true && late.suspended === false &&
+    marked(stopped) === true,
+  '14l. and so is one that was suspended already', JSON.stringify(late));
+
+  const unstored = agentOf('sig-unstored');
+  const original = facts.compromise;
+  let answer = null;
+  facts.compromise = function () {
+    throw new Error('the marks are away');
+  };
+  try {
+    answer = agents.compromised(urnOf(unstored), { actor: 'x' });
+  } finally {
+    facts.compromise = original;
+  }
+  expect(t, answer, 'STS-AGENT-0565', 'The agent is suspended, and the ' +
+    'compromise could not be recorded.',
+  '14m. a mark that cannot be stored is a failure');
+  t.equal(agents.list({ agent: unstored }).agent.lifecycle, 'suspended',
+    '14m. and the agent is suspended all the same');
+  log.debug('Leaving markedOf().');
 }
 
 function principals(t, alice, bob, stamp) {

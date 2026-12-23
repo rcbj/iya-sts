@@ -26795,6 +26795,10 @@ const CODES = [
     summary: 'A federation partner\'s verified event reported an agent ' +
       'compromised and the agent could not be suspended (#3028).',
     spec: 'none (recorded with the received event)' },
+  { code: 'STS-AGENT-0565',
+    summary: 'An agent was reported compromised and the mark that says so ' +
+      'could not be stored (#3028). The agent is suspended all the same.',
+    spec: 'none (recorded with the received event)' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
       'has (#3028).',

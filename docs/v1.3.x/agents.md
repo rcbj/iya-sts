@@ -637,8 +637,9 @@ person's own stream receives none of these.
 
 **A partner can report an agent compromised.** A federation partner whose
 signals this realm receives may send `agent-runtime-compromised` with the
-agent as its subject. A verified one suspends the agent, and the audit row
-names the partner. The `signal-response` policy decides this, by its rule
+agent as its subject. A verified one suspends the agent and marks it
+compromised, and the audit row names the partner. An agent that is marked is
+given no token. The `signal-response` policy decides this, by its rule
 *Events that suspend an AI agent*, so it can be turned off. A realm that saved
 its own copy of that policy before 1.3.0 has no such rule until the policy is
 created from the template again. A development realm only records the event

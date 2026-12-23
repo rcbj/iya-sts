@@ -4968,8 +4968,11 @@ class Agents {
   }
 
   /**
-   * Suspends an agent whose runtime is reported compromised, through the
-   * ordinary lifecycle act, and tells the realm's streams why.
+   * Marks an agent whose runtime is reported compromised, suspends it through
+   * the ordinary lifecycle act, and tells the realm's streams why. The mark
+   * (`risk/agent_facts.ts`) is what the policy reads as `compromised`. It is
+   * made for a stopped agent as well, and one that could not be made is
+   * answered as a failure after the agent has been suspended.
    *
    * WHO MAY SAY SO IS THE CALLER'S QUESTION: a verified event from a trusted
    * transmitter, or this service's own finding. An agent that is already
@@ -4979,7 +4982,7 @@ class Agents {
    * @param subject - the agent, as its id, its `urn:uuid:` or its DN
    * @param by - `actor`, the name the audit row gives
    * @returns `{ ok: true, suspended }`, or a refusal when there is no such
-   *   agent or it could not be stored
+   *   agent or the mark or the suspension could not be stored
    */
   compromised(subject: string, by: { actor: string }): Json {
     const { log } = this.deps;
@@ -4994,12 +4997,14 @@ class Agents {
       log.debug("Leaving Agents.compromised(). No agent.");
       return refused;
     }
+    const marked = this.markCompromised(held.identifier);
     const seen = this.effective(held.lifecycle, held.expiresAt,
       Date.now());
     if (['suspended', 'revoked', 'terminated', 'expired']
       .indexOf(seen) >= 0) {
       log.debug("Leaving Agents.compromised(). Stopped already.");
-      return { ok: true, suspended: false };
+      return marked ? { ok: true, suspended: false } : this.refuse(
+        'STS-AGENT-0565', 'The compromise could not be recorded.');
     }
     const moved = this.move(held, 'suspend', { reason: 'runtime-compromise' },
       { name: String(by.actor || ''), kind: 'person', sub: '', clientId: '',
@@ -5012,7 +5017,29 @@ class Agents {
       this.told('runtime-compromise', held.identifier);
     }
     log.debug("Leaving Agents.compromised(). " + suspended);
+    if (suspended && !marked) {
+      return this.refuse('STS-AGENT-0565', 'The agent is suspended, and ' +
+        'the compromise could not be recorded.');
+    }
     return suspended ? { ok: true, suspended: true } : moved;
+  }
+
+  // The compromise mark of an agent, in this realm.
+  private markCompromised(identifier: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.markCompromised().");
+    let answer: Json = null;
+    try {
+      answer = require('../risk/agent_facts').compromise({
+        subject: identifier,
+        realm: String(require('./realms').currentId() || '') });
+    } catch (e) {
+      log.debug("Caught in Agents.markCompromised(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const marked = !!answer && answer.ok === true;
+    log.debug("Leaving Agents.markCompromised(). " + marked);
+    return marked;
   }
 
   /**

@@ -3061,7 +3061,9 @@ of this directory needs:
   `agent-runtime-compromised` names an agent and no person, so `actOn()`
   answers it before a person is looked for: the policy's
   `signal-suspend-agent`, from either kind of relationship, then
-  `agents.compromised()`. *WHAT HAPPENS TO AN AI AGENT* has the sending half.
+  `agents.compromised()`, the one door for a compromise from anywhere: it
+  makes the mark (`risk/agent_facts.ts`), suspends, and tells the streams.
+  *WHAT HAPPENS TO AN AI AGENT* has the sending half.
 
 `tests/ssf_transmitters.js` holds all of it in process;
 `tests/protocol/sts_ssf_foreign_receiver.js` (`local: true`) over HTTP, with
