@@ -162,29 +162,90 @@ The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
 valid assertion with no delegation behind it is refused with `access_denied`.
 
-## Transaction Tokens *(planned)*
+## Transaction Tokens
 
 One request to a gateway can become a dozen calls between services. A
 [Transaction Token](https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/)
-is a signed, short-lived record of why those calls are happening. The gateway
-asks for one with a token exchange:
+is a signed, short-lived record of why those calls are happening. The agent or
+its gateway asks for one with a token exchange:
 
 ```
+POST /oauth2/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 requested_token_type=urn:ietf:params:oauth:token-type:txn_token
+audience=<the realm's issuer>
+scope=<what the transaction needs>
+subject_token=<the access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
 ```
+
+The answer has `token_type` `N_A`, and no refresh token.
 
 | Claim | Here |
 |---|---|
 | `txn` | A new id for this transaction. The audit log records it beside the session |
 | `sub` | Who the transaction is for |
-| `aud` | The realm. It is not one tool |
-| `scope` | What the transaction is for, never more than the token it was made from |
-| `req_wl` | The gateway or workload that asked |
-| `tctx` | The session, delegation, approval and risk references, from the realm's own records |
+| `aud` | The realm's issuer. It is not one tool |
+| `scope` | What the transaction is for. A scope the subject token does not have is refused |
+| `req_wl` | The client that asked. `req_wl_chain` lists every one since the first |
+| `tctx` | The session, delegation, agent, host, approval and risk, from the realm's own records, and the action that was approved |
+| `rctx` | The client the subject token was issued to |
 
-Services pass it on unchanged in the `Txn-Token` header.
+**It goes beside an access token and does not replace one.** Services pass it
+on unchanged in the `Txn-Token` header, and each tool still gets an access
+token of its own. A Transaction Token is refused wherever an access token, a
+client assertion, an actor token or an ID Token hint is expected.
 
-**It goes beside an access token and does not replace one.** Each tool still
-gets an access token of its own. The Transaction Token is refused as an access
-token and as a way to authenticate. What it adds is context every service can
-check: a payment tool can refuse a payee other than the one in `tctx`.
+**Nobody is issued one until you say who may ask.** By default that is a client
+bound to an [agent host](agents.md). The [policy](xacml.md)
+`transaction-token-issuance` can name other clients, and says how often a token
+may be replaced. A disabled policy refuses everybody. Where an agent acts, the
+realm's `agent-authorization` policy has to permit it too, as it does an access
+token.
+
+`request_details` and `request_context` are JSON objects of at most 4096 bytes.
+They are carried as `tctx.requested` and `rctx.requested`: the caller's word,
+apart from what the realm knows. A credential in either is refused.
+
+### What a tool checks
+
+1. The access token is for this tool.
+2. The `Txn-Token` is signed by the realm, has the type `txntoken+jwt`, names
+   the realm in `aud` and has not expired.
+3. Both are about the same subject and delegation.
+4. The action is the one in `tctx.transaction`: its operation, resource and
+   details, and a payment's payee, amount and currency.
+
+### Replacing one
+
+A service can exchange a Transaction Token for another, for example to pass on
+less. Send it as the `subject_token` with the type `txn_token`. The new one
+keeps `txn`, `sub`, `aud` and the context, may only narrow the scope, and ends
+no later than the one it replaces. One transaction can be replaced eight times,
+unless the policy's `maximumReplacements` says otherwise.
+
+A token lives for at most five minutes (`agents.transactionTokenLifetimeS`).
+None is issued or replaced once the session or the delegation has ended, the
+agent is suspended or held, or the access token behind it was revoked.
+A delegation that lists no operations gets none either.
+
+### A scheduled run
+
+An agent that runs with nobody present has no access token to show. It signs a
+JWT with a key its client registered (`oauthJwks` or `oauthJwksUri`) and sends
+it as the `subject_token`, with the type
+`urn:ietf:params:oauth:token-type:self_signed`. `authorization_details` names
+the one action. In the JWT:
+
+| Claim | Value |
+|---|---|
+| `iss` | The client |
+| `aud` | The realm's issuer |
+| `sub` | The person, as `urn:uuid:` and the id that the realm's access tokens carry |
+| `iat`, `exp` | At most five minutes apart |
+
+The JWT proves which client is asking, not that the person agreed. That comes
+from a [standing approval](agent-approvals.md) the person gave this agent on
+this host. An action it does not cover is refused, and nobody is asked. Each
+new `transaction_id` uses one of the standing approval's runs. Asking again
+with the same one does not.

@@ -158,6 +158,7 @@ import samlAssertionGrant = require('./saml_assertion_grant');
 // #114: RFC 7523 / RFC 7522 / SAML 1.1 assertions from declared issuers as
 // RFC 8693 subject and actor tokens. A library over the two above.
 import exchangeAssertions = require('./exchange_assertions');
+import TransactionToken = require('./transaction_token');
 // #658: a Kerberos ticket as a subject, actor or issued token, named by the
 // Kerberos Token Profile 1.1's URIs. A library that requires only `common/`
 // modules at load and every Kerberos module lazily, so this module (9) does
@@ -946,6 +947,10 @@ const ID_JAG_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id-jag';
  * `id_token`.
  */
 const CLAIMS_REQUEST_MEMBERS = ['userinfo', 'id_token'];
+
+// Transaction Tokens (#3028), the one exchange answered with none of what
+// follows.
+const transactionToken = new TransactionToken();
 
 // RFC 8693 SECTION 3's TOKEN TYPES, AS THIS SERVICE READS THEM (#130). A
 // token exchange names what it presents, and until #130 the name was checked
@@ -14099,6 +14104,13 @@ class OAuth2Server {
                (alg || 'missing') + '), and every ID Token this service ' +
                'issues is signed, so it is not one this service issued.' };
     }
+    // Signed with the same keys, and never an ID Token (#3028).
+    if (helpers.isTransactionToken(hint)) {
+      log.debug("Leaving OAuth2Server.verifyIdTokenHint(). A Transaction " +
+                "Token.");
+      return { ok: false, reason: 'signature',
+               why: 'the id_token_hint is a Transaction Token.' };
+    }
     let verified: Json = null;
     try {
       if (/^(RS|PS)(256|384|512)$/.test(alg)) {
@@ -21185,6 +21197,44 @@ class OAuth2Server {
         return self.oauthError(res, 400, 'invalid_request',
                                'subject_token is ' +
                                                        'required.');
+      }
+      // A TRANSACTION TOKEN (#3028, `transaction_token.ts`): asked for, it
+      // is an exchange of its own. Presented to this one, it is refused in
+      // every mode, whatever type it is declared as.
+      if (TransactionToken.isAsked(body)) {
+        const made = await transactionToken.exchange({
+          body: body, audiences: bodyValues(req, body, 'audience'),
+          details: requestedDetails,
+          clientId: String(client.client_id || ''),
+          authenticated: clientObservation.authenticated === true,
+          issuer: self.issuerOf(base), algorithm: self.accessTokenAlg(req),
+          authorization: String(req.headers.authorization || ''),
+          sessionIsLive: (id: string) => self.sessionIsLive(id),
+          homeRefusal: async (username: string) => {
+            const home = await cellSessions.confirmSubject(
+              realms.currentId(), username, true);
+            return home.ok ? '' : String(home.why);
+          }
+        });
+        if (made.refused) {
+          errorCodes.mark(res, made.refused.code);
+          log.debug("Leaving OAuth2Server.tokenGrant(). No Transaction " +
+                    "Token.");
+          // error-code: none — transaction_token.ts's own, marked above
+          return self.oauthError(res, made.refused.error ===
+            'temporarily_unavailable' ? HttpStatus.SERVICE_UNAVAILABLE : 400,
+                                 made.refused.error, made.refused.sentence);
+        }
+        log.debug("Leaving OAuth2Server.tokenGrant(). A Transaction Token.");
+        return respond(made.response);
+      }
+      if (TransactionToken.isPresented(body)) {
+        errorCodes.mark(res, 'STS-AGENT-0657');
+        log.debug("Leaving OAuth2Server.tokenGrant(). A Transaction Token " +
+                  "was presented.");
+        return self.oauthError(res, 400, 'invalid_request',
+                               'A Transaction Token is exchanged only for ' +
+                               'another Transaction Token.');
       }
       // THE TOKEN TYPES ARE READ (#130, RFC 8693 section 2.1): both are
       // required where their token is present, each must be a type this

@@ -87,6 +87,14 @@ nothing either of them stored, and the more severe one stands. SCIM refuses
 a token an agent acts with, as `/admin-api` does, on an entry of the agent
 register.
 
+**A Transaction Token says why a chain of calls is happening.** An agent's
+client or its gateway asks for one with a token exchange. It names the
+session, the delegation and the approved action from the realm's own records,
+goes beside a tool's access token in the `Txn-Token` header, and is refused
+everywhere as an access token or a client's credential. By default only a
+client bound to an agent host is issued one.
+[Transaction Tokens](agent-tokens.md) has the request and the claims.
+
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
 that an application registers. **A person delegates to an agent on the

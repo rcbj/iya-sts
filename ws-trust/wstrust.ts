@@ -4025,6 +4025,13 @@ class WsTrust {
     const { mode, log } = this.deps;
     log.debug("Entering WsTrust.readOwnJwt(). " + what);
     let claims: any = null;
+    // In every mode: development would read it for its name (#3028).
+    if (helpers.isTransactionToken(token)) {
+      log.debug("Leaving WsTrust.readOwnJwt(). A Transaction Token.");
+      return { ok: false, errorCode: 'STS-AGENT-0657',
+               reason: 'The ' + what + ' is a Transaction Token, which is ' +
+                       'no credential.' };
+    }
     if (mode.verifiesCredentials()) {
       try {
         claims = helpers.verifyOwnJws(token);

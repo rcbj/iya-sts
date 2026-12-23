@@ -30,14 +30,14 @@ const SCOPE = 'agw.read';
  * Makes the person and the two applications in one realm.
  *
  * @param base - the realm's base URL
- * @param more - scopes every client here may be issued besides `SCOPE`
+ * @param more - scopes beside `SCOPE` that the person has and delegates
  * @param resource - the audience to use instead of the tool's own address
  * @returns the world: its people, its secrets and the ways to a token
  */
 async function world(base, more, resource) {
   log.debug('Entering world(). ' + base);
+  const scopes = [SCOPE].concat(more || []);
   const stamp = kit.stamp();
-  const scopes = [SCOPE, 'openid'].concat(more || []);
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
@@ -54,7 +54,7 @@ async function world(base, more, resource) {
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: scopes }, fields) });
+        oauthAllowedScope: scopes.concat('openid') }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -71,10 +71,12 @@ async function world(base, more, resource) {
     return identifier;
   }
 
-  function token(identifier, form) {
+  // `path` is another endpoint a client authenticates at in the same way.
+  function token(identifier, form, path) {
     log.debug('Entering token(). ' + form.grant_type);
     log.debug('Leaving token().');
-    return kit.call('POST', base + '/oauth2/token', new URLSearchParams(
+    return kit.call('POST', base + (path || '/oauth2/token'),
+      new URLSearchParams(
       Object.assign({ client_id: identifier,
         client_secret: secrets[identifier] }, form)));
   }
@@ -91,19 +93,23 @@ async function world(base, more, resource) {
   }
 
   // A new token of the person's: one an agent exchanged is refused to
-  // another. `scope` is all of what to ask for, `SCOPE` when unsaid.
-  async function signIn(scope) {
+  // another. `how` is the scope to ask for, or may name another `username`,
+  // `scope` or `resource`; with `whole` it answers the token response.
+  async function signIn(how) {
     log.debug('Entering signIn().');
+    const as = Object.assign({ username: username, resource: audience,
+      scope: scopes.join(' '), whole: false },
+    typeof how === 'string' ? { scope: how } : how || {});
     const granted = await chain.authorizationCode(base, { clientId: web,
-      redirectUri: redirect, username: username, password: password,
-      scope: scope || SCOPE, extra: { resource: audience } });
+      redirectUri: redirect, username: as.username, password: password,
+      scope: as.scope, extra: { resource: as.resource } });
     const r = await token(web, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirect,
       code_verifier: granted.verifier });
     assert.ok(r.status === HttpStatus.OK && r.json.access_token,
       'the web application\'s code: ' + r.text.slice(0, 300));
     log.debug('Leaving signIn().');
-    return r.json.access_token;
+    return as.whole ? r.json : r.json.access_token;
   }
 
   function exchange(identifier, subject, extra) {
@@ -111,12 +117,13 @@ async function world(base, more, resource) {
     log.debug('Leaving exchange().');
     return token(identifier, Object.assign({ grant_type: EXCHANGE,
       subject_token: subject, subject_token_type: TYPE + 'access_token',
-      resource: audience, scope: SCOPE }, extra || {}));
+      resource: audience, scope: scopes.join(' ') }, extra || {}));
   }
 
   await registry.ensurePerson(base, username, password);
   await application(web, { oauthRedirectUri: [redirect],
     oauthGrantType: ['authorization_code', 'refresh_token'],
+    oauthAllowedScope: scopes.concat('openid'),
     oauthResponseType: ['code'] });
   await application(tool, { oauthAudience: [audience] });
   const dn = await kit.personDn(base, username);
@@ -124,8 +131,8 @@ async function world(base, more, resource) {
   function delegation(agent) {
     log.debug('Entering delegation().');
     log.debug('Leaving delegation().');
-    return kit.delegate(base, dn, agent.urn, dn, { scopes: [SCOPE],
-      heldScopes: [SCOPE], audiences: [audience] });
+    return kit.delegate(base, dn, agent.urn, dn, { scopes: scopes,
+      heldScopes: scopes, audiences: [audience] });
   }
 
   // An active agent with its client, its host and, unless `alone`, a live
@@ -143,7 +150,9 @@ async function world(base, more, resource) {
 
   log.debug('Leaving world().');
   return { base: base, username: username, password: password, dn: dn,
-    audience: audience, stamp: stamp, client: client, token: token,
+    audience: audience, stamp: stamp, web: web, tool: tool,
+    secrets: secrets, client: client,
+    application: application, token: token,
     signIn: signIn, exchange: exchange, agent: agent,
     introspect: introspect,
     delegation: delegation };
