@@ -18,22 +18,23 @@
 //!   browser holding several accounts named none, or the request asked for
 //!   it (`prompt=select_account`);
 //! * then `beginAuthenticationHere()`: the application's mechanism
-//!   (`mechanismFor()`), the record, and the screen — `/authn/login`, or
-//!   the wallet's or SPNEGO's door where the application's entry declares
-//!   one.
+//!   (`mechanismFor()`), and where that leads. A partner chosen by
+//!   configuration, or by a `domain_hint`, is gone to at once, with no
+//!   record, since nothing of this service's waits. Else the record, and
+//!   the screen it names: `/authn/login`, the chooser where the application
+//!   names several partners, or the wallet's or SPNEGO's door.
 //!
-//! WHAT IS NOT HERE, and what is answered meanwhile: an
-//! identity-provider-side federation relationship brokering the sign-in
-//! and a `domain_hint` naming a home realm (`federation.authenticationFor()`,
-//! `homeRealmFor()`, phase 7): the person is sent to the screen, as for an
-//! application with no relationship; the multi-cell restart record (cells
-//! are phase 9: single cell, nothing to record). The application's own
-//! mechanisms come through [`MechanismPolicy`], whose default answers what
-//! Node answers for an entry naming none.
+//! WHAT IS NOT HERE: the multi-cell restart record (cells are phase 9:
+//! single cell, nothing to record). The application's own mechanisms come
+//! through [`MechanismPolicy`], whose default answers what Node answers for
+//! an entry naming none, and the partners through
+//! [`HomeRealms`](sts_authn::home_realms::HomeRealms).
 
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
+use sts_authn::account_sets::encode_uri_component;
+use sts_authn::home_realms::HomeRealms;
 use sts_authn::ports::Request;
 use sts_authn::Sessions;
 use sts_core::realm_store::RealmMap;
@@ -43,6 +44,9 @@ use sts_core::settings::Settings;
 pub const LOGIN_PATH: &str = "/authn/login";
 pub const SPNEGO_PATH: &str = "/authn/spnego";
 pub const WALLET_PATH: &str = "/authn/wallet";
+/// `SELECT_IDP_PATH`, and `federation.PATHS.login`.
+pub const SELECT_IDP_PATH: &str = "/authn/select-idp";
+const PARTNER_PATH: &str = "/federation/login";
 
 /// What a protocol asks of the sign-in (`beginAuthentication(opts)`).
 #[derive(Debug, Clone, Default)]
@@ -104,12 +108,45 @@ pub const MECHANISM_IDS: [&str; 7] = [
     "wallet",
 ];
 
-/// `mechanismFor()`'s answer, without the federation half.
+/// `mechanismFor()`'s answer.
+#[derive(Default)]
 struct Chosen {
     mechanism: String,
     source: String,
+    /// The relationship that decided it, where one did.
+    via: String,
     problem: String,
     allowed: Vec<String>,
+    /// The partners to go to or to choose between, `Null` for none.
+    federation: Json,
+}
+
+impl Chosen {
+    fn of(mechanism: &str, source: &str) -> Chosen {
+        Chosen {
+            mechanism: mechanism.into(),
+            source: source.into(),
+            federation: Json::Null,
+            ..Chosen::default()
+        }
+    }
+
+    /// The one partner this sign-in goes to without a page.
+    fn straight_to(&self) -> Option<&str> {
+        let home = &self.federation;
+        let one = home["relationship"]["fedId"].as_str()?;
+        (home["auto"] == true && !one.is_empty()).then_some(one)
+    }
+
+    /// How many partners there are to choose between, on a page of their
+    /// own.
+    fn choosing(&self) -> bool {
+        self.federation["auto"] == true
+            && self.straight_to().is_none()
+            && self.federation["usable"]
+                .as_array()
+                .is_some_and(|usable| usable.len() > 1)
+    }
 }
 
 /// What the hand-off asks of the session core: the pending row's lifetime
@@ -181,105 +218,165 @@ pub struct PendingSignIns {
     pub pending: RealmMap<Json>,
     pub settings: Arc<Settings>,
     pub mechanisms: Arc<dyn MechanismPolicy>,
+    pub homes: Arc<dyn HomeRealms>,
     pub random_id: Arc<dyn Fn(usize) -> String + Send + Sync>,
     pub now_ms: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
 impl PendingSignIns {
-    /// `declaredMechanismsFor()` and `mechanismFor()` with no federation
-    /// relationship to ask.
+    /// `declaredMechanismsFor()`: what the application allows, what of it can
+    /// be offered now, and what is wrong with the rest.
+    fn declared_for(&self, wanted: &str) -> (Vec<String>, Vec<String>, String) {
+        let allowed = self.mechanisms.allowed_for(wanted);
+        if let Some(policy) = self.mechanisms.missing_for(wanted) {
+            let problem = format!(
+                "The application \"{wanted}\" names the authentication policy \
+                 \"{policy}\", which this realm does not hold, so nobody can \
+                 sign in to it until the policy exists or its appAuthnPolicy \
+                 changes."
+            );
+            return (allowed, Vec::new(), problem);
+        }
+        let mut problems: Vec<String> = Vec::new();
+        let on = |key: &str| self.settings.value_of(key).as_bool();
+        let mut usable = allowed.clone();
+        usable.retain(|declared| {
+            let problem = match declared.as_str() {
+                "spnego" if !on("krb5.spnegoAuthentication") => format!(
+                    "The application \"{wanted}\" allows signing in with a \
+                     Kerberos ticket over SPNEGO, and \
+                     krb5.spnegoAuthentication is off on this service, so \
+                     that door is not offered."
+                ),
+                "wallet" if !on("oid4vp.signIn") => format!(
+                    "The application \"{wanted}\" allows signing in with a \
+                     wallet, and oid4vp.signIn is off on this service, so \
+                     that door is not offered."
+                ),
+                known if MECHANISM_IDS.contains(&known) => return true,
+                other => format!(
+                    "The application \"{wanted}\" allows the authentication \
+                     mechanism \"{other}\", which is not one this service \
+                     has: they are {}.",
+                    MECHANISM_IDS.join(", ")
+                ),
+            };
+            problems.push(problem);
+            false
+        });
+        if !allowed.is_empty() && usable.is_empty() {
+            problems.push(format!(
+                "None of the mechanisms \"{wanted}\" allows can be offered \
+                 here, so nobody can sign in to it until its authentication \
+                 policy (appAuthnPolicy) or this service's settings change."
+            ));
+        }
+        (allowed, usable, problems.join(" "))
+    }
+
+    /// `mechanismFor()`: what this sign-in is going to do. A relationship
+    /// that says what its partner's people do comes first, being about the
+    /// exchange itself; then the application's own list; then the partners
+    /// its entry names. What cannot be done is carried as a sentence and
+    /// shown: a password box in a partner's place looks just like it working.
     fn mechanism_for(&self, application: &str) -> Chosen {
         let wanted = application.trim();
         if wanted.is_empty() {
-            return Chosen {
-                mechanism: "password".into(),
-                source: "default".into(),
-                problem: String::new(),
-                allowed: Vec::new(),
-            };
+            return Chosen::of("password", "default");
         }
-        let allowed = self.mechanisms.allowed_for(wanted);
-        if let Some(policy) = self.mechanisms.missing_for(wanted) {
+        let (allowed, usable, problem) = self.declared_for(wanted);
+        if let Some(broker) = self.homes.broker_for(wanted) {
+            tracing::info!(
+                "authn: the federation relationship \"{}\" says this sign-in \
+                 is \"{}\". {}",
+                broker.via,
+                broker.mechanism,
+                broker.problem
+            );
+            let mechanism = match broker.mechanism.as_str() {
+                "" => "password",
+                known => known,
+            };
             return Chosen {
-                mechanism: "password".into(),
-                source: "application".into(),
-                problem: format!(
-                    "The application \"{wanted}\" names the authentication policy \"{policy}\", which this realm does not hold, so nobody can sign in to it until the policy exists or its appAuthnPolicy changes."),
+                via: broker.via,
+                problem: broker.problem,
                 allowed,
+                federation: broker.onward.unwrap_or(Json::Null),
+                ..Chosen::of(mechanism, "relationship")
             };
         }
-        let mut problems: Vec<String> = Vec::new();
-        let usable: Vec<String> = allowed
-            .iter()
-            .filter(|declared| {
-                if !MECHANISM_IDS.contains(&declared.as_str()) {
-                    problems.push(format!(
-                        "The application \"{}\" allows the authentication mechanism \"{}\", which is not one this service has: they are {}.",
-                        wanted, declared, MECHANISM_IDS.join(", ")));
-                    return false;
-                }
-                if declared.as_str() == "spnego"
-                    && !self.settings.value_of("krb5.spnegoAuthentication").as_bool()
-                {
-                    problems.push(format!(
-                        "The application \"{}\" allows signing in with a Kerberos ticket over SPNEGO, and krb5.spnegoAuthentication is off on this service, so that door is not offered.",
-                        wanted));
-                    return false;
-                }
-                if declared.as_str() == "wallet"
-                    && !self.settings.value_of("oid4vp.signIn").as_bool()
-                {
-                    problems.push(format!(
-                        "The application \"{}\" allows signing in with a wallet, and oid4vp.signIn is off on this service, so that door is not offered.",
-                        wanted));
-                    return false;
-                }
-                true
-            })
-            .cloned()
-            .collect();
-        if !allowed.is_empty() && usable.is_empty() {
-            problems.push(format!(
-                "None of the mechanisms \"{}\" allows can be offered here, so nobody can sign in to it until its authentication policy (appAuthnPolicy) or this service's settings change.",
-                wanted));
-        }
-        let problem = problems.join(" ");
-        if usable.len() == 1 && usable[0] != "federation" {
-            return Chosen {
-                mechanism: usable[0].clone(),
-                source: "application".into(),
-                problem,
-                allowed,
-            };
-        }
-        if usable.len() > 1 || (!allowed.is_empty() && usable.is_empty()) {
-            return Chosen {
-                mechanism: "password".into(),
-                source: "application".into(),
-                problem,
-                allowed,
-            };
-        }
-        if usable.len() == 1 {
-            return Chosen {
-                mechanism: "password".into(),
-                source: "application".into(),
-                problem: format!(
-                    "The application \"{}\" authenticates its users through a federation relationship and its entry names none that this service can use. Set appFederationRelationship on it.",
-                    wanted),
-                allowed,
-            };
-        }
-        Chosen {
-            mechanism: "password".into(),
-            source: "default".into(),
-            problem: String::new(),
+        let mut chosen = Chosen {
+            problem,
             allowed,
+            ..Chosen::of("password", "application")
+        };
+        match usable.as_slice() {
+            [one] if one != "federation" => chosen.mechanism.clone_from(one),
+            [] if !chosen.allowed.is_empty() || !chosen.problem.is_empty() => {}
+            // Several: the screen, with what is allowed. A partner is a
+            // button on it, for the person is choosing between it and the
+            // rest.
+            [_, _, ..] => {
+                let partners = usable
+                    .iter()
+                    .any(|one| one == "federation")
+                    .then(|| self.homes.partners_of(wanted))
+                    .flatten();
+                if let Some(mut partners) = partners {
+                    partners["auto"] = json!(false);
+                    chosen.federation = partners;
+                }
+            }
+            only => {
+                if let Some(home) = self.homes.partners_of(wanted) {
+                    let own = home["problem"].as_str().unwrap_or("");
+                    if !own.is_empty() {
+                        chosen.problem = own.to_string();
+                    }
+                    chosen.mechanism = "federation".into();
+                    chosen.federation = home;
+                } else if only.is_empty() {
+                    chosen.source = "default".into();
+                } else {
+                    chosen.problem = format!(
+                        "The application \"{wanted}\" authenticates its users \
+                         through a federation relationship and its entry \
+                         names none that this service can use. Set \
+                         appFederationRelationship on it."
+                    );
+                }
+            }
         }
+        chosen
+    }
+
+    /// Where a sign-in goes that a partner makes: no record is written, for
+    /// the browser comes back to the partner's own door, which finishes it.
+    fn partner_for(&self, opts: &Begin, chosen: &Chosen) -> Option<String> {
+        let (id, why) = match chosen.straight_to() {
+            Some(id) => (id.to_string(), "configured"),
+            None => (self.homes.home_realm(&opts.domain_hint)?, "domain_hint"),
+        };
+        let problems = &chosen.federation["problems"];
+        tracing::info!(
+            application = %opts.application, relationship = %id, why,
+            via = %chosen.via, %problems,
+            "authn: this sign-in goes straight to a partner"
+        );
+        Some(format!(
+            "{PARTNER_PATH}/{}?returnTo={}&application={}",
+            encode_uri_component(&id),
+            encode_uri_component(&opts.return_to),
+            encode_uri_component(&opts.application)
+        ))
     }
 
     /// `beginAuthenticationHere(opts)`.
-    fn begin_here(&self, opts: &Begin) -> Result<(String, String), String> {
+    /// Answers where to, and the record's id where one waits.
+    fn begin_here(
+        &self,
+        opts: &Begin,
+    ) -> Result<(String, Option<String>), String> {
         let return_to = opts.return_to.as_str();
         if !return_to.starts_with('/') || return_to[1..].starts_with('/') {
             return Err(format!(
@@ -288,6 +385,10 @@ impl PendingSignIns {
             ));
         }
         let chosen = self.mechanism_for(&opts.application);
+        if let Some(partner) = self.partner_for(opts, &chosen) {
+            return Ok((partner, None));
+        }
+        let choosing = chosen.choosing();
         let allows = |id: &str| chosen.allowed.iter().any(|a| a == id);
         let several =
             chosen.allowed.len() > 1 && chosen.mechanism == "password";
@@ -359,7 +460,7 @@ impl PendingSignIns {
         );
         put(&mut record, "mechanism", json!(chosen.mechanism));
         put(&mut record, "mechanismSource", json!(chosen.source));
-        put(&mut record, "mechanismVia", json!(""));
+        put(&mut record, "mechanismVia", json!(chosen.via));
         put(&mut record, "mechanismProblem", json!(chosen.problem));
         put(
             &mut record,
@@ -387,7 +488,7 @@ impl PendingSignIns {
                 String::new()
             }),
         );
-        put(&mut record, "federation", Json::Null);
+        put(&mut record, "federation", chosen.federation);
         put(
             &mut record,
             "expires",
@@ -398,15 +499,17 @@ impl PendingSignIns {
         self.pending
             .in_realm(&sts_core::realm::current_id())
             .retain(|_, v| crate::js::to_number(&v["expires"]) >= now);
-        let encoded = sts_authn::account_sets::encode_uri_component(&id);
-        let path = if integrated {
+        let encoded = encode_uri_component(&id);
+        let path = if choosing {
+            SELECT_IDP_PATH
+        } else if integrated {
             SPNEGO_PATH
         } else if walled {
             WALLET_PATH
         } else {
             LOGIN_PATH
         };
-        Ok((format!("{}?authn={}", path, encoded), id))
+        Ok((format!("{}?authn={}", path, encoded), Some(id)))
     }
 }
 
@@ -438,8 +541,10 @@ impl SignInHandOff for PendingSignIns {
         if pick.is_empty() {
             return Ok(target);
         }
-        let existing =
-            self.pending.get(&id).and_then(|v| v.as_object().cloned());
+        // A partner's address has no record: the picker's is then its own.
+        let existing = id
+            .and_then(|id| self.pending.get(&id))
+            .and_then(|v| v.as_object().cloned());
         let opts = json!({
             "returnTo": given.return_to, "details": given.details,
             "protocol": given.protocol, "application": given.application,

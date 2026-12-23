@@ -798,6 +798,10 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
+        "crates/sts-authn/src/home_realms.rs|offered",
+        "filled with the federation family: without it no partner is offered on the sign-in screen",
+    ),
+    (
         "crates/sts-logout/src/wiring.rs|can_tell_partner",
         "filled with the federation family: without it the answer is that no partner can be told, and why",
     ),

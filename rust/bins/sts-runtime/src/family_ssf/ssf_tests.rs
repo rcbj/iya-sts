@@ -688,4 +688,5 @@ mod change_tests;
 mod claim_tests;
 mod device_tests;
 mod door_tests;
+mod partner_act_tests;
 mod role_tests;

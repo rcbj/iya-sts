@@ -119,6 +119,10 @@ const JOBS: &[(&str, &str)] = &[
         "one relationship's row at a time, read again as it is written",
     ),
     (
+        "bins/sts-runtime/src/remote_intents.rs|job",
+        "one row at a time, marked before it is worked on",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),

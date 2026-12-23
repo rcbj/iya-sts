@@ -878,18 +878,18 @@ impl AuthnApi {
             },
             Handler::Partners => match self.pending_of(id) {
                 Err(a) => done(a),
-                Ok(record) => {
-                    // The federation partners are the federation slice's;
-                    // with none configured fewer than two are left, and
-                    // Node sends the browser to the screen.
-                    let partners = record
-                        .get("federation")
-                        .and_then(|f| f.get("partners"))
-                        .and_then(Json::as_array)
-                        .map_or(0, Vec::len);
-                    if partners >= 2 {
-                        return Outcome::Unported("selectIdpView");
+                Ok(mut record) => {
+                    if self.signin.refresh_partners(&mut record) >= 2 {
+                        let view = self.signin.select_idp_view(call, &record);
+                        return done(Answer::json(
+                            200,
+                            json!({ "ok": true, "view": view,
+                                "csrf": self.csrf_of(&call.request),
+                                "uiLocales": text(record.get("uiLocales")) }),
+                        ));
                     }
+                    // Fewer than two are left: the screen, as the chooser's
+                    // own address sends a browser there.
                     done(Answer::json(
                         200,
                         json!({ "ok": true,
