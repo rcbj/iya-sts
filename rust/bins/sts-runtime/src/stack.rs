@@ -1225,6 +1225,7 @@ impl Stack {
             audit: audit.clone(),
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
+            certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),

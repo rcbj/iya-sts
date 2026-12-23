@@ -12,10 +12,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
+use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
@@ -120,6 +121,8 @@ pub struct FamilyDeps {
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The realms' signing keys, with their certificates.
+    pub certifier: Arc<crate::key_certification::Certifier>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
@@ -362,6 +365,10 @@ pub struct Shared {
     pub names: Names,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
+    /// The accounts a partner's Shared Signals said are not to be let in
+    /// through it (`federation.signalBlocks`): that family's store, which
+    /// federation reads. Unset until the family declares it.
+    pub partner_blocks: OnceLock<RealmMap<Json>>,
 }
 
 impl Shared {
@@ -400,6 +407,7 @@ impl Shared {
             issuance,
             names: Names::default(),
             wallet: OnceLock::new(),
+            partner_blocks: OnceLock::new(),
         });
         let seen =
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
@@ -494,7 +502,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
-        crate::family_gnap::Gnap::family(shared),
+        crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_federation::Federation::family(shared),
     ]))
 }
 

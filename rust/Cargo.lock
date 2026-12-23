@@ -5366,6 +5366,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-federation"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-directory",
+ "sts-pdp",
+ "sts-registers",
+ "sts-saml",
+ "sts-xml",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-gnap"
 version = "0.1.0"
 dependencies = [
@@ -5914,6 +5935,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "flate2",
  "futures-util",
  "hyper 1.11.1",
  "hyper-util",
@@ -5937,6 +5959,7 @@ dependencies = [
  "sts-crypto",
  "sts-directory",
  "sts-enroll",
+ "sts-federation",
  "sts-gnap",
  "sts-http",
  "sts-kdc",
