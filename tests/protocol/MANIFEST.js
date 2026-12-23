@@ -3204,6 +3204,11 @@ const JOBS = [
   // Posts an outside test Root to the client truststore and removes it.
   { file: 'sts_authzen_token_exchange.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): the external AuthZEN PDP asked before a token exchange
+  // issues: a listener of this job's is the decision point. Its own realm
+  // (authzen_external_pdp).
+  { file: 'sts_authzen_external_pdp.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the access-control policy as a request reaches it — the
   // portal's own account, a realm's override refusing it, disabled and
   // deleted, xacml.enforceAccess off, and /admin-api/mode's row

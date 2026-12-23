@@ -16,7 +16,7 @@
 
 mod admission;
 mod edge;
-mod world;
+pub(crate) mod world;
 
 pub(crate) use edge::Edge;
 pub(crate) use world::fga_state;

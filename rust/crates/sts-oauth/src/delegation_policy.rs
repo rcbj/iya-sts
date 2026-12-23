@@ -904,30 +904,7 @@ impl DelegationPolicy {
     /// sentences.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn decide(&self, question: &Question) -> Decision {
-        let (facts, decision) = self.decide_with_facts(question);
-        let _ = facts;
-        // THE TOKEN ENDPOINT DOES NOT ASK `outside_opinion()` YET, and an
-        // exchange a realm wants a second opinion on is not issued without
-        // one. The endpoint's call takes the place of this.
-        if decision.allowed
-            && question.protocol == "OAuth 2.0"
-            && self.asks_outside()
-        {
-            tracing::error!(
-                "{}the external AuthZEN PDP was not asked.",
-                sts_core::log::tag(codes::STS_AUTHZEN_0124)
-            );
-            return Decision {
-                allowed: false,
-                enforced: true,
-                refusal: "policy".into(),
-                why: external::fault(codes::STS_AUTHZEN_0124)
-                    .description
-                    .into(),
-                ..decision
-            };
-        }
-        decision
+        self.decide_with_facts(question).1
     }
 
     fn asks_outside(&self) -> bool {
