@@ -86,7 +86,7 @@ function childMain() {
             Object.assign({}, good, { sponsor: sponsor })));
       }
 
-      const accounts = require('../common/account_state');
+      const accounts = w.load('common/account_state');
       const alice = 'alice-' + w.stamp;
       w.must(accounts.setDisabled(alice, true), 'the sponsor is disabled');
       refused('3. a sponsor who cannot sign in is refused',

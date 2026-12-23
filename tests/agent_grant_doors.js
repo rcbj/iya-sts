@@ -207,8 +207,7 @@ function childMain() {
     const delegate = function (agent, extra) {
       const made = delegations.grant(Object.assign({ delegator: dn,
         delegate: agent.urn, sponsor: dn,
-        operations: ['read'], scopes: [READ],
-        heldScopes: [READ, WRITE], audiences: [AUDIENCE],
+        scopes: [READ], heldScopes: [READ, WRITE], audiences: [AUDIENCE],
         resources: [AUDIENCE], operations: ['read'],
         expiresAt: '2099-01-01T00:00:00Z' }, extra || {}));
       note(made.ok === true, 'fixture: a delegation', JSON.stringify(made));
@@ -464,8 +463,7 @@ function childMain() {
     const onto = function (from, extra) {
       const made = delegations.grant(Object.assign({ sponsor: dn,
         delegator: from.urn, delegate: child.urn,
-        operations: ['read'], scopes: [READ],
-        heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE],
+        scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE],
         operations: ['read'], expiresAt: '2099-01-01T00:00:00Z' }, extra));
       note(made.ok === true, 'fixture: a delegation below another',
         JSON.stringify(made));
