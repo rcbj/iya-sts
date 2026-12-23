@@ -67,6 +67,8 @@ tracing.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
+flate2.workspace = true
+sts-xml.workspace = true
 # The generated gRPC clients and the HTTP/2 under them, which drive SPIFFE's
 # listeners in the tests.
 sts-spiffe = { workspace = true, features = ["client"] }

@@ -5,8 +5,11 @@
 //! the address a browser is sent to, for each protocol that is asked in an
 //! address.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use sts_core::errors::codes;
 use sts_registers::people::encode_uri_component;
+use sts_xml::dom::escape_attr;
 use url::form_urlencoded;
 
 use super::flow::Flow;
@@ -15,6 +18,10 @@ use crate::providers;
 use crate::record::Record;
 use crate::rules::{self, Facts};
 use crate::surface;
+
+const SAMLP: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
+const SAML: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 
 /// Parameters in the order they are sent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -185,6 +192,79 @@ pub fn finish_authorization(record: &Record, p: &mut Parameters) {
         if !name.is_empty() && p.get(name).is_none() && !reserved {
             p.set(name, value);
         }
+    }
+}
+
+/// The ID of an AuthnRequest.
+#[tracing::instrument(level = "debug")]
+pub fn request_id() -> sts_crypto::CryptoResult<String> {
+    let random = sts_crypto::random::random_bytes(16)?;
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("_{hex}"))
+}
+
+/// `authnRequestXml()`: a SAML 2.0 request, unsigned. `id` is what the
+/// answer has to name, `now` when it was made.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn authn_request(
+    base: &str,
+    record: &Record,
+    flow: &Flow,
+    now: &str,
+) -> String {
+    let force = if flow.reauth_asked_at > 0.0 {
+        " ForceAuthn=\"true\""
+    } else {
+        ""
+    };
+    format!(
+        "<samlp:AuthnRequest xmlns:samlp=\"{SAMLP}\" xmlns:saml=\"{SAML}\" \
+         ID=\"{}\" Version=\"2.0\" IssueInstant=\"{now}\" \
+         Destination=\"{}\"{force} ProtocolBinding=\"{POST}\" \
+         AssertionConsumerServiceURL=\"{}\"><saml:Issuer>{}</saml:Issuer>\
+         <samlp:NameIDPolicy AllowCreate=\"true\"/></samlp:AuthnRequest>",
+        flow.request_id,
+        escape_attr(record.text("fedSsoUrl")),
+        escape_attr(&acs_url(base, record)),
+        escape_attr(&our_entity_id(base, record)),
+    )
+}
+
+/// The HTTP Redirect binding's address (saml-bindings-2.0-os section
+/// 3.4.4.1): the message deflated, and no signature.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn redirect_binding(
+    record: &Record,
+    message: &str,
+    handle: &str,
+) -> std::io::Result<String> {
+    use std::io::Write as _;
+    let mut out = flate2::write::DeflateEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    );
+    out.write_all(message.as_bytes())?;
+    let deflated = STANDARD.encode(out.finish()?);
+    Ok(format!(
+        "{}SAMLRequest={}&RelayState={}",
+        joined(record.text("fedSsoUrl")),
+        encode_uri_component(&deflated),
+        encode_uri_component(handle)
+    ))
+}
+
+/// `saml11HandleOf()`: the handle a `TARGET` of this relationship's own
+/// address brings back.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn saml11_handle(base: &str, record: &Record, target: &str) -> String {
+    let ours = url::Url::parse(&acs_url(base, record));
+    match (url::Url::parse(target), ours) {
+        (Ok(target), Ok(ours)) if target.path() == ours.path() => target
+            .query_pairs()
+            .find(|(name, _)| name == "fedctx")
+            .map(|(_, handle)| handle.into_owned())
+            .unwrap_or_default(),
+        _ => String::new(),
     }
 }
 

@@ -11,6 +11,8 @@ use std::sync::{Arc, OnceLock};
 
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde_json::{json, Value as Json};
 use sts_federation::record::Record;
 use sts_federation::relying::{Refused, Said};
@@ -20,6 +22,7 @@ use sts_http::express::escape_html;
 use sts_http::i18n::{self, Translator};
 use sts_http::scripts::{integrity_of, ScriptSet};
 use sts_http::shell::{self, ServeOptions};
+use sts_registers::people::encode_uri_component;
 
 use super::wire::Arrived;
 use crate::family::FamilyDeps;
@@ -249,6 +252,80 @@ impl Pages<'_> {
             &sts_http::footer::facts(&surfaces.version),
         );
         unkept(with_status(no.status, sts_http::html(drawn)))
+    }
+
+    /// `postBindingPage()`: a request the person's browser posts to the
+    /// partner. It has no script, so it is a button.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn posted(
+        &self,
+        record: &Record,
+        message: &str,
+        handle: &str,
+        application: &str,
+    ) -> Response {
+        const TO: &str = "handoff.federation.continueTo";
+        let t = self.translator(application, "");
+        let key = |name: &str| format!("{TO}.{name}");
+        let action = record.text("fedSsoUrl");
+        let partner = [("partner", record.label())];
+        let kept: Vec<String> = self
+            .arrived
+            .query
+            .iter()
+            .filter(|(name, _)| {
+                ["returnTo", "return_to", "authn", "application"]
+                    .contains(&name.as_str())
+            })
+            .map(|(name, value)| {
+                format!("{name}={}", encode_uri_component(value))
+            })
+            .collect();
+        let mark = if kept.is_empty() { "" } else { "?" };
+        let here = format!(
+            "{}{}{mark}{}",
+            self.arrived.prefix,
+            self.arrived.path,
+            kept.join("&")
+        );
+        let surfaces = &self.deps.surfaces.shells().surfaces;
+        let chooser = error_page::chooser(&t, &surfaces.catalogs, &here);
+        let message = STANDARD.encode(message);
+        let inputs: String =
+            [("SAMLRequest", message.as_str()), ("RelayState", handle)]
+                .iter()
+                .map(|(name, value)| {
+                    format!(
+                        "<input type=\"hidden\" name=\"{name}\" \
+                         value=\"{}\">",
+                        escape_html(value)
+                    )
+                })
+                .collect();
+        let html = |name: &str, params: &[(&str, &str)]| {
+            error_page::html(&t, &key(name), params)
+        };
+        let drawn = format!(
+            "<!DOCTYPE html>\n<html{}><head><meta charset=\"utf-8\"><meta \
+             name=\"viewport\" content=\"width=device-width,\
+             initial-scale=1\"><title>{}</title><style>{PAGE_CSS}</style>\
+             </head><body>{chooser}<h1>{}</h1><p>{} {}</p>\
+             <p class=\"note\">{}</p><form method=\"post\" action=\"{}\" \
+             id=\"federation-post-form\">{inputs}<button type=\"submit\">\
+             {}</button></form></body></html>",
+            error_page::html_attributes(&t),
+            escape_html(&error_page::text(&t, &key("title"), &partner)),
+            html("title", &partner),
+            html("lead", &[("url", action)]),
+            html(
+                "postsTwo",
+                &[("first", "SAMLRequest"), ("second", "RelayState")]
+            ),
+            html("note", &[]),
+            escape_html(action),
+            error_page::html(&t, "handoff.federation.continueToIdp", &[]),
+        );
+        unkept(sts_http::html(drawn))
     }
 
     /// `fragmentPage()`: the page whose script brings what is after the `#`.

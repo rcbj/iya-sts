@@ -16,6 +16,8 @@
 //! Nothing here opens a connection, reads a store or draws a page.
 
 pub mod asks;
+pub mod assertion;
+pub mod encryption;
 pub mod flow;
 pub mod id_token;
 pub mod jwt;

@@ -135,6 +135,45 @@ pub fn xml_policy(settings: &Settings, mode: &Mode) -> XmlPolicy {
     }
 }
 
+/// The realm's XML signer (`STS.xmlSigner`) for rsa-sha256 and the
+/// configured canonicalization: the key set's `xmlKey`, with the
+/// certificate its hierarchy issued over it where there is one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn xml_signer(
+    persistence: &Persistence,
+    settings: &Settings,
+    mode: &Mode,
+    root: Option<&str>,
+) -> Option<XmlSigner> {
+    let sets = persistence.key_sets()?;
+    let realm = sts_core::realm::current_id();
+    let set = sets.open(&realm)?;
+    let xml = set.blob.get("xmlKey")?;
+    let private_key_pem = xml.get("privateKeyPem")?.as_str()?.to_string();
+    let self_b64 = xml.get("certB64")?.as_str()?.to_string();
+    let kid = sts_store::key_sets::kid_of(&self_b64);
+    let (cert_b64, chain) = sets
+        .published_certificate_for(&realm, "xml", "RS256", &kid)
+        .unwrap_or((self_b64, Vec::new()));
+    let chain_pem: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
+    // `documentSettings.signatureOptions()`: exclusive only, with or
+    // without comments; the RSA family's rsa-sha256 (the other
+    // algorithms' group keys are not ported).
+    let wanted = settings.value_of("saml.canonicalizationAlgorithm");
+    let c14n_alg = match wanted.as_str() {
+        "exclusive-with-comments" => xmldsig::uri::C14N_EXCLUSIVE_WC,
+        _ => xmldsig::uri::C14N_EXCLUSIVE,
+    };
+    Some(XmlSigner {
+        private_key_pem,
+        cert_pem: pem_of(&cert_b64),
+        chain_pem: through_root(&chain_pem, root),
+        sig_alg: xmldsig::uri::RSA_SHA256.to_string(),
+        c14n_alg: c14n_alg.to_string(),
+        policy: xml_policy(settings, mode),
+    })
+}
+
 /// `pki.chainThroughRoot()`: the certificate, its chain, and the service
 /// Root where the chain's top was issued by it.
 fn through_root(chain: &[String], root: Option<&str>) -> Vec<String> {
@@ -215,51 +254,21 @@ impl SamlStack {
         }
     }
 
-    /// The realm's XML signer (`STS.xmlSigner`) for rsa-sha256 and the
-    /// configured canonicalization: the key set's `xmlKey`, with the
-    /// certificate its hierarchy issued over it where there is one.
+    /// [`xml_signer`], with the service Root the back channel presents.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn signer(&self) -> Option<(XmlSigner, Vec<Published>)> {
-        let sets = self.persistence.key_sets()?;
-        let realm = sts_core::realm::current_id();
-        let set = sets.open(&realm)?;
-        let xml = set.blob.get("xmlKey")?;
-        let private_key_pem = xml.get("privateKeyPem")?.as_str()?.to_string();
-        let self_b64 = xml.get("certB64")?.as_str()?.to_string();
-        let kid = sts_store::key_sets::kid_of(&self_b64);
-        let (cert_b64, chain) = sets
-            .published_certificate_for(&realm, "xml", "RS256", &kid)
-            .unwrap_or((self_b64, Vec::new()));
         let root = self.back_channel.get().and_then(|f| f().2);
-        let chain_pem: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
-        let chain_pem = through_root(&chain_pem, root.as_deref());
-        let cert_pem = pem_of(&cert_b64);
-        // `documentSettings.signatureOptions()`: exclusive only, with or
-        // without comments; the RSA family's rsa-sha256 (the other
-        // algorithms' group keys are not ported).
-        let c14n_alg = match self
-            .settings
-            .value_of("saml.canonicalizationAlgorithm")
-            .as_str()
-        {
-            "exclusive-with-comments" => xmldsig::uri::C14N_EXCLUSIVE_WC,
-            _ => xmldsig::uri::C14N_EXCLUSIVE,
-        };
+        let signer = xml_signer(
+            &self.persistence,
+            &self.settings,
+            &self.mode,
+            root.as_deref(),
+        )?;
         let published = vec![Published {
-            cert_pem: cert_pem.clone(),
-            chain_pem: chain_pem.clone(),
+            cert_pem: signer.cert_pem.clone(),
+            chain_pem: signer.chain_pem.clone(),
         }];
-        Some((
-            XmlSigner {
-                private_key_pem,
-                cert_pem,
-                chain_pem,
-                sig_alg: xmldsig::uri::RSA_SHA256.to_string(),
-                c14n_alg: c14n_alg.to_string(),
-                policy: xml_policy(&self.settings, &self.mode),
-            },
-            published,
-        ))
+        Some((signer, published))
     }
 
     /// `listenerKeys.keyDescriptors()`: one signing KeyDescriptor per

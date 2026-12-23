@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `/federation/acs/{id}` (`consume()`): a partner's answer, checked. OpenID
-//! Connect and plain OAuth 2.0; an answer of another protocol is refused
-//! before it is read.
+//! Connect's and plain OAuth 2.0's are here; one that is an assertion is in
+//! `saml_answer.rs`.
 //!
 //! Everything a partner sends is checked before anybody is looked for, and
 //! the signature on a crypto thread.
@@ -17,6 +17,7 @@ use sts_core::time::now_ms_f64;
 use sts_federation::providers;
 use sts_federation::record::Record;
 use sts_federation::relying::asks;
+use sts_federation::relying::encryption::decrypt_jwe;
 use sts_federation::relying::flow::Flow;
 use sts_federation::relying::id_token::{self, Beside, Keys};
 use sts_federation::relying::jwt::{Expected, Rules as JwtRules, Verified};
@@ -99,6 +100,9 @@ impl Turn<'_> {
             return Ok(self.pages().fragment(&record));
         }
         let params = self.arrived.params();
+        if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
+            return self.assertion(&record, &params);
+        }
         self.release_cookie(oauth::sent(&params, "state"));
         self.oauth_answer(record, &params)
     }
@@ -116,7 +120,8 @@ impl Turn<'_> {
 
     // `releaseFlowCookieAtAnswer()`: the flow's cookie has done its work,
     // whatever becomes of the answer.
-    fn release_cookie(&mut self, handle: &str) {
+    // A hot path: no span.
+    pub fn release_cookie(&mut self, handle: &str) {
         let Some(flow) = self.fed.stores.held(handle) else {
             return;
         };
@@ -223,7 +228,8 @@ impl Turn<'_> {
     }
 
     // Work of the processor's, on a crypto thread.
-    fn computed<T: Send + 'static>(
+    // A hot path: no span.
+    pub fn computed<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Step<T> {
@@ -242,18 +248,13 @@ impl Turn<'_> {
         token: &str,
         beside: Beside,
     ) -> Step<Verified> {
-        let parts = token.split('.').count();
-        if parts == 5 {
-            return Err(Refused::new(
-                401,
-                codes::STS_FED_0138,
-                "The ID Token could not be decrypted",
-                "It is encrypted, and this service does not decrypt a \
-                 partner's ID Token yet.",
-            ));
-        }
+        let opened = match token.split('.').count() {
+            5 => Some(self.opened(record, token)?),
+            _ => None,
+        };
         let facts = Rules(self.deps());
-        if beside.front
+        if opened.is_none()
+            && beside.front
             && sts_federation::rules::encryption_required(&facts, record)
         {
             return Err(Refused::new(
@@ -272,13 +273,61 @@ impl Turn<'_> {
         }
         let keys = self.keys_for(record, "the ID Token")?;
         let (record, flow) = (record.clone(), flow.clone());
-        let (token, rules) = (token.to_string(), self.jwt_rules());
+        let token = opened.unwrap_or_else(|| token.to_string());
+        let rules = self.jwt_rules();
         let ours = self.own_key();
         self.computed(move || {
             id_token::check(
                 &record, &flow, &token, &keys, &beside, &rules, &ours,
             )
         })?
+    }
+
+    // `openIdToken()`: the signed token inside an encrypted one.
+    fn opened(&self, record: &Record, token: &str) -> Step<String> {
+        let (record, token) = (record.clone(), token.to_string());
+        let inner = self.with_vault(move |vault| {
+            decrypt_jwe(vault, &record, &token, now_ms_f64())
+        })?;
+        let inner = inner.map_err(|(code, why)| {
+            let (status, what) = match code {
+                codes::STS_FED_0137 => {
+                    (500, "There is no key to decrypt the ID Token with")
+                }
+                codes::STS_FED_0139 => (
+                    401,
+                    "The ID Token is encrypted with an algorithm this \
+                     relationship refuses",
+                ),
+                _ => (401, "The ID Token could not be decrypted"),
+            };
+            Refused::new(status, code, what, why)
+        })?;
+        if inner.split('.').count() == 3 {
+            return Ok(inner);
+        }
+        Err(Refused::new(
+            401,
+            codes::STS_FED_0141,
+            "The encrypted ID Token is not signed",
+            "It decrypted, and what was inside is not a signed JWT. OpenID \
+             Connect Core section 10.2 makes an encrypted ID Token a NESTED \
+             JWT — signed, then encrypted — and an ID Token that is only \
+             encrypted proves nothing about who made it: anybody holding \
+             this relationship's PUBLIC key can make one.",
+        ))
+    }
+
+    /// Work on a crypto thread that opens what is sealed in this realm.
+    // A hot path: no span.
+    pub fn with_vault<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Vault<'_>) -> T + Send + 'static,
+    ) -> Step<T> {
+        let (fed, one) = (self.fed.clone(), realm::current());
+        self.computed(move || {
+            realm::run_sync(one, || work(&Vault(&fed.shared.deps)))
+        })
     }
 
     fn keys_for(&self, record: &Record, what: &str) -> Step<Keys> {
@@ -660,6 +709,7 @@ impl Turn<'_> {
             match by {
                 Signer::None => return Ok(()),
                 Signer::Jwk { jwk } => jwk,
+                Signer::Certificate => return self.certificate_stands(record),
                 _ => return Err(Refused::new(
                     401,
                     codes::STS_FED_0194,

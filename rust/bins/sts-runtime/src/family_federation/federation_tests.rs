@@ -24,6 +24,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
+mod saml_tests;
+
 const FED: &str = "partner";
 /// The realm whose keys the partner signs with.
 const THEIRS: &str = "theirs";

@@ -9,6 +9,7 @@ use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::time::now_ms_f64;
+use sts_crypto::xmldsig::Placement;
 use sts_crypto::{b64, random, secrets};
 use sts_federation::record::Record;
 use sts_federation::relying::asks;
@@ -40,6 +41,9 @@ pub(super) fn not_served(record: &Record) -> &'static str {
         ("atproto-oauth", "the AT Protocol's OAuth profile"),
     ];
     let set = |name: &str| !record.trimmed(name).is_empty();
+    if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
+        return "";
+    }
     if !matches!(record.protocol(), "oidc" | "oauth2") {
         return "a partner of this protocol";
     }
@@ -244,24 +248,87 @@ impl Turn<'_> {
             overlay(&mut record, &found);
             flow.discovered = Some(found);
         }
+        let saml2 = record.protocol() == "saml2";
+        if saml2 {
+            flow.request_id = asks::request_id().map_err(failed)?;
+        }
         let nonce = record.protocol() == "oidc";
         let started = flow.start(nonce).map_err(failed)?;
         self.fed.stores.put(&started).map_err(failed)?;
+        if saml2 {
+            return self.authn_request(&record, &started);
+        }
         let Started {
             handle,
             flow,
             nonce,
         } = &started;
-        let mut asked = asks::authorization(
-            &self.arrived.base,
-            &record,
-            flow,
-            handle,
-            nonce,
-        );
+        let base = &self.arrived.base;
+        let now = sts_core::time::iso_now();
+        let to = match record.protocol() {
+            "saml11" => asks::saml11(base, &record, handle),
+            "wsfed" => asks::wsfed(base, &record, flow, handle, &now),
+            _ => String::new(),
+        };
+        if !to.is_empty() {
+            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+        }
+        let mut asked = asks::authorization(base, &record, flow, handle, nonce);
         asks::finish_authorization(&record, &mut asked);
         let to = asked.after(record.text("fedSsoUrl"));
         Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
+    }
+
+    /// `sendSaml2AuthnRequest()`: by a form where the relationship says so,
+    /// and in the address otherwise.
+    fn authn_request(
+        &self,
+        record: &Record,
+        started: &Started,
+    ) -> Step<Response> {
+        let now = sts_core::time::iso_now();
+        let base = &self.arrived.base;
+        let xml = asks::authn_request(base, record, &started.flow, &now);
+        let signs = record.on("fedSignRequest", false);
+        if record.text("fedBinding") != "HTTP-POST" {
+            if signs {
+                tracing::warn!(
+                    "federation: {} asks for a signed AuthnRequest and uses \
+                     the HTTP Redirect binding, whose signature is over the \
+                     QUERY STRING rather than enveloped in the XML. This \
+                     service does not build that construction, so the \
+                     request goes UNSIGNED. Use HTTP-POST for a signed \
+                     request.",
+                    record.id()
+                );
+            }
+            let to = asks::redirect_binding(record, &xml, &started.handle)
+                .map_err(failed)?;
+            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+        }
+        let xml = if signs {
+            let deps = self.deps();
+            let signer = crate::saml::xml_signer(
+                &deps.persistence,
+                &deps.settings,
+                &deps.mode,
+                None,
+            )
+            .ok_or_else(|| failed("this realm has no key to sign XML with"))?;
+            let uri = format!("#{}", started.flow.request_id);
+            self.computed(move || {
+                signer.sign_referenced(&xml, Placement::AfterIssuer, &uri)
+            })?
+            .map_err(failed)?
+        } else {
+            xml
+        };
+        Ok(self.pages().posted(
+            record,
+            &xml,
+            &started.handle,
+            &started.flow.application,
+        ))
     }
 }
 
@@ -301,7 +368,7 @@ mod tests {
         assert_eq!(of(json!({})), Ok(()));
         assert_eq!(of(json!({ "fedProvider": "tiktok" })), Ok(()));
         for more in [
-            json!({ "fedProtocol": "saml2" }),
+            json!({ "fedProtocol": "another" }),
             json!({ "fedFapi": "2-security" }),
             json!({ "fedTokenAuth": "private_key_jwt" }),
             json!({ "fedRequestObject": "request" }),

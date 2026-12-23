@@ -5172,6 +5172,9 @@ dependencies = [
 name = "sts-federation"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "flate2",
  "regex",
  "serde",
  "serde_json",
@@ -5180,6 +5183,7 @@ dependencies = [
  "sts-directory",
  "sts-pdp",
  "sts-registers",
+ "sts-xml",
  "tracing",
  "url",
 ]
@@ -5730,6 +5734,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "flate2",
  "futures-util",
  "hyper 1.11.1",
  "hyper-util",
@@ -5773,6 +5778,7 @@ dependencies = [
  "sts-tls",
  "sts-trust",
  "sts-xacml",
+ "sts-xml",
  "tokio",
  "tokio-openssl",
  "tonic",
