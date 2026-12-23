@@ -132,7 +132,6 @@ async function takes(engine, id, times) {
 function advised(t) {
   log.debug('Entering advised().');
   const w = world();
-  const id = give(w).id;
   // Changes the advice of the rule that permits.
   const saying = function (change) {
     log.debug('Entering saying().');
@@ -147,14 +146,12 @@ function advised(t) {
     log.debug('Entering value().');
     log.debug('Leaving value().');
     return function (advice) {
-      advice[0].assignments[0].expression.lexical = days;
-      advice[0].assignments[0].expression.value = days;
-      advice[0].assignments[0].expression.dataType =
-        'http://www.w3.org/2001/XMLSchema#string';
-      advice[0].assignments[1].expression.lexical = runs;
-      advice[0].assignments[1].expression.value = runs;
-      advice[0].assignments[1].expression.dataType =
-        'http://www.w3.org/2001/XMLSchema#string';
+      // Text, so that the engine evaluates what is no whole number.
+      [days, runs].forEach(function (said, n) {
+        Object.assign(advice[0].assignments[n].expression,
+          { type: 'http://www.w3.org/2001/XMLSchema#string',
+            lexical: said, value: said });
+      });
       return advice;
     };
   };
@@ -175,8 +172,19 @@ function advised(t) {
           'STS-AGENT-0201',
       'A. a Permit that says ' + one[0] + ' offers nothing');
     });
+  // What the realm's policy says does not stand in for a refusal.
+  w.realm = function (model) {
+    model.rules[model.rules.length - 1].advice =
+      require('../xacml/xacml_templates').build('agent-approval',
+        kit.CHOOSING, { name: 'x' }).policy.rules.slice(-1)[0].advice;
+    return model;
+  };
+  w.policy = Object.assign({}, kit.CHOOSING);
+  t.check(!!w.engine.offer(asking()), 'A. both permit, and one is offered');
+  w.policy = null;
+  t.equal(w.engine.offer(asking()), null,
+    'A. the realm\'s Permit alone offers nothing, limits or not');
   log.debug('Leaving advised().');
-  return id;
 }
 
 function policyCases(t) {
@@ -455,6 +463,11 @@ async function restoreCases(t) {
     'F. a live one is not restored');
   const there = w.node();
   await w.engine.noteError('rel-1', 'STS-AGENT-0106');
+  const kept = w.policy;
+  w.policy = null;
+  t.equal(errorCodes.codeOf(w.engine.restore(id, 'x')), 'STS-AGENT-0201',
+    'F. nor is one that no policy lets repeat');
+  w.policy = kept;
   const back = w.engine.restore(id, 'the-admin');
   t.check(back.ok === true && back.standing.state === 'active' &&
     back.standing.runs === 3, 'F. one that ended on an error is',
