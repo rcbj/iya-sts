@@ -14838,6 +14838,13 @@ One record per physical token (a YubiKey, a smart card) per realm, keyed by
 as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
+* **One person per device, in product (#3168)**: `sharedRefusal()` judges by
+  the live credentials (`holdersOf()`), never by the record's `holder`. **A new
+  door that records a credential calls it through `underDevice()`**, which
+  holds the serial's claim until the write has committed, takes back what it
+  wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
+  first where it issues something. `recordAttested()` asks again, so a door
+  that forgets is refused on one node and only the race is open.
 * **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
   its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
   the sign-in snapshot, the SSH PIV match) answers only for the

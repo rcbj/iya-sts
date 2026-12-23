@@ -25875,6 +25875,22 @@ const CODES = [
       'commit a page of blocks. Its next run goes on from the last page ' +
       'finished (#3147).',
     spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +

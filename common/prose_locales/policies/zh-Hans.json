@@ -1379,6 +1379,14 @@
     "en": "52a07dbeabc876c9",
     "text": "默认关闭。开启后，会请求浏览器强制执行上一行（enforceCredentialProtectionPolicy），身份验证器报告的级别低于上一行所要求级别的注册会被拒绝；不报告任何内容的密钥处于级别 1。需要将上一行设为 none 以外的级别。保存时省略此项，则保留内置默认值。"
   },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "允许多人共用一个硬件设备"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "默认关闭。在产品模式下，已保存某人凭据（通行密钥、证书、SSH 或 OpenPGP 密钥、验证码令牌）的安全密钥或智能卡，会拒绝此 realm 中的其他任何人。开启后，多人可在同一设备上注册凭据；其中一人报告设备丢失或被盗时，所有人的凭据都会被移除。只有当设备的证明给出序列号时才能识别该设备。已由多人共用的设备可继续使用，但在此项关闭期间不接受新的持有人。开发模式不拒绝任何人。仅在默认配置文件中设置，适用于整个 realm。保存时如省略，则保留已存储的值。"
+  },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
     "text": "本服务用于通行密钥策略的类：通行密钥在此领域中的行为方式。该条目以配置文件命名（`cn=default`）。"
@@ -1666,6 +1674,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "管理员可以在自己的浏览器中为某人注册通行密钥，并像该人自己的通行密钥一样加以验证"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "一个硬件设备可以保存多人的凭据"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

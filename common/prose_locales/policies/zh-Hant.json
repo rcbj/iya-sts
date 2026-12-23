@@ -1379,6 +1379,14 @@
     "en": "52a07dbeabc876c9",
     "text": "預設關閉。開啟後，會請求瀏覽器強制執行上一列（enforceCredentialProtectionPolicy），驗證器回報的等級低於上一列所要求等級的註冊會被拒絕；不回報任何內容的金鑰處於等級 1。需要將上一列設為 none 以外的等級。儲存時省略此項，則保留內建預設值。"
   },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "允許多人共用一個硬體裝置"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "預設關閉。在產品模式下，已存有某人憑證（通行密鑰、憑證檔、SSH 或 OpenPGP 金鑰、驗證碼權杖）的安全金鑰或智慧卡，會拒絕此 realm 中的其他任何人。開啟後，多人可在同一裝置上註冊憑證；其中一人回報裝置遺失或遭竊時，所有人的憑證都會被移除。只有當裝置的證明提供序號時才能識別該裝置。已由多人共用的裝置可繼續使用，但在此項關閉期間不接受新的持有人。開發模式不拒絕任何人。僅在預設設定檔中設定，適用於整個 realm。儲存時如省略，則保留已儲存的值。"
+  },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
     "text": "本服務用於密碼金鑰原則的類別：密碼金鑰在此領域中的行為方式。項目以「設定檔」命名（`cn=default`）。"
@@ -1666,6 +1674,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "管理員可以在自己的瀏覽器中為某人註冊密碼金鑰，並像該人自己的密碼金鑰一樣加以驗證"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "一個硬體裝置可以存放多人的憑證"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

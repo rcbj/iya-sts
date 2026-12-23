@@ -76,6 +76,26 @@
 // `unblock()` is an administrator's, with a reason, and releases the device
 // and none of its keys. A report retires every holder's credentials.
 //
+// **ONE PERSON PER DEVICE, IN PRODUCT (#3168, rcbj 2026-12-23).** A device
+// that holds one person's credential is refused to anybody else, unless the
+// realm's default passkey policy says `allowSharedDevices`. People who
+// already share one keep it, and may add to it.
+//
+// A CREDENTIAL HOLDS THE DEVICE ONLY WHILE ITS HOLDER STILL HAS IT
+// (`stillHeld()`): the person's entry is asked, and then the kind
+// (`Retirer.holds`), because only a removed passkey leaves this record by
+// itself. So a device can be HANDED ON once its last holder has nothing on
+// it or is deleted: it is the next person's, the former one's credentials
+// leave the record, and their keys stay as `formerKeys`, blocked with the
+// device if it is reported. What cannot be read counts as held. An SSH key
+// counts until its holder is deleted: its certificates last minutes and the
+// next is issued to the same key.
+//
+// Two people registering at once on two nodes would each find
+// it free, so every door records through `underDevice()`: a claim on the
+// serial, the others' writes read, the act, its commit, the claim back
+// (`holder_lock.js`). The refusal says somebody holds it and never who.
+//
 // **THE LOST-KEY ACT (X2) IS A DISPATCH BY CREDENTIAL KIND.** `markLost()`
 // then marks the token lost (so a sign-in racing it already finds the
 // token lost — `evidenceFor()` answers nothing for a lost token) and then
@@ -248,6 +268,10 @@ const register = realms.map({
         HardwareTokens.unsettled(record).length) {
       out.push('e:pending');
     }
+    // One several people hold, for the administrator's list (#3168).
+    if (HardwareTokens.holdersOf(record).length > 1) {
+      out.push(SHARED_INDEX);
+    }
     return out;
   },
   sortBy: function (record: Json): number | null {
@@ -258,6 +282,7 @@ const register = realms.map({
 
 // HOW FAR `blockOldLosses()` HAS READ THE REGISTER, one row, `progress`:
 // `{ cursor, done, at }`. Cell tier, as the register is.
+const SHARED_INDEX = 'x:shared';
 const oldLosses = realms.map({ persist: 'hardware_tokens.oldLosses' });
 
 cacheRegistry.register({
@@ -324,6 +349,8 @@ interface Retirer {
   label: string;
   retire: (token: Json, credential: TokenCredential, ctx: Json) =>
     Promise<Json> | Json;
+  // Whether the person still has it (#3168); without one, they do.
+  holds?: (credential: TokenCredential, username: string) => boolean;
 }
 
 interface HardwareTokensDeps {
@@ -341,6 +368,13 @@ interface HardwareTokensDeps {
   loadLogout: () => Json;
   loadBlocks: () => Json;
   loadCounters: () => Json;
+  loadLock: () => Json;
+  // A person's entry by entryUUID, null when there is none; it THROWS when
+  // that cannot be read, where `nameForSubject()` answers nobody.
+  personEntry: (uuid: string) => Json;
+  // Whether a device that holds one person's credential is refused to
+  // another here (#3168).
+  refusesSharing: () => boolean;
   // Resolves once every minted row written so far is in the store.
   committed: () => Promise<unknown>;
 }
@@ -401,6 +435,17 @@ class HardwareTokens {
       },
       loadCounters: function (): Json {
         return require('../cluster/cluster_counters');
+      },
+      loadLock: function (): Json {
+        return require('./holder_lock');
+      },
+      personEntry: function (uuid: string): Json {
+        return require('../ldap/ldap_server').entryByUuid(uuid);
+      },
+      // The mode first: development reads no policy for it.
+      refusesSharing: function (): boolean {
+        return require('./mode').refusesSharedHardware() &&
+          !require('./passkey_policy').allowsSharedDevices();
       },
       committed: async function (): Promise<void> {
         const persistence = require('../persistence/persistence');
@@ -714,6 +759,17 @@ class HardwareTokens {
       log.debug("Leaving HardwareTokens.recordAttested(). Blocked.");
       return blocked;
     }
+    // Another person's device (#3168): asked here, at the one writer, of
+    // what this process holds, as well as by `underDevice()` of the store.
+    const others = this.deps.refusesSharing() ? this.sharedRefusal(holder,
+      { vendor: vendor, serial: serial, aaguid: ev.aaguid },
+      register.lookup('s:' + serial).map(function (k: Json) {
+        return { key: k, value: register.get(k) };
+      })) : null;
+    if (others) {
+      log.debug("Leaving HardwareTokens.recordAttested(). Shared.");
+      return others;
+    }
     const created = !held || held.status === 'lost';
     const formFactor = FORM_FACTORS.indexOf(String(s.formFactor || '')) >= 0
       ? String(s.formFactor || '') : 'other';
@@ -738,6 +794,27 @@ class HardwareTokens {
     // record's holder to the latest registrant let anybody who registered a
     // credential on a key take the token's record from its holder.
     if (!base.holder) {
+      base.holder = holder;
+    } else if (this.deps.refusesSharing() && !this.livingHolders(base).some(
+      function (one) {
+        return one !== holder;
+      }) && HardwareTokens.holdersOf(base).concat(base.holder).some(
+      function (one) {
+        return one !== holder;
+      })) {
+      // HANDED ON (#3168, header): nobody else has anything on it.
+      const former = (base.credentials || []).filter(function (c: Json) {
+        return String(c.holder || base.holder) !== holder;
+      });
+      base.formerKeys = [].concat.apply([].concat(base.formerKeys || []),
+        former.map((c: Json) => {
+          return this.identitiesOf(c);
+        })).filter(function (one: string, i: number, all: string[]) {
+        return all.indexOf(one) === i;
+      }).slice(-MAX_CREDENTIALS);
+      base.credentials = (base.credentials || []).filter(function (c: Json) {
+        return former.indexOf(c) < 0;
+      });
       base.holder = holder;
     }
     if (s.model) {
@@ -822,13 +899,174 @@ class HardwareTokens {
       log.info('hardware_tokens: token ' + key + ' carries a credential ' +
                'of another person than the one who holds it.');
       this.recordAudit('hardware-token.holder-change', s.actor || username,
-        username, 'Hardware token ' + key + ' carries a credential of a ' +
-        'second person; its holder is unchanged',
+        username, 'Hardware token ' + key + (base.holder === holder
+          ? ' was handed on: its last holder had nothing left on it'
+          : ' carries a credential of a second person; its holder is ' +
+            'unchanged'),
         { key: key, holder: this.nameOfHolder(previousHolder) });
     }
     log.debug("Leaving HardwareTokens.recordAttested(). " +
               (created ? 'Created.' : 'Updated.'));
     return { ok: true, token: this.view(key, base), created: created };
+  }
+
+  /**
+   * The people with a live credential on a token, by entryUUID.
+   *
+   * @param record - a register row
+   * @returns each of them once
+   */
+  static holdersOf(record: Json): string[] {
+    helpers.log.debug("Entering HardwareTokens.holdersOf().");
+    const out = ((record && record.credentials) || []).filter(
+      function (c: Json) {
+        return c && !(c.retired && c.retired.ok);
+      }).map(function (c: Json): string {
+      return String(c.holder || record.holder || '');
+    }).filter(function (one: string, i: number, all: string[]): boolean {
+      return !!one && all.indexOf(one) === i;
+    });
+    helpers.log.debug("Leaving HardwareTokens.holdersOf(). " + out.length);
+    return out;
+  }
+
+  // Whether the holder of a credential still has it (#3168, header).
+  private stillHeld(record: Json, c: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.stillHeld().");
+    let held = true;
+    try {
+      if (!this.deps.personEntry(String(c.holder || record.holder || ''))) {
+        held = false;
+      } else {
+        const name = this.nameOfHolder(String(c.holder || record.holder));
+        const retirer = this.retirers[c.kind];
+        held = !name || !retirer || typeof retirer.holds !== 'function' ||
+          retirer.holds(c, name) !== false;
+      }
+    } catch (e) {
+      log.debug("Caught in HardwareTokens.stillHeld(): " +
+                ((e && e.message) || e));
+      held = true;
+    }
+    log.debug("Leaving HardwareTokens.stillHeld(). " + held);
+    return held;
+  }
+
+  // `holdersOf()`, of the credentials still held.
+  private livingHolders(record: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.livingHolders().");
+    const out = HardwareTokens.holdersOf(Object.assign({}, record, {
+      credentials: ((record && record.credentials) || []).filter(
+        (c: Json) => {
+          return c && !(c.retired && c.retired.ok) &&
+            this.stillHeld(record, c);
+        }) }));
+    log.debug("Leaving HardwareTokens.livingHolders(). " + out.length);
+    return out;
+  }
+
+  // Why this person may not register on this device (#3168), or null, from
+  // the register's rows of its serial.
+  private sharedRefusal(holder: string, device: Json, rows: Json[]): Json {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.sharedRefusal().");
+    const serial = HardwareTokens.text(device.serial);
+    const asked = { vendor: HardwareTokens.vendorSlug(device.vendor),
+      models: HardwareTokens.modelsOf(
+        { evidence: [{ aaguid: HardwareTokens.text(device.aaguid) }] }) };
+    let theirs = false;
+    let others = 0;
+    rows.forEach((r: Json) => {
+      const record = r && r.value;
+      // A stale index row answers a record of another serial, or none.
+      if (record && String(record.serial) === serial &&
+          (String(record.vendor) === asked.vendor ||
+           HardwareTokens.oneDevice(asked, { vendor: String(record.vendor),
+             models: HardwareTokens.modelsOf(record) }))) {
+        theirs = theirs || HardwareTokens.holdersOf(record)
+          .indexOf(holder) >= 0;
+        others += theirs ? 0 : this.livingHolders(record).length;
+      }
+    });
+    if (theirs || !others) {
+      log.debug("Leaving HardwareTokens.sharedRefusal(). Free.");
+      return null;
+    }
+    log.debug("Leaving HardwareTokens.sharedRefusal(). Another's.");
+    return this.refuse('STS-HWTOKEN-0026', 'This hardware device already ' +
+      'holds another person\'s credential in this realm, so nobody else can ' +
+      'register it. Use a different device, or ask an administrator.');
+  }
+
+  /**
+   * Runs a registration on a device alone, on every node, where a device
+   * may hold one person's credentials only (#3168); just runs it where it
+   * may hold several people's, or names no serial.
+   *
+   * @param device - `{ username, vendor, serial, aaguid? }`
+   * @param act - the registration
+   * @returns a promise of the act's answer, or a refusal with the act not
+   *   run
+   */
+  async underDevice(device: Json, act: () => Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.underDevice().");
+    const serial = HardwareTokens.text(device.serial);
+    if (!serial || !this.deps.refusesSharing()) {
+      log.debug("Leaving HardwareTokens.underDevice(). Not asked.");
+      return act();
+    }
+    const locks = this.deps.loadLock();
+    // By the serial alone: a maker has more than one spelling (#3146).
+    const lock: Json = await locks.acquire({ kind: 'hardware-token',
+      purpose: 'holder', holderKind: 'device', holder: serial,
+      noun: 'hardware credential' });
+    if (!lock.ok) {
+      log.debug("Leaving HardwareTokens.underDevice(). No lock.");
+      return this.refuse('STS-HWTOKEN-0027', 'Whether somebody else holds ' +
+        'this hardware device could not be settled just now. Try again.');
+    }
+    try {
+      const refused = await this.sharedRefusalFor(device);
+      const out = refused || await act();
+      log.debug("Leaving HardwareTokens.underDevice(). " +
+                (refused ? 'Refused.' : 'Run.'));
+      return out;
+    } finally {
+      await locks.release(lock);
+    }
+  }
+
+  /**
+   * Why a person may not register on a device (#3168), read from the store:
+   * for a door to ask before it issues anything.
+   *
+   * @param device - `{ username, vendor, serial, aaguid? }`
+   * @returns a promise of the refusal, or null
+   */
+  async sharedRefusalFor(device: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.sharedRefusalFor().");
+    const serial = HardwareTokens.text(device.serial);
+    if (!serial || !this.deps.refusesSharing()) {
+      log.debug("Leaving HardwareTokens.sharedRefusalFor(). Not asked.");
+      return null;
+    }
+    let rows: Json[] = [];
+    try {
+      rows = await register.lookupEntriesAsync('s:' + serial);
+    } catch (e) {
+      log.debug("Caught in HardwareTokens.sharedRefusalFor(): " +
+                ((e && e.message) || e));
+      return this.refuse('STS-HWTOKEN-0027', 'Whether somebody else holds ' +
+        'this hardware device could not be settled just now. Try again.');
+    }
+    const out = this.sharedRefusal(
+      this.holderOf(String(device.username || '')), device, rows);
+    log.debug("Leaving HardwareTokens.sharedRefusalFor(). " + !!out);
+    return out;
   }
 
   // -------------------------------------------------------------------------
@@ -1159,7 +1397,8 @@ class HardwareTokens {
   // The fields a merge takes whole from one side, in one order.
   private static mainOf(row: Json): Json[] {
     return ['vendor', 'serial', 'holder', 'model', 'firmware', 'formFactor',
-            'fips', 'registeredAt', 'updatedAt'].map(function (name) {
+            'fips', 'registeredAt', 'updatedAt',
+            'formerKeys'].map(function (name) {
       return row[name] === undefined ? '' : row[name];
     });
   }
@@ -1243,6 +1482,13 @@ class HardwareTokens {
       log.debug("Leaving HardwareTokens.attachCredential(). Not theirs.");
       return this.refuse('STS-PIV-0025', 'No active hardware token "' +
         HardwareTokens.text(key) + '" is held by you.');
+    }
+    // One this person had, and somebody else's now (#3168).
+    const others = this.deps.refusesSharing()
+      ? this.sharedRefusal(holder, held, [{ key: key, value: held }]) : null;
+    if (others) {
+      log.debug("Leaving HardwareTokens.attachCredential(). Shared.");
+      return others;
     }
     const cred = s.credential || {};
     const kind = String(cred.kind || '');
@@ -1466,8 +1712,9 @@ class HardwareTokens {
   /**
    * A page of the realm's tokens.
    *
-   * @param opts - `offset`, `limit`, `status`, `q` (a serial, or a
-   *   username for that person's tokens)
+   * @param opts - `offset`, `limit`, `status` (`active`, `lost`, or
+   *   `shared` for those several people hold), `q` (a serial, or a username
+   *   for that person's tokens)
    * @returns `{ ok, tokens, total, offset, limit, capped }`
    */
   async list(opts?: Json): Promise<Json> {
@@ -1476,8 +1723,8 @@ class HardwareTokens {
     const o = opts || {};
     const limit = Math.max(1, Math.min(MAX_PAGE, Number(o.limit) || 25));
     const offset = Math.max(0, Number(o.offset) || 0);
-    const status = STATUSES.indexOf(String(o.status || '')) >= 0
-      ? String(o.status) : '';
+    const status = STATUSES.concat(['shared']).indexOf(
+      String(o.status || '')) >= 0 ? String(o.status) : '';
     const q = HardwareTokens.text(o.q);
     let rows: Json[] = [];
     let capped = false;
@@ -1506,6 +1753,14 @@ class HardwareTokens {
           return p.key === one.key;
         });
       }));
+    } else if (status === 'shared' && register.onDemandLive()) {
+      // Every one of them, whatever its age: one indexed question.
+      rows = (await register.lookupEntriesAsync(SHARED_INDEX)).filter(
+        function (r: Json) {
+          return r && r.value;
+        }).map((r: Json) => {
+        return this.view(String(r.key), r.value);
+      }).sort(HardwareTokens.newestFirst);
     } else if (register.onDemandLive()) {
       const newest = await register.newestAsync(NEWEST_CAP);
       rows = (newest || []).map((r: Json) => {
@@ -1521,7 +1776,7 @@ class HardwareTokens {
     }
     if (status) {
       rows = rows.filter(function (r) {
-        return r.status === status;
+        return status === 'shared' ? r.shared : r.status === status;
       });
     }
     const out = { ok: true, tokens: rows.slice(offset, offset + limit),
@@ -2275,8 +2530,8 @@ class HardwareTokens {
         }).filter(function (one: string, i: number, all: string[]) {
           return /[1-9a-f]/i.test(one) && all.indexOf(one) === i;
         }),
-        keys: [].concat.apply([], openOf(of).map(
-          function (c: Json) {
+        keys: [].concat.apply([].concat(of.formerKeys || []),
+          openOf(of).map(function (c: Json) {
             return self.identitiesOf(c);
           })) });
       log.debug("Leaving blockAll().");
@@ -2541,6 +2796,12 @@ class HardwareTokens {
       label: 'FIDO credential',
       retire: function (token: Json, c: TokenCredential, ctx: Json): Json {
         return self.retireFido(token, c, ctx);
+      },
+      holds: function (c: TokenCredential, username: string): boolean {
+        return (self.deps.loadCredentials().keysOf(username) || []).some(
+          function (k: Json) {
+            return String(k.credentialId) === c.ref;
+          });
       }
     };
     this.retirers.x509 = {
@@ -2548,6 +2809,15 @@ class HardwareTokens {
       retire: function (token: Json, c: TokenCredential, ctx: Json):
           Promise<Json> {
         return self.retireCertificate(token, c, ctx);
+      },
+      // One revoked or expired is held no more.
+      holds: function (c: TokenCredential, username: string): boolean {
+        return (self.deps.loadEnrollment().enrolledOf({ kind: 'person',
+          id: username }) || []).some(function (one: Json) {
+          return one.status === 'valid' &&
+            [c.ref, c.serial].indexOf(HardwareTokens.refOf('x509',
+              one.serial)) >= 0;
+        });
       }
     };
     log.debug("Leaving HardwareTokens.installBuiltInRetirers().");
@@ -2713,6 +2983,9 @@ class HardwareTokens {
       firmware: String(r.firmware || ''),
       formFactor: String(r.formFactor || ''),
       holder: this.nameOfHolder(String(r.holder || '')),
+      // An administrator's: `account_tokens.ts` hands a person's page none
+      // of it (#3168).
+      shared: HardwareTokens.holdersOf(r).length > 1,
       attested: (r.evidence || []).length > 0,
       evidenceSources: Array.from(new Set((r.evidence || [])
         .map(function (e: Json) {
@@ -3055,6 +3328,7 @@ class HardwareTokens {
         for (const row of page.rows) {
           read += 1;
           wrote += await this.blockOldLoss(String(row.key), row.value) ? 1 : 0;
+          this.indexShared(String(row.key), row.value);
         }
         if (wrote) {
           await this.deps.committed();
@@ -3086,6 +3360,19 @@ class HardwareTokens {
     }
     log.debug("Leaving HardwareTokens.blockOldLosses(). " + read + " read.");
     return { ok: true, done: done, read: read, blocked: blocked };
+  }
+
+  // A device several people held before 1.3.0 has no index row saying so
+  // (#3168); this pass reads every record once, and writing it again adds
+  // the row.
+  private indexShared(key: string, record: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.indexShared().");
+    if (HardwareTokens.holdersOf(record).length > 1) {
+      const now = register.get(key) || record;
+      register.set(key, this.advance(now, now));
+    }
+    log.debug("Leaving HardwareTokens.indexShared().");
   }
 
   // One record's part: a lost device and the keys that were on it, or the
@@ -3300,6 +3587,8 @@ export = {
   installInstance: (instance: HardwareTokens): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
   recordAttested: slot.forward('recordAttested'),
+  underDevice: slot.forward('underDevice'),
+  sharedRefusalFor: slot.forward('sharedRefusalFor'),
   noteFidoKey: slot.forward('noteFidoKey'),
   attachCredential: slot.forward('attachCredential'),
   forgetCredential: slot.forward('forgetCredential'),

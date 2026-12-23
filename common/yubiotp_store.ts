@@ -260,6 +260,12 @@ class YubiOtpStore {
         label: 'Yubico OTP secret',
         retire: function (token: Json, c: Json, ctx: Json): Promise<Json> {
           return self.retire(token, c, ctx);
+        },
+        // One that cannot be read counts (#3168).
+        holds: function (c: Json, username: string): boolean {
+          const one = self.deps.loadCredentials().yubiStatusOf(username);
+          return !!one && (!!one.unusable ||
+                           String(one.id || '') === String(c.ref));
         }
       });
     } catch (e) {
@@ -568,13 +574,17 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.assign(). Not installed.");
       return installed;
     }
-    const recorded = this.deps.loadHardwareTokens().recordAttested({
-      username: username, vendor: 'Yubico', serial: serial,
-      credential: { kind: 'yubico-otp', ref: installed.id,
-                    label: 'Yubico OTP' },
-      evidence: { source: 'yubiotp-import',
-                  detail: 'imported ' + String(row.importedAt || '') },
-      actor: s.actor || username, via: s.via || '' });
+    const tokens = this.deps.loadHardwareTokens();
+    const recorded = await tokens.underDevice({ username: username,
+      vendor: 'Yubico', serial: serial }, function (): Json {
+      return tokens.recordAttested({
+        username: username, vendor: 'Yubico', serial: serial,
+        credential: { kind: 'yubico-otp', ref: installed.id,
+                      label: 'Yubico OTP' },
+        evidence: { source: 'yubiotp-import',
+                    detail: 'imported ' + String(row.importedAt || '') },
+        actor: s.actor || username, via: s.via || '' });
+    });
     const blocks = this.deps.loadDeviceBlocks();
     const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
       : blocks.refusalFor({ vendor: 'yubico', serial: serial });

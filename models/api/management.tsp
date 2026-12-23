@@ -9389,7 +9389,8 @@ namespace IyaSts.Api.Management {
     `adminEnrolment`?: StringOrNumericOrBooleanEtc8;
     `deviceBoundRequired`?: StringOrNumericOrBooleanEtc8;
     `credProtect`?: StringOrNumericOrBooleanEtc8;
-    `enforceCredProtect`?: StringOrNumericOrBooleanEtc8
+    `enforceCredProtect`?: StringOrNumericOrBooleanEtc8;
+    `allowSharedDevices`?: StringOrNumericOrBooleanEtc8
   }
 
 @component model `WithNamePrecedenceStored6` {
@@ -41508,6 +41509,11 @@ op `resetServiceAccountPolicy`(@js(#{`examples`:#[#{`profile`:"default"}]}) `req
     `$comb`:"oneOf"
   }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_enforceCredProtect_h3038 {boolean, SwitchText}
 
+@js(#{
+    `description`:"OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept. (`true`/`false`, or `TRUE`/`FALSE` from a form.) Default false.",
+    `$comb`:"oneOf"
+  }) @hoisted union post_admin_api_policies_save_passkey_policy_b_application_json_allowSharedDevices {boolean, SwitchText}
+
 @endpoint("/admin-api/policies/save-passkey-policy",
   "post",
   #{
@@ -41563,7 +41569,8 @@ op `savePasskeyPolicy`(@js(#{
         `adminEnrolment`:"off",
         `deviceBoundRequired`:false,
         `credProtect`:"none",
-        `enforceCredProtect`:false
+        `enforceCredProtect`:false,
+        `allowSharedDevices`:false
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
@@ -41638,7 +41645,8 @@ op `savePasskeyPolicy`(@js(#{
     @js(#{
       `description`:"`none` BY DEFAULT: a registration asks for no credential protection, and its options are what they always were. Otherwise a registration asks the authenticator (CTAP 2.1 section 12.1, the credProtect extension) to protect the new credential at that level: `userVerificationOptional` (level 1, what a credential has without the extension), `userVerificationOptionalWithCredentialIDList` (level 2: the key does not reveal or use the credential without user verification unless the relying party names it in allowCredentials, so nobody holding the key can find a discoverable credential on it) or `userVerificationRequired` (level 3: the key uses the credential only after a PIN or biometric). The level the key reports is recorded on the passkey. Most platform and synced passkeys report nothing. Left out of a save, the built-in default is kept. Default `none`."
     }) `credProtect`?: "none" | "userVerificationOptional" | "userVerificationOptionalWithCredentialIDList" | "userVerificationRequired";
-    `enforceCredProtect`?: post_admin_api_policies_save_passkey_policy_b_application_json_enforceCredProtect_h3038
+    `enforceCredProtect`?: post_admin_api_policies_save_passkey_policy_b_application_json_enforceCredProtect_h3038;
+    `allowSharedDevices`?: post_admin_api_policies_save_passkey_policy_b_application_json_allowSharedDevices
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors146`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors146`,
@@ -48372,6 +48380,7 @@ op `recountPasskeyReport`(@js(#{`examples`:#[#{}]}) `requestBody/content/applica
   `firmware`: string;
   `formFactor`: string;
   @js(#{`description`:"Who holds it, by username; empty for an entry since deleted."}) `holder`: string;
+  @js(#{`description`:"Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder."}) `shared`: boolean;
   `attested`: boolean;
   @js(#{`description`:"Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`."}) `evidenceSources`: (string)[];
   @js(#{`description`:"`active` or `lost`."}) `status`: string;
@@ -48415,14 +48424,14 @@ op `recountPasskeyReport`(@js(#{`examples`:#[#{}]}) `requestBody/content/applica
     },
     `parameters`:#[
       #{`name`:"q",`in`:"query",`required`:false,`schema`:null,`description`:"A serial, matched exactly, or a username for that person's tokens; empty for every token."},
-      #{`name`:"status",`in`:"query",`required`:false,`schema`:null,`description`:"`active` or `lost`; empty for both."},
+      #{`name`:"status",`in`:"query",`required`:false,`schema`:null,`description`:"`active` or `lost`, or `shared` for the devices more than one person has a credential on (#3168); empty for every token."},
       #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"Which page; a page past the end answers the last one."},
       #{`name`:"per",`in`:"query",`required`:false,`schema`:null,`description`:"Rows per page, 50 by default and at most 300."}
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
 op `getHardwareTokens`(@js(#{`maxLength`:256,`examples`:#["12345678"]}) `parameters/0/schema`: string,
-  `parameters/1/schema`: "" | "active" | "lost",
+  `parameters/1/schema`: "" | "active" | "lost" | "shared",
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
   @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
   `responses/200/content/application~1json/schema`: {

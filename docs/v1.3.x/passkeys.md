@@ -666,6 +666,7 @@ described under [the passkey policy](authentication.md#the-passkey-policy):
 | `adminEnrolment` | Off by default. On, an administrator may enrol a passkey for a person this profile applies to. See [An administrator enrols a passkey](#an-administrator-enrols-a-passkey). |
 | `deviceBoundRequired` | Off by default. On, an issuance to an application this profile covers waits for a device-bound session. See [Sessions](sessions.md#binding-the-cookie-to-the-browser-device-bound-session-credentials). |
 | `credProtect`, `enforceCredProtect` | `none` and off by default. The CTAP 2.1 credential protection a registration asks a security key for, and whether a lower level is refused. See [Credential protection on a security key](#credential-protection-on-a-security-key-credprotect). |
+| `allowSharedDevices` | Off by default. In product mode, a security key or smart card that holds one person's credential is refused to anybody else. The `default` policy's only. See [One person per device](hardware-tokens.md#one-person-per-device). |
 
 ### Different rules for different applications or groups
 
