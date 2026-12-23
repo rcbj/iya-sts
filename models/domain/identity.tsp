@@ -612,6 +612,18 @@ model Agent {
   @fromAttr(#{attr: "stsAgentOperationClass"})
   operationClasses?: string[];
 
+  @fromAttr(#{attr: "stsAgentReview", transform: "first"})
+  review?: string;
+
+  @fromAttr(#{attr: "stsAgentPauseCondition"})
+  pauseConditions?: string[];
+
+  @fromAttr(#{attr: "stsAgentPauseRule"})
+  pauseRules?: string[];
+
+  @fromAttr(#{attr: "stsAgentDrill", transform: "first"})
+  drill?: string;
+
   @fromAttr(#{attr: "stsAgentCredential"})
   records?: string;
 

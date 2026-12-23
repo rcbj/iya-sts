@@ -197,8 +197,8 @@
     },
     "agent-review-due": {
       "subject": "Ein Agent auf {{service}} muss überprüft werden",
-      "text": "Der Agent {{agent}} und seine Delegierungen müssen überprüft werden. Die Überprüfung war am {{due}} fällig.\n",
-      "html": "<p>Der Agent <strong>{{agent}}</strong> und seine Delegierungen müssen überprüft werden. Die Überprüfung war am {{due}} fällig.</p>"
+      "text": "Der Agent {{agent}} und seine Delegierungen müssen überprüft werden. Fälligkeitsdatum der Überprüfung: {{due}}.\n",
+      "html": "<p>Der Agent <strong>{{agent}}</strong> und seine Delegierungen müssen überprüft werden. Fälligkeitsdatum der Überprüfung: {{due}}.</p>"
     }
   },
   "layout": {

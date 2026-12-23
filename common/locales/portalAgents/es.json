@@ -30,7 +30,7 @@
   "notices.agentState": "El agente {agent} está ahora en el estado {state}. Motivo: {reason}.",
   "notices.sponsorAsked": "El patrocinador del agente {agent} se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.",
   "notices.sponsorMissing": "El patrocinador del agente {agent} se ha ido y no se ha pedido a nadie que asuma esa función. Nombre a otra persona en la página del agente.",
-  "notices.reviewDue": "El agente {agent} y sus delegaciones deben revisarse. La revisión vencía el {due}.",
+  "notices.reviewDue": "El agente {agent} y sus delegaciones deben revisarse. Fecha límite de la revisión: {due}.",
   "sponsorship.heading": "Agentes que se le pide que patrocine",
   "sponsorship.lead": "El patrocinador de cada uno de estos agentes se ha ido. Si acepta, usted responde del agente y de las delegaciones que esa persona patrocinaba. Aceptar no vuelve a poner en marcha el agente.",
   "sponsorship.empty": "Nadie le ha pedido que patrocine un agente.",

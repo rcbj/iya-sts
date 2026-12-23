@@ -35,6 +35,13 @@
 // 9. What no agent, or this agent, may ever do is refused at every door, and
 //    nobody is asked to approve it.
 //
+// 10. A shutdown drill: while it runs every door refuses over HTTP, and after
+//    it the agent, its delegation and its credential are as they were. Of
+//    eight at once one runs. An operator runs none.
+// 11. A pause rule suspends the agent when its refusals reach the count, and
+//    is named. The scheduler asks.
+// 12. A review answers for each live delegation, and the owner gives none.
+//
 // `local: true`. The realm and the trust anchor are removed.
 // ===========================================================================
 
@@ -556,6 +563,128 @@ async function never(c) {
   log.debug('Leaving never().');
 }
 
+// The agent with its credential and its delegation, without what a drill
+// writes about itself.
+async function shape(agent) {
+  log.debug('Entering shape().');
+  const now = await read(agent);
+  const row = await kit.call('GET', BASE +
+    '/admin-api/agent-delegations?relationship=' + agent.delegation);
+  log.debug('Leaving shape().');
+  return [now.lifecycle, now.effectiveLifecycle,
+    now.credentials.map(function (one) {
+      return [one.id, one.status];
+    }), row.json.relationship.status];
+}
+
+async function drill(c) {
+  log.debug('Entering drill().');
+  const agent = await running(c, 'drill');
+  await act('update', { id: agent.id, operators: [c.operator.name] });
+  const before = await shape(agent);
+  await every(agent.doors, true, '10. every door is open to begin with');
+  const operator = await c.tokenOf(c.operator.name, c.w.password);
+  refused(await actAs(operator, 'runDrill', { id: agent.id }),
+          '10. an operator runs no drill');
+  const started = Date.now();
+  const runs = Promise.all(Array.from({ length: AT_ONCE }, function () {
+    return kit.call('POST', BASE + '/admin-api/agents/runDrill',
+                    { id: agent.id, seconds: 20 });
+  }));
+  const slow = [];
+  for (const [name, open] of agent.doors) {
+    let answered = true;
+    while (answered && Date.now() - started < 15000) {
+      answered = await open();
+    }
+    if (answered) {
+      slow.push(name);
+    }
+    log.info('10. ' + name + ' refused after ' + (Date.now() - started) +
+      ' ms');
+  }
+  job.check('10. while it runs each door refuses over HTTP', function () {
+    assert.deepStrictEqual(slow, []);
+  });
+  const answers = await runs;
+  job.check('10. of eight at once one runs', function () {
+    assert.strictEqual(answers.filter(function (r) {
+      return r.status === HttpStatus.OK;
+    }).length, 1, answers.map((r) => r.status).join());
+  });
+  const after = await shape(agent);
+  const last = (await read(agent)).lastDrill;
+  job.check('10. the agent is as it was, and the drill recorded',
+    function () {
+      assert.deepStrictEqual(after, before);
+      assert.strictEqual(last.state, 'restored');
+      assert.ok(Number.isInteger(last.longestMs), JSON.stringify(last));
+      assert.ok(last.doors.length >= 4, JSON.stringify(last));
+    });
+  await holding(c, agent);
+  await every(agent.doors, true, '10. and every door answers again');
+  log.debug('Leaving drill().');
+}
+
+async function pauses(c) {
+  log.debug('Entering pauses().');
+  const agent = await running(c, 'pause');
+  const rule = 'suspend:refusals=3/3600';
+  await act('update', { id: agent.id, pauseRules: [rule],
+    pauseConditions: ['Its supplier asks for it.'] });
+  for (let i = 0; i < 3; i += 1) {
+    const r = await c.pep.ask(agent.urn, 'delete', c.w.audience);
+    assert.strictEqual(r.json.decision, false, r.text.slice(0, 300));
+  }
+  const started = await kit.call('POST', ROOT + '/admin-api/scheduler/run',
+                                 { job: 'agents.pause', realm: REALM });
+  log.debug('the job was asked for: ' + started.status);
+  let now = await read(agent);
+  const until = Date.now() + 150000;
+  while (now.lifecycle === 'active' && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    now = await read(agent);
+  }
+  job.check('11. three refusals suspend it, and the record says why',
+    function () {
+      assert.strictEqual(now.lifecycle, 'suspended');
+      assert.ok(now.lifecycleChange.reason.indexOf(rule) >= 0,
+                JSON.stringify(now.lifecycleChange));
+    });
+  await every(agent.doors, false, '11. and every door refuses');
+  log.debug('Leaving pauses().');
+}
+
+async function reviews(c) {
+  log.debug('Entering reviews().');
+  const agent = await running(c, 'review');
+  await act('update', { id: agent.id, reviewEveryDays: 30 });
+  const rows = [{ id: agent.delegation, answer: 'narrow',
+                  operations: ['read'] }];
+  const owner = await c.tokenOf(c.w.username, c.w.password);
+  refused(await actAs(owner, 'review', { id: agent.id, answer: 'confirm',
+    delegations: rows }), '12. the owner does not review it');
+  await kit.refusedAs(BASE, 'STS-AGENT-0722', function () {
+    return kit.call('POST', BASE + '/admin-api/agents/review',
+                    { id: agent.id, answer: 'confirm' });
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST;
+  });
+  await act('review', { id: agent.id, answer: 'confirm', note: 'looked at',
+                        delegations: rows });
+  const now = await read(agent);
+  const row = await kit.call('GET', BASE +
+    '/admin-api/agent-delegations?relationship=' + agent.delegation);
+  job.check('12. each delegation is answered for, and the next is dated',
+    function () {
+      assert.strictEqual(now.review.last.note, 'looked at');
+      assert.ok(Date.parse(now.review.due) > Date.now());
+      assert.strictEqual(now.lifecycle, 'active');
+      assert.deepStrictEqual(row.json.relationship.operations, ['read']);
+    });
+  log.debug('Leaving reviews().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -572,7 +701,8 @@ async function main() {
     await kit.admin(BASE, '/groups/create', { group: c.group });
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
-                        operations, delegates, classes, never]) {
+                        operations, delegates, classes, never, drill,
+                        pauses, reviews]) {
       try {
         await part(c);
       } catch (e) {
@@ -581,7 +711,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 65, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 77, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }

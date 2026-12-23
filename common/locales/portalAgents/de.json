@@ -30,7 +30,7 @@
   "notices.agentState": "Der Agent {agent} ist jetzt im Zustand {state}. Grund: {reason}.",
   "notices.sponsorAsked": "Der Sponsor des Agenten {agent} ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.",
   "notices.sponsorMissing": "Der Sponsor des Agenten {agent} ist ausgeschieden, und niemand ist gebeten, die Aufgabe zu übernehmen. Benennen Sie auf der Seite des Agenten eine andere Person.",
-  "notices.reviewDue": "Der Agent {agent} und seine Delegierungen müssen überprüft werden. Die Überprüfung war am {due} fällig.",
+  "notices.reviewDue": "Der Agent {agent} und seine Delegierungen müssen überprüft werden. Fälligkeitsdatum der Überprüfung: {due}.",
   "sponsorship.heading": "Agenten, für die Sie als Sponsor angefragt sind",
   "sponsorship.lead": "Der Sponsor jedes dieser Agenten ist ausgeschieden. Wenn Sie annehmen, sind Sie für den Agenten und für die Delegierungen verantwortlich, die diese Person verantwortet hat. Der Agent wird dadurch nicht wieder gestartet.",
   "sponsorship.empty": "Sie sind für keinen Agenten als Sponsor angefragt.",

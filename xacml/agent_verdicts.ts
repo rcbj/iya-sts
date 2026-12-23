@@ -113,6 +113,10 @@ const UNKNOWN = 'STS-AGENT-0123';
  */
 const CODES: Record<string, Record<string, string>> = Object.freeze({
   'undelegated': { default: 'STS-AGENT-0398' },
+  'pause-risk': { default: 'STS-AGENT-0713' },
+  'pause-refusals': { default: 'STS-AGENT-0714' },
+  'pause-review': { default: 'STS-AGENT-0715' },
+  'pause-drill': { default: 'STS-AGENT-0716' },
   'never': { default: 'STS-AGENT-0710', use: 'STS-AGENT-0710' },
   'direction': { default: 'STS-AGENT-0072',
     act: 'STS-AGENT-0439' },
@@ -380,6 +384,15 @@ class AgentVerdicts {
     env(FACT.ACTING, acting);
     env(FACT.FORBIDDEN, AgentVerdicts.forbidden(facts));
     env(FACT.WANTED, AgentVerdicts.wanted(questions));
+    const pause = facts.pause;
+    if (pause) {
+      env(FACT.PAUSE_RISK, pause.pauseRisk || []);
+      env(AGENT.RISK, one(pause.risk));
+      env(FACT.REFUSALS, one(pause.refusals), TYPE.INTEGER);
+      env(FACT.REFUSAL_LIMIT, one(pause.refusalLimit), TYPE.INTEGER);
+      env(FACT.REVIEW_DUE, one(pause.reviewDue), TYPE.DATETIME);
+      env(FACT.DRILL_DUE, one(pause.drillDue), TYPE.DATETIME);
+    }
     const session = facts.session;
     if (session) {
       const named = function (kind: string, value: string): string {

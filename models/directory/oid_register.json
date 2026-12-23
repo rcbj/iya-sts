@@ -903,6 +903,10 @@
   "stsAgentForbiddenOperation": 1805,
   "stsAgentForbiddenResource": 1806,
   "stsAgentOperationClass": 1807,
+  "stsAgentReview": 1809,
+  "stsAgentPauseCondition": 1810,
+  "stsAgentPauseRule": 1811,
+  "stsAgentDrill": 1812,
   "stsDelegationOperationClass": 1808
  },
  "classes": {

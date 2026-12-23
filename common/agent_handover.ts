@@ -35,7 +35,7 @@
 // A library. It registers no route and keeps no rows of its own.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import governance = require('./agent_governance');
@@ -296,7 +296,7 @@ class AgentHandover {
   private offer(held: Json, from: string, to: string, actor: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentHandover.offer().");
-    const offer = { id: nodeCrypto.randomUUID(), from: from, to: to,
+    const offer = { id: stsCrypto.randomUuid(), from: from, to: to,
       at: new Date().toISOString(), state: 'open', answeredAt: '' };
     const next = Object.assign({}, held, { governance: Object.assign({},
       held.governance, { sponsorOffer: JSON.stringify(offer) }) });

@@ -32,6 +32,7 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import operations = require('./agent_operations');
+import pauseRules = require('./agent_pause_rules');
 
 type Json = any;
 
@@ -111,6 +112,18 @@ interface AgentFacts {
   forbidden: ReturnType<typeof operations.forbiddenOf>;
   // Every class the realm, those agents and the links give an operation.
   classes: ReturnType<typeof operations.classesOf>;
+  // What the scheduler job asks about, `agent_watch.ts`'s alone.
+  pause?: PauseFacts;
+}
+
+/** The conditions of an agent's pause rules, and where each stands. */
+interface PauseFacts {
+  pauseRisk?: string[];
+  risk?: string;
+  refusalLimit?: number;
+  refusals?: number;
+  reviewDue?: string;
+  drillDue?: string;
 }
 
 /** What somebody approved. */
@@ -335,6 +348,8 @@ class AgentQuestion {
       // One that is not there is refused for its lifecycle.
       const said = held && held.governance;
       if (said) {
+        // One nobody can read would never stop the agent.
+        pauseRules.read(said.pauseRules);
         const more = operations.forbiddenOf(said.forbiddenOperations,
                                             said.forbiddenResources);
         forbidden.operations.push(...more.operations);
@@ -499,6 +514,22 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.riskOf(). " + facts.risk);
   }
 
+  /**
+   * An agent's risk, as its decisions are given it.
+   *
+   * @param agentUrn - the agent
+   * @returns the level; it throws when it cannot be read
+   */
+  risk(agentUrn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.risk().");
+    const facts: Partial<AgentFacts> = { agentId: agentUrn,
+                                         basis: 'itself' };
+    this.riskOf(facts);
+    log.debug("Leaving AgentQuestion.risk().");
+    return String(facts.risk);
+  }
+
   // The execution session as it is stored.
   private sessionOf(id: string, rows: Json[],
       facts: Partial<AgentFacts>): void {
@@ -602,7 +633,8 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
  */
 const api = {
   AgentQuestion: AgentQuestion,
-  gather: (asking: Asking): Gathered => shared.gather(asking)
+  gather: (asking: Asking): Gathered => shared.gather(asking),
+  riskOf: (agentUrn: string): string => shared.risk(agentUrn)
 };
 
 export = api;

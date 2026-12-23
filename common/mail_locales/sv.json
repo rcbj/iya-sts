@@ -197,8 +197,8 @@
     },
     "agent-review-due": {
       "subject": "En agent ska granskas på {{service}}",
-      "text": "Agenten {{agent}} och dess delegeringar ska granskas. Granskningen skulle ha gjorts senast {{due}}.\n",
-      "html": "<p>Agenten <strong>{{agent}}</strong> och dess delegeringar ska granskas. Granskningen skulle ha gjorts senast {{due}}.</p>"
+      "text": "Agenten {{agent}} och dess delegeringar ska granskas. Sista dag för granskningen: {{due}}.\n",
+      "html": "<p>Agenten <strong>{{agent}}</strong> och dess delegeringar ska granskas. Sista dag för granskningen: {{due}}.</p>"
     }
   },
   "layout": {

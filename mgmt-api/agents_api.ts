@@ -15,7 +15,8 @@
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
 //     `suspend`, `resume`, `restrict`, `expire`, `revoke`, `terminate`,
-//     `quarantine`, `releaseQuarantine`, `askSponsor`,
+//     `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
+//     `runDrill`,
 //     and the credential acts `issueCredential`, `rotateCredential`,
 //     `activateCredential`, `suspendCredential`, `revokeCredential`,
 //     `attestWorkload` and `resolveCredential`. Suspending and
@@ -70,7 +71,7 @@ interface AgentsApiDeps {
 // The refusals that are about WHO asked, which are audited, and those of
 // them that are a 403. The rest have always been a 400.
 const FORBIDDEN = Object.freeze(['STS-AGENT-0071', 'STS-AGENT-0514',
-  'STS-AGENT-0518', 'STS-AGENT-0519']);
+  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0720']);
 const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
   'STS-AGENT-0064', 'STS-AGENT-0350', 'STS-AGENT-0370',
   'STS-AGENT-0371']));
@@ -92,6 +93,8 @@ const OPERATION: Record<string, string> = {
   quarantine: 'quarantineAgent',
   releaseQuarantine: 'releaseAgentQuarantine',
   askSponsor: 'askAgentSponsor',
+  review: 'reviewAgent',
+  runDrill: 'runAgentDrill',
   issueCredential: 'issueCredential',
   rotateCredential: 'rotateCredential',
   activateCredential: 'activateCredential',
@@ -173,8 +176,8 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 is 404, 0006 and 0373 are 503,
-   * and every other refusal is 400. The code stays on the response; the
+   * The failure answer for a code. 0005 is 404, 0006, 0373 and 0727 are
+   * 503,   * and every other refusal is 400. The code stays on the response; the
    * JSON does not carry it.
    *
    * @param res - the response
@@ -190,7 +193,8 @@ class AgentsApi {
     const body = { ok: false, errors: errors };
     if (code === 'STS-AGENT-0005') {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
-    } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
+    } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
+        code === 'STS-AGENT-0727') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);

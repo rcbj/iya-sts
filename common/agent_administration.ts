@@ -108,7 +108,8 @@ const NEEDS_SECURITY: [string, string] = ['STS-AGENT-0514',
   'This operation needs admin:security.'];
 const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
   'An operator cannot change the owner, the deputy, the sponsor, the ' +
-  'operators, or what the agent may never do or needs an approval for.'];
+  'operators, or what the agent may never do, needs an approval for or ' +
+  'is stopped for.'];
 const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
   'No such request waits for you.'];
 
@@ -136,6 +137,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'operator-operators': NO_OPERATOR,
     'operator-limits': NO_OPERATOR,
     'owner-only': NO_OPERATOR,
+    'review-interval': NEEDS_WRITE,
+    'own-review': ['STS-AGENT-0720', 'Somebody else reviews an agent: not ' +
+      'its owner, its deputy or an operator.'],
     'quarantine': ['STS-AGENT-0700', 'The agent is in quarantine. Only an ' +
       'administrator can change it or lift the quarantine.'],
     'internal-client': ['STS-AGENT-0371',

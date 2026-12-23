@@ -110,7 +110,14 @@ const FACT = Object.freeze({
   // "<operation or resource> <value>" with an end mark, and for a resource
   // what is beneath it: the never lists, and what this question is about.
   FORBIDDEN: NS + 'forbidden',
-  WANTED: NS + 'wanted'
+  WANTED: NS + 'wanted',
+  // The pause rules of the agent and where each condition stands. A
+  // condition with no rule sends nothing.
+  PAUSE_RISK: NS + 'pause-risk',
+  REFUSALS: NS + 'refusals',
+  REFUSAL_LIMIT: NS + 'refusal-limit',
+  REVIEW_DUE: NS + 'review-due',
+  DRILL_DUE: NS + 'drill-due'
 });
 
 /** What a question is about. */
@@ -125,7 +132,9 @@ const ACTION = Object.freeze({
   ISSUE: 'issue',
   RENEW: 'renew',
   USE: 'use',
-  ACT: 'act'
+  ACT: 'act',
+  // The scheduler's: may a running agent go on (`common/agent_watch.ts`).
+  CONTINUE: 'continue'
 });
 
 const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
@@ -237,7 +246,24 @@ class AgentBoundary {
         A.one(id, TYPE.INTEGER, 'integer'), B.value(TYPE.INTEGER, bound)]);
     };
     const parties = A.env(FACT.PARTY);
+    const paused = function (one: Json): Json {
+      return A.both([A.doing([ACTION.CONTINUE]), one]);
+    };
     return [
+      // The one question with nobody asking. Each names its rule.
+      ['pause-risk', 'The risk of the agent is not one its own rule stops ' +
+        'it for.', paused(B.apply(F3 + 'any-of-any', [
+        A.fn(F1 + 'string-equal'), A.bag(FACT.PAUSE_RISK),
+        A.bag(AGENT.RISK)]))],
+      ['pause-refusals', 'Fewer decisions about the agent were refusals ' +
+        'than its own rule allows.', paused(B.apply(F3 + 'any-of-any', [
+        A.fn(F1 + 'integer-greater-than-or-equal'),
+        A.bag(FACT.REFUSALS, TYPE.INTEGER),
+        A.bag(FACT.REFUSAL_LIMIT, TYPE.INTEGER)]))],
+      ['pause-review', 'The review of the agent is not later than its own ' +
+        'rule allows.', paused(A.past(FACT.REVIEW_DUE))],
+      ['pause-drill', 'The last shutdown drill of the agent is not longer ' +
+        'ago than its own rule allows.', paused(A.past(FACT.DRILL_DUE))],
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
         'with client credentials, on no delegation.', A.both([
         A.doing(HOSTED.concat([ACTION.USE])),

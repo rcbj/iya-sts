@@ -51,7 +51,7 @@
   "notices.agentState": "The agent {agent} is now {state}. Reason: {reason}.",
   "notices.sponsorAsked": "The sponsor of the agent {agent} has left, and you are asked to take over. Sign in to the user portal and open Agent sponsorships to accept or decline. Nothing changes unless you accept.",
   "notices.sponsorMissing": "The sponsor of the agent {agent} has left, and nobody is asked to take over. Name another person on the agent's page.",
-  "notices.reviewDue": "The agent {agent} and its delegations are due for review. The review was due on {due}.",
+  "notices.reviewDue": "The agent {agent} and its delegations are due for review. Due date of the review: {due}.",
   "hosts.heading": "Agent hosts",
   "hosts.lead": "Twenty at a time. A host you own or operate.",
   "hosts.empty": "No host is yours.",

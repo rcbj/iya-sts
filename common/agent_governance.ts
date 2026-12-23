@@ -18,6 +18,12 @@
 //   * `deputy`         one person, not the owner, who has the owner's rights
 //                      while the owner is disabled or gone, and none at any
 //                      other time.
+//   * `review`         when the agent is to be reviewed, and the last answer
+//                      (`agent_reviews.ts`), as one JSON value.
+//   * `pauseRules`     when it is stopped with nobody asking
+//                      (`agent_pause_rules.ts`); `pauseConditions` is the
+//                      same for a person to read.
+//   * `drill`          its last shutdown drill (`agent_drills.ts`).
 //   * `sponsorOffer`   the person asked to take over from a sponsor who left
 //                      (`agent_handover.ts`), as one JSON value.
 //
@@ -31,6 +37,8 @@
 
 import helpers = require('./helpers');
 import operations = require('./agent_operations');
+import pauseRules = require('./agent_pause_rules');
+import config = require('./config');
 
 type Json = any;
 
@@ -47,6 +55,23 @@ interface Governance {
   forbiddenResources: string[];
   /** `operation=class`, which only makes an operation stricter. */
   operationClasses: string[];
+  /** The review as stored, or ''. */
+  review: string;
+  pauseConditions: string[];
+  pauseRules: string[];
+  /** The last drill as stored, or ''. */
+  drill: string;
+}
+
+/** An agent's periodic review. */
+interface Review {
+  /** 0 is the realm's `agents.reviewIntervalDays`. */
+  everyDays: number;
+  /** When the next is due, or ''. */
+  due: string;
+  /** What was said of that one: '', `reminded` or `overdue`. */
+  told: string;
+  last: { at: string, by: string, answer: string, note: string } | null;
 }
 
 /** An offer to take over from a sponsor who left. */
@@ -80,6 +105,8 @@ interface GovernanceDeps {
   /** `{ kind, dn }` of a name in the ambient realm. */
   principal(name: string): { kind: string, dn: string };
   accountState(username: string): string;
+  /** The realm's review interval in days; 0 is none. */
+  reviewDays(): number;
 }
 
 const LEVELS = Object.freeze(['autonomous', 'semiAutonomous', 'supervised']);
@@ -105,21 +132,52 @@ const DEPUTY = 'The deputy is one enabled person in this realm, and not ' +
 const NEVER_LIST = 'What an agent may never do is a list of at most 64 ' +
   'operations or resources, each at most 1024 characters.';
 
+const REVIEW_DAYS = 'The review interval is a whole number of days from 0 ' +
+  'to 3650. 0 is the realm\'s.';
+
+const CONDITIONS = 'The pause conditions are at most 16 sentences, each at ' +
+  'most 1024 characters.';
+
+const RULES = 'The pause rules are a list of at most 8 entries, each ' +
+  'suspend or quarantine, a colon, and risk, refusals=count/seconds, ' +
+  'review, review=days or drill=days.';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** After this a drill that is still running is not. */
+const DRILL_MS = 60 * 1000;
+
+/** How long before a review is due its people are reminded. */
+const REMIND_MS = 14 * DAY_MS;
+
 const CLASS_LIST = 'The classes are a list of at most 64 entries, each ' +
   'operation=class. A class is read, reversible or consequential.';
 
 /** The lists of the entry, which `agent_operations.ts` reads. */
 const LISTS: readonly { name: 'forbiddenOperations' | 'forbiddenResources' |
-  'operationClasses', attribute: string }[] = Object.freeze([
+  'operationClasses' | 'pauseConditions' | 'pauseRules',
+  attribute: string }[] = Object.freeze([
     { name: 'forbiddenOperations', attribute: 'stsAgentForbiddenOperation' },
     { name: 'forbiddenResources', attribute: 'stsAgentForbiddenResource' },
-    { name: 'operationClasses', attribute: 'stsAgentOperationClass' }]);
+    { name: 'operationClasses', attribute: 'stsAgentOperationClass' },
+    { name: 'pauseConditions', attribute: 'stsAgentPauseCondition' },
+    { name: 'pauseRules', attribute: 'stsAgentPauseRule' }]);
+
+const SENTENCE_OF: Record<string, string> = Object.freeze({
+  operationClasses: CLASS_LIST, pauseConditions: CONDITIONS,
+  pauseRules: RULES });
+
+/** The lifecycles nothing is reviewed in, and those a rule can stop. */
+const OVER: readonly string[] = Object.freeze(['revoked', 'terminated',
+  'expired']);
+const RUNNING: readonly string[] = Object.freeze(['active', 'restricted']);
 
 /**
  * The part of an agent's entry that is about its governance (#3028).
  */
 class AgentGovernance {
   static readonly LEVELS = LEVELS;
+  static readonly REMIND_MS = REMIND_MS;
 
   private readonly deps: GovernanceDeps;
 
@@ -143,6 +201,9 @@ class AgentGovernance {
       },
       accountState: function (username: string): string {
         return require('./account_state').disabledState(username);
+      },
+      reviewDays: function (): number {
+        return Number(config.value('agents.reviewIntervalDays'));
       }
     };
   }
@@ -158,7 +219,8 @@ class AgentGovernance {
     log.debug("Leaving AgentGovernance.none().");
     return { validFrom: '', autonomyLevel: '', deputy: '',
              sponsorOffer: '', forbiddenOperations: [],
-             forbiddenResources: [], operationClasses: [] };
+             forbiddenResources: [], operationClasses: [], review: '',
+             pauseConditions: [], pauseRules: [], drill: '' };
   }
 
   /**
@@ -181,7 +243,11 @@ class AgentGovernance {
       sponsorOffer: text(concept.sponsorOffer),
       forbiddenOperations: concept.forbiddenOperations || [],
       forbiddenResources: concept.forbiddenResources || [],
-      operationClasses: concept.operationClasses || []
+      operationClasses: concept.operationClasses || [],
+      review: text(concept.review),
+      pauseConditions: concept.pauseConditions || [],
+      pauseRules: concept.pauseRules || [],
+      drill: text(concept.drill)
     };
   }
 
@@ -205,6 +271,8 @@ class AgentGovernance {
     put('stsAgentAutonomyLevel', held.autonomyLevel);
     put('stsAgentDeputy', held.deputy);
     put('stsAgentSponsorOffer', held.sponsorOffer);
+    put('stsAgentReview', held.review);
+    put('stsAgentDrill', held.drill);
     LISTS.forEach(function (one): void {
       if (held[one.name].length) {
         out[one.attribute] = held[one.name].slice();
@@ -224,6 +292,8 @@ class AgentGovernance {
     const { log } = this.deps;
     log.debug("Entering AgentGovernance.viewOf().");
     const offer = this.offerOf(held);
+    const review = this.reviewOf(held);
+    const drill = this.drillOf(held);
     log.debug("Leaving AgentGovernance.viewOf().");
     return {
       validFrom: held.validFrom || null,
@@ -234,7 +304,15 @@ class AgentGovernance {
         state: offer.state, answeredAt: offer.answeredAt || null } : null,
       forbiddenOperations: held.forbiddenOperations,
       forbiddenResources: held.forbiddenResources,
-      operationClasses: held.operationClasses
+      operationClasses: held.operationClasses,
+      review: { everyDays: review.everyDays, due: review.due || null,
+                overdue: AgentGovernance.passed(review.due, Date.now()),
+                last: review.last },
+      pauseConditions: held.pauseConditions,
+      pauseRules: held.pauseRules,
+      lastDrill: drill && { id: drill.id, at: drill.at, by: drill.by,
+                            from: drill.from, state: drill.state,
+                            longestMs: drill.longestMs, doors: drill.doors }
     };
   }
 
@@ -253,6 +331,116 @@ class AgentGovernance {
       at <= now);
     helpers.log.debug("Leaving AgentGovernance.early(). " + yes);
     return yes;
+  }
+
+  /**
+   * Whether an instant is reached. One nobody can read is.
+   *
+   * @param instant - the instant, or '' for none
+   * @param now - the clock, in milliseconds
+   * @returns true when it is there and not in the future
+   */
+  static passed(instant: string, now: number): boolean {
+    helpers.log.debug("Entering AgentGovernance.passed().");
+    const yes = !!instant && !(Date.parse(instant) > now);
+    helpers.log.debug("Leaving AgentGovernance.passed(). " + yes);
+    return yes;
+  }
+
+  /**
+   * An agent's review as it is stored. One that cannot be read is due, so
+   * that somebody looks.
+   *
+   * @param held - the record
+   * @returns the review
+   */
+  reviewOf(held: Governance): Review {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.reviewOf().");
+    let out: Review = { everyDays: 0, due: '', told: '', last: null };
+    if (held.review) {
+      try {
+        const read = JSON.parse(held.review);
+        const last = read.last;
+        out = { everyDays: Number(read.everyDays) || 0,
+          due: String(read.due || ''), told: String(read.told || ''),
+          last: last ? { at: String(last.at || ''), by: String(last.by || ''),
+            answer: String(last.answer || ''),
+            note: String(last.note || '') } : null };
+      } catch (e) {
+        log.debug("Caught in AgentGovernance.reviewOf(): " +
+          ((e && (e as Error).message) || e));
+        out.due = new Date(0).toISOString();
+      }
+    }
+    log.debug("Leaving AgentGovernance.reviewOf().");
+    return out;
+  }
+
+  /**
+   * How often an agent is reviewed.
+   *
+   * @param review - its review
+   * @returns days; 0 when neither it nor the realm says
+   */
+  intervalOf(review: Review): number {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.intervalOf().");
+    log.debug("Leaving AgentGovernance.intervalOf().");
+    return review.everyDays || this.deps.reviewDays();
+  }
+
+  /**
+   * The review with the next one dated from an instant.
+   *
+   * @param review - the review
+   * @param from - epoch milliseconds
+   * @returns the text to store
+   */
+  dated(review: Review, from: number): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.dated().");
+    const days = this.intervalOf(review);
+    const next = Object.assign({}, review, { told: '',
+      due: days ? new Date(from + days * DAY_MS).toISOString() : '' });
+    log.debug("Leaving AgentGovernance.dated(). " + days);
+    return next.everyDays || next.due || next.last ? JSON.stringify(next)
+      : '';
+  }
+
+  /**
+   * An agent's last shutdown drill.
+   *
+   * @param held - the record
+   * @returns the drill, or null where there is none or it cannot be read
+   */
+  drillOf(held: Governance): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.drillOf().");
+    let out: Json = null;
+    try {
+      const read = held.drill ? JSON.parse(held.drill) : null;
+      if (read && typeof read === 'object' && read.id) {
+        out = { id: String(read.id), at: String(read.at || ''),
+          by: String(read.by || ''), from: String(read.from || ''),
+          state: String(read.state || ''),
+          longestMs: typeof read.longestMs === 'number' ? read.longestMs
+            : null,
+          doors: Array.isArray(read.doors) ? read.doors : [],
+          completedAt: String(read.completedAt || '') };
+        // Its node stopped before the end: a drill lasts seconds.
+        if (out.state === 'running' &&
+            AgentGovernance.passed(new Date(Date.parse(out.at) + DRILL_MS)
+              .toISOString(), Date.now())) {
+          out.state = 'unfinished';
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AgentGovernance.drillOf(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentGovernance.drillOf(). " + !!out);
+    return out;
   }
 
   /**
@@ -322,17 +510,48 @@ class AgentGovernance {
     }
     LISTS.forEach(function (one): void {
       if (sent(one.name)) {
-        const list = operations.take(form[one.name],
-                                     one.name === 'operationClasses');
+        const said = one.name;
+        const list = said === 'pauseRules' ? pauseRules.take(form[said])
+          : (said === 'pauseConditions'
+            ? AgentGovernance.sentences(form[said])
+            : operations.take(form[said], said === 'operationClasses'));
         if (list) {
-          value[one.name] = list;
+          value[said] = list;
         } else {
-          no(one.name === 'operationClasses' ? CLASS_LIST : NEVER_LIST);
+          no(SENTENCE_OF[said] || NEVER_LIST);
         }
       }
     });
+    const review = this.reviewOf(current);
+    if (sent('reviewEveryDays')) {
+      const days = form.reviewEveryDays === null ||
+        form.reviewEveryDays === '' ? 0 : Number(form.reviewEveryDays);
+      if (!Number.isInteger(days) || days < 0 || days > 3650) {
+        no(REVIEW_DAYS);
+      } else if (days !== review.everyDays) {
+        // From the last review, and never already past: a shorter interval
+        // is a review soon and not one that was missed.
+        review.everyDays = days;
+        const last = review.last ? Date.parse(review.last.at) : NaN;
+        const every = this.intervalOf(review) * DAY_MS;
+        value.review = this.dated(review, Math.max(
+          Number.isFinite(last) ? last : 0, Date.now() - every));
+      }
+    }
     log.debug("Leaving AgentGovernance.take(). " + out.ok);
     return out;
+  }
+
+  // The sentences somebody wrote for a person to read, or null.
+  private static sentences(given: unknown): string[] | null {
+    helpers.log.debug("Entering AgentGovernance.sentences().");
+    const lines = (given === undefined || given === null ? []
+      : [].concat(given as never)).map((one) => typeof one === 'string'
+      ? (one as string).trim() : '\u0000').filter(Boolean);
+    const good = lines.length <= 16 && lines.every((one) =>
+      one.length <= 1024 && !CONTROL.test(one));
+    helpers.log.debug("Leaving AgentGovernance.sentences(). " + good);
+    return good ? lines.filter((one, i) => lines.indexOf(one) === i) : null;
   }
 
   // Whether two DNs name one entry.
@@ -538,19 +757,47 @@ class AgentGovernance {
   }
 
   /**
+   * The day something is next to be said about a review, which is how the
+   * job finds it without reading every agent.
+   *
+   * @param review - the review
+   * @returns `YYYY-MM-DD`, `none` when no date was set, or '' when
+   *   everything was said
+   */
+  reviewDay(review: Review): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.reviewDay().");
+    const due = Date.parse(review.due);
+    let out = '';
+    if (!review.due) {
+      out = 'none';
+    } else if (review.told !== 'overdue') {
+      out = new Date(Number.isFinite(due) ? due - (review.told ? 0
+        : REMIND_MS) : Date.now()).toISOString().slice(0, 10);
+    }
+    log.debug("Leaving AgentGovernance.reviewDay(). " + out);
+    return out;
+  }
+
+  /**
    * What the directory's index files an agent under besides its credentials
    * and its stewards: `[kind, DN key]`.
    *
    * @param held - the agent
    * @returns the pairs
    */
-  filedUnder(held: Parties & { sponsor: string }): Array<[string, string]> {
+  filedUnder(held: Parties & { sponsor: string, lifecycle: string }):
+      Array<[string, string]> {
     const { log } = this.deps;
     log.debug("Entering AgentGovernance.filedUnder().");
     const offer = this.offerOf(held.governance);
     const all: Array<[string, string]> = [
       ['sponsor', held.sponsor],
-      ['offered', offer && offer.state === 'open' ? offer.to : '']];
+      ['offered', offer && offer.state === 'open' ? offer.to : ''],
+      ['review', OVER.indexOf(held.lifecycle) >= 0 ? ''
+        : this.reviewDay(this.reviewOf(held.governance))],
+      ['pause', RUNNING.indexOf(held.lifecycle) >= 0 &&
+        held.governance.pauseRules.length ? 'rules' : '']];
     const out = all.filter((one) => !!one[1]).map(
       function (one): [string, string] {
         return [one[0], AgentGovernance.keyOf(one[1])];
@@ -570,6 +817,8 @@ const shared = new AgentGovernance();
 export = Object.assign(shared, {
   AgentGovernance: AgentGovernance,
   LEVELS: LEVELS,
+  REMIND_MS: REMIND_MS,
   early: AgentGovernance.early,
+  passed: AgentGovernance.passed,
   keyOf: AgentGovernance.keyOf
 });

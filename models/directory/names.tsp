@@ -604,7 +604,8 @@ namespace IyaSts.Directory;
   "stsAgentCredential", "stsAgentValidFrom", "stsAgentAutonomyLevel",
   "stsAgentDeputy", "stsAgentSponsorOffer",
   "stsAgentForbiddenOperation", "stsAgentForbiddenResource",
-  "stsAgentOperationClass",
+  "stsAgentOperationClass", "stsAgentReview", "stsAgentPauseCondition",
+  "stsAgentPauseRule", "stsAgentDrill",
 
   // AND ONE DELEGATION RELATIONSHIP (#3028): who delegated, to whom,
   // the sponsor, and the constraints. The row confers no authority.

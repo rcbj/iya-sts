@@ -237,7 +237,9 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'expire', 'revoke', 'terminate', 'quarantine',
-  'releaseQuarantine', 'askSponsor', 'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
+  'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
+  'setApprovalPolicy']
+  .concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -261,7 +263,8 @@ const NEXT: Record<string, Record<string, string>> = {
   pending: { activate: 'active', expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' },
   active: { suspend: 'suspended', restrict: 'restricted',
-    quarantine: 'quarantined', revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
+    quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
+    terminate: 'terminated' },
   // Suspending again is how an act whose delegations could not all be
   // stored suspended (STS-AGENT-0373) is finished.
   // Resume goes back to restricted where the agent was (`before()`).
@@ -272,8 +275,8 @@ const NEXT: Record<string, Record<string, string>> = {
     quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
   // Every act but the first is a way out, and an administrator's by the
-  // access-control policy (`xacml/agent_admin_rules.ts`). It is left to suspended, so that
-  // somebody still decides to resume the agent.
+  // access-control policy (`xacml/agent_admin_rules.ts`). It is left to
+  // suspended, so that somebody still decides to resume the agent.
   quarantined: { quarantine: 'quarantined', releaseQuarantine: 'suspended',
     revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
   revoked: { expire: 'expired', revoke: 'revoked',
@@ -326,7 +329,8 @@ const SELF_ADMIN =
 const PEOPLE = ['owner', 'sponsor', 'operators', 'deputy'];
 const CHANGEABLE = PEOPLE.concat(['displayName', 'purpose', 'description',
   'expiresAt', 'capabilities', 'validFrom', 'autonomyLevel',
-  'forbiddenOperations', 'forbiddenResources', 'operationClasses']);
+  'forbiddenOperations', 'forbiddenResources', 'operationClasses',
+  'review', 'pauseConditions', 'pauseRules']);
 
 const NOT_OWNER = 'The agent\'s owner is not an active person.';
 
@@ -2142,6 +2146,17 @@ class Agents {
       log.debug("Leaving Agents.perform().");
       return offered;
     }
+    if (asked === 'review') {
+      // A promise: it is claimed across the cluster.
+      const reviewed = require('./agent_reviews').review(held, form, actor);
+      log.debug("Leaving Agents.perform(). Review.");
+      return reviewed;
+    }
+    if (asked === 'runDrill') {
+      const drilled = require('./agent_drills').run(held, form, actor);
+      log.debug("Leaving Agents.perform(). Drill.");
+      return drilled;
+    }
     if (asked === 'update') {
       const changed = this.update(held, form, actor);
       log.debug("Leaving Agents.perform(). Update.");
@@ -2333,6 +2348,8 @@ class Agents {
       log.debug("Leaving Agents.create(). Owner inactive.");
       return refused;
     }
+    governed.value.review = governance.dated(
+      governance.reviewOf(governed.value), Date.now());
     const id = stsCrypto.randomUuid();
     const held: Held = {
       identifier: id,
@@ -5241,6 +5258,7 @@ export = {
   holders: slot.forward('holders'),
   deputisedBy: slot.forward('deputisedBy'),
   write: slot.forward('write'),
+  viewOf: slot.forward('viewOf'),
   stop: slot.forward('stop'),
   recordReassign: slot.forward('recordReassign'),
   reassigned: (raw: string, kind: string, actor: string, from: string,

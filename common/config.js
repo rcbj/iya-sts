@@ -26696,6 +26696,17 @@ const SETTINGS = [
                  'resource that is one of these, or begins with one. One ' +
                  'with a comma in it cannot be written here; put it on the ' +
                  'agent. Only a Security Administrator may change it.' },
+  { key: 'agents.reviewIntervalDays', group: 'Agents',
+    label: 'Review agents every (days)',
+    env: 'STS_AGENTS_REVIEW_INTERVAL_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 3650, runtime: true,
+    description: 'How often an agent and its delegations are reviewed: ' +
+                 'confirmed, narrowed or ended by an administrator who is ' +
+                 'not its owner, deputy or operator. Its people and the ' +
+                 'administrators are reminded two weeks before, and told ' +
+                 'when it is overdue. 0, the default, is no review unless ' +
+                 'the agent has an interval of its own. A change applies ' +
+                 'from the next review of each agent.' },
   { key: 'agents.decisionRetentionDays', group: 'Agents',
     label: 'Keep decisions about agents (days)',
     env: 'STS_AGENTS_DECISION_RETENTION_DAYS', type: 'int',

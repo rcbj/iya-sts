@@ -170,11 +170,13 @@ class AgentIssuance {
     log.debug("Entering AgentIssuance.record().");
     const store = this.deps.explanations();
     const facts = about.facts as Json;
-    const why = verdict.refused || { why: 'the policies permitted it' };
+    const why = verdict.refused || { why: 'the policies permitted it',
+                                     code: '' };
     store.record(store.newId(), Object.assign({}, facts, {
       operation: action, resource: facts.audience,
       sessionId: sessionId || facts.sessionId }),
-    { permit: verdict.ok, why: why.why, policy: verdict.policy },
+    { permit: verdict.ok, code: why.code, why: why.why,
+      policy: verdict.policy },
     verdict.ok ? 'permit' : 'deny', '');
     log.debug("Leaving AgentIssuance.record().");
   }

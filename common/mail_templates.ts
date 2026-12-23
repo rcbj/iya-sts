@@ -820,9 +820,9 @@ const BUILT_IN: TemplateSpec[] = [
     links: [],
     subject: 'An agent is due for review on {{service}}',
     text: 'The agent {{agent}} and its delegations are due for review. ' +
-          'The review was due on {{due}}.\n',
+          'Due date of the review: {{due}}.\n',
     html: '<p>The agent <strong>{{agent}}</strong> and its delegations ' +
-          'are due for review. The review was due on {{due}}.</p>' },
+          'are due for review. Due date of the review: {{due}}.</p>' },
   { id: 'agent-hold-restored', category: 'security',
     title: 'A restriction hold was lifted',
     values: ['user', 'actor', 'host'],

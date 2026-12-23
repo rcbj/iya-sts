@@ -7847,7 +7847,10 @@ const ENDPOINTS: EndpointEntry[] = [
           'releaseQuarantine, expire, revoke and terminate move the ' +
           'lifecycle, and each that stops the agent also changes the ' +
           'credentials. askSponsor asks a person to take over as its ' +
-          'sponsor. ' +
+          'sponsor. review records what a reviewer said of the agent ' +
+          'and of each live delegation, and carries it out. runDrill ' +
+          'suspends the agent, times each door until it refuses, and ' +
+          'restores the agent. ' +
           'issueCredential, rotateCredential, activateCredential, ' +
           'suspendCredential and revokeCredential record a reference. ' +
           'attestWorkload stores a digest. resolveCredential names the ' +

@@ -197,8 +197,8 @@
     },
     "agent-review-due": {
       "subject": "Un agent doit être révisé sur {{service}}",
-      "text": "L’agent {{agent}} et ses délégations doivent être révisés. La révision était attendue le {{due}}.\n",
-      "html": "<p>L’agent <strong>{{agent}}</strong> et ses délégations doivent être révisés. La révision était attendue le {{due}}.</p>"
+      "text": "L’agent {{agent}} et ses délégations doivent être révisés. Date limite de la révision : {{due}}.\n",
+      "html": "<p>L’agent <strong>{{agent}}</strong> et ses délégations doivent être révisés. Date limite de la révision : {{due}}.</p>"
     }
   },
   "layout": {

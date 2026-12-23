@@ -165,6 +165,9 @@ const CHILD_GROUP = 'A delegation that was passed on has the backup approver ' +
   'group of the first one, and names none.';
 
 const NO_OPERATIONS = 'A delegation lists the operations it allows.';
+const NOT_NARROWER = 'A review takes away from a delegation and never ' +
+  'adds to it.';
+
 const COMPLETE = 'That delegation already lists its operations.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -227,6 +230,7 @@ const FOLLOWS: Record<string, { action: string, signal: string }> = {
   resume: { action: 'delegation.resume', signal: '' },
   sponsor: { action: 'delegation.sponsor', signal: '' },
   complete: { action: 'delegation.complete', signal: '' },
+  narrow: { action: 'delegation.narrow', signal: '' },
   revoke: { action: 'delegation.revoke', signal: 'delegation-revoked' }
 };
 
@@ -1113,7 +1117,8 @@ class AgentDelegations {
 
   /**
    * @param row - the row being changed
-   * @param act - grant, suspend, resume, complete, sponsor or revoke
+   * @param act - grant, suspend, resume, complete, narrow, sponsor or
+   *   revoke
    * @param from - the previous status
    * @param to - the next status
    * @param by - who changed it, and by which door
@@ -2422,6 +2427,70 @@ class AgentDelegations {
   }
 
   /**
+   * Takes away part of what a relationship allows, and never adds: each list
+   * that is sent has to be inside the one that is stored, the expiry no
+   * later and the approval no weaker. The status stays. A delegation below
+   * this one that now allows more than it is refused at every door
+   * (`agent_boundary.ts`, `widened`).
+   *
+   * @param id - the relationship id
+   * @param terms - what is kept: `scopes`, `audiences`, `resources`,
+   *   `operations`, `delegates`, `expiresAt`, `approval`; one left out stays
+   * @param by - who narrows it, and by which door
+   * @returns the relationship, or a refusal
+   */
+  narrow(id: string, terms: Json, by?: By): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.narrow().");
+    const row = this.readRow(String(id || ''));
+    if (!row || row.status === 'revoked' ||
+        AgentDelegations.past(row.expiresAt, Date.now())) {
+      log.debug("Leaving AgentDelegations.narrow(). Over.");
+      return row ? this.refuse(EXPIRED_CODE, EXPIRED)
+        : this.refuse(DIRECTION_CODE, DIRECTION);
+    }
+    const form = terms || {};
+    const sent = (name: string): boolean =>
+      form[name] !== undefined && form[name] !== null;
+    const next = this.clone(row);
+    let good = true;
+    ['scopes', 'audiences', 'resources', 'operations',
+      'delegates'].filter(sent).forEach((name) => {
+      const read = this.takeList(form, name, null, name === 'delegates');
+      const stored: string[] = (row as Json)[name] || [];
+      good = good && read.ok === true &&
+        AgentDelegations.subset(read.value, stored);
+      (next as Json)[name] = read.value;
+    });
+    if (sent('expiresAt')) {
+      const at = Date.parse(form.expiresAt);
+      good = good && ISO.test(String(form.expiresAt)) &&
+        at <= Date.parse(row.expiresAt) && at > Date.now();
+      next.expiresAt = String(form.expiresAt);
+    }
+    if (sent('approval')) {
+      const order = require('../xacml/agent_boundary').APPROVALS;
+      good = good && order.indexOf(form.approval) >=
+        order.indexOf(row.approval);
+      next.approval = String(form.approval);
+    }
+    if (!good || !next.operations.length) {
+      log.debug("Leaving AgentDelegations.narrow(). Not narrower.");
+      return good ? this.refuse(NO_OPERATIONS_CODE, NO_OPERATIONS)
+        : this.refuse(WIDEN_CODE, NOT_NARROWER);
+    }
+    if (JSON.stringify(next) !== JSON.stringify(this.clone(row))) {
+      this.pushHistory(next, 'narrow', row.status, row.status, by);
+      this.writeRow(next);
+      this.follow('narrow', next, by);
+      // A token request elsewhere waits for what this took away.
+      RevokingWrites.note('a delegation narrowed');
+    }
+    log.debug("Leaving AgentDelegations.narrow().");
+    return { ok: true, authority: false, relationship: this.view(next) };
+  }
+
+  /**
    * Stores another sponsor on a relationship that was not revoked. The
    * status stays: taking over resumes nothing. `agent_handover.ts` calls it
    * once the person has accepted.
@@ -2739,6 +2808,7 @@ export = {
   takeSponsor: slot.forward('takeSponsor'),
   resume: slot.forward('resume'),
   complete: slot.forward('complete'),
+  narrow: slot.forward('narrow'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
   list: slot.forward('list'),

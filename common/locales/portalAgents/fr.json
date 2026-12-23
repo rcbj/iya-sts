@@ -30,7 +30,7 @@
   "notices.agentState": "L’agent {agent} est maintenant dans l’état {state}. Motif : {reason}.",
   "notices.sponsorAsked": "Le parrain de l’agent {agent} est parti, et on vous demande de prendre le relais. Connectez-vous au portail utilisateur et ouvrez Parrainage d’agents pour accepter ou refuser. Rien ne change tant que vous n’acceptez pas.",
   "notices.sponsorMissing": "Le parrain de l’agent {agent} est parti, et personne n’est sollicité pour prendre le relais. Désignez une autre personne sur la page de l’agent.",
-  "notices.reviewDue": "L’agent {agent} et ses délégations doivent être révisés. La révision était attendue le {due}.",
+  "notices.reviewDue": "L’agent {agent} et ses délégations doivent être révisés. Date limite de la révision : {due}.",
   "sponsorship.heading": "Agents que l’on vous demande de parrainer",
   "sponsorship.lead": "Le parrain de chacun de ces agents est parti. Si vous acceptez, vous répondez de l’agent et des délégations que cette personne parrainait. Accepter ne remet pas l’agent en marche.",
   "sponsorship.empty": "Personne ne vous a demandé de parrainer un agent.",

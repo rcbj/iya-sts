@@ -26836,6 +26836,21 @@ const CODES = [
       'an agent run alone, or agents.operationClasses gives it none ' +
       '(#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0713',
+    summary: 'An agent\'s risk is one its own pause rule stops it for (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0714',
+    summary: 'More decisions about an agent were refusals than its own pause ' +
+      'rule allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0715',
+    summary: 'An agent\'s review is overdue, and its own pause rule stops it ' +
+      'for that (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0716',
+    summary: 'An agent\'s last shutdown drill is longer ago than its own pause ' +
+      'rule allows (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0717',
     summary: 'A delegation was asked for whose delegate is not an agent ' +
       'registered in the realm: a person, a group, an application or an ' +
@@ -26850,6 +26865,39 @@ const CODES = [
     summary: 'Audit events were dropped before audit.retentionDays, because ' +
       'the log is not stored in a database and held as many as ' +
       'audit.maxEvents allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0720',
+    summary: 'An agent\'s owner, deputy or operator tried to review it. ' +
+      'Somebody else does (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0721',
+    summary: 'A review of an agent had no answer this service knows, for the ' +
+      'agent or for a delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0722',
+    summary: 'A review of an agent left a live delegation out, or named one ' +
+      'that is not live (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0723',
+    summary: 'Two reviews of one agent were sent at once, or the store that ' +
+      'keeps them apart did not answer (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0724',
+    summary: 'The review or the pause rules of an agent could not be checked ' +
+      'by the scheduler, so nothing was done to it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0725',
+    summary: 'A shutdown drill was asked for while one of the same agent was ' +
+      'running, or the store that keeps them apart did not answer ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0726',
+    summary: 'A shutdown drill was asked for on an agent that is not running, ' +
+      'or whose owner or sponsor could not restore it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0727',
+    summary: 'A shutdown drill could not restore the agent as it was, so the ' +
+      'agent is suspended (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

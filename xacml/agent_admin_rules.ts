@@ -97,7 +97,8 @@ const DEFAULTS = {
     'attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
   operator: 'owner, deputy, sponsor, operators, owners, ' +
-    'forbiddenOperations, forbiddenResources, operationClasses'
+    'forbiddenOperations, forbiddenResources, operationClasses, ' +
+    'pauseRules, pauseConditions'
 };
 
 /** The template's parameters these rules read. */
@@ -115,10 +116,11 @@ const PARAMETERS = [
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
     help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor`, ' +
-          '`operators`, `forbiddenOperations`, `forbiddenResources` and ' +
-          '`operationClasses` of an agent, `owners` and `operators` of an ' +
-          'agent host. An operator is a person listed as one who is neither its ' +
-          'owner nor an administrator.' },
+          '`operators`, `forbiddenOperations`, `forbiddenResources`, ' +
+          '`operationClasses`, `pauseRules` and `pauseConditions` of an ' +
+          'agent, `owners` and `operators` of an agent host. An operator ' +
+          'is a person listed as one who is neither its owner nor an ' +
+          'administrator.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
     dflt: 'yes', type: 'string',
@@ -337,9 +339,18 @@ class AgentAdminRules {
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
       ['operator-limits', 'An operator does not change what the agent may ' +
-        'never do, or only with an approval.',
+        'never do, does only with an approval, or is stopped for.',
         and(operatorOnly, guards('forbiddenOperations', 'forbiddenResources',
-                                 'operationClasses'))],
+                                 'operationClasses', 'pauseRules',
+                                 'pauseConditions'))],
+      ['own-review', 'Somebody else reviews an agent: not its owner, its ' +
+        'deputy or an operator.',
+        and(kind('agent'), act('review'),
+          relation('owner', 'deputy', 'operator'))],
+      ['review-interval', 'An administrator says how often an agent is ' +
+        'reviewed.',
+        and(kind('agent'), act('update'), writes('review'),
+          not(administrator), not(trusted))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',

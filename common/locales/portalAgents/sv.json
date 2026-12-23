@@ -30,7 +30,7 @@
   "notices.agentState": "Agenten {agent} har nu tillståndet {state}. Orsak: {reason}.",
   "notices.sponsorAsked": "Sponsorn för agenten {agent} har slutat och du ombeds ta över. Logga in i användarportalen och öppna Agentsponsring för att godta eller avböja. Inget ändras om du inte godtar.",
   "notices.sponsorMissing": "Sponsorn för agenten {agent} har slutat och ingen har ombetts ta över. Ange en annan person på agentens sida.",
-  "notices.reviewDue": "Agenten {agent} och dess delegeringar ska granskas. Granskningen skulle ha gjorts senast {due}.",
+  "notices.reviewDue": "Agenten {agent} och dess delegeringar ska granskas. Sista dag för granskningen: {due}.",
   "sponsorship.heading": "Agenter du ombeds vara sponsor för",
   "sponsorship.lead": "Sponsorn för var och en av dessa agenter har slutat. Om du godtar ansvarar du för agenten och för de delegeringar som personen var sponsor för. Agenten startas inte igen av att du godtar.",
   "sponsorship.empty": "Ingen har bett dig vara sponsor för en agent.",

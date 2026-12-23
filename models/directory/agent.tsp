@@ -178,6 +178,30 @@ model Agent {
 
   @attr(#{
     kind: "single",
+    what: "The periodic review, as one JSON value: everyDays (0 for the realm's), due, told, and last (at, by, answer and note). Absent when none is due and none was made."
+  })
+  stsAgentReview?: DirectoryJson;
+
+  @attr(#{
+    kind: "multi",
+    what: "A condition under which the agent is to be stopped, for a person to read. This service checks none of it."
+  })
+  stsAgentPauseCondition?: string[];
+
+  @attr(#{
+    kind: "multi",
+    what: "A condition this service checks and what follows from it, such as suspend:refusals=20/3600. One that cannot be read refuses the agent."
+  })
+  stsAgentPauseRule?: string[];
+
+  @attr(#{
+    kind: "single",
+    what: "The last shutdown drill, as one JSON value: id, at, by, longestMs, restored, and the state it was to be restored to. Absent when none was run."
+  })
+  stsAgentDrill?: DirectoryJson;
+
+  @attr(#{
+    kind: "single",
     what: "The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none."
   })
   stsAgentCredential?: DirectoryJson;
