@@ -350,9 +350,19 @@ impl Federation {
         let at = |name: &str| format!("{base}{}", local(name));
         let login = local("login");
         let mut sign_out = Map::new();
-        if relying && oidc {
-            let at = at("backchannelLogout");
-            sign_out.insert("backchannelLogout".into(), json!(at));
+        let ends: &[_] = match record.protocol() {
+            _ if !relying => &[],
+            "saml2" => &[("singleLogout", "slo")],
+            "wsfed" => &[("signOutCleanup", "slo")],
+            "oidc" => &[
+                ("backchannelLogout", "backchannelLogout"),
+                ("frontchannelLogout", "frontchannelLogout"),
+                ("postLogoutRedirect", "slo"),
+            ],
+            _ => &[],
+        };
+        for (name, path) in ends {
+            sign_out.insert(name.to_string(), json!(at(path)));
         }
         let mut endpoints = json!({
             "assertionConsumerService": at("acs"),

@@ -24,6 +24,7 @@
 //   I. THE IDENTITY: the claims of a headers route and no others, a token
 //      and an assertion for the route's application, and the refusals;
 //   Q. a policy information request about a person;
+//   A. who joins `remote-peps` is a service account;
 //   L. a listener's certificate, certified from the PEP's own request;
 //   C. THE DOORS OF XACML_USER, by a client certificate the realm issued:
 //      none, one whose holder has no role, one whose holder has it, the same
@@ -150,6 +151,15 @@ async function setUp() {
                   mail: PEP + "@door.test" } }, "created " + PEP);
   await K.ok(api("/groups/add-member"), { group: "remote-peps", member: PEP },
              "put " + PEP + " in remote-peps");
+  const told = await K.send(api("/service-accounts"));
+  const mine = JSON.stringify(told.json || "").includes(PEP);
+  const hers = JSON.stringify(told.json || "").includes(PERSON);
+  check("A1. who joins remote-peps is a service account from then on, and " +
+        "nobody else is", function () {
+    assert.strictEqual(told.status, HttpStatus.OK, told.text);
+    assert.deepStrictEqual([mine, hers], [true, false],
+                           String(told.text).slice(0, 600));
+  });
   key = await credentials.assertionRequest({ keyAlg: "ec-p256", name: PEP });
   await credentials.issueAssertionCredential({
     post: async function (url, payload) {
@@ -593,4 +603,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 18);
+K.main(test, 19);

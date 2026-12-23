@@ -106,7 +106,7 @@ impl Audit for NoAudit {
 }
 
 fn url() -> Option<String> {
-    std::env::var("STS_TEST_DATABASE_URL").ok()
+    sts_guards::databases::Database::Postgres.address()
 }
 
 /// ONE NODE, run as its own process by the parent test below. Runs until
@@ -247,7 +247,6 @@ async fn db_second(store: &PostgresDriver) -> i64 {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_runs_on_exactly_one_of_two_nodes_and_moves_when_it_dies() {
     let Some(url) = url() else {
-        eprintln!("STS_TEST_DATABASE_URL is not set; nothing to run against");
         return;
     };
     let store = PostgresDriver::new(&url, false, 2).unwrap();

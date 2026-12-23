@@ -53,6 +53,7 @@ use crate::client_auth::{
     ClientAuth, Clock, MethodHints, PeerCertificate, Presented, Verified,
 };
 use crate::clients::Clients;
+use crate::grant_signals::Act;
 use crate::js;
 use crate::jwt_access_token::{
     audience_plan, DetailAudience, PlannedScope, OIDC_SCOPES,
@@ -1799,11 +1800,10 @@ impl TokenEndpoint {
         }
     }
 
-    fn revoke(&self, jti: &str, via: &str, superseded: bool, exp: i64) {
+    fn revoke(&self, jti: &str, via: &str, act: Act<'_>) {
         let realm = sts_core::realm::current_id();
-        let _ = exp;
-        self.register
-            .revoke(&realm, jti, via, superseded, self.clock.now_ms());
+        let now = self.clock.now_ms();
+        self.register.revoke(&realm, jti, via, act, now);
     }
 
     /// `replayOrRefuseRedemption()`: a code with no record is unknown, or
@@ -1847,12 +1847,12 @@ impl TokenEndpoint {
         let family = s(done.get("family"));
         if !family.is_empty() {
             for jti in self.grants.grant_members_of(&family, "") {
-                self.revoke(&jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+                self.revoke(&jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
             }
             self.revoke_family(&family, &client).await;
         }
         for jti in &jtis {
-            self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+            self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
         }
         self.refusal(codes::STS_OAUTH_0143, 400, "invalid_grant", &format!(
             "RFC 6749 section 4.1.2 and RFC 9700 section 4.5: an authorization code is single use. This one was redeemed {} second(s) ago by client \"{}\". A code presented twice means two holders and this server cannot tell which of them is the client, so the {} token(s) it bought have been revoked as well (RFC 6749 section 10.5). Start a new authorization request.",
@@ -1870,7 +1870,7 @@ impl TokenEndpoint {
             &sts_core::realm::current_id(),
             jti,
             via,
-            false,
+            Act::by("user"),
             self.clock.now_ms(),
         )
     }
@@ -2213,7 +2213,7 @@ impl TokenEndpoint {
         });
         if again {
             for jti in &jtis {
-                self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", false, 0);
+                self.revoke(jti, "RFC 9700 section 4.5: an authorization code was presented twice", Act::replayed("authorization-code-replay"));
             }
             tracing::warn!("oauth2: an authorization code was presented again while its first presentation was being answered; the tokens that presentation issued are revoked (RFC 6749 section 10.5).");
         }
@@ -2381,7 +2381,7 @@ impl TokenEndpoint {
                     "RFC 9700 section 2.2.2: refresh token {} was already redeemed and has been presented again. Revoking all {} refresh token(s) in family {} — a replayed refresh token means the chain has been copied, and there is no way to tell which holder is the legitimate one.",
                     jti, members.len(), family);
                 for m in &members {
-                    self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                    self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                 }
                 self.revoke_family(&family, &claim_client).await;
                 return self.refusal(codes::STS_OAUTH_0138, 400, "invalid_grant", &format!(
@@ -2452,7 +2452,7 @@ impl TokenEndpoint {
             let client = s(claims.get("client_id"));
             let family = self.grants.family_of_refresh(&claims);
             for member in self.grants.grant_members_of(&family, &jti) {
-                self.revoke(&member, via, false, 0);
+                self.revoke(&member, via, Act::by("policy"));
             }
             if !family.is_empty() {
                 self.revoke_family(&family, &client).await;
@@ -2602,7 +2602,7 @@ impl TokenEndpoint {
                         let (members, _) =
                             self.grants.members_of(&family, &jti);
                         for m in &members {
-                            self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                            self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                         }
                         return self.refusal(codes::STS_OAUTH_0517, 400, "invalid_grant", "RFC 9700 section 2.2.2: this refresh token descends from a grant whose refresh chain was revoked after a refresh token in it was presented twice. Start a new authorization request.");
                     }
@@ -2633,7 +2633,7 @@ impl TokenEndpoint {
                     let (members, _) = self.grants.members_of(&family, &jti);
                     tracing::warn!("RFC 9700 section 2.2.2: refresh token {} was redeemed by another request at the same moment, on this node or another. Revoking family {} by id and the {} member(s) known here — a refresh token redeemed twice means the chain has been copied.", jti, if family.is_empty() { "(unknown)" } else { &family }, members.len());
                     for m in &members {
-                        self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", false, 0);
+                        self.revoke(m, "RFC 9700 section 2.2.2: a replayed refresh token revoked its family", Act::replayed("refresh-token-replay"));
                     }
                     self.revoke_family(&family, &claim_client).await;
                     return self.refusal(codes::STS_OAUTH_0516, 400, "invalid_grant", "RFC 9700 section 2.2.2: this refresh token was already redeemed. Presenting it again means the chain has been copied, and this server cannot tell the legitimate holder from the attacker — so the refresh tokens descended from the original grant have been revoked. Start a new authorization request.");
@@ -2712,12 +2712,10 @@ impl TokenEndpoint {
                 &jti,
                 self.clock.now_ms() as f64,
             );
-            let exp = js::to_number(&claims["exp"]) as i64;
             self.revoke(
                 &jti,
                 "RFC 9700 section 2.2.2: rotated on use",
-                true,
-                exp,
+                Act::superseded(),
             );
         }
         self.respond(refreshed)

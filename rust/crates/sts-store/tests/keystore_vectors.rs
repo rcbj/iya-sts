@@ -161,7 +161,7 @@ async fn durable_keys_open_what_node_sealed() {
 
     // A new class makes a key, stored before anything sealed under it is.
     let fresh = keys.seal("fresh", "brand-new", "acme").unwrap();
-    keys.settle().await;
+    keys.settle().await.unwrap();
     let other = DataKeys::durable(kek, true, driver.clone(), None).unwrap();
     other.load(true).await.unwrap();
     assert_eq!(other.open(&fresh, "brand-new").as_deref(), Some("fresh"));
@@ -590,7 +590,7 @@ async fn rust_seals_for_node() {
                                 "binding": binding, "cipher": cipher }));
         }
     }
-    keys.settle().await;
+    keys.settle().await.unwrap();
     let digests: Vec<Json> = ["cluster-fingerprint", "directory-index", ""]
         .iter()
         .map(|l| {

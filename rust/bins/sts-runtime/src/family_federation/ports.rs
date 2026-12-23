@@ -17,6 +17,7 @@ use sts_registers::applications::env::CoreEnv;
 use sts_registers::applications::AppEnv;
 use sts_registers::roles::Who;
 
+use crate::admin_api::LiveDir;
 use crate::family::{FamilyDeps, Shared};
 
 /// What the decision answers where who somebody is cannot be read: it is
@@ -70,8 +71,14 @@ impl Vault for Keys<'_> {
 /// The relationships of the ambient realm, as entries.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn relationships(shared: &Shared) -> Arc<Vec<Entry>> {
+    relationships_in(shared.door.dir())
+}
+
+/// The same, of a copy of the directory.
+// A hot path: no span.
+pub(super) fn relationships_in(dir: &LiveDir) -> Arc<Vec<Entry>> {
     let here = sts_core::realm::current_id();
-    let found = shared.door.dir().container(&here, "federations");
+    let found = dir.container(&here, "federations");
     found.map(|(_, all)| all).unwrap_or_default()
 }
 

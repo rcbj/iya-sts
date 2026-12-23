@@ -53,7 +53,6 @@ macro_rules! not_yet_ported {
         | Operation::SetDeviceStatus
         | Operation::ReportDeviceCompliance
         | Operation::GetDevicesMonitor
-        | Operation::GetServiceAccounts
         | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
@@ -74,22 +73,13 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
-        | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
-        | Operation::SetUserAttribute
-        | Operation::AddUserAttributeValue
-        | Operation::RemoveUserAttributeValue
-        | Operation::UpdateUserFields
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
-        | Operation::SetUserServiceAccount
-        | Operation::AddServiceAccountOwner
-        | Operation::RemoveServiceAccountOwner
-        | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
         | Operation::SetUserNotDelegated
         | Operation::SetUserMayAct
@@ -104,8 +94,6 @@ macro_rules! not_yet_ported {
         | Operation::DeactivateUserPublishedDid
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
-        | Operation::LinkUserFederation
-        | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade

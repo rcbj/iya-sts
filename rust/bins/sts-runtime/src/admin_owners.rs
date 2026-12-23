@@ -19,16 +19,15 @@
 //!   the spaces beside a comma folded), whether it is closed to them, and
 //!   who the person is as an owner (`identityOf(person).keys`).
 //!
-//! Setting a group's or a service account's protection
-//! (`setGroupOwnerProtected()`) is not ported and is refused, and there are
-//! no service accounts in this runtime yet (`NoServiceAccounts`), so a
-//! service account is nobody's to own here.
+//! Setting a group's protection
+//! (`setGroupOwnerProtected()`) is not ported and is refused.
 
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_core::settings::Settings;
+use sts_directory::entries::Field;
 use sts_mgmt_api::gate::BuiltInAccess;
 use sts_pdp::answer::Answer;
 use sts_pdp::vocabulary::issuance as names;
@@ -68,10 +67,13 @@ impl rp::GroupDirectory for OwnerDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            t.realms()[r]
-                .entries
-                .values()
-                .filter_map(|e| {
+            let entries = &t.realms()[r].entries;
+            let mut seen = std::collections::HashSet::new();
+            wanted
+                .iter()
+                .flat_map(|dn| entries.holding(Field::Owner, dn))
+                .filter(|(key, _)| seen.insert(*key))
+                .filter_map(|(_, e)| {
                     let owners = e.attributes.get("owner")?;
                     if owners.is_empty()
                         || t.group_rule(r, &e.dn, &e.attributes).is_empty()

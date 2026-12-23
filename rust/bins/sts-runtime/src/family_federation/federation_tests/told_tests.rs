@@ -278,7 +278,8 @@ async fn told_by_apple(units: bool) {
     let (one, two) = tokio::join!(post(&whole), post(&whole));
     assert_eq!(one.min(two), 200);
     assert_eq!(one.max(two), 400);
-    assert_eq!((run.linked("default").len(), live()), (0, 0));
+    assert_eq!(run.linked("default").len(), 0);
+    run.sessions_come_to(0).await;
     run.stop().await;
 }
 

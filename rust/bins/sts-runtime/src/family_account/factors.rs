@@ -86,7 +86,8 @@ fn picture(uri: &str) -> String {
 }
 
 impl Account {
-    fn totp_setup(&self, who: &str, base: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn totp_setup(&self, who: &str, base: &str) -> Json {
         let credentials = &self.shared.deps.credentials;
         let Some(held) = credentials.pending_totp_for(who) else {
             return Json::Null;

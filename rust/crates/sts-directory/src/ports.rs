@@ -373,6 +373,15 @@ pub struct PolicyRefusal {
     pub names: Vec<String>,
 }
 
+/// Where a rule is asked: the directory, and the index of the realm in it.
+/// The one asking holds the directory, so a rule reads what it needs of it
+/// through this and never through a lock of its own.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    pub tree: &'a crate::Directory,
+    pub realm: usize,
+}
+
 /// The policies a person's write meets, each another module's.
 pub trait PersonRules: Send + Sync {
     /// `credentials.preparePassword()`: a clear password checked against
@@ -386,16 +395,23 @@ pub trait PersonRules: Send + Sync {
     ) -> Result<PreparedPassword, PolicyRefusal>;
     /// `localePolicy.populationFor()`: the language a new person's entry is
     /// given, or "".
-    fn population_language(&self, application: &str, dn: &str) -> String;
+    fn population_language(
+        &self,
+        at: Place<'_>,
+        application: &str,
+        dn: &str,
+    ) -> String;
     /// `serviceAccountPolicy.writeRefusal()`: a `stsServiceAccountPolicy`
     /// reference the realm does not hold, or on a person who is not one.
     fn service_account_reference_refusal(
         &self,
+        at: Place<'_>,
         attributes: &Attributes,
     ) -> Option<PolicyRefusal>;
     /// `requiresOwner(profileForReference(reference, uid))`.
     fn service_account_requires_owner(
         &self,
+        at: Place<'_>,
         reference: &str,
         uid: &str,
     ) -> bool;
@@ -403,12 +419,16 @@ pub trait PersonRules: Send + Sync {
     /// the policy is `enforced` (`!mode.createsIncompletePeople()`).
     fn attribute_create_refusal(
         &self,
+        at: Place<'_>,
+        uid: &str,
         attributes: &Attributes,
         enforced: bool,
     ) -> Option<PolicyRefusal>;
     /// `attributePolicy.editRefusal()`: a required value taken away.
     fn attribute_edit_refusal(
         &self,
+        at: Place<'_>,
+        uid: &str,
         before: &Attributes,
         after: &Attributes,
         enforced: bool,
@@ -441,7 +461,12 @@ impl PersonRules for DefaultPersonRules {
             names: Vec::new(),
         })
     }
-    fn population_language(&self, _application: &str, _dn: &str) -> String {
+    fn population_language(
+        &self,
+        _at: Place<'_>,
+        _application: &str,
+        _dn: &str,
+    ) -> String {
         let model = DirectoryModel::get();
         let populate =
             model.field_default("policy.locale", "populatePreferredLanguage");
@@ -456,12 +481,14 @@ impl PersonRules for DefaultPersonRules {
     }
     fn service_account_reference_refusal(
         &self,
+        _at: Place<'_>,
         _attributes: &Attributes,
     ) -> Option<PolicyRefusal> {
         None
     }
     fn service_account_requires_owner(
         &self,
+        _at: Place<'_>,
         _reference: &str,
         _uid: &str,
     ) -> bool {
@@ -471,6 +498,8 @@ impl PersonRules for DefaultPersonRules {
     }
     fn attribute_create_refusal(
         &self,
+        _at: Place<'_>,
+        _uid: &str,
         attributes: &Attributes,
         enforced: bool,
     ) -> Option<PolicyRefusal> {
@@ -499,6 +528,8 @@ value of {}. Directory > Policies > Attribute policy sets the list.",
     }
     fn attribute_edit_refusal(
         &self,
+        _at: Place<'_>,
+        _uid: &str,
         before: &Attributes,
         after: &Attributes,
         enforced: bool,

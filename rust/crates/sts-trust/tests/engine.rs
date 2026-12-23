@@ -32,7 +32,7 @@ use sts_trust::ports::{BoxFuture, HttpOutcome, PinMail};
 use sts_trust::revocation::presented::{Handshake, Pending};
 use sts_trust::revocation::{registered, Options, Presented, Status};
 use sts_trust::Fault;
-use support::{pem_der, World};
+use support::{on_a_small_stack, pem_der, World};
 
 const NOW: i64 = 1_798_000_000_000;
 const HOUR: i64 = 3_600_000;
@@ -108,6 +108,33 @@ impl Authority {
         }))
         .unwrap();
         (issued.pem, issued.serial_hex)
+    }
+
+    /// Another key that signs its lists, of its own name, which `list` would
+    /// name as revoked.
+    fn signer_of_lists(&self, list: &str) -> Authority {
+        let (key, public) = sts_crypto::pkcs7::generate_rsa(2048).unwrap();
+        let issued = issue_certificate(&json!({
+            "subject": "CN=an outside authority",
+            "subjectPublicKey": public,
+            "signatureAlg": "sha256-rsa",
+            "issuer": { "certificatePem": self.pem,
+                        "privateKeyPem": self.key, "keyAlg": "rsa-2048" },
+            "notBefore": moment(NOW - HOUR),
+            "notAfter": moment(NOW + 24 * 365 * HOUR),
+            "extensions": {
+                "keyUsage": { "present": true, "critical": true,
+                              "usages": ["cRLSign"] },
+                "subjectKeyIdentifier": { "present": true },
+                "cRLDistributionPoints": { "present": true, "urls": [list] }
+            }
+        }))
+        .unwrap();
+        Authority {
+            pem: issued.pem,
+            key,
+            public,
+        }
     }
 
     fn list(&self, serials: &[&str]) -> Vec<u8> {
@@ -626,4 +653,34 @@ async fn a_responder_one_realm_doubts_is_asked_again_by_another() {
         assert_eq!(status(&world, &asked).await, want(first));
         assert_eq!(world.web.asked.lock().unwrap().len(), 2);
     }
+}
+
+/// TWO KEYS OF ONE AUTHORITY, EACH SIGNING THE LIST THE OTHER IS ON: which
+/// of them is good depends on the other for ever. It is followed so far and
+/// no further, and is no answer.
+#[test]
+fn signers_that_vouch_for_each_other_are_not_followed_round() {
+    on_a_small_stack(false, || async {
+        const LISTS: [&str; 2] =
+            ["http://lists.example/a.crl", "http://lists.example/b.crl"];
+        let world = world();
+        let ca = Authority::new();
+        let signers = LISTS.map(|list| ca.signer_of_lists(list));
+        // The first signs the leaf's list and the second's, the second the
+        // first's.
+        let given = [(LIST, 0), (LISTS[0], 1), (LISTS[1], 0)];
+        for (at, by) in given {
+            let body = answer(signers[by].list(&[]));
+            world.web.given.lock().unwrap().push((at.to_string(), body));
+        }
+        let mut asked = presented(&ca, &ca.leaf("round", LIST).0);
+        asked.chain.extend(signers.iter().map(|s| pem_der(&s.pem)));
+        let revocation = &world.revocation;
+        let options = Options::default();
+        let got = revocation.verdict_for(&asked, &options).await.unwrap();
+        assert_eq!(got.status, Status::Unknown);
+        let why = &got.unknown[0].why;
+        assert!(why.contains("vouch for each other more than 3"), "{why}");
+        assert_eq!(world.web.asked.lock().unwrap().len(), 3);
+    });
 }

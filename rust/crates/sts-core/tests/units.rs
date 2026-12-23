@@ -40,11 +40,10 @@ struct World {
 }
 
 fn world(on: bool) -> World {
-    let config = if on {
-        json!({"persistence": {"atomicUnits": true}})
-    } else {
-        json!({})
-    };
+    world_of(json!({ "persistence": { "atomicUnits": on } }))
+}
+
+fn world_of(config: Json) -> World {
     let settings = Arc::new(Settings::new(config, HashMap::new()));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
         SettingsEnvironment::new(settings.clone(), Vec::new()),
@@ -129,6 +128,8 @@ impl Committer for Flaky {
 #[tokio::test]
 async fn off_unless_somebody_sets_it() {
     // The row's own default is true, which is Node's.
+    let shipped = cfg!(feature = "units-on");
+    assert_eq!(world_of(json!({})).units.on(), shipped);
     assert!(!world(false).units.on());
     assert!(world(true).units.on());
 }
@@ -689,6 +690,68 @@ async fn a_bulk_operation_commits_in_the_steps_it_declares() {
     assert!(!map.has("half"));
 }
 
+/// Three items, the second one's row changed by others while its first
+/// `beaten` tries are under way. Answers each item's end, how often the
+/// second was tried, and what its row came to.
+async fn three_items(beaten: usize, asks: bool) -> (Vec<bool>, usize, Json) {
+    let w = world(true);
+    let map = w.store("a.people");
+    map.set("person 1", json!(0));
+    let tried = std::cell::Cell::new(0);
+    let work = async {
+        map.set("before", json!(true));
+        let mut ends = Vec::new();
+        for i in 0..3 {
+            let key = format!("person {i}");
+            let each = || async {
+                if asks && i == 1 {
+                    unit::outside(async {}).await.unwrap();
+                }
+                let now = map.get(&key).and_then(|v| v.as_i64()).unwrap_or(0);
+                map.set(&key, json!(now + 1));
+                if i != 1 {
+                    return;
+                }
+                tried.set(tried.get() + 1);
+                if tried.get() <= beaten {
+                    let (units, map) = (w.units.clone(), map.clone());
+                    let other = async move {
+                        let add = async {
+                            let now = map.get("person 1").unwrap();
+                            let now = now.as_i64().unwrap();
+                            map.set("person 1", json!(now + 100));
+                        };
+                        units.run("another", add, |_| true).await
+                    };
+                    let ended = tokio::spawn(other).await.unwrap();
+                    assert!(committed(&ended));
+                }
+            };
+            ends.push(unit::item(3, each).await.is_ok());
+        }
+        ends
+    };
+    let end = w.units.run("bulk", work, |_| true).await;
+    let Ended::Committed(ends) = end else {
+        panic!("an item's refusal is not the operation's");
+    };
+    assert!(map.has("before") && map.has("person 0") && map.has("person 2"));
+    (ends, tried.get(), map.get("person 1").unwrap())
+}
+
+#[tokio::test]
+async fn an_item_somebody_else_was_faster_with_is_done_again() {
+    // Over what the other one wrote, and once.
+    let done = three_items(1, false).await;
+    assert_eq!(done, (vec![true, true, true], 2, json!(101)));
+    // Beaten every time, it alone is refused.
+    let lost = three_items(9, false).await;
+    assert_eq!(lost, (vec![true, false, true], 3, json!(300)));
+    // The other party was asked already.
+    let asked = three_items(1, true).await;
+    assert_eq!(asked, (vec![true, false, true], 1, json!(100)));
+}
+
 #[tokio::test]
 async fn a_call_to_another_party_is_made_with_no_unit_open() {
     let w = world(true);
@@ -796,16 +859,18 @@ async fn an_operation_dropped_anywhere_is_whole_or_nothing() {
         .await;
         drop(op);
         // What was dropped while it committed finishes on its own.
-        let mut kept = one.len();
+        // Both stores as of one moment: it may be publishing now.
+        let both = || w.units.view(|| (one.len(), two.len()));
+        let (mut kept, mut beside) = both();
         for _ in 0..200 {
             tokio::time::sleep(Duration::from_millis(1)).await;
-            kept = one.len();
+            (kept, beside) = both();
             if opened.load(Ordering::SeqCst) == if kept > 0 { 5 } else { 0 } {
                 break;
             }
         }
         assert!(kept == 0 || kept == 6, "{polls} polls left {kept} rows");
-        assert_eq!(two.len(), kept, "{polls} polls");
+        assert_eq!(beside, kept, "{polls} polls");
         assert_eq!(
             opened.load(Ordering::SeqCst),
             if kept > 0 { 5 } else { 0 },
@@ -1323,4 +1388,148 @@ async fn a_blocking_savepoint_is_kept_or_dropped_alone() {
     };
     w.units.run("one", work, |()| true).await;
     assert!(store.get("kept").is_some() && store.get("dropped").is_none());
+}
+
+/// A turn whose every move is written down; `refuses` when it is taken back.
+struct Told {
+    said: Arc<Mutex<Vec<&'static str>>>,
+    refuses: bool,
+}
+
+impl Told {
+    fn say(&self, what: &'static str) {
+        self.said.lock().unwrap().push(what);
+    }
+}
+
+impl unit::Turn for Told {
+    fn settle(&self) {
+        self.say("settled");
+    }
+    fn give_up(&self) {
+        self.say("given up");
+    }
+    fn take_back(self: Arc<Self>) -> Later<Result<(), Refusal>> {
+        Box::pin(async move {
+            self.say("taken back");
+            if self.refuses {
+                return Err(Refusal::not_stored("somebody else wrote it"));
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.say("let go");
+    }
+}
+
+/// A wait gives the operation's turns up and takes them back, once for a
+/// wait inside a wait, and the turns are let go of when it ends.
+#[tokio::test]
+async fn a_wait_gives_the_turn_up_once() {
+    let w = world(true);
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let turn = || -> Arc<dyn unit::Turn> {
+        Arc::new(Told {
+            said: said.clone(),
+            refuses: false,
+        })
+    };
+    let act = async {
+        unit::hold_turn(1, turn);
+        // It has it already.
+        unit::hold_turn(1, || panic!("a second turn at one lock"));
+        let seven = unit::waiting(async {
+            said.lock().unwrap().push("waiting");
+            unit::waiting(async { 7 }).await
+        });
+        assert_eq!(seven.await, 7);
+        unit::waiting(async {}).await;
+    };
+    let ended = w.units.run("waits", act, |()| true).await;
+    assert!(matches!(ended, Ended::Committed(())));
+    let wait = ["settled", "given up", "waiting", "taken back"];
+    let again = ["settled", "given up", "taken back", "let go"];
+    assert_eq!(*said.lock().unwrap(), [&wait[..], &again[..]].concat());
+}
+
+/// What was overtaken during a wait refuses the operation at its end, also
+/// where the wait was in a savepoint, kept or rolled back.
+#[tokio::test]
+async fn an_operation_overtaken_while_it_waited_is_refused() {
+    for savepoint in [None, Some(true), Some(false)] {
+        let w = world(true);
+        let store = w.store("a.store");
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let act = async {
+            store.set("k", json!(1));
+            unit::hold_turn(1, || {
+                Arc::new(Told {
+                    said: said.clone(),
+                    refuses: true,
+                })
+            });
+            let wait = unit::waiting(async {});
+            match savepoint {
+                None => wait.await,
+                Some(keep) => {
+                    let part = async {
+                        wait.await;
+                        if keep {
+                            Ok(())
+                        } else {
+                            Err(())
+                        }
+                    };
+                    assert_eq!(unit::savepoint(part).await.is_ok(), keep);
+                }
+            }
+        };
+        let ended = w.units.run("waits", act, |()| true).await;
+        assert!(matches!(ended, Ended::Refused(..)), "{savepoint:?}");
+        assert_eq!(store.get("k"), None, "{savepoint:?}");
+    }
+}
+
+/// Claim first, and only the winner deletes: a row whose value is spent by a
+/// claim refuses the unit that takes it out without having won one, though
+/// nobody else is about.
+#[tokio::test]
+async fn a_row_spent_before_its_claim_is_won_refuses_the_unit() {
+    for (first, scope, kept) in [
+        (true, "a.claim", true),
+        (false, "a.claim", false),
+        (true, "another.claim", false),
+    ] {
+        let w = world(true);
+        let store = w.map(StoreSpec {
+            spent_by: Some("a.claim"),
+            ..StoreSpec::persisted("spent.store")
+        });
+        store.set("k", json!(1));
+        let act = async {
+            if first {
+                unit::won(scope);
+            }
+            // In a part of it, as a grant is redeemed.
+            let part = async {
+                assert!(store.delete("k"));
+                Ok::<_, ()>(())
+            };
+            unit::savepoint(part).await.unwrap();
+            if !first {
+                unit::won(scope);
+            }
+        };
+        let ended = w.units.run("spends", act, |()| true).await;
+        let committed = matches!(ended, Ended::Committed(()));
+        assert_eq!(committed, kept, "{first} {scope}");
+        assert_eq!(store.get("k").is_none(), kept, "{first} {scope}");
+        // Outside every unit, as without them, nobody asks.
+        store.set("k", json!(1));
+        assert!(store.delete("k"));
+    }
 }

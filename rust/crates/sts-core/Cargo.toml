@@ -40,6 +40,11 @@ async-trait = { workspace = true, optional = true }
 # three, and a build without one refuses that provider at start with
 # STS-KEYS-0045, the code Node gives a provider whose SDK is not installed.
 [features]
+# The units of work on where nobody set `persistence.atomicUnits`: for a run
+# of a crate's own tests with them on (`cargo test -p sts-runtime --features
+# sts-core/units-on`). No image is built with it. It goes when the shipped
+# default is on.
+units-on = []
 default = ["aws", "gcp", "azure"]
 aws = ["dep:aws-config", "dep:aws-sdk-secretsmanager", "dep:aws-sdk-kms"]
 gcp = [

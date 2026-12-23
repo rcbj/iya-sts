@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use tokio::sync::Notify;
 
 use super::*;
+use sts_guards::databases::Database;
 
 const PUSH: &str = "urn:ietf:rfc:8935";
 const ISSUER: &str = "https://partner.example";
@@ -147,7 +148,11 @@ impl Service {
             .dump("default")
     }
 
+    /// Runs a job here and now. The scheduler runs none from then on: it runs
+    /// every job once soon after a start, and that run would be beside this
+    /// one, which no claim keeps apart.
     async fn run_job(&self, name: &str) -> Json {
+        self.stack.scheduler.stop();
         let ssf = self.stack.families.jobs();
         let job = ssf.into_iter().find(|job| job.id == name).unwrap();
         let context = sts_cluster::schedule::RunContext {
@@ -427,6 +432,7 @@ impl Service {
 
 async fn polled_and_acknowledged(atomic: bool) {
     let on = Service::start(plain(atomic)).await;
+    on.stack.scheduler.stop();
     let good = [on.of_partner("one").await, on.of_partner("two").await];
     let forged = {
         let (head, _) = good[0].rsplit_once('.').unwrap();
@@ -589,8 +595,7 @@ fn acted_on(nodes: &[Arc<Service>], partner: &str) -> HashSet<String> {
 async fn one_partner_set_at_two_nodes(atomic: bool) {
     const SENT: usize = 12;
     const ROOM: usize = 100;
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let run = sts_crypto::random::random_uuid().unwrap();

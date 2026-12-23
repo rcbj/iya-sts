@@ -449,6 +449,8 @@ async fn a_delete_and_its_roles_are_one_change() {
         |_| true,
     );
     assert!(matches!(made.await, sts_core::unit::Ended::Committed(())));
+    // What a unit committed is in a copy once it is read again.
+    first.admin.dir.reload();
     let before = seen(&first);
     assert!(before.0);
     // The process stops with the act done and its unit not ended.
@@ -497,6 +499,7 @@ async fn the_first_repair_drops_and_records_a_self_written_membership() {
     );
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();
+    stack.admin.dir.reload();
     let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
     let kept = entry(
         person(&base, "kept"),

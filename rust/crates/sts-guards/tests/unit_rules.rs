@@ -47,6 +47,7 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
+    "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -260,6 +261,29 @@ const OUTBOUND: &[(&str, &str)] = &[
     ),
 ];
 
+/// `function` of `bins/sts-runtime/src/outbound/`, the one door out, which
+/// waits for another party and gives no turn up itself: it is called only
+/// inside a `unit::waiting(...)`.
+const INSIDE_A_WAIT: &[&str] =
+    &["connected", "dial", "exchange_now", "handshake", "search"];
+
+/// `file|function`, and why what it takes out before a claim is nobody's
+/// used-once row.
+const TAKEN_BEFORE_A_CLAIM: &[(&str, &str)] = &[
+    (
+        "crates/sts-oauth/src/token_endpoint.rs|authorization_code",
+        "a code that has expired, which nobody can redeem",
+    ),
+    (
+        "crates/sts-spiffe/src/attest/join_token.rs|attest",
+        "a token that has expired, which attests nobody",
+    ),
+    (
+        "bins/sts-runtime/src/family_federation/stores.rs|take",
+        "a sign-in whose time is over, which nobody can take up",
+    ),
+];
+
 fn sources() -> Vec<SourceFile> {
     let all = Workspace::here().sources().unwrap();
     let read: Vec<SourceFile> = all
@@ -401,4 +425,139 @@ fn a_connection_to_another_party_says_why_it_may_be_made_there() {
         OUTBOUND,
         "a write to another party is never made inside a unit",
     );
+}
+
+/// A function's code less what it hands to `waiting(...)`: the arguments,
+/// and what a name among them was bound to in the function before.
+fn less_what_is_waited_for(body: &str) -> String {
+    let mut left = body.to_string();
+    let wait = Regex::new(r"\bwaiting\(").unwrap();
+    let name = Regex::new(r"\b[a-z_]\w*\b").unwrap();
+    let calls: Vec<usize> = wait.find_iter(body).map(|m| m.end()).collect();
+    for from in calls {
+        let to = from + end_of(&body[from..], b')');
+        let mut gone = vec![(from, to)];
+        for m in name.find_iter(&body[from..to]) {
+            let bound = format!(r"\blet {}\s*=", m.as_str());
+            let bound = Regex::new(&bound).unwrap();
+            if let Some(b) = bound.find_iter(&body[..from]).last() {
+                gone.push((b.end(), b.end() + end_of(&body[b.end()..], b';')));
+            }
+        }
+        for (from, to) in gone {
+            left.replace_range(from..to, &" ".repeat(to - from));
+        }
+    }
+    left
+}
+
+/// Where `end` is, outside every bracket opened on the way.
+fn end_of(code: &str, end: u8) -> usize {
+    let mut open = 0;
+    for (at, c) in code.bytes().enumerate() {
+        match c {
+            c if c == end && open == 0 => return at,
+            b'(' | b'[' | b'{' => open += 1,
+            b')' | b']' | b'}' => open -= 1,
+            _ => {}
+        }
+    }
+    code.len()
+}
+
+/// WHOEVER WAITS FOR ANOTHER PARTY KEEPS NOBODY ELSE WAITING. Every
+/// connection a feature opens is opened by the door in `outbound/`, so a
+/// caller of the door need not think of it: each way through the door gives
+/// the caller's turns up (`unit::waiting()`) for as long as the peer takes.
+#[test]
+fn the_door_out_gives_the_turn_up() {
+    let calls = [
+        r"\b(?:TcpStream::connect|lookup_host)\s*\(",
+        r"\.\s*(?:read\(&mut|write_all\(|send_request\(|connect\(\)\.await)",
+        &format!(r"\b(?:{})\s*(?:::<.*?>)?\(", INSIDE_A_WAIT.join("|")),
+    ];
+    let calls = Regex::new(&calls.join("|")).unwrap();
+    let mut found = Vec::new();
+    let mut waits = 0;
+    for f in sources() {
+        if !f.rel.starts_with("bins/sts-runtime/src/outbound/") {
+            continue;
+        }
+        for g in f.functions() {
+            let Some((from, to)) = g.body else {
+                continue;
+            };
+            let body = &f.code[from..to];
+            waits += body.matches("waiting(").count();
+            if calls.is_match(&less_what_is_waited_for(body)) {
+                found.push(g.name.clone());
+            }
+        }
+    }
+    assert!(waits > 3, "the scan found the waits it checks");
+    compare(
+        found,
+        INSIDE_A_WAIT,
+        "the door gives the turn up before it waits for a peer",
+    );
+}
+
+/// A connection taken from the door and talked over by a family: the talk is
+/// a wait too.
+#[test]
+fn a_connection_of_the_door_is_talked_over_in_a_wait() {
+    let takes =
+        Regex::new(r"\boutbound\s*\.\s*(?:connect|secure)\s*\(").unwrap();
+    for f in sources() {
+        for g in f.functions() {
+            let Some((from, to)) = g.body else {
+                continue;
+            };
+            let body = &f.code[from..to];
+            if !takes.is_match(body) {
+                continue;
+            }
+            let body = less_what_is_waited_for(body);
+            assert!(
+                !takes.is_match(&body),
+                "{}: {}() takes a connection and talks over it outside \
+                 unit::waiting(): everybody else waits for its peer",
+                f.rel,
+                g.name
+            );
+        }
+    }
+}
+
+/// CLAIM FIRST, AND ONLY THE WINNER WRITES. A request that takes a used-once
+/// row out and then asks whether it had it is, where it had not, committed
+/// before the one that had, which is refused for it. A store can say so too
+/// (`StoreSpec::spent_by`); this finds the order where it is written.
+#[test]
+fn nothing_is_taken_out_before_the_claim_that_spends_it() {
+    let claim = Regex::new(r"\.\s*claim(?:_once)?\(").unwrap();
+    let takes = Regex::new(r"\.\s*(?:delete|remove)(?:_\w+)?\(").unwrap();
+    let mut found = Vec::new();
+    let mut claims = 0;
+    for f in sources() {
+        for g in f.functions() {
+            let Some((from, to)) = g.body else {
+                continue;
+            };
+            let body = &f.code[from..to];
+            let Some(claimed) = claim.find(body) else {
+                continue;
+            };
+            claims += 1;
+            if takes.is_match(&body[..claimed.start()]) {
+                found.push(format!("{}|{}", f.rel, g.name));
+            }
+        }
+    }
+    assert!(claims > 10, "the scan found the claims it checks");
+    let places: Vec<&str> = TAKEN_BEFORE_A_CLAIM
+        .iter()
+        .map(|(place, _)| *place)
+        .collect();
+    compare(found, &places, "a row is taken out by who won its claim");
 }
