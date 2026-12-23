@@ -27,7 +27,7 @@ use sts_xml::dom::{Document, NodeId};
 
 use super::issue::{Status, To};
 use super::logout::{attribute, first_local, text_local};
-use super::sso::Envelope;
+use super::sso::{Envelope, GivenTo};
 use super::{
     name_id_format, status, text, Fields, Saml, AA_PATH, ARS_PATH,
     CLAIM_SKEW_MS, PROTOCOL,
@@ -526,7 +526,7 @@ impl Saml {
                     .to_string(),
             );
         };
-        let gate = self.gate(sp, &session, false);
+        let gate = self.gate(sp, &session, GivenTo::Service);
         if !gate.allowed {
             let code = match gate.detail.get("retiring") {
                 Some(Json::Bool(true)) => codes::STS_CORE_0121,

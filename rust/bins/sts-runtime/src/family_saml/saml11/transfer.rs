@@ -23,7 +23,7 @@ use sts_saml::sp_metadata::values_of;
 use sts_ws_federation::return_address::is_http_url;
 
 use super::super::issue::no_store;
-use super::super::sso::{detail, held, step_up};
+use super::super::sso::{detail, held, step_up, GivenTo};
 use super::super::{number_of, text, truthy_of, Fields, Scoped};
 use super::issue::To;
 use super::{Profile, Said, Saml11, PROTOCOL, RP_KIND, SSO_PATH};
@@ -599,7 +599,7 @@ impl Saml11 {
             };
             return self.to_sign_in(flow, "contextAt", Some(&session), begin);
         }
-        let gate = self.saml.gate_for("saml11", rp, &session, true);
+        let gate = self.saml.gate_for("saml11", rp, &session, GivenTo::Browser);
         if !gate.allowed {
             return self.not_allowed(flow, &session, &gate);
         }

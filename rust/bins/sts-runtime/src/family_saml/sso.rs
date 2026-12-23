@@ -832,7 +832,7 @@ impl Saml {
             // or came back short.
             return self.came_back_short(&flow, codes::STS_SAML_0055, true);
         };
-        let gate = self.gate(sp, &session, true);
+        let gate = self.gate(sp, &session, GivenTo::Browser);
         if !gate.allowed {
             let again = !returned && !request.is_passive;
             if let Some(allowed) =
@@ -1186,9 +1186,9 @@ impl Saml {
         &self,
         sp: &str,
         session: &Json,
-        browser: bool,
+        given: GivenTo,
     ) -> Answer {
-        self.gate_for("saml2", sp, session, browser)
+        self.gate_for("saml2", sp, session, given)
     }
 
     /// The same, for either version of SAML.
@@ -1198,7 +1198,7 @@ impl Saml {
         family: &str,
         sp: &str,
         session: &Json,
-        browser: bool,
+        given: GivenTo,
     ) -> Answer {
         self.shared.issuance.check(
             Kind::SamlAssertion,
@@ -1212,7 +1212,7 @@ impl Saml {
                 },
                 "claims": null,
                 "session": session,
-                "browser": browser,
+                "browser": given == GivenTo::Browser,
             }),
         )
     }
@@ -1447,7 +1447,7 @@ impl Saml {
                      (identity-provider-initiated)",
             "fields": { "samlEntityId": sp },
         }));
-        let gate = self.gate(sp, &session, true);
+        let gate = self.gate(sp, &session, GivenTo::Browser);
         let reprompted = params.get(REPROMPTED) == "1";
         if !gate.allowed {
             let back = {
@@ -1579,6 +1579,14 @@ fn replayed(
             ),
         }),
     }
+}
+
+/// Who is handed the assertion. How the person signed in is asked about for
+/// a browser only: there is nobody to send to sign in again behind a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GivenTo {
+    Browser,
+    Service,
 }
 
 // A member the gate's answer carries, where it says anything.
