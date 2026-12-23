@@ -1389,6 +1389,14 @@ impl Scheduler {
         let mut first_why = String::new();
         let mut outage = false;
         for (realm_id, groups) in needed {
+            // The rows are read before the state is locked: the change log
+            // admits a row under the rows' lock and takes the state in it.
+            let held: std::collections::HashSet<String> = groups
+                .iter()
+                .flatten()
+                .filter(|id| self.deps.rows.get(&realm_id, id).is_some())
+                .cloned()
+                .collect();
             let groups: Vec<Vec<String>> = {
                 let st = self.state();
                 groups
@@ -1396,7 +1404,7 @@ impl Scheduler {
                     .map(|ids| {
                         ids.into_iter()
                             .filter(|id| {
-                                !(self.deps.rows.get(&realm_id, id).is_some()
+                                !(held.contains(id)
                                     || st.index.finished_slots.contains(id)
                                     || st.index.slot_asked.contains(id))
                             })
