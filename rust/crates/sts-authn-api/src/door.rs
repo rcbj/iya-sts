@@ -560,6 +560,7 @@ impl AuthnApi {
         let mut request = Request {
             cookie: header_of(&arrived.headers, "cookie"),
             user_agent: header_of(&arrived.headers, "user-agent"),
+            skipped: header_of(&arrived.headers, "secure-session-skipped"),
             address: arrived.address.clone(),
             certificate: arrived.certificate.clone(),
             url: if arrived.query.is_empty() {

@@ -21,6 +21,7 @@ use crate::request::{
     Request, RequestAttribute, RequestCategory, RequestValue,
 };
 use crate::validate;
+use crate::xml::NS_PIP;
 
 // ---------------------------------------------------------------------------
 // Small DOM helpers. All of them match on LOCAL NAME.
@@ -669,6 +670,81 @@ pub fn read_request(root: Node<'_, '_>) -> XacmlResult<Request> {
         ),
         combined_decision: boolean_attribute(root, "CombinedDecision", false),
         categories,
+    })
+}
+
+/// What `POST /xacml/pip` is asked: the request being decided, and the
+/// attributes its engine lacks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PipQuery {
+    pub request: Request,
+    pub designators: Vec<Designator>,
+}
+
+/// Why a query for attributes is not one.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PipProblem {
+    Syntax(String),
+    /// It names more attributes than it may.
+    TooMany(usize),
+}
+
+impl From<XacmlError> for PipProblem {
+    fn from(e: XacmlError) -> PipProblem {
+        PipProblem::Syntax(e.message)
+    }
+}
+
+/// Reads a `<PIPRequest>`, which names at most `most` attributes.
+#[tracing::instrument(level = "debug", skip(xml))]
+pub fn parse_pip_query(xml: &str, most: usize) -> Result<PipQuery, PipProblem> {
+    let document = parse_document(xml)?;
+    let root = document.root_element();
+    let wrong = |why: String| Err(PipProblem::Syntax(why));
+    if local_name(&root) != "PIPRequest" {
+        return wrong(format!(
+            "A PIP query's root element must be <PIPRequest> in the \
+             namespace {NS_PIP}; this one is <{}>. It carries the XACML \
+             <Request> you are deciding — which is what names the subject — \
+             and one <AttributeDesignator> per attribute wanted.",
+            local_name(&root)
+        ));
+    }
+    let Some(request) = first_named(root, "Request") else {
+        return wrong(
+            "A PIP query must carry the XACML <Request> being decided. The \
+             subject is read out of it exactly as the embedded PDP reads \
+             it, which is what makes this endpoint answer what the embedded \
+             PIP would have answered."
+                .to_string(),
+        );
+    };
+    let request = read_request(request)?;
+    let nodes = children_named(root, "AttributeDesignator");
+    if nodes.is_empty() {
+        return wrong(
+            "A PIP query must carry at least one <AttributeDesignator>. \
+             This endpoint resolves the designators you name and never \
+             dumps an entry — a PIP resolves designators, and a directory \
+             dump is a different and much larger thing."
+                .to_string(),
+        );
+    }
+    if nodes.len() > most {
+        return Err(PipProblem::TooMany(nodes.len()));
+    }
+    let mut designators = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match read_expression(node)? {
+            Expression::Designator(one) => designators.push(one),
+            _ => {
+                return wrong("Expected an <AttributeDesignator>.".to_string())
+            }
+        }
+    }
+    Ok(PipQuery {
+        request,
+        designators,
     })
 }
 

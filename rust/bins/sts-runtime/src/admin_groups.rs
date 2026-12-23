@@ -34,6 +34,7 @@ use sts_policy::selection::reference_problem;
 use sts_registers::applications::store::StoredApplication;
 use sts_registers::port as rp;
 
+use super::remote_peps::{Designated, Designator};
 use super::LiveDir;
 
 /// `MEMBER_ATTRIBUTES`: the name and whether its values are `uid`s.
@@ -563,6 +564,9 @@ pub struct GroupWriter {
     pub settings: Arc<Settings>,
     /// `None` for a writer whose caller records the act itself.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// Who joins the remote PEPs' group is made a service account. `None`
+    /// for a writer that names no member.
+    pub remote_peps: Option<Arc<Designator>>,
 }
 
 impl GroupWriter {
@@ -577,8 +581,19 @@ impl GroupWriter {
         dn: &str,
         attributes: Vec<(String, Vec<String>)>,
         origin: &str,
-    ) -> Result<String, WriteRefusal> {
-        write_group(&self.settings, tree, r, dn, attributes, origin)
+    ) -> Result<Vec<Designated>, WriteRefusal> {
+        let peps = self.remote_peps.as_ref();
+        let before = peps.map(|p| p.before(tree, r, dn)).unwrap_or_default();
+        write_group(&self.settings, tree, r, dn, attributes, origin)?;
+        Ok(peps
+            .map(|p| p.joined(tree, r, dn, &before))
+            .unwrap_or_default())
+    }
+
+    fn told(&self, made: Vec<Designated>) {
+        if let Some(peps) = &self.remote_peps {
+            peps.told(made);
+        }
     }
 }
 
@@ -812,9 +827,10 @@ impl rp::GroupWriter for GroupWriter {
             let origin = options["origin"].as_str().unwrap_or("console");
             match self.write(&mut tree, r, &dn, attributes, origin) {
                 Err(why) => Err((why, dn, groups_dn)),
-                Ok(_) => {
+                Ok(designated) => {
                     let reads = Groups { tree: &tree, r };
                     Ok((
+                        designated,
                         tree.get(r, &dn).map(|e| e.dn.clone()).unwrap_or(dn),
                         reads.read_group_entry(&reads.group_dn_for(&wanted)),
                         note,
@@ -823,7 +839,7 @@ impl rp::GroupWriter for GroupWriter {
                 }
             }
         };
-        let (dn, entry, note, members) = match outcome {
+        let (designated, dn, entry, note, members) = match outcome {
             Err((why, dn, groups_dn)) => {
                 let code = why.code();
                 let reason = why.reason();
@@ -865,6 +881,7 @@ impl rp::GroupWriter for GroupWriter {
             json!({ "reason": note, "members": members.join(", "),
                     "memberCount": count }),
         );
+        self.told(designated);
         // `written.entry`: `readGroupEntry()` of what was stored, its rule
         // and its resolved members with it.
         let entry = entry.unwrap_or(Json::Null);
@@ -1002,9 +1019,10 @@ impl rp::GroupWriter for GroupWriter {
             let origin = options["origin"].as_str().unwrap_or("console");
             match self.write(&mut tree, r, &existing_dn, attributes, origin) {
                 Err(why) => Err((why, existing_dn)),
-                Ok(_) => {
+                Ok(designated) => {
                     let reads = Groups { tree: &tree, r };
                     Ok((
+                        designated,
                         existing_dn.clone(),
                         target,
                         count,
@@ -1013,7 +1031,7 @@ impl rp::GroupWriter for GroupWriter {
                 }
             }
         };
-        let (dn, target, count, entry) = match outcome {
+        let (designated, dn, target, count, entry) = match outcome {
             Err((why, existing_dn)) => {
                 let code = why.code();
                 let reason = why.reason();
@@ -1036,6 +1054,7 @@ impl rp::GroupWriter for GroupWriter {
             json!({ "member": target, "resolves": true,
                     "attribute": "member", "membersNow": count }),
         );
+        self.told(designated);
         rp::Marked::plain(json!({
             "ok": true, "changed": true, "dn": dn, "member": target,
             "present": true, "attribute": "member", "memberCount": count,

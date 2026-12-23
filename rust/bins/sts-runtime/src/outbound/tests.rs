@@ -325,6 +325,7 @@ fn to(host: &str, port: u16, pems: &[String]) -> Destination {
             }),
             identity: None,
             assess: false,
+            pin: None,
         }),
     }
 }

@@ -1,0 +1,588 @@
+{
+ "settings": [
+  {
+   "key": "description",
+   "env": "PEP_DESCRIPTION",
+   "type": "text",
+   "group": "registration",
+   "maxLength": 1024,
+   "applies": "nextRound",
+   "default": "A remote XACML Policy Enforcement Point holding its own copy of the engine and pulling this repository."
+  },
+  {
+   "key": "resource",
+   "env": "PEP_RESOURCE",
+   "type": "text",
+   "group": "enforcement",
+   "maxLength": 2048,
+   "applies": "now",
+   "default": ""
+  },
+  {
+   "key": "notifyUrl",
+   "env": "PEP_NOTIFY_URL",
+   "type": "url",
+   "group": "registration",
+   "applies": "now",
+   "default": ""
+  },
+  {
+   "key": "bias",
+   "env": "PEP_BIAS",
+   "type": "enum",
+   "group": "enforcement",
+   "values": [
+    "deny-biased",
+    "permit-biased"
+   ],
+   "applies": "now",
+   "default": "deny-biased"
+  },
+  {
+   "key": "pip",
+   "env": "PEP_PIP",
+   "type": "boolean",
+   "group": "enforcement",
+   "applies": "now",
+   "default": true
+  },
+  {
+   "key": "pollIntervalMs",
+   "env": "PEP_POLL_INTERVAL_MS",
+   "type": "integer",
+   "group": "sync",
+   "min": 1000,
+   "max": 86400000,
+   "applies": "nextRound",
+   "default": 15000
+  },
+  {
+   "key": "heartbeatIntervalMs",
+   "env": "PEP_HEARTBEAT_INTERVAL_MS",
+   "type": "integer",
+   "group": "sync",
+   "min": 1000,
+   "max": 86400000,
+   "applies": "nextRound",
+   "default": 60000
+  },
+  {
+   "key": "backoffMaxMs",
+   "env": "PEP_BACKOFF_MAX_MS",
+   "type": "integer",
+   "group": "sync",
+   "min": 1000,
+   "max": 86400000,
+   "applies": "nextRound",
+   "default": 300000
+  },
+  {
+   "key": "timeoutMs",
+   "env": "PEP_TIMEOUT_MS",
+   "type": "integer",
+   "group": "sync",
+   "min": 100,
+   "max": 120000,
+   "applies": "now",
+   "default": 5000
+  },
+  {
+   "key": "maxBodyBytes",
+   "env": "PEP_MAX_BODY_BYTES",
+   "type": "integer",
+   "group": "sync",
+   "min": 1024,
+   "max": 104857600,
+   "applies": "now",
+   "default": 4194304
+  },
+  {
+   "key": "httpsReloadIntervalMs",
+   "env": "PEP_HTTPS_RELOAD_INTERVAL_MS",
+   "type": "integer",
+   "group": "listener",
+   "min": 1000,
+   "max": 3600000,
+   "applies": "nextReload",
+   "default": 5000
+  },
+  {
+   "key": "logLevel",
+   "env": "PEP_LOG_LEVEL",
+   "type": "enum",
+   "group": "logging",
+   "values": [
+    "trace",
+    "debug",
+    "info",
+    "warn",
+    "error",
+    "fatal"
+   ],
+   "applies": "now",
+   "default": "info"
+  },
+  {
+   "key": "authzen",
+   "env": "PEP_AUTHZEN",
+   "type": "boolean",
+   "group": "authzen",
+   "applies": "now",
+   "default": true
+  },
+  {
+   "key": "authzenPdpIdentifier",
+   "env": "PEP_AUTHZEN_PDP_IDENTIFIER",
+   "type": "origin",
+   "group": "authzen",
+   "applies": "now",
+   "default": ""
+  },
+  {
+   "key": "authzenForwardTimeoutMs",
+   "env": "PEP_AUTHZEN_FORWARD_TIMEOUT_MS",
+   "type": "integer",
+   "group": "authzen",
+   "min": 1,
+   "max": 120000,
+   "applies": "now",
+   "default": 5000
+  },
+  {
+   "key": "proxySessionRecheckMs",
+   "env": "PEP_PROXY_SESSION_RECHECK_MS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 0,
+   "max": 3600000,
+   "applies": "now",
+   "default": 5000
+  },
+  {
+   "key": "proxySessionTtlMs",
+   "env": "PEP_PROXY_SESSION_TTL_MS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 1000,
+   "max": 2592000000,
+   "applies": "now",
+   "default": 28800000
+  },
+  {
+   "key": "proxyMaxSessions",
+   "env": "PEP_PROXY_MAX_SESSIONS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 1,
+   "max": 1000000,
+   "applies": "now",
+   "default": 10000
+  },
+  {
+   "key": "proxyMaxAccounts",
+   "env": "PEP_PROXY_MAX_ACCOUNTS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 1,
+   "max": 32,
+   "applies": "now",
+   "default": 5
+  },
+  {
+   "key": "proxyJwksTtlMs",
+   "env": "PEP_PROXY_JWKS_TTL_MS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 0,
+   "max": 86400000,
+   "applies": "nextReconcile",
+   "default": 300000
+  },
+  {
+   "key": "proxyUpstreamInsecure",
+   "env": "PEP_PROXY_UPSTREAM_INSECURE",
+   "type": "boolean",
+   "group": "proxy",
+   "applies": "now",
+   "default": false,
+   "refusedInProduct": true
+  },
+  {
+   "key": "proxyRpAllowInsecure",
+   "env": "PEP_PROXY_RP_ALLOW_INSECURE",
+   "type": "boolean",
+   "group": "proxy",
+   "applies": "nextReconcile",
+   "default": false,
+   "refusedInProduct": true
+  },
+  {
+   "key": "proxySignalsPollMs",
+   "env": "PEP_PROXY_SIGNALS_POLL_MS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 100,
+   "max": 3600000,
+   "applies": "nextReconcile",
+   "default": 5000
+  },
+  {
+   "key": "proxySignalsStaleMs",
+   "env": "PEP_PROXY_SIGNALS_STALE_MS",
+   "type": "integer",
+   "group": "proxy",
+   "min": 1,
+   "max": 86400000,
+   "applies": "nextReconcile",
+   "default": 60000
+  },
+  {
+   "key": "proxyStripCookies",
+   "env": "PEP_PROXY_STRIP_COOKIES",
+   "type": "text",
+   "group": "proxy",
+   "maxLength": 1024,
+   "applies": "now",
+   "default": ""
+  },
+  {
+   "key": "auditEnabled",
+   "env": "PEP_AUDIT",
+   "type": "boolean",
+   "group": "logging",
+   "applies": "now",
+   "default": true
+  },
+  {
+   "key": "auditIntervalMs",
+   "env": "PEP_AUDIT_INTERVAL_MS",
+   "type": "integer",
+   "group": "logging",
+   "min": 1000,
+   "max": 86400000,
+   "applies": "nextRound",
+   "default": 5000
+  },
+  {
+   "key": "auditBatch",
+   "env": "PEP_AUDIT_BATCH",
+   "type": "integer",
+   "group": "logging",
+   "min": 1,
+   "max": 500,
+   "applies": "now",
+   "default": 200
+  },
+  {
+   "key": "auditBuffer",
+   "env": "PEP_AUDIT_BUFFER",
+   "type": "integer",
+   "group": "logging",
+   "min": 1,
+   "max": 1000000,
+   "applies": "now",
+   "default": 10000
+  }
+ ],
+ "bootstrap": [
+  {
+   "env": "PEP_PDP_URL",
+   "reason": "connect",
+   "default": "https://localhost:8081"
+  },
+  {
+   "env": "PEP_NAME",
+   "reason": "connect",
+   "default": "pep-1"
+  },
+  {
+   "env": "PEP_TLS_CERT",
+   "reason": "connect",
+   "default": ""
+  },
+  {
+   "env": "PEP_TLS_KEY",
+   "reason": "connect",
+   "default": ""
+  },
+  {
+   "env": "PEP_TLS_CA",
+   "reason": "connect",
+   "default": ""
+  },
+  {
+   "env": "PEP_TLS_INSECURE",
+   "reason": "connect",
+   "default": "false"
+  },
+  {
+   "env": "PEP_CLIENT_ID",
+   "reason": "connect",
+   "default": "sts-remote-pep"
+  },
+  {
+   "env": "PEP_ASSERTION_KEY",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_AUDIT_CLIENT_ID",
+   "reason": "connect",
+   "default": "sts-remote-pep"
+  },
+  {
+   "env": "PEP_PORT",
+   "reason": "bind",
+   "default": "9090"
+  },
+  {
+   "env": "PEP_HTTP",
+   "reason": "bind",
+   "default": "false"
+  },
+  {
+   "env": "PEP_PROXY_HTTP",
+   "reason": "bind",
+   "default": "false"
+  },
+  {
+   "env": "PEP_CRL_HTTP",
+   "reason": "bind",
+   "default": "false"
+  },
+  {
+   "env": "PEP_HTTPS_PORT",
+   "reason": "bind",
+   "default": "9443"
+  },
+  {
+   "env": "PEP_PROXY_PORT",
+   "reason": "bind",
+   "default": "9180"
+  },
+  {
+   "env": "PEP_PROXY_HTTPS_PORT",
+   "reason": "bind",
+   "default": "9543"
+  },
+  {
+   "env": "PEP_HTTPS_CERT",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_HTTPS_KEY",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_CRL_DIR",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_AUTHZEN_CLIENT_CA",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_PROXY_UPSTREAM_CA",
+   "reason": "file",
+   "default": ""
+  },
+  {
+   "env": "PEP_PROXY",
+   "reason": "listeners",
+   "default": "true"
+  },
+  {
+   "env": "PEP_AUTHZEN_CALLERS",
+   "reason": "narrowing",
+   "default": ""
+  }
+ ],
+ "precedence": [
+  "service",
+  "environment",
+  "default"
+ ],
+ "listeners": {
+  "bootstrap": [
+   {
+    "id": "api-http",
+    "protocol": "http",
+    "purpose": "api",
+    "env": "PEP_PORT",
+    "port": 9090,
+    "enable": "PEP_HTTP"
+   },
+   {
+    "id": "api-https",
+    "protocol": "https",
+    "purpose": "api",
+    "env": "PEP_HTTPS_PORT",
+    "port": 9443,
+    "enable": ""
+   },
+   {
+    "id": "proxy-http",
+    "protocol": "http",
+    "purpose": "proxy",
+    "env": "PEP_PROXY_PORT",
+    "port": 9180,
+    "enable": "PEP_PROXY_HTTP"
+   },
+   {
+    "id": "proxy-https",
+    "protocol": "https",
+    "purpose": "proxy",
+    "env": "PEP_PROXY_HTTPS_PORT",
+    "port": 9543,
+    "enable": ""
+   }
+  ],
+  "protocols": [
+   "http",
+   "https"
+  ],
+  "purposes": [
+   "api",
+   "proxy"
+  ],
+  "keyAlgorithms": [
+   "ec-p256",
+   "ec-p384",
+   "rsa-2048",
+   "rsa-3072"
+  ],
+  "defaultKeyAlg": "ec-p256",
+  "maxListeners": 32,
+  "minVersions": [
+   "TLSv1",
+   "TLSv1.1",
+   "TLSv1.2",
+   "TLSv1.3"
+  ],
+  "tls13CipherSuites": [
+   "TLS_AES_256_GCM_SHA384",
+   "TLS_AES_128_GCM_SHA256",
+   "TLS_CHACHA20_POLY1305_SHA256",
+   "TLS_AES_128_CCM_SHA256",
+   "TLS_AES_128_CCM_8_SHA256"
+  ],
+  "tuningDefaults": {
+   "api": {
+    "minVersion": "TLSv1.3",
+    "disableTls12": true,
+    "ciphers": "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",
+    "tls13CipherSuites": "TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256",
+    "pqcOnly": false,
+    "groups": "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521",
+    "signatureAlgorithms": "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512",
+    "trustAnchorsFile": "",
+    "trustIssuedClientCertificates": true,
+    "askClientCertificate": true,
+    "requireClientCertificate": false,
+    "sessionTimeoutS": 7200,
+    "sessionCacheSize": 2048,
+    "keepAliveTimeoutS": 60,
+    "headersTimeoutS": 0,
+    "maxRequestsPerSocket": 0,
+    "maxConnections": 0,
+    "http2": true,
+    "http2MaxConcurrentStreams": 100,
+    "threadPoolMin": 4,
+    "threadPoolMax": 32
+   },
+   "proxy": {
+    "minVersion": "TLSv1.3",
+    "disableTls12": true,
+    "ciphers": "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",
+    "tls13CipherSuites": "TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256",
+    "pqcOnly": false,
+    "groups": "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521",
+    "signatureAlgorithms": "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512",
+    "trustAnchorsFile": "",
+    "trustIssuedClientCertificates": false,
+    "askClientCertificate": true,
+    "requireClientCertificate": false,
+    "sessionTimeoutS": 7200,
+    "sessionCacheSize": 2048,
+    "keepAliveTimeoutS": 60,
+    "headersTimeoutS": 0,
+    "maxRequestsPerSocket": 0,
+    "maxConnections": 0,
+    "http2": true,
+    "http2MaxConcurrentStreams": 100,
+    "threadPoolMin": 16,
+    "threadPoolMax": 128
+   },
+   "crl": {
+    "minVersion": "TLSv1.3",
+    "disableTls12": true,
+    "ciphers": "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384",
+    "tls13CipherSuites": "TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256",
+    "pqcOnly": false,
+    "groups": "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024 / X25519:P-256 / X448:P-384:P-521",
+    "signatureAlgorithms": "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:ed25519:ed448:rsa_pss_pss_sha256:rsa_pss_pss_sha384:rsa_pss_pss_sha512:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha256:rsa_pkcs1_sha384:rsa_pkcs1_sha512",
+    "trustAnchorsFile": "",
+    "trustIssuedClientCertificates": false,
+    "askClientCertificate": true,
+    "requireClientCertificate": false,
+    "sessionTimeoutS": 7200,
+    "sessionCacheSize": 2048,
+    "keepAliveTimeoutS": 60,
+    "headersTimeoutS": 0,
+    "maxRequestsPerSocket": 0,
+    "maxConnections": 0,
+    "http2": true,
+    "http2MaxConcurrentStreams": 100,
+    "threadPoolMin": 1,
+    "threadPoolMax": 4
+   }
+  }
+ },
+ "states": [
+  "listening",
+  "waiting",
+  "failed",
+  "off"
+ ],
+ "reasons": [
+  "none",
+  "address-in-use",
+  "permission-denied",
+  "address-unavailable",
+  "no-certificate",
+  "certificate-refused",
+  "certificate-request-refused",
+  "proxy-off",
+  "http-off",
+  "not-configured",
+  "crl-only",
+  "other"
+ ],
+ "tuningKeys": [
+  "minVersion",
+  "disableTls12",
+  "ciphers",
+  "tls13CipherSuites",
+  "pqcOnly",
+  "groups",
+  "signatureAlgorithms",
+  "trustAnchorsFile",
+  "trustIssuedClientCertificates",
+  "askClientCertificate",
+  "requireClientCertificate",
+  "sessionTimeoutS",
+  "sessionCacheSize",
+  "keepAliveTimeoutS",
+  "headersTimeoutS",
+  "maxRequestsPerSocket",
+  "maxConnections",
+  "http2",
+  "http2MaxConcurrentStreams",
+  "threadPoolMin",
+  "threadPoolMax"
+ ]
+}
