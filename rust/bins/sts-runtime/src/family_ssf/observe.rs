@@ -266,6 +266,7 @@ impl Here {
 
     /// `announce(one)`: an OAuth grant that ended, and before it the risk
     /// where its credential was used twice.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn oauth_grant_event(
         &self,
         rt: &Handle,

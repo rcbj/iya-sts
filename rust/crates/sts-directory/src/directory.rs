@@ -394,6 +394,7 @@ fn credential_door(ty: &str) -> &'static str {
 }
 
 // `STS-[A-Z]+-[0-9]{4}` in a value.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn carries_operator_code(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut i = 0;
