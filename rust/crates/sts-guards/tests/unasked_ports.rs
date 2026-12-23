@@ -55,11 +55,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
          The doors do not ask this one.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|AccountSignals for NoSignals",
-        "credential_changed",
-        "UNTIL FILLED: a changed credential sends no signal.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
         "note_revoking_write mail_account_disabled",
         "UNTIL FILLED: no mail to a disabled person, and the write that \
@@ -151,11 +146,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "None sends the caller to the published document.",
     ),
     (
-        "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|LdpPresentations for NoLdp",
-        "verify",
-        "A refusal, in a type of its own.",
-    ),
-    (
         "bins/sts-runtime/src/family_oid4vc/verifier_ports.rs|SubjectRegister for NoSubjects",
         "owner_of list pin",
         "UNTIL FILLED: no self-issued subject is anybody's, so none signs in.",
@@ -185,14 +175,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_ssf/gate.rs|Credentials for Asking",
-        "gnap_covers still_held narrow_scope",
+        "still_held narrow_scope",
         "Of a grant's and a certificate's caller, and both are answered \
          absent above.",
-    ),
-    (
-        "bins/sts-runtime/src/family_ssf/here.rs|SessionsHeld for Here",
-        "grant_client has_live_grant",
-        "UNTIL FILLED: no GNAP grant names an application.",
     ),
     (
         "bins/sts-runtime/src/family_ssf/own.rs|SurfaceRealm for Here",
@@ -370,6 +355,36 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-core/src/windows.rs|SharedWindows for Unshared",
         "count peek clear",
         "One process counts alone and says so; the runtime shares the store's.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|ApprovalPorts for World",
+        "owner_is_here",
+        "UNTIL FILLED by the cells: a request may wait where its owner never sees it. Nothing is granted by it.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|Service for World",
+        "device_thumbprints session_facts",
+        "UNTIL FILLED by the device register: a lost device takes no grant with it, and a policy is told of no risk and no device; where risk decides, `may_issue` refuses.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/service.rs|SubjectPorts for World",
+        "verify_own_assertion",
+        "Refused: an assertion presented for a subject is not read.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|BiscuitEngine for NoEngine",
+        "mint authorize attenuate",
+        "Refused, by the function each calls.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|ZcapEngine for NoEngine",
+        "delegate verify method",
+        "Refused, by the function each calls.",
+    ),
+    (
+        "bins/sts-runtime/src/family_gnap/tokens.rs|TokenDoor for Door",
+        "configured_claims",
+        "UNTIL FILLED: a token without the claims a realm configured for it.",
     ),
     (
         "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
@@ -692,8 +707,24 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
-        "bins/sts-runtime/src/admin_bootstrap.rs|note_console_sign_in",
-        "the bootstrap administrator's claim, wired as the runtime is built: without it the console stays unclaimed, which gives nobody a role",
+        "bins/sts-runtime/src/account_events.rs|credential_compromised",
+        "its answer is whether anybody hears, and nobody does",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|heard",
+        "whether anybody hears, asked before a signal is made",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|say",
+        "the listener is set as the runtime is built; without one no signal is sent, and nobody is let in",
+    ),
+    (
+        "bins/sts-runtime/src/solo.rs|end_gnap_grants",
+        "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|tell",
+        "the observer is set as the runtime is built; without one a write is not announced, and is written all the same",
     ),
     (
         "bins/sts-runtime/src/application_documents.rs|sp_metadata",

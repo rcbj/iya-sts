@@ -134,6 +134,44 @@ pub fn multibase_decode(value: &str, expected: Multibase) -> VcResult<Vec<u8>> {
     }
 }
 
+/// The multicodec of a BLS12-381 G2 public key.
+const G2_MULTICODEC: [u8; 2] = [0xeb, 0x01];
+
+/// `publicKeyMultibase()`: a BBS key as the Multikey bbs-2023 names, always
+/// in base58btc.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn bbs_multikey_of(public: &[u8]) -> VcResult<String> {
+    if public.len() != sts_crypto::bbs::PUBLIC_KEY_LEN {
+        return Err(VcError::new(format!(
+            "a BLS12-381 G2 public key is 96 bytes; got {}.",
+            public.len()
+        )));
+    }
+    let bytes = [&G2_MULTICODEC[..], public].concat();
+    Ok(multibase_encode(&bytes, Multibase::Base58Btc))
+}
+
+/// `publicKeyFromMultibase()`: the BBS key a Multikey is.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn bbs_key_of_multikey(value: &str) -> VcResult<Vec<u8>> {
+    let Some(body) = value.strip_prefix('z') else {
+        return Err(VcError::new(format!(
+            "a bbs-2023 publicKeyMultibase starts with \"z\" (base58btc); \
+             got \"{}\".",
+            value.chars().take(12).collect::<String>()
+        )));
+    };
+    let bytes = base58_decode(body)?;
+    match bytes.strip_prefix(&G2_MULTICODEC) {
+        Some(key) if key.len() == sts_crypto::bbs::PUBLIC_KEY_LEN => {
+            Ok(key.to_vec())
+        }
+        _ => Err(VcError::new(
+            "not a bls12_381-g2-pub Multikey (0xeb01 and 96 bytes).",
+        )),
+    }
+}
+
 /// `publicJwkOf()`: the members of a public JWK its thumbprint is of, `kty`
 /// first, and nothing else the caller sent.
 #[tracing::instrument(level = "debug", skip_all)]

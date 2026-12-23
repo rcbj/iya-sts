@@ -33,6 +33,7 @@ use openssl::sha::sha256;
 use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_crypto::bbs;
 use sts_crypto::keys::JwsKey;
 use sts_crypto::secrets::dek_id_of;
 
@@ -309,6 +310,7 @@ pub fn joined_members(stored: &Json, offered: &Json) -> Option<Json> {
 }
 
 const CREDENTIAL_SIGNERS: &str = "credentialSigners";
+const BBS_KEY: &str = "bbsKey";
 
 fn signer_rows(blob: &Json) -> &[Json] {
     blob.get(CREDENTIAL_SIGNERS)
@@ -492,6 +494,51 @@ impl KeySets {
             dek_realm(realm),
             count,
             (sts_core::time::now_ms_f64() - started) as i64
+        );
+        Ok(kept)
+    }
+
+    /// `bbsKeyFor()`: the realm's set WITH its BBS key, made on first use
+    /// and joined as [`KeySets::with_pq_keys`] joins those: a pair this
+    /// process made and another's was stored before is dropped, because
+    /// every node signs with, and publishes, one key.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn with_bbs_key(&self, realm: &str) -> Result<KeySet, String> {
+        let set = self.open_or_make(realm).await?;
+        if set.bbs_key().is_some() {
+            return Ok(set);
+        }
+        let _one = self.making.lock().await;
+        // The store first: another process may have made it meanwhile.
+        if self.durable() {
+            self.adopt(&dek_realm(realm)).await?;
+        }
+        let set = self
+            .open(realm)
+            .ok_or("no key set is held for this realm")?;
+        if set.bbs_key().is_some() {
+            return Ok(set);
+        }
+        let made = tokio::task::spawn_blocking(bbs::generate_key_pair)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        let mut offered = set.blob;
+        offered[BBS_KEY] = serde_json::json!({
+            "secretKey": STANDARD.encode(&made.secret),
+            "publicKey": STANDARD.encode(&made.public),
+        });
+        let kept = self.join(realm, &offered).await?;
+        let held = kept.bbs_key().ok_or("the BBS key was not kept")?;
+        tracing::info!(
+            "The \"{}\" realm signs with the BBS key {}{}.",
+            dek_realm(realm),
+            bbs::kid_of(&held.public),
+            if held.public == made.public {
+                ", which was made here"
+            } else {
+                ": another process made it first"
+            }
         );
         Ok(kept)
     }
@@ -1461,6 +1508,42 @@ impl KeySet {
         let key = sts_crypto::keys::JwsKey::from_pem(&found.private_key_pem)
             .map_err(|e| e.to_string())?;
         Ok((key, kid))
+    }
+
+    /// `deserialiseBbsKey()`: the pair the realm signs `ldp_vc` with now.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn bbs_key(&self) -> Option<bbs::BbsKeyPair> {
+        let half = |name: &str| {
+            let text = self.blob.get(BBS_KEY)?.get(name)?.as_str()?;
+            STANDARD.decode(text).ok().filter(|held| !held.is_empty())
+        };
+        Some(bbs::BbsKeyPair {
+            secret: half("secretKey")?,
+            public: half("publicKey")?,
+        })
+    }
+
+    /// The BBS keys that are not the current one and still verify, as
+    /// `bbsGenerations()` lists them: kid, role and public half.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn standby_bbs_keys(
+        &self,
+        now_ms: f64,
+    ) -> Vec<(String, String, Vec<u8>)> {
+        let text = |one: &Json, name: &str| {
+            one.get(name).and_then(Json::as_str).map(str::to_string)
+        };
+        self.live_standby_rows(now_ms, |one| one["unit"] == "bbs:BBS")
+            .into_iter()
+            .filter_map(|one| {
+                let public = text(one, "publicKeyB64")?;
+                Some((
+                    text(one, "kid")?,
+                    text(one, "role")?,
+                    STANDARD.decode(public).ok()?,
+                ))
+            })
+            .collect()
     }
 
     /// `standbyOf()` filtered by `standbyLive()`: a `next` key, and a

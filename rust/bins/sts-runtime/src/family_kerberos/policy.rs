@@ -419,6 +419,12 @@ impl Policies {
         }
     }
 
+    /// The issuance policy, for another family's tokens.
+    /// A hot path, so it carries no span.
+    pub fn gate(&self) -> &IssuanceGate {
+        &self.gate
+    }
+
     /// The registers the policies are asked about.
     // Hot path: a field.
     pub fn register(&self) -> Arc<Register> {
@@ -504,8 +510,9 @@ impl Policies {
         Some(why.to_string())
     }
 
-    // Is a sign-in's risk decided on here, and not only observed?
-    fn enforces_risk(&self) -> bool {
+    /// Is a sign-in's risk decided on here, and not only observed?
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn enforces_risk(&self) -> bool {
         let on = |key| self.world.settings.value_of(key).as_bool();
         on("risk.assessSignIns")
             && (!self.world.mode.observes_risk_only()

@@ -14,7 +14,6 @@ use sts_crypto::algorithms::SignaturePolicy;
 use crate::application::Application;
 use crate::approval::ApprovalPorts;
 use crate::delegation::DelegationPorts;
-use crate::httpsig::Request;
 use crate::keys::{CertificateRules, PresentedKey};
 use crate::ownership::OwnershipPorts;
 use crate::proof::{MtlsTrust, ProofHistory, TlsPeer};
@@ -28,6 +27,7 @@ use crate::token_zcap::ZcapEngine;
 use crate::tokens::{
     MintContext, MintError, Minted, TokenDoor, Tokens, Verified, VerifyContext,
 };
+use sts_crypto::httpsig::Request;
 
 /// The realm's `gnap.*` settings, and what its mode allows.
 #[derive(Debug, Clone)]

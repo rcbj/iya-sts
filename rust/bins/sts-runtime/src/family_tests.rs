@@ -47,6 +47,7 @@ async fn world(atomic: bool) -> World {
     stack.directory.put(REALM, entry);
     // As the families have theirs (`Shared::new()`).
     let registers = Registers::over(&RegisterParts {
+        signals: crate::account_events::Signals::default(),
         claims: stack.claims.clone(),
         settings: stack.settings.clone(),
         mode: stack.mode.clone(),
@@ -56,6 +57,7 @@ async fn world(atomic: bool) -> World {
         audit: stack.audit.clone(),
         trust: stack.trust.door.clone(),
         forgetters: stack.forgetters.clone(),
+        gnap: stack.oauth.gnap.clone(),
     });
     let door = Door::new(registers.dir.clone(), stack.admin.serial.clone());
     World {

@@ -20,15 +20,11 @@ use sts_crypto::jws::{verify_jws_under, ClaimChecks};
 use sts_crypto::jws_alg::JwsAlg;
 use sts_crypto::keys::{JwsKey, KeyPolicy, Material};
 use sts_oid4vc::algorithms::Algorithms;
-use sts_oid4vc::checks::Checks;
-use sts_oid4vc::configs::Format;
 use sts_oid4vc::issued::{Issued, IssuedCredential, IssuedRow};
 use sts_oid4vc::sd_jwt::IssuerSignatures;
 use sts_oid4vc::siop::{Enrolled, Pinning, SubjectRegister, WebDids};
-use sts_oid4vc::vp_answer::{
-    Disowned, Facts, IssuedRegister, Later, LdpPresentations, Standing,
-};
-use sts_oid4vc::vp_request::{ResponseKeys, Transaction, RESPONSE_ENC_VALUES};
+use sts_oid4vc::vp_answer::{Disowned, Facts, IssuedRegister, Later, Standing};
+use sts_oid4vc::vp_request::{ResponseKeys, RESPONSE_ENC_VALUES};
 use sts_oid4vc::{js, VcError, VcResult};
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
@@ -210,28 +206,6 @@ impl IssuerSignatures for IssuerKeys {
     // No did:web is published for a person here.
     fn hosted_key(&self, _: &str) -> Option<Json> {
         None
-    }
-}
-
-/// `ldp_vc` presentations: their derived proofs need BBS signatures, which
-/// this service cannot check yet, so none verifies.
-pub struct NoLdp;
-
-#[async_trait]
-impl LdpPresentations for NoLdp {
-    async fn verify(
-        &self,
-        _: &Json,
-        _: &Transaction,
-        _: &str,
-    ) -> (Checks, Facts) {
-        let mut checks = Checks::default();
-        checks.add(
-            "Cryptosuite",
-            false,
-            "a bbs-2023 proof cannot be verified by this service yet.",
-        );
-        (checks, Facts::empty(Format::LdpVc))
     }
 }
 

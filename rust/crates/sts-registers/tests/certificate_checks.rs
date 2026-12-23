@@ -87,10 +87,10 @@ fn a_signers_certificate_under_the_floor_is_written_by_no_door() {
     let pem = format!(
         "-----BEGIN CERTIFICATE-----\n{WEAK_BASE64}\n-----END CERTIFICATE-----"
     );
-    for attribute in [
-        "samlSigningCertificate",
-        "samlSpMetadataSigningCertificate",
-        "oauthSamlAssertionSigningCertificate",
+    for (attribute, mode) in [
+        ("samlSigningCertificate", "add"),
+        ("samlSpMetadataSigningCertificate", "set"),
+        ("oauthSamlAssertionSigningCertificate", "set"),
     ] {
         for value in [WEAK_BASE64, pem.as_str()] {
             let created = ask(json!({ "action": "create", "identifier": "new",
@@ -98,19 +98,16 @@ fn a_signers_certificate_under_the_floor_is_written_by_no_door() {
                 "fields": { attribute: [value] } }));
             assert_eq!(created.answer["ok"], false, "{attribute}");
             assert!(!register.load("new").known);
+            // One value is set and several are added: neither act writes it.
             for action in ["set", "add"] {
                 let got = ask(json!({ "action": action, "application": "rp",
                     "attribute": attribute, "value": value }));
-                if got.code == Some(codes::STS_KEYS_0256) {
-                    continue;
-                }
-                // One value is set and several are added: never written.
                 assert_eq!(got.answer["ok"], false, "{action} {attribute}");
             }
             let direct = register.update_application(
                 "rp",
                 &json!({ "attribute": attribute, "value": value,
-                         "mode": "add" }),
+                         "mode": mode }),
             );
             assert_eq!(direct.code, Some(codes::STS_KEYS_0256), "{attribute}");
             let fields = register.load("rp").record.fields;
