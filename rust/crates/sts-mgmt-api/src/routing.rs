@@ -173,7 +173,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScep
         | Operation::GetScepMonitor
         | Operation::GetScim
-        | Operation::GetScimMonitor => Some(Handler::Family),
+        | Operation::GetScimMonitor
+        | Operation::GetVerifierRequest
+        | Operation::SelectRequestedClaims
+        | Operation::AddRequestedClaim
+        | Operation::RemoveRequestedClaim
+        | Operation::ResetRequestedClaims
+        | Operation::SetRequestFormat
+        | Operation::StartVerification
+        | Operation::GetVerifications
+        | Operation::GetLastCredentialRequest
+        | Operation::GetCredentialNotification => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -190,7 +200,9 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
-        | "/admin-api/scep/:action" => Some(Handler::Family),
+        | "/admin-api/scep/:action"
+        | "/admin-api/verifier-request/:action"
+        | "/admin-api/verifications/:action" => Some(Handler::Family),
         _ => None,
     }
 }

@@ -1289,6 +1289,7 @@ fn sign_in_transaction() -> Transaction {
             outcome: None,
             completed: false,
         }),
+        completion_uri: String::new(),
     }
 }
 

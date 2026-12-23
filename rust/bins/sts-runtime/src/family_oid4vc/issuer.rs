@@ -219,8 +219,8 @@ impl Vc {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn trusted(&self) -> Trusted {
         Trusted {
-            settings: self.shared.deps.settings.clone(),
-            mode: self.shared.deps.mode.clone(),
+            trust: self.shared.deps.trust.clone(),
+            rules: self.rules.clone(),
         }
     }
 
@@ -1326,7 +1326,7 @@ impl Vc {
     /// `notificationRecord()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn notification_view(&self, asked: &Asked<'_>) -> Answered {
-        let id = asked.query.get("id").unwrap_or_default().to_string();
+        let id = js::or_empty(asked.query.get("id"));
         let Some(row) = self.stores.notifications.get(&id) else {
             return Answered {
                 status: 404,

@@ -7,14 +7,19 @@
 //! runtime's directory, registers, keys and stores.
 //!
 //! A port with nothing behind it in this runtime REFUSES and says so where
-//! it is implemented: `ldp_vc` issuance, a person's hosted did:web, a
-//! path in paranoid PKI mode, another issuer's status list.
+//! it is implemented: `ldp_vc` credentials, and a person's hosted did:web.
 
+mod fetched;
 mod issuer;
 mod keys;
 mod ports;
 mod publish;
 mod stores;
+mod verifier;
+mod verifier_config;
+mod verifier_ports;
+#[cfg(test)]
+mod verifier_tests;
 #[cfg(test)]
 mod wire_tests;
 #[cfg(test)]
@@ -32,6 +37,7 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
+use sts_trust::rules::Rules;
 
 use crate::family::{Family, Opened, Shared};
 use keys::{Keys, RealmJose};
@@ -152,6 +158,8 @@ pub struct Vc {
     pub(crate) algorithms: Algorithms,
     pub(crate) people: ports::Directory,
     lists: publish::ServedLists,
+    fetched: fetched::Fetched,
+    rules: Arc<Rules>,
 }
 
 impl Vc {
@@ -159,6 +167,8 @@ impl Vc {
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let d = &shared.deps;
         let stores = Stores::new(d.settings.clone(), &d.lifecycle, &d.handles);
+        let fetched = fetched::Fetched::default();
+        fetched.register(&d.caches);
         let keys = Arc::new(Keys {
             settings: d.settings.clone(),
             mode: d.mode.clone(),
@@ -178,6 +188,12 @@ impl Vc {
             ),
             people: ports::Directory::new(d),
             lists: publish::ServedLists::default(),
+            fetched,
+            rules: Arc::new(Rules::new(
+                d.settings.clone(),
+                d.mode.clone(),
+                d.registry.clone(),
+            )),
             shared,
         })
     }
@@ -344,21 +360,32 @@ impl Family for Vc {
         route!(get, "/oid4vci/status-lists/mdoc", Vc::mdoc_status_list);
         const BITS: &str = "/oid4vci/status-lists/bitstring/{purpose}";
         route!(get, BITS, Vc::bitstring_status_list);
-        // VERIFIER
+        route!(get, "/oid4vp/request/{id}", Vc::request_object);
+        const HELD: &str = "/oid4vp/verifier-certificate";
+        route!(get, HELD, Vc::verifier_certificate);
+        route!(post, "/oid4vp/response", Vc::vp_response);
         all
     }
 
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
-        let settings = |page: &str| {
-            asked.setup.map_or(Json::Null, |s| s.page_settings(page))
-        };
+        if !asked.action.is_empty() {
+            return match asked.family {
+                "oid4vc/verifier-request" => {
+                    Some(self.verifier_request_action(asked))
+                }
+                "oid4vc/verifications" => {
+                    Some(self.verifications_action(asked))
+                }
+                _ => None,
+            };
+        }
         let body = match asked.operation_id {
-            "getOid4vciSettings" => settings("/admin/oid4vci"),
-            "getOid4vpSettings" => settings("/admin/oid4vp"),
             "getLastCredentialRequest" => self.last_request(),
             "getCredentialNotification" => {
                 return Some(self.notification_view(asked));
             }
+            "getVerifierRequest" => self.verifier_request(),
+            "getVerifications" => return Some(self.verifications(asked)),
             _ => return None,
         };
         Some(Answered {

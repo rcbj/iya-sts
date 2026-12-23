@@ -20,33 +20,33 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
-struct Running {
-    stack: Arc<Stack>,
-    at: SocketAddr,
+pub(super) struct Running {
+    pub(super) stack: Arc<Stack>,
+    pub(super) at: SocketAddr,
     server: tokio::task::JoinHandle<()>,
 }
 
-struct Reply {
-    status: u16,
-    head: String,
-    raw: Vec<u8>,
+pub(super) struct Reply {
+    pub(super) status: u16,
+    pub(super) head: String,
+    pub(super) raw: Vec<u8>,
 }
 
 impl Reply {
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         String::from_utf8_lossy(&self.raw).to_string()
     }
-    fn json(&self) -> Json {
+    pub(super) fn json(&self) -> Json {
         serde_json::from_slice(&self.raw)
             .unwrap_or_else(|e| panic!("{e}: {}", self.text()))
     }
-    fn error(&self) -> (u16, String) {
+    pub(super) fn error(&self) -> (u16, String) {
         let error = self.json()["error"].as_str().unwrap_or("").to_string();
         (self.status, error)
     }
 }
 
-async fn start(more: Json) -> Running {
+pub(super) async fn start(more: Json) -> Running {
     let mut operator = json!({ "persistence": { "mode": "memory" } });
     for (group, values) in more.as_object().unwrap() {
         operator[group] = values.clone();
@@ -75,7 +75,7 @@ async fn start(more: Json) -> Running {
 
 impl Running {
     /// The base URL of a realm, `''` for the default one.
-    fn base(&self, realm: &str) -> String {
+    pub(super) fn base(&self, realm: &str) -> String {
         let prefix = match realm {
             "" => String::new(),
             id => format!("/realm/{id}"),
@@ -83,7 +83,7 @@ impl Running {
         format!("http://{}{prefix}", self.at)
     }
 
-    async fn send(
+    pub(super) async fn send(
         &self,
         method: &str,
         url: &str,
@@ -117,11 +117,16 @@ impl Running {
         }
     }
 
-    async fn get(&self, url: &str) -> Reply {
+    pub(super) async fn get(&self, url: &str) -> Reply {
         self.send("GET", url, &[], "").await
     }
 
-    async fn post(&self, url: &str, token: &str, body: &Json) -> Reply {
+    pub(super) async fn post(
+        &self,
+        url: &str,
+        token: &str,
+        body: &Json,
+    ) -> Reply {
         let bearer = format!("Bearer {token}");
         let mut headers = vec![("content-type", "application/json")];
         if !token.is_empty() {
@@ -130,7 +135,7 @@ impl Running {
         self.send("POST", url, &headers, &body.to_string()).await
     }
 
-    async fn nonce(&self, base: &str) -> String {
+    pub(super) async fn nonce(&self, base: &str) -> String {
         let url = format!("{base}/oid4vci/nonce");
         let said = self.post(&url, "", &json!({})).await;
         assert_eq!(said.status, 200, "{}", said.text());
@@ -139,7 +144,7 @@ impl Running {
     }
 
     /// An access token this realm signs.
-    async fn token(&self, realm_id: &str, more: Json) -> String {
+    pub(super) async fn token(&self, realm_id: &str, more: Json) -> String {
         let registry = &self.stack.registry;
         let one = match realm_id {
             "" => registry.default_realm(),
@@ -169,25 +174,25 @@ impl Running {
         .await
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         self.server.abort();
         self.stack.stop().await;
     }
 }
 
-struct Wallet {
-    key: JwsKey,
-    jwk: Json,
+pub(super) struct Wallet {
+    pub(super) key: JwsKey,
+    pub(super) jwk: Json,
 }
 
 impl Wallet {
-    fn new() -> Wallet {
+    pub(super) fn new() -> Wallet {
         let key = sts_crypto::jws::generate_key("ES256").unwrap();
         let jwk = key.public_jwk().unwrap().unwrap();
         Wallet { key, jwk }
     }
 
-    fn sign(&self, header: &Json, payload: &Json) -> String {
+    pub(super) fn sign(&self, header: &Json, payload: &Json) -> String {
         let input = format!(
             "{}.{}",
             sts_crypto::b64::encode(header.to_string().as_bytes()),
@@ -197,7 +202,7 @@ impl Wallet {
         format!("{input}.{}", sts_crypto::b64::encode(&made))
     }
 
-    fn proof(&self, issuer: &str, nonce: &str) -> String {
+    pub(super) fn proof(&self, issuer: &str, nonce: &str) -> String {
         self.sign(
             &json!({ "alg": "ES256", "typ": "openid4vci-proof+jwt",
                      "jwk": self.jwk }),
@@ -207,18 +212,18 @@ impl Wallet {
     }
 }
 
-fn request(config: &str, proof: &str) -> Json {
+pub(super) fn request(config: &str, proof: &str) -> Json {
     json!({ "credential_configuration_id": config,
             "proofs": { "jwt": [proof] } })
 }
 
-fn claims_of(jws: &str) -> (Json, Json) {
+pub(super) fn claims_of(jws: &str) -> (Json, Json) {
     let read = sts_crypto::jws::decode_jws(jws).unwrap();
     (read.header, read.payload)
 }
 
 /// Whether one of the keys published verifies a JWS.
-fn verified_by(jws: &str, jwk: &Json) -> bool {
+pub(super) fn verified_by(jws: &str, jwk: &Json) -> bool {
     let (input, signature) = jws.rsplit_once('.').unwrap();
     let alg = claims_of(jws).0["alg"].as_str().unwrap().to_string();
     let signature = sts_crypto::b64::decode_loose(signature).unwrap();

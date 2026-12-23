@@ -28,7 +28,14 @@ use sts_oid4vc::ports::{Claimed, OneTimeValues};
 use sts_oid4vc::proofs::NonceStore;
 use sts_oid4vc::status::{Entries, Row};
 use sts_oid4vc::vp_answer::TransactionStore;
-use sts_oid4vc::vp_request::Transaction;
+use sts_oid4vc::vp_request::{Transaction, RESPONSE_KID};
+
+/// `vc_verifier_config.state`: what the Verifier asks for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Asking {
+    pub requested: Vec<String>,
+    pub format: String,
+}
 
 /// `vc_claims.state`: the attributes this realm's credentials assert.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -40,6 +47,8 @@ pub struct Stores {
     settings: Arc<Settings>,
     /// One row a realm, under the empty key an object of Node's has.
     pub selection: RealmMap<Selection>,
+    /// What this realm's Verifier asks for, under the empty key too.
+    pub asking: RealmMap<Asking>,
     offers: RealmMap<OfferRecord>,
     issuer_states: RealmMap<IssuerState>,
     codes: RealmMap<PreAuthorized>,
@@ -133,6 +142,11 @@ impl Stores {
                 handles,
                 StoreSpec::persisted("vc_claims.state"),
             ),
+            asking: RealmMap::new(
+                lifecycle,
+                handles,
+                StoreSpec::persisted("vc_verifier_config.state"),
+            ),
             offers: RealmMap::new(
                 lifecycle,
                 handles,
@@ -216,6 +230,33 @@ impl Stores {
                 aged("vc_verifier.vpRequests"),
             ),
         }
+    }
+
+    /// The sealed private halves of the keys an answer may be encrypted to,
+    /// by the kid they share. They go when their transaction does.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn response_keys(&self, kid_base: &str) -> Option<Json> {
+        self.requests.get(&format!("key.{kid_base}"))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn keep_response_keys(&self, kid_base: &str, row: Json) {
+        self.requests.set(&format!("key.{kid_base}"), row);
+    }
+
+    /// Every transaction of this realm that has not expired.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn open_transactions(&self, now_ms: i64) -> Vec<Transaction> {
+        let all = self.transactions.entries().into_iter();
+        all.map(|(_, one)| one)
+            .filter(|one| one.expires_ms >= now_ms)
+            .collect()
+    }
+
+    fn forget(&self, old: &Transaction) {
+        self.requests.evict(&old.id);
+        let kid = format!("key.{RESPONSE_KID}{}", old.state);
+        self.requests.evict(&kid);
     }
 
     fn most(&self, key: &str) -> i64 {
@@ -317,12 +358,12 @@ impl TransactionStore for Stores {
             let now = sts_core::time::now_ms_f64() as i64;
             for (state, old) in self.transactions.entries() {
                 if old.expires_ms < now && self.transactions.evict(&state) {
-                    self.requests.evict(&old.id);
+                    self.forget(&old);
                 }
             }
             let most = self.most("oid4vp.maxTransactions");
             for old in make_room(&self.transactions, most, |t| t.expires_ms) {
-                self.requests.evict(&old.id);
+                self.forget(&old);
             }
         }
         self.transactions
@@ -363,12 +404,17 @@ impl OneTimeValues for Once {
 /// A row each typed store takes, numbered: what the test over the register
 /// of stores writes.
 #[cfg(test)]
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn example_row(handle: &str, n: i64) -> Option<Json> {
     use serde_json::json;
     use sts_oid4vc::vp_request::{ResponseMode, ResponseType};
     let row = match handle {
         "vc_claims.state" => serde_json::to_value(Selection {
             selection: vec![n.to_string()],
+        }),
+        "vc_verifier_config.state" => serde_json::to_value(Asking {
+            requested: vec![n.to_string()],
+            format: "dc+sd-jwt".to_string(),
         }),
         "vc_offers.credentialOffers" => serde_json::to_value(OfferRecord {
             offer: json!({ "n": n }),
@@ -442,6 +488,7 @@ pub(crate) fn example_row(handle: &str, n: i64) -> Option<Json> {
             expires_ms: n,
             verdict: None,
             sign_in: None,
+            completion_uri: String::new(),
         }),
         _ => return None,
     };

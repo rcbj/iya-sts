@@ -38,6 +38,12 @@ impl Checks {
         ok
     }
 
+    /// Those of another report, after these.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn extend(&mut self, more: &Checks) {
+        self.0.extend_from_slice(&more.0);
+    }
+
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn ok(&self) -> bool {
         !self.0.is_empty() && self.0.iter().all(|one| one.ok)

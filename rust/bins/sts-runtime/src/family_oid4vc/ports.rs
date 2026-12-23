@@ -14,7 +14,6 @@ use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::mode::Mode;
-use sts_core::settings::Settings;
 use sts_crypto::jws_alg::JwsAlg;
 use sts_crypto::keys::JwsKey;
 use sts_directory::AccountLock;
@@ -32,16 +31,16 @@ use sts_oid4vc::proofs::{
 };
 use sts_oid4vc::status::RevokedArtifacts;
 use sts_oid4vc::VcResult;
-use sts_pki::path::build::{
-    verify_issued_directly, verify_path_to_anchors, PathOptions,
-};
 use sts_pki::path::entry::Entry;
-use sts_pki::path::rules::RuleOptions;
 use sts_registers::persona::{plain_identity_key, Persona};
 use sts_store::key_sets::KeySet;
+use sts_trust::checks::Ask;
+use sts_trust::material::Cert;
+use sts_trust::rules::Rules;
 
 use super::keys::Keys;
 use crate::family::FamilyDeps;
+use crate::trust::Trust;
 
 /// The people of the ambient realm.
 ///
@@ -168,21 +167,20 @@ impl RevokedArtifacts for NoArtifacts {
     }
 }
 
-/// The certificates the realm's settings name, and paths to them.
-///
-/// **IN PARANOID PKI MODE A PATH IS REFUSED**: what that mode asks of one
-/// beyond its signatures (its revocation above all) is `sts-trust`'s, which
-/// this runtime has not wired.
+/// The certificates the realm trusts, and paths to them: `certificate_trust`
+/// decides both, by the purpose.
 #[derive(Clone)]
 pub struct Trusted {
-    pub settings: Arc<Settings>,
-    pub mode: Arc<Mode>,
+    pub trust: Arc<Trust>,
+    pub rules: Arc<Rules>,
 }
 
-const PARANOID: &str = "paranoid PKI mode is in force, and what it asks of \
-    a certificate path cannot be checked by this service yet.";
+const ATTESTERS: &str = "vc-key-attestation";
+const MDOC_ISSUERS: &str = "vc-issuer";
 
-fn blocks(text: &str) -> Vec<String> {
+/// Each certificate of some PEM text.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn blocks(text: &str) -> Vec<String> {
     const END: &str = "-----END CERTIFICATE-----";
     text.split_inclusive(END)
         .filter_map(|one| {
@@ -192,33 +190,32 @@ fn blocks(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn options(now_ms: i64) -> PathOptions {
-    PathOptions {
-        rules: RuleOptions::default(),
-        now_ms,
-        skew_ms: 0,
-    }
-}
+/// An attester's certificate: what it is called, its bytes and its key.
+type Attester = (String, Vec<u8>, JwsKey);
 
 impl Trusted {
-    fn paranoid(&self) -> bool {
-        match self.settings.value_of("pki.paranoid").as_str() {
-            "on" => true,
-            "off" => false,
-            _ => self.mode.enforces_paranoid_pki(),
+    /// `truststores.configuredPems()`, one certificate each. None where they
+    /// cannot be read.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn configured(&self, use_case: &str) -> Vec<String> {
+        match self.trust.truststores.configured_pems(use_case, None) {
+            Ok(all) => blocks(&all.join("\n")),
+            Err(fault) => {
+                tracing::error!(
+                    "{}the certificates of {use_case} could not be read: {}",
+                    tag(codes::STS_PKI_0238),
+                    fault.why
+                );
+                Vec::new()
+            }
         }
     }
 
     // The attesters' certificates that can be read, by their place.
-    fn attesters(&self) -> Vec<(String, Vec<u8>, JwsKey)> {
+    fn attesters(&self) -> Vec<Attester> {
         const SETTING: &str = "oid4vci.keyAttestationTrustedCertificates";
-        let named = self.settings.value_of(SETTING);
-        let text = match named.as_list() {
-            [] => named.as_str().to_string(),
-            all => all.join("\n"),
-        };
         let mut out = Vec::new();
-        for (i, pem) in blocks(&text).iter().enumerate() {
+        for (i, pem) in self.configured(ATTESTERS).iter().enumerate() {
             let read = sts_pki::x509::keys::pem_to_der(pem)
                 .map_err(|e| e.to_string())
                 .and_then(|der| {
@@ -244,7 +241,8 @@ impl Trusted {
 }
 
 /// `jwsAlgorithmsForKey()`.
-fn algorithms_of(key: &JwsKey) -> Vec<String> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn algorithms_of(key: &JwsKey) -> Vec<String> {
     let jwk = match key.public_jwk() {
         Ok(Some(jwk)) => jwk,
         _ => return Vec::new(),
@@ -282,14 +280,23 @@ impl Attesters for Trusted {
     async fn keys(&self, x5c: &[Vec<u8>]) -> AttesterKeys {
         let trusted = self.attesters();
         let mut out = AttesterKeys::default();
-        if let Some(leaf) = x5c.first() {
-            if self.paranoid() {
-                out.refused_x5c = format!("; the x5c is refused: {PARANOID}");
+        if let Some((leaf, between)) = x5c.split_first() {
+            if self.rules.applies(ATTESTERS, None) {
+                self.path_to_one(leaf, between, &trusted, &mut out).await;
             } else {
                 self.issued_directly(leaf, &trusted, &mut out);
             }
         }
-        out.keys.extend(trusted.into_iter().map(|(label, _, key)| {
+        let may_be_ca = Ask {
+            may_be_ca: true,
+            ..Ask::default()
+        };
+        let door = &self.trust.door;
+        let held = trusted.into_iter().filter(|(_, der, _)| {
+            let cert = Cert::from(der.as_slice());
+            door.fields(ATTESTERS, &cert, &may_be_ca).ok
+        });
+        out.keys.extend(held.map(|(label, _, key)| {
             let algorithms = algorithms_of(&key);
             AttesterKey {
                 label,
@@ -301,37 +308,85 @@ impl Attesters for Trusted {
     }
 }
 
+/// The key of a certificate, under a name.
+fn leaf_key(der: &[u8], label: &str) -> Option<AttesterKey> {
+    let key = JwsKey::from_pem(&Entry::from_der(der)?.pem).ok()?;
+    Some(AttesterKey {
+        label: label.to_string(),
+        algorithms: algorithms_of(&key),
+        key,
+    })
+}
+
 impl Trusted {
+    async fn path_to_one(
+        &self,
+        leaf: &[u8],
+        between: &[Vec<u8>],
+        trusted: &[Attester],
+        out: &mut AttesterKeys,
+    ) {
+        let certs = |all: &[Vec<u8>]| -> Vec<Cert> {
+            all.iter().map(|der| Cert::from(der.as_slice())).collect()
+        };
+        let anchors: Vec<Vec<u8>> =
+            trusted.iter().map(|(_, der, _)| der.clone()).collect();
+        let answer = self
+            .trust
+            .door
+            .path(
+                ATTESTERS,
+                &leaf.into(),
+                &certs(between),
+                &certs(&anchors),
+                &Ask::default(),
+            )
+            .await;
+        let label = "a certificate a trusted attester issued";
+        match answer {
+            Ok(path) if path.ok => {
+                let key = path.chain.first().and_then(|d| leaf_key(d, label));
+                out.keys.extend(key);
+            }
+            Ok(path) => {
+                out.refused_x5c =
+                    format!("; the x5c is refused: {}", path.reason);
+            }
+            Err(fault) => {
+                out.refused_x5c =
+                    format!("; the x5c is refused: {}", fault.why);
+            }
+        }
+    }
+
     fn issued_directly(
         &self,
         leaf: &[u8],
-        trusted: &[(String, Vec<u8>, JwsKey)],
+        trusted: &[Attester],
         out: &mut AttesterKeys,
     ) {
         for (label, der, _) in trusted {
-            let (verdict, _) = verify_issued_directly(
-                leaf,
-                std::slice::from_ref(der),
-                &options(super::now_ms()),
+            let answer = self.trust.door.direct(
+                ATTESTERS,
+                &leaf.into(),
+                &[Cert::from(der.as_slice())],
+                &Ask::default(),
             );
-            if verdict.ok {
-                let key = Entry::from_der(leaf)
-                    .and_then(|leaf| JwsKey::from_pem(&leaf.pem).ok());
-                if let Some(key) = key {
-                    let algorithms = algorithms_of(&key);
-                    out.keys.insert(
-                        0,
-                        AttesterKey {
-                            label: format!("a certificate {label} issued"),
-                            key,
-                            algorithms,
-                        },
-                    );
+            let reason = match answer {
+                Ok(path) if path.ok => {
+                    let label = format!("a certificate {label} issued");
+                    if let Some(key) = leaf_key(leaf, &label) {
+                        out.keys.insert(0, key);
+                    }
+                    continue;
                 }
-            } else if verdict.check != "no-path" && out.refused_x5c.is_empty() {
+                Ok(path) if path.check == "no-path" => continue,
+                Ok(path) => path.reason,
+                Err(fault) => fault.why,
+            };
+            if out.refused_x5c.is_empty() {
                 out.refused_x5c = format!(
-                    "; the x5c certificate {label} issued is refused: {}",
-                    verdict.reason
+                    "; the x5c certificate {label} issued is refused: {reason}"
                 );
             }
         }
@@ -345,34 +400,46 @@ impl CertificatePaths for Trusted {
         chain: &[Vec<u8>],
         anchors_pem: &str,
         now_ms: i64,
-        _variant: Option<&str>,
+        variant: Option<&str>,
     ) -> PathAnswer {
-        let anchors: Vec<Entry> = blocks(anchors_pem)
+        let refused = PathAnswer::Refused;
+        let door = &self.trust.door;
+        let asked = Ask {
+            now_ms: Some(now_ms),
+            variant: variant.unwrap_or("").to_string(),
+            ..Ask::default()
+        };
+        let anchors: Vec<Cert> = blocks(anchors_pem)
             .iter()
-            .filter_map(|pem| sts_pki::x509::keys::pem_to_der(pem).ok())
-            .filter_map(|der| Entry::from_der(&der))
+            .map(|pem| Cert::from(pem.as_str()))
             .collect();
-        if anchors.is_empty() {
-            return PathAnswer::NoAnchors;
-        }
-        if self.paranoid() {
-            return PathAnswer::Refused(PARANOID.to_string());
+        match door.anchors_available(MDOC_ISSUERS, &anchors, &asked) {
+            Ok(true) => {}
+            Ok(false) => return PathAnswer::NoAnchors,
+            Err(fault) => return refused(fault.why),
         }
         let Some((leaf, between)) = chain.split_first() else {
-            return PathAnswer::Refused("there is no certificate.".into());
+            return refused("there is no certificate.".to_string());
         };
-        let verdict =
-            verify_path_to_anchors(leaf, between, &anchors, &options(now_ms));
-        if !verdict.ok {
-            return PathAnswer::Refused(verdict.reason);
-        }
-        let anchor = verdict.chain.last().and_then(|d| Entry::from_der(d));
+        let between: Vec<Cert> = between
+            .iter()
+            .map(|der| Cert::from(der.as_slice()))
+            .collect();
+        let presented = Cert::from(leaf.as_slice());
+        let path =
+            door.path(MDOC_ISSUERS, &presented, &between, &anchors, &asked);
+        let path = match path.await {
+            Ok(path) if path.ok => path,
+            Ok(path) => return refused(path.reason),
+            Err(fault) => return refused(fault.why),
+        };
+        let anchor = path.chain.last().and_then(|der| Entry::from_der(der));
         match Entry::from_der(leaf).zip(anchor) {
             Some((leaf, anchor)) => {
                 let read = sts_pki::fields::certificate_facts(&leaf.der);
                 let named = match read {
                     Ok(read) => read,
-                    Err(e) => return PathAnswer::Refused(e),
+                    Err(e) => return refused(e),
                 };
                 PathAnswer::Trusted(TrustedPath {
                     leaf_pem: leaf.pem.clone(),
@@ -384,7 +451,7 @@ impl CertificatePaths for Trusted {
                     anchor_pem: anchor.pem.clone(),
                 })
             }
-            None => PathAnswer::Refused("it cannot be read.".to_string()),
+            None => refused("it cannot be read.".to_string()),
         }
     }
 }
@@ -508,7 +575,8 @@ pub struct OneApplication<'a> {
     pub registry: &'a sts_registers::applications::ApplicationRegistry,
 }
 
-fn texts(held: &Json) -> Vec<String> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn texts(held: &Json) -> Vec<String> {
     match held {
         Json::String(one) if !one.is_empty() => vec![one.clone()],
         Json::Array(all) => all

@@ -330,7 +330,7 @@ impl Families {
     pub fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         self.0
             .iter()
-            .find(|f| f.name() == asked.family)
+            .find(|f| asked.family.split('/').next() == Some(f.name()))
             .and_then(|f| f.admin(asked))
     }
 }

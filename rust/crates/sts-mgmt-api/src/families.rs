@@ -21,7 +21,8 @@ pub struct Asked<'a> {
     /// The operationId (`createAcmeEab`), or '' for an action nobody
     /// defined on the family's `:action` route.
     pub operation_id: &'a str,
-    /// The `:action` route's family: `pki`, `acme`, `est` or `scep`.
+    /// The `:action` route's family: `pki`, `acme`, `est` or `scep`, and
+    /// `oid4vc` with the resource it has more than one of.
     pub family: &'a str,
     /// The action the path names (`create-eab`), or '' for a read.
     pub action: &'a str,
@@ -59,6 +60,10 @@ pub fn family_of(path: &str) -> &'static str {
         "est" => "est",
         "scep" => "scep",
         "scim" => "scim",
+        // One family with two `:action` routes, told apart after the slash.
+        "verifier-request" => "oid4vc/verifier-request",
+        "verifications" => "oid4vc/verifications",
+        "oid4vci" => "oid4vc",
         _ => "",
     }
 }

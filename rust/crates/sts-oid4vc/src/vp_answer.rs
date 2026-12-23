@@ -80,6 +80,18 @@ impl Admitted {
         &self.transaction
     }
 
+    /// The ID Token of a self-issued answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn id_token(&self) -> String {
+        js::or_empty(self.body.get("id_token"))
+    }
+
+    /// What a wallet said of the error it refused with.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refused_because(&self) -> String {
+        js::or_empty(self.body.get("error_description"))
+    }
+
     /// The error a wallet refused with.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refused(&self) -> Option<String> {
@@ -1202,7 +1214,8 @@ fn assurance(
     (amr, Cow::Borrowed(acr), Cow::Borrowed(LEVELS[storage]))
 }
 
-/// `afterResponseUri()`: where the wallet sends the browser, for a sign-in.
+/// `afterResponseUri()`: where the wallet sends the browser: back to a
+/// sign-in, or to the page the request was started with.
 /// `hides_step_ids` is `mode.hidesStepIds()`.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn return_address(
@@ -1213,7 +1226,7 @@ pub fn return_address(
 ) -> String {
     let named = tx.sign_in.as_ref();
     let Some(one) = named.filter(|one| !one.complete_path.is_empty()) else {
-        return String::new();
+        return tx.completion_uri.clone();
     };
     let (page, asked) = match one.complete_path.split_once('?') {
         Some((page, asked)) => (page, format!("{}&", asked)),

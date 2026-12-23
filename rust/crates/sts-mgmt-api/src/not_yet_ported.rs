@@ -214,16 +214,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
         | Operation::PopulateDirectory
-        | Operation::GetVerifierRequest
-        | Operation::SelectRequestedClaims
-        | Operation::AddRequestedClaim
-        | Operation::RemoveRequestedClaim
-        | Operation::ResetRequestedClaims
-        | Operation::SetRequestFormat
-        | Operation::StartVerification
-        | Operation::GetVerifications
-        | Operation::GetLastCredentialRequest
-        | Operation::GetCredentialNotification
         | Operation::GetFederationRelationships
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField

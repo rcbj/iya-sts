@@ -48,6 +48,11 @@ const DS_SLOT: &str = "mdoc-ds";
 const PQ_IACA_SLOT: &str = "mdoc-iaca-pq";
 const PQ_IACA_ALG: &str = "ML-DSA-87";
 const PQ_IACA_PKI: &str = "ml-dsa-87";
+const VERIFIER_SLOT: &str = "oid4vp-verifier";
+const MAX_VERIFIER_CERTIFICATES: usize = 16;
+/// One this close to its end is renewed first, so a wallet is never handed
+/// a certificate that ends while its request is in flight.
+const VERIFIER_RENEW_BEFORE_MS: i64 = 86_400_000;
 const DS_EKU: &str = "1.0.18013.5.1.2";
 /// Reasons that say nothing against the key.
 const RECERTIFIABLE: [&str; 3] =
@@ -107,17 +112,49 @@ impl Signing {
         header: Map<String, Json>,
         payload: &Json,
     ) -> VcResult<String> {
+        let input = self.input(header, payload);
+        let signature = HeldKey::sign(self, input.as_bytes()).await?;
+        Ok(format!("{}.{}", input, sts_crypto::b64::encode(&signature)))
+    }
+
+    fn input(&self, header: Map<String, Json>, payload: &Json) -> String {
         let mut protected = json!({ "alg": self.alg, "kid": self.kid });
         for (name, value) in header {
             protected[name] = value;
         }
-        let input = format!(
+        format!(
             "{}.{}",
             sts_crypto::b64::encode(protected.to_string().as_bytes()),
             sts_crypto::b64::encode(payload.to_string().as_bytes())
-        );
-        let signature = HeldKey::sign(self, input.as_bytes()).await?;
+        )
+    }
+
+    /// The same on this thread, which is one of the crypto pool's.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn jws_here(
+        &self,
+        header: Map<String, Json>,
+        payload: &Json,
+    ) -> VcResult<String> {
+        let input = self.input(header, payload);
+        let signature = sts_crypto::jws::sign_input(
+            &self.alg,
+            &self.key,
+            input.as_bytes(),
+        )?;
         Ok(format!("{}.{}", input, sts_crypto::b64::encode(&signature)))
+    }
+
+    /// The kid with no form of the published one on it.
+    // Hot path: a field.
+    pub fn internal_kid(&self) -> &str {
+        &self.internal_kid
+    }
+
+    /// `ownPublicKeyFor()`: the public key as PEM.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn public_pem(&self) -> VcResult<String> {
+        spki_pem(&json!({ "publicJwk": self.public_jwk()?, "alg": self.alg }))
     }
 }
 
@@ -434,6 +471,21 @@ impl Keys {
     pub async fn realm_key(&self, alg: &str) -> VcResult<Signing> {
         let quantum = sts_store::key_sets::is_pq_alg(alg);
         let set = self.set(quantum).await?;
+        self.signer_of(&set, alg)
+    }
+
+    /// The same of a key set that is held already, for work that may not
+    /// wait: an act of `/admin-api`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn held_key(&self, alg: &str) -> VcResult<Signing> {
+        let sets = self.persistence.key_sets();
+        let set = sets.and_then(|sets| sets.open(&realm::current_id()));
+        let set = set
+            .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
+        self.signer_of(&set, alg)
+    }
+
+    fn signer_of(&self, set: &KeySet, alg: &str) -> VcResult<Signing> {
         let (key, kid) = set
             .signer_for(alg, &self.eddsa_curve())
             .map_err(VcError::new)?;
@@ -866,12 +918,154 @@ impl Keys {
         out
     }
 
-    /// The certificate an `x509` Client Identifier is proved with: the one
-    /// over this key, and what is above it.
+    /// `certifyVerifierKey()`: the certificate over the key a request with
+    /// an `x509` Client Identifier is signed with, issued where there is
+    /// none or it is about to end. It waits for no thread but may write.
+    #[tracing::instrument(level = "debug", skip(self, key))]
+    pub fn certify_verifier(
+        &self,
+        dns_name: &str,
+        key: &Signing,
+    ) -> VcResult<Json> {
+        let refused = |why: String| {
+            VcError::coded(
+                format!(
+                    "The Verifier's certificate could not be issued: {why}"
+                ),
+                codes::STS_VC_0112,
+            )
+        };
+        if let Some(problem) = verifier_name_problem(dns_name) {
+            return Err(refused(problem));
+        }
+        let Some(authority) = self.authority.get() else {
+            return Err(refused("no certificate authority is held".into()));
+        };
+        let realm = realm::current_id();
+        let slot = if dns_name.is_empty() {
+            VERIFIER_SLOT.to_string()
+        } else {
+            format!("{VERIFIER_SLOT}:{dns_name}")
+        };
+        let public_key_pem = key.public_pem()?;
+        let current = || {
+            self.certificate(&slot).filter(|held| {
+                let ends = ms_of(text(held, "notAfter")).unwrap_or(0);
+                let left = ends - sts_core::time::now_ms_f64() as i64;
+                text(held, "subjectKeyFingerprint")
+                    == thumbprint_of(&public_key_pem)
+                    && left > VERIFIER_RENEW_BEFORE_MS
+            })
+        };
+        if let Some(held) = current() {
+            return Ok(held);
+        }
+        let _one = self
+            .certifying
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = current() {
+            return Ok(held);
+        }
+        let was = self.certificate(&slot);
+        if was.is_none() {
+            let named = format!("{VERIFIER_SLOT}:");
+            let all = authority.certificates_for(&realm, "jose");
+            let held = all
+                .iter()
+                .map(|one| text(one, "slot"))
+                .filter(|one| *one == VERIFIER_SLOT || one.starts_with(&named))
+                .count();
+            if held >= MAX_VERIFIER_CERTIFICATES {
+                tracing::warn!(
+                    "{}this realm holds {held} OpenID4VP Verifier \
+                     certificates, so none was issued for \"{dns_name}\". \
+                     Set oid4vp.x509DnsName, or pin global.publicBaseUrl.",
+                    tag(codes::STS_PKI_0205)
+                );
+                return Err(refused(format!(
+                    "This realm already holds {held} OpenID4VP Verifier \
+                     certificates, the most it keeps."
+                )));
+            }
+        }
+        let quantum = sts_store::key_sets::is_pq_alg(&key.alg);
+        let names = json!([{ "kind": "dns", "value": dns_name }]);
+        let spec = CertifySpec {
+            slot: slot.clone(),
+            label: Some(if dns_name.is_empty() {
+                "OpenID4VP Verifier".to_string()
+            } else {
+                format!("OpenID4VP Verifier ({dns_name})")
+            }),
+            common_name: Some(if dns_name.is_empty() {
+                "OpenID4VP Verifier".to_string()
+            } else {
+                dns_name.to_string()
+            }),
+            public_key_pem,
+            alg: key.alg.clone(),
+            key_alg: if quantum {
+                key.alg.to_lowercase()
+            } else {
+                String::new()
+            },
+            profile: Some("digital-signature".to_string()),
+            key_usage: Some(vec!["digitalSignature".to_string()]),
+            extensions: (!dns_name.is_empty()).then(|| {
+                json!({ "subjectAltName": { "present": true,
+                    "critical": false, "names": names } })
+            }),
+            ..CertifySpec::default()
+        };
+        let made = authority
+            .ensure_scope(&realm)
+            .and_then(|_| authority.certify(&realm, "jose", &spec))
+            .map_err(|e| refused(e.errors.join(" ")))?;
+        let serial = |row: &Json| {
+            let serial = text(row, "serialHex").to_lowercase();
+            serial.trim_start_matches('0').to_string()
+        };
+        let now = self.certificate(&slot).unwrap_or(made);
+        if let Some(was) = was.filter(|was| serial(was) != serial(&now)) {
+            authority.supersede(
+                &realm,
+                "jose",
+                &was,
+                &format!(
+                    "replaced by a new OpenID4VP Verifier certificate for \
+                     \"{}\"",
+                    if dns_name.is_empty() {
+                        "(no DNS name)"
+                    } else {
+                        dns_name
+                    }
+                ),
+            );
+        }
+        Ok(now)
+    }
+
+    /// A certificate's chain without the service Root, as an `x5c` has it,
+    /// and the Root as PEM.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn certificate_of(&self, key: &Signing) -> Option<Json> {
-        self.certificate(&key.slot)
-            .filter(|held| held["kid"] == *key.internal_kid)
+    pub fn x5c_of(&self, held: &Json) -> (Vec<String>, String) {
+        let Some(authority) = self.authority.get() else {
+            return (Vec::new(), String::new());
+        };
+        let chain: Vec<String> = held["chainPem"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|one| one.as_str().map(str::to_string))
+            .collect();
+        let own = text(held, "certificatePem");
+        let full = authority.chain_through_root(own, &chain, &[], true);
+        let root = authority.service_root().unwrap_or_default();
+        (
+            full.iter().map(|pem| pem_body(pem)).collect(),
+            text(&root, "certificatePem").to_string(),
+        )
     }
 
     /// `mdocAuthority.ensure()`: the document signer for an algorithm and
@@ -951,6 +1145,35 @@ impl Keys {
             .filter(|pem| !pem.is_empty())
             .collect())
     }
+}
+
+/// Why a certificate of the Verifier's cannot carry a name, if it cannot.
+fn verifier_name_problem(name: &str) -> Option<String> {
+    let label = |one: &str| {
+        let edge = |b: Option<&u8>| b.is_some_and(u8::is_ascii_alphanumeric);
+        let bytes = one.as_bytes();
+        bytes.len() <= 63
+            && edge(bytes.first())
+            && edge(bytes.last())
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    };
+    if name.contains('*') {
+        return Some(format!(
+            "\"{name}\" is a wildcard; the Verifier's certificate names one \
+             host."
+        ));
+    }
+    let good =
+        name.is_empty() || (name.len() <= 253 && name.split('.').all(label));
+    (!good).then(|| {
+        format!(
+            "\"{name}\" is not a DNS name a certificate can carry: labels of \
+             letters, digits and hyphens separated by dots, with an optional \
+             leading \"*.\"."
+        )
+    })
 }
 
 /// `credentialSignerCertificateCurrent()`.

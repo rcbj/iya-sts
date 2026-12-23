@@ -330,6 +330,9 @@ pub struct Verdict {
     /// The error a wallet refused with, or empty, and what it said of it.
     pub refused: String,
     pub refused_description: String,
+    /// What a self-issued ID Token said: `{ subject, claims }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_issued: Option<Json>,
 }
 
 /// The request a page offered through the Digital Credentials API.
@@ -383,6 +386,10 @@ pub struct Transaction {
     pub expires_ms: i64,
     pub verdict: Option<Verdict>,
     pub sign_in: Option<SignIn>,
+    /// Where the wallet sends the browser once it has answered a request
+    /// that signs nobody in (`completionUri`), or empty.
+    #[serde(default)]
+    pub completion_uri: String,
 }
 
 /// A request that was built.
@@ -544,6 +551,7 @@ impl Requests<'_> {
                 outcome: None,
                 completed: false,
             }),
+            completion_uri: String::new(),
         };
         Ok(BuiltRequest {
             transaction,
