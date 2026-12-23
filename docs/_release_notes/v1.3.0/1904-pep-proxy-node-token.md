@@ -2,6 +2,7 @@
 title: "Every node of a cluster gives a remote PEP the same reverse-proxy configuration"
 kind: fixed
 issue: 1904
+pr: 3177
 ---
 
 The configuration a remote PEP's reverse proxy pulls (`GET /xacml/pep/proxy`)
