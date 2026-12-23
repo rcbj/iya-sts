@@ -395,3 +395,129 @@ async fn a_forwarded_host_is_believed_from_a_trusted_peer_alone() {
     assert_eq!(seen(&[on, product], [192, 0, 2, 1]).await, (false, true));
     assert_eq!(seen(&[], [10, 1, 1, 1]).await, (false, true));
 }
+
+/// Realms of a mode of their own, as the realm layer answers them.
+struct Modes(HashMap<&'static str, Arc<HashMap<String, Json>>>);
+
+impl sts_core::settings::RealmLayer for Modes {
+    fn ambient_overrides(&self) -> Option<Arc<HashMap<String, Json>>> {
+        self.0
+            .get(sts_core::realm::current_id().as_str())
+            .map(Arc::clone)
+    }
+    fn ambient_id(&self) -> Option<String> {
+        let id = sts_core::realm::current_id();
+        self.0.contains_key(id.as_str()).then_some(id)
+    }
+    fn write_ambient(&self, _: &str, _: Option<Json>) -> Option<String> {
+        None
+    }
+}
+
+/// `prod` in product mode and `dev` in development, in one process.
+fn two_modes(
+    env: &[(&str, &str)],
+) -> (axum::Router, impl Fn(&str) -> Vec<Json>) {
+    let env = env.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+    let settings = Arc::new(Settings::new(Json::Null, env.collect()));
+    let of = |mode: &str| {
+        let held = [("global.mode".to_string(), Json::from(mode))];
+        Arc::new(HashMap::from(held))
+    };
+    let modes = [("prod", of("product")), ("dev", of("development"))];
+    settings.set_realm_layer(Arc::new(Modes(HashMap::from(modes))));
+    let mode = Arc::new(Mode::new(settings.clone()));
+    let registry = Arc::new(RealmRegistry::new(Arc::new(
+        SettingsEnvironment::new(settings.clone(), Vec::new()),
+    )));
+    for id in ["prod", "dev"] {
+        registry.insert(Realm {
+            id: id.into(),
+            name: id.into(),
+            description: String::new(),
+            builtin: false,
+            created_at: Some(0),
+            domain: format!("{id}.example.net"),
+        });
+    }
+    let log = Arc::new(sts_audit::AuditLog::new(sts_audit::AuditPorts::local(
+        settings.clone(),
+    )));
+    let layer = HttpLayer::new(registry.clone(), settings, mode);
+    layer.set_audit(log.clone());
+    let recorded = move |id: &str| {
+        let realm = registry.get(id).unwrap();
+        let rows = sts_core::realm::run_sync(realm, || log.list());
+        let rows = rows.iter().map(|row| serde_json::to_value(row).unwrap());
+        rows.collect()
+    };
+    // What the route reads, and a session set.
+    let route = get(|request: Request<Body>| async move {
+        let read = request.headers().get(header::COOKIE);
+        let read = read.map_or("", |v| v.to_str().unwrap()).to_string();
+        ([(header::SET_COOKIE, "sts_session=new; Path=/")], read)
+    });
+    (
+        layer.wrap(axum::Router::new().route("/seen", route)),
+        recorded,
+    )
+}
+
+/// The session's name and HSTS are the realm's, whatever mode the process
+/// is in, and requests to two realms at once keep each its own.
+#[tokio::test]
+async fn the_wire_rules_are_those_of_the_requests_realm() {
+    const BOTH: &str = "__Host-sts_session=kept; sts_session=bare";
+    let ask = |app: axum::Router, path: &'static str| async move {
+        let mut request = Request::get(path)
+            .header(header::COOKIE, BOTH)
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(OverTls);
+        let got = send(&app, request).await;
+        let hsts = !got.header("strict-transport-security").is_empty();
+        (got.header("set-cookie").to_string(), hsts, got.body)
+    };
+    let product = |got: (String, bool, String)| {
+        assert_eq!(got.0, "__Host-sts_session=new; Path=/; Secure");
+        assert!(got.1);
+        assert_eq!(got.2, "sts_session=kept", "a bare one is not believed");
+    };
+    let development = |got: (String, bool, String)| {
+        assert_eq!(got.0, "sts_session=new; Path=/");
+        assert!(!got.1);
+        assert_eq!(got.2, BOTH);
+    };
+    let (app, _) = two_modes(&[]);
+    product(ask(app.clone(), "/realm/prod/seen").await);
+    development(ask(app.clone(), "/seen").await);
+    let (one, two) = tokio::join!(
+        ask(app.clone(), "/realm/prod/seen"),
+        ask(app.clone(), "/realm/dev/seen")
+    );
+    product(one);
+    development(two);
+    let (app, _) = two_modes(PRODUCT);
+    development(ask(app.clone(), "/realm/dev/seen").await);
+    product(ask(app.clone(), "/seen").await);
+    product(ask(app, "/realm/prod/seen").await);
+}
+
+/// The audit log's address is worked out by the realm's rules too: in
+/// product mode a proxy no range names is not believed.
+#[tokio::test]
+async fn the_address_recorded_is_worked_out_in_the_requests_realm() {
+    let (app, recorded) = two_modes(&[("STS_TRUST_PROXY", "true")]);
+    for (id, address) in [("prod", "192.0.2.1"), ("dev", "203.0.113.9")] {
+        let mut request = Request::get(format!("/realm/{id}/nowhere"))
+            .header("x-forwarded-for", "203.0.113.9")
+            .body(Body::empty())
+            .unwrap();
+        let peer = sts_http::client_address::Peer([192, 0, 2, 1].into());
+        request.extensions_mut().insert(peer);
+        send(&app, request).await;
+        let rows = recorded(id);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["address"], address, "{rows:?}");
+    }
+}

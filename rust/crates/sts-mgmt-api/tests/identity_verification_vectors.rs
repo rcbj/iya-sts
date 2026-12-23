@@ -5,7 +5,7 @@
 //! is now: `identity-verifications-node.json`, which
 //! `tests/tools/identity-verification-vectors.js` writes. The directory is
 //! `STS_CRYPTO_VECTORS`, never committed; without the recording this test
-//! says so and passes, which `sts-guards` refuses where vectors are required.
+//! says so and passes, and `sts-guards` fails where the run requires it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 

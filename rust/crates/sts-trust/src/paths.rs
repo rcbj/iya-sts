@@ -85,7 +85,9 @@ impl Paths {
             },
         )?;
         let ders = |pems: &[String]| {
-            pems.iter().map(|p| der_of_pem(p)).collect::<Vec<_>>()
+            pems.iter()
+                .filter_map(|p| der_of_pem(p))
+                .collect::<Vec<_>>()
         };
         Ok(Anchors {
             anchors: ders(&got.anchors),
@@ -123,7 +125,7 @@ impl Paths {
                 .own
                 .trust_anchors(&self.rules.realm_id(realm))
                 .iter()
-                .map(|pem| der_of_pem(pem))
+                .filter_map(|pem| der_of_pem(pem))
                 .collect(),
             ..Anchors::default()
         }

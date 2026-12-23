@@ -18,7 +18,6 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use openssl::hash::{hash, MessageDigest};
-use openssl::pkey::PKey;
 use openssl::sign::Signer;
 use openssl::symm::{Cipher, Crypter, Mode};
 
@@ -116,7 +115,7 @@ fn aes_blocks(
 }
 
 fn hmac(md: MessageDigest, key: &[u8], data: &[u8]) -> CryptoResult<Vec<u8>> {
-    let key = PKey::hmac(key)?;
+    let key = crate::mac::key(key)?;
     let mut s = Signer::new(md, &key)?;
     s.update(data)?;
     Ok(s.sign_to_vec()?)

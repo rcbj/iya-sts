@@ -14,10 +14,6 @@
 //!
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
-//! * the acts that manage a stream AT a partner (`/admin-api`'s federation
-//!   signals operations, discovery among them): each is a request to the
-//!   partner that the act waits for, and an act of the management API may
-//!   not dial while it holds that API's one-at-a-time lock;
 //! * a client certificate (`gate.rs`): refused;
 //! * GNAP's grants, the register of devices and conditional access, which
 //!   this runtime does not have: they name nobody and nothing;
@@ -39,10 +35,13 @@ mod observe;
 mod once;
 mod own;
 mod partner;
+mod partner_acts;
 mod routes;
 mod send;
 mod stores;
 mod wire;
+
+pub(crate) use changes::names_in;
 
 #[cfg(test)]
 mod ssf_tests;
@@ -108,6 +107,11 @@ impl Ssf {
             last_why: jobs::LastWhy::default(),
             shared,
         });
+        ssf.define_undoing();
+        let own = Arc::downgrade(&ssf);
+        if ssf.shared.partner_signals.set(own).is_err() {
+            tracing::debug!("ssf: a second family of one stack");
+        }
         observe::watch(&ssf);
         changes::listen(&ssf);
         let lifecycle = &ssf.shared.deps.lifecycle;

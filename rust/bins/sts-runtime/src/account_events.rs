@@ -28,14 +28,14 @@ pub(crate) enum Change {
     Credential(Json),
     /// `credentialCompromised(notice)`.
     Compromised(Json),
-    /// `deviceEvent(notice)`: a CAEP event about a registered device.
-    Device(Json),
-    /// `sessionsRevoked(notice)`: every session of an account on a device.
-    SessionsRevoked(Json),
     /// `credentialChangeRequired(notice)`.
     ChangeRequired(Json),
     /// `recoveryActivated(notice)`.
     Recovery(Json),
+    /// `deviceEvent(notice)`: a CAEP event about a registered device.
+    Device(Json),
+    /// `sessionsRevoked(notice)`: every session of an account on a device.
+    SessionsRevoked(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
     /// An OAuth grant that a revocation ended.

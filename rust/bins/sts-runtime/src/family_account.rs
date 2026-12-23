@@ -24,6 +24,7 @@ mod lacking;
 mod offers;
 mod passkeys;
 mod person;
+mod person_doors;
 mod resources;
 mod secrets;
 mod signals;
@@ -117,6 +118,7 @@ impl Ended {
 pub struct AccountFamily {
     shared: Arc<Shared>,
     api: Arc<AccountApi>,
+    account: Arc<Account>,
 }
 
 impl AccountFamily {
@@ -141,7 +143,7 @@ impl AccountFamily {
             version: deps.surfaces.shells().surfaces.version.clone(),
             transactions: deps.transactions.clone(),
         };
-        let ports = Arc::new(Account {
+        let account = Arc::new(Account {
             shared: shared.clone(),
             counted: ProcessCounter::default(),
             windows: StoreWindows::new(&deps.persistence),
@@ -151,8 +153,15 @@ impl AccountFamily {
                 &deps.handles,
             ),
         });
-        let api = Arc::new(AccountApi { services, ports });
-        Arc::new(AccountFamily { shared, api })
+        let api = Arc::new(AccountApi {
+            services,
+            ports: account.clone(),
+        });
+        Arc::new(AccountFamily {
+            shared,
+            api,
+            account,
+        })
     }
 
     async fn serve(self: Arc<Self>, request: Request) -> Response {
@@ -201,6 +210,17 @@ impl AccountFamily {
 impl Family for AccountFamily {
     fn name(&self) -> &'static str {
         "account"
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        name == "person-doors"
+    }
+
+    fn admin(
+        &self,
+        asked: &sts_mgmt_api::families::Asked<'_>,
+    ) -> Option<sts_mgmt_api::setup::Answered> {
+        self.account.done_to_a_person(asked)
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

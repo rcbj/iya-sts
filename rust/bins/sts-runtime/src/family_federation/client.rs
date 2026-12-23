@@ -5,10 +5,11 @@
 //! page, a sign-in the partner starts (`initiateLoginEndpoint()`), and the
 //! registration (`ensureRegistered()`).
 //!
-//! **A CLIENT IS REGISTERED ONCE**, by one request of one node, under a
-//! claim; another that needs it waits for that one. The call changes
-//! something at the partner, so it is made in no unit of work, and what came
-//! of it is written at once: the request it was made for may still fail.
+//! **A CLIENT IS REGISTERED ONCE**: a row says that it is being done, and
+//! another request that needs it waits for that one. Two nodes that did not
+//! see each other's row are told apart by a claim when the client is
+//! written, and the second's is deleted at the partner. The call is made
+//! with nothing held, not even that claim (`remote_intents.rs`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,7 +27,7 @@ use sts_federation::relying::client::{self, Registered};
 use sts_federation::relying::fapi::{self, Profile};
 use sts_federation::relying::flow::Flow;
 use sts_federation::relying::{Refused, Said};
-use sts_federation::{rules, surface};
+use sts_federation::{register, rules, surface};
 use sts_registers::js;
 use sts_registers::people::encode_uri_component;
 use tokio::runtime::Handle;
@@ -35,9 +36,31 @@ use super::dial::Dial;
 use super::keys::NotDone;
 use super::ports::{relationship, Rules};
 use super::{failed, Federation, Step, Turn, Turns};
+use crate::let_go::while_nothing_is_held;
+use crate::remote_intents::{Act, NotSettled, Recovered, Told};
 
 const FOUND: &str = "webfinger";
 const CLAIM: &str = "federation_sp.registration";
+/// `REGISTRATION_INTENT`.
+const REGISTRATION: &str = "federation.registration";
+/// What a registration is made from: a relationship that says something else
+/// by the time the partner has answered does not take the client.
+const RELIED_ON: [&str; 7] = [
+    "fedRole",
+    "fedProtocol",
+    "fedPeer",
+    "fedDiscovery",
+    "fedRegister",
+    "fedClientId",
+    "fedRegisteredIssuer",
+];
+
+/// Why there is no client.
+enum NotMade {
+    /// Another request is at it.
+    Busy,
+    Done(NotDone),
+}
 
 fn said(key: &'static str) -> Said {
     Said::Message(key, Vec::new())
@@ -257,6 +280,7 @@ pub(super) fn unusable(code: ErrorCode, why: String) -> Box<Refused> {
 }
 
 /// One registration to be made.
+#[derive(Clone)]
 struct Asked {
     url: String,
     issuer: String,
@@ -397,30 +421,18 @@ impl Federation {
             signing,
             turns: forced.unwrap_or(Turns::Taken),
         };
-        if forced.is_some() {
-            return self.registers(rt, id, asked);
-        }
-        let replaced = if here { held } else { "" };
-        let once =
-            [id, asked.issuer.as_str(), replaced, asked.signing.as_str()]
-                .join("\n");
-        let claims = &self.shared.deps.claims;
-        let here = realm::current_id();
-        let ttl = surface::number("REGISTRATION_CLAIM_MS");
-        let claim = match rt.block_on(claims.claim(CLAIM, &once, &here, ttl)) {
-            Ok(claim) => claim,
-            Err(ClaimRefused::Store(why)) => {
-                return Err(no(
-                    codes::STS_FED_0271,
-                    format!(
-                        "Whether another request is registering this \
-                         relationship could not be asked: {why}"
-                    ),
-                ))
-            }
-            Err(ClaimRefused::Held) => {
+        // An administrator's replaces whatever client is held.
+        let replaced = match forced {
+            Some(_) => record.trimmed("fedClientId"),
+            None if here => held,
+            None => "",
+        };
+        match self.registers(rt, record, &asked, replaced) {
+            Ok(made) => Ok(made),
+            Err(NotMade::Done(why)) => Err(why),
+            Err(NotMade::Busy) => {
                 let made = self.awaited(rt, id, &asked, replaced);
-                return made.ok_or_else(|| {
+                made.ok_or_else(|| {
                     no(
                         codes::STS_FED_0271,
                         format!(
@@ -430,14 +442,9 @@ impl Federation {
                             asked.issuer
                         ),
                     )
-                });
+                })
             }
-        };
-        let done = self.registers(rt, id, asked);
-        if done.is_err() {
-            rt.block_on(claims.release(&claim.handle));
         }
-        done
     }
 
     // `awaitRegistration()`: the client another request is getting. One of
@@ -480,16 +487,26 @@ impl Federation {
         })
     }
 
-    // `registerAt()`, in no unit of work.
+    // `registerAt()`. An administrator's request lets go of what it holds
+    // itself; a sign-in's may still fail, and what is registered is kept
+    // all the same, so that is done apart from it.
     fn registers(
         self: &Arc<Self>,
         rt: &Handle,
-        id: &str,
-        asked: Asked,
-    ) -> Result<Record, NotDone> {
-        let (me, id, own) = (self.clone(), id.to_string(), rt.clone());
+        record: &Record,
+        asked: &Asked,
+        replaced: &str,
+    ) -> Result<Record, NotMade> {
+        if asked.turns == Turns::Held {
+            return self.registers_now(rt, record, asked, replaced);
+        }
+        let (me, own) = (self.clone(), rt.clone());
+        let (record, asked) = (record.clone(), asked.clone());
+        let replaced = replaced.to_string();
         let work = async move {
-            tokio::task::block_in_place(|| me.registers_now(&own, &id, &asked))
+            tokio::task::block_in_place(|| {
+                me.registers_now(&own, &record, &asked, &replaced)
+            })
         };
         let _in = rt.enter();
         let one = realm::current();
@@ -498,37 +515,139 @@ impl Federation {
             realm::run(one, work),
         );
         rt.block_on(task).unwrap_or_else(|e| {
-            Err(no(codes::STS_FED_0212, format!("it was not finished: {e}")))
+            let why = format!("it was not finished: {e}");
+            Err(NotMade::Done(no(codes::STS_FED_0212, why)))
         })
     }
 
     fn registers_now(
         &self,
         rt: &Handle,
-        id: &str,
+        record: &Record,
         asked: &Asked,
-    ) -> Result<Record, NotDone> {
+        replaced: &str,
+    ) -> Result<Record, NotMade> {
         let deps = &self.shared.deps;
-        let dial = Dial { deps, rt };
-        let answer = dial.register(&asked.url, &asked.metadata);
-        let made = answer.document().and_then(client::made);
-        let Some((name, secret)) = made else {
-            let what = match answer.ok {
-                true => "answered no client_id".to_string(),
-                false => format!("failed: {}", answer.why),
-            };
-            return Err(no(
-                codes::STS_FED_0212,
-                format!("The registration at {} {what}", asked.url),
-            ));
+        let act = Act {
+            kind: REGISTRATION,
+            target: record.id(),
+            data: json!({ "issuer": asked.issuer, "url": asked.url }),
+            secret: "",
+        };
+        let done = self.shared.intents.perform(
+            deps,
+            rt,
+            &act,
+            |_| {
+                let dial = Dial { deps, rt };
+                let answer = dial.register(&asked.url, &asked.metadata);
+                let text = |name: &str| js::or_empty(answer.json.get(name));
+                if let Some(made) = answer.document().and_then(client::made) {
+                    let told = Told::Done {
+                        data: json!({
+                            "clientId": made.0,
+                            "uri": text("registration_client_uri") }),
+                        secret: text("registration_access_token"),
+                    };
+                    return (told, Ok(made));
+                }
+                let told = match (answer.undone, answer.status) {
+                    (true, _) => Told::Nothing,
+                    (false, 0) => Told::failed(None),
+                    (false, status) => Told::failed(Some(status)),
+                };
+                let what = match answer.ok {
+                    true => "answered no client_id".to_string(),
+                    false => format!("failed: {}", answer.why),
+                };
+                let why = format!("The registration at {} {what}", asked.url);
+                (told, Err(no(codes::STS_FED_0212, why)))
+            },
+            |_, made| match made {
+                Ok(made) => self.settled(rt, record, asked, replaced, &made),
+                Err(why) => Ok(Err(why)),
+            },
+        );
+        let made = match done {
+            Ok(Ok(made)) => made,
+            Ok(Err(why)) => return Err(NotMade::Done(why)),
+            Err(NotSettled::Refused(why)) => return Err(why),
+            Err(NotSettled::Busy(why)) => {
+                tracing::debug!("federation: not registered now: {why}");
+                return Err(NotMade::Busy);
+            }
+            Err(NotSettled::NotSent(why)) => {
+                return Err(NotMade::Done(no(why.code, why.why)))
+            }
+            Err(NotSettled::NotStored(code, why)) => {
+                let why = format!(
+                    "The partner registered this service, and that could \
+                     not be recorded, so it is undone there: {why}"
+                );
+                return Err(NotMade::Done(no(code, why)));
+            }
+        };
+        self.registered.notify_waiters();
+        tracing::info!(
+            "federation: {} registered itself at {} as {}.",
+            record.id(),
+            asked.issuer,
+            made.text("fedClientId")
+        );
+        Ok(made)
+    }
+
+    // `settleRegistration()`: the client on the relationship, all three
+    // fields or none, where the relationship is still the one that was
+    // registered and no other request's client is on it. A refusal has the
+    // client deleted at the partner.
+    fn settled(
+        &self,
+        rt: &Handle,
+        record: &Record,
+        asked: &Asked,
+        replaced: &str,
+        (name, secret): &(String, String),
+    ) -> Result<Result<Record, NotDone>, NotMade> {
+        let id = record.id();
+        let once = [id, &asked.issuer, replaced, &asked.signing].join("\n");
+        let claims = &self.shared.deps.claims;
+        let here = realm::current_id();
+        let ttl = surface::number("REGISTRATION_CLAIM_MS");
+        // An administrator may register again and again; a sign-in's
+        // registration is made once, whichever node it is made by.
+        let claim = if asked.turns == Turns::Held {
+            None
+        } else {
+            let claimed = rt.block_on(claims.claim(CLAIM, &once, &here, ttl));
+            Some(claimed.map_err(|refused| match refused {
+                // Another node was as quick, and its client is the one.
+                ClaimRefused::Held => NotMade::Busy,
+                ClaimRefused::Store(why) => {
+                    NotMade::Done(no(codes::STS_FED_0271, why))
+                }
+            })?)
         };
         let writes = [
             ("fedClientId", name.as_str()),
             ("fedClientSecret", secret.as_str()),
             ("fedRegisteredIssuer", asked.issuer.as_str()),
         ];
-        // All three, or none: a client without its secret is no client.
+        let relied = |record: &Record| {
+            RELIED_ON.map(|name| record.text(name).to_string())
+        };
         let written = self.registered_in(asked.turns, |register| {
+            let now = relationship(&self.shared, id);
+            if now.as_ref().map(relied) != Some(relied(record)) {
+                return Err(register::Refused {
+                    code: codes::STS_FED_0271,
+                    errors: vec![format!(
+                        "The relationship {id} was changed while the \
+                         partner registered this service, so its client was \
+                         not kept. Try again."
+                    )],
+                });
+            }
             let mut last = None;
             for (field, value) in writes {
                 last = Some(register.update(id, field, value, How::Set)?);
@@ -537,22 +656,26 @@ impl Federation {
         });
         let record = match written {
             Ok(Some(done)) => done.record,
-            Ok(None) => return Err(no(codes::STS_FED_0212, "nothing to do")),
-            Err((_, why)) => {
-                tracing::error!(
-                    "{}federation: {} registered this service as {name}, \
-                     and nothing here uses that client: remove it there.",
-                    sts_core::log::tag(codes::STS_FED_0212),
-                    asked.issuer
-                );
-                return Err(no(
+            Ok(None) => {
+                let why = no(codes::STS_FED_0212, "nothing to do");
+                return Err(NotMade::Done(why));
+            }
+            Err((code, why)) => {
+                if let Some(claim) = claim {
+                    rt.block_on(claims.release(&claim.handle));
+                }
+                let why = why.join(" ");
+                if code == codes::STS_FED_0271 {
+                    return Err(NotMade::Done(no(code, why)));
+                }
+                return Err(NotMade::Done(no(
                     codes::STS_FED_0212,
                     format!(
                         "The partner registered this service as \"{name}\", \
-                         and it could not be written to the relationship: {}",
-                        why.join(" ")
+                         and it could not be written to the relationship: \
+                         {why}"
                     ),
-                ));
+                )));
             }
         };
         self.stores.note_registered(
@@ -565,12 +688,78 @@ impl Federation {
                 adopted: false,
             },
         );
-        self.registered.notify_waiters();
-        tracing::info!(
-            "federation: {id} registered itself at {} as {name}.",
-            asked.issuer
+        Ok(Ok(record))
+    }
+
+    /// What undoes a registration nobody recorded.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn define_undoing(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        self.shared.intents.define(
+            REGISTRATION,
+            REGISTRATION,
+            "The registration of a federation relationship at its partner",
+            move |rt, row, token| match me.upgrade() {
+                Some(fed) => fed.recover_registration(rt, row, token),
+                None => Recovered::Retry("the service is stopping".into()),
+            },
         );
-        Ok(record)
+    }
+
+    // `recoverRegistration()`: the client deleted at the partner (RFC 7592
+    // section 2.3), unless the relationship has it after all. A 404 says it
+    // is gone, and so does a 401 to a token an earlier attempt used.
+    fn recover_registration(
+        &self,
+        rt: &Handle,
+        row: &Json,
+        token: &str,
+    ) -> Recovered {
+        let data = &row["data"];
+        let text = |name: &str| data[name].as_str().unwrap_or("");
+        let (client, issuer) = (text("clientId"), text("issuer"));
+        if client.is_empty() {
+            return Recovered::Abandon(format!(
+                "whether {issuer} registered this service is not known: the \
+                 call was sent and no answer was recorded. A client it made, \
+                 with no use here, is the partner's to remove"
+            ));
+        }
+        self.shared.door.refresh();
+        let id = row["target"].as_str().unwrap_or("");
+        let held = relationship(&self.shared, id);
+        if held.is_some_and(|one| one.text("fedClientId") == client) {
+            return Recovered::Done(format!(
+                "the relationship holds client {client}"
+            ));
+        }
+        if text("uri").is_empty() || token.is_empty() {
+            return Recovered::Abandon(format!(
+                "{issuer} registered this service as {client}, which nothing \
+                 here uses, and answered no RFC 7592 configuration endpoint \
+                 and token to delete it with"
+            ));
+        }
+        let deps = &self.shared.deps;
+        let answer = Dial { deps, rt }.unregister(text("uri"), token);
+        let again = row["attempts"].as_u64().unwrap_or(0) > 1;
+        let status = answer.status;
+        if answer.ok || status == 404 || (status == 401 && again) {
+            return Recovered::Done(format!(
+                "client {client} was deleted at {issuer}"
+            ));
+        }
+        let why = format!(
+            "client {client}, which nothing here uses, could not be deleted \
+             at {issuer}: {}",
+            answer.why
+        );
+        // The partner's refusal is final; an outage is not.
+        if (400..500).contains(&status) && status != 429 {
+            Recovered::Abandon(why)
+        } else {
+            Recovered::Retry(why)
+        }
     }
 
     /// `registerPartner()`: an administrator's, whatever client is held.
@@ -589,9 +778,11 @@ impl Federation {
             ));
         }
         let deps = &self.shared.deps;
-        let found = Dial { deps, rt }
-            .discovered(record, "")
-            .map_err(|(code, why)| no(code, why))?;
+        let found = while_nothing_is_held(rt, || {
+            Dial { deps, rt }.discovered(record, "")
+        })
+        .map_err(|why| no(why.code, why.why))?
+        .map_err(|(code, why)| no(code, why))?;
         let held = Some(Turns::Held);
         let done = self.ensure_registered(rt, base, record, &found, held)?;
         Ok(json!({

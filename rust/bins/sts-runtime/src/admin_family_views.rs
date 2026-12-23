@@ -824,11 +824,11 @@ pub fn scep_monitor_view(f: &Families, asked: &Asked<'_>) -> Json {
 // constants, the page's defaults and the settings block.
 //
 // `issued` and `persons`, each with its paging, search and shown rows, and
-// `tree` (`admin_pki_tree.rs`) are ported.
+// `tree` (`admin_pki_tree.rs`) and `workbench` (`admin_pki_workbench.rs`)
+// are ported.
 //
 // NOT PORTED, and absent from the answer rather than answered empty (each
 // member is optional in the model, and an empty list would say "none"):
-// `workbench` (the Certificate Workbench, `common/pki_authoring.ts`) and
 // `pinnedSigners`. A
 // post-quantum tier's `pqc` is null here (`pqcSupport.of()` is not ported;
 // a classical one is null in Node too). `revocationNote` is the sentence
@@ -1107,13 +1107,17 @@ fn residency(a: &Authority) -> Json {
 }
 
 /// Every node of the chain holding a certificate gains `pqc`
-/// (`classify()`); null for a classical key, as Node answers it.
+/// (`classify()`): its post-quantum key, null for a classical one.
 fn classify(node: &mut Json) {
     match node {
         Json::Array(items) => items.iter_mut().for_each(classify),
         Json::Object(o) => {
-            if o.contains_key("certificatePem") && !o.contains_key("pqc") {
-                o.insert("pqc".into(), Json::Null);
+            if !o.contains_key("pqc") {
+                if let Some(held) = o.get("certificatePem") {
+                    let pem = held.as_str().unwrap_or("");
+                    let marked = sts_pki::x509::details::pqc_of(pem);
+                    o.insert("pqc".into(), marked);
+                }
             }
             for (k, v) in o.iter_mut() {
                 if k != "pqc" && (v.is_object() || v.is_array()) {
@@ -1321,7 +1325,7 @@ fn issued_rows(
                           else { String::new() },
                 "assertionIssuers": issuers,
                 "registeredOwnKeys": registered_own,
-                "pqc": Json::Null,
+                "pqc": sts_pki::x509::details::pqc_of(&text(certificate)),
             }));
         }
     }

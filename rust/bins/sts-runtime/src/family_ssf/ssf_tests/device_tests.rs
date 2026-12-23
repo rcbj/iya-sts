@@ -15,7 +15,7 @@ use super::*;
 
 const NODE_DATABASES: [(&str, Database); 2] = [
     ("postgres", Database::Services),
-    ("mariadb", Database::Mariadb),
+    ("mariadb", Database::ServicesMariadb),
 ];
 
 /// A client's own certificate, and its DER.
@@ -267,7 +267,8 @@ async fn a_sign_in_is_known_by_the_devices_certificate() {
     }
 }
 
-/// Two nodes of one cluster on each database that is named.
+/// Two nodes of one cluster on each database that is named (unset: this
+/// says so and passes, unless the run requires its databases).
 async fn on_two_nodes(kind: &str, database: Database, units: bool) {
     let Some(url) = database.address() else {
         return;
@@ -383,9 +384,9 @@ async fn on_two_nodes(kind: &str, database: Database, units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_nodes_keep_one_register() {
-    for (kind, variable) in NODE_DATABASES {
+    for (kind, database) in NODE_DATABASES {
         for units in [false, true] {
-            on_two_nodes(kind, variable, units).await;
+            on_two_nodes(kind, database, units).await;
         }
     }
 }

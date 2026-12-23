@@ -23,10 +23,12 @@ use async_trait::async_trait;
 use serde_json::Value as Json;
 use sts_cluster::scheduler::{ClaimRefused, Claims};
 use sts_core::counters::{Advance, Counters};
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_store::StoreHandles;
 use sts_core::unit;
 use sts_directory::EntryExt;
 use sts_ldap::service_dn::normalize_dn;
-use sts_pap::monitor::Monitor;
+use sts_pap::monitor::{Monitor, HANDLE as COUNTS};
 use sts_pdp::ports::{Asked, Fault};
 use sts_pdp::revisions::{
     Claimed, Numbers, Recorded, Revisions, Stamps, CLAIM, COUNTER, SCOPE,
@@ -61,16 +63,34 @@ pub struct PolicyWatch {
     pub monitor: Monitor,
     runtime: Handle,
     revisions: OnceLock<(Arc<Revisions>, Arc<Shared>)>,
+    /// Tells the remote enforcement points of a realm.
+    points: OnceLock<Points>,
 }
+
+/// Given the realm that changed, and what did.
+pub type Points = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 impl PolicyWatch {
     /// Made on the runtime its tasks are to run on.
-    #[tracing::instrument(level = "debug")]
-    pub fn new() -> Arc<PolicyWatch> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn new(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+        persistence: &Arc<Persistence>,
+    ) -> Arc<PolicyWatch> {
+        let store = Arc::downgrade(persistence);
+        let others = move |realm: &str, id: &str| {
+            let store = store.upgrade();
+            let minted = store.as_ref().and_then(|store| store.minted());
+            minted.map_or_else(Vec::new, |minted| {
+                minted.fan_in().remote_rows(COUNTS, Some(realm), id)
+            })
+        };
         Arc::new(PolicyWatch {
-            monitor: Monitor::new(),
+            monitor: Monitor::declare(lifecycle, handles, Arc::new(others)),
             runtime: Handle::current(),
             revisions: OnceLock::new(),
+            points: OnceLock::new(),
         })
     }
 
@@ -90,17 +110,41 @@ impl PolicyWatch {
         }
     }
 
+    /// Every change of a repository is told to the remote points too.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_points(&self, points: Points) {
+        if self.points.set(points).is_err() {
+            tracing::warn!("xacml: the remote PEPs were connected already.");
+        }
+    }
+
     /// What a repository tells its changes to. It does not keep this alive:
     /// the numbering keeps such a repository itself.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn observer(self: &Arc<Self>) -> ChangeObserver {
         let me: Weak<PolicyWatch> = Arc::downgrade(self);
-        Arc::new(move |realm, _what| {
+        Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
                 me.soon(realm);
+                if let Some(points) = me.points.get() {
+                    points(realm, what);
+                }
             }
             Ok(())
         })
+    }
+
+    /// `settleForAnswer()`: the repository's revision once every change made
+    /// to it has one, waited for as long as a request may wait.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn settled(
+        &self,
+        realm: &str,
+    ) -> Asked<sts_pdp::revisions::Settled> {
+        match self.revisions.get() {
+            Some((revisions, _)) => revisions.settle_for_answer(realm).await,
+            None => Err(Fault("the policy numbering is not made yet".into())),
+        }
     }
 
     /// `reconcileSoon()`: what is not numbered yet is numbered once the

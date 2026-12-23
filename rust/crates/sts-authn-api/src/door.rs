@@ -879,18 +879,18 @@ impl AuthnApi {
             },
             Handler::Partners => match self.pending_of(id) {
                 Err(a) => done(a),
-                Ok(record) => {
-                    // The federation partners are the federation slice's;
-                    // with none configured fewer than two are left, and
-                    // Node sends the browser to the screen.
-                    let partners = record
-                        .get("federation")
-                        .and_then(|f| f.get("partners"))
-                        .and_then(Json::as_array)
-                        .map_or(0, Vec::len);
-                    if partners >= 2 {
-                        return Outcome::Unported("selectIdpView");
+                Ok(mut record) => {
+                    if self.signin.refresh_partners(&mut record) >= 2 {
+                        let view = self.signin.select_idp_view(call, &record);
+                        return done(Answer::json(
+                            200,
+                            json!({ "ok": true, "view": view,
+                                "csrf": self.csrf_of(&call.request),
+                                "uiLocales": text(record.get("uiLocales")) }),
+                        ));
                     }
+                    // Fewer than two are left: the screen, as the chooser's
+                    // own address sends a browser there.
                     done(Answer::json(
                         200,
                         json!({ "ok": true,
@@ -932,6 +932,7 @@ impl AuthnApi {
                     remember_browser: AuthnApi::flag_of(
                         body.get("remember_browser"),
                     ),
+                    choose_roles: AuthnApi::flag_of(body.get("choose_roles")),
                     device_fp: text(body.get("device_fp")),
                     passkey_credential: text(body.get("credential")),
                 };
@@ -1125,6 +1126,15 @@ impl AuthnApi {
                     }
                     "ignoreOffer" => {
                         self.signin.mfa_setup_act(call, id, "skip", "").await
+                    }
+                    "chooseRoles" => {
+                        let ticked = body.get("roles").and_then(Json::as_array);
+                        let ticked: Vec<String> = ticked
+                            .into_iter()
+                            .flatten()
+                            .map(|one| text(Some(one)))
+                            .collect();
+                        done(self.signin.roles_act(call, id, &ticked))
                     }
                     "registerPostLoginPasskey" => {
                         self.signin.post_login_act(call, id, "register")

@@ -68,7 +68,8 @@ pub(crate) struct Identity {
 
 /// The holder a register slot names, `person:alice:0123456789ab`
 /// (`slotHolder()`).
-fn slot_holder(slot: &str) -> Option<(&str, &str)> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn slot_holder(slot: &str) -> Option<(&str, &str)> {
     let (rest, mark) = slot.rsplit_once(':')?;
     let (kind, id) = rest.split_once(':')?;
     let marked = mark.len() == 12
@@ -88,6 +89,13 @@ pub(super) fn common_name(leaf: &Entry) -> String {
         .find(|ava| ava.kind.eq_ignore_ascii_case("CN"))
         .map(|ava| ava.value)
         .unwrap_or_default()
+}
+
+/// The first common name of a certificate's subject, empty where it has
+/// none or cannot be read.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn common_name_of(der: &[u8]) -> String {
+    Entry::from_der(der).map_or(String::new(), |leaf| common_name(&leaf))
 }
 
 /// The people and the applications a certificate names.

@@ -540,15 +540,14 @@ impl Clients for RegisterClients {
             "authorization_details_types":
                 values_of(fields.get("oauthAuthorizationDetailsTypes")),
         });
-        // Where a sign-out tells this client, and whether it wants to be
-        // told which session ended.
-        for (member, attribute) in [
+        // Where a sign-out tells it, by either channel.
+        for (member, field) in [
             ("frontchannel_logout_uri", "oauthFrontchannelLogoutUri"),
             ("backchannel_logout_uri", "oauthBackchannelLogoutUri"),
         ] {
-            config[member] = text(fields, attribute);
+            config[member] = text(fields, field);
         }
-        for (member, attribute) in [
+        for (member, field) in [
             (
                 "frontchannel_logout_session_required",
                 "oauthFrontchannelLogoutSessionRequired",
@@ -558,7 +557,7 @@ impl Clients for RegisterClients {
                 "oauthBackchannelLogoutSessionRequired",
             ),
         ] {
-            config[member] = flag(fields, attribute);
+            config[member] = flag(fields, field);
         }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".

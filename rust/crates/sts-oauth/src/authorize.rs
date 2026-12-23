@@ -280,13 +280,15 @@ pub trait GatedScopes: Send + Sync {
     fn asks_for_gated(&self, scope: &str) -> bool;
     /// Whether the scope names anything this subject's roles decide.
     fn asks_for(&self, scope: &str, subject: &IssuanceSubject) -> bool;
-    /// `{ scope, emptied, why }` for that subject.
+    /// `{ scope, emptied, why }` for that subject. `session_id` is the
+    /// sign-on session whose chosen dynamic roles count, or empty.
     fn narrow(
         &self,
         scope: &str,
         subject: &IssuanceSubject,
         client_id: &str,
         grant: &str,
+        session_id: &str,
     ) -> Json;
     /// `rolePermissions.noteConsoleSignIn(person, {clientId, amr,
     /// signInAuthority})`: THE BOOTSTRAP ADMINISTRATOR'S CLAIM (#446),
@@ -318,6 +320,7 @@ impl GatedScopes for NoGatedScopes {
         &self,
         scope: &str,
         _: &IssuanceSubject,
+        _: &str,
         _: &str,
         _: &str,
     ) -> Json {
@@ -919,12 +922,32 @@ impl AuthorizationEndpoint {
             && a.fragment() == b.fragment()
     }
 
+    fn on(&self, setting: &str) -> bool {
+        self.settings.value_of(setting).as_bool()
+    }
+
+    /// `pushedRedirectRelaxed()`: the address was let through at the push,
+    /// on a credential that verified, and the setting still says so.
+    fn pushed_redirect_relaxed(&self, ask: &AuthorizeAsk) -> bool {
+        let Some(pushed) = ask
+            .jar
+            .as_ref()
+            .and_then(|j| j.pushed.as_ref().filter(|_| j.source == "par"))
+        else {
+            return false;
+        };
+        pushed["clientAuthenticated"] == json!(true)
+            && pushed["redirectUriAuthenticated"] == json!(true)
+            && self.on("oauth2.parAllowUnregisteredRedirectUris")
+    }
+
     /// `vetAuthorizationRequest(req)`: the request's parameters, or the
     /// refusal and whether it is redirected.
     fn vet(
         &self,
         ask: &AuthorizeAsk,
         input: &Map<String, Json>,
+        relaxed: bool,
     ) -> Result<Accepted, Box<Refused>> {
         let refuse = |code, error, description: String| {
             Box::new((
@@ -1028,13 +1051,22 @@ impl AuthorizationEndpoint {
         if let Err((code, description)) =
             self.check_redirect_uri(&client, &client_id, &redirect_uri)
         {
-            return Err(refuse(code, "invalid_request", description));
+            // RFC 9126 section 2.4, the one way past it: the caller says
+            // that the client authenticated when it pushed.
+            if !relaxed {
+                return Err(refuse(code, "invalid_request", description));
+            }
+            tracing::info!(
+                "oauth2: client \"{client_id}\" pushed the unregistered \
+                 redirect_uri \"{redirect_uri}\" after authenticating, \
+                 which oauth2.parAllowUnregisteredRedirectUris accepts (RFC \
+                 9126 section 2.4)."
+            );
         }
         // A REDIRECT URI VERIFIED AS THE CLIENT'S OWN (Node's #26,
         // 2026-11-15): a REGISTERED client, and an address matched against
         // the URIs registered for IT — not the service-wide
-        // oauth2.redirectUris list (nor a relaxed pushed address, which
-        // this port does not make). Only this kind of address may carry an
+        // oauth2.redirectUris list, nor a relaxed pushed address. Only this kind of address may carry an
         // RFC 8707 `invalid_target` back with nobody signed in; see the
         // STS-OAUTH-0950 refusal below.
         let verified_redirect = values(client.get("redirect_uris"))
@@ -1456,13 +1488,16 @@ impl AuthorizationEndpoint {
                     self.settings.clone(),
                 )
                 .issuer_for(&ask.base);
-                match objects.resolve(
-                    &input,
-                    &client,
-                    &issuer,
-                    &ask.base,
-                    &crate::authorization_servers::current(),
-                ) {
+                match objects
+                    .resolve(
+                        &input,
+                        &client,
+                        &issuer,
+                        &ask.base,
+                        &crate::authorization_servers::current(),
+                    )
+                    .await
+                {
                     Err((code, error, description)) => {
                         tracing::info!(
                             "oauth2: an authorization request from \"{}\" \
@@ -1526,7 +1561,36 @@ impl AuthorizationEndpoint {
                 "this authorization request was not pushed, and {} says pushed authorization requests are the only means of sending one here (RFC 9126 section 4). POST the parameters to {}/oauth2/par first and send the request_uri it answers with.",
                 required_by.join(" and "), ask.base), None);
         }
-        let (q, types, client) = match self.vet(ask, &input) {
+        // ASVS 10.4.15 (#2185): details only in a pushed request, where the
+        // realm says so. `input` is the request object's parameters where
+        // one was passed by value, whose details are an array.
+        let carries_details = match input.get("authorization_details") {
+            None | Some(Json::Null) => false,
+            Some(Json::String(one)) => !one.trim().is_empty(),
+            Some(_) => true,
+        };
+        if !pushed
+            && carries_details
+            && self.on("oauth2.authorizationDetailsRequirePar")
+        {
+            return self.refuse_on(ask, &input, codes::STS_OAUTH_1015, 400, "invalid_request", &format!(
+                "this authorization request carries authorization_details and was not pushed, and oauth2.authorizationDetailsRequirePar says rich authorization requests are accepted only through pushed authorization requests (RFC 9126, RFC 9396). POST the parameters to {}/oauth2/par first and send the request_uri it answers with.",
+                ask.base), None);
+        }
+        // Pushed as plain parameters before a signed object was required.
+        if ask
+            .jar
+            .as_ref()
+            .is_some_and(|j| j.source == "par" && j.alg.is_empty())
+            && self
+                .request_objects
+                .as_ref()
+                .is_some_and(|o| o.signed_required(&client))
+        {
+            return self.refuse_on(ask, &input, codes::STS_OAUTH_0426, 400, "invalid_request", "this request_uri was pushed as plain parameters, and a signed request object is required here now (RFC 9101 section 10.5, RFC 9126 sections 2.3 and 7.4). Push the request again as a signed `request`.", None);
+        }
+        let relaxed = self.pushed_redirect_relaxed(ask);
+        let (q, types, client) = match self.vet(ask, &input, relaxed) {
             Ok(v) => v,
             Err(e) if e.0.is_none() || !e.1.redirect => {
                 let v = e.1;
@@ -1988,6 +2052,7 @@ impl AuthorizationEndpoint {
             signer.as_ref(),
             fields,
             &registered,
+            crate::token_algorithms::response_default(&self.settings),
             &ask.base,
             client_id,
             ((self.now_ms)() / 1000.0).floor() as i64,
@@ -2285,10 +2350,32 @@ impl AuthorizationEndpoint {
             return self.fail(ask, &q, session.is_some(), codes::STS_OAUTH_0567, "login_required",
                 "The id_token_hint names a different person from the one signed in here, and prompt=none forbids asking them to sign in (OIDC Core section 3.1.2.1).").await;
         }
+        let prompt_none = prompt.iter().any(|p| p == "none");
+        // A REQUIRED DYNAMIC ROLE THE SESSION CHOSE NOTHING FOR (#1072):
+        // single sign-on carries no new choice, so the person signs in
+        // again, where the role step is drawn; prompt=none cannot ask.
+        let role_owed = !prompt.iter().any(|p| p == "login")
+            && session.as_ref().is_some_and(|held| {
+                self.issuance.role_choice_owed(held, &client_id)
+            });
+        if role_owed && prompt_none {
+            return self
+                .fail(
+                    ask,
+                    &q,
+                    session.is_some(),
+                    codes::STS_XACML_0333,
+                    "interaction_required",
+                    "This application needs the person to choose a role when \
+                     they sign in, and prompt=none forbids asking (OIDC Core \
+                     section 3.1.2.6).",
+                )
+                .await;
+        }
         let force =
             prompt.iter().any(|p| p == "login" || p == "select_account")
-                || hint_mismatch;
-        let prompt_none = prompt.iter().any(|p| p == "none");
+                || hint_mismatch
+                || role_owed;
         // RFC 9470 (`step_up.ts`): acr_values, max_age and an essential acr
         // claims request — or the client's registered defaults — asked of
         // the session. Unmet with prompt=none, or again after the sign-in
@@ -2983,6 +3070,7 @@ impl AuthorizationEndpoint {
                 },
                 &client_id,
                 "authorization_code",
+                &session_id,
             );
             if narrowed.get("emptied") == Some(&Json::Bool(true)) {
                 return back(
@@ -3475,6 +3563,35 @@ impl AuthorizationEndpoint {
                 "The client \"{}\" is not registered in this realm. In product mode this authorization server serves only a client registered ahead of time (the console, /admin-api, RFC 7591, an LDAP add under ou=applications or an OpenID Federation); one that was only seen is not registered.",
                 client_id), codes::STS_OAUTH_0947);
         }
+        // THE PUSH LIMIT, section 2.3's 429: every push is counted, refused
+        // or not, because each one that succeeds holds a row. The address's
+        // is ten times the client's, so that one address serving several
+        // clients is not one client's allowance.
+        if let Some(limits) = tokens.limits.as_ref() {
+            let per_client = self
+                .settings
+                .value_of("oauth2.parRequestsPerMinute")
+                .as_int()
+                .max(1);
+            let address = ask.request.address.as_str();
+            let realm = sts_core::realm::current_id();
+            let realm = if realm.is_empty() { "default" } else { &realm };
+            if let Some(limited) = limits
+                .attempt_within(
+                    &format!("par-push:{realm}"),
+                    address,
+                    &format!("{client_id}|{address}"),
+                    (per_client, per_client.saturating_mul(10)),
+                )
+                .await
+            {
+                let mut a = refuse(429, "invalid_request", &format!(
+                    "Too many pushed authorization requests from client \"{}\" at this address (oauth2.parRequestsPerMinute; RFC 9126 section 2.3). {}",
+                    client_id, limited.detail), codes::STS_OAUTH_0407);
+                a.set("Retry-After", &limited.retry_after_s.to_string());
+                return a;
+            }
+        }
         // --- 3. A DPoP PROOF, checked against THIS endpoint's URL.
         let mut dpop_jkt = String::new();
         if dpop.is_some() {
@@ -3603,13 +3720,23 @@ impl AuthorizationEndpoint {
             }
             params.insert("dpop_jkt".into(), json!(dpop_jkt));
         }
-        let q = match self.vet(ask, &params) {
+        let relax =
+            authenticated && self.on("oauth2.parAllowUnregisteredRedirectUris");
+        let q = match self.vet(ask, &params, relax) {
             Ok((q, _, _)) => q,
             Err(e) => {
                 let v = e.1;
                 return refuse(400, v.error, &v.description, v.code);
             }
         };
+        let redirect_relaxed = relax
+            && self
+                .check_redirect_uri(
+                    &registered,
+                    &client_id,
+                    &s(q.get("redirect_uri")),
+                )
+                .is_err();
         let asked = q.get("authorization_details");
         if let Err((code, why)) = tokens.rich().parse(asked, &client_id) {
             return refuse(400, "invalid_authorization_details", &why, code);
@@ -3636,7 +3763,7 @@ impl AuthorizationEndpoint {
             source: source.into(),
             alg,
             dpop_jkt,
-            redirect_relaxed: false,
+            redirect_relaxed,
         }) {
             Err((code, error, description)) => {
                 refuse(503, error, &description, code)

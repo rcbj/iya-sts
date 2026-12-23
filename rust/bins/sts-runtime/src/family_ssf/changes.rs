@@ -15,7 +15,7 @@
 //! changes of one account wait in a line, and one task at a time works on
 //! it; those of different accounts are worked on side by side.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexSet;
@@ -37,6 +37,7 @@ use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
+use sts_store::StoredEntry;
 use tokio::runtime::Handle;
 
 use super::claims::{releases, FanOut, Members};
@@ -54,16 +55,16 @@ const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
 enum Due {
     Credential(Json),
     Compromised(Json),
-    Device(Json),
-    SessionsRevoked(Json),
+    ChangeRequired(Json),
+    Recovery(Json),
     Certificate(Json),
+    Grant(Box<EndedGrant>),
     ApplicationRemoved {
         identifier: String,
         dn: String,
     },
-    ChangeRequired(Json),
-    Recovery(Json),
-    Grant(Box<EndedGrant>),
+    Device(Json),
+    SessionsRevoked(Json),
     Withdrawn(Withdrawn),
     Entry(Written),
     Members(Arc<Members>),
@@ -94,10 +95,10 @@ impl Due {
         match self {
             Due::Credential(change)
             | Due::Compromised(change)
-            | Due::Device(change)
-            | Due::SessionsRevoked(change)
             | Due::ChangeRequired(change)
             | Due::Recovery(change)
+            | Due::Device(change)
+            | Due::SessionsRevoked(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -194,7 +195,7 @@ impl Here {
         });
     }
 
-    // An act of RISC's, as its own notice says it.
+    // An account's event of RISC, as `account_signals.ts` raises it.
     fn raised(
         &self,
         rt: &Handle,
@@ -243,7 +244,8 @@ impl Here {
                 self.raised(rt, &credential_compromised(&object(notice)))
             }
             Due::ChangeRequired(notice) => {
-                self.raised(rt, &credential_change_required(&object(notice)))
+                let raised = credential_change_required(&object(notice));
+                self.raised(rt, &raised)
             }
             Due::Recovery(notice) => {
                 self.raised(rt, &recovery_activated(&object(notice)))
@@ -293,7 +295,8 @@ impl Here {
 }
 
 // `certificateIdentifiers(pem)`: '' all three for what is no certificate.
-fn names_in(pem: &str) -> CertificateNames {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn names_in(pem: &str) -> CertificateNames {
     if pem.is_empty() {
         return CertificateNames::default();
     }
@@ -323,6 +326,25 @@ fn failed(why: &StoreError) {
 /// The listener. It holds the family weakly: the family holds the
 /// registers that speak to it.
 struct Hearing(Weak<Ssf>);
+
+// Whether a write changed what makes a person a service account and nothing
+// else: `writeServiceAccount()`'s, which is no act upon the account.
+fn only_designated(was: &StoredEntry, is: &StoredEntry) -> bool {
+    let own = |name: &str| name.starts_with("stsserviceaccount");
+    // Its class goes with it, and the time of the write.
+    let with_it =
+        |name: &str| name == "objectclass" || name == "modifytimestamp";
+    let part = |entry: &StoredEntry, wanted: &dyn Fn(&str) -> bool| {
+        entry
+            .attributes
+            .iter()
+            .map(|(name, values)| (name.to_lowercase(), values.clone()))
+            .filter(|(name, _)| wanted(name))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let rest = |name: &str| !own(name) && !with_it(name);
+    part(was, &own) != part(is, &own) && part(was, &rest) == part(is, &rest)
+}
 
 impl Hearing {
     // The people among the entries one step wrote. An entry gone and the
@@ -364,6 +386,8 @@ impl Hearing {
             }
             let write = match (&one.before, &one.after) {
                 (None, Some(_)) => Write::Created,
+                // `writeServiceAccount()` tells no observer.
+                (Some(was), Some(is)) if only_designated(was, is) => continue,
                 (Some(_), Some(_)) => Write::Updated,
                 (Some(_), None) => Write::Deleted,
                 (None, None) => continue,
@@ -445,10 +469,10 @@ impl Listener for Hearing {
             }
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
-            Change::Device(notice) => Due::Device(notice),
-            Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
+            Change::Device(notice) => Due::Device(notice),
+            Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
             Change::Certificate(change) => Due::Certificate(change),
             Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {

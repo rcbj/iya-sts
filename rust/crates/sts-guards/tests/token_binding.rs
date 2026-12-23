@@ -28,10 +28,6 @@ const VERIFIES: &[(&str, &str)] = &[
          from an authenticated requester (the token exchange's case)",
     ),
     (
-        "bins/sts-runtime/src/family_gnap/service.rs|id_token",
-        "the ID Token GNAP has just made, to record it",
-    ),
-    (
         "bins/sts-runtime/src/family_gnap/service.rs|verify_own_id_token",
         "an ID Token a client presents as an assertion",
     ),
@@ -66,6 +62,16 @@ const VERIFIES: &[(&str, &str)] = &[
     (
         "crates/sts-oauth/src/introspection.rs|revoke_request",
         "revoked, and opens nothing",
+    ),
+    (
+        "crates/sts-oauth/src/software_statement.rs|describe",
+        "whether a stored statement still verifies: yes or no is used, and \
+         no claim",
+    ),
+    (
+        "crates/sts-oauth/src/software_statement.rs|own",
+        "a software statement, whose `typ` is asked before its signature, \
+         and then nbf and exp",
     ),
     (
         "crates/sts-oauth/src/token_endpoint.rs|refresh_grant",

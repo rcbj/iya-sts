@@ -19,10 +19,13 @@
 //     no refusal naming an error code;
 //   * `tests/cookie_wire.js` (#1441): in product over TLS a cookie leaves
 //     as `__Host-`, a request's `__Host-` cookie arrives under its inside
-//     name and an unprefixed one is dropped; in development neither;
+//     name and an unprefixed one is dropped; in development neither; and
+//     requests to the two realms on ONE connection, HTTP/1.1 kept open and
+//     HTTP/2, each keep their own realm's (#444: the rules are the
+//     request's realm's, not the listener's);
 //   * `tests/qualys_hardening.js` (2026-11-10): Permissions-Policy on every
 //     answer, a narrowed policy on a JSON answer and the base one on a page,
-//     COOP and CORP on the three static applications and on nothing else,
+//     COOP and CORP on the three static applications, the front door's,
 //     the branding preview's form, the four sentences that refuse without
 //     repeating the probe (SAML's in product), and the switched-off VC
 //     API's 501 audited `refused`;
@@ -44,6 +47,8 @@
 // ---------------------------------------------------------------------------
 
 const assert = require("assert");
+const http2 = require("http2");
+const https = require("https");
 const names = require("./random_username.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -327,6 +332,141 @@ async function sectionCookies() {
   log.debug("Leaving sectionCookies().");
 }
 
+// One GET on a connection of `agent`: the HSTS header, whether the session
+// cookie is `__Host-`, and the port it left from.
+function onAgent(agent, path) {
+  log.debug("Entering onAgent().");
+  log.debug("Leaving onAgent().");
+  return new Promise(function (resolve, reject) {
+    const r = https.request(new URL(base + path), { agent: agent,
+      rejectUnauthorized: false }, function (answer) {
+      const from = r.socket.localPort;
+      answer.resume();
+      answer.on("error", reject);
+      answer.on("end", function () {
+        resolve(wireOf(answer.headers, from));
+      });
+    });
+    r.on("error", reject);
+    r.end();
+  });
+}
+
+function wireOf(headers, from) {
+  log.debug("Entering wireOf().");
+  const session = [].concat(headers["set-cookie"] || []).filter(
+    function (line) {
+      return /^(__Host-)?sts_session=/.test(line);
+    })[0] || "";
+  log.debug("Leaving wireOf().");
+  return { hsts: headers["strict-transport-security"] || "",
+           cookie: session.split("=")[0], from: from };
+}
+
+function onSession(session, path) {
+  log.debug("Entering onSession().");
+  log.debug("Leaving onSession().");
+  return new Promise(function (resolve, reject) {
+    const stream = session.request({ ":path": path });
+    let headers = {};
+    stream.on("response", function (got) {
+      headers = got;
+    });
+    stream.on("error", reject);
+    stream.on("end", function () {
+      resolve(wireOf(headers, 0));
+    });
+    stream.resume();
+    stream.end();
+  });
+}
+
+async function sectionOneConnection() {
+  log.debug("Entering sectionOneConnection().");
+  log.info("=== 4b. two realms on one connection ===");
+  if (!/^https:/.test(base)) {
+    log.info("  the service is not over TLS here: nothing to ask.");
+    log.debug("Leaving sectionOneConnection(). No TLS.");
+    return;
+  }
+  const order = [PROD, DEV, DEV, PROD, PROD, DEV];
+  const paths = order.map(function (realm) {
+    return "/realm/" + realm + "/admin";
+  });
+  const each = function (answers) {
+    answers.forEach(function (one, i) {
+      const product = order[i] === PROD;
+      assert.strictEqual(one.hsts, product ? HSTS : "", "answer " + i);
+      assert.strictEqual(one.cookie,
+        product ? "__Host-sts_session" : "sts_session", "answer " + i);
+    });
+  };
+  const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
+  const kept = [];
+  try {
+    for (const path of paths) {
+      kept.push(await onAgent(agent, path));
+    }
+  } finally {
+    agent.destroy();
+  }
+  check("on one HTTP/1.1 connection each answer has its realm's HSTS and " +
+        "cookie name", function () {
+    each(kept);
+    assert.strictEqual(new Set(kept.map(function (one) {
+      return one.from;
+    })).size, 1, "one connection");
+  });
+  const session = http2.connect(base, { rejectUnauthorized: false });
+  let answers = [];
+  try {
+    const failed = new Promise(function (resolve, reject) {
+      session.on("error", reject);
+    });
+    answers = await Promise.race([failed, Promise.all(
+      paths.map(function (path) {
+        return onSession(session, path);
+      }))]);
+  } finally {
+    session.close();
+  }
+  check("and on one HTTP/2 connection, all of them at once", function () {
+    each(answers);
+  });
+  log.debug("Leaving sectionOneConnection().");
+}
+
+// The address the audit log records is worked out by the realm's rules: a
+// product realm believes X-Forwarded-For only from a proxy its ranges name
+// (none here), a development realm whenever `global.trustProxy` is on.
+async function sectionRecordedAddress() {
+  log.debug("Entering sectionRecordedAddress().");
+  log.info("=== 4c. the address the audit log records ===");
+  const claimed = "203.0.113.77";
+  const recorded = {};
+  for (const realm of [PROD, DEV]) {
+    await ok(base + "/realm/" + realm + "/admin-api/config/set",
+             { key: "global.trustProxy", value: true }, "trusted a proxy");
+    const path = "/recorded-address-" + STAMP;
+    await send(base + "/realm/" + realm + path,
+               { headers: { "X-Forwarded-For": claimed } });
+    const row = (await auditRows(realm, "")).filter(function (one) {
+      return String(one.target).indexOf(path) >= 0;
+    })[0];
+    assert.ok(row, "the request to " + realm + " is in its audit log");
+    recorded[realm] = row.address;
+  }
+  check("a forwarded address nothing vouches for is not recorded in product",
+        function () {
+    assert.ok(recorded[PROD]);
+    assert.notStrictEqual(recorded[PROD], claimed);
+  });
+  check("and is in development, with the proxy trusted", function () {
+    assert.strictEqual(recorded[DEV], claimed);
+  });
+  log.debug("Leaving sectionRecordedAddress().");
+}
+
 async function sectionQualys() {
   log.debug("Entering sectionQualys().");
   log.info("=== 5. what the Qualys scan asked for ===");
@@ -385,12 +525,13 @@ async function sectionQualys() {
     });
   }
   const front = await send(base + "/realm/" + DEV + "/");
-  check("a surface not asked to be isolated (the front door) answers neither",
+  check("any other page (the front door) answers the defaults of #2181",
         function () {
     assert.strictEqual(front.status, HttpStatus.OK);
-    assert.strictEqual(front.headers.get("cross-origin-opener-policy"), null);
-    assert.strictEqual(front.headers.get("cross-origin-resource-policy"),
-                       null);
+    assert.strictEqual(header(front, "cross-origin-opener-policy"),
+                       "same-origin");
+    assert.strictEqual(header(front, "cross-origin-resource-policy"),
+                       "same-site");
   });
   const probes = [
     [DEV, "/account-api/locale?%22%3E%3Cscript%3Ealert(81)%3C/script%3E=",
@@ -517,6 +658,8 @@ async function test() {
   await sectionCharset();
   await sectionCrossSite();
   await sectionCookies();
+  await sectionOneConnection();
+  await sectionRecordedAddress();
   await sectionQualys();
   await sectionBodies();
   await sectionHealth();

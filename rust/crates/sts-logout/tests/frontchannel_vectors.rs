@@ -13,20 +13,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use sts_logout::frontchannel::FrontchannelLogout;
+use sts_logout::frontchannel::{FrontChannel, Registered};
 use sts_logout::ports::FrontChannelPort;
-use sts_oauth::clients::Clients;
-use sts_oauth::logout_endpoint::LogoutChannels;
 
 struct Table(Value);
 
-impl Clients for Table {
+impl Registered for Table {
     fn client_config_of(&self, client_id: &str) -> Value {
         self.0[client_id].clone()
-    }
-
-    fn declared_flows_of(&self, _client_id: &str) -> Option<Value> {
-        None
     }
 }
 
@@ -43,7 +37,7 @@ fn the_fan_out_is_nodes() {
     };
     let settings =
         sts_core::settings::Settings::new(json!({}), Default::default());
-    let made = FrontchannelLogout {
+    let made = FrontChannel {
         settings: Arc::new(settings),
         clients: Arc::new(Table(node["clients"].clone())),
     };
@@ -52,7 +46,7 @@ fn the_fan_out_is_nodes() {
     assert!(sessions.len() > 10);
     for one in sessions {
         let session = &one["session"];
-        let rows = FrontChannelPort::notifications_for(&made, session, issuer);
+        let rows = made.notifications_for(session, issuer);
         assert_eq!(json!(made.clients_of(session)), one["clients"]);
         assert_eq!(json!(rows), one["rows"], "{session}");
         assert_eq!(json!(made.render(&rows)), one["html"], "{session}");

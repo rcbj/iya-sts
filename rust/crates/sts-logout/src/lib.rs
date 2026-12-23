@@ -37,6 +37,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backchannel;
+pub mod channels;
+pub mod codes;
 pub mod document;
 pub mod door;
 pub mod families;

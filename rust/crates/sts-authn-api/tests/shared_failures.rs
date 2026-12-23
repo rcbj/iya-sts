@@ -89,6 +89,7 @@ async fn node(
     let stack = SignInStack::declare(RuntimeParts {
         authenticators: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         risk: None,
+        backchannel: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate::Gate::Everybody),

@@ -9,8 +9,8 @@
 //! as at the token endpoint, exactly one hint resolved to a person,
 //! `binding_message`, `user_code`, `requested_expiry`,
 //! `client_notification_token` and `request_context` checked, and the
-//! request written in Node's row, so the person's approval (Node's
-//! `/account-api`) and a ping or push (Node's queue) follow it.
+//! request written in Node's row; and the tokens of an approved PUSH
+//! (`cibaPushTokens()`, section 10.3.1), which no request asks for.
 //!
 //! NOT HERE, and what this answers meanwhile: a SIGNED request (section
 //! 7.1.1, `cibaSignedRequest()`) is refused `STS-OAUTH-0643` — the request
@@ -115,32 +115,94 @@ impl TokenEndpoint {
                 "The tokens for this request have already been issued.",
             );
         }
-        let plan = &record["grantManagement"];
-        let approval = &record["approval"];
         let opts = Mint {
             jkt: issuing.dpop_jkt.clone(),
-            sub: s(user.get("sub")),
-            username: s(user.get("username")),
-            user,
-            client_id,
-            scope: if plan.is_object() {
-                s(plan.get("scope"))
-            } else {
-                s(record.get("scope"))
-            },
-            auth_time: crate::js::to_number(&approval["authTime"]),
-            amr: approval.get("amr").cloned().unwrap_or(Json::Null),
-            acr: approval
-                .get("acr")
-                .filter(|a| crate::js::truthy(Some(a)))
-                .cloned()
-                .unwrap_or(Json::Null),
-            session_id: s(approval.get("sessionId")),
-            grant: "ciba".into(),
-            with_refresh: true,
-            ..Mint::default()
+            ..mint_of(&record, user)
         };
         self.respond(self.issue(issuing, opts).await)
+    }
+}
+
+/// What an approved request is issued as.
+fn mint_of(record: &Json, user: Json) -> Mint {
+    let plan = &record["grantManagement"];
+    let approval = &record["approval"];
+    Mint {
+        sub: s(user.get("sub")),
+        username: s(user.get("username")),
+        user,
+        client_id: s(record.get("clientId")),
+        scope: if plan.is_object() {
+            s(plan.get("scope"))
+        } else {
+            s(record.get("scope"))
+        },
+        auth_time: crate::js::to_number(&approval["authTime"]),
+        amr: approval.get("amr").cloned().unwrap_or(Json::Null),
+        acr: approval
+            .get("acr")
+            .filter(|a| crate::js::truthy(Some(a)))
+            .cloned()
+            .unwrap_or(Json::Null),
+        session_id: s(approval.get("sessionId")),
+        grant: "ciba".into(),
+        with_refresh: true,
+        ..Mint::default()
+    }
+}
+
+impl crate::ciba_notices::PushTokens for TokenEndpoint {
+    /// `cibaPushTokens(record)`. Issued as a request at this endpoint would
+    /// be that proved no key: the issuance policy, the realm's sender
+    /// constraints and the client's declared grants are all asked.
+    fn push_tokens<'a>(
+        &'a self,
+        record: &'a Json,
+    ) -> super::Awaited<'a, Result<Json, String>> {
+        Box::pin(async move {
+            let user = self.people.user_for(&s(record.get("username")));
+            if s(user.get("sub")).is_empty() {
+                return Err("the person approving is no longer in the \
+                            directory"
+                    .into());
+            }
+            if record["grantManagement"].is_object() {
+                return Err("this runtime does not apply a grant plan".into());
+            }
+            let client = super::ClientPresented {
+                client_id: s(record.get("clientId")),
+                ..super::ClientPresented::default()
+            };
+            let ask = super::TokenAsk {
+                base: s(record.get("base")),
+                ..super::TokenAsk::default()
+            };
+            let body = Map::new();
+            let issuing = Issuing {
+                ask: &ask,
+                client: &client,
+                body: &body,
+                grant: "ciba".into(),
+                // It authenticated when it made the request (section 7.1).
+                observed_authenticated: true,
+                observed_method: String::new(),
+                dpop_jkt: String::new(),
+                x5t: String::new(),
+                dpop_jwk: Json::Null,
+                dpop_claims: Json::Null,
+                flows: self.clients.declared_flows_of(&client.client_id),
+                resources: Vec::new(),
+                details: None,
+            };
+            let opts = Mint {
+                ciba_auth_req_id: s(record.get("authReqId")),
+                ..mint_of(record, user)
+            };
+            self.issue(&issuing, opts).await.map_err(|refused| {
+                let body = refused.json_body().cloned();
+                s(body.unwrap_or(Json::Null).get("error_description"))
+            })
+        })
     }
 }
 

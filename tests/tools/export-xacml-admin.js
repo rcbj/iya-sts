@@ -211,9 +211,34 @@ function rules() {
   return out;
 }
 
+/**
+ * What a remote enforcement point may be given: its settings, its
+ * environment's variables and its listeners, as each module describes its
+ * own (`xacml/xacml_pep_settings.ts`, `xacml/xacml_pep_listeners.ts`).
+ *
+ * @returns {any} the tables
+ */
+function peps() {
+  log.debug("Entering peps().");
+  const settings = require(path.join(ROOT, 'xacml', 'xacml_pep_settings'));
+  const listeners = require(path.join(ROOT, 'xacml', 'xacml_pep_listeners'));
+  const tuning = require(path.join(ROOT, 'xacml',
+                                   'xacml_pep_listener_tuning'));
+  const catalogue = listeners.catalogue();
+  // The mode's answer, not a table's.
+  delete catalogue.plainHttpProxyAllowed;
+  const out = { settings: settings.SETTINGS, bootstrap: settings.BOOTSTRAP,
+                precedence: settings.SOURCES, listeners: catalogue,
+                states: listeners.STATES, reasons: listeners.REASONS,
+                tuningKeys: tuning.KEYS };
+  log.debug("Leaving peps().");
+  return out;
+}
+
 const DIRECTORY = path.join(ROOT, 'rust', 'crates', 'sts-pap', 'src',
                             'generated');
-const FILES = { 'editor.json': surface(), 'rules.json': rules() };
+const FILES = { 'editor.json': surface(), 'rules.json': rules(),
+                'peps.json': peps() };
 const check = process.argv.indexOf('--check') >= 0;
 const into = check ? DIRECTORY : (process.argv[2] || DIRECTORY);
 let stale = false;

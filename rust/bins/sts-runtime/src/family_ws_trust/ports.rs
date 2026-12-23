@@ -721,11 +721,11 @@ impl Asking<'_> {
         let held = entry
             .first("wstrustdecryptionprivatekey")
             .filter(|one| !one.is_empty())?;
-        let Some(sealed) = held.strip_prefix("sealed:") else {
+        if !sts_crypto::secrets::is_encrypted_with_kek(held) {
             return Some(DecryptionKey::from_pem(held));
-        };
+        }
         let keys = self.ws.deps().persistence.data_keys();
-        let opened = keys.open(sealed, "wstrust-decryption-key");
+        let opened = keys.open(held, "wstrust-decryption-key");
         if opened.is_none() {
             tracing::warn!(
                 "{}applications: the WS-Trust decryption key on {} is sealed \

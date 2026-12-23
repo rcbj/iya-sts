@@ -46,6 +46,7 @@ pub mod events;
 pub mod model;
 pub mod owner;
 pub mod partner_rows;
+pub mod partner_stream;
 pub mod ports;
 pub mod push;
 pub mod queue;

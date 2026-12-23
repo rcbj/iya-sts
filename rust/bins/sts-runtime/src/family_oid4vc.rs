@@ -12,7 +12,7 @@
 #[cfg(test)]
 mod admin_tests;
 mod claims_admin;
-mod fetched;
+pub(crate) mod fetched;
 mod issuer;
 pub(crate) mod keys;
 #[cfg(test)]
@@ -20,6 +20,7 @@ mod ldp_tests;
 pub(crate) mod ports;
 mod publish;
 mod redeemed;
+mod sign_out;
 mod status_admin;
 mod stores;
 mod verifier;
@@ -163,6 +164,8 @@ pub(crate) fn now_ms() -> i64 {
 
 /// OpenID4VC.
 pub struct Vc {
+    /// The register of what this realm issued.
+    issues: ports::Issues,
     pub(crate) shared: Arc<Shared>,
     pub(crate) stores: Arc<Stores>,
     pub(crate) keys: Arc<Keys>,
@@ -207,12 +210,17 @@ impl Vc {
             stores: stores.clone(),
             once: Once(d.claims.clone()),
             algorithms: algorithms.clone(),
+            issues: ports::Issues(d.artifacts.clone()),
         };
+        let wallet = Arc::new(wallet);
+        let ends: Arc<dyn sts_logout::ports::Oid4vcPort> = wallet.clone();
+        d.logout_wallet.set(&ends);
         if shared.wallet.set(wallet).is_err() {
             tracing::debug!("the portal has its wallet already");
         }
         Arc::new(Vc {
             stores,
+            issues: ports::Issues(d.artifacts.clone()),
             keys,
             once: Once(d.claims.clone()),
             algorithms,

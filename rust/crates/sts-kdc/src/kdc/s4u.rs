@@ -21,7 +21,7 @@ use sts_kerberos::Krb5Result;
 use super::cross_realm::{
     carried_pac, pac_identity, pac_sids, Onward, OnwardPac,
 };
-use super::events::{DelegationRecord, Party, Token};
+use super::events::{ActKind, DelegationRecord, Party, Token};
 use super::tgs_exchange::Presented;
 use super::ticket::{flag, not_yet_valid, option};
 use super::{joined, named, pa, Kdc, Reply, Step};
@@ -152,9 +152,9 @@ impl Kdc<'_> {
         let sname = named(&p.request.req_body.sname)?;
         let mut record = DelegationRecord {
             r#type: if wants_self {
-                "krb5-s4u2self"
+                ActKind::S4u2self
             } else {
-                "krb5-s4u2proxy-classic"
+                ActKind::S4u2proxyClassic
             },
             initial: Party {
                 presented: Some(String::new()),
@@ -1184,9 +1184,9 @@ impl Kdc<'_> {
                 && !wanted.resource_based,
         };
         if how.classic() {
-            record.r#type = "krb5-s4u2proxy-classic";
+            record.r#type = ActKind::S4u2proxyClassic;
         } else if how.rbcd || how.deferred {
-            record.r#type = "krb5-s4u2proxy-rbcd";
+            record.r#type = ActKind::S4u2proxyRbcd;
         } else {
             return self.refuse_s4u(
                 p,

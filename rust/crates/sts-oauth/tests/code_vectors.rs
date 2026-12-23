@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
+use sts_authn::home_realms::HomeRealmsSlot;
 use sts_authn::ports::Request;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
@@ -472,6 +473,7 @@ async fn the_code_flow() {
                 pending: pending.clone(),
                 settings: settings.clone(),
                 mechanisms: Arc::new(EveryMechanism),
+                homes: Arc::<HomeRealmsSlot>::default(),
                 random_id: Arc::new(|n| {
                     sts_crypto::b64::encode(
                         &sts_crypto::random::random_bytes(n).unwrap(),
@@ -733,7 +735,7 @@ async fn the_code_flow() {
                 Arc::new(NoAssertionKeys),
                 clock.clone(),
             )),
-            register,
+            register: register.clone(),
             registered: None,
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
@@ -742,7 +744,12 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                encryption: sts_oauth::id_token_encryption::ClientEncryption {
+                    mode: mode.clone(),
+                    keys: Arc::new(NoAssertionKeys),
+                },
                 custom: None,
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -774,6 +781,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            servers: None,
             sightings: Default::default(),
         };
         // ---- Discovery ---------------------------------------------------
@@ -1060,6 +1068,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
         _: &str,
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
+    }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
     }
 }
 

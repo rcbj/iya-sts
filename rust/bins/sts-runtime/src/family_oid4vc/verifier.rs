@@ -96,7 +96,7 @@ macro_rules! answers {
         let me = &bench.me;
         let random = me.random();
         let policy = sts_crypto::signature_policy::installed();
-        let withdrawn = ByStatus(me.statuses());
+        let withdrawn = ByStatus(me.statuses(), &me.issues.0);
         let $answers = Answers {
             settings: &*me.shared.deps.settings,
             store: &*me.stores,
@@ -747,7 +747,7 @@ impl Vc {
             let own = facts.issuer_certificate_pem.is_none();
             let register = Issued {
                 store: &*self.stores,
-                withdrawn: &ByStatus(self.statuses()),
+                withdrawn: &ByStatus(self.statuses(), &self.issues.0),
                 now_ms: bench.now_ms,
             };
             let row = register.lookup(&facts.credential_digest);

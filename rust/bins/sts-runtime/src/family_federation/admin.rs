@@ -9,8 +9,8 @@
 //! writes are [`Turns::Held`]. An answer carries no credential and no
 //! private key of the relationship.
 //!
-//! NOT HERE: the acts on a partner's Shared Signals, answered as operations
-//! there are not. The read is `console.rs`.
+//! The acts on a partner's Shared Signals are that family's
+//! (`family_ssf/partner_acts.rs`). The read is `console.rs`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -429,7 +429,12 @@ impl Federation {
             "delete",
         ];
         if asked.action.starts_with("signals-") {
-            return None;
+            let signals = self.shared.signals()?;
+            let rt = Handle::try_current().ok()?;
+            return Some(answered(tokio::task::block_in_place(|| {
+                self.shared.door.refresh();
+                signals.partner_act(&rt, asked.action, asked.body, asked.base)
+            })));
         }
         if !served.contains(&asked.action) {
             let why = format!(
@@ -483,14 +488,27 @@ impl Federation {
                     );
                 };
                 if action == "check-partner" {
-                    self.check_partner(rt, &record)
+                    let checked =
+                        crate::let_go::while_nothing_is_held(rt, || {
+                            self.check_partner(rt, &record)
+                        });
+                    checked.unwrap_or_else(|no| {
+                        Err(super::keys::NotDone {
+                            code: no.code,
+                            why: no.why,
+                        })
+                    })
                 } else {
                     self.register_partner(rt, asked.base, &record)
                 }
                 .map_err(|no| (no.code, vec![no.why]))
             }
             _ => {
-                let gone = self.registered(|register| register.remove(id))?;
+                let remove = || self.registered(|register| register.remove(id));
+                let gone = match self.shared.signals() {
+                    Some(signals) => signals.forgetting(rt, id, remove),
+                    None => remove(),
+                }?;
                 Ok(json!({ "ok": true, "message": gone.message }))
             }
         }

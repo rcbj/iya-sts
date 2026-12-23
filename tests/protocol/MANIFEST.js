@@ -2012,6 +2012,11 @@ const JOBS = [
   // throwaway realms (tests/cors.js).
   { file: 'sts_cors.js', browser: false, local: true,
     optIn: '444' },
+  // #444: which partner a sign-in goes to before anybody has said who they
+  // are — the application's one relationship, the chooser of several,
+  // domain_hint, and what the sign-in screen offers and refuses.
+  { file: 'sts_federation_home_realm.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the static public surfaces — the front door, the seven
   // description pages, the removed diagnostic pages, the footer, /web's
   // files and the error page's timed continue.
@@ -2035,6 +2040,13 @@ const JOBS = [
   // refusal STS-REG-0049, confirm/discard codes, in a realm switched by
   // realms/set.
   { file: 'sts_return_addresses.js', browser: false, local: true,
+    optIn: '444' },
+  // #444: what a remote PEP's reverse proxy asks the service, on the PEP's
+  // own DPoP-bound token and with no container: the gate of every door, the
+  // proxy and settings pulls (a cluster's too), the validations, the
+  // identity for a headers, a jwt and a saml route, a PIP query, a
+  // listener's certificate. In a realm of its own.
+  { file: 'sts_xacml_pep_doors.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): rate_limiter.js and scan_and_rate_limits.js — the client-secret
   // limiter at its realm-configured limit, and the second-factor roster's cap.
@@ -3046,6 +3058,11 @@ const JOBS = [
   // account-disabled's block (STS-FED-0156) and its lifting
   // (ssf_transmitters B-G, I).
   { file: 'sts_ssf_transmitters.js', browser: false, local: true,
+    optIn: '444' },
+  // #444: the same stream made, changed, paused, verified and deleted by an
+  // administrator, at a stand-in that answers late, refuses, or is gone,
+  // while the management API answers others.
+  { file: 'sts_ssf_partner_stream.js', browser: false, local: true,
     optIn: '444' },
   // D12 (#444): OpenID Federation's refusals by code — an unresolved
   // entity, the current key, a suspended subordinate, the extensions'

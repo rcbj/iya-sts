@@ -382,6 +382,10 @@ impl Krb5Port for Replay {
     fn sign_out(&self, n: &[String], r: &str) -> Value {
         self.call("krb5Principals", "signOut", json!([n, r]))
     }
+
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Value {
+        self.call("krb5", "clearSignOut", json!([names, realm]))
+    }
 }
 
 impl LdapPort for Replay {

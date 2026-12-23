@@ -18,7 +18,7 @@ use sts_kerberos::Krb5Result;
 
 use super::as_exchange::rounded_seconds;
 use super::cross_realm::{carried_pac, resigned, CrossRealmPath, Resign};
-use super::events::{DelegationRecord, KdcEvent, Party, Token};
+use super::events::{ActKind, DelegationRecord, KdcEvent, Party, Token};
 use super::ports::{FastState, RoleQuestion, RoleSubject, TgsArmor};
 use super::s4u::{Impersonated, Kind, S4u};
 use super::ticket::{
@@ -980,7 +980,7 @@ impl Kdc<'_> {
     ) -> Step<()> {
         let answering = p.answering();
         let record = DelegationRecord {
-            r#type: "krb5-forwarded",
+            r#type: ActKind::Forwarded,
             initial: Party {
                 presented: Some(p.client()),
                 application: None,

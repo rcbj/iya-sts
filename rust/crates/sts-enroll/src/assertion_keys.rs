@@ -11,10 +11,12 @@
 //! an earlier version stored stays with a key pair that stays, and goes
 //! with one that is revoked, replaced or expired.
 //!
-//! NOT PORTED: a rotation that replaces a key pair in the act that issues
-//! the next (`replaces`, the portal's and a remote PEP's), with its CRL
-//! listing owed and the job that lists it; an uploaded certificate; a key
-//! certified from a request. Nor the marker of an issuance whose process
+//! A key certified from a request may replace the others in the act that
+//! issues it ([`AssertionKeys::certify`], a remote PEP's rotation).
+//!
+//! NOT PORTED: the job that lists a replaced key pair whose revocation
+//! could not be made in the act: its record is withdrawn all the same, and
+//! a verifier reads the record. Nor the marker of an issuance whose process
 //! stopped before its write: with `persistence.atomicUnits` the certificate
 //! and the entry are one commit, and without it that certificate stays on
 //! its authority's register, to be revoked there.
@@ -54,7 +56,8 @@ pub struct Profile {
     pub private_key: &'static str,
 }
 
-const PROFILES: [Profile; 2] = [
+/// The two assertion profiles, in the pages' order.
+pub const PROFILES: [Profile; 2] = [
     Profile {
         id: "jwt",
         rfc: "RFC 7523",
@@ -328,7 +331,27 @@ impl AssertionKeys {
             .collect()
     }
 
+    /// `recordFor()`: one person's, whether or not they hold a key pair;
+    /// `None` for nobody's name.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn record_for(&self, username: &str) -> Option<Json> {
+        let entry = self.entries.read("person", username)?;
+        Some(self.record_of(username, &entry).0)
+    }
+
     fn holder(&self, username: &str, entry: &EntryRead) -> Option<Json> {
+        let (mut out, holds) = self.record_of(username, entry);
+        // The PKI page's rows say nothing of the cap.
+        for profile in PROFILES {
+            if let Some(row) = out[profile.id].as_object_mut() {
+                row.remove("atCap");
+            }
+        }
+        holds.then_some(out)
+    }
+
+    /// `recordOf()`, and whether anything is held or declared.
+    fn record_of(&self, username: &str, entry: &EntryRead) -> (Json, bool) {
         let mut out = json!({ "username": username });
         let mut holds = false;
         for profile in PROFILES {
@@ -341,7 +364,9 @@ impl AssertionKeys {
                 declared.clone()
             };
             let sealed = entry.values(profile.private_key);
+            let at_cap = Self::counting(&keys) >= self.max_per_person();
             out[profile.id] = json!({
+                "atCap": self.max_per_person() > 0 && at_cap,
                 "hasKeyPair": keys.iter().any(|k| k["state"] == "valid"),
                 "keys": keys.into_iter()
                     .map(|one| Self::published(one, &sealed))
@@ -351,7 +376,7 @@ impl AssertionKeys {
                 "declared": !declared.is_empty(),
             });
         }
-        holds.then_some(out)
+        (out, holds)
     }
 
     /// A row as the page reads it: whether an earlier version kept its
@@ -503,7 +528,7 @@ impl AssertionKeys {
             .with(holder, |held| async move {
                 self.capped(username, profile)?;
                 held.still_held()?;
-                self.add(username, profile, &asked, verified, source)
+                self.add(username, profile, &asked, verified, source, &[])
             })
             .await?
     }
@@ -563,19 +588,32 @@ impl AssertionKeys {
                     common_name: asked.common_name.clone(),
                     key_alg: asked.key_alg.clone(),
                     days: asked.days,
+                    public_key_pem: None,
                 },
             )
             .map_err(|refused| KeysRefused {
                 code: refused.code,
                 errors: refused.errors,
             })?;
-        let written = held
-            .still_held()
-            .map_err(KeysRefused::from)
-            .and_then(|()| self.add(username, profile, asked, &key, "issued"));
+        let written =
+            held.still_held().map_err(KeysRefused::from).and_then(|()| {
+                self.add(username, profile, asked, &key, "issued", &[])
+            });
         let written = written.inspect_err(|refused| {
             self.revoke_orphan(username, &key, &refused.errors.join(" "));
         })?;
+        self.tell_issued(username, profile, asked, &key, by);
+        Ok(IssuedToPerson { key, written })
+    }
+
+    fn tell_issued(
+        &self,
+        username: &str,
+        profile: Profile,
+        asked: &Asked,
+        key: &SigningKey,
+        by: By<'_>,
+    ) {
         self.signals.certificate_changed(&json!({
             "username": username,
             "pem": key.certificate_pem,
@@ -594,7 +632,227 @@ impl AssertionKeys {
             ),
             "reasonUser": "A key that signs assertions about you was issued.",
         }));
-        Ok(IssuedToPerson { key, written })
+    }
+
+    /// `certifyRequest()`: the key of a request the person's own software
+    /// made, whose proof of possession has been checked, ADDED as an issued
+    /// key pair is. `replace` withdraws every other valid one of the
+    /// profile in the same act, and their ids are answered.
+    #[tracing::instrument(level = "debug", skip(self, public_key_pem))]
+    pub async fn certify(
+        &self,
+        username: &str,
+        public_key_pem: &str,
+        asked: &Asked,
+        replace: bool,
+        by: By<'_>,
+    ) -> Result<(SigningKey, Vec<String>), KeysRefused> {
+        if let Some(why) = label_problem(&asked.label) {
+            return Err(KeysRefused::new(codes::STS_PKI_0225, why));
+        }
+        let profile = PROFILES[0];
+        let holder = Holder {
+            kind: "signing-key",
+            purpose: profile.id,
+            holder_kind: "person",
+            name: username,
+            noun: "signing key pair",
+        };
+        self.lock
+            .with(holder, |held| async move {
+                self.certify_held(
+                    username,
+                    profile,
+                    public_key_pem,
+                    asked,
+                    replace,
+                    by,
+                    &held,
+                )
+            })
+            .await?
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn certify_held(
+        &self,
+        username: &str,
+        profile: Profile,
+        public_key_pem: &str,
+        asked: &Asked,
+        replace: bool,
+        by: By<'_>,
+        held: &Held,
+    ) -> Result<(SigningKey, Vec<String>), KeysRefused> {
+        let Some(entry) = self.entries.read("person", username) else {
+            return Err(KeysRefused::new(
+                codes::STS_PKI_0109,
+                format!(
+                    "There is nobody called \"{username}\" in this realm, \
+                     so there is no entry to certify a key for."
+                ),
+            ));
+        };
+        let rows = self.keys_of(username, &entry, profile);
+        for one in rows.iter().filter(|o| o["listPending"] == true) {
+            self.list_replaced(
+                username,
+                profile,
+                one,
+                &text(one, "replacedBy"),
+            );
+        }
+        let goes = |one: &Json| replace && one["state"] == "valid";
+        let old: Vec<Json> = rows.iter().filter(|o| goes(o)).cloned().collect();
+        let stays: Vec<Json> =
+            rows.iter().filter(|o| !goes(o)).cloned().collect();
+        let counted = Self::counting(&stays);
+        if counted >= self.max_per_person() {
+            return Err(KeysRefused::new(
+                codes::STS_PKI_0223,
+                format!(
+                    "\"{username}\" already holds {counted} unexpired {} \
+                     key pairs, revoked ones included, which is \
+                     pki.personSigningKeyMax. A revoked key pair stops \
+                     counting when it expires; a rotation that revokes the \
+                     key it replaces in the same act (revokePrevious) makes \
+                     room.",
+                    profile.rfc
+                ),
+            ));
+        }
+        let service_account = entry
+            .first("stsServiceAccount")
+            .eq_ignore_ascii_case("TRUE");
+        let key = self
+            .authority
+            .issue_signing_key(
+                &realm::current_id(),
+                &SigningKeySpec {
+                    identifier: username.to_string(),
+                    purpose: profile.id.to_string(),
+                    subject_kind: "person".to_string(),
+                    service_account,
+                    key_alg: asked.key_alg.clone(),
+                    days: asked.days,
+                    public_key_pem: Some(public_key_pem.to_string()),
+                    ..SigningKeySpec::default()
+                },
+            )
+            .map_err(|refused| KeysRefused {
+                code: refused.code,
+                errors: refused.errors,
+            })?;
+        let mut replaced: Vec<String> =
+            old.iter().map(|one| text(one, "id")).collect();
+        replaced.retain(|id| *id != key.kid);
+        held.still_held()
+            .map_err(KeysRefused::from)
+            .and_then(|()| {
+                self.add(
+                    username,
+                    profile,
+                    asked,
+                    &key,
+                    "issued-from-csr",
+                    &replaced,
+                )
+            })
+            .inspect_err(|refused| {
+                self.revoke_orphan(username, &key, &refused.errors.join(" "));
+            })?;
+        for one in old.iter().filter(|o| replaced.contains(&text(o, "id"))) {
+            self.list_replaced(username, profile, one, &key.kid);
+            self.tell_replaced(username, profile, one, by);
+        }
+        self.tell_issued(username, profile, asked, &key, by);
+        Ok((key, replaced))
+    }
+
+    /// `listOne()`: a replaced key pair's certificate on its authority's
+    /// list. Its record is withdrawn already, so a verifier refuses it
+    /// whether or not this can be done.
+    fn list_replaced(
+        &self,
+        username: &str,
+        profile: Profile,
+        one: &Json,
+        by_id: &str,
+    ) {
+        let (ca, serial) = (text(one, "caId"), text(one, "serialHex"));
+        if ca.is_empty() || serial.is_empty() {
+            return;
+        }
+        let done = self.authority.revoke(
+            &realm::current_id(),
+            &ca,
+            &serial,
+            Some("cessationOfOperation"),
+            &text(one, "subject"),
+            &format!(
+                "replaced by {by_id} for {username} in the act that issued it"
+            ),
+        );
+        if let Err(e) = done {
+            tracing::error!(
+                "{}person_assertions: the replaced key pair {} of \
+                 \"{username}\" is revoked on the entry and could not be \
+                 put on the \"{ca}\" authority's CRL: {}. It is listed \
+                 again at the next key certified for them.",
+                tag(codes::STS_PKI_0321),
+                text(one, "id"),
+                e.sentence()
+            );
+            return;
+        }
+        let entry = self.entries.read("person", username).unwrap_or_default();
+        let records: Vec<String> = entry
+            .values(profile.keys)
+            .iter()
+            .map(|value| match record(value, username) {
+                Some(mut row) if row["id"] == one["id"] => {
+                    row["listPending"] = json!(false);
+                    row.to_string()
+                }
+                _ => value.clone(),
+            })
+            .collect();
+        if !self
+            .entries
+            .write("person", username, profile.keys, &records)
+        {
+            tracing::debug!("a listed key pair is still marked as owed");
+        }
+    }
+
+    fn tell_replaced(
+        &self,
+        username: &str,
+        profile: Profile,
+        one: &Json,
+        by: By<'_>,
+    ) {
+        let label = text(one, "label");
+        self.signals.certificate_changed(&json!({
+            "username": username,
+            "initiatingEntity": by.initiating,
+            "via": by.via,
+            "pem": one["certificatePem"],
+            "x509Serial": one["serialHex"],
+            "changeType": "revoke",
+            "friendlyName": if label.is_empty() {
+                format!("{} assertion signing key", profile.rfc)
+            } else {
+                label
+            },
+            "reasonAdmin": format!(
+                "A {} signing key pair of {username} was replaced and \
+                 revoked.",
+                profile.rfc
+            ),
+            "reasonUser": "A key that signs assertions about you was \
+                           replaced.",
+        }));
     }
 
     /// `write()`: the record beside those that have not expired, and the
@@ -606,6 +864,7 @@ impl AssertionKeys {
         asked: &Asked,
         key: &SigningKey,
         source: &str,
+        replaces: &[String],
     ) -> Result<Vec<&'static str>, KeysRefused> {
         let lost = |what: &str| {
             tracing::error!(
@@ -629,15 +888,26 @@ impl AssertionKeys {
             .read("person", username)
             .ok_or_else(|| lost("the entry"))?;
         let mut kept = self.keys_of(username, &entry, profile);
-        kept.retain(|one| !expired(one));
-        let privates = self.privates_of(username, &entry, profile, |id| {
-            kept.iter().any(|one| text(one, "id") == id)
-        });
         let id = if profile.id == "saml" {
             &key.certificate_thumbprint
         } else {
             &key.kid
         };
+        // The same key certified again takes its own record's place.
+        kept.retain(|one| !expired(one) && text(one, "id") != *id);
+        let privates = self.privates_of(username, &entry, profile, |id| {
+            !replaces.iter().any(|one| one == id)
+                && kept.iter().any(|one| text(one, "id") == id)
+        });
+        let now = iso(chrono::Utc::now());
+        for one in &mut kept {
+            if replaces.contains(&text(one, "id")) {
+                one["withdrawnAt"] = json!(now);
+                one["withdrawnReason"] = json!("cessationOfOperation");
+                one["replacedBy"] = json!(id);
+                one["listPending"] = json!(!text(one, "caId").is_empty());
+            }
+        }
         let mut stored = json!({
             "id": id,
             "label": asked.label,

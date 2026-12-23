@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
+use sts_logout::backchannel::Wanted;
 use sts_logout::{live, Logout, TerminateOptions};
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
@@ -37,6 +38,8 @@ pub struct ConsoleSessions {
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// The Logout Tokens on their way.
+    pub back: Arc<sts_logout::backchannel::BackChannel>,
 }
 
 /// The rows could not be read: never answered as nobody signed in.
@@ -274,6 +277,15 @@ impl ConsoleSessions {
             noun: "deliveries",
             ..Options::default()
         };
+        let listed = self.back.list(&Wanted {
+            listed: sts_deliveries::Listed {
+                state: state.clone(),
+                since: 0.0,
+                search: q.to_string(),
+            },
+            sessions: None,
+        });
+        let paged = Paging::of(asked.query, listed.len(), deliveries);
         let mut out = Map::new();
         let mut put = |more: Json| {
             if let Json::Object(more) = more {
@@ -281,10 +293,9 @@ impl ConsoleSessions {
             }
         };
         let block = json!({
-            "backchannelDeliveries": [],
-            "backchannelDeliveriesPaging":
-                Paging::of(asked.query, 0, deliveries).to_json(),
-            "backchannelCounts": { "pending": 0, "sent": 0, "dead": 0 },
+            "backchannelDeliveries": paged.slice(&listed),
+            "backchannelDeliveriesPaging": paged.to_json(),
+            "backchannelCounts": self.back.queue.counts(),
             "deliveryState": state, "deliveryq": q, "settings": settings,
             "hasReader": true,
             "kerberosRealm":
@@ -333,12 +344,67 @@ impl ConsoleSessions {
         Answered::ok(Json::Object(out))
     }
 
+    /// `restore-kerberos`: the tickets from before a sign-out, accepted
+    /// again.
+    fn restore_kerberos(&self, key: &str) -> Answered {
+        let krb5 = &self.logout.deps.krb5;
+        let realm = krb5.realm();
+        let was = krb5.clear_sign_out(&[key.to_string()], &realm);
+        let done = match was.as_str() {
+            Some(at) => format!(
+                " ({at}) is cleared, so tickets issued before it are \
+                 accepted again."
+            ),
+            None => " was not set, so nothing changed.".into(),
+        };
+        Answered::ok(json!({ "ok": true, "message": format!(
+            "NON-SPEC: the sign-out instant on {key}@{realm}{done} A real \
+             KDC has no such operation, and this one refuses it in product \
+             mode. A fresh AS-REQ gets a ticket newer than the instant but \
+             does NOT clear it: tickets from before it stay refused."
+        ) }))
+    }
+
+    /// `retry-backchannel`: a dead delivery, whoever's it was, so nobody is
+    /// named.
+    fn retry(&self, body: &Json, user: &str) -> Answered {
+        let id = js::or_empty(body.get("delivery"));
+        let id = js::trim(&id);
+        if id.is_empty() {
+            return Answered::refused(
+                codes::STS_OAUTH_0550,
+                vec!["Name the dead delivery to retry in `delivery`.".into()],
+            );
+        }
+        match self.back.retry(id, user) {
+            Ok(done) => Answered::ok(json!({
+                "ok": true, "delivery": done["row"],
+                "message": done["message"] })),
+            Err(no) => Answered::refused(no.code, vec![no.message]),
+        }
+    }
+
     /// `logoutAction(body)`'s two acts that end what a person holds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn logout_act(&self, body: &Json) -> Answered {
         let refused = |code, why: String| Answered::refused(code, vec![why]);
         let user = js::or_empty(body.get("user"));
         let user = js::trim(&user);
+        let clears = body["action"] == "restore-kerberos";
+        if clears && !self.mode.opens_test_controls() {
+            return refused(
+                codes::STS_ADMIN_0804,
+                "restore-kerberos is a development-only test control and is \
+                 refused in product mode. A sign-out instant stands until \
+                 its horizon — the latest a ticket from before it could \
+                 still be valid; authenticate again (a fresh AS-REQ) for a \
+                 ticket newer than it."
+                    .into(),
+            );
+        }
+        if body["action"] == "retry-backchannel" {
+            return self.retry(body, user);
+        }
         if user.is_empty() {
             return refused(
                 codes::STS_ADMIN_0512,
@@ -349,6 +415,9 @@ impl ConsoleSessions {
             );
         }
         let key = self.register.identity_of(user).0;
+        if clears {
+            return self.restore_kerberos(&key);
+        }
         let action = js::or_empty(body.get("action"));
         let selected: Vec<String> = match (action.as_str(), body.get("select"))
         {

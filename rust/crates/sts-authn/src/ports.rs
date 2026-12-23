@@ -211,12 +211,40 @@ pub trait SignInPolicy: Send + Sync {
     fn select_passkey_policy(&self, username: &str, application: &Value);
 }
 
+/// A sign-in, as the question of its dynamic roles has it.
+#[derive(Debug, Clone, Copy)]
+pub struct RoleQuestion<'a> {
+    pub username: &'a str,
+    /// As the protocol names it; '' at a door that names none.
+    pub application: &'a str,
+    pub amr: &'a [String],
+    pub acr: &'a str,
+}
+
+/// The dynamic roles a sign-in may choose from (`roleOfferFor()`, #1072).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RoleOffer {
+    /// `{ name, localName, displayName, description, selection,
+    /// exclusiveGroup }` of each.
+    pub offered: Vec<Value>,
+    /// One of them has to be chosen. True with nothing offered is a
+    /// sign-in that cannot start: nobody could say what is required.
+    pub required: bool,
+}
+
 /// The issuance gate (`common/issuance_gate.js`): the session question and
 /// the device requirement. The decision is the XACML engine's.
 pub trait Gate: Send + Sync {
     /// `gate.check(ask)`: `{ allowed, why, policy, mechanism, device, risk }`.
     fn check(&self, ask: &Value) -> Value;
     fn device_requirement(&self) -> Vec<String>;
+    /// `roleOfferFor()`; for a sign-in that names no application, only
+    /// whether a role of the realm's is required of the person
+    /// (`role_eligibility.requiredFor()`).
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> RoleOffer;
+    /// `role_eligibility.applicationOf()`: the registry's identifier of an
+    /// application, or the name given where nothing has it.
+    fn role_application(&self, named: &str) -> String;
 }
 
 /// The credential checks `startSession()` asks of a passkey and an account

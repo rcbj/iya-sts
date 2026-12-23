@@ -28,6 +28,7 @@ fn vectors() -> Option<Value> {
         let path = std::path::Path::new(&dir).join("devices-node.json");
         serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
     };
+    // A run that requires them fails in `sts-guards`, once for every file.
     let found = read();
     if found.is_none() {
         eprintln!("devices-node.json is not there: not checked");

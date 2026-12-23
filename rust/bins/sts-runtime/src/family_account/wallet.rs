@@ -114,7 +114,7 @@ fn link(one: &Link) -> Json {
 
 impl Account {
     fn wallet(&self) -> Option<&Wallet> {
-        self.shared.wallet.get()
+        self.shared.wallet.get().map(|held| held.as_ref())
     }
 
     /// `subjectDisagreement()`: why the token's subject and person do not

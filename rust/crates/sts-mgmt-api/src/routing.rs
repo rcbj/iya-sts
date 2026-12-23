@@ -148,10 +148,29 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetNodeHealth
         | Operation::CollectGarbage
         | Operation::GrantGlobalConsent
+        | Operation::GetConsent
+        | Operation::RevokeGlobalConsent
+        | Operation::RevokeConsent
+        | Operation::RevokeApplicationConsent
+        | Operation::ForgetUserConsent
         | Operation::GrantAdminRole
         | Operation::GetAdminRoles
         | Operation::GetNewUserForm
         | Operation::GetIssued
+        | Operation::GetTokenLifetimes
+        | Operation::SetTokenLifetimes
+        | Operation::ResetTokenLifetimes
+        | Operation::GetIssuedSet
+        | Operation::RevokeToken
+        | Operation::RestoreToken
+        | Operation::RevokeIssuedArtifact
+        | Operation::RestoreIssuedArtifact
+        | Operation::RevokeIssuedSet
+        | Operation::RestoreIssuedSet
+        | Operation::RevokeTokensByKind
+        | Operation::RevokeTokensBySubject
+        | Operation::RevokeTokensByUser
+        | Operation::RevokeAllTokens
         | Operation::GetTlsSettings
         | Operation::GetWsFedSettings
         | Operation::GetWsTrustSettings
@@ -192,6 +211,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetLiveSessions
         | Operation::GlobalLogout
         | Operation::EndLiveSessions
+        | Operation::RetryBackchannelDelivery
+        | Operation::RestoreLoggedOutToken
+        | Operation::ClearKerberosSignOut
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
@@ -249,6 +271,44 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
         | Operation::GetXacmlMonitor
+        | Operation::GetDirectoryPeps
+        | Operation::GetXacmlPeps
+        | Operation::DisableXacmlPep
+        | Operation::EnableXacmlPep
+        | Operation::ForgetXacmlPep
+        | Operation::IssueXacmlPepCertificate
+        | Operation::ReportPepDecisions
+        | Operation::GetXacmlPepClusters
+        | Operation::SyncXacmlPep
+        | Operation::IssueXacmlPepCredential
+        | Operation::SetXacmlPepProxy
+        | Operation::ClearXacmlPepProxy
+        | Operation::SetXacmlPepRouteIdentity
+        | Operation::SetXacmlPepSettings
+        | Operation::ClearXacmlPepSettings
+        | Operation::SetXacmlPepApplication
+        | Operation::ClearXacmlPepApplication
+        | Operation::SetXacmlPepListener
+        | Operation::SetXacmlPepEnvironmentTuning
+        | Operation::RemoveXacmlPepListener
+        | Operation::RenewXacmlPepListenerCertificate
+        | Operation::SetXacmlPepRoute
+        | Operation::RemoveXacmlPepRoute
+        | Operation::SetXacmlPepRouteApplication
+        | Operation::SetXacmlPepRouteAuthorization
+        | Operation::GenerateXacmlPepRoutePolicy
+        | Operation::CreateXacmlPepCluster
+        | Operation::DeleteXacmlPepCluster
+        | Operation::AddXacmlPepClusterMember
+        | Operation::RemoveXacmlPepClusterMember
+        | Operation::SetXacmlPepClusterMember
+        | Operation::SetXacmlPepClusterProxy
+        | Operation::SetXacmlPepClusterSettings
+        | Operation::SetXacmlPepClusterRoute
+        | Operation::RemoveXacmlPepClusterRoute
+        | Operation::GenerateXacmlPepClusterRoutePolicy
+        | Operation::SetXacmlPepClusterListener
+        | Operation::RemoveXacmlPepClusterListener
         | Operation::CreateXacmlPolicy
         | Operation::ImportXacmlAlfa
         | Operation::EnableXacmlPolicy
@@ -298,9 +358,32 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddGroupOwner
         | Operation::RemoveGroupOwner => Some(Handler::GroupsAction),
         Operation::BuildPkiChain
+        | Operation::BuildPkiScope
+        | Operation::ReissuePkiUseCase
+        | Operation::RecertifyPkiUseCase
+        | Operation::ImportPkiCa
+        | Operation::ClearPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
+        | Operation::IssuePkiCertificate
+        | Operation::RemovePkiObject
+        | Operation::ClearPkiObjects
+        | Operation::ApplyPkiProfile
+        | Operation::GeneratePkiKeyPair
+        | Operation::GeneratePkiAltKeyPair
+        | Operation::UsePkiStoredKey
+        | Operation::ExportPkiKeyPair
         | Operation::UploadPkiCertificate
+        | Operation::GetCertificates
+        | Operation::InspectCertificates
+        | Operation::GetPkiTrust
+        | Operation::AddSignerTrustAnchors
+        | Operation::RemoveSignerTrustAnchor
+        | Operation::RecheckPinnedCertificates
+        | Operation::SetParanoidPkiRow
+        | Operation::GetTruststore
+        | Operation::AddTrustAnchors
+        | Operation::RemoveTrustAnchor
         | Operation::GetTruststores
         | Operation::ShowTruststore
         | Operation::CreateTruststore
@@ -313,6 +396,11 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::IssueUserSigningCertificate
         | Operation::RevokeUserSigningCertificate
         | Operation::IssueApplicationSigningCertificate
+        | Operation::AnswerUserCibaRequest
+        | Operation::BeginUserPasskeyEnrolment
+        | Operation::FinishUserPasskeyEnrolment
+        | Operation::IssueApplicationSoftwareStatement
+        | Operation::RevokeApplicationRegistration
         | Operation::RevokeApplicationSigningCertificate
         | Operation::GetUserCertificates
         | Operation::AddUserCertificate
@@ -342,6 +430,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::IssueEstServerKey
         | Operation::ReissueScepRa
         | Operation::GetPki
+        | Operation::GetOutboundDeliveries
+        | Operation::RetryOutboundDelivery
         | Operation::GetAcme
         | Operation::GetAcmeMonitor
         | Operation::GetEst
@@ -395,6 +485,12 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetSpiffeBrokers
         | Operation::SetSpiffeBroker
         | Operation::RemoveSpiffeBroker
+        | Operation::GetAuthorizationServers
+        | Operation::CreateAuthorizationServer
+        | Operation::SetAuthorizationServerMember
+        | Operation::RemoveAuthorizationServerMember
+        | Operation::ResetAuthorizationServerMember
+        | Operation::DeleteAuthorizationServer
         | Operation::GetSpiffeAgents
         | Operation::BanSpiffeAgent
         | Operation::UnbanSpiffeAgent
@@ -413,6 +509,20 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RegisterAtFederationPartner
         | Operation::RotateFederationKey
         | Operation::DeleteFederationRelationship
+        | Operation::DiscoverFederationSignals
+        | Operation::CreateFederationSignalsStream
+        | Operation::ReadFederationSignalsStream
+        | Operation::UpdateFederationSignalsStream
+        | Operation::ReplaceFederationSignalsStream
+        | Operation::DeleteFederationSignalsStream
+        | Operation::ReadFederationSignalsStatus
+        | Operation::VerifyFederationSignalsStream
+        | Operation::PollFederationSignals
+        | Operation::SetFederationSignalsStatus
+        | Operation::AddFederationSignalsSubject
+        | Operation::RemoveFederationSignalsSubject
+        | Operation::UnblockFederationSignals
+        | Operation::GetPartnerSignals
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
@@ -427,9 +537,24 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RefreshSaml2Metadata
         | Operation::ImportSaml2MetadataFromMdq
         | Operation::UploadSaml2Metadata
+        | Operation::IssueApplicationWsTrustDecryptionKey
         | Operation::UploadApplicationWsTrustDecryptionKey
         | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetSamlIdpInitiatedApplications
+        | Operation::SetUserNotDelegated
+        | Operation::SetUserMayAct
+        | Operation::SetUserDelegationSemantics
+        | Operation::GetDelegation
+        | Operation::GetDelegationUser
+        | Operation::GetDelegationApplication
+        | Operation::GetDelegationPolicy
+        | Operation::GetDelegationMap
+        | Operation::GetDelegationCluster
+        | Operation::GetDelegationAllowed
+        | Operation::GetDelegationSettings
+        | Operation::GetDelegationChain
+        | Operation::GetConsoleDelegationUser
+        | Operation::GetConsoleDelegationApplication
         | Operation::GetCredentialStatus
         | Operation::SuspendCredential
         | Operation::ReinstateCredential
@@ -486,7 +611,10 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/claims/:action"
         | "/admin-api/policies/:action"
         | "/admin-api/sessions/:action"
+        | "/admin-api/tokens/:action"
+        | "/admin-api/token-lifetimes/:action"
         | "/admin-api/logout/:action"
+        | "/admin-api/consent/:action"
         | "/admin-api/userinfo-claims/:action"
         | "/admin-api/xacml/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
@@ -502,6 +630,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/risc/:action"
         | "/admin-api/signals/:action"
         | "/admin-api/truststores/:action"
+        | "/admin-api/authorization-servers/:action"
+        | "/admin-api/tls/trust/:action"
+        | "/admin-api/pki/trust/:action"
+        | "/admin-api/console/certificates/:action"
+        | "/admin-api/console/pki/:action"
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"

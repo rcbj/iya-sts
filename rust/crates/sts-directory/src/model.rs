@@ -235,6 +235,16 @@ impl DirectoryModel {
         &MODEL
     }
 
+    /// `ModelTables.schema()`: an object's schema as the bundle has it, its
+    /// prose included, which a page of its entries shows.
+    #[tracing::instrument(level = "debug")]
+    pub fn schema_shown(id: &str) -> Json {
+        let bundle: Json =
+            serde_json::from_str(include_str!("generated/directory.json"))
+                .unwrap_or_default();
+        bundle["schemas"][id].clone()
+    }
+
     /// Parses a bundle and derives the spelling table.
     #[tracing::instrument(level = "debug", skip(text))]
     pub fn parse(text: &str) -> Result<DirectoryModel, serde_json::Error> {

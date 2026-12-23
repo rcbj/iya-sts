@@ -6,6 +6,7 @@
 //! held to byte for byte.
 
 pub mod algorithms;
+pub mod details;
 pub mod extensions;
 pub mod issue;
 pub mod js;

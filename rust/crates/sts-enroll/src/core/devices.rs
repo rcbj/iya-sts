@@ -41,12 +41,18 @@ fn no<T>(
     Err(Refusal::new(code, status, why))
 }
 
-// `spkiThumbprintOf()`.
-fn thumbprint_of(public_key_pem: &str) -> String {
-    let spki = sts_pki::x509::keys::pem_to_der(public_key_pem)
-        .inspect_err(|e| tracing::debug!("enrollment: a public key: {e}"))
-        .unwrap_or_default();
-    sts_crypto::b64::encode(&sts_crypto::jws_alg::Hash::Sha256.digest(&spki))
+// `spkiThumbprintOf()`. A key that cannot be read has no thumbprint: one of
+// nothing would be the same for every such key.
+fn thumbprint_of(public_key_pem: &str) -> Outcome<String> {
+    let Ok(spki) = sts_pki::x509::keys::pem_to_der(public_key_pem) else {
+        return no(
+            codes::STS_ENROLL_0030,
+            400,
+            "The request's public key could not be read.",
+        );
+    };
+    let digest = sts_crypto::jws_alg::Hash::Sha256.digest(&spki);
+    Ok(sts_crypto::b64::encode(&digest))
 }
 
 /// Whose device it is to be, and whether an administrator asks for it.
@@ -124,7 +130,7 @@ impl Core {
         } = self.device_asked_for(asked).await?;
         let attestation = self.attestation_of(asked).await?;
         let level = text(&attestation["level"]);
-        let thumbprint = thumbprint_of(&asked.public_key_pem);
+        let thumbprint = thumbprint_of(&asked.public_key_pem)?;
         let held = self.d.devices.holder(&thumbprint).await?;
         if let Some(held) = held {
             if device.as_ref().is_none_or(|device| device.id != held) {

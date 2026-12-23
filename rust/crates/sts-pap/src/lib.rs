@@ -11,6 +11,7 @@ pub mod admin;
 pub mod alfa;
 pub mod editor;
 pub mod monitor;
+pub mod peps;
 pub mod surface;
 pub mod templates;
 pub mod tree;

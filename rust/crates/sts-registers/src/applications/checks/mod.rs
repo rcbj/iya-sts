@@ -12,6 +12,7 @@
 //! | [`validation`] | `common/validation.js`'s `redirectUriProblem()`, `frontchannelUriProblem()`, `backchannelUriProblem()`, `normaliseOrigin()` |
 //! | [`values`] | DIDs, claim rows and selections, permission claims, the closed choices, response and token response types, authentication methods, `oauthConfidential`, the setting overrides, SAML certificates, the hosted surfaces' session bounds |
 
+pub mod localized;
 pub mod oauth;
 pub mod uris;
 pub mod validation;

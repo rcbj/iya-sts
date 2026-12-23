@@ -360,8 +360,10 @@ impl SignedData {
             .by_spelling(Surface::Cms, &signer.algorithm)
             .and_then(|row| row.engine(Surface::Cms));
         let spki = Certificate::from_der(certificate)
-            .map(|c| c.spki)
-            .unwrap_or_default();
+            .map_err(|e| {
+                bad(format!("the signer's certificate does not read: {e}"))
+            })?
+            .spki;
         match row.map(|row| (row, word(row, "key"))) {
             Some((row, "composite")) => {
                 self.verify_composite(signer, digest, row, &spki, post_quantum)
