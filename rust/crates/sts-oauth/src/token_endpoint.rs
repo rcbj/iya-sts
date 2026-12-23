@@ -168,6 +168,7 @@ pub trait IdTokens: Send + Sync {
         &'a self,
         base: &'a str,
         issuing: &'a Json,
+        caps: &'a crate::issuance::Caps,
     ) -> Awaited<'a, Option<String>>;
 }
 
@@ -1412,6 +1413,7 @@ impl TokenEndpoint {
                 amr: f.amr.clone(),
                 acr: f.acr.clone(),
                 claims: f.claims.clone(),
+                caps: f.caps.clone(),
                 with_refresh: false,
                 ..Mint::default()
             };
@@ -1488,7 +1490,7 @@ impl TokenEndpoint {
                     facts["scope_claims"] =
                         Json::Object(scope_claims_of(&f.user, &f.scope));
                 }
-                match ids.id_token(base, &facts).await {
+                match ids.id_token(base, &facts, &f.caps).await {
                     Some(id) => out.id_token = id,
                     None => {
                         return Err(self.refusal(
@@ -2959,7 +2961,7 @@ impl TokenEndpoint {
         opts.client_authenticated = issuing.observed_authenticated;
         opts.device = self.device_of(issuing, &opts, "");
         let subject = opts.issuance_subject();
-        if let Err(refused) = crate::issuance::check_tokens(
+        opts.caps = match crate::issuance::check_tokens(
             self.issuance.as_ref(),
             &crate::issuance::Question {
                 kind: crate::issuance::kind::ACCESS_TOKEN,
@@ -2977,13 +2979,16 @@ impl TokenEndpoint {
             },
             opts.with_refresh,
         ) {
-            return Err(self.refusal(
-                refused.token_code,
-                400,
-                refused.token_error,
-                &refused.why,
-            ));
-        }
+            Ok(caps) => caps,
+            Err(refused) => {
+                return Err(self.refusal(
+                    refused.token_code,
+                    400,
+                    refused.token_error,
+                    &refused.why,
+                ))
+            }
+        };
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -3300,7 +3305,8 @@ impl TokenEndpoint {
                     "device_secret": secret,
                     "device_id": self.device_claim(opts),
                 });
-                if let Some(id) = ids.id_token(base, &issuing_facts).await {
+                let held = ids.id_token(base, &issuing_facts, &opts.caps);
+                if let Some(id) = held.await {
                     body.insert("id_token".into(), json!(id));
                 }
             }
@@ -3341,7 +3347,8 @@ impl TokenEndpoint {
         } else {
             iat
         };
-        let exp = self.refresh_expiry(&opts.client_id, iat, chain_iat);
+        let exp =
+            self.refresh_expiry(&opts.client_id, iat, chain_iat, &opts.caps);
         let mut p = Map::new();
         p.insert(
             "iss".into(),
@@ -3491,9 +3498,16 @@ impl TokenEndpoint {
         Ok(sealed)
     }
 
-    /// `refreshExpiry(clientId, iat, chainIat)`: the client's
-    /// `oauth2.refreshTokenTtlS`, or the setting's.
-    fn refresh_expiry(&self, client_id: &str, iat: i64, chain_iat: i64) -> i64 {
+    /// `refreshExpiry(clientId, iat, chainIat, restrictions)`: the client's
+    /// `oauth2.refreshTokenTtlS`, or the setting's, and no more than
+    /// conditional access allows.
+    fn refresh_expiry(
+        &self,
+        client_id: &str,
+        iat: i64,
+        chain_iat: i64,
+        caps: &crate::issuance::Caps,
+    ) -> i64 {
         let ttl = self
             .clients
             .setting_for(client_id, "oauth2.refreshTokenTtlS")
@@ -3501,7 +3515,7 @@ impl TokenEndpoint {
             .unwrap_or_else(|| {
                 self.settings.value_of("oauth2.refreshTokenTtlS").as_int()
             });
-        let own = iat + ttl;
+        let own = iat + crate::issuance::capped(ttl, caps);
         let limit = crate::grants::setting_number(
             &self.settings,
             "oauth2.refreshTokenMaxChainS",
@@ -3592,6 +3606,8 @@ impl TokenEndpoint {
                 self.settings.value_of("oauth2.accessTokenTtlS").as_int()
             });
         let ttl = opts.most_s.map_or(ttl, |most| ttl.min(most as i64));
+        let ttl = crate::issuance::capped(ttl, &opts.caps);
+        let scope = crate::issuance::constrained(scope, &opts.caps);
         let (idx, uri) = self.status.allocate(&jti, base, (iat + ttl) * 1000);
         let aud = match audiences.len() {
             0 => json!(
@@ -3811,6 +3827,8 @@ pub struct FrontChannel {
     pub scope_claims: bool,
     /// The parsed claims request (OIDC Core section 5.5), or null.
     pub claims: Json,
+    /// What conditional access holds the tokens to.
+    pub caps: crate::issuance::Caps,
 }
 
 /// What an implicit or hybrid response carries.
@@ -3949,6 +3967,8 @@ struct Mint {
     grant_details: Json,
     /// The longest its details let the access token live, in seconds.
     most_s: Option<f64>,
+    /// What conditional access holds the tokens to.
+    caps: crate::issuance::Caps,
     /// The registered device the request proved, `Null` for none.
     device: Json,
     /// Native SSO's secret: the one the second application exchanged.

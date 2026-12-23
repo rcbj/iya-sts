@@ -25,7 +25,11 @@
 //      refused at registration (STS-AUTHN-0312);
 //   4. the other realm, with no document of its own, still refuses the
 //      same kind of key (STS-AUTHN-0313);
-//   5. a document written with `decidePasskeys: no` carries no passkey
+//   5. a rule the operator ADDS, built through the editor with an
+//      obligation, a reason of its own and no code, refuses the passkey
+//      that has just signed in (STS-AUTHN-0322), and with that rule removed
+//      it signs in again;
+//   6. a document written with `decidePasskeys: no` carries no passkey
 //      rule, so the built-in rule decides again: the synced passkey is
 //      refused at sign-in (STS-AUTHN-0313) and at registration
 //      (STS-AUTHN-0312).
@@ -35,10 +39,8 @@
 // is what every ceremony asks, and its codes are asserted at real
 // ceremonies by `sts_passkey_policy_profile.js` (0301, 0309, 0312-0315,
 // 0333), `sts_passkey_attestation_rules.js` (0316, 0317, 0320, 0321) and
-// `sts_passkey_post_quantum_*.js` (0355-0357); D4 (a realm rule refusing
-// with a reason of its own and no code, STS-AUTHN-0322) needs a new rule
-// with its own obligation built through the policy editor's add-rule walk —
-// owed, on `sts_xacml_editor.js`'s ground.
+// `sts_passkey_post_quantum_*.js` (0355-0357). D4 (a realm rule
+// refusing with a reason of its own and no code) is 5.
 //
 // OWNED HERE (local: true): the issuance policy is this repository's own.
 // ===========================================================================
@@ -93,13 +95,14 @@ async function realmWithASyncedKey(prefix) {
 
 // A usernameless sign-in with the synced key: `{ r, recorded }`, `recorded`
 // the new STS-AUTHN-0313 rows.
-async function signIn(held) {
+async function signIn(held, code) {
   log.debug("Entering signIn().");
-  const before = await K.codeCount(held.realm, "STS-AUTHN-0313");
+  const row = code || "STS-AUTHN-0313";
+  const before = await K.codeCount(held.realm, row);
   const r = await K.usernameless(held.realm, function (challenge) {
     return held.key.assert(challenge);
   });
-  const recorded = await K.newCodes(held.realm, "STS-AUTHN-0313", before);
+  const recorded = await K.newCodes(held.realm, row, before);
   log.debug("Leaving signIn(). " + r.next);
   return { r: r, recorded: recorded };
 }
@@ -131,6 +134,58 @@ async function removeRule(realm, suffix) {
   assert.strictEqual(r.status, HttpStatus.OK, "remove " + suffix + ": " +
                      r.raw.slice(0, 300));
   log.debug("Leaving removeRule().");
+}
+
+// Every row of the policy's editor, as `{ kind, path, edit }`.
+async function rowsOf(realm) {
+  log.debug("Entering rowsOf().");
+  const view = await K.call(realm, "GET", "/xacml/editor?policy=" + POLICY);
+  assert.strictEqual(view.status, HttpStatus.OK, view.raw.slice(0, 300));
+  log.debug("Leaving rowsOf().");
+  return view.body.tree || [];
+}
+
+async function edit(realm, action, path, body) {
+  log.debug("Entering edit(). " + action + " " + path);
+  const r = await K.call(realm, "POST", "/xacml/" + action,
+    Object.assign({ policy: POLICY, path: path }, body || {}));
+  assert.strictEqual(r.status, HttpStatus.OK, action + " " + path + ": " +
+                     r.raw.slice(0, 300));
+  log.debug("Leaving edit().");
+}
+
+// A rule of the operator's own, built as the console builds one: it refuses
+// every passkey that signs somebody in, for a reason no built-in rule has. It denies nothing until
+// it is whole, so no other question meets half of it. Answers its path.
+async function addRefusal(realm) {
+  log.debug("Entering addRefusal().");
+  await edit(realm, "add-rule", "", { effect: "Permit" });
+  const rules = (await rowsOf(realm)).filter(function (one) {
+    return one.kind === "rule";
+  });
+  const at = rules[rules.length - 1].path;
+  await edit(realm, "add-target-anyof", at, {
+    matchId: "urn:oasis:names:tc:xacml:1.0:function:string-equal",
+    value: "use-passkey",
+    category: "urn:oasis:names:tc:xacml:3.0:attribute-category:action",
+    attributeId: "urn:oasis:names:tc:xacml:1.0:action:action-id" });
+  await edit(realm, "add-rule-obligation", at, { on: "Deny" });
+  const obligation = at + ".obligations.0";
+  await edit(realm, "edit-obligation", obligation,
+             { id: "urn:sts:xacml:obligation:passkey", on: "Deny" });
+  const said = [["urn:sts:xacml:passkey-verdict", "refuse"],
+                ["urn:sts:xacml:passkey-reason", "house-rule"]];
+  for (let i = 0; i < said.length; i += 1) {
+    const one = obligation + ".assignments." + i;
+    await edit(realm, "add-assignment", obligation);
+    await edit(realm, "edit-assignment", one, { attributeId: said[i][0] });
+    await edit(realm, "set-expression-value", one + ".expression",
+               { type: "http://www.w3.org/2001/XMLSchema#string",
+                 lexical: said[i][1] });
+  }
+  await edit(realm, "edit-rule", at, { effect: "Deny" });
+  log.debug("Leaving addRefusal(). " + at);
+  return at;
 }
 
 async function test() {
@@ -185,6 +240,22 @@ async function test() {
     assert.ok(elsewhere.recorded > 0, "no STS-AUTHN-0313 row");
   });
 
+  // A RULE THAT IS ADDED REFUSES. The same key, which has just signed in.
+  const at = await addRefusal(mine.realm);
+  const refused = await signIn(mine, "STS-AUTHN-0322");
+  await edit(mine.realm, "remove", at);
+  const again = await signIn(mine, "STS-AUTHN-0322");
+  check("5. a rule an operator adds refuses the passkey, for a reason of " +
+        "its own (STS-AUTHN-0322)", function () {
+    assert.notStrictEqual(refused.r.next, "redirect",
+                          K.said(refused.r).slice(0, 300));
+    assert.ok(refused.recorded > 0, "no STS-AUTHN-0322 row");
+  });
+  check("5. and with that rule taken away it signs in again", function () {
+    assert.ok(K.redirected(again.r), K.said(again.r).slice(0, 300));
+    assert.strictEqual(again.recorded, 0);
+  });
+
   const deleted = await K.call(mine.realm, "POST", "/xacml/delete",
                                { name: POLICY });
   const quiet = await K.call(mine.realm, "POST",
@@ -192,7 +263,7 @@ async function test() {
     { name: POLICY, template: POLICY, p_decidePasskeys: "no" });
   const fallsBack = await signIn(mine);
   const fallsBackRegistering = await register(mine);
-  check("5. a document that decides no passkey leaves the built-in rule " +
+  check("6. a document that decides no passkey leaves the built-in rule " +
         "deciding: refused at sign-in (STS-AUTHN-0313) and at registration " +
         "(STS-AUTHN-0312)", function () {
     assert.strictEqual(deleted.status, HttpStatus.OK, deleted.raw.slice(0,

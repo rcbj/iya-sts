@@ -3217,7 +3217,7 @@ impl AuthorizationEndpoint {
         // session whose sign-in mechanism the application does not allow is
         // refused here; Node sends the person to sign in again, on a screen
         // that offers what is allowed, which this one does not yet do.
-        if let Err(refused) = self.issuance.check(&crate::issuance::Question {
+        let caps = match self.issuance.check(&crate::issuance::Question {
             kind: crate::issuance::kind::AUTHORIZATION_CODE,
             application: &client_id,
             subject: &IssuanceSubject {
@@ -3231,13 +3231,16 @@ impl AuthorizationEndpoint {
             session_id: &session_id,
             device: &Json::Null,
         }) {
-            return back(
-                refused.authorization_code,
-                "access_denied",
-                &refused.why,
-            )
-            .await;
-        }
+            Ok(caps) => caps,
+            Err(refused) => {
+                return back(
+                    refused.authorization_code,
+                    "access_denied",
+                    &refused.why,
+                )
+                .await
+            }
+        };
         let audience = self.audience_of(&details);
         let split = !types.iter().any(|t| t == "token");
         let plan =
@@ -3409,6 +3412,9 @@ impl AuthorizationEndpoint {
                         with_id: types.iter().any(|t| t == "id_token"),
                         scope_claims: types.len() == 1,
                         claims: claims_request.clone(),
+                        // Asked of the code; what is minted here is held to
+                        // the same.
+                        caps,
                     },
                 )
                 .await;

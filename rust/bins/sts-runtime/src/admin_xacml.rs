@@ -29,10 +29,14 @@ use sts_pap::peps::registry::PepRow;
 use sts_pap::surface;
 use sts_pap::views::PolicyViews;
 use sts_pdp::ports::{Asked, Fault};
+use sts_registers::applications::record::values_of;
 use sts_registers::applications::ApplicationRegistry;
+use sts_ssf::events::STS_PREFIX;
+use sts_ssf::owner::{Receiver, ReceiverApp};
 
 use super::views::text_of;
 use super::{LiveDir, Registers};
+
 use crate::family_gate::{no_realm, within, Engines};
 use crate::pep_ports::{points_of, PepShared};
 use crate::policy_watch::{self, PolicyWatch};
@@ -312,7 +316,45 @@ impl ConsoleXacml {
             let bound = points_of(tree, r, identifier).into_iter();
             Ok(bound.map(|(_, name)| name).collect::<Vec<_>>())
         })?;
-        Ok(json!({ "pepRoutes": routes, "embeddedPeps": bound }))
+        let excluded = self.not_told(&at, identifier, &bound)?;
+        Ok(json!({ "pepRoutes": routes, "embeddedPeps": bound,
+                   "pepEventsExcluded": excluded }))
+    }
+
+    // `pepEventsExcludedOf()`: those of them that hold policies and will not
+    // hear over Shared Signals that one changed. The application's entry
+    // leaves the event out, or the point says that its stream does.
+    fn not_told(
+        &self,
+        at: &str,
+        application: &str,
+        bound: &[String],
+    ) -> Asked<Vec<String>> {
+        let registry = &self.points.registry;
+        let fields = registry.registers().fields(at, application)?;
+        let fields = fields.unwrap_or_default();
+        let owner = Receiver {
+            app: Some(ReceiverApp {
+                allowed_events: values_of(fields.get("ssfAllowedEvents")),
+                ..ReceiverApp::default()
+            }),
+            ..Receiver::default()
+        };
+        let event = format!("{STS_PREFIX}pep-policies-changed");
+        let refused = owner.allowed().is_some_and(|all| !all.permits(&event));
+        let mut out = Vec::new();
+        for name in bound {
+            let Some(row) = registry.read(at, name)? else {
+                continue;
+            };
+            if row.kind == "embedded"
+                && row.mode == "local"
+                && (refused || row.policy_events == "excluded")
+            {
+                out.push(name.clone());
+            }
+        }
+        Ok(out)
     }
 
     // `ldapPepsView()`: `ou=peps` as the directory has it, each point's last

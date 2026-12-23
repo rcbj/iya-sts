@@ -276,14 +276,6 @@ macro_rules! not_yet_ported {
         | Operation::GetAccountReview
         | Operation::GetPortalPages
         | Operation::GetMdocIaca
-        | Operation::GetConditionalAccess
-        | Operation::SaveConditionalAccess
-        | Operation::RemoveConditionalAccess
-        | Operation::ImportConditionalAccess
-        | Operation::ExportConditionalAccess
-        | Operation::SimulateConditionalAccess
-        | Operation::HistoryConditionalAccess
-        | Operation::ClearConditionalAccess
         | Operation::GetRegistrationPending
         | Operation::PostRegistrationApprove
         | Operation::PostRegistrationReject

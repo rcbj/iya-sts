@@ -1463,11 +1463,13 @@ impl KeyDoors {
         }
         let mut facts = Map::new();
         facts.insert("username".into(), json!(name));
-        if let Some(v) = credential.get("minPinLength") {
-            facts.insert("minPinLength".into(), v.clone());
-        }
-        if let Some(v) = credential["attestation"].get("deviceSerial") {
-            facts.insert("serial".into(), v.clone());
+        // Asked about always: a key that reported neither is what the rules
+        // of a PIN's length and of a serial are there to refuse.
+        for (fact, reported) in [
+            ("minPinLength", credential.get("minPinLength")),
+            ("serial", credential["attestation"].get("deviceSerial")),
+        ] {
+            facts.insert(fact.into(), reported.cloned().unwrap_or(Json::Null));
         }
         facts.insert(
             "algorithm".into(),
