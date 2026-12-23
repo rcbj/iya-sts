@@ -108,7 +108,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectoryPeps
         | Operation::GetDirectoryDevices
         | Operation::ClearEmailFactor
-        | Operation::GetCredentialLineage
         | Operation::GetIssuedSet
         | Operation::RevokeToken
         | Operation::RestoreToken

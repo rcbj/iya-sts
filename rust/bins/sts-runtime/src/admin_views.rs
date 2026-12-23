@@ -1655,18 +1655,9 @@ impl Views {
             .records_in(&realm::current_id())
             .into_iter()
             .enumerate()
-            .map(|(i, mut r)| {
-                let state = self.rows().state(&r, now_ms);
-                let exp = r.get("exp").and_then(Json::as_f64).unwrap_or(0.0);
-                let issued =
-                    r.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
-                r["family"] = json!("token");
-                r["state"] = json!(state);
-                r["expiresAtMs"] =
-                    json!(if exp > 0.0 { exp * 1000.0 } else { 0.0 });
-                r["identifier"] =
-                    json!(r.get("jti").and_then(Json::as_str).unwrap_or(""));
-                r["revocationReach"] = json!("protocol");
+            .map(|(i, r)| {
+                let r = self.rows().issued_token(r, now_ms);
+                let issued = r["issuedAt"].as_f64().unwrap_or(0.0);
                 (issued, i, r)
             })
             .collect();

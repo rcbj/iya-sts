@@ -113,6 +113,8 @@ pub fn family_of(path: &str) -> &'static str {
         "users/set-not-delegated"
         | "users/set-may-act"
         | "users/set-delegation-semantics" => return "delegation",
+        // `common/credential_graph.ts`, over the same register's acts.
+        "tokens/credential" => return "delegation",
         // A claim set, beside the tokens' and the assertions'.
         "kerberos/claims" => return "kerberos-claims",
         // The KDC's part of an identity's sign-out, and its undo.

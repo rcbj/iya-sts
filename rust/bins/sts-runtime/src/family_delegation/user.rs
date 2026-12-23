@@ -29,7 +29,7 @@ const MAX_IDENTIFIERS: usize = 6;
 
 /// `flowRow(id)`: the grant a token was issued by, as the console names it.
 // A hot path (each token of a person): no span.
-fn flow_row(id: &str) -> Json {
+pub(super) fn flow_row(id: &str) -> Json {
     if id.is_empty() {
         return table("flowNotStated").clone();
     }
@@ -95,7 +95,8 @@ fn credentials(
 
 /// `artifactFlowRow(kind)`: the mechanism the specification of what is no
 /// token names, for it has no grant.
-fn mechanism_of(kind: &str) -> Json {
+// A hot path (each credential of a page): no span.
+pub(super) fn mechanism_of(kind: &str) -> Json {
     let all = table("artifactFlows").as_array().into_iter().flatten();
     let known = all
         .into_iter()
@@ -211,10 +212,63 @@ fn fold<'a>(
 }
 
 /// A party a token is addressed to (`audienceParties()`).
-struct Addressed {
-    identifier: String,
-    audience: String,
-    registered: bool,
+pub(super) struct Addressed {
+    pub identifier: String,
+    pub audience: String,
+    pub registered: bool,
+}
+
+/// `audienceParties()`: whom an audience names, but this service itself.
+// A hot path (each credential of a page): no span.
+pub(super) fn addressed(
+    apps: &ApplicationRegistry,
+    audience: &str,
+    issuer: &str,
+) -> Vec<Addressed> {
+    let mut seen = HashSet::new();
+    audience
+        .split_whitespace()
+        .filter(|one| seen.insert(*one))
+        .filter_map(|one| {
+            let found =
+                apps.for_audience(one).or_else(|| apps.for_client_id(one));
+            if found.is_none() && same_origin(one, issuer) {
+                return None;
+            }
+            Some(Addressed {
+                identifier: match &found {
+                    Some(app) => text(app, "identifier").to_string(),
+                    None => one.to_string(),
+                },
+                audience: one.to_string(),
+                registered: found.is_some(),
+            })
+        })
+        .collect()
+}
+
+/// `permissionsAddressedTo()`: which of a token's scopes are permissions the
+/// resource defines.
+// A hot path (each credential of a page): no span.
+pub(super) fn permissions(
+    apps: &ApplicationRegistry,
+    scope: &str,
+    audience: &str,
+) -> Vec<String> {
+    let resource = apps
+        .for_audience(audience)
+        .or_else(|| apps.for_client_id(audience))
+        .or_else(|| apps.for_permission_base(audience));
+    let defined: HashSet<String> = resource
+        .iter()
+        .flat_map(permissions_of)
+        .map(|one| text(&one, "name").to_string())
+        .collect();
+    scope
+        .split_whitespace()
+        .filter(|one| defined.contains(*one))
+        .map(String::from)
+        .collect()
 }
 
 /// The picture while the grants are added to it.
@@ -244,7 +298,8 @@ fn counted(mut node: Json) -> Json {
 }
 
 /// `own` with the members of `of` over it.
-fn joined(mut own: Json, of: Json) -> Json {
+// A hot path (each line of a picture): no span.
+pub(super) fn joined(mut own: Json, of: Json) -> Json {
     if let (Some(own), Json::Object(of)) = (own.as_object_mut(), of) {
         own.extend(of);
     }
@@ -357,55 +412,6 @@ impl Drawing<'_> {
         }
     }
 
-    /// `audienceParties()`: whom a token's audience names, but this service
-    /// itself.
-    fn addressed(&self, credential: &Json) -> Vec<Addressed> {
-        let mut seen = HashSet::new();
-        text(credential, "audience")
-            .split_whitespace()
-            .filter(|one| seen.insert(*one))
-            .filter_map(|one| {
-                let found = self
-                    .apps
-                    .for_audience(one)
-                    .or_else(|| self.apps.for_client_id(one));
-                if found.is_none()
-                    && same_origin(one, text(credential, "issuer"))
-                {
-                    return None;
-                }
-                Some(Addressed {
-                    identifier: match &found {
-                        Some(app) => text(app, "identifier").to_string(),
-                        None => one.to_string(),
-                    },
-                    audience: one.to_string(),
-                    registered: found.is_some(),
-                })
-            })
-            .collect()
-    }
-
-    /// `permissionsAddressedTo()`: which of a token's scopes are
-    /// permissions the resource defines.
-    fn permissions(&self, scope: &str, audience: &str) -> Vec<String> {
-        let resource = self
-            .apps
-            .for_audience(audience)
-            .or_else(|| self.apps.for_client_id(audience))
-            .or_else(|| self.apps.for_permission_base(audience));
-        let defined: HashSet<String> = resource
-            .iter()
-            .flat_map(permissions_of)
-            .map(|one| text(&one, "name").to_string())
-            .collect();
-        scope
-            .split_whitespace()
-            .filter(|one| defined.contains(*one))
-            .map(String::from)
-            .collect()
-    }
-
     /// One token: its line to who holds it, or from this service where that
     /// is the person; the lines to whom it is addressed; and this service's
     /// to who asked.
@@ -458,7 +464,9 @@ impl Drawing<'_> {
             ));
         }
         let mut reached = Vec::new();
-        for to in self.addressed(one) {
+        let parties =
+            addressed(self.apps, text(one, "audience"), text(one, "issuer"));
+        for to in parties {
             let id = self.names.key_of(&to.identifier);
             if id.is_empty() || id == from || id == person {
                 continue;
@@ -510,7 +518,7 @@ impl Drawing<'_> {
         }
         let scope = text(one, "scope");
         for (id, audience) in reached {
-            let permissions = self.permissions(scope, &audience);
+            let permissions = permissions(self.apps, scope, &audience);
             let Some(edge) = self.edges.get_mut(&id) else {
                 continue;
             };
@@ -534,7 +542,8 @@ impl Drawing<'_> {
 }
 
 /// `foldOnto()`: a credential among those a line shows.
-fn produced(edge: &mut Json, credential: &Json) {
+// A hot path (each credential of a line): no span.
+pub(super) fn produced(edge: &mut Json, credential: &Json) {
     let Some(all) = edge["produced"].as_array_mut() else {
         return;
     };
@@ -627,6 +636,16 @@ pub fn also(node: &Json, look: &mut Json) {
     }
 }
 
+/// A list's rows by their id, in its order.
+// A hot path (both lists of a picture): no span.
+pub(super) fn by_id(list: &mut Json) -> IndexMap<String, Json> {
+    let all = list.as_array_mut().map(std::mem::take);
+    all.unwrap_or_default()
+        .into_iter()
+        .map(|one| (text(&one, "id").to_string(), one))
+        .collect()
+}
+
 /// Everything done in one person's name.
 pub struct Activity {
     pub entry: Json,
@@ -657,13 +676,6 @@ pub fn activity(of: &Asking<'_>, key: &str) -> Option<Activity> {
     let entry = entry(row.as_ref(), of.identities, key)?;
     let theirs = acts::acts_for_identity(of.names, of.acts, key);
     let mut graph = acts::graph(of.names, of.realm, &theirs, &[]);
-    let by_id = |list: &mut Json| -> IndexMap<String, Json> {
-        let all = list.as_array_mut().map(std::mem::take);
-        all.unwrap_or_default()
-            .into_iter()
-            .map(|one| (text(&one, "id").to_string(), one))
-            .collect()
-    };
     let nodes = by_id(&mut graph["nodes"]);
     let mut edges = by_id(&mut graph["edges"]);
     for edge in edges.values_mut().filter_map(Json::as_object_mut) {

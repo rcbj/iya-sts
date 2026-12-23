@@ -218,6 +218,43 @@ impl UserRows<'_> {
         self.build(None).into_values().collect()
     }
 
+    /// `issuedList()`'s row of a token.
+    // A hot path (each token of a page): no span.
+    pub fn issued_token(&self, mut record: Json, now_ms: f64) -> Json {
+        let exp = record["exp"].as_f64().unwrap_or(0.0);
+        record["family"] = json!("token");
+        record["state"] = json!(self.state(&record, now_ms));
+        record["expiresAtMs"] =
+            json!(if exp > 0.0 { exp * 1000.0 } else { 0.0 });
+        record["identifier"] = json!(record["jti"].as_str().unwrap_or(""));
+        record["revocationReach"] = json!("protocol");
+        record
+    }
+
+    /// `issuedById(identifier)`: what was issued under a protocol's own
+    /// identifier (a `jti`, an `AssertionID`), a token first.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn issued_by_id(&self, identifier: &str) -> Option<Json> {
+        let wanted = identifier.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let realm = realm::current_id();
+        if let Some(held) = self.register.tokens.get(&realm, wanted) {
+            let now_ms = sts_core::time::now_ms_f64();
+            let mut row = self.issued_token(held, now_ms);
+            row["order"] = json!(0);
+            return Some(row);
+        }
+        let families = &sts_mgmt_api::tables::tables().issued["families"];
+        let all = self.artifacts.issued(families).into_iter().enumerate();
+        let mut found = all.filter(|(_, row)| row["identifier"] == wanted);
+        found.next_back().map(|(at, mut row)| {
+            row["order"] = json!(at);
+            row
+        })
+    }
+
     /// `holdingsOf([key])`'s tokens: what an identity holds, the newest
     /// first, each with its state.
     #[tracing::instrument(level = "debug", skip(self))]

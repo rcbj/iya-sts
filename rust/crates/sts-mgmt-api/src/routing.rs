@@ -463,6 +463,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDelegationAllowed
         | Operation::GetDelegationSettings
         | Operation::GetDelegationChain
+        | Operation::GetCredentialLineage
         | Operation::GetConsoleDelegationUser
         | Operation::GetConsoleDelegationApplication
         | Operation::GetCredentialStatus
