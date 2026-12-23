@@ -1847,6 +1847,37 @@ origin the HTTPS request arrived at: its `Host` header, or over HTTP/2 the
 `authzen.pdpIdentifier` are the values in force, the service's when it set
 them.
 
+### Questions about an agent, forwarded
+
+What an [AI agent](agents.md) may do depends on its delegation, its session and
+its state, and on the realm's `agent-authorization` policy. The container holds
+none of these, so **it never decides an agent itself**. It forwards the question
+to the service exactly as in
+[the section above](#applications-that-enforce-fine-grained-authorization-forwarded),
+with the same errors: when the service cannot be reached, or does not admit the
+PEP, the caller gets a `403` and never a permit.
+
+* **Which questions.** The catalogue says whether the realm has an agent
+  (`agentSubjects.held`). While it does, the container forwards every question
+  except one about a person's plain id: a `subject.type` of `user`, `person` or
+  `identity`, with an id that is neither a `urn:uuid:` nor a distinguished name.
+  So an agent is recognized by its id, its `urn:uuid:` or its OAuth client id,
+  whatever type the caller gives it, and a question about a device or a service
+  is forwarded too.
+* **In a batch**, each such item is forwarded by itself. A search is refused
+  here, whatever it asks about.
+* **What you owe.** The PEP's own entry must hold `AUTHZEN_PEPS` and have in its
+  scope each application its callers ask about. Without them these questions are
+  a `403`.
+* **A realm's first agent** is recognized from the next catalogue pull. Until
+  then the container treats its id as any other.
+* **Holds on a host.** The service sees the PEP as the caller. A hold on the
+  host of the agent's own OAuth client is applied. A hold on the host of the
+  caller that asked the container is not.
+
+This is about the AuthZEN endpoints. `GET /protected` and the reverse proxy
+decide by the pulled policies, and do not look an agent up.
+
 ### What it cannot do that the service can
 
 | The service | The edge PDP |
@@ -1888,7 +1919,7 @@ heartbeat carries:
 | a reverse proxy request its route decided | `xacml.remote.proxy` | the route, the HTTP status the proxy answered, whether it was forwarded, the method, the path **without its query string**, the person the request was established as (by username, never a token or a cookie), the route's policy and its decision, and for a refusal its reason and the error page's incident ID |
 
 **An AuthZEN evaluation the edge forwards to the service** (an application that
-enforces fine-grained authorization) is not sent: the service decided it and
+enforces fine-grained authorization, or a question about an agent) is not sent: the service decided it and
 already wrote its own `authzen.decision` row under the same request id.
 
 **A reverse proxy request is recorded once it reached its route's
@@ -3017,14 +3048,16 @@ change anything here:
   only parts that make HTTP requests, to a mock service on a loopback port.
 - **`tests/authzen_evaluation.js`** holds the service's side of the two
   AuthZEN pulls in process: the catalogue (K, with `fgaApplications` through
-  a switch of enforcement) and the callers (P), whose names it checks
+  a switch of enforcement, and `agentSubjects` through a realm's first agent)
+  and the callers (P), whose names it checks
   against what the certificate door names over a real handshake.
   **`tests/protocol/sts_fga.js`** holds `fgaApplications` against a running
-  service. No job drives the container's edge PDP itself over the network.
+  service.
 - **`tests/protocol/sts_xacml_remote_pep.js`** holds the *deployment*: this
   container on the service's own docker network, registering, pulling, converging,
   being nudged, reporting its counters, and going on deciding after the PDP is
-  taken away — and being issued its listener certificate,
+  taken away — and forwarding an agent's question from its edge PDP — and
+  being issued its listener certificate,
   picking it up without a restart, and answering a client that trusts only the
   service Root.
 - **`tests/pep_listener_certificate.js`** holds the listener certificate's

@@ -4268,7 +4268,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'applications that enforce fine-grained authorization, inside ' +
           'the sync token: the edge PDP forwards an evaluation about one ' +
           'of them to this realm\'s POST /access/v1/evaluation rather than ' +
-          'decide it (#564).' },
+          'decide it (#564). agentSubjects does the same for a subject that ' +
+          'may be an AI agent (#3028).' },
   { path: '/xacml/pep/authzen-callers', group: 'XACML',
     name: 'The AuthZEN callers, for a remote PEP to ADMIT',
     specs: ['xacml30', 'authzen10'],

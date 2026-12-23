@@ -71,7 +71,7 @@ interface AgentAnswer {
 /** The registers, each required when a question about an agent arrives. */
 interface DecisionDeps {
   log: typeof helpers.log;
-  errorCodes: { codeOf(target: unknown): string };
+  errorCodes: { codeOf(target: unknown): string, tag(code: string): string };
   authorization: {
     refused(code: string, why: string): Verdict;
     covers(relationship: Json, operation: string, resource: string):
@@ -250,6 +250,29 @@ class AgentDecision {
     }
     log.debug("Leaving AgentDecision.names(). " + out);
     return out;
+  }
+
+  /**
+   * What an edge PDP needs to know to send every agent here (#3028): whether
+   * the realm has one, and the subject types whose plain id `agentOf()` never
+   * reads as a client's. An edge that is told nothing else can only ask about
+   * more than the agents, never about fewer.
+   *
+   * @returns `held`, true as well when that cannot be read, and `personTypes`
+   */
+  forEdge(): { held: boolean, personTypes: string[] } {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AgentDecision.forEdge().");
+    let held = true;
+    try {
+      held = this.deps.hasAgents();
+    } catch (e) {
+      log.warn(errorCodes.tag('STS-AGENT-0442') + 'authzen: whether the ' +
+        'realm has an agent could not be read, so an edge PDP is told that ' +
+        'it has: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentDecision.forEdge(). " + held);
+    return { held: held, personTypes: PEOPLE.slice() };
   }
 
   /**
@@ -593,6 +616,7 @@ export = {
   AgentDecision: AgentDecision,
   riskLevel: AgentDecision.riskLevel,
   names: (subject: Json): boolean => shared.names(subject),
+  forEdge: (): { held: boolean, personTypes: string[] } => shared.forEdge(),
   decide: (evaluation: Json, caller: Json): AgentAnswer | null =>
     shared.decide(evaluation, caller)
 };

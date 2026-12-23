@@ -408,6 +408,8 @@ interface XacmlSurfaceDeps {
   // `authzen.tokenExchange` decide which tuples the service answers by the
   // binding's fixed rules.
   loadAuthzenExchange(): { TOKEN_TYPES: Record<string, string> };
+  loadAgentDecision(): { forEdge(): { held: boolean,
+                                      personTypes: string[] } };
   loadAuthorizationDetails(): { declaredTypes(): Record<string, unknown> |
                                                  null };
   sha256Base64(text: string): string;
@@ -604,6 +606,11 @@ class XacmlSurface {
         helpers.log.debug("Entering loadAuthzenCatalogue().");
         helpers.log.debug("Leaving loadAuthzenCatalogue().");
         return require('../authzen/authzen_catalogue');
+      },
+      loadAgentDecision: function (): any {
+        helpers.log.debug("Entering loadAgentDecision().");
+        helpers.log.debug("Leaving loadAgentDecision().");
+        return require('../authzen/agent_decision');
       },
       loadAuthzenExchange: function (): any {
         helpers.log.debug("Entering loadAuthzenExchange().");
@@ -1098,6 +1105,12 @@ class XacmlSurface {
   // registry that cannot be read is NOT an empty list (that would send every
   // enforcing application to the root): the whole catalogue is refused with
   // a 500 (`STS-FGA-0108`), and the edge keeps the one it holds.
+  //
+  // **AND WHETHER THE REALM HAS AN AI AGENT (#3028).** What an agent may do is
+  // decided from registers an edge does not hold, so `agentSubjects` tells it
+  // which subjects to forward: while `held`, all but a plain id of one of
+  // `personTypes`. Never a list of agents, which could be long, and which
+  // would be stale for the agent registered since. It is in the digest too.
   // ===========================================================================
   /**
    * The `authorization_details` types this realm's applications declare,
@@ -1202,10 +1215,11 @@ class XacmlSurface {
       return { token: '', body: null,
                unreadable: String((e && e.message) || e) };
     }
+    const agentSubjects = this.deps.loadAgentDecision().forEdge();
     const realm = String(realms.currentId() || '');
     const token = this.deps.sha256Base64(JSON.stringify({
       realm: realm, apiObject: !!object, rows: rows, settings: settings,
-      fgaApplications: fgaApplications }))
+      fgaApplications: fgaApplications, agentSubjects: agentSubjects }))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const body = {
       syncToken: token,
@@ -1215,6 +1229,7 @@ class XacmlSurface {
       leftOut: read.problems.length,
       settings: settings,
       fgaApplications: fgaApplications,
+      agentSubjects: agentSubjects,
       note: 'The AuthZEN attribute catalogue of this realm: the rows of ' +
             'authzenAttribute on sts-authzen-api, read as this service ' +
             'reads them for POST /access/v1/evaluation, and the settings ' +
@@ -1223,7 +1238,10 @@ class XacmlSurface {
             'request with exactly these, or not at all. fgaApplications ' +
             'names the applications that enforce fine-grained ' +
             'authorization: an evaluation about one of them is decided by ' +
-            'this service alone, so an edge PDP forwards it here.'
+            'this service alone, so an edge PDP forwards it here. So is ' +
+            'an evaluation about an AI agent: while agentSubjects.held, an ' +
+            'edge PDP forwards every subject but a plain id of one of ' +
+            'agentSubjects.personTypes.'
     };
     log.debug('Leaving XacmlSurface.authzenCatalogue(). ' + rows.length +
               ' row(s).');
