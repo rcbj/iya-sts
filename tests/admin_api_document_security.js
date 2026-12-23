@@ -170,7 +170,9 @@ async function run(t) {
     const consoleOp = /^\/admin-api\/console(\/|$)/.test(row.path);
     // AND A DIRECTORY → POLICIES WRITE (#645), which takes admin:security.
     const policyWrite = row.method.toUpperCase() !== 'GET' &&
-                        row.path === '/admin-api/policies/{action}';
+                        (row.path === '/admin-api/policies/{action}' ||
+                         row.path.indexOf('/admin-api/agent-platforms/') ===
+                           0);
     // AND A REMOTE PEP'S DECISION RECORDS (#1827), xacml:pep-audit.
     const pepFeed = row.method.toUpperCase() === 'POST' &&
                     row.path === '/admin-api/pep-audit';

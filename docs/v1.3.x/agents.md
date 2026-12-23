@@ -72,10 +72,17 @@ resumed. A pending agent may be given a delegation before it is activated.
 An agent that authenticates as its own OAuth client needs a live delegation
 whatever `actor_token` it sends. An `actor_token` that names anyone but that
 agent is refused. This holds for every way to a token about somebody else:
-a token exchange (a workload grant or an identity assertion asked for in one
-included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
-WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
+a token exchange, a GNAP derivation, and WS-Trust's ActAs and OnBehalfOf. A
+JWT or SAML 2.0 bearer assertion is about a person, so an agent's own client
+cannot present one, delegation or not. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
+
+**An assertion from another issuer never names an agent of this realm.** The
+issuer was trusted to say who a person is. A JWT or a SAML assertion that
+names a local agent is refused at the bearer grants and as either token of an
+exchange. An assertion whose `typ` header says it is a
+[workload grant or an identity assertion](agent-tokens.md) is refused too: no
+platform can be registered yet. An exchange never issues one of those two.
 
 **A person cannot sign in to an agent's own client without delegating to that
 agent.** The authorization code flow, the device grant, CIBA and a GNAP
@@ -281,9 +288,10 @@ name a workload, and the reserved `/spire` path is refused. The ID does not
 have to exist in the SPIRE registry.
 
 A **workload** is named by an outside platform, by an `issuer` and a
-`subject` and no `ref`. The two together are the name: the same subject
-under two issuers is two workloads and may be two agents. Both are compared
-exactly, case included. Recording one accepts no token from that issuer.
+`subject` and no `ref`, and by a `tenant` when that issuer has several. They
+are the name together: the same subject under two issuers or two tenants is
+two workloads and may be two agents. Each is compared exactly, case included.
+Recording one accepts no token from that issuer.
 
 A live reference is unique across the agents of the realm. Revoking it
 releases the reference, so it can be recorded again. Rotating revokes
@@ -513,6 +521,38 @@ text, and the reason. It does not change when the policy does. The
 `authzen.decision` row of the audit log has the same id. A decision is kept
 for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
 recorded is answered as an error.
+
+## Agent platforms
+
+A **platform** is an outside issuer whose assertions about agents this realm
+is to believe. A registration says who is believed and permits nothing by
+itself. With none registered, no such assertion is accepted.
+
+A registration is for one of two grants:
+
+| Grant | The assertion names | The registration also needs |
+|---|---|---|
+| Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
+| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is |
+
+Each one has the issuer, its public keys (a JWKS or an https URL of one), and
+the scopes and audiences its agents may be given at most. When one issuer
+serves several tenants, each tenant is a registration of its own, told apart
+by a claim and its value. The sponsor is a person of the realm. A group cannot
+be one.
+
+A `wag` registration may also create an agent the first time the platform
+names it. That is off by default, and needs a limit of 1 to 100 agents
+and the operations the new agent's delegation lists.
+[Agent tokens](agent-tokens.md#agents-from-an-outside-platform) says what a
+request needs.
+
+Only a **Security Administrator** registers, changes, suspends, resumes or
+removes a platform: on **Directory → Agent platforms**, or with
+`/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
+issuer and the tenant of a registration cannot be changed. A suspended
+registration matches no assertion. Registering, changing or resuming a `wag`
+registration is refused while its sponsor is not a person who can sign in.
 
 ## Agent hosts
 

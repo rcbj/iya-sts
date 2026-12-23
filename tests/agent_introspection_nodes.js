@@ -280,8 +280,8 @@ async function nodeMain() {
   }
 }
 
-// A token per way, each an agent's own, on an RFC 7523 assertion about one
-// person.
+// A token per way, each an agent's own: an ordinary client is given a token
+// for the person, on an RFC 7523 assertion, and the agent's exchanges it.
 async function issueFor(ways, base, post) {
   log.debug('Entering issueFor().');
   const ldap = require('../ldap/ldap_server');
@@ -314,14 +314,28 @@ async function issueFor(ways, base, post) {
   const part = function (value) {
     return Buffer.from(JSON.stringify(value)).toString('base64url');
   };
-  const out = [];
-  for (let i = 0; i < ways.length; i += 1) {
-    const client = 'ain-client-' + i;
+  const exchange = 'urn:ietf:params:oauth:grant-type:token-exchange';
+  const clientOf = function (client, type) {
     must('a client', applications.createApplication({ identifier: client,
       protocols: ['oauth2'], fields: { oauthClientId: [client],
         oauthClientSecret: 'secret-' + client,
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: ['ain.read'], oauthGrantType: [grant] } }));
+        oauthAllowedScope: ['ain.read'], oauthGrantType: [type] } }));
+  };
+  const asked = async function (client, form) {
+    const got = await post('/oauth2/token', Object.assign({
+      client_id: client, client_secret: 'secret-' + client,
+      resource: audience, scope: 'ain.read' }, form));
+    if (!got.access_token) {
+      throw new Error('no token: ' + JSON.stringify(got));
+    }
+    return got.access_token;
+  };
+  clientOf('ain-web', grant);
+  const out = [];
+  for (let i = 0; i < ways.length; i += 1) {
+    const client = 'ain-client-' + i;
+    clientOf(client, exchange);
     const id = must('an agent', agents.act('create', { owner: 'ain-alice',
       sponsor: 'ain-alice', purpose: 'node ' + i }, 'ain')).agent.id;
     must('its start', agents.act('activate', { id: id }, 'ain'));
@@ -339,17 +353,15 @@ async function issueFor(ways, base, post) {
     const signed = part({ alg: 'RS256', typ: 'JWT', kid: 'ain' }) + '.' +
       part({ iss: issuer, sub: 'ain-alice', aud: base + '/oauth2/token',
              iat: now, exp: now + 120, scope: 'ain.read', jti: 'ain-' + i });
-    const got = await post('/oauth2/token', { grant_type: grant,
-      client_id: client, client_secret: 'secret-' + client,
-      resource: audience, scope: 'ain.read', assertion: signed + '.' +
-        nodeCrypto.sign('sha256', Buffer.from(signed), pair.privateKey)
-          .toString('base64url') });
-    if (!got.access_token) {
-      throw new Error('no token: ' + JSON.stringify(got));
-    }
-    const claims = JSON.parse(Buffer.from(got.access_token.split('.')[1],
+    const theirs = await asked('ain-web', { grant_type: grant,
+      assertion: signed + '.' + nodeCrypto.sign('sha256',
+        Buffer.from(signed), pair.privateKey).toString('base64url') });
+    const token = await asked(client, { grant_type: exchange,
+      subject_token: theirs,
+      subject_token_type: 'urn:ietf:params:oauth:token-type:access_token' });
+    const claims = JSON.parse(Buffer.from(token.split('.')[1],
                                           'base64url').toString('utf8'));
-    out.push({ way: ways[i], token: got.access_token, agent: id,
+    out.push({ way: ways[i], token: token, agent: id,
                relationship: claims.relationshipId,
                session: claims.sessionId });
   }

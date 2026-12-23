@@ -1278,6 +1278,8 @@ const ACTIONS = [
   { action: 'agent.delegation.cascaded', category: 'admin',
     label: 'A delegation was suspended or revoked with ' +
            'its agent or its sponsor' },
+  { action: 'agent.platform', category: 'admin',
+    label: 'An agent platform\'s registration was changed' },
   { action: 'agent.workload', category: 'admin',
     label: 'An AI agent presented its workload identity' },
   { action: 'agent.workload.refused', category: 'admin',

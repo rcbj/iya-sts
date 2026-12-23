@@ -3952,6 +3952,14 @@ class WsTrust {
                refused: read.reason };
     }
     const claims = read.claims;
+    if (claims.sts_origin) {
+      // An RSTR has nowhere to say where the work began (#3028).
+      log.debug("Leaving WsTrust.delegatedJwt(). It began elsewhere.");
+      return { subject: '', element: element, tokenId: '',
+               errorCode: 'STS-AGENT-0632', trustFault: 'InvalidRequest',
+               refused: 'The JWT is of work that began at another issuer, ' +
+                 'which only the token endpoint exchanges.' };
+    }
     const audiences = [].concat(claims.aud === undefined ? [] : claims.aud)
       .map(String).filter(function (one) { return !!one; });
     log.debug("Leaving WsTrust.delegatedJwt(). " + (read.subject ||

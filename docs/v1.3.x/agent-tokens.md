@@ -107,7 +107,8 @@ compared with the delegation's `scopes`, and each of its `locations` with its
 passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
 `privileges`.
 
-A delegation that requires an approval cannot be used by WS-Trust.
+A delegation that requires an approval cannot be used by WS-Trust, and nor can
+a token with `sts_origin`.
 
 ## What the token says
 
@@ -118,6 +119,7 @@ A delegation that requires an approval cannot be used by WS-Trust.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
+| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
 the agent.
@@ -128,39 +130,60 @@ one that needed a role they have since lost is left out. A token with no scope
 left, or for an API the person may no longer use, is not active. `act`
 describes the chain. It grants nothing to whoever presents it.
 
-## Agents from an outside platform *(planned)*
+## Agents from an outside platform
 
 A platform that runs agents can vouch for them with the
 [Workload Authorization Grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/):
 a short-lived JWT that names one agent, presented as an RFC 7523 assertion.
 
-An administrator registers the platform's issuer once, with:
+A Security Administrator [registers the platform](agents.md#agent-platforms)
+first. With none registered, no grant is accepted. Then a request needs:
 
-* how its keys are found;
-* a sponsor for its agents;
-* the most scopes and audiences those agents may have;
-* the claim that tells its tenants apart, when one issuer serves several.
+* `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and the grant as
+  the `assertion`. Its header has `typ` `oauth-wag+jwt`;
+* `iss`, `sub`, `aud`, `iat`, `exp` and `jti` in the grant. `aud` is this
+  realm's issuer identifier and nothing else, and the grant is good once;
+* a DPoP proof or a client certificate. The token is bound to that key. A
+  grant with a `cnf` names the key that has to be used;
+* one `resource`, unless the grant or the registration names exactly one.
 
-An agent is known by its issuer and its `sub` together, so two platforms can
-use the same name without meeting. By default an agent the realm does not know
-is refused. An option on the issuer creates the agent at its first request,
-with a delegation from the sponsor and within those limits.
+No client authentication is needed. An agent's own client may present a grant
+about that agent and no other.
 
-There is no refresh token. A long-running agent presents a new grant each
-time, so retiring it at the platform takes effect within one grant's lifetime.
-A refusal says who has to act: the realm's administrator or the platform.
+An agent is known by the issuer and the `sub` together, with the tenant where
+the issuer has several. A `sub` that looks like a local name is nobody here.
+An agent the realm does not know is refused, unless the registration creates
+agents at their first use. One it creates gets a delegation from the sponsor,
+within the registration's limits and what the sponsor holds.
 
-## A person from an outside identity provider *(planned)*
+The token's scopes are those the request, the grant, the registration and the
+delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
+decides last. A grant with no delegation behind it is refused, and so is one
+whose delegation lists no operations.
+
+There is no refresh token, and the token does not outlive the grant. A
+long-running agent presents a new grant each time, so retiring it at the
+platform takes effect within one grant's lifetime. A token exchanged from it
+keeps `sts_origin` and does not outlive it either. A refusal says who has to
+act: the realm's administrator or the platform.
+
+## A person from an outside identity provider
 
 With the
 [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
 (ID-JAG), a person signs in at their company, and their assistant reaches a
-tool in another domain. The assertion names the person and the client. The
-realm finds the agent from the client it is bound to.
+tool in another domain. The assertion names the person and the client, and its
+header has `typ` `oauth-id-jag+jwt`. The realm finds the agent from the client,
+which has to be the `client_id` of the assertion.
+
+The person is the one whose account is linked to that `sub` at that issuer, by
+the federation relationship the registration names. A name or a mail address in
+the assertion links nobody. An `act` may only name the agent that presents it.
 
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
-valid assertion with no delegation behind it is refused with `access_denied`.
+valid assertion with no delegation behind it, or with one that lists no
+operations, is refused with `access_denied`.
 
 ## Transaction Tokens
 

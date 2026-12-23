@@ -7897,6 +7897,19 @@ const ENDPOINTS: EndpointEntry[] = [
           'which limits and until when. A child cannot widen its parent. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
+  { path: '/admin-api/agent-platforms', group: 'Management API',
+    name: 'Agent platforms', specs: ['openapi'],
+    effect: 'lists the platforms whose agent assertions the realm redeems',
+    what: 'NON-SPEC (#3028). Each registration: the issuer, the grant it is ' +
+          'for, its keys, its sponsor and its limits. Mirrors GET ' +
+          '/admin/agent-platforms.' },
+  { path: '/admin-api/agent-platforms/:action', group: 'Management API',
+    name: 'Agent platform acts', specs: ['openapi'],
+    effect: 'registers, changes, suspends or removes an agent platform',
+    what: 'NON-SPEC (#3028). A Security Administrator\'s. A registration ' +
+          'says who is believed and authorizes nothing: a redeemed grant ' +
+          'still needs a live delegation. Mirrors POST ' +
+          '/admin/agent-platforms.' },
   { path: '/admin-api/agent-sessions', group: 'Management API',
     name: 'Agent sessions', specs: ['openapi'],
     effect: 'lists the realm\'s agent execution sessions, or reads one',

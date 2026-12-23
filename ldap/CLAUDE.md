@@ -1330,6 +1330,12 @@ access-control policy first. **A new attribute of either model is protected, or
 is named as one that only describes** in `tests/agent_admin_faults.js`, which
 fails until one of the two is done.
 
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
 ## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
 
 One entry per relationship; `common/agent_delegations.ts` says what it means.

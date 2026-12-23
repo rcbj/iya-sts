@@ -6994,10 +6994,26 @@ asked before any branch (`agentClientRefusal()`, and again in
 `cibaPushTokens()`, which issue or answer without the token endpoint's gate).
 The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 `requested_token_type` was sent: it alone reads the session, the act chain
-and the approval. The RFC 7523 and 7522 grants ask `applyAgentGrant()`, where
-the agent whose credential the client is counts as a party, so an assertion
-about a person is not that person's delegation. A new grant that names a
-person asks one of the two.
+and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
+that names a person asks one of the two.
+
+**An assertion reaches an agent only as the kind its header declares**
+(`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
+exchange and UMA's `claim_token` are about people: `barred()` refuses one
+that names a local agent, wherever it names it, and one an agent's own client
+presents. `assertion_grant.js`'s `verify()` refuses a declared WAG or ID-JAG
+before any key is chosen, because the keys it would choose are an
+application's or a certificate's. Whoever adds a door that takes another
+issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
+(development) asks it too.
+
+**A platform's assertion is valid in code and permitted by policy**
+(`agent_platform_grant.ts`). It is verified against its registration's own
+keys and spent; then `common/agent_issuance.ts` asks the policies. The registration's
+limits and the assertion's own are `limits`, holders of the same coverage
+question as each link of the delegation, so no subset is computed there. A
+check of authority added to that file is a bug. `tests/workload_grant.js`,
+`tests/identity_assertion_grant.js`.
 
 **A Transaction Token (#3028, section 22) goes through neither of the two**,
 because it is no access token and names nobody new.

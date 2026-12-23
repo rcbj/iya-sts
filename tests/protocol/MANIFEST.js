@@ -348,6 +348,14 @@ const JOBS = [
   // Verifier, and by the published status list, once the agent is suspended
   // or revoked. `local: true`: the types are ours. The realm is removed.
   { file: 'sts_agent_credential.js',     browser: false, local: true },
+  // AN ASSERTION ABOUT AN AGENT FROM ANOTHER ISSUER (#3028, section 20). With
+  // no platform registered none is accepted, and one about a person never
+  // names a local agent. `local: true`: the registration is ours. The realm
+  // is removed.
+  { file: 'sts_agent_platform.js',       browser: false, local: true },
+  { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // The same between two realms, one of which trusts the other's keys.
+  { file: 'sts_agent_federation.js',     browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.

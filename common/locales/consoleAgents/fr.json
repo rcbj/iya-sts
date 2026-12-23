@@ -30,6 +30,7 @@
   "credentials": "Justificatifs",
   "attestations": "Attestations",
   "kind": "Type",
+  "tenant": "Locataire (charge de travail uniquement)",
   "ref": "Référence",
   "status": "État",
   "usable": "Utilisable",

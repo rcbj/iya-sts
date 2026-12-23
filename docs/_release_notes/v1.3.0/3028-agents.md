@@ -32,7 +32,7 @@ with a JWT-SVID, and a Security Administrator can require an attestation.
 
 A relationship is an entry under `ou=delegations`. Where a token is issued
 about an agent, its `act` claim is that stored chain: the non-Kerberos token
-exchange, a JWT bearer grant this service has accepted as an agent grant, a
+exchange, the grant of an agent platform, a
 WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion about an agent
 names that chain. A token about a person keeps the act the request already
 produced, and a SAML assertion about a person still names the RST delegates. A
@@ -42,9 +42,10 @@ an agent's client as the agent. The chain does not grant anything.
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
 as its own OAuth client needs a live delegation whatever `actor_token` it
-sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
-assertion, a workload grant, an identity assertion, a GNAP derivation and a
-WS-Trust request included. A refresh token and a GNAP rotation are decided
+sends, in every grant that can name somebody else: a GNAP derivation and a
+WS-Trust request included. It cannot present a JWT or SAML 2.0 bearer
+assertion about a person, and no assertion from another issuer may name an
+agent of this realm. A refresh token and a GNAP rotation are decided
 on the delegation again. **A person cannot sign in to an agent's own client
 without a delegation to that agent**, by authorization code, device grant, CIBA
 or GNAP; with one the token names the agent.
@@ -139,6 +140,12 @@ kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
 A remote PEP's edge PDP never decides an agent: it sends the question to the
 service, and refuses when the service cannot answer.
+
+A **Security Administrator** can register an outside agent platform: its
+issuer, its keys, who answers for it, and the most its agents may be given.
+A Workload Authorization Grant or an Identity Assertion Authorization Grant
+from it is then redeemed at the token endpoint, on a live delegation and
+within the realm's policy. With none registered, neither is accepted.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every

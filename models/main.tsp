@@ -10,6 +10,7 @@ import "./directory/role.tsp";
 import "./directory/device.tsp";
 import "./directory/agent.tsp";
 import "./directory/agent_delegation.tsp";
+import "./directory/agent_platform.tsp";
 import "./directory/service_account.tsp";
 import "./directory/spiffe.tsp";
 import "./directory/xacml_policy.tsp";

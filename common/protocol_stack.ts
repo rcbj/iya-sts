@@ -1944,6 +1944,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_delegations_api',
                require('../mgmt-api/agent_delegations_api'),
                'AgentDelegationsApi');
+    this.build('mgmt-api/agent_platforms_api',
+               require('../mgmt-api/agent_platforms_api'),
+               'AgentPlatformsApi');
     this.build('mgmt-api/agent_hosts_api',
                require('../mgmt-api/agent_hosts_api'),
                'AgentHostsApi');
