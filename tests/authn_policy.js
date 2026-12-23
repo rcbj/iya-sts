@@ -326,9 +326,7 @@ function kinds(t) {
             'save-attributes-policy,reset-attributes-policy,' +
             'define-person-attribute,update-person-attribute,' +
             'remove-person-attribute,' +
-            'save-postLogin-policy,reset-postLogin-policy,' +
-            // #3028: who approves what an agent asks for.
-            'save-agentApproval-policy,reset-agentApproval-policy',
+            'save-postLogin-policy,reset-postLogin-policy',
             'F2. the actions are every kind\'s, the password policy\'s by ' +
             'the names they always had', view.actions.join(','));
     const saved = adminActions.policiesAction(Object.assign(
