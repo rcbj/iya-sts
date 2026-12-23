@@ -31,6 +31,7 @@ delete process.env.CONFIG_FILE;
 const approvals = require('../common/agent_approvals');
 const errorCodes = require('../common/error_codes');
 const claims = require('../cluster/cluster_claims');
+const mailTemplates = require('../common/mail_templates');
 
 const log = require('bunyan').createLogger({ name: 'agent_approval',
   level: process.env.LOG_LEVEL || 'info' });
@@ -236,6 +237,36 @@ function hashes(t) {
   log.debug('Leaving hashes().');
 }
 
+// What the message a person is sent says, rendered as the mail is: that
+// something waits, and nothing of the action, the agent or the session.
+function told(t, w, transaction, step) {
+  log.debug('Entering told().');
+  const sent = w.mails[w.mails.length - 1];
+  const template = mailTemplates.builtIn(sent.template);
+  const mail = mailTemplates.render(template,
+    Object.assign({ service: 'svc' }, sent.values));
+  const all = [mail.subject, mail.text, mail.html].join('\n');
+  t.check(all.indexOf('alice') >= 0 && all.indexOf('svc') >= 0,
+    step + ' the mail is rendered for the person', all);
+  const secret = [AGENT, w.rel, 'session-1'].concat(
+    [transaction.transaction_id, transaction.identifier, transaction.payee,
+     transaction.amount], transaction.actions.filter(function (one) {
+      // `pay` is part of ordinary words.
+      return one.length > 3;
+    }), Object.keys(transaction.details || {}).map(function (one) {
+      return transaction.details[one];
+    })).filter(Boolean);
+  const said = JSON.stringify(sent) + all;
+  t.check(!secret.some(function (one) {
+    return said.indexOf(one) >= 0;
+  }), step + ' and says nothing of the action', said);
+  t.check(!template.links.length && !/https?:|href/.test(all) &&
+    JSON.stringify(template.values) === '["user"]' &&
+    JSON.stringify(sent.values) === '{"user":"alice"}',
+  step + ' nor leads anywhere', said);
+  log.debug('Leaving told().');
+}
+
 async function asking(t) {
   log.debug('Entering asking().');
   const w = world();
@@ -251,6 +282,7 @@ async function asking(t) {
     JSON.stringify(w.mails[0]).indexOf('Acme') < 0,
   'C. the person is told once, and not what it is',
   JSON.stringify(w.mails));
+  told(t, w, PAYMENT, 'C.');
   const row = w.book.waitingFor('alice')[0];
   t.check(w.book.waitingFor('alice').length === 1 &&
     row.payee === 'Acme Ltd' && row.amount === '125.00' &&
@@ -541,6 +573,7 @@ async function actions(t) {
   w.outside = false;
   says(t, await act(), 'authorization_pending', 'STS-AGENT-0492',
     'K. deleting a record is asked for');
+  told(t, w, ACTION, 'K.');
   const row = w.book.waitingFor('alice')[0];
   t.check(row.operation === 'delete_record' &&
     row.resource === ACTION.identifier && JSON.stringify(row.details) ===
