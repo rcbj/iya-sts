@@ -11,7 +11,10 @@
 //   1. THE ONE WRITER: a serial from anything but attestation is refused, and
 //      so is one with no serial, an unknown credential kind and a person with
 //      no entry; an attested one is recorded, and a second credential on the
-//      same physical token joins the same record.
+//      same physical token joins the same record. 1b and 1c (#3146): one
+//      device is one record whoever made it and two makers' devices are
+//      never one, a loss reaches every credential on every record of the
+//      device, and two nodes writing one token at once keep both writes.
 //   2. THE ATTESTATION WIRING: a passkey written by `credentials.addKey()`
 //      whose trusted enterprise attestation named a serial makes a token, one
 //      without a serial makes none, and removing the passkey drops it from
@@ -33,6 +36,7 @@
 
 const config = require('../common/config');
 const realms = require('../common/realms');
+const pki = require('../common/pki');
 const ldap = require('../ldap/ldap_server');
 const credentials = require('../common/credentials');
 const tokens = require('../common/hardware_tokens');
@@ -119,54 +123,71 @@ function checkWriter(t) {
 }
 
 // ONE DEVICE, ONE RECORD, WHATEVER ITS MAKER IS CALLED (#3146).
+const AAGUID = '11111111-2222-3333-4444-555555555555';
+const OTHER_AAGUID = '66666666-7777-8888-9999-aaaaaaaaaaaa';
+
+// A passkey of another maker's device, its vendor READ FROM AN ATTESTATION
+// CERTIFICATE by the function the registration uses.
+let anchor = null;
+async function makersKey(serial, vendor, aaguid) {
+  log.debug("Entering makersKey().");
+  const key = await attestedKey(serial);
+  Object.assign(key.attestation, { model: 'Example Key',
+    aaguid: aaguid || AAGUID, deviceSerialSource: 'subject-serialNumber' });
+  if (vendor) {
+    anchor = anchor || await kit.root('Makers root');
+    const made = await kit.packed(await kit.ceremony({}), anchor, null, null,
+                                  { subject: serial, vendor: vendor });
+    key.attestation.deviceVendor = pki.attestationVendorName(made.leaf.der);
+  }
+  log.debug("Leaving makersKey().");
+  return key;
+}
+
+function seed(name, serial, vendor, through) {
+  log.debug("Entering seed().");
+  const out = (through || tokens).recordAttested({ username: name,
+    vendor: vendor, serial: serial,
+    credential: { kind: 'hotp', ref: vendor + '/' + serial + '/1' },
+    evidence: { source: 'pskc-import' } });
+  log.debug("Leaving seed().");
+  return out;
+}
+
 async function checkMakers(t) {
   log.debug("Entering checkMakers().");
   t.log.info('=== 1b. one device is one record, whoever made it ===');
   const H = tokens.HardwareTokens;
-  t.check(H.makerOf('Example Technologies Co., Ltd.') === 'example' &&
-          H.makerOf('iana.Example Technologies') === 'example' &&
-          H.makerOf('example-technologies-co-ltd') === 'example' &&
+  t.check(H.makerOf('Example Keys Co., Ltd.') === 'example-keys' &&
+          H.makerOf('iana.Example Keys') === 'example-keys' &&
+          H.makerOf('example-keys-co-ltd') === 'example-keys' &&
           H.makerOf('Yubico AB') === 'yubico' &&
-          H.makerOf('Technologies Inc.') === 'technologies' &&
           H.makerOf('Other Example') === 'other-example' &&
           H.makerOf('unknown') === '' && H.makerOf('aaguid:01') === '',
           '1g. a maker\'s legal, registered and short names compare equal, ' +
           'and a model or no name is no maker');
-  const AAGUID = '11111111-2222-3333-4444-555555555555';
-  const fido = async function (serial, vendor, aaguid) {
-    log.debug("Entering checkMakers() fido().");
-    const key = await attestedKey(serial);
-    Object.assign(key.attestation, { model: 'Example Key',
-      aaguid: aaguid || AAGUID, deviceSerialSource: 'subject-serialNumber' });
-    if (vendor) {
-      key.attestation.deviceVendor = vendor;
-    }
-    log.debug("Leaving checkMakers() fido().");
-    return key;
-  };
-  const seed = function (serial, vendor) {
-    log.debug("Entering checkMakers() seed().");
-    const out = tokens.recordAttested({ username: CAROL, vendor: vendor,
-      serial: serial,
-      credential: { kind: 'hotp', ref: vendor + '/' + serial + '/1' },
-      evidence: { source: 'pskc-import' } });
-    log.debug("Leaving checkMakers() seed().");
-    return out;
-  };
+  const alike = ['Token', 'Token Co', 'Token AG', 'Token Technologies AG',
+                 'Token Technology Inc.', 'Token Systems Inc.'];
+  t.equal(alike.map(function (one) {
+    return H.makerOf(one);
+  }).filter(function (one, i, all) {
+    return all.indexOf(one) === i;
+  }).length, alike.length, '1g-ii. SEVERAL COMPANIES WITH ONE FIRST WORD ' +
+          'ARE NOT ONE MAKER');
   // The seed file first, then the passkey; and the other way round.
   const s1 = 'mk1-' + RUN;
-  const first = seed(s1, 'Example');
+  const first = seed(CAROL, s1, 'Example Keys');
   const joined = tokens.noteFidoKey(CAROL,
-    await fido(s1, 'Example Technologies Co., Ltd.'));
+    await makersKey(s1, 'Example Keys Co., Ltd.'));
   t.check(first.ok && joined.ok && !joined.created &&
-          joined.token.key === 'example/' + s1 &&
+          joined.token.key === 'example-keys/' + s1 &&
           joined.token.credentials.length === 2,
           '1h. a passkey joins the record its device\'s seed file made, ' +
           'which keeps its key', JSON.stringify(joined));
   const s2 = 'mk2-' + RUN;
   const made = tokens.noteFidoKey(CAROL,
-    await fido(s2, 'Example Technologies Co., Ltd.'));
-  const after = seed(s2, 'iana.Example Technologies');
+    await makersKey(s2, 'Example Keys Co., Ltd.'));
+  const after = seed(CAROL, s2, 'iana.Example Keys');
   t.check(made.created && !after.created &&
           made.token.key === after.token.key &&
           made.token.key.indexOf('aaguid:') < 0 &&
@@ -175,24 +196,196 @@ async function checkMakers(t) {
           JSON.stringify(after));
   // A record from before the maker was recorded, found by its model.
   const s3 = 'mk3-' + RUN;
-  const old = tokens.noteFidoKey(CAROL, await fido(s3, ''));
-  const newer = tokens.noteFidoKey(CAROL, await fido(s3, 'Example Inc.'));
+  const old = tokens.noteFidoKey(CAROL, await makersKey(s3, ''));
+  const newer = tokens.noteFidoKey(CAROL,
+    await makersKey(s3, 'Example Keys Inc.'));
   t.check(old.token.key === 'aaguid:' + AAGUID + '/' + s3 &&
           !newer.created && newer.token.key === old.token.key,
           '1j. a record filed under a model is found by that model',
           JSON.stringify(newer));
   // The serial alone joins nothing, and nor does the all-zero AAGUID.
-  const other = seed(s1, 'Somebody Else');
+  const other = seed(CAROL, s1, 'Somebody Else');
   const s4 = 'mk4-' + RUN;
   const zero = '00000000-0000-0000-0000-000000000000';
-  tokens.noteFidoKey(CAROL, await fido(s4, 'Example', zero));
+  tokens.noteFidoKey(CAROL, await makersKey(s4, 'Example Keys', zero));
   const zeroOther = tokens.noteFidoKey(CAROL,
-    await fido(s4, 'Somebody Else', zero));
+    await makersKey(s4, 'Somebody Else', zero));
   t.check(other.created && other.token.key === 'somebody-else/' + s1 &&
           zeroOther.created,
           '1k. another maker\'s device with the same serial is another ' +
           'device', JSON.stringify([other, zeroOther]));
+  // Alice's seed and Bob's passkey: two makers whose names begin alike.
+  const s5 = 'mk5-' + RUN;
+  seed(ALICE, s5, 'Token');
+  const bobs = tokens.noteFidoKey(BOB,
+    await makersKey(s5, 'Token Technologies AG'));
+  t.check(bobs.created && !(await tokens.tokensOf(BOB)).some(function (one) {
+    return one.key === 'token/' + s5;
+  }), '1l. ONE PERSON\'S KEY DOES NOT JOIN ANOTHER\'S TOKEN of a maker ' +
+          'whose name begins alike', JSON.stringify(bobs));
+  // The model is the authenticator's word, and does not overrule the names.
+  const s6 = 'mk6-' + RUN;
+  tokens.noteFidoKey(CAROL, await makersKey(s6, 'Example Keys'));
+  const liar = tokens.noteFidoKey(CAROL, await makersKey(s6, 'Somebody Else'));
+  const model = tokens.noteFidoKey(CAROL,
+    await makersKey(s6, 'Example Keys', OTHER_AAGUID));
+  t.check(liar.created, '1m. a model alone does not join two makers\' ' +
+          'devices', JSON.stringify(liar));
+  t.check(!model.created, '1n. and one maker and serial is one record',
+          JSON.stringify(model));
+  t.check(!H.oneDevice({ vendor: 'example-keys', models: [AAGUID] },
+            { vendor: 'example-keys-inc', models: [OTHER_AAGUID] }) &&
+          H.oneDevice({ vendor: 'example', models: [AAGUID] },
+            { vendor: 'example-technologies', models: [AAGUID] }),
+          '1o. two models are two devices, and names that agree in part ' +
+          'join on the model');
   log.debug("Leaving checkMakers().");
+}
+
+// 1c. A LOSS REPORT REACHES EVERY CREDENTIAL ON THE DEVICE (#3146), and two
+// nodes writing one token at once lose nothing.
+async function checkTogether(t) {
+  log.debug("Entering checkTogether().");
+  t.log.info('=== 1c. one device, two writers, one report ===');
+  const Cls = tokens.HardwareTokens;
+  const make = function () {
+    log.debug("Entering make().");
+    const gone = [];
+    const own = new Cls(Cls.defaultDeps());
+    own.registerRetirer('hotp', { label: 'HOTP secret',
+      retire: function (token, credential) {
+        gone.push(credential.ref);
+        return { ok: true };
+      } });
+    log.debug("Leaving make().");
+    return { own: own, gone: gone };
+  };
+  // A joined record: the ticket's own defect.
+  const s1 = 'tg1-' + RUN;
+  const key = await makersKey(s1, 'Example Keys Co., Ltd.');
+  seed(CAROL, s1, 'Example Keys');
+  t.check(credentials.addKey(CAROL, key).ok, 'precondition: the passkey is ' +
+          'written');
+  const a = make();
+  const done = await a.own.markLost({ key: 'example-keys/' + s1,
+                                      actor: 'admin-' + RUN, via: 'api' });
+  t.check(done.ok && a.gone.length === 1 &&
+          !credentials.keysOf(CAROL).some(function (one) {
+            return one.credentialId === key.credentialId;
+          }), '1p. REPORTED LOST, BOTH ITS PASSKEY AND ITS SEED ARE RETIRED',
+          JSON.stringify([done.retired, done.notRetired]));
+
+  // Two nodes registering one device at once: neither sees the other's
+  // record, so there are two. A node whose lookup finds nothing.
+  const blind = new Cls(Cls.defaultDeps());
+  blind.sameDevice = function () {
+    return null;
+  };
+  const s2 = 'tg2-' + RUN;
+  seed(CAROL, s2, 'Example Keys');
+  seed(CAROL, s2, 'Example Keys Inc.', blind);
+  t.check(!!tokens.byKey('example-keys/' + s2) &&
+          !!tokens.byKey('example-keys-inc/' + s2), 'precondition: one ' +
+          'device on two records');
+  const b = make();
+  const both = await b.own.markLost({ key: 'example-keys/' + s2,
+                                      actor: CAROL, via: 'portal',
+                                      onlyHolder: CAROL });
+  t.check(both.ok && b.gone.length === 2 && both.retired.length === 2 &&
+          tokens.byKey('example-keys-inc/' + s2).status === 'lost',
+          '1q. A DEVICE ON TWO RECORDS IS REPORTED LOST ON BOTH',
+          JSON.stringify([both, b.gone]));
+  t.equal(code(await b.own.markLost({ key: 'example-keys/' + s2,
+                                      actor: CAROL })), 'STS-HWTOKEN-0006',
+          '1r. and a second report is refused as before');
+  const s3 = 'tg3-' + RUN;
+  seed(CAROL, s3, 'Example Keys');
+  seed(BOB, s3, 'Example Keys Inc.', blind);
+  const c = make();
+  await c.own.markLost({ key: 'example-keys/' + s3, actor: CAROL,
+                         via: 'portal', onlyHolder: CAROL });
+  t.check(c.gone.length === 1 &&
+          tokens.byKey('example-keys-inc/' + s3).status === 'active',
+          '1s. a person\'s report leaves a record that is only somebody ' +
+          'else\'s', JSON.stringify(c.gone));
+
+  // Two nodes writing ONE record: what the store's merge makes of them.
+  const handle = realms.handleFor('hardware_tokens.register');
+  const merge = handle.mergeRow;
+  const at = function (n) {
+    return new Date(1760000000000 + n * 1000).toISOString();
+  };
+  const cred = function (ref, n) {
+    return { kind: 'fido', ref: ref, holder: 'u1', addedAt: at(n),
+             evidence: { source: 'fido-enterprise-attestation' } };
+  };
+  const base = { vendor: 'example-keys', serial: 's', holder: 'u1',
+    model: '', firmware: '', formFactor: '', credentials: [cred('a', 0)],
+    evidence: [{ source: 'pskc-import', at: at(0) }], status: 'active',
+    lost: null, previousLoss: null, registeredAt: at(0), updatedAt: at(0),
+    rev: 1 };
+  const copy = function (row, more) {
+    return Object.assign(JSON.parse(JSON.stringify(row)), more || {});
+  };
+  const same = function (x, y) {
+    return JSON.stringify(Object.keys(x).sort().map(function (k) {
+      return [k, x[k]];
+    })) === JSON.stringify(Object.keys(y).sort().map(function (k) {
+      return [k, y[k]];
+    }));
+  };
+  const refs = function (row) {
+    return row.credentials.map(function (one) {
+      return one.ref;
+    }).join(',');
+  };
+  const nodeA = copy(base, { rev: 2, updatedAt: at(1),
+    credentials: [cred('a', 0), cred('b', 1)] });
+  const nodeB = copy(base, { rev: 2, updatedAt: at(2),
+    credentials: [cred('a', 0), cred('c', 2)] });
+  const ab = merge(copy(nodeA), copy(nodeB));
+  const ba = merge(copy(nodeB), copy(nodeA));
+  t.check(refs(ab) === 'a,b,c' && same(ab, ba) &&
+          ab.entrySync === 'pending', '1t. TWO NODES ADDING A CREDENTIAL TO ' +
+          'ONE TOKEN KEEP BOTH, whichever is saved first, and their ' +
+          'entries are written again', JSON.stringify([ab, ba]));
+  t.check(same(merge(copy(ab), copy(ab)), ab) &&
+          same(merge(copy(ab), copy(nodeA)), ab) &&
+          same(merge(copy(nodeB), copy(ab)), ab),
+          '1u. merging the answer again changes nothing');
+  const removed = copy(ab, { rev: 3, credentials: [cred('a', 0),
+    cred('c', 2)], removed: [{ kind: 'fido', ref: 'b', at: at(3) }] });
+  t.equal(refs(merge(copy(removed), copy(ab))), 'a,c',
+          '1v. a credential removed on one node is not brought back');
+  t.equal(refs(merge(copy(removed, { rev: 4, credentials:
+    removed.credentials.concat([cred('b', 4)]) }), copy(removed))), 'a,c,b',
+          '1w. and one registered again after that is kept');
+  const lost = copy(base, { rev: 2, status: 'lost',
+                            lost: { at: at(5), retired: [] } });
+  const racing = merge(copy(nodeA), copy(lost));
+  t.check(racing.status === 'lost' && same(racing,
+            merge(copy(lost), copy(nodeA))),
+          '1x. a loss reported while a credential is added stands',
+          JSON.stringify(racing));
+  const again = copy(lost, { rev: 3, status: 'active', lost: null,
+    previousLoss: lost.lost, credentials: [cred('d', 6)],
+    removed: [{ kind: 'fido', ref: 'a', at: at(6) }] });
+  const back = merge(copy(again), copy(lost));
+  t.check(back.status === 'active' && refs(back) === 'd',
+          '1y. and a device registered again after a loss is in use, with ' +
+          'none of its old credentials', JSON.stringify(back));
+  // The removals are written by the register itself.
+  const s4 = 'tg4-' + RUN;
+  const mine = await makersKey(s4, 'Example Keys');
+  tokens.noteFidoKey(CAROL, mine);
+  tokens.forgetCredential('fido', mine.credentialId);
+  const stored = (handle.read(realms.currentId(),
+                              'example-keys/' + s4) || {}).value || {};
+  t.check((stored.removed || []).some(function (one) {
+    return one.ref === mine.credentialId;
+  }) && !stored.credentials.length, '1z. a credential dropped from a record is noted as removed',
+          JSON.stringify(stored));
+  log.debug("Leaving checkTogether().");
 }
 
 async function checkWiring(t) {
@@ -519,6 +712,7 @@ async function run(t) {
     });
     const writerKey = checkWriter(t);
     await checkMakers(t);
+    await checkTogether(t);
     const key = await checkWiring(t);
     await checkLost(t, key);
     checkClaims(t, writerKey);

@@ -14882,9 +14882,21 @@ this directory has to know beside it:
   nothing set it, so every maker's key but Yubico's was filed as
   `aaguid:<aaguid>/<serial>` and its seed file's record was a second one,
   which the lost act on the first left live. `sameDevice()` finds a record
-  of the same serial by maker (`makerOf()`) or AAGUID. **`makerOf()` only
-  compares**: a record keeps its key, because keys are stored, answered and
-  named in access policies.
+  of the same serial by `oneDevice()`: the same maker (`makerOf()`), or one
+  AAGUID and makers that do not contradict each other. **`makerOf()` drops
+  a legal form and nothing else** (the #3152 review): dropping
+  "Technologies" too made "Token Co" and "Token Technologies AG" one maker,
+  and one person's passkey joined another's token, where either could
+  report the other's lost. It only compares: a record keeps its key,
+  because keys are stored, answered and named in access policies.
+* **Two nodes and one token (#3146).** The writer is synchronous up through
+  `credentials.addKey()`, so it takes no claim. Two records of one device
+  are a normal state: `markLost()` acts on every record `siblingsOf()`
+  finds. Two writes of ONE record meet in the store's `mergeRow`
+  (`mergeRecord()`): credentials are a union less `removed`, which
+  `advance()` keeps on every write, so **a write that bypasses `advance()`
+  has its removals undone by the merge**. What neither writer projected is
+  marked `entrySync: pending` for the entries job.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across

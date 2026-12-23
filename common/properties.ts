@@ -311,6 +311,8 @@ class CommonProperties {
   static readonly MAX_CREDENTIALS = 64;
   // common/hardware_tokens.ts
   static readonly MAX_EVIDENCE = 16;
+  // The shortest one-word maker's name compared without its legal form.
+  static readonly MIN_MAKER_LENGTH = 6;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js
