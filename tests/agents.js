@@ -2210,7 +2210,8 @@ function markedOf(t, agentOf) {
   log.debug('Entering markedOf().');
   const facts = require('../risk/agent_facts');
   const marked = function (id) {
-    return facts.compromised(id, '');
+    return facts.compromised(id,
+      String(require('../common/realms').currentId() || ''));
   };
   const running = agentOf('sig-mark');
   const before = marked(running);
