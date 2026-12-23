@@ -5380,7 +5380,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'ADMIN_READ or ADMIN_WRITE beside the read scope, and a create ' +
           'ADMIN_WRITE beside the write scope. The names are those of ' +
           'draft-wzdk-scim-agent-resource-00, an expired individual draft; ' +
-          'no conformance to it is claimed.' },
+          'no conformance to it is claimed. scim.agentGovernance adds the ' +
+          'extension of draft-kushwaha-scim-agent-governance-00, on the ' +
+          'same terms.' },
   { path: '/scim/v2/Agents/.search', group: 'SCIM', name: 'Agents: search by ' +
       'POST',
     specs: ['rfc7644'],

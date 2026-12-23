@@ -16,7 +16,7 @@ policies. The service collects the facts and enforces the answer.
 |---|---|
 | Inventory, periodic review, assigned responsibility, a person who can stop the agent | The *Govern* and *Manage* functions of the NIST AI Risk Management Framework 1.0, and account management, separation of duties and audit retention in NIST SP 800-53 (AC-2, AC-5, AC-6, AU-11) |
 | [The audit trail export](#the-audit-trail) | An individual Internet-Draft, `draft-sharif-agent-audit-trail-12`. No working group has adopted it and it may change. Off by default, and the setting names the revision |
-| [Quarantine](#quarantine), [`validFrom`](#a-start-date) and [`autonomyLevel`](#the-autonomy-level) | The states and members of an individual Internet-Draft, `draft-kushwaha-scim-agent-governance-00`. On the agent's entry and in the management API they are this service's own |
+| [Quarantine](#quarantine), [`validFrom`](#a-start-date) and [`autonomyLevel`](#the-autonomy-level) | The states and members of an individual Internet-Draft, `draft-kushwaha-scim-agent-governance-00`. On the agent's entry and in the management API they are this service's own. [Over SCIM](scim.md#the-governance-of-an-agent) they are the draft's, off by default, and the setting names the revision |
 | Deputy, sponsorship by one person, operation classes, the never list, the shutdown drill, pause rules, the accountability record, the handover of a sponsorship | This service's own. No specification describes them |
 
 These are tools. Whether using them meets a law, a standard or a contract is

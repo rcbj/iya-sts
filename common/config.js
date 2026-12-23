@@ -18507,6 +18507,19 @@ const SETTINGS = [
                  '(draft-wzdk-scim-agent-resource-00), not of a standard, ' +
                  'and may change.' },
 
+  { key: 'scim.agentGovernance', group: 'SCIM',
+    label: 'Governance extension of the Agent resource',
+    env: 'SCIM_AGENT_GOVERNANCE', type: 'bool', dflt: false, runtime: true,
+    description: 'Whether an Agent over SCIM carries the extension of ' +
+                 'draft-kushwaha-scim-agent-governance-00: the lifecycle ' +
+                 'state with its reason, the autonomy level, and when the ' +
+                 'agent is valid. OFF by default, and nothing without ' +
+                 'scim.agents. Writing a state makes the same act as ' +
+                 '/admin-api/agents, with the same checks. An agent that ' +
+                 'was terminated is then read as archived, and one deleted ' +
+                 'over SCIM stays not found. The names are an individual ' +
+                 'Internet-Draft\'s and may change.' },
+
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
     description: 'The protection space named in every WWW-Authenticate ' +

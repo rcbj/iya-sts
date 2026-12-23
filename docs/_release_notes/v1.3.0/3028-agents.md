@@ -90,6 +90,12 @@ what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**The governance of agents over SCIM**, off by default. With
+`scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
+state, autonomy level and validity of an individual Internet-Draft,
+`draft-kushwaha-scim-agent-governance-00`. A state written there is the same act
+as at the management API, and none lifts a restriction.
+
 **Agents over SCIM, and credentials about agents**, both off by default. With
 `scim.agents` on, `/scim/v2/Agents` manages the register under the rules of
 `/admin-api/agents`: `scim:write` alone changes nothing, and an agent is

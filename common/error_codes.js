@@ -26957,6 +26957,15 @@ const CODES = [
     summary: 'The audit trail of an agent could not be read or signed, so ' +
       'nothing was exported (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0738',
+    summary: 'A SCIM write asked for a lifecycle state an agent does not ' +
+      'reach from the one it is in, or for two that contradict each other ' +
+      '(#3028).',
+    spec: 'draft-kushwaha-scim-agent-governance-00 section 3.1.4' },
+  { code: 'STS-AGENT-0739',
+    summary: 'A SCIM write carried the governance extension of an Agent in a ' +
+      'realm where scim.agentGovernance is off (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0670',
     summary: 'A SCIM write of an Agent was refused by the access-control ' +
       'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +
