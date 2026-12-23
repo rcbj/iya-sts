@@ -820,9 +820,9 @@ it asks what that operation asks.
   says so. A job with no `runParams` is handed none.
 * **Who asked is `ctx.requestedBy` and `ctx.requestedVia`**, from the run's row,
   on the front and on a worker. A body never reads them out of its params.
-* An operation two-person approval holds names the job it queues (`job`, in
-  `admin-core/dual_control.ts`'s `HELD`), and Run now of that job is held with
-  it, once `SchedulerAdmin.readRun()` has passed it.
+* An operation two-person approval holds names the job it queues (`run`, in
+  `admin-core/dual_control.ts`'s `HELD`), and Run now of that job is held as
+  that operation, once `SchedulerAdmin.readRun()` has passed it.
 * A person is asked for a recent sign-in for every job
   (`mgmt-api/admin_api.ts`, `RECENT_SIGN_IN_ACTIONS`).
 

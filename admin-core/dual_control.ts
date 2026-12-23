@@ -209,7 +209,8 @@ interface RowContext {
   // Whether a group, by its cn or its DN, is a console role's group.
   isConsoleGroup(group: string): boolean;
   // Whether revoking this certificate takes a signing key of the realm out of
-  // use: one that signs now or next, or a retired one revoked as compromised.
+  // use: one that signs now or next (a credential signer included), or a
+  // retired one revoked as compromised.
   endsSigningKey(body: Json): boolean;
 }
 
@@ -225,8 +226,12 @@ interface HeldRow {
   // holds it (a realm removed, or a realm's own settings written from
   // outside it).
   alsoIn?: (body: Json) => string;
-  // The scheduler's job the act queues, whose Run now is then held too.
-  job?: string;
+  // THE SCHEDULER'S JOB THIS ACT QUEUES (#3174). An administrator's Run now of
+  // it is the same act by another door, so it is held AS this one: `body` turns
+  // the run's params into this operation's body, or answers null when they
+  // ask for another act.
+  run?: { job: string; route: string; action: string;
+          body: (params: Json) => Json | null };
 }
 
 // The setting `admin.dualControl` being turned off, or its lifetime changed,
@@ -248,21 +253,25 @@ function readsOn(value: unknown): boolean {
   return v === 'true' || v === '1' || v === 'on' || v === 'yes';
 }
 
-// The job that rotates the key-encryption key.
-const KEK_JOB = 'keys.kek-rotate-now';
+// WHERE A PKI ACT'S SCOPE IS HELD TOO (#3174): the realm the scope names, and
+// the default realm for the service's own branches (`*service`, `*process`),
+// which every realm's page may act on. '' is the realm the request is in, as
+// `PkiAdmin.scopeFrom()` reads it.
+function scopeRealm(body: Json): string {
+  log.debug("Entering scopeRealm().");
+  const scope = String((body || {}).scope || '').trim();
+  log.debug("Leaving scopeRealm().");
+  return scope.charAt(0) === '*' ? realms.DEFAULT_ID
+    : (scope === 'default' ? '' : scope);
+}
 
-// THE SCHEDULER'S JOBS THAT DO WHAT A HELD ACT DOES (#3174). A held act that
-// only queues a run of a job names that job in its row, and an administrator's
-// Run now of it is the same act, held with it. `tests/dual_control.js` fails
-// on a job started by hand that nobody has decided about.
-function heldJob(id: unknown): boolean {
-  log.debug("Entering heldJob().");
-  const asked = String(id || '').trim();
-  const held = !!asked && HELD.some(function (one: HeldRow): boolean {
-    return one.job === asked;
-  });
-  log.debug("Leaving heldJob(). " + held);
-  return held;
+// The key units a run's params name; none is every unit, as the job reads it.
+function unitsOf(params: Json): Json {
+  log.debug("Entering unitsOf().");
+  const units = params && params.units;
+  log.debug("Leaving unitsOf().");
+  return Array.isArray(units) && units.length ? { units: units.map(String) }
+    : {};
 }
 
 // A setting write that would leave the control off or change its lifetime.
@@ -324,11 +333,19 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return holders.indexOf(name) >= 0 && holders.length - 1 < 2;
     } },
   // THE CERTIFICATE AUTHORITY: re-keying the Root, a branch, an Issuing CA.
-  { operationId: 'buildPkiRoot', what: 'Re-key the Root CA' },
+  { operationId: 'buildPkiRoot', what: 'Re-key the Root CA',
+    alsoIn: function (): string {
+      return realms.DEFAULT_ID;
+    } },
   { operationId: 'buildPkiScope',
-    what: 'Re-key an Intermediate CA and its branch' },
-  { operationId: 'reissuePkiUseCase', what: 'Re-key an Issuing CA' },
-  { operationId: 'rekeyPkiCaIntoHsm', what: 'Re-key a CA into the HSM' },
+    what: 'Re-key an Intermediate CA and its branch', alsoIn: scopeRealm },
+  { operationId: 'reissuePkiUseCase', what: 'Re-key an Issuing CA',
+    alsoIn: scopeRealm },
+  { operationId: 'rekeyPkiCaIntoHsm', what: 'Re-key a CA into the HSM',
+    alsoIn: function (body: Json): string {
+      return String((body || {}).tier || '').trim() === 'root'
+        ? realms.DEFAULT_ID : scopeRealm(body);
+    } },
   // Revoking an issuing CA: a serial on the Root's or an Intermediate's list
   // is a CA certificate, since those two issue nothing else. Revoking the
   // certificate of a key the realm signs with rotates that key, which is
@@ -339,11 +356,15 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       const ca = String((body || {}).ca || '').trim();
       return ca === 'root' || ca === 'intermediate' ||
              ctx.endsSigningKey(body);
+    },
+    alsoIn: function (body: Json): string {
+      return String((body || {}).ca || '').trim() === 'root'
+        ? realms.DEFAULT_ID : scopeRealm(body);
     } },
   // Replacing a trust anchor: an imported CA, the client-certificate
   // truststore, the signer truststore.
   { operationId: 'importPkiCa',
-    what: 'Import a CA in place of one built here' },
+    what: 'Import a CA in place of one built here', alsoIn: scopeRealm },
   { operationId: 'addTrustAnchors',
     what: 'Add a client-certificate trust anchor' },
   { operationId: 'removeTrustAnchor',
@@ -355,29 +376,34 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   // (destroy) an imported one — unpinning is the one act that retires an
   // operator-supplied signing key.
   { operationId: 'rotateSigningKeys', what: 'Rotate signing keys on demand',
-    job: 'signing.rotate-now' },
+    run: { job: 'signing.rotate-now', route: '/admin-api/keys/:action',
+      action: 'rotate',
+      body: function (params: Json): Json | null {
+        return params && params.emergency ? null : unitsOf(params);
+      } } },
   { operationId: 'rotateSigningKeysEmergency',
-    what: 'Rotate signing keys as compromised', job: 'signing.rotate-now' },
-  { operationId: 'pinPkiKeyPair', what: 'Import a signing key' },
-  { operationId: 'unpinPkiKeyPair', what: 'Retire an imported signing key' },
+    what: 'Rotate signing keys as compromised',
+    run: { job: 'signing.rotate-now', route: '/admin-api/keys/:action',
+      action: 'emergency',
+      body: function (params: Json): Json | null {
+        return params && params.emergency
+          ? Object.assign({ confirm: params.confirm }, unitsOf(params)) : null;
+      } } },
+  { operationId: 'pinPkiKeyPair', what: 'Import a signing key',
+    alsoIn: scopeRealm },
+  { operationId: 'unpinPkiKeyPair', what: 'Retire an imported signing key',
+    alsoIn: scopeRealm },
   // THE KEY-ENCRYPTION KEY.
   // One key seals every realm's, so the service's own setting holds it
   // whichever realm's address the request came to.
   { operationId: 'rotateKek', what: 'Rotate the key-encryption key',
-    job: KEK_JOB,
+    run: { job: 'keys.kek-rotate-now', route: '/admin-api/encryption/:action',
+      action: 'rotate-kek',
+      body: function (): Json {
+        return {};
+      } },
     alsoIn: function (): string {
       return realms.DEFAULT_ID;
-    } },
-  // THE SAME ACTS AT THE SCHEDULER. The run may name another realm than
-  // the one the request is in, whose own setting then holds it too.
-  { operationId: 'runSchedulerJob',
-    what: 'Rotate keys by running their scheduler job',
-    when: function (body: Json): boolean {
-      return heldJob((body || {}).job);
-    },
-    alsoIn: function (body: Json): string {
-      return String((body || {}).job || '').trim() === KEK_JOB
-        ? realms.DEFAULT_ID : String((body || {}).realm || '').trim();
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting.
   { operationId: 'setSetting',
@@ -437,6 +463,7 @@ interface DualControlDeps {
   loadClaims(): any;
   loadPersistence(): any;
   loadSigningRotation(): any;
+  loadCredentialSigner(): any;
   // Whether the node running an approved act is alive (`cluster.js`).
   runnerAlive(runner: Json): boolean | null;
   // This node and start, recorded on an approved row.
@@ -497,6 +524,8 @@ class DualControl {
       loadPersistence: lazy('loadPersistence', '../persistence/persistence'),
       loadSigningRotation: lazy('loadSigningRotation',
                                 '../common/signing_rotation'),
+      loadCredentialSigner: lazy('loadCredentialSigner',
+                                 '../common/credential_signer'),
       runnerAlive: function (runner: Json): boolean | null {
         return require('../cluster/cluster').runnerAlive(runner);
       },
@@ -586,9 +615,11 @@ class DualControl {
    *
    * @param operationId - the `/admin-api` operation
    * @param body - the request body, as the schema passed it
+   * @param realm - another realm the act runs in, whose own setting then
+   *   holds it too
    * @returns the row, or null when the act runs at once
    */
-  heldRowFor(operationId: string, body: Json): HeldRow | null {
+  heldRowFor(operationId: string, body: Json, realm?: string): HeldRow | null {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering DualControl.heldRowFor(). " + operationId);
@@ -598,7 +629,8 @@ class DualControl {
       return null;
     }
     const other = row.alsoIn ? row.alsoIn(body) : '';
-    if (!self.on('') && !(other && self.on(other))) {
+    if (!self.on('') && !(other && self.on(other)) &&
+        !(realm && self.on(realm))) {
       log.debug("Leaving DualControl.heldRowFor(). Off.");
       return null;
     }
@@ -616,6 +648,32 @@ class DualControl {
     }
     log.debug("Leaving DualControl.heldRowFor(). " + held);
     return held ? row : null;
+  }
+
+  /**
+   * The held operation a Run now amounts to (#3174): what the table's acts
+   * queue, asked for at the scheduler. It is held as that operation, so an
+   * approver sees the act itself and it runs through its own handler.
+   *
+   * @param jobId - the job
+   * @param params - the run's params, as `SchedulerAdmin.readRun()` read them
+   * @returns `{ operationId, route, action, body }`, or null for a job no
+   *   held act queues
+   */
+  actOfRun(jobId: string, params: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering DualControl.actOfRun(). " + jobId);
+    let act: Json | null = null;
+    HELD.forEach(function (one: HeldRow): void {
+      const body = one.run && one.run.job === jobId && !act
+        ? one.run.body(params) : null;
+      if (body) {
+        act = { operationId: one.operationId, route: one.run.route,
+                action: one.run.action, body: body };
+      }
+    });
+    log.debug("Leaving DualControl.actOfRun(). " + !!act);
+    return act;
   }
 
   // What a predicate reads besides the body.
@@ -649,10 +707,16 @@ class DualControl {
         const scope = asked && asked !== 'default' ? asked
           : String(self.deps.realms.currentId() || self.deps.realms
             .DEFAULT_ID);
+        const serial = String(b.serialHex || '').trim();
+        // `true`: a certificate that cannot be read throws, and the act is
+        // held, rather than being taken for one that signs nothing.
         const slotOf = self.deps.loadSigningRotation()
-          .signingSlotForSerial(scope, String(b.serialHex || '').trim());
-        const ends = !!slotOf && (slotOf.role !== 'retired' ||
-          String(b.reason || '').trim() === 'keyCompromise');
+          .signingSlotForSerial(scope, serial, true);
+        const ends = slotOf
+          ? slotOf.role !== 'retired' ||
+            String(b.reason || '').trim() === 'keyCompromise'
+          : scope.charAt(0) !== '*' &&
+            !!self.deps.loadCredentialSigner().liveForSerial(scope, serial);
         log.debug("Leaving endsSigningKey(). " + ends);
         return ends;
       }
@@ -775,7 +839,10 @@ class DualControl {
       id: ID_PREFIX + stsCrypto.randomToken(128),
       status: 'pending',
       operationId: String(spec.operationId),
-      what: String((spec.row && spec.row.what) || spec.operationId),
+      what: String((spec.row && spec.row.what) || spec.operationId) +
+        (spec.realm ? ' in the realm "' + spec.realm + '"' : ''),
+      // The realm it runs in, when it is not the one it was asked in.
+      realm: String(spec.realm || ''),
       route: String(spec.route || ''),
       action: String(spec.action || ''),
       body: spec.body && typeof spec.body === 'object'
@@ -1888,6 +1955,7 @@ export = {
   rowOf: slot.forward('rowOf'),
   table: slot.forward('table'),
   heldRowFor: slot.forward('heldRowFor'),
+  actOfRun: slot.forward('actOfRun'),
   holders: slot.forward('holders'),
   approversOf: slot.forward('approversOf'),
   hold: slot.forward('hold'),

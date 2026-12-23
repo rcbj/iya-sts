@@ -1664,7 +1664,7 @@ An empty object.
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `runSchedulerJob`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting`; a later release may add more | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -1925,7 +1925,7 @@ Scope: `admin:write`.
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `runSchedulerJob`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting`; a later release may add more | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -2206,7 +2206,7 @@ Scope: `admin:write`.
 | `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
 | `(shape 2).approval.expiresAt` | string |  |  |
 | `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `runSchedulerJob`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting`; a later release may add more | yes | The /admin-api operation that was asked for. |
+| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
 | `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
 | `(shape 2).approval.outcome.errors` | list |  |  |
 | `(shape 2).approval.outcome.errors[]` | string |  |  |
@@ -4746,77 +4746,72 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| (the answer) | one of 2 shapes |  |  |
-| `(shape 1)` | object |  |  |
-| `(shape 1).accepted` | boolean |  |  |
-| `(shape 1).alreadyQueued` | boolean |  |  |
-| `(shape 1).command` | string |  |  |
-| `(shape 1).error` | string |  |  |
-| `(shape 1).error_description` | string |  |  |
-| `(shape 1).errors` | list |  |  |
-| `(shape 1).errors[]` | string |  |  |
-| `(shape 1).href` | string |  |  |
-| `(shape 1).leaderAtRequest` | object |  |  |
-| `(shape 1).leaderAtRequest.node` | string, or null |  |  |
-| `(shape 1).leaderAtRequest.pid` | integer, or null |  |  |
-| `(shape 1).leaderAtRequest.token` | number, or null |  |  |
-| `(shape 1).message` | string |  |  |
-| `(shape 1).ok` | boolean | yes |  |
-| `(shape 1).run` | object |  |  |
-| `(shape 1).run.abandonedOf` | string, or null |  |  |
-| `(shape 1).run.attempt` | integer |  |  |
-| `(shape 1).run.deferredMs` | number |  |  |
-| `(shape 1).run.dueAt` | string, or null |  |  |
-| `(shape 1).run.durationMs` | number, or null |  |  |
-| `(shape 1).run.endedAt` | string, or null |  |  |
-| `(shape 1).run.fenceAt` | number |  |  |
-| `(shape 1).run.host` | string |  |  |
-| `(shape 1).run.jobId` | string, or null |  |  |
-| `(shape 1).run.nextRunAt` | string, or null |  |  |
-| `(shape 1).run.nextRunInMs` | number, or null |  |  |
-| `(shape 1).run.node` | string |  |  |
-| `(shape 1).run.nodeName` | string |  |  |
-| `(shape 1).run.params` | any JSON |  | A manual run's `params`: the JSON its requester sent, whose members are the job's own to read, or null. A manual run's `params`: the JSON its requester sent, whose members are the job's own to read, or null. |
-| `(shape 1).run.pid` | integer, or null |  |  |
-| `(shape 1).run.queuedAt` | string, or null |  |  |
-| `(shape 1).run.queuedAtMs` | number, or null |  |  |
-| `(shape 1).run.ranIn` | string, or null |  |  |
-| `(shape 1).run.realm` | string, or null |  |  |
-| `(shape 1).run.requestedBy` | string |  |  |
-| `(shape 1).run.requestedVia` | string |  |  |
-| `(shape 1).run.result` | string, or null |  | `summaryOf()`: the job's answer as text, 500 characters at most. |
-| `(shape 1).run.runId` | string |  |  |
-| `(shape 1).run.stale` | boolean |  |  |
-| `(shape 1).run.startedAt` | string, or null |  |  |
-| `(shape 1).run.state` | string |  |  |
-| `(shape 1).run.takenOver` | boolean |  |  |
-| `(shape 1).run.trigger` | string |  |  |
-| `(shape 1).run.why` | string |  |  |
-| `(shape 1).run.worker` | boolean |  |  |
-| `(shape 1).runId` | string |  |  |
-| `(shape 2)` | object |  | Two-person approval is on and this act is one it holds (#2166): it was stored, not done. |
-| `(shape 2).approval` | object | yes | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
-| `(shape 2).approval.action` | string |  | The operation's action, the last segment of its path. |
-| `(shape 2).approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
-| `(shape 2).approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
-| `(shape 2).approval.createdAt` | string |  |  |
-| `(shape 2).approval.decidedAt` | string |  |  |
-| `(shape 2).approval.decidedBy` | string |  | Who decided it, or withdrew it. |
-| `(shape 2).approval.expiresAt` | string |  |  |
-| `(shape 2).approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
-| `(shape 2).approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `runSchedulerJob`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting`; a later release may add more | yes | The /admin-api operation that was asked for. |
-| `(shape 2).approval.outcome` | object |  | How the act answered when it ran. |
-| `(shape 2).approval.outcome.errors` | list |  |  |
-| `(shape 2).approval.outcome.errors[]` | string |  |  |
-| `(shape 2).approval.outcome.ok` | boolean |  |  |
-| `(shape 2).approval.outcome.status` | integer |  |  |
-| `(shape 2).approval.reason` | string |  |  |
-| `(shape 2).approval.requester` | string | yes | Who asked for it. |
-| `(shape 2).approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
-| `(shape 2).approval.what` | string |  | What it does, in a sentence. |
-| `(shape 2).message` | string |  |  |
-| `(shape 2).ok` | boolean | yes |  |
-| `(shape 2).pending` | boolean | yes | Always true: the act waits for a second administrator. |
+| `accepted` | boolean |  |  |
+| `alreadyQueued` | boolean |  |  |
+| `approval` | object |  | An administrator act held for a second administrator (#2166), as the console and the API show it. A body member that names a private key or a password is shown as `(withheld)`, and a string longer than 400 characters is cut there and ends `…`. |
+| `approval.action` | string |  | The operation's action, the last segment of its path. |
+| `approval.authority` | string | yes | The role the act needs, which whoever decides it must hold too: `ADMIN_WRITE` or `SECURITY_ADMIN`. |
+| `approval.body` | any JSON |  | The held operation's own request body, as its schema passed it, held to that operation's request model (#2671): `operationId` says which. |
+| `approval.createdAt` | string |  |  |
+| `approval.decidedAt` | string |  |  |
+| `approval.decidedBy` | string |  | Who decided it, or withdrew it. |
+| `approval.expiresAt` | string |  |  |
+| `approval.id` | string | yes | The held act's id, `dc_` and 22 characters. |
+| `approval.operationId` | one of `removeRealm`, `grantAdminRole`, `addRoleMember`, `addRoleConferringClient`, `addGroupMember`, `revokeAdminRole`, `buildPkiRoot`, `buildPkiScope`, `reissuePkiUseCase`, `rekeyPkiCaIntoHsm`, `revokePkiCertificate`, `importPkiCa`, `addTrustAnchors`, `removeTrustAnchor`, `addSignerTrustAnchors`, `removeSignerTrustAnchor`, `rotateSigningKeys`, `rotateSigningKeysEmergency`, `pinPkiKeyPair`, `unpinPkiKeyPair`, `rotateKek`, `setSetting`, `setSettings`, `resetSetting`, `resetAllSettings`, `setRealmSetting`, `unsetRealmSetting` | yes | The /admin-api operation that was asked for. |
+| `approval.outcome` | object |  | How the act answered when it ran. |
+| `approval.outcome.errors` | list |  |  |
+| `approval.outcome.errors[]` | string |  |  |
+| `approval.outcome.ok` | boolean |  |  |
+| `approval.outcome.status` | integer |  |  |
+| `approval.reason` | string |  |  |
+| `approval.requester` | string | yes | Who asked for it. |
+| `approval.status` | one of `pending`, `approved`, `done`, `failed`, `refused`, `withdrawn`, `expired` | yes | `pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`. |
+| `approval.what` | string |  | What it does, in a sentence. |
+| `command` | string |  |  |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `href` | string |  |  |
+| `leaderAtRequest` | object |  |  |
+| `leaderAtRequest.node` | string, or null |  |  |
+| `leaderAtRequest.pid` | integer, or null |  |  |
+| `leaderAtRequest.token` | number, or null |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `pending` | boolean |  | True when two-person approval holds the run: nothing is queued, and `approval` is the held act. |
+| `run` | object |  |  |
+| `run.abandonedOf` | string, or null |  |  |
+| `run.attempt` | integer |  |  |
+| `run.deferredMs` | number |  |  |
+| `run.dueAt` | string, or null |  |  |
+| `run.durationMs` | number, or null |  |  |
+| `run.endedAt` | string, or null |  |  |
+| `run.fenceAt` | number |  |  |
+| `run.host` | string |  |  |
+| `run.jobId` | string, or null |  |  |
+| `run.nextRunAt` | string, or null |  |  |
+| `run.nextRunInMs` | number, or null |  |  |
+| `run.node` | string |  |  |
+| `run.nodeName` | string |  |  |
+| `run.params` | any JSON |  | A manual run's `params`: the JSON its requester sent, whose members are the job's own to read, or null. A manual run's `params`: the JSON its requester sent, whose members are the job's own to read, or null. |
+| `run.pid` | integer, or null |  |  |
+| `run.queuedAt` | string, or null |  |  |
+| `run.queuedAtMs` | number, or null |  |  |
+| `run.ranIn` | string, or null |  |  |
+| `run.realm` | string, or null |  |  |
+| `run.requestedBy` | string |  |  |
+| `run.requestedVia` | string |  |  |
+| `run.result` | string, or null |  | `summaryOf()`: the job's answer as text, 500 characters at most. |
+| `run.runId` | string |  |  |
+| `run.stale` | boolean |  |  |
+| `run.startedAt` | string, or null |  |  |
+| `run.state` | string |  |  |
+| `run.takenOver` | boolean |  |  |
+| `run.trigger` | string |  |  |
+| `run.why` | string |  |  |
+| `run.worker` | boolean |  |  |
+| `runId` | string |  |  |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 

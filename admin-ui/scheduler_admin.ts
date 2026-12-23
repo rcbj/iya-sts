@@ -494,5 +494,6 @@ export = {
   // For `mgmt-api/admin_api.ts` (rule 7): the page's own JSON and action.
   schedulerView: slot.forward('schedulerView'),
   readRun: slot.forward('readRun'),
+  confinedRealm: slot.forward('confinedRealm'),
   schedulerAction: slot.forward('schedulerAction')
 };

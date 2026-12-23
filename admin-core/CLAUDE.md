@@ -778,7 +778,12 @@ file's header argues each point. What a maintainer needs quickly:
   `/admin-api` operationId, with a `when(body)` predicate where only some
   bodies are (an administrator role, a CA certificate, the setting turned
   off) and an `alsoIn(body)` where another realm's own setting also holds it
-  (a realm removed, a realm's setting written from outside). Adding an action
+  (a realm removed, a realm's setting written from outside, a PKI scope; the
+  service's own branches are the default realm's). A row's `run` names the
+  scheduler's job the act queues: **a Run now of it is held AS that act**
+  (#3174, `actOfRun()`), under its own operationId and body, so the model's
+  list names no second operation, and it replays through its own handler, in
+  the realm the run named. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

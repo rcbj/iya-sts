@@ -55,6 +55,7 @@ const HttpStatus = require('../common/http_status');
 const ldap = require('../ldap/ldap_server');
 const audit = require('../common/audit');
 const config = require('../common/config');
+const realms = require('../common/realms');
 const rbac = require('../admin-ui/admin_rbac');
 const adminApi = require('../mgmt-api/admin_api');
 const dualControl = require('../admin-core/dual_control');
@@ -150,11 +151,6 @@ function modelProblem(name, value) {
     .file('openapi.management.json');
   const ajv = new Ajv({ strict: false, allErrors: true });
   addFormats(ajv);
-  // As `common/response_models.ts` holds an answer to it.
-  ajv.addKeyword({ keyword: 'x-extensible-enum', schemaType: 'array',
-                   validate: function (known, data) {
-                     return known.indexOf(data) >= 0;
-                   } });
   const validate = ajv.compile({
     allOf: [{ $ref: '#/components/schemas/' + name }],
     components: doc.components });
@@ -385,8 +381,7 @@ async function run(t) {
             'operation\'s answers do not have');
     const modelled = (require('../common/model_tables')
       .file('openapi.management.json').components.schemas
-      .DualControlRequest.properties.operationId['x-extensible-enum'] ||
-      []).slice().sort();
+      .DualControlRequest.properties.operationId.enum || []).slice().sort();
     const table = dualControl.HELD.map(function (one) {
       return one.operationId;
     }).sort();
@@ -507,13 +502,17 @@ async function run(t) {
         '/admin-api/scheduler/:action', req, built.res);
       return { answered: answered, got: parsed(built.captured) };
     };
-    ['signing.rotate-now', ' keys.kek-rotate-now '].forEach(function (job) {
+    [['signing.rotate-now', 'rotateSigningKeys'],
+     [' keys.kek-rotate-now ', 'rotateKek']].forEach(function (pair) {
+      const job = pair[0];
       const one = pressed({ job: job });
       t.check(one.answered && one.got.status === HttpStatus.ACCEPTED &&
               one.got.body.pending === true && !one.got.body.runId &&
-              modelProblem('DualControlHeld', one.got.body) === '',
+              one.got.body.approval.operationId === pair[1] &&
+              modelProblem('DualControlHeld', one.got.body) === '' &&
+              modelProblem('SchedulerRunAccepted', one.got.body) === '',
               'L1. Run now of ' + job.trim() + ' waits for a second ' +
-              'administrator', JSON.stringify(one));
+              'administrator, as ' + pair[1], JSON.stringify(one));
     });
     t.check(!pressed({ job: 'scheduler.history-purge' }).answered,
             'L2. Run now of a job no held act queues does not');
@@ -525,10 +524,8 @@ async function run(t) {
       seenIn.push(realmId);
       return realmId === 'dc-other';
     };
-    t.check(elsewhere.heldRowFor('runSchedulerJob',
-              { job: 'signing.rotate-now', realm: 'dc-other' }) &&
-            !elsewhere.heldRowFor('runSchedulerJob',
-              { job: 'signing.rotate-now', realm: 'dc-third' }),
+    t.check(elsewhere.heldRowFor('rotateSigningKeys', {}, 'dc-other') &&
+            !elsewhere.heldRowFor('rotateSigningKeys', {}, 'dc-third'),
             'L3. a run in another realm is held by that realm\'s setting',
             JSON.stringify(seenIn));
     const service = new dualControl.DualControl(Object.assign(
@@ -537,12 +534,42 @@ async function run(t) {
       return realmId === 'default';
     };
     t.check(service.heldRowFor('rotateKek', {}) &&
-            service.heldRowFor('runSchedulerJob',
-              { job: 'keys.kek-rotate-now', realm: 'dc-third' }) &&
-            !service.heldRowFor('runSchedulerJob',
-              { job: 'signing.rotate-now', realm: 'dc-third' }),
+            !service.heldRowFor('rotateSigningKeys', {}, 'dc-third'),
             'L3b. the one key-encryption key is held by the service\'s own ' +
             'setting, at whichever realm\'s address it is asked');
+
+    // L4. A RUN IN ANOTHER REALM is approved here and runs THERE.
+    const cryptoMetadata = require('../admin-ui/crypto_metadata');
+    const other = 'dc3174' + stamp;
+    realms.create({ id: other, name: other });
+    const keysAction = cryptoMetadata.keysAction;
+    const ranIn = [];
+    cryptoMetadata.keysAction = function (req, body) {
+      ranIn.push([realms.currentId(), body.action]);
+      return { ok: true, runId: 'm-test', units: [], emergency: false,
+               message: 'queued' };
+    };
+    try {
+      config.setOverride('admin.dualControl', true);
+      const there = pressed({ job: 'signing.rotate-now', realm: other });
+      const approval = (there.got.body && there.got.body.approval) || {};
+      t.check(there.answered && approval.what.indexOf(other) > 0 &&
+              ranIn.length === 0,
+              'L4. a run in another realm is held, and says which realm',
+              JSON.stringify(there));
+      const done = await decide(callerOf(bob), 'approve', approval.id);
+      t.check(done.result && done.result.ok === true &&
+              JSON.stringify(ranIn) === JSON.stringify([[other, 'rotate']]),
+              'L4. approved, it runs once and in that realm',
+              JSON.stringify({ ranIn: ranIn, result: done.result }));
+      t.check(!pressed({ job: 'signing.rotate-now',
+                         realm: 'no-such-realm' }).answered,
+              'L5. a run in a realm there is not is left to the handler, ' +
+              'which refuses it');
+    } finally {
+      cryptoMetadata.keysAction = keysAction;
+      realms.remove(other);
+    }
 
     // M. REVOKING THE CERTIFICATE OF A KEY THE REALM SIGNS WITH takes the
     // key out of use, so it is held as a rotation is.
@@ -558,6 +585,11 @@ async function run(t) {
                      r: { role: 'retired' }, p: { role: 'pinned' }
             }[scope === 'default' ? serial : ''] || null;
           } };
+        },
+        loadCredentialSigner: function () {
+          return { liveForSerial: function (scope, serial) {
+            return scope === 'default' && serial === 'v' ? { slot: 'v' } : null;
+          } };
         } }));
     const revokes = function (body) {
       return !!signs.heldRowFor('revokePkiCertificate',
@@ -565,7 +597,7 @@ async function run(t) {
     };
     const cases = [
       [{ serialHex: 'c' }, true], [{ serialHex: 'n' }, true],
-      [{ serialHex: 'p' }, true],
+      [{ serialHex: 'p' }, true], [{ serialHex: 'v' }, true],
       [{ serialHex: 'c', scope: 'default' }, true],
       [{ serialHex: 'r' }, false],
       [{ serialHex: 'r', reason: 'keyCompromise' }, true],
@@ -578,6 +610,35 @@ async function run(t) {
             JSON.stringify(cases.map(function (one) {
               return [one[0], revokes(one[0])];
             })));
+
+    // M2. A PKI act is held where its scope belongs, the service's own
+    // branches by the default realm.
+    const by = function (realmOn, operationId, body) {
+      const one = new dualControl.DualControl(Object.assign(
+        dualControl.DualControl.defaultDeps(), { requests: memoryStore() }));
+      one.on = function (realmId) {
+        return realmId === realmOn;
+      };
+      return !!one.heldRowFor(operationId, body);
+    };
+    const wrong = [];
+    ['buildPkiScope', 'reissuePkiUseCase', 'rekeyPkiCaIntoHsm', 'importPkiCa',
+     'pinPkiKeyPair', 'unpinPkiKeyPair', 'revokePkiCertificate'
+    ].forEach(function (operationId) {
+      const body = { ca: 'intermediate' };
+      if (!by('acme', operationId, Object.assign({ scope: 'acme' }, body)) ||
+          !by('default', operationId,
+              Object.assign({ scope: '*process' }, body)) ||
+          by('acme', operationId, body)) {
+        wrong.push(operationId);
+      }
+    });
+    t.check(!wrong.length && by('default', 'buildPkiRoot', {}) &&
+            by('default', 'rekeyPkiCaIntoHsm', { tier: 'root' }) &&
+            by('default', 'revokePkiCertificate', { ca: 'root' }),
+            'M2. a PKI act is held by the realm its scope names, and one on ' +
+            'the service\'s own branches by the default realm',
+            wrong.join(', '));
   } finally {
     config.setOverride('admin.dualControl', before === true);
     dualControl.resetForTests();

@@ -468,6 +468,23 @@ function childMain() {
       }
       const live = pki.certificateFor('', 'jose', 'vc-issuer:RSA');
       const liveKid = String(live.kid || '');
+      // TWO-PERSON APPROVAL HOLDS THAT REVOCATION (#3174) while the
+      // certificate is the live signer's, and not once it is replaced.
+      const heldRevoke = function () {
+        const dualControl = require(ROOT + '/admin-core/dual_control');
+        m.config.setOverride('admin.dualControl', true);
+        try {
+          return w.inRealm(function () {
+            return !!dualControl.heldRowFor('revokePkiCertificate',
+              { ca: 'jose', serialHex: live.serialHex,
+                reason: 'superseded' });
+          });
+        } finally {
+          m.config.setOverride('admin.dualControl', false);
+        }
+      };
+      note(heldRevoke(), 'F0. revoking the live credential signer\'s ' +
+           'certificate is held for a second administrator', live.serialHex);
       const revokedLive = revocation.revoke('', 'jose',
         { serialHex: live.serialHex, reason: 'keyCompromise',
           subject: live.subject, note: 'credential_signer_certificate F' });
@@ -486,6 +503,8 @@ function childMain() {
         ? headerOf(reissued.credential) : {};
       const reissuedLeaf = (reissuedHeader.x5c || []).length
         ? new nodeCrypto.X509Certificate(pemOf(reissuedHeader.x5c[0])) : null;
+      note(!heldRevoke(), 'F0. and one a new key has replaced is not',
+           live.serialHex);
       note(afterRevoke.leaves.every(function (one) {
         return spkiOf(one.publicKey) !== spkiA;
       }) && !(((await w.request('GET', '/oauth2/jwks')).json || {}).keys ||

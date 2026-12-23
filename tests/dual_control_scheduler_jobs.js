@@ -33,13 +33,15 @@ const log = require('bunyan').createLogger({
 function checks(t) {
   log.debug("Entering checks().");
   require('../common/protocol_stack');
-  const HttpStatus = require('../common/http_status');
   const config = require('../common/config');
   const adminApi = require('../mgmt-api/admin_api');
   const dualControl = require('../admin-core/dual_control');
 
   // A and B. A scheduled job that takes no params does by hand what it does
-  // on its schedule, so it needs no decision.
+  // on its schedule, so it needs no decision. Two read that they were started
+  // by hand (`ctx.trigger`) and still do that work, only sooner: the session
+  // ticket key's names the rotation `requested`, and the attestation re-check
+  // does not wait for a batch's interval.
   const scheduler = require('../cluster/scheduler');
   const byHand = scheduler.jobIds().map(function (id) {
     return scheduler.job(id);
@@ -50,7 +52,7 @@ function checks(t) {
     return job.id;
   }).sort();
   const heldJobs = Array.from(new Set(dualControl.HELD.map(function (one) {
-    return one.job;
+    return one.run && one.run.job;
   }).filter(Boolean))).sort();
   const NOT_HELD = {
     'keys.data-key-rotate-now': 'its own operation is not held',
@@ -65,18 +67,15 @@ function checks(t) {
     return heldJobs.indexOf(id) < 0 && !NOT_HELD[id];
   });
   const missing = heldJobs.filter(function (id) {
-    return byHand.indexOf(id) < 0;
+    return scheduler.jobIds().indexOf(id) < 0;
   });
   t.check(heldJobs.length > 0 && !undecided.length && !missing.length,
           'A. every job started by hand is held as the act that queues ' +
           'it, or decided not to be, and every held job exists',
           JSON.stringify({ undecided: undecided, missing: missing,
                            byHand: byHand }));
-  const runRow = dualControl.HELD.filter(function (one) {
-    return one.operationId === 'runSchedulerJob';
-  })[0];
   t.check(scheduler.jobIds().every(function (id) {
-    return runRow.when({ job: id }) === (heldJobs.indexOf(id) >= 0);
+    return !!dualControl.actOfRun(id, null) === (heldJobs.indexOf(id) >= 0);
   }), 'B. Run now is held for exactly the jobs a held act names',
           JSON.stringify(heldJobs));
 
@@ -109,22 +108,40 @@ function checks(t) {
                                                             res);
     return captured;
   };
+  const schedulerAdmin = require('../admin-ui/scheduler_admin');
+  const HELD_ROUTES = dualControl.HELD.filter(function (one) {
+    return !!one.run;
+  }).map(function (one) {
+    return one.run.route;
+  });
   const before = dualControl.list().length;
   config.setOverride('admin.dualControl', true);
   try {
     [{ emergency: true }, { units: [], kid: 'k', crlReason: 'keyCompromise' }]
       .forEach(function (params) {
         const got = press(params);
-        t.check(got.answered && got.status === HttpStatus.BAD_REQUEST &&
-                dualControl.list().length === before,
+        t.check(!got.answered && dualControl.list().length === before &&
+                !!schedulerAdmin.readRun({}, { job: 'signing.rotate-now',
+                                               params: params }).refusal,
                 'C. Run now with ' + JSON.stringify(params) +
-                ' is refused, and nobody is asked to approve it',
+                ' is left to its handler, which refuses it, and nobody ' +
+                'is asked to approve it',
                 JSON.stringify(got));
       });
-    const fine = press({ emergency: true, confirm: 'compromised' });
-    t.check(fine.status !== HttpStatus.BAD_REQUEST,
-            'C. and the confirmed run is not refused here',
-            JSON.stringify(fine));
+    const act = dualControl.actOfRun('signing.rotate-now',
+      { emergency: true, confirm: 'compromised', units: ['jose:RS256'] });
+    t.check(JSON.stringify(act) === JSON.stringify({
+      operationId: 'rotateSigningKeysEmergency',
+      route: '/admin-api/keys/:action', action: 'emergency',
+      body: { confirm: 'compromised', units: ['jose:RS256'] } }) &&
+            HELD_ROUTES.every(function (one) {
+              return adminApi.ROUTES.some(function (entry) {
+                return entry.method === 'POST' && entry.route === one;
+              });
+            }),
+            'C. the confirmed run is held as the emergency rotation it is, ' +
+            'and every act a run is held as has a route',
+            JSON.stringify(act));
   } finally {
     config.setOverride('admin.dualControl', false);
   }

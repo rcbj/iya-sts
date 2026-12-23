@@ -2345,29 +2345,21 @@ class AdminApi {
     const { log, parseBody, errorCodes } = this.deps;
     log.debug("Entering AdminApi.holdForSecondAdministrator().");
     const action = String((req.params && req.params.action) || '');
-    const operationId = this.operationIdOf(entry, action);
+    const asked = this.operationIdOf(entry, action);
+    const sent = Object.assign({}, parseBody(req) || {});
+    delete sent.action;
+    const act = asked === 'runSchedulerJob' ? this.actOfRunNow(req, sent)
+      : { operationId: asked, route: path, action: action, body: sent,
+          realm: '' };
+    const operationId = act && act.operationId;
     if (!operationId || !dualControl.rowOf(operationId)) {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Never held.");
       return false;
     }
-    const body = Object.assign({}, parseBody(req) || {});
-    delete body.action;
-    const row = dualControl.heldRowFor(operationId, body);
+    const row = dualControl.heldRowFor(operationId, act.body, act.realm);
     if (!row) {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Not held.");
       return false;
-    }
-    // A RUN NOW THAT COULD NOT RUN AS ASKED IS REFUSED NOW (#3174), as its
-    // handler would refuse it, rather than after somebody has approved it.
-    const refusal = operationId === 'runSchedulerJob'
-      ? schedulerAdmin.readRun(req, body).refusal : null;
-    if (refusal) {
-      errorCodes.mark(res, refusal.errorCode || 'STS-ADMIN-0012');
-      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: refusal
-        .errors });
-      log.debug("Leaving AdminApi.holdForSecondAdministrator(). Refused, " +
-                "not held.");
-      return true;
     }
     // THE AUTHORITY THE ACT NEEDED, which the approver must hold too: a
     // security change (#645) needs SECURITY_ADMIN, every other write here
@@ -2380,8 +2372,9 @@ class AdminApi {
                 ((e && e.message) || e));
     }
     const result = dualControl.hold({
-      row: row, operationId: operationId, route: path, action: action,
-      body: body, caller: res.locals && res.locals.apiCaller,
+      row: row, operationId: operationId, route: act.route,
+      action: act.action, body: act.body, realm: act.realm,
+      caller: res.locals && res.locals.apiCaller,
       authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
     if (result.refused) {
       errorCodes.mark(res, result.code || 'STS-ADMIN-0975');
@@ -2397,7 +2390,8 @@ class AdminApi {
     res.set('Location', BASE + '/approvals?id=' +
             encodeURIComponent(result.request.id));
     this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
-      message: row.what + ' is waiting for a second administrator: ' +
+      message: result.request.what +
+               ' is waiting for a second administrator: ' +
                'two-person approval is on in this realm. Another ' +
                'administrator holding ' + result.request.authority +
                ' approves or refuses it on /admin/approvals (POST ' + BASE +
@@ -2407,6 +2401,27 @@ class AdminApi {
     log.debug("Leaving AdminApi.holdForSecondAdministrator(). Held " +
               result.request.id + ".");
     return true;
+  }
+
+  /**
+   * The held operation a Run now amounts to, and the realm it runs in
+   * (#3174). One the scheduler's handler refuses answers null, so that it is
+   * refused there and nobody is asked to approve what could not run.
+   *
+   * @param req - the request, for the realm its caller is confined to
+   * @param body - `job`, `realm` and `params`
+   * @returns `{ operationId, route, action, body, realm }`, `realm` '' for
+   *   the one the request is in; or null
+   */
+  private actOfRunNow(req, body): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.actOfRunNow().");
+    const run = schedulerAdmin.readRun(req, body);
+    const act = run.refusal || !realms.get(run.realm) ? null
+      : dualControl.actOfRun(run.jobId, run.params);
+    log.debug("Leaving AdminApi.actOfRunNow(). " + !!act);
+    return act && Object.assign(act, {
+      realm: run.realm === realms.currentId() ? '' : run.realm });
   }
 
   /**
@@ -2477,8 +2492,26 @@ class AdminApi {
       log.debug("Leaving AdminApi.decideHeld(). Sign in again.");
       return null;
     }
+    // AN ACT HELD HERE THAT RUNS IN ANOTHER REALM (#3174) was asked for by a
+    // service administrator, and a realm's own administrator may not decide it.
+    const stored = dualControl.get(id);
+    if (stored && stored.realm && schedulerAdmin.confinedRealm(req)) {
+      log.debug("Leaving AdminApi.decideHeld(). Another realm's act.");
+      return { ok: false, status: HttpStatus.FORBIDDEN,
+               errorCode: 'STS-ADMIN-0973',
+               errors: ['That act runs in the "' + stored.realm + '" realm, ' +
+                        'which only a service administrator may approve.'] };
+    }
     const result = await dualControl.approve(id, caller, function (row) {
-      return self.replayHeld(row, caller);
+      const realm = row.realm ? realms.get(row.realm) : null;
+      if (row.realm && !realm) {
+        return Promise.resolve({ status: HttpStatus.NOT_FOUND, body: {
+          ok: false, errors: ['There is no realm "' + row.realm +
+                              '" any more.'] } });
+      }
+      return realm ? realms.run(realm, function () {
+        return self.replayHeld(row, caller);
+      }) : self.replayHeld(row, caller);
     });
     if (result.approval === undefined ||
         result.errorCode === 'STS-ADMIN-0987') {

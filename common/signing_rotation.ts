@@ -1171,10 +1171,13 @@ class SigningRotation {
    * does not make one.
    * @param realmId - the realm
    * @param serialHex - the serial, in any spelling
+   * @param mustRead - throw where a certificate cannot be read, instead of
+   *   taking it for no match
    * @returns `{ role, unit, useCase, slot, kid }`, or null. `role` is
    *   `pinned`, `current`, `next` or `retired`
    */
-  signingSlotForSerial(realmId: string, serialHex: string): Json | null {
+  signingSlotForSerial(realmId: string, serialHex: string,
+                       mustRead?: boolean): Json | null {
     const { log, helpers, pki, revocation } = this.deps;
     log.debug("Entering SigningRotation.signingSlotForSerial().");
     const scope = String(realmId || '');
@@ -1191,6 +1194,9 @@ class SigningRotation {
       // A scope with no pin store is not a signer. The revocation stands.
       log.debug("Caught in SigningRotation.signingSlotForSerial(): " +
                 ((e && e.message) || e));
+      if (mustRead) {
+        throw e;
+      }
       pins = [];
     }
     const pinned = pins.filter(function (one: Json): boolean {
@@ -1219,6 +1225,9 @@ class SigningRotation {
         log.debug("Caught in a callback in " +
                   "SigningRotation.signingSlotForSerial(): " +
                   ((e && e.message) || e));
+        if (mustRead) {
+          throw e;
+        }
         held = null;
       }
       if (!held || revocation().normalSerial(held.serialHex) !== wanted) {

@@ -4548,6 +4548,23 @@ namespace IyaSts.Api.Management {
     `leaderAtRequest`?: NullableObject117
   }
 
+@component model `SchedulerRunAccepted` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `error`?: string;
+    `error_description`?: string;
+    `accepted`?: boolean;
+    `runId`?: string;
+    `alreadyQueued`?: boolean;
+    `run`?: `WithRunIdJobIdRealm2`;
+    `href`?: string;
+    `command`?: string;
+    `leaderAtRequest`?: NullableObject117;
+    @js(#{`description`:"True when two-person approval holds the run: nothing is queued, and `approval` is the held act."}) `pending`?: boolean;
+    `approval`?: `DualControlRequest`
+  }
+
 @component model `WithNameTitleDescription` {
     `name`?: string;
     `title`?: string;
@@ -14859,7 +14876,7 @@ op `runSchedulerJob`(@js(#{`examples`:#[#{`job`:"pki.crl-directory-refresh"}]}) 
     }) `params`?: {}
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors14`,
-  `responses/202/content/application~1json/schema`: `WithOkMessageErrors14` | `DualControlHeld`,
+  `responses/202/content/application~1json/schema`: `SchedulerRunAccepted`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors14`,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
@@ -20768,7 +20785,6 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
-        "runSchedulerJob",
         "setSetting",
         "setSettings",
         "resetSetting",
@@ -21038,7 +21054,6 @@ op `withdrawHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `request
         "pinPkiKeyPair",
         "unpinPkiKeyPair",
         "rotateKek",
-        "runSchedulerJob",
         "setSetting",
         "setSettings",
         "resetSetting",
