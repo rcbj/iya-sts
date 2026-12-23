@@ -508,9 +508,8 @@ function requires(t) {
       network = true;
     }
   }
-  t.check(ids.length === 2 && network === false,
-    '7. the lab requires the companion logger and the error codes, ' +
-      'not the network',
+  t.check(ids.length === 1 && network === false,
+    '7. the lab requires the companion logger and nothing else',
     ids.join(', '));
   log.debug('Leaving requires().');
 }
