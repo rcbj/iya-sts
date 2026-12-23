@@ -80,7 +80,7 @@
   "mfaSetup.title": "Einen zweiten Faktor einrichten",
   "mfaSetup.heading": "Einen zweiten Faktor einrichten",
   "mfaSetup.subProved": "Die Anwendung, bei der Sie sich anmelden, akzeptiert den zweiten Faktor nicht, den Sie gerade für <code>{name}</code> angegeben haben. Richten Sie einen ein, den sie akzeptiert; es wird nichts angemeldet, bis Sie das getan haben.",
-  "mfaSetup.subRecovery": "<code>{name}</code> wurde ohne seinen Passkey wiederhergestellt, und dieser Bereich lässt es keine Anwendung erreichen, bis ein Passkey Sie angemeldet hat. Registrieren Sie hier einen neuen Passkey; anschließend melden Sie sich damit an. Es wird nichts angemeldet, bis Sie das tun.",
+  "mfaSetup.subRecovery": "<code>{name}</code> wurde ohne seinen Passkey oder seine PIV-Karte wiederhergestellt, und dieser Bereich lässt es keine Anwendung erreichen, bis ein Passkey Sie angemeldet hat. Registrieren Sie hier einen neuen Passkey; anschließend melden Sie sich damit an. Es wird nichts angemeldet, bis Sie das tun. Sie können sich auch mit Ihrer PIV-Karte anmelden, wenn sie noch funktioniert.",
   "mfaSetup.subOptional": "Sie haben eine Administratorrolle, und <code>{name}</code> hat noch keinen zweiten Faktor. Es wird empfohlen, jetzt einen einzurichten; Sie können dies ignorieren und sich mit Ihrem Passwort anmelden, und Sie werden beim nächsten Mal erneut gefragt.",
   "mfaSetup.subRequired": "Für <code>{name}</code> ist ein zweiter Faktor erforderlich, und Sie haben noch keinen. Es wird nichts angemeldet, bis einer eingerichtet ist.",
   "mfaSetup.totpHeading": "Eine Authenticator-App",
