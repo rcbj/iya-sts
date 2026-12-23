@@ -178,13 +178,13 @@ impl Account {
             return Reach::NoSignIn;
         }
         let identifier = text(&app["identifier"]);
-        let mut answered: Vec<(&Kind, bool)> = Vec::new();
-        for (_, kind, _) in &families {
-            if answered.iter().any(|(k, _)| k == kind) {
+        let mut answered: Vec<(Kind, bool)> = Vec::new();
+        for &&(_, kind, _) in &families {
+            if answered.iter().any(|(k, _)| *k == kind) {
                 continue;
             }
             let answer = self.shared.issuance.check(
-                *kind,
+                kind,
                 &json!({
                     "application": identifier, "preview": true,
                     "subject": { "kind": "user", "name": asked.who(),
@@ -195,11 +195,11 @@ impl Account {
         }
         let (permitted, withheld): (Vec<_>, Vec<_>) = families
             .into_iter()
-            .partition(|(_, kind, _)| answered.contains(&(kind, true)));
+            .partition(|(_, kind, _)| answered.contains(&(*kind, true)));
         if permitted.is_empty() {
             return Reach::Refused;
         }
-        let label = |row: &(&'static str, &str, &str)| {
+        let label = |row: &(&'static str, Kind, &str)| {
             Tables::get().protocol(row.0).map_or(row.0, |p| p.label)
         };
         let mut ways: Vec<&str> = Vec::new();
