@@ -1175,6 +1175,9 @@ impl Stack {
             scheduler.register(job)?;
         }
         admin_stack.families.set_protocols(families.clone());
+        admin_stack
+            .families
+            .set_directory(index.clone(), audit.clone());
         let authn_routes = authn_routes.merge(families.routes());
         // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
         // declared before the store opens.
@@ -1428,8 +1431,12 @@ impl Stack {
                 },
                 authority.clone(),
             );
-            self.trust.enrolled_by(families.core.clone());
+            self.trust.enrolled_by(families.clone());
             // The families' acts on `/admin-api`, once they exist.
+            self.admin.families.set_door(
+                self.trust.door.clone(),
+                self.trust.truststores.clone(),
+            );
             self.admin.families.install(
                 authority.clone(),
                 families.clone(),

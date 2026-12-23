@@ -22,6 +22,8 @@ mod passkeys;
 mod person;
 mod resources;
 mod secrets;
+mod signing_keys;
+mod wallet;
 
 use std::sync::Arc;
 
@@ -602,6 +604,11 @@ impl AccountPorts for Account {
             "enrolKey" => self.enrol_key(asked),
             "removeKey" => self.drop_key(asked),
             "renameKey" => self.name_key(asked),
+            "getSigningKeys" => return self.signing_keys(asked),
+            "changeSigningKeys" => return self.change_signing_keys(asked),
+            "getOfferableCredentials" => return self.offerable(asked),
+            "createCredentialOffer" => return self.offer_credential(asked),
+            "removeIssuedCredential" => return self.remove_credential(asked),
             _ => return None,
         })
     }

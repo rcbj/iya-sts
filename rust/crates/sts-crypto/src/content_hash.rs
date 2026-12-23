@@ -20,6 +20,15 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     openssl::sha::sha1(data)
 }
 
+/// The SHA-256 of `data`, in lower-case hexadecimal.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn sha256_hex(data: &[u8]) -> String {
+    openssl::sha::sha256(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// `sha256OfFile(file, limit)`: a file's SHA-256 in lower-case hex, read a
 /// piece at a time; a `limit` above 0 refuses a larger file. It blocks, so
 /// it is a crypto thread's work.

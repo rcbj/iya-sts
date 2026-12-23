@@ -78,9 +78,40 @@ pub enum Field {
     /// `stsSamlAssertionIssuer`), as written, behind the prefix of its
     /// profile ([`ASSERTION_ISSUERS`]).
     AssertionIssuer,
+    /// A certificate stored in `userCertificate`, by the SHA-256 of its DER
+    /// ([`certificate_digest`]), whatever it is written as.
+    Certificate,
 }
 
-const FIELDS: usize = 16;
+const FIELDS: usize = 17;
+
+/// The attributes [`Field::Certificate`] files, in the order they are read.
+pub const CERTIFICATE_ATTRIBUTES: [&str; 2] =
+    ["usercertificate;binary", "usercertificate"];
+
+/// `certificateDerOf()`: the DER of a certificate stored as PEM or as
+/// base64; `None` for what is neither.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn certificate_der_of(value: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    const END: &str = "-----END CERTIFICATE-----";
+    let body = match value.split_once("-----BEGIN CERTIFICATE-----") {
+        Some((_, after)) => after.split_once(END)?.0,
+        None => value,
+    };
+    let body: String = body.split_whitespace().collect();
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .ok()?;
+    // A certificate is a SEQUENCE.
+    (der.len() > 16 && der[0] == 0x30).then_some(der)
+}
+
+/// The SHA-256 of a certificate's DER, in lower-case hexadecimal.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn certificate_digest(der: &[u8]) -> String {
+    sts_crypto::content_hash::sha256_hex(der)
+}
 
 /// The attributes [`Field::AssertionIssuer`] files.
 const ASSERTION_ISSUERS: [(&str, &str); 2] = [
@@ -285,6 +316,12 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for (a, prefix) in ASSERTION_ISSUERS {
         for v in entry.values(a) {
             put(Field::AssertionIssuer, format!("{prefix}{v}"));
+        }
+    }
+    for a in CERTIFICATE_ATTRIBUTES {
+        for der in entry.values(a).iter().filter_map(|v| certificate_der_of(v))
+        {
+            put(Field::Certificate, certificate_digest(&der));
         }
     }
     for (a, prefix) in ROLE_MEMBERS {

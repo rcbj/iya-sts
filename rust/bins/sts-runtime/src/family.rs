@@ -10,7 +10,7 @@
 //! `stack.rs` asks this module for the routes, the listeners and the jobs of
 //! all of them and names none.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
@@ -338,6 +338,8 @@ pub struct Shared {
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
     pub names: Names,
+    /// Filled by OpenID4VC, for the portal's own wallet page.
+    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
 }
 
 impl Shared {
@@ -356,13 +358,20 @@ impl Shared {
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
         let access = crate::family_gate::Access::new(&deps, &registers);
-        Arc::new(Shared {
+        let shared = Arc::new(Shared {
             deps,
             door,
             registers,
             access,
             names: Names::default(),
-        })
+            wallet: OnceLock::new(),
+        });
+        let seen =
+            Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
+        if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
+            tracing::debug!("the token endpoint writes its clients already");
+        }
+        shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for
