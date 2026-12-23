@@ -107,6 +107,28 @@ fn bignum(jwk: &Json, name: &str) -> CryptoResult<BigNum> {
     Ok(BigNum::from_slice(&bytes_of(jwk, name)?)?)
 }
 
+/// `crypto.jwkThumbprint()`: RFC 7638's SHA-256 thumbprint, never
+/// truncated, over the members of the key's type (RFC 9964's for AKP).
+/// `None` for a type with no list, or a member missing.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn jwk_thumbprint(jwk: &Json) -> Option<String> {
+    let members: &[&str] = match member(jwk, "kty")? {
+        "RSA" => &["e", "kty", "n"],
+        "EC" => &["crv", "kty", "x", "y"],
+        "OKP" => &["crv", "kty", "x"],
+        "AKP" => &["alg", "kty", "pub"],
+        "oct" => &["k", "kty"],
+        _ => return None,
+    };
+    let mut parts = Vec::new();
+    for name in members {
+        let value = member(jwk, name).filter(|v| !v.is_empty())?;
+        parts.push(format!("\"{}\":{}", name, Json::from(value)));
+    }
+    let canonical = format!("{{{}}}", parts.join(","));
+    Some(b64::encode(&openssl::sha::sha256(canonical.as_bytes())))
+}
+
 /// The curve of a JWK `crv`.
 pub fn curve_of(crv: &str) -> Option<Nid> {
     match crv {

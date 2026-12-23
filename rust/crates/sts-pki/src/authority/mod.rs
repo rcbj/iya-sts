@@ -11,6 +11,7 @@
 //! * [`rows`] — the `pki:<scope>` rows, Node's JSON carried whole;
 //! * [`hierarchy`] — the Root, each scope's branch, issuing
 //!   (`issueUnder()`, `issueEnrolled()` for ACME/EST/SCEP, `certify()`);
+//! * [`signing_key`] — an application's or a person's assertion key pair;
 //! * [`revocation`], [`crl`], [`ocsp`] — the register, the per-CA list and
 //!   the responder;
 //! * [`merge`] — the three-way merge of a row two writers stored;
@@ -29,6 +30,7 @@ pub mod merge;
 pub mod ocsp;
 pub mod revocation;
 pub mod rows;
+pub mod signing_key;
 pub mod surface;
 
 pub use config::PkiConfig;

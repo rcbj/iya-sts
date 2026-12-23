@@ -12,6 +12,8 @@
 //! | Module | Node it ports |
 //! |---|---|
 //! | [`core`] | `common/cert_enrollment.ts` |
+//! | [`assertion_keys`] | `common/person_assertions.js`, the doors that issue and revoke |
+//! | [`holder_lock`] | `common/holder_lock.js` |
 //! | [`model`] | `common/enrollment_model.ts` over `models/generated/enrollment.json` |
 //! | [`acme`] | `acme/acme.ts`, `acme_jws.ts`, `acme_store.ts` |
 //! | [`est`] | `est/est.ts`, `est_codec.ts` |
@@ -33,8 +35,10 @@
 #![forbid(unsafe_code)]
 
 pub mod acme;
+pub mod assertion_keys;
 pub mod core;
 pub mod est;
+pub mod holder_lock;
 pub mod http;
 pub mod model;
 pub mod monitor;
