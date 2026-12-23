@@ -429,6 +429,7 @@ var config = {
   audit: {
     allowPlainSyslog: false,       // Allow plain syslog audit export in product mode
     maxEvents: 5000,               // Maximum events held
+    retentionDays: 0,              // Keep every event for (days)
     protocolCalls: true,           // Record protocol endpoint calls
     authenticationHistoryDays: 30  // Authentication history (days)
   },
@@ -1387,6 +1388,7 @@ var config = {
     inventOnCreate: true,        // Fill a provisioned person in (development mode)
     protectAdministrators: true, // Refuse SCIM writes of administrators
     agents: false,               // Agent resource
+    agentGovernance: false,      // Governance extension of the Agent resource
     authRealm: "SCIM",           // Authentication realm
     scopeRead: "scim:read",      // OAuth scope to read
     scopeWrite: "scim:write",    // OAuth scope to write
@@ -2032,6 +2034,7 @@ var config = {
     agentNotifications: true,         // Show Agent notifications
     agentHosts: true,                 // Show Agent hosts
     agentDelegations: true,           // Show Agent delegations
+    agentSponsorships: true,          // Show Agent sponsorships
     device: true,                     // Show Sign in a device
     claimSources: true,               // Show Claim sources
     connectedAccounts: true           // Show Connected accounts
@@ -2090,6 +2093,14 @@ var config = {
   agents: {
     requireAttestation: false,       // Require a current attestWorkload digest
     unassessedRisk: "LOW",           // Risk of an agent nobody assessed
+    operationClasses: "",            // Classes of operations
+    neverOperations: "",             // Operations no agent may do
+    neverResources: "",              // Resources no agent may use
+    reviewIntervalDays: 0,           // Review agents every (days)
+    accountablePerson: "",           // Person who answers for the agents
+    auditTrailExport: false,         // Export an agent's audit trail (draft-sharif-agent-audit-trail-12)
+    decisionRetentionDays: 30,       // Keep decisions about agents (days)
+    decisionsKept: 10000,            // Most decisions about agents kept
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
     approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)

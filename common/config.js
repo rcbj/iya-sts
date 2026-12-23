@@ -878,6 +878,25 @@ const TYPES = {
           return patterns;
         }
       }
+      // A ROW THAT DECLARES `csvClasses` (#3028) is a list of `name=class`,
+      // each class one of those. A stored one is not checked: its reader
+      // refuses a list it does not understand.
+      const classes = setting && setting.csvClasses &&
+        !(opts && opts.stored) ? setting.csvClasses : null;
+      const unread = classes && (Array.isArray(raw) ? raw :
+        String(raw === undefined || raw === null ? '' : raw).split(','))
+        .map(function (part) {
+          return String(part).trim();
+        }).filter(function (part) {
+          const cut = part.lastIndexOf('=');
+          return part.length > 0 && (!part.slice(0, Math.max(cut, 0)).trim() ||
+            classes.indexOf(part.slice(cut + 1).trim().toLowerCase()) < 0);
+        })[0];
+      if (unread) {
+        log.debug("Leaving check(). Not a class: " + unread);
+        return 'must be a list of operation=class, each class one of ' +
+               classes.join(', ') + ', got "' + unread + '"';
+      }
       const allowed = setting && Array.isArray(setting.csvValues)
         ? setting.csvValues : null;
       if (!allowed) {
@@ -18488,6 +18507,19 @@ const SETTINGS = [
                  '(draft-wzdk-scim-agent-resource-00), not of a standard, ' +
                  'and may change.' },
 
+  { key: 'scim.agentGovernance', group: 'SCIM',
+    label: 'Governance extension of the Agent resource',
+    env: 'SCIM_AGENT_GOVERNANCE', type: 'bool', dflt: false, runtime: true,
+    description: 'Whether an Agent over SCIM carries the extension of ' +
+                 'draft-kushwaha-scim-agent-governance-00: the lifecycle ' +
+                 'state with its reason, the autonomy level, and when the ' +
+                 'agent is valid. OFF by default, and nothing without ' +
+                 'scim.agents. Writing a state makes the same act as ' +
+                 '/admin-api/agents, with the same checks. An agent that ' +
+                 'was terminated is then read as archived, and one deleted ' +
+                 'over SCIM stays not found. The names are an individual ' +
+                 'Internet-Draft\'s and may change.' },
+
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
     description: 'The protection space named in every WWW-Authenticate ' +
@@ -22063,6 +22095,18 @@ const SETTINGS = [
                  'stored in a database, retention removes the excess, but the ' +
                  'store keeps at least the newest 1000 events and every event ' +
                  'of the last thirty days in each realm.' },
+
+  { key: 'audit.retentionDays', group: 'Audit log',
+    label: 'Keep every event for (days)',
+    env: 'AUDIT_RETENTION_DAYS', type: 'int', dflt: 0, min: 0, max: 3650,
+    runtime: true,
+    description: 'Every audit event of the realm is kept at least this long ' +
+                 'in the database, whatever audit.maxEvents says; 184 ' +
+                 'covers any six months. 0, the default, leaves it to that ' +
+                 'count. Each realm sets its own. The page still shows the ' +
+                 'newest audit.maxEvents. Where the log is not stored in a ' +
+                 'database the count decides, and the events it drops ' +
+                 'before their time are counted and shown.' },
 
   { key: 'audit.protocolCalls', group: 'Audit log',
     label: 'Record protocol endpoint calls',
@@ -26275,6 +26319,15 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.agentSponsorships', group: 'Portal pages',
+    label: 'Show Agent sponsorships',
+    env: 'STS_PORTAL_PAGES_AGENT_SPONSORSHIPS',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.device', group: 'Portal pages',
     label: 'Show Sign in a device', env: 'STS_PORTAL_PAGES_DEVICE',
     type: 'bool', dflt: true, runtime: true,
@@ -26705,6 +26758,86 @@ const SETTINGS = [
                  'it is assessed. One agent\'s own value replaces this ' +
                  'one. Records that cannot be read refuse whatever this ' +
                  'says. Only a Security Administrator may change it.' },
+  { key: 'agents.operationClasses', group: 'Agents',
+    label: 'Classes of operations',
+    env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',
+    csvClasses: ['read', 'reversible', 'consequential'], runtime: true,
+    description: 'What an operation does, as operation=class: read, ' +
+                 'reversible or consequential. The access-control policy ' +
+                 'about AI agents (agent-authorization) says which classes ' +
+                 'an agent runs alone, read and reversible unless it is ' +
+                 'changed. An operation of any other class needs a person\'s ' +
+                 'approval of that one action, and so does one that is not ' +
+                 'listed here. Empty, the default, every operation does. ' +
+                 'An agent or a delegation may only make an operation ' +
+                 'stricter. Only a Security Administrator may change it.' },
+  { key: 'agents.neverOperations', group: 'Agents',
+    label: 'Operations no agent may do',
+    env: 'STS_AGENTS_NEVER_OPERATIONS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves. Compared without ' +
+                 'the case. A scope of the same name is refused too. Only a ' +
+                 'Security Administrator may change it.' },
+  { key: 'agents.neverResources', group: 'Agents',
+    label: 'Resources no agent may use',
+    env: 'STS_AGENTS_NEVER_RESOURCES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves: an audience or a ' +
+                 'resource that is one of these, or begins with one. One ' +
+                 'with a comma in it cannot be written here; put it on the ' +
+                 'agent. Only a Security Administrator may change it.' },
+  { key: 'agents.reviewIntervalDays', group: 'Agents',
+    label: 'Review agents every (days)',
+    env: 'STS_AGENTS_REVIEW_INTERVAL_DAYS', type: 'int',
+    dflt: 0, min: 0, max: 3650, runtime: true,
+    description: 'How often an agent and its delegations are reviewed: ' +
+                 'confirmed, narrowed or ended by an administrator who is ' +
+                 'not its owner, deputy or operator. Its people and the ' +
+                 'administrators are reminded two weeks before, and told ' +
+                 'when it is overdue. 0, the default, is no review unless ' +
+                 'the agent has an interval of its own. A change applies ' +
+                 'from the next review of each agent.' },
+  { key: 'agents.accountablePerson', group: 'Agents',
+    label: 'Person who answers for the agents',
+    env: 'STS_AGENTS_ACCOUNTABLE_PERSON', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the one person who reads and signs the ' +
+                 'accountability record of the realm\'s agents in the user ' +
+                 'portal. Empty, the default, nobody signs it. It gives ' +
+                 'no right over an agent. Only a Security Administrator ' +
+                 'may change it.' },
+  { key: 'agents.auditTrailExport', group: 'Agents',
+    label: 'Export an agent\'s audit trail ' +
+           '(draft-sharif-agent-audit-trail-12)',
+    env: 'STS_AGENTS_AUDIT_TRAIL_EXPORT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an administrator can export what the realm holds ' +
+                 'about one agent or one session as a chain of signed ' +
+                 'records that another party can check, at ' +
+                 '/admin-api/agent-audit-trail. The format is that of ' +
+                 'draft-sharif-agent-audit-trail-12, an individual ' +
+                 'Internet-Draft that may change. The service writes the ' +
+                 'records, never the agent. Off, the default, nothing is ' +
+                 'exported.' },
+  { key: 'agents.decisionRetentionDays', group: 'Agents',
+    label: 'Keep decisions about agents (days)',
+    env: 'STS_AGENTS_DECISION_RETENTION_DAYS', type: 'int',
+    dflt: 30, min: 1, max: 3650, runtime: true,
+    description: 'How long the record of why an agent was permitted or ' +
+                 'refused is kept. 184 covers any six months. A record ' +
+                 'keeps the period that was set when it was written. ' +
+                 'agents.decisionsKept bounds how many there are, and what ' +
+                 'that removes earlier is counted, audited and shown with ' +
+                 'the decisions.' },
+  { key: 'agents.decisionsKept', group: 'Agents',
+    label: 'Most decisions about agents kept',
+    env: 'STS_AGENTS_DECISIONS_KEPT', type: 'int',
+    dflt: 10000, min: 1000, max: 200000, runtime: true,
+    description: 'How many of those records the realm holds. Every process ' +
+                 'holds them in memory, about one kilobyte each. Past it ' +
+                 'the oldest tenth is removed.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',

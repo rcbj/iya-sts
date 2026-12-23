@@ -85,6 +85,7 @@ import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import AgentsPage = require('./web_agents');
+import AgentGovernancePage = require('./web_agent_governance');
 import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
 import AgentRiskPage = require('./web_agent_risk');
@@ -746,6 +747,10 @@ const PAGES: WebPage[] = [
     operation: '/admin-api/devices', render: DevicesPage.render },
   { path: '/admin/agents', title: 'Agents',
     operation: '/admin-api/agents', render: AgentsPage.render },
+  // Reached from the list: the record a named person signs (#3028).
+  { path: '/admin/agent-accountability', title: 'Agent accountability',
+    operation: '/admin-api/agent-accountability',
+    render: AgentGovernancePage.render },
   { path: '/admin/agent-platforms', title: 'Agent platforms',
     operation: '/admin-api/agent-platforms',
     render: AgentPlatformsPage.render },

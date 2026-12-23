@@ -17,6 +17,8 @@
 //    of it is active.
 // 2. A revoke among resumes: revoked, and it stays so.
 // 3. A credential revoked among activations: revoked.
+// 4. A suspend beside a restriction: suspended, and where the restriction
+//    was accepted, resumed to restricted.
 //
 // Only what holds in any order is asserted, so the job is right on one
 // process too. `tests/agent_register_races.js` arranges the order itself.
@@ -181,6 +183,32 @@ async function revoked(round) {
   log.debug('Leaving revoked().');
 }
 
+async function tightened(round) {
+  log.debug('Entering tightened(). ' + round);
+  const a = await active('tight-' + round);
+  // Whichever is decided second sees the other, or does not.
+  const pair = round % 2 ? ['suspend', 'restrict'] : ['restrict', 'suspend'];
+  const answers = await Promise.all(pair.map(function (action) {
+    return act(action, { id: a.id });
+  }));
+  const limited = accepted(answers[pair.indexOf('restrict')]);
+  const last = await settled(a.id, function (x) {
+    return x.lifecycle === 'suspended';
+  });
+  await kit.admin(SITE, '/agents/resume', { id: a.id });
+  const want = limited ? 'restricted' : 'active';
+  const after = await settled(a.id, function (x) {
+    return x.lifecycle === want;
+  });
+  job.check('4. round ' + round + ': a suspend beside a restriction ' +
+    'stands, and a resume lifts no restriction', function () {
+    assert.ok(accepted(answers[pair.indexOf('suspend')]));
+    assert.strictEqual(last.lifecycle, 'suspended');
+    assert.strictEqual(after.lifecycle, want);
+  });
+  log.debug('Leaving tightened().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(BASE, '/realms/create', { id: REALM,
@@ -190,8 +218,9 @@ async function main() {
   for (let round = 0; round < ROUNDS; round += 1) {
     await everything(round);
     await revoked(round);
+    await tightened(round);
   }
-  assert.strictEqual(job.checks, ROUNDS * 4);
+  assert.strictEqual(job.checks, ROUNDS * 5);
   // Kept when a check failed, to be looked at.
   await kit.admin(BASE, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');

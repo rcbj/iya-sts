@@ -295,6 +295,8 @@ const GLOBAL_MINTED = {
   // A notice about one, for the person and the administrators, each of whom
   // reads it in the cell they are homed in and not where the hold was
   // placed. It carries what the hold does, and who acted.
+  // The signed accountability record: digests, and one person's DN.
+  'agents.accountability': 'the signed accountability record of the agents',
   'agents.notices': 'what a realm\'s people were told about their agents',
   // An execution session terminated in one cell must stop its tokens in
   // every cell, and a token bound at one audience is bound at all of them.
@@ -463,10 +465,11 @@ const CELL_MINTED = [
   // the cell that offered it, and its claim is that cell's. A host's
   // sessions are what this cell authenticated, as its other sessions are.
   // What happened in an execution session names whom it was for. Why this
-  // cell permitted or refused an agent (#3028) is its own traffic.
+  // cell permitted or refused an agent (#3028) is its own traffic, and so is
+  // how often.
   // A transaction waiting for approval names the people asked and a payee,
   // and is answered in the cell that asked.
-  'agents.explanations',
+  'agents.explanations', 'agents.explanationDrops', 'agents.refusals',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
   // The agents' counters, and which agents each host session has met.
   'admin_stats.agentCounts', 'admin_stats.agentHostCounts',

@@ -68,8 +68,7 @@ const FUTURE = '2099-01-01T00:00:00Z';
 const NAME_OWNER = 'Name an owner. The owner is a person.';
 const NOT_OWNER = 'The owner is not a person, a group, or an ' +
   'application in this realm.';
-const NOT_SPONSOR = 'The sponsor is not a person, a group, or an ' +
-  'application in this realm.';
+const NOT_SPONSOR = 'The sponsor is one enabled person in this realm.';
 const SELF = 'An agent cannot own or sponsor an agent, including itself.';
 const NOT_ADMIN = 'An agent does not administer the register.';
 const NOT_ALLOWED = 'That lifecycle act is not allowed from the agent\'s ' +
@@ -81,10 +80,11 @@ const BAD_PURPOSE = 'The purpose was rejected.';
 const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
   'as 2026-12-19T00:00:00Z.';
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
-  'expire, revoke, terminate, setApprovalPolicy, setUnassessedRisk, ' +
+  'unrestrict, expire, revoke, terminate, quarantine, releaseQuarantine, ' +
+  'askSponsor, review, runDrill, setApprovalPolicy, setUnassessedRisk, ' +
   'issueCredential, ' +
-  'rotateCredential, activateCredential, suspendCredential, revokeCredential, ' +
-  'attestWorkload, resolveCredential';
+  'rotateCredential, activateCredential, suspendCredential, ' +
+  'revokeCredential, attestWorkload, resolveCredential';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let checks = 0;
@@ -422,11 +422,10 @@ async function otherPrincipals() {
   const sponsored = await act('create', {
     owner: ALICE, sponsor: app, purpose: 'app sponsor ' + STAMP
   });
-  check('an application can sponsor an agent', function () {
-    assert.strictEqual(sponsored.status, HttpStatus.OK,
+  check('an application cannot sponsor an agent', function () {
+    assert.strictEqual(sponsored.status, HttpStatus.BAD_REQUEST,
       sponsored.text.slice(0, 400));
-    assert.ok(String(sponsored.body.agent.sponsor).indexOf(app) >= 0,
-      sponsored.body.agent.sponsor);
+    says(sponsored, NOT_SPONSOR);
   });
   log.debug('Leaving otherPrincipals().');
 }
@@ -704,15 +703,16 @@ async function terminalEdges() {
 
 async function disabledOwner() {
   log.debug('Entering disabledOwner().');
+  // Another sponsor: one who leaves suspends the agent.
   const name = ('agtlock' + STAMP).slice(0, 32);
   await person(name);
   const made = await act('create', {
-    owner: name, sponsor: name, purpose: 'lock ' + STAMP
+    owner: name, sponsor: ALICE, purpose: 'lock ' + STAMP
   });
   const id = made.body.agent.id;
   await act('activate', { id: id });
   const other = await act('create', {
-    owner: name, sponsor: name, purpose: 'lock-other ' + STAMP
+    owner: name, sponsor: ALICE, purpose: 'lock-other ' + STAMP
   });
   const disabled = await call('POST', '/admin-api/users/disable',
     { user: name });
@@ -780,10 +780,10 @@ async function deletedOwner() {
   const name = ('agtgone' + STAMP).slice(0, 32);
   await person(name);
   const ended = await act('create', {
-    owner: name, sponsor: name, purpose: 'gone-end ' + STAMP
+    owner: name, sponsor: ALICE, purpose: 'gone-end ' + STAMP
   });
   const movedAgent = await act('create', {
-    owner: name, sponsor: name, purpose: 'gone-own ' + STAMP
+    owner: name, sponsor: ALICE, purpose: 'gone-own ' + STAMP
   });
   const removed = await call('POST', '/admin-api/users/delete',
     { user: name });
@@ -888,7 +888,8 @@ async function everyAct(id) {
   log.debug('Entering everyAct().');
   const before = (await one(id)).body.agent;
   const names = ACTIONS.split(', ').filter(function (name) {
-    return name !== 'resolveCredential';
+    // A release has a sentence of its own: `sts_agent_governance.js`.
+    return ['resolveCredential', 'releaseQuarantine'].indexOf(name) < 0;
   });
   for (const name of names) {
     const answer = await act(name, name === 'create'
@@ -1261,6 +1262,7 @@ async function main() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await kit.classify(base + prefix);
   await person(ALICE);
   await person(BOB);
 
@@ -1375,8 +1377,8 @@ async function main() {
       says(bare, NOT_OWNER);
     });
 
-  const steps = ['activate', 'suspend', 'resume', 'restrict', 'resume',
-    'expire'];
+  const steps = ['activate', 'suspend', 'resume', 'restrict',
+    'unrestrict', 'expire'];
   const expect = ['active', 'suspended', 'active', 'restricted', 'active',
     'expired'];
   for (let i = 0; i < steps.length; i += 1) {

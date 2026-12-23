@@ -600,6 +600,39 @@ model Agent {
   @fromAttr(#{attr: "stsAgentCounted", transform: "first"})
   counted?: string;
 
+  @fromAttr(#{attr: "stsAgentValidFrom", transform: "first"})
+  validFrom?: string;
+
+  @fromAttr(#{attr: "stsAgentAutonomyLevel", transform: "first"})
+  autonomyLevel?: string;
+
+  @fromAttr(#{attr: "stsAgentDeputy", transform: "first"})
+  deputy?: string;
+
+  @fromAttr(#{attr: "stsAgentSponsorOffer", transform: "first"})
+  sponsorOffer?: string;
+
+  @fromAttr(#{attr: "stsAgentForbiddenOperation"})
+  forbiddenOperations?: string[];
+
+  @fromAttr(#{attr: "stsAgentForbiddenResource"})
+  forbiddenResources?: string[];
+
+  @fromAttr(#{attr: "stsAgentOperationClass"})
+  operationClasses?: string[];
+
+  @fromAttr(#{attr: "stsAgentReview", transform: "first"})
+  review?: string;
+
+  @fromAttr(#{attr: "stsAgentPauseCondition"})
+  pauseConditions?: string[];
+
+  @fromAttr(#{attr: "stsAgentPauseRule"})
+  pauseRules?: string[];
+
+  @fromAttr(#{attr: "stsAgentDrill", transform: "first"})
+  drill?: string;
+
   @fromAttr(#{attr: "stsAgentCredential"})
   records?: string;
 
@@ -657,6 +690,12 @@ model AgentDelegation {
 
   @fromAttr(#{attr: "stsDelegationApproval"})
   approval?: string;
+
+  @fromAttr(#{attr: "stsDelegationBackupApproverGroup"})
+  backupApproverGroup?: string;
+
+  @fromAttr(#{attr: "stsDelegationOperationClass"})
+  operationClasses?: string[];
 
   @fromAttr(#{attr: "stsDelegationNotBefore"})
   notBefore?: string;

@@ -87,6 +87,13 @@ const ATTESTATION_SETTING = 'agents.requireAttestation';
 // The setting that says what an agent nobody assessed counts as (#3028).
 const UNASSESSED_SETTING = 'agents.unassessedRisk';
 
+// The settings that say what no agent does, and what one does alone (#3028).
+const OPERATION_SETTINGS = ['agents.operationClasses',
+  'agents.neverOperations', 'agents.neverResources'];
+
+// The setting that names who signs for the realm's agents (#3028).
+const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
@@ -144,7 +151,8 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation' | 'standing' | 'platform' | 'risk';
+    'attestation' | 'agent-operations' | 'standing' | 'platform' |
+    'risk';
   detail: string;
 }
 
@@ -553,6 +561,13 @@ class SecurityOperations {
     } else if (names(UNASSESSED_SETTING)) {
       answer = { kind: 'risk', detail: UNASSESSED_SETTING + ' says what an ' +
                  'agent nobody assessed counts as' };
+    } else if (OPERATION_SETTINGS.some(names)) {
+      answer = { kind: 'agent-operations', detail:
+                 OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +
+                 'agent may do, and what it may do with nobody asked' };
+    } else if (names(ACCOUNTABLE_SETTING)) {
+      answer = { kind: 'agent-operations', detail: ACCOUNTABLE_SETTING +
+                 ' names who signs for the realm\'s agents' };
     }
     log.debug("Leaving SecurityOperations.settingChange(). " +
               (answer ? answer.kind : 'neither'));

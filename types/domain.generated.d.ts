@@ -27,6 +27,17 @@ declare namespace IyaDomain {
     unassessedRisk?: string;
     compromised?: string;
     counted?: string;
+    validFrom?: string;
+    autonomyLevel?: string;
+    deputy?: string;
+    sponsorOffer?: string;
+    forbiddenOperations?: string[];
+    forbiddenResources?: string[];
+    operationClasses?: string[];
+    review?: string;
+    pauseConditions?: string[];
+    pauseRules?: string[];
+    drill?: string;
     records?: string;
     realm?: string;
   }
@@ -51,6 +62,8 @@ declare namespace IyaDomain {
     parent?: string;
     delegates?: string[];
     approval?: string;
+    backupApproverGroup?: string;
+    operationClasses?: string[];
     notBefore?: string;
     realm?: string;
   }

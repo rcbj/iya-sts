@@ -55,7 +55,8 @@ const PAGES = [
   require('../portal/portal_agent_approvals'),
   require('../portal/portal_agent_delegations'),
   require('../portal/portal_agent_evidence'),
-  require('../portal/portal_agent_hosts')
+  require('../portal/portal_agent_hosts'),
+  require('../portal/portal_agent_sponsorships')
 ];
 
 const log = require('bunyan').createLogger({ name: 'agent_admin_policy',
@@ -174,16 +175,42 @@ const RULES = [
   ['agent', 'update', OWNER, { state: ['owner-gone'] }, WRITE],
   // Quarantine, and a shutdown drill.
   ['agent', 'update', OWNER, { relations: ['owner'],
-    state: ['quarantined'] }, WRITE, 'quarantine'],
+    state: ['quarantined'] }, 'STS-AGENT-0700', 'quarantine'],
   ['agent', 'read', OWNER, { relations: ['owner'],
     state: ['quarantined'] }, 'Permit'],
   ['agent', 'releaseQuarantine', OWNER, { relations: ['owner'],
-    state: ['quarantined'] }, WRITE],
+    state: ['quarantined'] }, 'STS-AGENT-0700'],
   ['agent', 'releaseQuarantine', ADMIN, { state: ['quarantined'] },
    'Permit'],
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    attributes: ['forbiddenOperations'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['forbiddenOperations'] }, 'STS-AGENT-0064',
+   'operator-limits'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['operationClasses'] }, 'STS-AGENT-0064'],
   ['agent', 'runDrill', OWNER, { relations: ['owner'] }, 'Permit'],
-  ['agent', 'runDrill', OWNER, { relations: ['operator'] }, WRITE,
-   'owner-only'],
+  // Lifting a restriction is asked by its own name.
+  ['agent', 'unrestrict', OWNER, { relations: ['owner'] }, 'Permit'],
+  ['agent', 'unrestrict', OWNER, {}, WRITE],
+  ['agent', 'runDrill', OWNER, { relations: ['operator'] },
+   'STS-AGENT-0712', 'owner-only'],
+  // A review is somebody else's, and how often is an administrator's.
+  ['agent', 'review', ADMIN, {}, 'Permit'],
+  ['agent', 'review', ADMIN, { relations: ['owner'] }, 'STS-AGENT-0720',
+   'own-review'],
+  ['agent', 'review', ADMIN, { relations: ['deputy'] }, 'STS-AGENT-0720'],
+  ['agent', 'review', ADMIN, { relations: ['operator'] }, 'STS-AGENT-0720'],
+  ['agent', 'review', OWNER, { relations: ['owner'] }, WRITE],
+  ['agent', 'update', ADMIN, { attributes: ['review'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    attributes: ['review'] }, 'STS-AGENT-0712', 'review-interval'],
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    attributes: ['pauseRules'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['pauseRules'] }, 'STS-AGENT-0064', 'operator-limits'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['pauseConditions'] }, 'STS-AGENT-0064'],
   // Sponsorship and accountability are one named person's.
   ['agent-sponsorship', 'accept', PERSON, { relations: ['offered'] },
    'Permit'],
@@ -192,10 +219,21 @@ const RULES = [
    WRITE],
   ['agent-accountability', 'sign', PERSON, { relations: ['accountable'],
     signIn: FRESH }, 'Permit'],
-  ['agent-accountability', 'sign', ADMIN, { signIn: FRESH }, WRITE,
+  ['agent-accountability', 'sign', ADMIN, { signIn: FRESH },
+   'STS-AGENT-0732',
    'not-accountable'],
   ['agent-accountability', 'sign', PERSON, { relations: ['accountable'],
-    signIn: { age: 5, limit: 300, classes: [] } }, WRITE],
+    signIn: { age: 5, limit: 300, classes: [] } }, 'STS-AGENT-0728'],
+  ['agent-accountability', 'sign', PERSON, { relations: ['accountable'],
+    signIn: { age: 301, limit: 300, classes: ['phr'] } },
+   'STS-AGENT-0728'],
+  ['agent-accountability', 'read', PERSON, { relations: ['accountable'] },
+   'Permit'],
+  ['agent-accountability', 'read', PERSON, {}, 'STS-AGENT-0732'],
+  // Admin Read reads every agent for a report, and does nothing else.
+  ['agent', 'read', caller('administrator-read', 'person'), {}, 'Permit'],
+  ['agent', 'read', ONLOOKER, {}, WRITE],
+  ['agent', 'update', caller('administrator-read', 'person'), {}, WRITE],
   // A credential.
   ['agent', 'issueCredential', OWNER, { aspect: 'bind-credential',
     relations: ['owner'], state: ['client-owned'] }, 'Permit'],
@@ -529,7 +567,7 @@ async function world(t) {
   const given = delegations.grant({ delegator: owner.dn,
     delegate: 'urn:uuid:' + id, sponsor: owner.dn, scopes: ['a.read'],
     heldScopes: ['a.read'], audiences: ['https://a.example'],
-    expiresAt: '2099-01-01T00:00:00Z' });
+    expiresAt: '2099-01-01T00:00:00Z', operations: ['read'] });
   const bound = agents.act('issueCredential', { id: id, kind: 'spiffe',
     ref: 'spiffe://a.example/' + id }, ROOT);
   let token = '';

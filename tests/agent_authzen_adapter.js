@@ -29,6 +29,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'list=read,read=read';
 
 const world = require('./tools/agent_authz_world');
 
@@ -309,5 +311,6 @@ module.exports = {
   name: 'agent_authzen_adapter',
   describe: 'an AuthZEN question about an agent is decided by the one ' +
             'delegation it is about, from the registers (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('list=read,read=read',
+    run)
 };

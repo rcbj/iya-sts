@@ -32,6 +32,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -252,7 +254,8 @@ function stewards(t, who) {
   const op = personOf('stew-o-' + STAMP);
   const group = 'stew-g-' + STAMP;
   ldap.createGroup(group, { members: [member.name] });
-  const agent = agentOf(group, { operators: [op.name] });
+  const agent = agentOf(group, { sponsor: member.name,
+                                 operators: [op.name] });
   t.check(ownership.owns(member.name, 'agent', agent.id) === true &&
     ownership.owns(op.name, 'agent', agent.id) === true &&
     ownership.owns(who.name, 'agent', agent.id) === false &&
@@ -533,5 +536,6 @@ module.exports = {
   name: 'agent_stewards',
   describe: 'Who may change an agent, what a change stores, and the ' +
     'evidence a use needs (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/operation_classes').during('read=read',
+    require('./tools/delegators_hold_all').during(run))
 };

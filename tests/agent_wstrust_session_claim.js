@@ -26,6 +26,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'op-use=read';
 
 // The delegation's person is read in the directory.
 require('../ldap/ldap_server');
@@ -574,5 +576,6 @@ module.exports = {
   name: 'agent_wstrust_session_claim',
   describe: 'WS-Trust copies the execution session onto the JWT ' +
     'only from the session already resolved (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('op-use=read',
+    run)
 };

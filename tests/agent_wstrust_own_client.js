@@ -28,6 +28,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const wstrust = require('../ws-trust/wstrust');
 const WsModel = require('../ws-trust/ws_model');
@@ -495,5 +497,6 @@ module.exports = {
   name: 'agent_wstrust_own_client',
   describe: 'an agent authenticating as its own OAuth client still ' +
     'needs a live relationship (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

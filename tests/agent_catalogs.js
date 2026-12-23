@@ -71,7 +71,14 @@ const AGENT = {
   credentials: [{ id: '1', kind: 'spiffe', ref: '2', status: 'active',
                   usable: true, authority: false, rotatedFrom: '3' }],
   attestations: [{ id: '1', credentialId: '2', digest: '3',
-                   presentedAt: '4', expiresAt: '5', fresh: true }]
+                   presentedAt: '4', expiresAt: '5', fresh: true }],
+  validFrom: '1', autonomyLevel: 'supervised', deputy: '2',
+  operators: ['3'], sponsorOffer: { state: 'open', to: '4', at: '5' },
+  forbiddenOperations: ['6'], forbiddenResources: ['7'],
+  operationClasses: ['8'], pauseConditions: ['9'], pauseRules: ['1'],
+  review: { everyDays: 2, due: '3', overdue: true,
+            last: { at: '4', by: '5', answer: 'confirm' } },
+  lastDrill: { state: 'restored', at: '6', by: '7', longestMs: 8 }
 };
 const DELEGATION = {
   id: '1', agent: '2', agentName: '3', status: 'active', scopes: ['4'],
@@ -130,19 +137,63 @@ const VIEWS = {
       { status: 'suspended', mayResume: true }), onward: [] },
     { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
       { status: 'suspended', scopes: [] }), onward: [] }],
+  '/portal/agent-sponsorships': [
+    { kind: 'sponsorships', rows: [{ id: '1', agent: '2', agentName: '3',
+      purpose: '4', from: '5', at: '6' }], paging: PAGING,
+    deputies: ['active', 'disabled', 'gone', 'unknown'].map(
+      function (state) {
+        return { agent: '1', agentName: '2', lifecycle: 'quarantined',
+          owner: '3', ownerState: state };
+      }), deputyPaging: PAGING },
+    { kind: 'sponsorships', rows: [], deputies: [], accountable: true }],
+  '/portal/agent-sponsorships/record': ['none', 'signed', 'changed',
+    'unverifiable'].map(function (state) {
+    return { kind: 'accountability', accountable: '1',
+      record: { valid: state !== 'unverifiable', signer: '2', signedAt: '3' },
+      check: { digest: '4', agents: 1, state: state },
+      rules: { never: { operations: ['5'], resources: ['6'] },
+               classes: ['7'] },
+      rows: ['pending', 'active', 'restricted', 'suspended', 'quarantined',
+        'revoked', 'terminated', 'expired'].map(function (life, i) {
+        return { id: '1', name: '2', purpose: '3', state: life, owner: '4',
+          deputy: '5', sponsor: '6', operators: ['7'], runsAs: ['8'],
+          reach: [{ operations: ['9'], audiences: ['10'], resources: ['11'],
+                    from: '12', approvers: ['13'] }], never: ['14'],
+          pauseConditions: ['15'], pauseRules: ['16'],
+          lastDrill: { at: '17' }, lastReview: { at: '18' },
+          signed: i % 2 === 0 };
+      }), paging: PAGING };
+  }).concat([{ kind: 'accountability', record: null, check: null,
+               rules: {}, rows: [] }]),
   '/portal/agent-evidence': [
     { kind: 'evidence', agent: '1', agentName: '2', token: '3',
       credentials: [{ id: '4', ref: '5' }], expiresAt: '6' },
     { kind: 'evidence', submitted: true },
     { kind: 'evidence', refused: '7' }],
   '/admin/agents': [
-    { found: true, agent: AGENT },
+    { found: true, agent: AGENT, liveDelegations: [{ id: '1',
+      delegator: '2', status: 'active', operations: ['3'],
+      audiences: ['4'] }] },
     { found: true, agent: Object.assign({}, AGENT,
-      { credentials: [], attestations: [] }) },
+      { credentials: [], attestations: [], sponsorOffer: null,
+        lifecycle: 'quarantined', lastDrill: null, autonomyLevel: null,
+        review: { everyDays: 0, due: null, overdue: false,
+                  last: null } }) },
     { found: false },
     { agents: [AGENT], filter: { q: '1' }, perPage: 1,
       agentsPaging: PAGING },
     { agents: [] }],
+  '/admin/agent-accountability': [
+    { record: null, check: null, rows: [], paging: PAGING },
+    { record: { valid: true, signer: '1', signedAt: '2' },
+      check: { digest: '3', agents: 2, state: 'changed' }, paging: PAGING,
+      rows: [true, false].map(function (signed) {
+        return { id: '1', name: '2', state: 'active', owner: '3',
+          deputy: '4', sponsor: '5', never: ['6'], pauseConditions: ['7'],
+          pauseRules: ['8'], signed: signed,
+          reach: [{ operations: ['9'], approvers: ['1'] }] };
+      }) },
+    { record: { valid: false }, rows: [] }],
   '/admin/agent-platforms': [
     { platforms: [PLATFORM, Object.assign({}, PLATFORM,
       { profile: 'id-jag', status: 'suspended', tenantClaim: '',

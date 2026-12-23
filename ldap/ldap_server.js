@@ -16652,6 +16652,17 @@ function listAgentEntries() {
   return out;
 }
 
+// The ids of a realm's agents, in order, from the kept listing: a walk that
+// reads one entry at a time asks for them first.
+function agentEntryIds() {
+  log.debug('Entering agentEntryIds().');
+  const out = entriesUnder(agentsDn()).map(function (stored) {
+    return String((stored.attributes.cn || [])[0] || '');
+  }).filter(Boolean).sort();
+  log.debug('Leaving agentEntryIds(). ' + out.length);
+  return out;
+}
+
 // Whether the realm has an agent. The listing is kept until a write under
 // the container.
 function hasAgentEntries() {
@@ -16746,16 +16757,20 @@ function countAgentSlot(cache, slot, by) {
 // could still be read: the caller refuses, because "no agent holds this
 // client" is then not known. An unreadable entry that names something else
 // does not stop the other clients.
-function agentEntriesBySlot(slot, text, describe) {
+// `limit` stops at that many rows.
+function agentEntriesBySlot(slot, text, describe, limit) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
-  (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
+  for (const key of cache.bySlot.get(slot) || []) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
     if (stored) {
       rows.push(copiedDeviceEntry(stored));
     }
-  });
+    if (limit && rows.length >= limit) {
+      break;
+    }
+  }
   let unreadable = false;
   cache.unreadable.forEach(function (raw, key) {
     const held = cache.byKey.get(key);
@@ -17389,6 +17404,7 @@ if (typeof credentials.setDirectory === 'function') {
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
     hasAgentEntries: hasAgentEntries,
+    agentEntryIds: agentEntryIds,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
     presentAgentCount: presentAgentCount,
