@@ -1308,9 +1308,8 @@ async function childBody() {
   const none = r.json ? r.json.agentSubjects : null;
   const registry = require(ROOT + '/common/agents');
   const createdAgent = inRealm(function () {
-    const owner = ldap.locateEntry('azalice').stored.dn;
-    return registry.create({ owner: owner, sponsor: owner,
-                             purpose: 'the edge catalogue' }, 'test');
+    return registry.act('create', { owner: 'azalice', sponsor: 'azalice',
+                                    purpose: 'the edge catalogue' }, 'test');
   });
   r = await request(port, 'GET', CATALOGUE + '?since=' +
                     encodeURIComponent(tokenOf(beforeAgent)), pullCred);

@@ -1919,8 +1919,9 @@ heartbeat carries:
 | a reverse proxy request its route decided | `xacml.remote.proxy` | the route, the HTTP status the proxy answered, whether it was forwarded, the method, the path **without its query string**, the person the request was established as (by username, never a token or a cookie), the route's policy and its decision, and for a refusal its reason and the error page's incident ID |
 
 **An AuthZEN evaluation the edge forwards to the service** (an application that
-enforces fine-grained authorization, or a question about an agent) is not sent: the service decided it and
-already wrote its own `authzen.decision` row under the same request id.
+enforces fine-grained authorization, or a question about an agent) is not sent:
+the service decided it and already wrote its own `authzen.decision` row under
+the same request id.
 
 **A reverse proxy request is recorded once it reached its route's
 authorization**: forwarded, or refused because the route's application is not
