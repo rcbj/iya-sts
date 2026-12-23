@@ -510,9 +510,8 @@ impl Reach for Here {
 }
 
 impl Here {
-    // GNAP's subject scope, of a stream one of its applications owns. An
-    // address is the person's who has it, and not whoever is named as its
-    // first half.
+    // GNAP's subject scope, of a stream one of its applications owns: the
+    // person is found as this family finds the person of any subject.
     fn gnap_refuses(&self, record: &Object, subject: &Json) -> bool {
         let one = match subject["format"].as_str() {
             Some("complex") => &subject["user"],
