@@ -1255,7 +1255,25 @@ const ACTIONS = [
   { action: 'agent.lifecycle', category: 'admin',
     label: 'An AI agent was registered or its lifecycle changed' },
   { action: 'agent.reassign', category: 'admin',
-    label: 'An AI agent was given another owner' },
+    label: 'An AI agent was given another owner or sponsor' },
+  { action: 'agent.update', category: 'admin',
+    label: 'An AI agent\'s description, purpose, expiry or ' +
+           'capabilities changed' },
+  { action: 'agent.operators', category: 'admin',
+    label: 'An AI agent\'s operators changed' },
+  { action: 'agent.credential', category: 'admin',
+    label: 'An AI agent\'s credential was issued, rotated or ' +
+           'changed' },
+  { action: 'agent.attestation', category: 'admin',
+    label: 'A workload attestation was recorded for an AI agent' },
+  { action: 'agent.delegation.cascaded', category: 'admin',
+    label: 'A delegation was suspended or revoked with ' +
+           'its agent or its sponsor' },
+  { action: 'agent.workload', category: 'admin',
+    label: 'An AI agent presented its workload identity' },
+  { action: 'agent.workload.refused', category: 'admin',
+    label: 'A workload identity an AI agent presented ' +
+           'was refused' },
   { action: 'agent.administration.refused', category: 'admin',
     label: 'A write to the agent register was refused' },
   { action: 'delegation.administration.refused', category: 'admin',

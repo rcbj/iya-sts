@@ -35,6 +35,8 @@
   "usable": "Usable",
   "authority": "Authority",
   "issueCredential": "Record a credential",
+  "issuer": "Issuer (workload only)",
+  "subject": "Subject (workload only)",
   "noCredentials": "No credentials on this agent.",
   "noAttestations": "No attestations on this agent.",
   "credential": "Credential",

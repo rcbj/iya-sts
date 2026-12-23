@@ -12783,6 +12783,11 @@ class AdminApi {
         log.debug("Leaving groupValues().");
         return rbac.groupValues(group, attribute, realm);
       },
+      settingOverridden: function (key) {
+        log.debug("Entering settingOverridden().");
+        log.debug("Leaving settingOverridden().");
+        return ['realm', 'override'].indexOf(config.sourceOf(key)) >= 0;
+      },
       fieldsCoveredBy: function (given) {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
@@ -14016,10 +14021,11 @@ class AdminApi {
             'This access token carries ' + ownerScope + ' and not ' +
             scopesWanted + ', so it is an OWNER\'s token, and an owner\'s ' +
             'token reaches only the operations on one role, group, service ' +
-            'account or application it names — GET ' + BASE + '/roles?role=, ' +
-            '/groups?group=, /applications?application= or ' +
-            '/service-accounts?account=, and POST ' + BASE + '/roles/{action}, ' +
-            '/groups/{action}, /applications/{action} or /users/{action} ' +
+            'account, application or agent it names — GET ' + BASE +
+            '/roles?role=, /groups?group=, /applications?application=, ' +
+            '/service-accounts?account= or /agents?agent=, and POST ' + BASE +
+            '/roles/{action}, /groups/{action}, /applications/{action}, ' +
+            '/users/{action} or /agents/{action} ' +
             'naming the object' + (owned ? ', in the realm that issued the ' +
             'token' : '') + '. A list is not one: what you own is ' +
             '/account-api/owned/{kind}. ' + req.method + ' ' +
@@ -14064,7 +14070,8 @@ class AdminApi {
             (ownerPath
               ? 'An owner\'s scope is authorized by owning something in ' +
                 'the realm that issued the token: be named an owner of a ' +
-                'role, group, service account or application there'
+                'role, group, service account or application there, or an ' +
+                'owner or operator of an agent'
               : neededScope === 'xacml:pep-audit'
               // #1827: the remote PEPs' group, not a configured role.
               ? 'Put the PEP\'s entry in the group roles.remotePepGroup ' +
@@ -15085,6 +15092,26 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
                protocols: a.protocols, fields: fields,
                owners: (a.page && a.page.owners) || [],
                maxOwners: a.page && a.page.maxOwners };
+    } },
+  // ONE AGENT (#3028), for its owner and its operators. `create` names no
+  // agent and so is no owner's operation: registering is an administrator's.
+  { method: 'GET', kind: 'agent', path: '/agents',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.agent || '');
+    },
+    project: function project(answer) {
+      log.debug("Entering project().");
+      log.debug("Leaving project().");
+      return { found: !!(answer && answer.found),
+               agent: (answer && answer.agent) || null };
+    } },
+  { method: 'POST', kind: 'agent', pattern: /^\/agents\/([a-zA-Z]+)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(body.id || '');
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {
