@@ -16,6 +16,7 @@ sts-crypto.workspace = true
 sts-directory.workspace = true
 sts-pdp.workspace = true
 sts-registers.workspace = true
+sts-saml.workspace = true
 sts-xml.workspace = true
 chrono.workspace = true
 base64.workspace = true

@@ -23,7 +23,7 @@ use crate::surface::ALGORITHMS;
 pub const SEAL_LABEL: &str = "federation-encryption-key";
 
 /// The version of a key row this reads; one of another is not used.
-const ROW_VERSION: f64 = 1.0;
+pub(crate) const ROW_VERSION: f64 = 1.0;
 
 /// The one sentence every failure to decrypt is answered with. Which step
 /// failed is logged.

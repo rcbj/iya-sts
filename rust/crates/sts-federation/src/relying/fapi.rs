@@ -529,7 +529,7 @@ mod tests {
                 &public,
                 Some(&[alg]),
                 &Default::default(),
-                Default::default(),
+                sts_crypto::keys::KeyPolicy::STRICT,
             )
             .unwrap();
             assert_eq!(claims["htu"], "https://op.example:8443/t", "{alg}");

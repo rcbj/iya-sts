@@ -5183,6 +5183,7 @@ dependencies = [
  "sts-directory",
  "sts-pdp",
  "sts-registers",
+ "sts-saml",
  "sts-xml",
  "tracing",
  "url",

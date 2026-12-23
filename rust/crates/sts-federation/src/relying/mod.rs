@@ -11,6 +11,7 @@
 //! | [`jwt`] | `verifyForeignJwt()`, `familyAlgorithms()` |
 //! | [`fapi`] | `fapi_client.ts`, and a request object |
 //! | [`id_token`] | `verifyIdToken()` |
+//! | [`material`] | `federation_encryption.ts`, `federation_client_certificate.ts` and the metadata |
 //! | [`oauth`] | the answer's parameters, the token response, a plain OAuth 2.0 token |
 //! | [`sign_in`] | what every protocol ends in |
 //!
@@ -24,6 +25,7 @@ pub mod fapi;
 pub mod flow;
 pub mod id_token;
 pub mod jwt;
+pub mod material;
 pub mod oauth;
 pub mod sign_in;
 
