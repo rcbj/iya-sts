@@ -230,6 +230,12 @@ impl Setup<'_> {
         self.view().settings_block_only(page, Some(only))
     }
 
+    /// `config.describe(setting)`, by the setting's key.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn described(&self, key: &str) -> Json {
+        self.view().describe_key(key)
+    }
+
     fn view(&self) -> ConfigView<'_> {
         ConfigView {
             settings: self.settings,

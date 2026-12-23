@@ -197,17 +197,21 @@ pub trait Credentials: Send + Sync {
         disabled: bool,
         options: &Value,
     ) -> Marked;
-    /// `generatePassword(name)`: one the person's policy accepts.
-    fn generate_password(&self, name: &str) -> String;
+    /// `generatePassword(name)`: one the person's policy accepts, or why
+    /// none could be made.
+    fn generate_password(&self, name: &str) -> Result<String, String>;
     /// `setPassword(name, password, {generated})`: `{ok, errors}`.
     fn set_password(
         &self,
         name: &str,
         password: &str,
         options: &Value,
-    ) -> Value;
+    ) -> Marked;
     /// `setPasswordResetRequired(name, flag)`.
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value;
+    /// `noteRecovery(name, door)` (#724): a pending recovery written where
+    /// the person holds a passkey and the policy holds a recovery to it.
+    fn note_recovery(&self, name: &str, door: &str) -> bool;
     /// `issueActivation(name)`: `{ok, token, expiresAt}` or `{ok, errors}`.
     fn issue_activation(&self, name: &str) -> Value;
 }

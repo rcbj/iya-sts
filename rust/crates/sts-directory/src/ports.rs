@@ -561,7 +561,8 @@ fn holds(attributes: &Attributes, name: &str) -> bool {
 /// the realm named.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Told {
-    /// A person (`users`) or group (`groups`) gone.
+    /// A person (`users`), a group (`groups`) or an application
+    /// (`applications`, by its identifier) gone.
     Gone {
         realm: String,
         kind: &'static str,

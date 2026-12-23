@@ -65,6 +65,11 @@ impl Registers {
                 continue;
             };
             realm::run_sync(one, || match &told {
+                Told::Gone {
+                    kind: "applications",
+                    name,
+                    ..
+                } => self.application_gone(name, "an LDAP delete"),
                 Told::Gone { kind, name, .. } => {
                     self.roles.forget_member(kind, name);
                 }

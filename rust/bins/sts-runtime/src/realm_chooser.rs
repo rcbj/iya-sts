@@ -99,6 +99,7 @@ pub struct RealmChooser {
     pub settings: Arc<Settings>,
     pub sessions: Arc<sts_authn::Sessions>,
     pub surfaces: Arc<sts_http::shell::Surfaces>,
+    pub callbacks: Arc<crate::surface_callbacks::SurfaceCallbacks>,
 }
 
 // `{name, select, k {…} … other {…}}` chosen by `value`, every such
@@ -533,8 +534,8 @@ impl sts_http::surfaces::SurfaceGates for RealmChooser {
         }
     }
 
-    fn callback_refused(&self, _: &str, _: &Ask<'_>) -> Option<String> {
-        None
+    fn callback_refused(&self, surface: &str, ask: &Ask<'_>) -> Option<String> {
+        self.callbacks.refused(surface, ask)
     }
 
     fn elsewhere(&self, _: &str, _: &Ask<'_>) -> (String, String, String) {

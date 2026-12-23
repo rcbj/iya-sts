@@ -498,6 +498,7 @@ async fn the_code_flow() {
                     version: String::new(),
                     build_info: String::new(),
                     year: String::new(),
+                    rules: None,
                 },
                 incident: Arc::new(|| 0),
             }),

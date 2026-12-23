@@ -150,6 +150,9 @@ impl CredentialDirectory for Stand {
     fn read_password_reset(&self, _name: &str) -> Hook<bool> {
         Ok(false)
     }
+    fn write_password_reset(&self, _name: &str, _on: bool) -> Hook<bool> {
+        Ok(true)
+    }
     fn read_password_history(&self, _name: &str) -> Hook<Vec<String>> {
         Ok(Vec::new())
     }
@@ -246,14 +249,17 @@ impl Policies for Stand {
     fn password_problems(&self, _p: &str, _profile: &Json) -> Vec<String> {
         Vec::new()
     }
+    fn generate_password(&self, _profile: &Json) -> Result<String, String> {
+        Err("no policy".into())
+    }
     fn password_history_value(&self, hash: &str) -> String {
         hash.into()
     }
     fn breach_screening(&self) -> bool {
         false
     }
-    fn breach_verdict(&self, _password: &str) -> Option<bool> {
-        None
+    fn breach_verdict(&self, _password: &str) -> Breach {
+        Breach::Unscreened
     }
 }
 
