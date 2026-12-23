@@ -268,7 +268,11 @@ fn run(step: &Value, s: &Sessions) -> (Value, Response) {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .build()
                 .unwrap();
-            json!({"done": rt.block_on(s.sweep_account_sets_budgeted())})
+            let units = sts_core::unit::Units::new(Arc::new(
+                sts_core::settings::Settings::new(Value::Null, HashMap::new()),
+            ));
+            let done = rt.block_on(s.sweep_account_sets_budgeted(&units));
+            json!({ "done": done.unwrap() })
         }
         other => panic!("no such door: {other}"),
     };

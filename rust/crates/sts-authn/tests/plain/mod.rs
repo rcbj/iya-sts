@@ -33,6 +33,8 @@ pub struct Plain {
     /// What the directory says of an account's lock, by the name or the
     /// subject it is asked with; nothing here is an account with none.
     pub locks: Mutex<HashMap<String, AccountLock>>,
+    /// The audit rows, in order.
+    pub audited: Mutex<Vec<Value>>,
 }
 
 impl Plain {
@@ -56,6 +58,7 @@ impl Plain {
             now: Mutex::new(now),
             settings: Mutex::new(settings),
             locks: Mutex::new(HashMap::new()),
+            audited: Mutex::new(Vec::new()),
         })
     }
 }
@@ -206,7 +209,9 @@ impl Records for Plain {
 }
 
 impl AuditLog for Plain {
-    fn audit(&self, _row: &Value) {}
+    fn audit(&self, row: &Value) {
+        self.audited.lock().unwrap().push(row.clone());
+    }
 }
 
 impl DeviceBinding for Plain {

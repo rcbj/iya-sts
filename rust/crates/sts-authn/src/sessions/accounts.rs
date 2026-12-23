@@ -31,10 +31,13 @@
 //! it there at the moment Node does. Every door is a no-op, or Node's old
 //! behaviour, with `authn.multipleAccounts` off.
 
+use std::sync::Arc;
+
 use serde_json::{json, Value};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::sentence::Sentence;
+use sts_core::unit::Units;
 
 use super::{obj, Sessions};
 use crate::account_sets::{encode_uri_component, AccountSets};
@@ -1221,18 +1224,25 @@ impl Sessions {
     /// `sweepAccountSetsBudgeted()` (#784): one run of
     /// `authn.account-set-expiry`, about a second's work from where the
     /// last run stopped.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub async fn sweep_account_sets_budgeted(&self) -> Value {
-        let done = self
-            .accounts
-            .sweep_budgeted(&mut |sid| self.account_session_kept(sid), None)
-            .await;
+    #[tracing::instrument(level = "debug", skip(self, units))]
+    pub async fn sweep_account_sets_budgeted(
+        &self,
+        units: &Arc<Units>,
+    ) -> Result<Value, String> {
+        let kept = |sid: &str| self.account_session_kept(sid);
+        let (done, stopped) =
+            self.accounts.sweep_budgeted(units, &kept, None).await;
         if done.expired > 0 {
             self.deps
                 .records
                 .record_account_choice("expired", Some(done.expired));
         }
-        done.budgeted()
+        match stopped {
+            Some(why) => {
+                Err(format!("the store took no more of the sweep: {why}"))
+            }
+            None => Ok(done.budgeted()),
+        }
     }
 
     // -------------------------------------------------------------------

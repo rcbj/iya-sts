@@ -171,7 +171,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetEst
         | Operation::GetEstMonitor
         | Operation::GetScep
-        | Operation::GetScepMonitor => Some(Handler::Family),
+        | Operation::GetScepMonitor
+        | Operation::GetScim
+        | Operation::GetScimMonitor => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }

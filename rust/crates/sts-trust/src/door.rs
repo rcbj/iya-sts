@@ -20,6 +20,7 @@ use serde_json::Value as Json;
 use sts_cache::{clip_key, CacheRegistry, Descriptor, Row, Scope};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm::{self, DEFAULT_ID};
+use sts_core::unit;
 use sts_pki::fields::{
     certificate_facts, certificate_field_problem, certificate_name_matches,
     ExpectedNames, FieldOptions, FieldProblem,
@@ -1852,17 +1853,17 @@ impl Door {
     /// Fetches what a pinned certificate's authorities say, off the
     /// request; in the realm that asked.
     fn establish(self: &Arc<Self>, key: String, input: Presented) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        if tokio::runtime::Handle::try_current().is_err() {
             tracing::debug!("no runtime to establish a revocation on");
             return;
-        };
+        }
         let keep = |verdict: Option<Arc<Verdict>>| PinVerdict {
             until_ms: self.clock.now_ms().saturating_add(PIN_VERDICT_MS),
             verdict,
         };
         self.pins.put(&key, keep(None), MAX_PIN_VERDICTS);
         let door = self.clone();
-        runtime.spawn(realm::run(realm::current(), async move {
+        let work = realm::run(realm::current(), async move {
             let pending = Forget {
                 door: &door,
                 key: &key,
@@ -1890,7 +1891,13 @@ impl Door {
                     tracing::debug!("a pinned certificate's revocation: {}", e)
                 }
             }
-        }));
+        });
+        // Nobody waits for it: the answer is for the next request.
+        drop(unit::background(
+            "what an authority says of a certificate is a cache's, whatever \
+             becomes of the request that asked",
+            work,
+        ));
     }
 
     /// `bareKey()`: the certificate a registered JWK carries, if any.

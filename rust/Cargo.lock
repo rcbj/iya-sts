@@ -5565,6 +5565,7 @@ dependencies = [
  "sts-policy",
  "sts-registers",
  "sts-saml",
+ "sts-scim",
  "sts-store",
  "sts-threads",
  "sts-tls",

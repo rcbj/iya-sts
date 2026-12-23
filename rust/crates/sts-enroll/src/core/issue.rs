@@ -18,7 +18,7 @@ use sts_core::errors::codes;
 use sts_core::realm;
 use sts_pki::authority::hierarchy::EnrolledSpec;
 
-use super::csr::Requested;
+use super::csr::{Requested, MIN_RSA_BITS};
 use super::{
     family_label, is_ip, iso, ms_of, normal_host_name, normal_serial,
     not_checked, now_ms, parse_json_values, str_of, stringify, Core, Entry,
@@ -182,6 +182,11 @@ pub fn dn_rfc4514(name_der: &[u8]) -> String {
         .collect();
     parts.reverse();
     parts.join(",")
+}
+
+/// The size of an RSA key named as `/admin/pki` names one, `rsa-2048`.
+fn rsa_bits(key_alg: &str) -> Option<i64> {
+    key_alg.strip_prefix("rsa-")?.parse().ok()
 }
 
 impl Core {
@@ -634,6 +639,9 @@ impl Core {
         let names = self
             .names_for(&resolved, &profile, &asked.requested)
             .map_err(|r| self.audit_refusal(family, asked, r))?;
+        if let Some(under) = self.rsa_floor_refusal(&profile, &asked.key_alg) {
+            return Err(self.audit_refusal(family, asked, under));
+        }
         let now = now_ms();
         let existing = parse_json_values(&resolved.held("certificate"));
         let replacing = if asked.replaces.is_empty() {
@@ -933,6 +941,52 @@ impl Core {
             admin,
             private_key_pem: String::new(),
         })
+    }
+
+    /// `rsaFloorFor()`: what this REALM holds an RSA key to wherever an
+    /// enrolled certificate comes back to it. `parse_csr()`'s is this
+    /// authority's own, for anything it certifies.
+    fn rsa_floor(&self) -> i64 {
+        (MIN_RSA_BITS as i64)
+            .max(self.d.settings.value_of("keys.peerRsaMinBits").as_int())
+    }
+
+    /// `rsaFloorRefusal()`: a key under the floor is refused rather than
+    /// certified into a certificate this realm would refuse.
+    fn rsa_floor_refusal(
+        &self,
+        profile: &str,
+        key_alg: &str,
+    ) -> Option<Refusal> {
+        let floor = self.rsa_floor();
+        let bits = rsa_bits(key_alg).filter(|bits| *bits < floor)?;
+        Some(Refusal::new(
+            codes::STS_ENROLL_0099,
+            400,
+            format!(
+                "The request carries a {bits}-bit RSA key, and this realm \
+                 refuses an RSA key under {floor} bits \
+                 (keys.peerRsaMinBits) wherever a {profile} certificate is \
+                 used, so it does not certify one. Send a request for an RSA \
+                 key of at least {floor} bits or an elliptic-curve key."
+            ),
+        ))
+    }
+
+    /// `admittedKeyAlg()`: the algorithm asked for, an RSA one raised to the
+    /// smallest the realm's floor admits.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn admitted_key_alg(&self, key_alg: &str) -> String {
+        let floor = self.rsa_floor();
+        if rsa_bits(key_alg).is_none_or(|bits| bits >= floor) {
+            return key_alg.to_string();
+        }
+        sts_pki::authority::catalog::key_alg_ids()
+            .iter()
+            .filter_map(|id| rsa_bits(id))
+            .filter(|bits| *bits >= floor)
+            .min()
+            .map_or("ec-p256".to_string(), |bits| format!("rsa-{bits}"))
     }
 
     /// `issueWithServerKey(spec)`: a key pair generated here, then issued.

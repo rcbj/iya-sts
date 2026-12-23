@@ -29,9 +29,9 @@ use crate::patch::{self, Patch};
 use crate::realm_schema::{apply_to, RealmAttributes, RealmSchema, Verb};
 use crate::schema::{custom_schema, Direction, ResourceKind};
 use crate::store::{
-    Audit, Authority, Configuration, Create, DeleteRefused, Directory, Done,
-    FederationLinks, GroupEntry, NewPerson, NotHeld, PersonPolicy, Settings,
-    WriteRefused, Writing,
+    as_one, Audit, Authority, Configuration, Create, DeleteRefused, Directory,
+    Done, FederationLinks, GroupEntry, NewPerson, NotHeld, PersonPolicy,
+    Settings, WriteRefused, Writing,
 };
 
 /// The name no person may have, so that a negative test has something to
@@ -623,14 +623,14 @@ impl<'r> Work<'r> {
         &self,
         kind: ResourceKind,
         name: &str,
-        make: impl FnOnce() -> Result<T, Thrown>,
+        make: impl FnMut() -> Result<T, Thrown>,
     ) -> Result<T, Thrown> {
         let what = match kind {
             ResourceKind::User => Create::Person(name),
             ResourceKind::Group => Create::Group(name),
         };
         let held = self.directory().hold(what).map_err(Work::not_held)?;
-        let made = make();
+        let made = as_one(self.directory(), make);
         held.settle(made.is_ok());
         made
     }
@@ -737,6 +737,17 @@ impl<'r> Work<'r> {
         body: Option<&Value>,
         query: &Query,
     ) -> Result<Value, Thrown> {
+        let write = || self.replaced_with(kind, id, body, query);
+        as_one(self.directory(), write)
+    }
+
+    fn replaced_with(
+        &self,
+        kind: ResourceKind,
+        id: &str,
+        body: Option<&Value>,
+        query: &Query,
+    ) -> Result<Value, Thrown> {
         let data = self.taken(kind, Some(id), body)?;
         for _ in 0..ATTEMPTS {
             let written = match kind {
@@ -787,6 +798,17 @@ impl<'r> Work<'r> {
     // A hot path: one operation of a Bulk, inside its span.
     /// What a PATCH left, or nothing where it changed nothing.
     pub(crate) fn modified(
+        &self,
+        kind: ResourceKind,
+        id: &str,
+        body: Option<&Value>,
+        query: &Query,
+    ) -> Result<Option<Value>, Thrown> {
+        let write = || self.modified_with(kind, id, body, query);
+        as_one(self.directory(), write)
+    }
+
+    fn modified_with(
         &self,
         kind: ResourceKind,
         id: &str,
@@ -957,7 +979,30 @@ impl<'r> Work<'r> {
             "change the User of a person who holds the Security \
              Administrator's role",
         )?;
-        let links = self.links_from(&data, existing)?;
+        // A new name for somebody is claimed as a created one is, so that
+        // no two nodes give one name to two people.
+        let renamed = existing
+            .is_some_and(|e| self.directory().user_name_of(e) != user_name);
+        let held = if renamed {
+            let what = Create::Rename(&user_name);
+            Some(self.directory().hold(what).map_err(Work::not_held)?)
+        } else {
+            None
+        };
+        let done = self.write_user_held(existing, data, &user_name);
+        if let Some(held) = held {
+            held.settle(done.is_ok());
+        }
+        done
+    }
+
+    fn write_user_held(
+        &self,
+        existing: Option<&Entry>,
+        data: Value,
+        user_name: &str,
+    ) -> Result<Value, Stop> {
+        let mut links = self.links_from(&data, existing)?;
         let method = self.request.method;
         let (verb, raw) = match (existing, method) {
             (None, _) => (Verb::Create, None),
@@ -974,7 +1019,7 @@ impl<'r> Work<'r> {
             Some(entry) => {
                 let clash = self
                     .directory()
-                    .person_named(&user_name)
+                    .person_named(user_name)
                     .filter(|c| !self.directory().same_dn(&c.dn, &entry.dn));
                 if let Some(clash) = clash {
                     return Err(refuse(
@@ -997,13 +1042,14 @@ impl<'r> Work<'r> {
                 let preview = map::from_scim_user(&data, &Attributes::new());
                 if preview.errors.is_empty() {
                     let mut whole = Attributes::new();
-                    whole.insert("uid".to_string(), vec![user_name.clone()]);
+                    whole
+                        .insert("uid".to_string(), vec![user_name.to_string()]);
                     whole.extend(preview.attributes);
                     if let Some(custom) = &custom {
                         apply_to(&mut whole, custom);
                     }
                     policy.derive_common_name(&mut whole);
-                    if let Some(why) = policy.create_refusal(&user_name, &whole)
+                    if let Some(why) = policy.create_refusal(user_name, &whole)
                     {
                         return Err(invalid(
                             codes::STS_LDAP_0162,
@@ -1019,7 +1065,7 @@ impl<'r> Work<'r> {
                 let dn = self
                     .directory()
                     .create_person(&NewPerson {
-                        user_name: &user_name,
+                        user_name,
                         invent: self.settings.invent_on_create,
                         by: Some(self.caller),
                     })
@@ -1046,7 +1092,7 @@ impl<'r> Work<'r> {
         for _ in 0..ATTEMPTS {
             let done = self.write_attributes(
                 &before,
-                &user_name,
+                user_name,
                 &data,
                 links.as_deref(),
                 custom.as_ref(),
@@ -1075,6 +1121,13 @@ impl<'r> Work<'r> {
                 (Err(Stop::Changed), Some(dn)) => {
                     let Some(entry) = self.directory().person(dn) else {
                         return Err(self.undo(Some(dn), unsaid()).into());
+                    };
+                    // Or somebody else was given its federated subject.
+                    links = match self.links_from(&data, Some(&entry)) {
+                        Ok(links) => links,
+                        Err(e) => {
+                            return Err(self.undo(Some(dn), e.into()).into())
+                        }
                     };
                     before = entry;
                 }
@@ -1279,6 +1332,10 @@ impl<'r> Work<'r> {
         kind: ResourceKind,
         id: &str,
     ) -> Result<Outcome, Thrown> {
+        as_one(self.directory(), || self.deleted(kind, id))
+    }
+
+    fn deleted(&self, kind: ResourceKind, id: &str) -> Result<Outcome, Thrown> {
         Query::one(id, &Params::default())?;
         for _ in 0..ATTEMPTS {
             let done = match kind {

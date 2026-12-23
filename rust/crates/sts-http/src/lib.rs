@@ -60,6 +60,7 @@ pub mod fault;
 pub mod files;
 pub mod footer;
 pub mod guard;
+pub mod http2_host;
 pub mod i18n;
 pub mod repeats;
 pub mod scripts;
@@ -919,10 +920,19 @@ impl HttpLayer {
 /// final.
 async fn serve(
     State(layer): State<Arc<HttpLayer>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let log = layer.audit_log();
+    if http2_host::settle(&mut request).is_err() {
+        let peer = request.extensions().get::<client_address::Peer>().copied();
+        let address = layer.client_address_of(request.headers(), peer.as_ref());
+        return http2_host::refuse(
+            log.as_deref(),
+            &address,
+            request.uri().path(),
+        );
+    }
     let Some(log) = log else {
         return serve_inner(layer, request, next).await;
     };

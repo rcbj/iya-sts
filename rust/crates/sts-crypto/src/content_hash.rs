@@ -20,9 +20,41 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     openssl::sha::sha1(data)
 }
 
+/// One of HTTP Digest's hashes (RFC 7616; `httpDigestHash()`), lower-case
+/// hex, by Node's name for it: `sha256`, `sha512-256` or `md5`. `None` for
+/// any other. MD5 is the RFC's older algorithm, which a caller offers only
+/// where a setting says so.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn http_digest_hash(hash: &str, text: &str) -> Option<String> {
+    use openssl::hash::{hash as digest, MessageDigest};
+    let of = |kind: MessageDigest| {
+        digest(kind, text.as_bytes()).ok().map(|d| d.to_vec())
+    };
+    let out = match hash {
+        "sha256" => of(MessageDigest::sha256())?,
+        "sha512-256" => of(MessageDigest::from_name("SHA512-256")?)?,
+        "md5" => crate::krb5::md5(text.as_bytes()),
+        _ => return None,
+    };
+    Some(out.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sha1;
+    use super::{http_digest_hash, sha1};
+
+    // The abc vectors of RFC 1321 and FIPS 180-4.
+    #[test]
+    fn the_http_digest_hashes_are_the_named_ones() {
+        let of = |name| http_digest_hash(name, "abc").unwrap_or_default();
+        assert_eq!(of("md5"), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            of("sha512-256"),
+            "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
+        );
+        assert!(of("sha256").starts_with("ba7816bf8f01cfea"));
+        assert_eq!(http_digest_hash("sha1", "abc"), None);
+    }
 
     #[test]
     fn sha1_of_the_empty_string_is_the_well_known_one() {

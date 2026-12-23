@@ -35,10 +35,11 @@ use sts_tls::definitions::ListenerDefinition;
 use sts_tls::policy::{
     policy_for, ListenerKind, ListenerPolicy, WeakHashChain,
 };
-use sts_tls::truststore::Truststore;
+use sts_tls::truststore::{listener_file_anchors, Truststore};
 
 use crate::certificates::ListenerMaterial;
 use crate::listener::{build_context, Applied, ListenerStatus, TlsListener};
+use crate::trust::Trust;
 
 /// One registered listener: how to read its policy and what it presents.
 struct Entry {
@@ -55,6 +56,7 @@ pub struct Listeners {
     mode: Mode,
     pub material: RwLock<ListenerMaterial>,
     pub truststore: Arc<Truststore>,
+    trust: Arc<Trust>,
     entries: Mutex<Vec<Entry>>,
 }
 
@@ -85,12 +87,14 @@ impl Listeners {
         settings: Arc<Settings>,
         material: ListenerMaterial,
         truststore: Arc<Truststore>,
+        trust: Arc<Trust>,
     ) -> Arc<Listeners> {
         Arc::new(Listeners {
             mode: Mode::new(settings.clone()),
             settings,
             material: RwLock::new(material),
             truststore,
+            trust,
             entries: Mutex::new(Vec::new()),
         })
     }
@@ -127,16 +131,22 @@ impl Listeners {
         own: Option<&Vec<ListenerCertificate>>,
     ) -> Result<Applied, String> {
         let policy = self.policy_of(kind);
-        let root = self
-            .material
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .root_pem();
-        let ca = self.truststore.ca_for(
-            &policy.trust_anchors_file,
-            policy.trust_issued,
-            root.as_deref(),
-        );
+        let ca = match self.trust.assigned_client_ca()? {
+            Some(mut assigned) => {
+                // A listener's file is its own, and stays its own override.
+                if !policy.trust_anchors_file.is_empty() {
+                    assigned.extend(listener_file_anchors(
+                        &policy.trust_anchors_file,
+                    ));
+                }
+                assigned
+            }
+            None => self.truststore.ca_for(
+                &policy.trust_anchors_file,
+                policy.trust_issued,
+                &self.trust.client_issuers(),
+            ),
+        };
         build_context(
             label,
             &policy,
@@ -166,6 +176,32 @@ impl Listeners {
                 kind,
                 own,
             });
+    }
+
+    /// `reapplyIssuedAnchors()`: the listeners follow this service's own
+    /// authorities, which are built, reissued and dropped long after a
+    /// listener is made. It ends with the process.
+    // A hot path in no sense, and a span that never ends: none.
+    pub async fn follow_authorities(self: Arc<Self>) {
+        let changed = self.trust.authorities_changed();
+        let mut applied = self.trust.client_issuers();
+        loop {
+            changed.notified().await;
+            // A build writes several rows in one go.
+            tokio::task::yield_now().await;
+            let now = self.trust.client_issuers();
+            if now == applied {
+                continue;
+            }
+            tracing::info!(
+                "tls: this service's certificate authorities changed, so \
+                 the listeners name {} of them to clients and were \
+                 re-applied.",
+                now.len()
+            );
+            applied = now;
+            self.reapply(false);
+        }
     }
 
     /// `applyAnchors()` / `reapplyPolicy()`: every registered listener

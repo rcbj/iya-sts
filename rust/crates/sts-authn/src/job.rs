@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sts_cluster::schedule::{JobSpec, Schedule, Scope, Unit};
+use sts_core::unit::Units;
 
 use crate::Sessions;
 
@@ -22,7 +23,10 @@ pub const SESSION_SWEEP_SETTING: &str = "authn.sessionSweepS";
 
 /// `authn.session-expiry`, as `authn.ts` registers it.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn session_expiry_job(sessions: Arc<Sessions>) -> JobSpec {
+pub fn session_expiry_job(
+    sessions: Arc<Sessions>,
+    units: Arc<Units>,
+) -> JobSpec {
     let mut job = JobSpec::new(
         SESSION_EXPIRY_JOB,
         "Session expiry",
@@ -36,9 +40,9 @@ pub fn session_expiry_job(sessions: Arc<Sessions>) -> JobSpec {
         },
     );
     job.run = Some(Arc::new(move |_ctx| {
-        let sessions = sessions.clone();
+        let (sessions, units) = (sessions.clone(), units.clone());
         Box::pin(async move {
-            let ended = sessions.sweep_expired_sessions();
+            let ended = sessions.sweep_expired_sessions(&units).await?;
             Ok(json!({ "ended": ended }))
         })
     }));
@@ -51,7 +55,10 @@ pub fn session_expiry_job(sessions: Arc<Sessions>) -> JobSpec {
 /// hour. Nothing waits on it: a set is pruned again whenever its browser
 /// draws the picker.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn account_set_expiry_job(sessions: Arc<Sessions>) -> JobSpec {
+pub fn account_set_expiry_job(
+    sessions: Arc<Sessions>,
+    units: Arc<Units>,
+) -> JobSpec {
     let mut job = JobSpec::new(
         crate::sessions::accounts::ACCOUNT_SET_EXPIRY_JOB,
         "Account set expiry",
@@ -64,9 +71,9 @@ pub fn account_set_expiry_job(sessions: Arc<Sessions>) -> JobSpec {
     );
     job.scope = Scope::Realm;
     job.run = Some(Arc::new(move |_ctx| {
-        let sessions = sessions.clone();
+        let (sessions, units) = (sessions.clone(), units.clone());
         Box::pin(
-            async move { Ok(sessions.sweep_account_sets_budgeted().await) },
+            async move { sessions.sweep_account_sets_budgeted(&units).await },
         )
     }));
     job

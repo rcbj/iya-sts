@@ -54,6 +54,8 @@ pub struct AdminFamilies {
     authority: OnceLock<Arc<Authority>>,
     enroll: OnceLock<Arc<sts_enroll::wiring::Families>>,
     registry: OnceLock<Arc<sts_core::realm::RealmRegistry>>,
+    /// The families that are one file each (`family.rs`).
+    protocols: OnceLock<crate::family::Families>,
 }
 
 fn ok(body: Json) -> Answered {
@@ -113,6 +115,16 @@ impl AdminFamilies {
             || self.registry.set(registry).is_err()
         {
             tracing::debug!("admin-api: the families were installed already.");
+        }
+    }
+
+    /// The protocol families, handed over when they are declared.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_protocols(&self, families: crate::family::Families) {
+        if self.protocols.set(families).is_err() {
+            tracing::debug!(
+                "admin-api: the families were handed over already."
+            );
         }
     }
 
@@ -883,6 +895,9 @@ fn describe_chain(a: &Authority, scope: &str) -> Json {
 
 impl FamilyPorts for AdminFamilies {
     fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if !matches!(asked.family, "pki" | "acme" | "est" | "scep") {
+            return self.protocols.get()?.admin(asked);
+        }
         let authority = self.authority.get()?;
         if asked.action.is_empty() {
             if let Some(answered) = self.view(asked) {
