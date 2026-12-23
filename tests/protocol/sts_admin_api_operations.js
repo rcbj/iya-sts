@@ -1207,6 +1207,20 @@ async function everyReadAnswersAboutThisRealm(doc) {
         String(nobody.raw).slice(0, 200));
       continue;
     }
+    // GET /agent-delegations names one relationship (#3028), as
+    // /users/certificates names one person: with no `relationship` the
+    // documented refusal is a JSON 400.
+    if (path === "/agent-delegations") {
+      const unnamed = await get(path);
+      assert.strictEqual(unnamed.status, HttpStatus.BAD_REQUEST,
+        "GET " + api + path + " without a relationship should answer 400; " +
+        "it answered " + unnamed.status + " " +
+        String(unnamed.raw).slice(0, 200));
+      assert.strictEqual(typeof unnamed.body, "object",
+        "GET " + api + path + "'s 400 should be a JSON object; it was " +
+        String(unnamed.raw).slice(0, 200));
+      continue;
+    }
     const reply = await get(path);
     assert.strictEqual(reply.status, HttpStatus.OK,
       "GET " + api + path + " should answer 200; it answered " + reply.status +
@@ -5487,6 +5501,49 @@ async function settleThenStatus(previous) {
   return snapshot;
 }
 
+// THE AGENT OPERATIONS (#3028), by the job that drives each. None carries an
+// example: every one names an agent, a host, a delegation or a session by an
+// id the service assigned, for people the realm has to hold.
+function agentRows() {
+  log.debug("Entering agentRows().");
+  const jobs = {
+    "sts_agent_identity.js": ["agents/create", "agents/update",
+      "agents/activate", "agents/suspend", "agents/resume",
+      "agents/restrict", "agents/expire", "agents/revoke",
+      "agents/terminate"],
+    "sts_agent_credentials.js": ["agents/issueCredential",
+      "agents/rotateCredential", "agents/activateCredential",
+      "agents/suspendCredential", "agents/revokeCredential",
+      "agents/resolveCredential"],
+    "sts_agent_workload.js": ["agents/attestWorkload",
+      "agent-evidence/offer"],
+    "sts_agent_delegation.js": ["agent-delegations/grant",
+      "agent-delegations/suspend", "agent-delegations/resume",
+      "agent-delegations/revoke"],
+    "sts_agent_platform.js": ["agent-platforms/register",
+      "agent-platforms/update", "agent-platforms/suspend",
+      "agent-platforms/resume", "agent-platforms/remove"],
+    "sts_agent_session.js": ["agent-sessions/open",
+      "agent-sessions/terminate"],
+    "sts_agent_standing.js": ["agents/setApprovalPolicy",
+      "agent-standing/restore", "agent-standing/schedule"],
+    "sts_agent_txn_token.js": ["agent-standing/revoke"],
+    "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
+      "agent-holds/place", "agent-holds/restore", "agent-holds/check"],
+    "sts_agent_host_metrics.js": ["agent-hosts/delete",
+      "agent-hosts/end-session"]
+  };
+  const out = {};
+  Object.keys(jobs).forEach(function (job) {
+    jobs[job].forEach(function (path) {
+      out["POST /" + path] = job + " drives it; it names an id the service " +
+        "assigned, so it carries no example (#3028).";
+    });
+  });
+  log.debug("Leaving agentRows().");
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // THE LEDGER, ASKED. Both checks read the document and this run's own call
 // list, and neither of them drives anything — so they go last, after every
@@ -5521,7 +5578,7 @@ async function settleThenStatus(previous) {
 // The table stays rather than the constant being deleted, because the next
 // operation that cannot be driven here needs somewhere to say why — and an
 // empty object is a much better prompt for that than no object at all.
-const NOT_DRIVEN_HERE = {
+const NOT_DRIVEN_HERE = Object.assign({
   // TRANSACTION REPLAY PROTECTION (#2447). Driven by
   // `transaction_protection.js`, section 7: create, redeem, replay, status
   // and revoke in a realm that enforces `on`, which a walk from examples
@@ -5667,7 +5724,7 @@ const NOT_DRIVEN_HERE = {
   // lists an AppID, imports a key made at run time and signs in with it.
   "POST /users/import-u2f-key": "sts_webauthn_u2f_import.js drives it in a " +
     "realm that lists the AppID, and signs in with the key it imported"
-};
+}, agentRows());
 
 // ---------------------------------------------------------------------------
 // DIRECTORY → REGISTRATION'S THREE ACTS (#1395, #3064). They carry no
