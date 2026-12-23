@@ -82,7 +82,8 @@ impl Reports<'_> {
     }
 
     /// `implicitWaived()`.
-    fn implicit_waived(&self) -> bool {
+    // A hot path, three settings; no span.
+    pub(crate) fn implicit_waived(&self) -> bool {
         self.flag("oauth2.allowImplicitTokenResponses")
             && !self.oauth21()
             && self.fapi().is_empty()
@@ -115,7 +116,8 @@ impl Reports<'_> {
 
     /// `dynamicRegistrationTokenResponseTypes()`: each value's words
     /// sorted, empty and repeated values dropped.
-    fn dynamic_types(&self) -> Vec<String> {
+    // A hot path, one setting; no span.
+    pub(crate) fn dynamic_types(&self) -> Vec<String> {
         let raw = self
             .settings
             .value_of("oauth2.dynamicRegistrationTokenResponseTypes");

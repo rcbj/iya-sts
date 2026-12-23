@@ -289,3 +289,36 @@ pub fn token_client_authentication_refusal(
     }
     None
 }
+
+/// `registrationRefusal()`: the caller asks it in this mode only.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn registration_refusal(
+    meta: &serde_json::Map<String, Json>,
+) -> Option<(ErrorCode, String)> {
+    let method = crate::js::string_of(meta.get("token_endpoint_auth_method"));
+    if method == "saml2_bearer" {
+        return Some((
+            codes::STS_OAUTH_0287,
+            format!(
+                "OAuth 2.1 ({DRAFT}) requires {AUDIENCE_DRAFT}, under which \
+                 SAML bearer assertions \"MUST NOT be used for client \
+                 authentication\", so this server will not register a client \
+                 for token_endpoint_auth_method=saml2_bearer."
+            ),
+        ));
+    }
+    let grants = meta.get("grant_types").and_then(Json::as_array);
+    let machine = grants
+        .is_some_and(|all| all.iter().any(|one| one == "client_credentials"));
+    (machine && method == "none").then(|| {
+        (
+            codes::STS_OAUTH_0289,
+            format!(
+                "OAuth 2.1 ({DRAFT}) section 4.2: the client credentials \
+                 grant is for confidential clients only, and this \
+                 registration asks for it with \
+                 token_endpoint_auth_method=none."
+            ),
+        )
+    })
+}

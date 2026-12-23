@@ -522,6 +522,11 @@ impl Clients for RegisterClients {
             "authorization_details_types":
                 values_of(fields.get("oauthAuthorizationDetailsTypes")),
         });
+        // Named only where it is so: its request objects are held to more.
+        let manner = fields.get("appFederationRegistration");
+        if sts_oidfed::registration::is_automatic(manner) {
+            config["federation_registration"] = json!("automatic");
+        }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".
         if let Some(out) = config.as_object_mut() {
