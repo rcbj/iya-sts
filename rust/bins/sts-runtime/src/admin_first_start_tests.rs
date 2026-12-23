@@ -310,6 +310,7 @@ fn waiting(held: usize, broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
         claims: claims.clone(),
         persistence: own.persistence.clone(),
         crypto: own.crypto.clone(),
+        policies: own.policies.clone(),
     };
     (stack, claims, first)
 }

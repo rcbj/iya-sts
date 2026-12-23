@@ -35,7 +35,7 @@ use sts_ssf::transmitters::{
 use tokio::runtime::Handle;
 
 use super::here::Here;
-use super::stores::{field, object, Object};
+use super::stores::{field, keep_last, make_room_when_kept, object, Object};
 use super::wire::{compact, empty, Arrived};
 
 /// `FederationLinks.OPAQUE`: the issuer's place in a link to an opaque
@@ -442,13 +442,9 @@ impl PartnerRealm for Here {
         self.stores.row(&self.stores.partner_inbox, key, work);
         Ok(())
     }
-    // In the order they came, as Node's map has them.
     fn keep_arrivals(&self, keep: usize) -> Result<(), StoreError> {
-        let view = self.stores.partner_inbox.in_realm(&realm::current_id());
-        let over = view.len().saturating_sub(keep);
-        for key in view.keys().into_iter().take(over) {
-            view.delete(&key);
-        }
+        let inbox = &self.stores.partner_inbox;
+        make_room_when_kept(inbox, move |view| keep_last(view, keep));
         Ok(())
     }
     fn permitted(&self, asked: &Question) -> Result<Vec<String>, StoreError> {

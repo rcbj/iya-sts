@@ -19,11 +19,12 @@
 //! Without units a process that stops in between can leave a role naming
 //! somebody who is gone, as Node can.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
 use sts_directory::ports::{Owed, Told};
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 
 use crate::applications::ApplicationRegistry;
@@ -113,7 +114,7 @@ impl Registers {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<R>(
         &self,
-        shared: &Mutex<Directory>,
+        shared: &SharedDirectory,
         realms: &RealmRegistry,
         work: impl FnOnce(&mut Directory) -> R,
     ) -> R {

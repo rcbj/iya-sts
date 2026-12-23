@@ -9,9 +9,11 @@
 //! **THE PERSON IS THE TOKEN'S**, handed to a handler as `asked.who()`. No
 //! handler reads a name of a person out of a query or a body.
 //!
-//! A request is worked on whole on the blocking pool ([`Shared::waiting`]),
-//! so a handler may verify, hash and wait for the directory.
+//! A request is worked on on the blocking pool ([`Shared::waiting`]), so a
+//! handler may verify, hash and wait for the directory. What it redeems is
+//! asked of the registry on its own task, between the gate and the handler.
 
+mod activation;
 mod certificates;
 mod claim_locales;
 mod factors;
@@ -131,6 +133,7 @@ impl AccountFamily {
             }),
             dpop,
             version: deps.surfaces.shells().surfaces.version.clone(),
+            transactions: deps.transactions.clone(),
         };
         let ports = Arc::new(Account {
             shared: shared.clone(),
@@ -157,13 +160,30 @@ impl AccountFamily {
                 Bytes::new()
             }
         };
-        let arrived = Arrived {
+        let arrived = Arc::new(Arrived {
             parts,
             body: body.to_vec(),
             address: address.clone(),
+        });
+        let (api, asked) = (self.api.clone(), arrived.clone());
+        let admitted = self
+            .shared
+            .waiting(address.clone(), move || api.admit(&asked))
+            .await;
+        let admitted = match admitted {
+            Ok(Ok(admitted)) => admitted,
+            Ok(Err(answered)) => return *answered,
+            Err(why) => return AccountApi::failed(&why),
         };
+        // On the request's own task, which the registry's layer watches.
+        if let Some(answered) = self.api.transactions(&arrived, &admitted).await
+        {
+            return answered;
+        }
         let api = self.api.clone();
-        let done = self.shared.waiting(address, move || api.run(&arrived));
+        let done = self
+            .shared
+            .waiting(address, move || api.act(&arrived, admitted));
         done.await.unwrap_or_else(|why| AccountApi::failed(&why))
     }
 }
@@ -576,6 +596,8 @@ impl AccountPorts for Account {
         // Each of the model's operations this runtime has; what is not
         // here is answered as not ported.
         Some(match asked.id {
+            "getActivation" => self.open_activation(asked),
+            "activate" => self.activate(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),

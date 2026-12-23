@@ -33,6 +33,7 @@ use sts_authn::Sessions;
 use sts_core::mode::Mode;
 use sts_core::realm::RealmRegistry;
 use sts_core::settings::{SettingValue, Settings};
+use sts_oauth::grant_signals::Act;
 
 use crate::door::{SignOutDoor, SignOutPages};
 use crate::js::{or_empty, string_of, truthy};
@@ -405,8 +406,13 @@ impl StatsPort for TokensPort {
                 false
             };
             let realm = sts_core::realm::current_id();
-            let none =
-                register.revoke_where(&realm, &collect, "", now_ms() as i64);
+            let none = register.revoke_where(
+                &realm,
+                &collect,
+                "",
+                Act::default(),
+                now_ms() as i64,
+            );
             debug_assert_eq!(none, 0);
         }
         let rows = seen.into_inner().unwrap_or_default();
@@ -432,13 +438,14 @@ impl StatsPort for TokensPort {
         out
     }
 
-    fn revoke(&self, jti: &str, why: &str, _opts: &Value) -> bool {
+    fn revoke(&self, jti: &str, why: &str, opts: &Value) -> bool {
+        let entity = opts["initiatingEntity"].as_str().unwrap_or("");
         match &self.register {
             Some(r) => r.revoke(
                 &sts_core::realm::current_id(),
                 jti,
                 why,
-                false,
+                Act::by(entity),
                 now_ms() as i64,
             ),
             None => false,
@@ -510,22 +517,6 @@ impl BackchannelPort for Unported {
     }
 
     fn render(&self, _rows: &[Value]) -> String {
-        String::new()
-    }
-}
-
-impl FederationSloPort for Unported {
-    fn can_tell_partner(&self, _held: &Value) -> Value {
-        json!({ "ok": false,
-                "why": "this runtime has no federation sign-out yet" })
-    }
-
-    fn partner_logout_for(&self, _session: &Value, _base: &str) -> Value {
-        json!({ "ok": false,
-                "why": "this runtime has no federation sign-out yet" })
-    }
-
-    fn render_partner_logouts(&self, _targets: &[Value]) -> String {
         String::new()
     }
 }
@@ -801,6 +792,52 @@ impl WsFedPort for WsFedSlot {
     }
 }
 
+/// Federation's port, filled as SAML 2.0's is. Until then no partner can be
+/// told, and that is said.
+#[derive(Default)]
+pub struct FederationSlot(OnceLock<Weak<dyn FederationSloPort>>);
+
+impl FederationSlot {
+    /// The family's port. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set(&self, port: &Arc<dyn FederationSloPort>) {
+        if self.0.set(Arc::downgrade(port)).is_err() {
+            tracing::debug!("logout: federation's port was already set.");
+        }
+    }
+
+    fn port(&self) -> Option<Arc<dyn FederationSloPort>> {
+        self.0.get()?.upgrade()
+    }
+}
+
+fn no_federation() -> Value {
+    json!({ "ok": false, "why": "federation is not in this process" })
+}
+
+impl FederationSloPort for FederationSlot {
+    fn can_tell_partner(&self, held: &Value) -> Value {
+        self.port()
+            .map_or_else(no_federation, |port| port.can_tell_partner(held))
+    }
+
+    fn partner_logout_for(&self, session: &Value, base: &str) -> Value {
+        self.port().map_or_else(no_federation, |port| {
+            port.partner_logout_for(session, base)
+        })
+    }
+
+    fn render_partner_logouts(
+        &self,
+        targets: &[Value],
+        t: &sts_http::i18n::Translator<'_>,
+    ) -> String {
+        self.port()
+            .map(|port| port.render_partner_logouts(targets, t))
+            .unwrap_or_default()
+    }
+}
+
 /// What the composition root hands [`LogoutStack::build`].
 pub struct LogoutParts {
     pub settings: Arc<Settings>,
@@ -816,6 +853,7 @@ pub struct LogoutParts {
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub saml2: Arc<Saml2Slot>,
     pub wsfed: Arc<WsFedSlot>,
+    pub federation: Arc<FederationSlot>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -904,7 +942,7 @@ impl LogoutStack {
             backchannel: unported.clone(),
             wsfed: parts.wsfed,
             saml2: parts.saml2,
-            federation_slo: unported.clone(),
+            federation_slo: parts.federation,
             oauth2: unported.clone(),
             oid4vc: unported.clone(),
             krb5: unported.clone(),

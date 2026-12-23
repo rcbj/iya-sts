@@ -37,13 +37,16 @@ pub mod entries;
 pub mod entry;
 pub mod error;
 pub mod funnel;
+pub mod identity_values;
 pub mod live_index;
 pub mod matching;
 pub mod model;
+mod person_edit;
 pub mod ports;
 pub mod protected;
 pub mod read_policy;
 pub mod roster;
+pub mod shared;
 pub mod uuid;
 
 pub use account_lock::AccountLock;

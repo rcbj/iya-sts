@@ -57,11 +57,13 @@ pub struct Recorded {
 
 /// The stamps on `ou=policies` and its entries. Each write changes the two
 /// attributes it names and no other: a policy may be saved meanwhile.
+#[async_trait]
 pub trait Stamps: Send + Sync {
-    /// `policyRepository()`: `None` where the realm has no container.
+    /// `policyRepository()`: `None` where the realm has no container. It
+    /// waits for nothing.
     fn recorded(&self, realm: &str) -> Asked<Option<Recorded>>;
     /// `stampPolicy()`: `xacmlRevision` and `xacmlRevisionDigest`.
-    fn stamp(
+    async fn stamp(
         &self,
         realm: &str,
         name: &str,
@@ -70,7 +72,7 @@ pub trait Stamps: Send + Sync {
     ) -> Asked<bool>;
     /// `stampPolicyRepository()`: `xacmlRepositoryRevision` and
     /// `xacmlRepositoryDigest`.
-    fn record(&self, realm: &str, to: &Recorded) -> Asked<bool>;
+    async fn record(&self, realm: &str, to: &Recorded) -> Asked<bool>;
 }
 
 /// A claim taken, or another's.
@@ -483,7 +485,7 @@ impl Revisions {
             }
         };
         self.remembering(realm, |m| m.mark = m.mark.max(revision));
-        let stamped = self.stamp(realm, revision, before.is_rollback);
+        let stamped = self.stamp(realm, revision, before.is_rollback).await;
         let is_stamped = matches!(stamped, Ok(0));
         if !is_stamped {
             self.numbers.release(handle).await;
@@ -496,7 +498,7 @@ impl Revisions {
 
     /// `stampRevision()`: how many stamps the directory refused. After a
     /// rollback every policy is numbered again.
-    fn stamp(
+    async fn stamp(
         &self,
         realm: &str,
         revision: u64,
@@ -512,8 +514,10 @@ impl Revisions {
             if !everything && is_numbered && row.revision_digest == digest {
                 continue;
             }
-            let done =
-                self.stamps.stamp(realm, &row.name, revision, &digest)?;
+            let done = self
+                .stamps
+                .stamp(realm, &row.name, revision, &digest)
+                .await?;
             refused += usize::from(!done);
         }
         let to = Recorded {
@@ -522,7 +526,7 @@ impl Revisions {
         };
         if self.stamps.recorded(realm)?.is_none() {
             tracing::debug!("stamp(): no ou=policies; the realm is gone.");
-        } else if !self.stamps.record(realm, &to)? {
+        } else if !self.stamps.record(realm, &to).await? {
             refused += 1;
         }
         if refused > 0 {

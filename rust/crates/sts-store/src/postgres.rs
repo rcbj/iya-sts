@@ -310,7 +310,8 @@ pub(crate) const INDEX_COLUMNS: &str = crate::written!(
 
 /// The engine's failure as a store failure, and what may be done about it
 /// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`).
-fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+// Hot path (a value is built): no span.
+pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
     let any: &dyn std::any::Any = &e;
     let engine = any.downcast_ref::<tokio_postgres::Error>();
     let fault = engine.and_then(tokio_postgres::Error::code).map_or(
@@ -353,7 +354,7 @@ pub struct PostgresDriver {
     /// keystore starts; held weakly, because the keystore holds this
     /// driver. Until then, and where nothing durable seals, the plaintext
     /// form.
-    keys: std::sync::RwLock<std::sync::Weak<crate::keystore::DataKeys>>,
+    keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
     txns: TxnNumbers,
@@ -530,7 +531,7 @@ impl PostgresDriver {
         Ok(PostgresDriver {
             pool,
             origin: Origin::new()?,
-            keys: std::sync::RwLock::new(std::sync::Weak::new()),
+            keys: crate::codec::EntryKeys::default(),
             txns: TxnNumbers::new()?,
             commits: CommitCounts::default(),
             waiting_keys: KeyQueue::default(),
@@ -588,17 +589,16 @@ impl PostgresDriver {
         Ok(Some(i64::from(row.get::<_, i32>("pid"))))
     }
 
-    async fn client(&self) -> StoreResult<deadpool_postgres::Object> {
+    // Hot path (every statement): no span.
+    pub(crate) async fn client(
+        &self,
+    ) -> StoreResult<deadpool_postgres::Object> {
         self.pool.get().await.map_err(err)
     }
 
     /// The codec over the adopted data keys (`entryCodec`).
-    fn codec(&self) -> EntryCodec {
-        self.keys
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .upgrade()
-            .map_or_else(EntryCodec::plain, EntryCodec::new)
+    fn codec(&self) -> StoreResult<EntryCodec> {
+        self.keys.codec()
     }
 
     fn entry_of(codec: &EntryCodec, row: &Row) -> Option<StoredEntry> {
@@ -632,7 +632,7 @@ impl PostgresDriver {
         insert_only: bool,
     ) -> StoreResult<u64> {
         let index = codec.index_of(&entry.attributes);
-        let attrs = codec.seal_attributes(realm, key, &entry.attributes);
+        let attrs = codec.seal_attributes(realm, key, &entry.attributes)?;
         let dek_keys = EntryCodec::dek_keys_of(&entry.attributes, &attrs);
         let conflict = if insert_only {
             "ON CONFLICT (realm, dn_key) DO NOTHING"
@@ -907,11 +907,7 @@ impl Driver for PostgresDriver {
     }
 
     fn adopt_data_keys(&self, keys: &Arc<crate::keystore::DataKeys>) {
-        *self
-            .keys
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Arc::downgrade(keys);
+        self.keys.adopt(keys);
     }
 
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
@@ -1602,6 +1598,12 @@ impl Driver for PostgresDriver {
         Some(self)
     }
 
+    fn transactions(
+        &self,
+    ) -> Option<&dyn crate::transactions::TransactionRows> {
+        Some(self)
+    }
+
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
             let client = self.client().await?;
@@ -1755,7 +1757,7 @@ impl Driver for PostgresDriver {
             }
             let mut out = Directory::new();
             let mut unreadable = 0;
-            let codec = self.codec();
+            let codec = self.codec()?;
             for row in &rows {
                 match PostgresDriver::entry_of(&codec, row) {
                     Some(entry) => out
@@ -1936,7 +1938,11 @@ impl PostgresDriver {
     /// deadlock, every merge in it included.
     #[tracing::instrument(level = "debug", skip_all)]
     async fn store(&self, batch: &FlushBatch) -> StoreResult<FlushAnswer> {
-        let codec = self.codec();
+        // Only entries are sealed here: a key row is written without.
+        let codec = match &batch.directory {
+            Some(_) => self.codec()?,
+            None => EntryCodec::plain(),
+        };
         // THE KEYS FIRST (`prepareKeys()`, 2026-10-27): each realm's
         // `directory` data key made, and its row written, before any
         // entry sealed under it — a key first made inside the write
@@ -1949,7 +1955,8 @@ impl PostgresDriver {
                 realms.sort();
                 realms.dedup();
                 codec.prepare_keys(&realms);
-                codec.keys().settle().await;
+                let settled = codec.keys().settle().await;
+                settled.map_err(StoreError::new)?;
             }
         }
         let mut attempt = 0;
@@ -2945,7 +2952,7 @@ impl ChangeLog for PostgresDriver {
                 .map_err(err)?;
             match row {
                 None => Ok(None),
-                Some(r) => PostgresDriver::entry_of(&self.codec(), &r).map(Some).ok_or_else(|| {
+                Some(r) => PostgresDriver::entry_of(&self.codec()?, &r).map(Some).ok_or_else(|| {
                     StoreError::new(format!(
                         "{}the directory entry {} is sealed and does not open in this process",
                         tag(codes::STS_STORE_0072),
@@ -2958,10 +2965,40 @@ impl ChangeLog for PostgresDriver {
 }
 
 impl PostgresDriver {
+    /// `reassertOrigin()`, by the reservation: by whoever asks, on the
+    /// connection it has.
+    async fn reassert_on(
+        client: &impl tokio_postgres::GenericClient,
+        claim: &OriginClaim,
+    ) -> StoreResult<bool> {
+        let update = format!(
+            "UPDATE sts_cluster_claims SET expires_at = {} + $4 WHERE \
+             scope = $1 AND realm = '' AND key = $2 AND reservation = $3",
+            DB_NOW
+        );
+        let extended = client
+            .execute(
+                &update,
+                &[&ORIGIN_SCOPE, &claim.key, &claim.reservation, &claim.ttl_ms],
+            )
+            .await
+            .map_err(err)?
+            > 0;
+        if extended {
+            tracing::debug!(
+                "persistence: the claim on origin {} had lapsed with nobody \
+                 else taking it, and was extended.",
+                claim.key
+            );
+        }
+        Ok(extended)
+    }
+
     /// `checkOriginFence()`: in every write transaction, before it writes —
     /// the fence lock share-locked, then the claim read. A lock that is
     /// gone is a successor's claim; a claim that lapsed under our lock is
-    /// extended on another connection and read again.
+    /// extended on this connection (with a transaction open, no second one
+    /// is waited for) and read again.
     async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
@@ -2996,7 +3033,7 @@ impl PostgresDriver {
         }
         // LAPSED IS NOT TAKEN: the lock is still ours, so nobody wrote
         // under this origin in between.
-        if !OriginEngine::reassert(self, &held).await? {
+        if !PostgresDriver::reassert_on(&**tx, &held).await? {
             return Err(self.origin.lost(fenced(&format!(
                 "this process no longer holds its origin {} (another process took it after the claim \
                  lapsed), so it may not write.",
@@ -3087,7 +3124,7 @@ impl PostgresDriver {
             )
             .await
             .map_err(err)?;
-        let codec = self.codec();
+        let codec = self.codec()?;
         Ok(rows
             .iter()
             .filter_map(|r| PostgresDriver::entry_of(&codec, r))
@@ -3253,26 +3290,8 @@ impl OriginEngine for PostgresDriver {
 
     fn reassert<'a>(&'a self, claim: &'a OriginClaim) -> StoreFuture<'a, bool> {
         Box::pin(async move {
-            let n = self
-                .client()
-                .await?
-                .execute(
-                    &format!(
-                        "UPDATE sts_cluster_claims SET expires_at = {} + $4 WHERE scope = $1 AND realm = '' AND \
-                         key = $2 AND reservation = $3",
-                        DB_NOW
-                    ),
-                    &[&ORIGIN_SCOPE, &claim.key, &claim.reservation, &claim.ttl_ms],
-                )
-                .await
-                .map_err(err)?;
-            if n > 0 {
-                tracing::debug!(
-                    "persistence: the claim on origin {} had lapsed with nobody else taking it, and was extended.",
-                    claim.key
-                );
-            }
-            Ok(n > 0)
+            let client = self.client().await?;
+            PostgresDriver::reassert_on(&**client, claim).await
         })
     }
 

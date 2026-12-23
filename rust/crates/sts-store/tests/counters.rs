@@ -18,6 +18,7 @@ use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_guards::databases::Database;
 use sts_store::counters::StoreCounters;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
@@ -87,8 +88,7 @@ async fn check(mode: StoreMode, driver: impl Fn() -> Arc<dyn Driver>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_spends_a_code_once() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     check(StoreMode::Postgres, || {
@@ -99,8 +99,7 @@ async fn postgres_spends_a_code_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mariadb_spends_a_code_once() {
-    let Ok(url) = std::env::var("STS_TEST_MARIADB_URL") else {
-        eprintln!("STS_TEST_MARIADB_URL is not set: not checked");
+    let Some(url) = Database::Mariadb.address() else {
         return;
     };
     check(StoreMode::Mariadb, || {

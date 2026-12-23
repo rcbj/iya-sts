@@ -68,6 +68,92 @@ fn went(said: &Marked) -> bool {
 }
 
 impl People {
+    /// `issueActivationAction()`: a link that sets an account up, shown
+    /// once. For somebody who exists already it is a recovery, and RISC is
+    /// told so.
+    #[tracing::instrument(level = "debug", skip(self, body))]
+    pub(super) fn issue_activation(
+        &self,
+        body: &Value,
+        actor: &str,
+    ) -> Outcome {
+        let d = &self.deps;
+        let named = match js::or_empty(body.get("user")) {
+            u if u.is_empty() => js::or_empty(body.get("username")),
+            u => u,
+        };
+        let who = js::trim(&named).to_string();
+        if who.is_empty() {
+            return refused(
+                codes::STS_ADMIN_0518,
+                vec!["Name the person to issue an activation link for."
+                    .to_string()],
+            );
+        }
+        let issued = d.credentials.issue_activation(&who);
+        if !went(&issued) {
+            return said_no(codes::STS_ADMIN_0519, issued);
+        }
+        let until = js::or_empty(issued.value.get("expiresAt"));
+        let token = js::or_empty(issued.value.get("token"));
+        d.audit.record(&json!({
+            "category": "authentication", "action": "activation.issued",
+            "actor": actor, "target": who, "outcome": "success",
+            "summary": format!("an activation link was issued for {who}"),
+            "detail": {"expiresAt": until},
+        }));
+        let mailed = d.mailer.mailed_link(
+            "activation",
+            &who,
+            &token,
+            body,
+            actor,
+            "the users page",
+        );
+        let sent = mailed.get("ok").is_some_and(js::truthy);
+        d.signals.credential_change_required(&json!({
+            "username": who,
+            "reasonAdmin": format!(
+                "An administrator issued an activation link for {who}."),
+        }));
+        d.signals.recovery_activated(&json!({
+            "username": who, "mailed": sent,
+            "reasonAdmin": format!(
+                "An administrator started account recovery for {who} with \
+                 an activation link."),
+        }));
+        let mut answer = json!({"ok": true, "username": who,
+                                "expiresAt": until});
+        if sent {
+            let to = js::unless_null(mailed.get("mailedTo"));
+            answer["mailedTo"] = json!(to);
+            answer["message"] = json!(format!(
+                "An activation link for {who}, valid until {until}, was \
+                 MAILED to {to} and is not shown here. Issuing another \
+                 invalidates it."
+            ));
+            return Outcome::ok(answer);
+        }
+        if js::truthy(&mailed) {
+            let errors = js::strings(mailed.get("errors")).join(" ");
+            answer["mailError"] = json!(errors);
+        }
+        answer["activationUrl"] = json!(format!(
+            "/portal/activate?user={}#token={}",
+            encode_uri_component(&who),
+            encode_uri_component(&token)
+        ));
+        answer["message"] = json!(format!(
+            "An activation link for {who} is valid until {until}. IT IS \
+             SHOWN ONCE — this service stores only a hash and cannot \
+             produce it again. Send it to them by whatever channel you \
+             already use; anybody who has it can complete the account \
+             setup, so treat it as the credential it is. Issuing another \
+             invalidates this one."
+        ));
+        Outcome::ok(answer)
+    }
+
     #[tracing::instrument(level = "debug", skip(self, body))]
     pub(super) fn reset(
         &self,
@@ -100,21 +186,28 @@ impl People {
         }
     }
 
-    // `signOutEverywhere()`: `{ended, terminated, message}`.
     fn signed_out(&self, asked: &Asked<'_>, why: &str) -> Value {
-        let door = if asked.via == "api" {
+        self.sent_away(&asked.who, asked.actor, asked.via, why)
+    }
+
+    /// `signOutEverywhere(who, ctx, why)`: `{ended, terminated, message}`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn sent_away(
+        &self,
+        who: &str,
+        actor: &str,
+        via: &str,
+        why: &str,
+    ) -> Value {
+        let door = if via == "api" {
             "/admin-api/users"
         } else {
             "the admin console"
         };
-        let actor = if asked.actor.is_empty() {
-            &asked.who
-        } else {
-            asked.actor
-        };
+        let actor = if actor.is_empty() { who } else { actor };
         let ended = self.accounts.end_everything(
-            &asked.who,
-            &json!({"actor": actor, "channel": asked.via,
+            who,
+            &json!({"actor": actor, "channel": via,
                     "initiatingEntity": "admin",
                     "by": format!("{why} ({door})")}),
         );

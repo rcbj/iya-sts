@@ -21,6 +21,7 @@ use sts_core::windows::{
     shared_failures, SharedWindows, Unshared, FAILURE_WINDOW_MS,
     RATE_LIMIT_SCOPE,
 };
+use sts_guards::databases::Database;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
@@ -107,8 +108,7 @@ async fn check(mode: StoreMode, driver: impl Fn() -> Arc<dyn Driver>) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_counts_for_every_node() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     check(StoreMode::Postgres, || {
@@ -119,8 +119,7 @@ async fn postgres_counts_for_every_node() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mariadb_counts_for_every_node() {
-    let Ok(url) = std::env::var("STS_TEST_MARIADB_URL") else {
-        eprintln!("STS_TEST_MARIADB_URL is not set: not checked");
+    let Some(url) = Database::Mariadb.address() else {
         return;
     };
     check(StoreMode::Mariadb, || {

@@ -519,8 +519,65 @@ fn refuse_declaration(xml: &str) -> XacmlResult<()> {
     }
 }
 
+/// How deep an element may be. What reads, checks, evaluates and writes a
+/// policy follows it down. The deepest policy of the OASIS suite, or of this
+/// service's own, is under twenty.
+pub const MAX_ELEMENT_DEPTH: usize = 100;
+
+/// Whether a document goes deeper than that, told from its tags alone.
+/// Where it is not well formed the count is right up to that point, and the
+/// parser refuses it there.
+fn is_too_deep(xml: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")]
+            .into_iter()
+            .find_map(|(open, close)| {
+                let inside = rest.strip_prefix(open)?;
+                let end = inside.find(close).map(|i| i + close.len());
+                Some(end.map_or("", |end| &inside[end..]))
+            });
+        if let Some(after) = skipped {
+            rest = after;
+            continue;
+        }
+        let mut quote = None;
+        let end = rest.bytes().position(|b| match (quote, b) {
+            (None, b'"' | b'\'') => {
+                quote = Some(b);
+                false
+            }
+            (Some(q), b) if q == b => {
+                quote = None;
+                false
+            }
+            (None, b'>') => true,
+            _ => false,
+        });
+        let tag = &rest[..end.unwrap_or(rest.len())];
+        if tag.starts_with("</") {
+            depth = depth.saturating_sub(1);
+        } else if !tag.ends_with('/') {
+            depth += 1;
+            if depth > MAX_ELEMENT_DEPTH {
+                return true;
+            }
+        }
+        rest = &rest[tag.len()..];
+    }
+    false
+}
+
 fn parse_document(xml: &str) -> XacmlResult<Document<'_>> {
     refuse_declaration(xml)?;
+    if is_too_deep(xml) {
+        return Err(XacmlError::syntax(format!(
+            "The document is nested more than {MAX_ELEMENT_DEPTH} elements \
+             deep."
+        )));
+    }
     Document::parse(xml).map_err(|error| {
         XacmlError::syntax(format!(
             "The document is not well-formed XML: {}",

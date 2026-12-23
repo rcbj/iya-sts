@@ -618,6 +618,7 @@ pub fn configure_minted(minted: &sts_store::minted::Minted) {
         },
     );
     minted.set_restore_expiring(RUNS_HANDLE, false);
+    crate::minted_index::declare(minted);
 }
 
 /// The run store's `reconcile.restore`: every row admitted from outside

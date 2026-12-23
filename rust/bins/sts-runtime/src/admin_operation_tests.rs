@@ -45,7 +45,13 @@ fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
 }
 
 /// One operation; `action` is `family/action` where the family answers it.
-fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn view(
+    stack: &Stack,
+    id: &str,
+    action: &str,
+    body: &Json,
+) -> Answered {
     let (family, action) = action.split_once('/').unwrap_or(("", action));
     let services = &stack.admin.services;
     let one = sts_mgmt_api::router::setup(services, realm::DEFAULT_ID);
@@ -652,7 +658,10 @@ async fn an_operation_with_a_handler_is_answered_over_http() {
         let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
         let body = body.await.unwrap();
         let text = String::from_utf8_lossy(&body);
-        assert!(![401, 403].contains(&status), "{}: {text}", row.path);
+        // An identifier for no operation is refused with 403, as in Node.
+        let own = row.path == "/admin-api/transactions" && status == 403;
+        let refused = [401, 403].contains(&status) && !own;
+        assert!(!refused, "{}: {text}", row.path);
         // The page of a path nothing answers, and not an operation's own 404.
         let page = format!("<pre>Cannot {} {}</pre>", row.method, row.path);
         if status == 404 && text.contains(&page) {

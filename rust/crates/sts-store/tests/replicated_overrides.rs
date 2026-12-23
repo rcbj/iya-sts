@@ -21,12 +21,14 @@ use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::{SettingValue, Settings, WriteRule};
+use sts_guards::databases::Database;
 use sts_store::driver::{ChangeLog, ChangeRow, Directory, Driver, StoreFuture};
 use sts_store::model::{DirectoryChange, DirectoryOutcome};
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
 };
 use sts_store::postgres::PostgresDriver;
+use sts_store::replication::{Applier, Replication};
 use sts_store::shadow::{EntryLookup, RealmsDelta};
 use sts_store::StoredEntry;
 
@@ -174,11 +176,7 @@ fn person(dn: &str) -> StoredEntry {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_replicated_realm_is_taken_as_written() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!(
-            "STS_TEST_DATABASE_URL is not set: replicated overrides are \
-             not checked"
-        );
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     let db = client(&url).await;
@@ -378,6 +376,7 @@ impl Node {
 struct Given {
     rows: Mutex<Vec<Json>>,
     seq: std::sync::atomic::AtomicI64,
+    asked: std::sync::atomic::AtomicU64,
     written: Mutex<Vec<RealmsDelta>>,
 }
 
@@ -394,6 +393,8 @@ impl ChangeLog for Given {
         _limit: i64,
     ) -> StoreFuture<'_, Vec<ChangeRow>> {
         Box::pin(async move {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             Ok((after + 1..=self.seq.load(Ordering::SeqCst))
                 .map(|seq| ChangeRow {
                     seq,
@@ -492,4 +493,30 @@ async fn a_refused_update_is_not_written_back() {
         (json!({ OTHER: "false" }), Vec::<String>::new(), false),
         "B3b. the flush writes this process's change and nothing else"
     );
+}
+
+struct Nobody;
+
+impl Applier for Nobody {
+    fn apply<'a>(&'a self, _row: &'a ChangeRow) -> StoreFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Every unit that asks who may act reads the log before its commit, so a
+/// hundred of them at once are one or two reads, not a hundred in a row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn readers_that_wait_together_share_a_pull() {
+    let log = Arc::new(Given::default());
+    let nobody: Arc<dyn Applier> = Arc::new(Nobody);
+    let r = Replication::new(log.clone(), Arc::downgrade(&nobody), 0);
+    let all = (0..100).map(|_| {
+        let r = r.clone();
+        tokio::spawn(async move { r.sync_now().await.caught_up })
+    });
+    for one in all.collect::<Vec<_>>() {
+        assert!(one.await.unwrap());
+    }
+    let asked = log.asked.load(Ordering::SeqCst);
+    assert!(asked <= 10, "{asked} reads");
 }

@@ -44,17 +44,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "The first is `not known`, which draws no warning; the second refuses.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|Applications for RegApps",
-        "owner_protected",
-        "UNTIL FILLED: an owner list is not marked protected.",
-    ),
-    (
-        "bins/sts-runtime/src/admin_api.rs|ServiceAccounts for NoServiceAccounts",
-        "write_refusal check of is_service_account_name",
-        "UNTIL FILLED: a create takes the service-account fields unchecked. \
-         The doors do not ask this one.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|AccountEffects for NoEffects",
         "note_revoking_write mail_account_disabled",
         "UNTIL FILLED: no mail to a disabled person, and the write that \
@@ -156,22 +145,23 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "None sends the caller to the published document.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for Reads",
-        "write delete groups_naming_policy people_naming_policy holders",
+        "bins/sts-runtime/src/family_policy.rs|PolicyDirectory for PolicyReads",
+        "installed write delete groups_naming_policy people_naming_policy holders",
         "The write half of a port asked here for reads; a write says that it \
-         was not made.",
+         was not made. Every container is there.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for Reads",
+        "bins/sts-runtime/src/family_policy.rs|ApplicationRegister for PolicyReads",
         "by_client_id by_identifier naming_policy",
-        "No application names an attribute policy.",
+        "No application names an attribute policy. UNTIL FILLED: the \
+         language a new person is given is never the application's own \
+         policy's.",
     ),
     (
-        "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for Reads",
+        "bins/sts-runtime/src/family_policy.rs|PolicyEnvironment for PolicyReads",
         "recovers_weaker_than_passkeys mail_available destination_count \
-         service_account_reference service_accounts_naming is_service_account \
-         offers_post_quantum passkey_clients_act",
-        "Facts the attribute policy never asks for.",
+         service_accounts_naming offers_post_quantum passkey_clients_act",
+        "Facts that no policy read here asks for.",
     ),
     (
         "bins/sts-runtime/src/family_ssf/gate.rs|Credentials for Asking",
@@ -376,18 +366,13 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "Refused, by the function each calls.",
     ),
     (
-        "bins/sts-runtime/src/family_gnap/tokens.rs|TokenDoor for Door",
-        "configured_claims",
-        "UNTIL FILLED: a token without the claims a realm configured for it.",
-    ),
-    (
         "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
-        "entry_uuids read_password_reset_expiry",
+        "entry_uuids read_activation read_password_reset_expiry",
         "a default: overridden by `DirectoryPorts`.",
     ),
     (
         "crates/sts-credentials/src/ports.rs|trait AccountSignals",
-        "credential_changed credential_compromised",
+        "certificate_changed credential_changed credential_compromised",
         "a default: nobody listens.",
     ),
     (
@@ -462,11 +447,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-logout/src/wiring.rs|BackchannelPort for Unported",
         "plan dispatch deliveries_for summarize render",
         "UNTIL FILLED: no back-channel notice at a sign-out.",
-    ),
-    (
-        "crates/sts-logout/src/wiring.rs|FederationSloPort for Unported",
-        "render_partner_logouts",
-        "UNTIL FILLED: no partner is told of a sign-out.",
     ),
     (
         "crates/sts-logout/src/wiring.rs|OAuth2Port for Unported",
@@ -615,11 +595,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "No claim is answered.",
     ),
     (
-        "crates/sts-registers/src/port.rs|trait AccountSignals",
-        "credential_change_required credential_compromised recovery_activated",
-        "UNTIL FILLED: an administrator's reset sends no signal.",
-    ),
-    (
         "crates/sts-registers/src/port.rs|trait Credentials",
         "consume_password_reset recovery_hold_required",
         "Defaults: overridden by the realm's credentials.",
@@ -632,9 +607,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-registers/src/applications/checks/values.rs|ValueSources for NoSources",
-        "check_claim_entries check_claim_names permission_claims_problem \
-         policy_names",
-        "UNTIL FILLED: claim rows and policy names are saved unchecked.",
+        "check_claim_entries check_claim_names offered_asymmetric_jws_algs \
+         permission_claims_problem policy_names",
+        "For tests: each register of the runtime is given `Sources`.",
     ),
     (
         "crates/sts-registers/src/applications/env.rs|AppEnv for CoreEnv",
@@ -681,6 +656,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: nothing to read ahead.",
     ),
     (
+        "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
+        "session_of",
+        "Lets nothing through: a token without a session is given no \
+         identifier. The server has the token register instead.",
+    ),
+    (
         "crates/sts-ws-trust/src/verification.rs|trait Directory",
         "met",
         "a default: nobody is made as they arrive.",
@@ -704,6 +685,10 @@ const UNFILLED: &[(&str, &str)] = &[
         "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
     ),
     (
+        "crates/sts-registers/src/applications/mod.rs|sources",
+        "each register of the runtime is given its value sources as it is built",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|credential_compromised",
         "its answer is whether anybody hears, and nobody does",
     ),
@@ -720,8 +705,16 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
-        "crates/sts-store/src/live_directory.rs|tell",
-        "the observer is set as the runtime is built; without one a write is not announced, and is written all the same",
+        "crates/sts-logout/src/wiring.rs|can_tell_partner",
+        "filled with the federation family: without it the answer is that no partner can be told, and why",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|partner_logout_for",
+        "the same answer; the session here ends all the same",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|render_partner_logouts",
+        "nothing is drawn for partners that nobody named",
     ),
     (
         "bins/sts-runtime/src/application_documents.rs|sp_metadata",
@@ -864,8 +857,12 @@ const UNFILLED: &[(&str, &str)] = &[
         "says which are not filled",
     ),
     (
-        "crates/sts-store/src/mariadb.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
+        "crates/sts-directory/src/shared.rs|lock",
+        "no layers is a tree every operation sees alike, as one test's is; the runtime's copies are given theirs as they are made",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|view",
+        "what holds off the commits is there wherever there are units of work; without it every write is there at once, and nothing is half made",
     ),
     (
         "crates/sts-store/src/minted.rs|note",
@@ -874,10 +871,6 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/minted.rs|set_scheduler",
         "fills it",
-    ),
-    (
-        "crates/sts-store/src/postgres.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
     ),
     (
         "bins/sts-runtime/src/stack.rs|router",

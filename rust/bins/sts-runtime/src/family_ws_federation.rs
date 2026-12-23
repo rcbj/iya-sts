@@ -537,7 +537,10 @@ impl WsFederation {
         } else {
             CustomAttributes {
                 // Node names no session to the SAML 1.1 builder.
-                saml11: claims.saml11(About { session_id: "", ..about }),
+                saml11: claims.saml11(About {
+                    session_id: "",
+                    ..about
+                }),
                 ..CustomAttributes::default()
             }
         };

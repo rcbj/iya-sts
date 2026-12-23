@@ -916,7 +916,10 @@ impl Claims for Asking<'_> {
         };
         let somebody = !matches!(about.username, "" | "anonymous");
         let (name, user) = if somebody {
-            (about.username, deps.oauth.tokens.people.user_for(about.username))
+            (
+                about.username,
+                deps.oauth.tokens.people.user_for(about.username),
+            )
         } else {
             ("", Json::Null)
         };
