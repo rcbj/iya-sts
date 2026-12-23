@@ -312,7 +312,8 @@ function family(who, extra) {
   const parent = grant(who.dn, a, who.dn, Object.assign({
     depth: 2, delegates: [b] }, extra || {}));
   const child = grant(a, b, who.dn, { parent: idOf(parent),
-    scopes: (extra || {}).scopes || ['openid'] });
+    scopes: (extra || {}).scopes || ['openid'],
+    operations: (extra || {}).operations || ['read'] });
   log.debug('Leaving family().');
   return { a: a, b: b, parent: idOf(parent), child: idOf(child),
            made: [parent, child] };

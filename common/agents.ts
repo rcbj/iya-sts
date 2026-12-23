@@ -322,9 +322,6 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 
 const AGENT_NOT_ACTIVE = 'That agent is not active.';
 
-// More hops than any delegation's depth allows, so a loop ends.
-const CHAIN_MAX = 64;
-
 const CANNOT_DELEGATE =
   'A restricted agent cannot delegate further.';
 

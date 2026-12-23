@@ -511,6 +511,12 @@ async function presentation(t, ctx) {
   }
   const relationshipId = relationship.id;
   try {
+    const early = issuer.presentCredential({ type: TYPES[0],
+      delegator: ctx.ownerDn, delegate: ctx.agentDn });
+    t.check(early.ok === false && codeOf(early) === 'STS-AGENT-0395',
+      'an agent nobody has activated may not use its delegation',
+      JSON.stringify(early));
+    agents.act('activate', { id: ctx.agentId }, 'the-admin');
     for (let i = 0; i < TYPES.length; i++) {
       const type = TYPES[i];
       const before = ctx.liveSeen.length;

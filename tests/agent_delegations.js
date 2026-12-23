@@ -572,9 +572,8 @@ function expiry(t) {
     status: 'revoked'
   });
   const still = eng.intersect(stale, { scopes: ['payroll.read'] });
-  t.check(still.ok === true && still.authority === false &&
-    still.scopes.length === 1 && still.scopes[0] === 'payroll.read',
-    '7. intersect does not apply expiry or revocation',
+  t.check(still.ok === false && still.authority !== true && !still.scopes,
+    '7. intersect passes on nothing of one that has expired',
     JSON.stringify(still));
   log.debug('Leaving expiry().');
 }

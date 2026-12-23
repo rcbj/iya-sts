@@ -156,7 +156,8 @@ function engine() {
   made.projectDerived = function (grant, app, existing) {
     state.existing = existing;
     const out = { applies: true, ok: true, code: '', why: '',
-      scopes: ['read'], situation: 'agent-for-person',
+      kept: { scopes: ['read'], targets: ['https://crm.test'] },
+      situation: 'agent-for-person',
       relationshipId: state.rel, sessionId: 'session-1' };
     return state.approval === 'none' ? out : Object.assign(out, {
       approval: { relationship: { id: state.rel, approval: state.approval },
