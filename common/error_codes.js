@@ -25981,29 +25981,29 @@ const CODES = [
     summary: 'An approval was refused because a required field was ' +
       'missing, the expiry is not an instant, the approval was already ' +
       'asked, the list is full, or no approval has that id (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0136',
     summary: 'A redeem was refused because the presented approval does ' +
       'not match the transaction. A missing field is not filled from ' +
       'the stored row (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0137',
     summary: 'A redeem was refused because the approval was already ' +
       'spent, or the single-use claim could not confirm it unused ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0138',
     summary: 'A redeem was refused because the approval has expired ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0139',
     summary: 'A redeem was refused because the approval was rejected ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0140',
     summary: 'A redeem was refused because the approver is the agent ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0150',
     summary: 'A risk fact was refused because the subject was not named ' +
       '(#3028).',
@@ -26041,7 +26041,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0200',
     summary: 'The approval requires a WebAuthn authentication (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0201',
     summary: 'Standing approval is off (#3028).',
     spec: '' },

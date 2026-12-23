@@ -110,6 +110,12 @@ function xacmlOwners(suffixes) {
 }
 
 const BUILT = {
+  // ---- common/agent_approvals.ts: `record()`, whose answer builds its own.
+  'common/agent_approvals.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.approval.' + state"],
+    values: ['agent.approval.approved', 'agent.approval.denied',
+             'agent.approval.cancelled'] },
   // ---- common/agents.ts: the register's one audit helper, `recorded()`.
   'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core
