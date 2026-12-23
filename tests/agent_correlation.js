@@ -379,6 +379,10 @@ function shared(t) {
     '7a. two instances append to one row, and each event is kept once',
     JSON.stringify(seen));
   const long = JWT + 'x'.repeat(64);
+  first.record({ correlationId: 'session', person: 'alice' });
+  t.check(second.retrieve('session').events.length === 2 &&
+    second.retrieve('session').record.person === 'alice',
+    '7. and recording its facts keeps the events');
   t.check(!first.append('session', 'invented', 'x') &&
     !first.append('', 'issuance', 'x') &&
     !first.append('session', 'issuance', '') &&
