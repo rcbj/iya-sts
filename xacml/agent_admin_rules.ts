@@ -254,8 +254,8 @@ class AgentAdminRules {
           act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       // A person in the portal, for what is theirs.
       and(standing('person'), portal, or(
-        and(kind('agent-delegation', 'agent-host', 'agent-approval'),
-          act('list')),
+        and(kind('agent-delegation', 'agent-host', 'agent-approval',
+          'agent-sponsorship'), act('list')),
         and(kind('agent-delegation'), or(act('grant'),
           and(relation('delegator'),
             act('read', 'suspend', 'resume', 'revoke')))),

@@ -1256,6 +1256,7 @@ async function main() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await kit.classify(base + prefix);
   await person(ALICE);
   await person(BOB);
 

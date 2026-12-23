@@ -45,6 +45,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const agentKit = require('./agent_job_kit.js');
 const portal = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
 
@@ -701,6 +702,7 @@ async function main() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await agentKit.classify(base + prefix);
   await payrollApi();
   const aliceDn = await person(ALICE);
   const bobDn = await person(BOB);

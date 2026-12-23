@@ -50,7 +50,8 @@ const TABLES = [
 const PAGES = [
   require('../portal/portal_agent_approvals'),
   require('../portal/portal_agent_delegations'),
-  require('../portal/portal_agent_hosts')
+  require('../portal/portal_agent_hosts'),
+  require('../portal/portal_agent_sponsorships')
 ];
 
 const log = require('bunyan').createLogger({ name: 'agent_admin_policy',
@@ -162,6 +163,13 @@ const RULES = [
     state: ['quarantined'] }, WRITE],
   ['agent', 'releaseQuarantine', ADMIN, { state: ['quarantined'] },
    'Permit'],
+  ['agent', 'update', OWNER, { relations: ['owner'],
+    attributes: ['forbiddenOperations'] }, 'Permit'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['forbiddenOperations'] }, 'STS-AGENT-0064',
+   'operator-limits'],
+  ['agent', 'update', OWNER, { relations: ['operator'],
+    attributes: ['operationClasses'] }, 'STS-AGENT-0064'],
   ['agent', 'runDrill', OWNER, { relations: ['owner'] }, 'Permit'],
   ['agent', 'runDrill', OWNER, { relations: ['operator'] }, WRITE,
    'owner-only'],

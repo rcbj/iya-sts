@@ -237,7 +237,28 @@ function stamp() {
   return out;
 }
 
+// The operations these jobs' agents run with nobody asked. The realm says what
+// an operation does, and one it does not list needs a person's approval
+// (`xacml/agent_class_rule.ts`).
+const CLASSES = 'read=read,list=read';
+
+/**
+ * Classifies the operations a job uses, in the realm it uses them in. The two
+ * jobs that run in the default realm set this same value and leave it: one
+ * that took it back would do so under the other.
+ *
+ * @param base - the realm's base URL
+ * @param classes - `operation=class`, comma separated
+ */
+async function classify(base, classes) {
+  log.debug('Entering classify().');
+  await admin(base, '/config/set', { key: 'agents.operationClasses',
+                                     value: classes || CLASSES });
+  log.debug('Leaving classify().');
+}
+
 module.exports = {
+  classify: classify,
   leaveGroup: leaveGroup,
   counter: counter,
   call: call,

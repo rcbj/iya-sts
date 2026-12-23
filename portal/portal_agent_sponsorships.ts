@@ -24,6 +24,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import HttpStatus = require('../common/http_status');
+import PortalAgentDoor = require('./portal_agent_door');
 import PortalProperties = require('./properties');
 
 type Json = any;
@@ -148,6 +149,19 @@ class PortalAgentSponsorships {
     };
   }
 
+  // Whether the policy lets this caller see their own requests. The refusal
+  // is sent already where it does not.
+  private admitted(ctx: AccountContext, res: Json,
+                   caller: AccountCaller | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentSponsorships.admitted().");
+    const yes = PortalAgentDoor.admit(ctx, res, {
+      kind: 'agent-sponsorship', id: '', act: 'list',
+      caller: PortalAgentDoor.who(caller) });
+    log.debug("Leaving PortalAgentSponsorships.admitted(). " + yes);
+    return yes;
+  }
+
   /**
    * Accepts or declines one request.
    *
@@ -163,6 +177,10 @@ class PortalAgentSponsorships {
     const { log, errorCodes } = this.deps;
     log.debug("Entering PortalAgentSponsorships.answer().");
     const username = String((caller && caller.username) || '');
+    if (!this.admitted(ctx, res, caller)) {
+      log.debug("Leaving PortalAgentSponsorships.answer(). Not a person's.");
+      return undefined;
+    }
     const accept = body.action === 'accept';
     const result = await this.deps.handover().answer(
       this.deps.administration().fromPortal(caller), body.id, accept);
@@ -199,9 +217,9 @@ class PortalAgentSponsorships {
         mirrors: 'GET ' + ctx.PORTAL + '/agent-sponsorships',
         query: ModelZod.query('account', 'getOwnAgentSponsorships'),
         handler: function (_req, res, caller, input): unknown {
-          return ctx.json(res, 200, self.view(
-            String((caller && caller.username) || ''),
-            (input && input.query) || {}));
+          return self.admitted(ctx, res, caller) ? ctx.json(res, 200,
+            self.view(String((caller && caller.username) || ''),
+              (input && input.query) || {})) : undefined;
         } },
       { method: 'POST', path: ctx.BASE + '/agent-sponsorships',
         operationId: 'answerAgentSponsorship',

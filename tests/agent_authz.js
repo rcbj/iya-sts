@@ -42,7 +42,7 @@ function link(id, from, to, over) {
   log.debug('Leaving link().');
   return Object.assign({ id: id, status: 'active', expiresAt: LATER,
     notBefore: '', depth: 1, approval: 'none', from: from, to: to,
-    operationsListed: true, delegates: [] }, LISTS, over || {});
+    operationsListed: true, operationClasses: [], delegates: [] }, LISTS, over || {});
 }
 
 // A person's delegation to one agent and that agent's to a second one, which
@@ -66,7 +66,10 @@ function facts(change) {
                expiresAt: LATER, state: 'open' },
     audience: API, semantics: ['delegation'],
     allowedSemantics: ['delegation'], approval: 'not-required',
-    approvalKind: 'none', approvedFor: null };
+    approvalKind: 'none', approvedFor: null,
+    forbidden: { operations: [], resources: [] },
+    classes: [{ from: 'realm', operation: 'read', of: 'read' },
+      { from: 'realm', operation: 'sign', of: 'read' }] };
   if (change) {
     change(out);
   }
@@ -131,6 +134,9 @@ const RULES = Object.freeze({
   'approval-unknown': [A.ISSUE, (f) => {
     f.chain[1].approval = 'a word nobody knows';
   }, '0073'],
+  'never': [A.USE, (f) => {
+    f.forbidden.operations = ['READ'];
+  }, '0710'],
   'no-operations': [A.USE, (f) => {
     f.chain[1].operationsListed = false;
   }, '0420'],

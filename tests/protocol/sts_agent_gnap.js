@@ -313,6 +313,7 @@ async function test() {
   const tier = cast.gateway;
   await chain.provisionCast(G, cast, { apigw1: DELEGATES },
     { finish: G.h.FINISH });
+  await kit.classify(G.base);
   const person = await kit.personDn(G.base, cast.user);
   const agent = await kit.agent(G.base, cast.user, tier.identifier,
     'gnap ' + TAG);

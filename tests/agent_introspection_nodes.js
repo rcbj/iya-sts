@@ -25,6 +25,9 @@
 // process that answered from something it kept.
 // ===========================================================================
 
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+
 const childProcess = require('child_process');
 const fs = require('fs');
 const nodeCrypto = require('crypto');

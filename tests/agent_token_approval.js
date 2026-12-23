@@ -21,6 +21,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const world = require('./tools/agent_authz_world');
 const errorCodes = require('../common/error_codes');

@@ -28,6 +28,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const agentKit = require('./agent_job_kit.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -449,6 +450,7 @@ async function main() {
   });
   realmBMade = true;
   prefix = '/realm/' + REALM;
+  await agentKit.classify(base + prefix);
   await person(ALICE);
   const agent = await call('POST', '/admin-api/agents/create', {
     owner: ALICE, sponsor: ALICE, purpose: 'sessions ' + STAMP

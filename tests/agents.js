@@ -61,6 +61,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -118,7 +120,8 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 const NOT_ACTIVE_CRED = 'That credential cannot be activated while ' +
   'the agent is not active.';
 const OPERATOR = 'An operator cannot change the owner, the deputy, the ' +
-  'sponsor, or the operators.';
+  'sponsor, the operators, or what the agent may never do or needs an ' +
+  'approval for.';
 const CANNOT_DELEGATE = 'A restricted agent cannot delegate further.';
 const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
   'revoked.';

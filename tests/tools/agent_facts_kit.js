@@ -54,7 +54,12 @@ function factsOf(row, asking) {
     chain: [Object.assign({ id: id, status: row.status || '',
       expiresAt: row.expiresAt || '', notBefore: row.notBefore || '',
       depth: 1, approval: kind, from: 'person:alice', to: to, delegates: [],
-      operationsListed: lists.operations.length > 0 }, lists)],
+      operationsListed: lists.operations.length > 0,
+      operationClasses: [] }, lists)],
+    forbidden: { operations: [], resources: [] },
+    // Every operation of the row runs alone.
+    classes: lists.operations.map((one) =>
+      ({ from: 'realm', operation: one, of: 'read' })),
     holders: [Object.assign({ id: id }, lists),
               Object.assign({ id: 'held' }, lists)],
     parties: [to], standing: ['stands'], sponsors: ['enabled'],

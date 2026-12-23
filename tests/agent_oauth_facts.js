@@ -20,6 +20,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'use=read';
 
 // The register's index is the directory's, and without one no client can
 // be told from an agent's, which refuses.

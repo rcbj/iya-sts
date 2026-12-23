@@ -31,6 +31,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'use=read';
 
 const oauth2 = require('../oauth-oidc/oauth2');
 const hosts = require('../common/agent_hosts');

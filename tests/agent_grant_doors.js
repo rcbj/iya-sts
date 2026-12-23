@@ -38,6 +38,9 @@
 //    agent's, and is served. An agent's own token is nobody's subject token.
 // ===========================================================================
 
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

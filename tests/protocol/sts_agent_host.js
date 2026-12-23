@@ -40,6 +40,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const ownPassword = require('./own_password');
+const agentKit = require('./agent_job_kit.js');
 const kit = require('./token_exchange_chain_kit');
 
 let appconfig;
@@ -310,6 +311,7 @@ async function setUp() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await agentKit.classify(base + prefix);
   const cast = { alice: await person(ALICE), bob: await person(BOB),
     ada: await person(ADA), eve: await person(EVE) };
   await done('/admin-api/rbac/grant', { username: ADA, role: 'write' });

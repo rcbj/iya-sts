@@ -29,6 +29,12 @@
 //
 // 7. A delegation is to a registered agent, passed on or not.
 //
+// 8. An operation the realm calls reversible runs alone. One it calls
+//    consequential, or calls nothing, waits for a person, who approves that
+//    one action, and one of eight exchanges at once spends it.
+// 9. What no agent, or this agent, may ever do is refused at every door, and
+//    nobody is asked to approve it.
+//
 // `local: true`. The realm and the trust anchor are removed.
 // ===========================================================================
 
@@ -403,6 +409,153 @@ async function delegates(c) {
   log.debug('Leaving delegates().');
 }
 
+// A transaction for one operation, as RFC 9396 carries it.
+function transaction(c, operation) {
+  log.debug('Entering transaction(). ' + operation);
+  log.debug('Leaving transaction().');
+  return { type: 'agent_transaction', actions: [operation],
+    identifier: c.w.audience,
+    transaction_id: 'agv-' + operation + '-' + kit.stamp() };
+}
+
+// An agent whose delegation asks for no approval, with these operations.
+async function may(c, name, operations) {
+  log.debug('Entering may(). ' + name);
+  const agent = await c.w.agent(name, true);
+  agent.grant = await kit.delegate(BASE, c.w.dn, agent.urn, c.w.dn, {
+    scopes: [worlds.SCOPE], heldScopes: [worlds.SCOPE],
+    audiences: [c.w.audience], operations: operations });
+  log.debug('Leaving may().');
+  return agent;
+}
+
+async function decides(c, agent, operation, detail) {
+  log.debug('Entering decides(). ' + operation);
+  const r = await c.pep.ask(agent.urn, operation, c.w.audience, detail ? {
+    sts_agent: { delegation: agent.grant.id, scopes: [worlds.SCOPE],
+      audiences: [c.w.audience], transaction: detail } } : {});
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
+  log.debug('Leaving decides(). ' + r.json.decision);
+  return r.json.decision;
+}
+
+function denied(r) {
+  log.debug('Entering denied().');
+  log.debug('Leaving denied().');
+  return r.status === HttpStatus.BAD_REQUEST && !r.json.access_token &&
+    r.text.indexOf('STS-') < 0;
+}
+
+async function setting(key, value) {
+  log.debug('Entering setting(). ' + key);
+  await kit.admin(BASE, '/config/set', { key: key, value: value });
+  log.debug('Leaving setting().');
+}
+
+// Filing and signing a record. Neither is a payment.
+async function classes(c) {
+  log.debug('Entering classes().');
+  await setting('agents.operationClasses',
+    'read=read,list=read,file=reversible,sign=consequential');
+  const agent = await may(c, 'classes', ['read', 'file', 'sign', 'burn']);
+  const portal = await portalSignin.signInToThePortal(BASE, c.w.username,
+    null, { password: c.w.password });
+  const subject = await c.w.signIn();
+  const ask = function (detail) {
+    return c.w.exchange(agent.client, subject, detail
+      ? { authorization_details: JSON.stringify([detail]) } : {});
+  };
+  const alone = await ask();
+  job.check('8. a token carries only what runs alone', function () {
+    assert.ok(worlds.issued(alone), alone.text.slice(0, 300));
+    assert.deepStrictEqual(JSON.parse(Buffer.from(
+      alone.json.access_token.split('.')[1], 'base64url')).operations,
+    ['read', 'file']);
+  });
+  const said = [];
+  for (const one of ['read', 'file', 'sign', 'burn']) {
+    said.push(await decides(c, agent, one));
+  }
+  job.check('8. AuthZEN permits those, and neither what is consequential ' +
+    'nor what has no class', function () {
+    assert.deepStrictEqual(said, [true, true, false, false]);
+  });
+  const wanted = transaction(c, 'sign');
+  const waits = await ask(wanted);
+  job.check('8. one of those waits for a person', function () {
+    assert.strictEqual(waits.json.error, 'authorization_pending',
+                       waits.text.slice(0, 300));
+  });
+  const page = await portal.api('GET', '/account-api/agent-approvals');
+  const row = (page.json.rows || []).filter(function (one) {
+    return one.transactionId === wanted.transaction_id;
+  })[0];
+  assert.ok(row, 'nothing waits: ' + page.text.slice(0, 300));
+  const yes = await portal.api('POST', '/account-api/agent-approvals',
+    { action: 'approve', id: row.id });
+  assert.strictEqual(yes.status, HttpStatus.OK, yes.text.slice(0, 300));
+  const exact = await decides(c, agent, 'sign', wanted);
+  const other = await decides(c, agent, 'burn', wanted);
+  job.check('8. approved, that action is permitted and no other', function () {
+    assert.deepStrictEqual([exact, other], [true, false]);
+  });
+  const many = await Promise.all(Array.from({ length: AT_ONCE }, function () {
+    return ask(wanted);
+  }));
+  const got = many.filter(worlds.issued);
+  job.check('8. of eight exchanges at once one spends the approval',
+    function () {
+      assert.strictEqual(got.length, 1, many.map(function (r) {
+        return r.status + ' ' + (r.json.error || '');
+      }).join());
+      assert.ok(!got[0].json.refresh_token);
+    });
+  const none = await may(c, 'none', ['sign']);
+  await kit.refusedAs(BASE, 'STS-AGENT-0490', async function () {
+    return c.w.exchange(none.client, await c.w.signIn());
+  }, denied);
+  job.check('8. an agent that runs nothing alone names a transaction',
+    function () {});
+  await setting('agents.operationClasses',
+    'read=read,list=read,sign=reversible');
+  const now = await decides(c, none, 'sign');
+  job.check('8. only the class changes, and so does the answer', function () {
+    assert.strictEqual(now, true);
+  });
+  log.debug('Leaving classes().');
+}
+
+async function never(c) {
+  log.debug('Entering never().');
+  const agent = await running(c, 'never');
+  await every(agent.doors, true, '9. fixture: every door is open');
+  await setting('agents.neverResources', c.w.audience);
+  await every(agent.doors.filter(function (one) {
+    return one[0] !== 'client credentials';
+  }), false, '9. a resource no agent uses is refused at every door');
+  await setting('agents.neverResources', '');
+  await act('update', { id: agent.id, forbiddenOperations: ['LIST'] });
+  await every(agent.doors, true, '9. what is not forbidden goes on');
+  const list = await c.pep.ask(agent.urn, 'list', c.w.audience);
+  job.check('9. and what is forbidden does not', function () {
+    assert.strictEqual(list.json.decision, false, list.text.slice(0, 300));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0710', async function () {
+    return c.w.exchange(agent.client, await c.w.signIn(), {
+      authorization_details: JSON.stringify([transaction(c, 'list')]) });
+  }, denied);
+  job.check('9. nobody is asked to approve it', function () {});
+  await act('update', { id: agent.id, operators: [c.operator.name] });
+  const token = await c.tokenOf(c.operator.name, c.w.password);
+  refused(await actAs(token, 'update', { id: agent.id,
+    forbiddenOperations: [] }), '9. an operator does not lift it');
+  const bad = await kit.call('POST', BASE + '/admin-api/config/set',
+    { key: 'agents.operationClasses', value: 'read=harmless' });
+  refused(bad, '9. a class nobody knows is refused');
+  log.debug('Leaving never().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -419,7 +572,7 @@ async function main() {
     await kit.admin(BASE, '/groups/create', { group: c.group });
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
-                        operations, delegates]) {
+                        operations, delegates, classes, never]) {
       try {
         await part(c);
       } catch (e) {
@@ -428,7 +581,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 45, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 65, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }
