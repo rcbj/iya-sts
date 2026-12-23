@@ -113,6 +113,10 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_federation/jobs.rs|job",
+        "one relationship's row at a time, read again as it is written",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),
@@ -268,6 +272,10 @@ const TAKEN_BEFORE_A_CLAIM: &[(&str, &str)] = &[
     (
         "crates/sts-spiffe/src/attest/join_token.rs|attest",
         "a token that has expired, which attests nobody",
+    ),
+    (
+        "bins/sts-runtime/src/family_federation/stores.rs|take",
+        "a sign-in whose time is over, which nobody can take up",
     ),
 ];
 

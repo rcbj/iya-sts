@@ -45,6 +45,9 @@ impl AppEffects for Rows {
     ) -> Option<(String, ErrorCode)> {
         NoEffects.certificate_registration_problem(usage, der)
     }
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String> {
+        NoEffects.xml_rsa_floor_problem(der)
+    }
     fn dial_problem(&self, url: &str) -> String {
         NoEffects.dial_problem(url)
     }

@@ -868,7 +868,8 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
 }
 
 /// The random identifiers Node's `randomId()` mints: base64url.
-fn random_id(n: usize) -> String {
+// A hot path: no span.
+pub(crate) fn random_id(n: usize) -> String {
     sts_crypto::b64::encode(&sts_crypto::random::or_stop(
         sts_crypto::random::random_bytes(n),
     ))
@@ -897,6 +898,9 @@ impl OAuthStack {
             }),
             crate::solo::AuditedEffects::new(
                 parts.audit.clone(),
+                parts.trust.door.clone(),
+                settings.clone(),
+                mode.clone(),
                 parts.signals.clone(),
                 gnap.clone(),
             ),
@@ -1155,6 +1159,9 @@ impl OAuthStack {
                 Arc::new(UserCodeOf(parts.directory_ports.clone())),
                 crate::solo::AuditedEffects::new(
                     parts.audit.clone(),
+                    parts.trust.door.clone(),
+                    settings.clone(),
+                    mode.clone(),
                     parts.signals.clone(),
                     gnap.clone(),
                 ),

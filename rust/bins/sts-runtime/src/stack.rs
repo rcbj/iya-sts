@@ -102,7 +102,7 @@ pub struct Stack {
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
     /// What may be issued, to whom, for which application.
-    policies: Arc<crate::family_kerberos::policy::Policies>,
+    pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
@@ -950,6 +950,8 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let signin_gate =
+            Arc::new(crate::family_issuance::SignInGateSlot::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -964,6 +966,7 @@ impl Stack {
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
                 signals: Arc::new(signals.clone()),
+                gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
             },
         );
@@ -1025,6 +1028,9 @@ impl Stack {
                         persistence.clone(),
                         crate::solo::AuditedEffects::new(
                             audit.clone(),
+                            trust.door.clone(),
+                            settings.clone(),
+                            mode.clone(),
                             signals.clone(),
                             // These write no GNAP member of an application.
                             Default::default(),
@@ -1051,6 +1057,7 @@ impl Stack {
                 persistence: persistence.clone(),
                 live: directory.clone(),
                 audit: audit.clone(),
+                trust: trust.door.clone(),
                 forgetters: forgetters.clone(),
             },
             claim_sets.clone(),
@@ -1219,6 +1226,7 @@ impl Stack {
             audit: audit.clone(),
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
+            certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
@@ -1226,6 +1234,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            signin_gate,
             application_documents: documents,
             saml: saml.clone(),
             identities: identity_rows,

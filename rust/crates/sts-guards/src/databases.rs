@@ -28,6 +28,8 @@ pub enum Database {
     Services,
     /// PostgreSQL once more, for GNAP's two nodes, whose key is a third.
     Gnap,
+    /// And PostgreSQL for federation's two nodes, with a key of its own.
+    Federation,
     /// PostgreSQL, empty and with nobody connected: a template each test of
     /// a restart copies for itself.
     Seed,
@@ -42,6 +44,7 @@ impl Database {
             Database::Mariadb => "STS_TEST_MARIADB_URL",
             Database::Services => "STS_TEST_SSF_DATABASE_URL",
             Database::Gnap => "STS_TEST_GNAP_DATABASE_URL",
+            Database::Federation => "STS_TEST_FEDERATION_DATABASE_URL",
             Database::Seed => "STS_TEST_SEED_DATABASE_URL",
             Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
         }

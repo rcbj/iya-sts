@@ -23,6 +23,19 @@ use sts_core::errors::ErrorCode;
 use sts_core::sentence::Sentence;
 use sts_credentials::ports::AccountSignals;
 
+/// THE ISSUANCE POLICY AS THE SIGN-IN ASKS IT, at the screen and at the
+/// session core, which is every door's. It has no answer of its own: the
+/// composition root says who answers, and one that cannot answer refuses.
+pub trait SignInGate: sts_authn::ports::Gate {
+    /// `consoleRolesOf(name)`: (read, write), by the groups of the ambient
+    /// realm's roster. A second factor may be asked of administrators
+    /// alone, so whoever cannot tell says that the person is one.
+    fn console_roles_of(&self, username: &str) -> (bool, bool);
+    /// `bootstrap_name.current()`: whom that requirement leaves out; ''
+    /// where nobody can say, which leaves out nobody.
+    fn bootstrap_name(&self) -> String;
+}
+
 /// The questions the screen asks that are neither the session's nor a
 /// credential's.
 pub trait SignInFacts: AccountSignals {
@@ -48,7 +61,8 @@ pub trait SignInFacts: AccountSignals {
     fn key_use_allowed(&self, key_use: &str)
         -> Result<(), (String, ErrorCode)>;
     /// `gate.check({ application, kind: SESSION, subject, … })`:
-    /// `{ allowed, why, retiring }`.
+    /// `{ allowed, why, message, retiring }`, `message` the catalog's key
+    /// and values where `why` is one of its sentences.
     fn gate_session(
         &self,
         application: &str,

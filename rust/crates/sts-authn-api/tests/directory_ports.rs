@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::json;
-use sts_authn::ports::{AccountLock, Accounts};
+use sts_authn::ports::AccountLock;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};

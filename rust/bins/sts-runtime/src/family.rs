@@ -12,10 +12,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
+use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
@@ -121,6 +122,8 @@ pub struct FamilyDeps {
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The realms' signing keys, with their certificates.
+    pub certifier: Arc<crate::key_certification::Certifier>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
@@ -136,6 +139,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// Where the sign-in asks whether a session may start.
+    pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
     pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
@@ -362,6 +367,10 @@ pub struct Shared {
     pub names: Names,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
+    /// The accounts a partner's Shared Signals said are not to be let in
+    /// through it (`federation.signalBlocks`): that family's store, which
+    /// federation reads. Unset until the family declares it.
+    pub partner_blocks: OnceLock<RealmMap<Json>>,
 }
 
 impl Shared {
@@ -376,6 +385,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            trust: deps.trust.door.clone(),
             forgetters: deps.forgetters.clone(),
             gnap: deps.oauth.gnap.clone(),
         });
@@ -399,12 +409,14 @@ impl Shared {
             issuance,
             names: Names::default(),
             wallet: OnceLock::new(),
+            partner_blocks: OnceLock::new(),
         });
         let seen =
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
         }
+        shared.deps.signin_gate.set(&shared);
         shared
     }
 
@@ -492,7 +504,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
-        crate::family_gnap::Gnap::family(shared),
+        crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_federation::Federation::family(shared),
     ]))
 }
 
