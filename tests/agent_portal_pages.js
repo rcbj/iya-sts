@@ -501,7 +501,7 @@ function rules(t) {
   const opRoles = call(post, opened.bag, person('op'), {
     query: {}, body: { id: id, roles: ['writer'] }
   });
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0581' && opRoles.errors[0] ===
     'An operator cannot change the roles.' &&
     store.get(id).host.roles.join() === 'reader',
@@ -615,7 +615,7 @@ function rules(t) {
   const nobody = call(post, opened.bag, person('alice'), {
     query: {}, body: { id: id, operators: ['nobody'] }
   });
-  t.check(opened.bag.status === 400 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.BAD_REQUEST && opened.bag.code ===
     'STS-AGENT-0583' && nobody.ok === false &&
     store.get(id).host.operators.join() === OP,
     '3j. a name the directory does not hold is no operator',
