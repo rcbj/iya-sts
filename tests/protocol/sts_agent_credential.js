@@ -240,8 +240,9 @@ async function test() {
   // the Verifier asks it, and the status list says what the register does.
   await R.policy('agent-authorization', { lifecycles: 'restricted' });
   await look();
-  await kit.refusedAs(R.base, 'STS-AGENT-0122', function () {
-    return ask(itself, 'AgentCredential');
+  // The agent's own token is good for nothing now, so its owner asks.
+  await kit.refusedAs(R.base, 'STS-AGENT-0433', function () {
+    return ask(ownerToken, 'AgentCredential', named);
   }, denied);
   await R.policy('agent-authorization', {});
   await kit.admin(R.base, '/agents/suspend', { id: agent.id });

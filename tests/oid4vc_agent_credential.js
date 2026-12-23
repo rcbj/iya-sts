@@ -33,6 +33,7 @@ const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const agents = require('../common/agents');
 const hosts = require('../common/agent_hosts');
+const holds = require('../common/agent_holds');
 const world = require('./tools/agent_authz_world');
 const accountState = require('../common/account_state');
 const store = require('../xacml/xacml_store');
@@ -132,7 +133,8 @@ function prepare(t) {
       'precondition: an agent, its client and its host',
       JSON.stringify([made, held, host]));
     return { id: made.agent.id, dn: made.agent.dn, client: client,
-             urn: 'urn:uuid:' + made.agent.id };
+             urn: 'urn:uuid:' + made.agent.id,
+             host: host.ok ? host.host.id : '' };
   };
   w.soon = new Date(Date.now() + 1800 * 1000).toISOString();
   w.agent = make(w.owner.dn);
@@ -324,14 +326,19 @@ async function gates(t, w) {
     world.editPolicy(k);
   }
   seen.push(await both());
-  accountState.setDisabled(w.sponsor.name, true, { actor: 'test' });
+  // A hold on its owner's agents. The delegation is somebody else's.
+  const hold = holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+    hosts: [{ id: w.agent.host }] }, 'the-admin');
   seen.push(await both());
-  accountState.setDisabled(w.sponsor.name, false, { actor: 'test' });
-  t.check(JSON.stringify(seen) === JSON.stringify(['issued,issued',
-    'STS-AGENT-0122,STS-AGENT-0122', 'issued,issued',
-    'STS-AGENT-0419,STS-AGENT-0419']),
+  const lifted = await holds.restore({ holdId: hold.hold.id,
+    hosts: [{ id: w.agent.host }] }, 'the-admin');
+  seen.push(await both());
+  t.check(lifted.ok === true && JSON.stringify(seen) ===
+    JSON.stringify(['issued,issued',
+    'STS-AGENT-0433,STS-AGENT-0433', 'issued,issued',
+    'STS-AGENT-0223,issued', 'issued,issued']),
   '2. nor where the agent policies refuse the agent: by the realm\'s ' +
-    'policy, and by a sponsor who is disabled', JSON.stringify(seen));
+    'policy, and by a hold on its owner\'s agents', JSON.stringify(seen));
   log.debug("Leaving gates().");
 }
 
