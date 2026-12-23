@@ -4893,6 +4893,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   list: slot.forward('list'),
+  one: slot.forward('one'),
   act: slot.forward('act'),
   person: slot.forward('person'),
   principal: slot.forward('principal'),

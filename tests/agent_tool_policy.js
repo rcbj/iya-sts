@@ -170,7 +170,7 @@ function denyOn(k, category, id, type, value) {
   bag.functionId = bag.functionId.replace('string-', integer ? 'integer-'
     : 'string-');
   const one = (bag.args || bag.arguments)[0];
-  Object.assign(one, { dataType: type, value: value });
+  Object.assign(one, { type: type, lexical: value });
   world.must(k.store.write(NAME, k.xml.writePolicy(built.policy),
     { enabled: true }), 'policy');
   log.debug('Leaving denyOn().');
