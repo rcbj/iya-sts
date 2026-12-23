@@ -147,6 +147,8 @@ pub struct FamilyDeps {
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    /// What runs a job by hand.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
     /// The realms' signing keys, with their certificates.
     pub certifier: Arc<crate::key_certification::Certifier>,
@@ -404,6 +406,11 @@ pub struct Shared {
     /// Whether an application may have something for a person.
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
+    /// What this realm says of itself as an OpenID4VP Verifier, which its
+    /// Entity Configuration carries: made by one family, asked by another.
+    pub verifier: OnceLock<VerifierMetadata>,
+    /// How a relationship under a Trust Anchor finds its OP.
+    pub(crate) anchored: OnceLock<Arc<dyn Anchored>>,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<Arc<crate::family_oid4vc::wallet::Wallet>>,
     /// The accounts a partner's Shared Signals said are not to be let in
@@ -415,6 +422,27 @@ pub struct Shared {
     /// A partner's Shared Signals, for its relationship's page and acts.
     /// Unset until that family is declared.
     pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
+}
+
+/// `federationVerifierMetadata()` of the ambient realm at a base URL.
+pub type VerifierMetadata =
+    Box<dyn Fn(&str) -> Option<serde_json::Value> + Send + Sync>;
+
+/// `oidfedRp.effectiveRecord()`: the ambient realm's relationship with an
+/// OP that is found through a Trust Chain, its endpoints, its keys and this
+/// realm's client_id as the chain has them now. It waits for other
+/// entities, so it is for a thread that may.
+pub(crate) trait Anchored: Send + Sync {
+    /// `root` is the base URL with no realm's segment.
+    fn effective(
+        &self,
+        rt: &tokio::runtime::Handle,
+        root: &str,
+        record: &sts_federation::record::Record,
+    ) -> Result<
+        sts_federation::record::Record,
+        (sts_core::errors::ErrorCode, String),
+    >;
 }
 
 impl Shared {
@@ -474,6 +502,8 @@ impl Shared {
             engines,
             issuance,
             names: Names::default(),
+            verifier: OnceLock::new(),
+            anchored: OnceLock::new(),
             wallet: OnceLock::new(),
             partner_blocks: OnceLock::new(),
         });
@@ -600,6 +630,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
+        crate::family_oidfed::Oidfed::family(shared.clone()),
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),

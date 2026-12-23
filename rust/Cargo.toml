@@ -69,6 +69,7 @@ members = [
   "crates/sts-gnap",
   "crates/sts-deliveries",
   "crates/sts-ssf",
+  "crates/sts-oidfed",
   "crates/sts-enroll",
   "crates/sts-transactions",
   "crates/sts-trust",
@@ -128,6 +129,7 @@ sts-federation = { path = "crates/sts-federation" }
 sts-gnap = { path = "crates/sts-gnap" }
 sts-deliveries = { path = "crates/sts-deliveries" }
 sts-ssf = { path = "crates/sts-ssf" }
+sts-oidfed = { path = "crates/sts-oidfed" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-trust = { path = "crates/sts-trust" }
 sts-model-pep = { path = "crates/sts-model-pep" }

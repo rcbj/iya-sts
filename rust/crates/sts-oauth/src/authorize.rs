@@ -121,6 +121,8 @@ pub struct AuthorizeAsk {
     /// The id_token_hint's verdict (`req.stsIdTokenHint`): `{ ok, sub,
     /// claims }` or `{ ok: false, why }`.
     pub hint: Option<Json>,
+    /// Where a relying party of an OpenID Federation registers itself.
+    pub federation: crate::federated_registration::Door,
 }
 
 /// The session core's doors the endpoint uses (`sts_authn::Sessions`).
@@ -1571,6 +1573,18 @@ impl AuthorizationEndpoint {
             query_of(&ask.query)
         };
         let client_id = s(input.get("client_id"));
+        // A relying party of a federation registers with its first request.
+        // One that does not is answered here: no address of it is known.
+        if let Err(no) = ask
+            .federation
+            .register(ask, &client_id, &input, false)
+            .await
+        {
+            let mut a =
+                self.refuse(no.code, no.status, &no.error, &no.description);
+            a.set("Cache-Control", "no-store");
+            return a;
+        }
         let client = self.clients.client_config_of(&client_id);
         // authorizeWithClient(): a JWT-secured request is resolved first,
         // and its parameters are the request from here on.
@@ -3688,6 +3702,11 @@ impl AuthorizationEndpoint {
         }
         if client_id.is_empty() {
             return refuse(400, "invalid_request", "A pushed authorization request requires client_id (RFC 9126 section 2.1: \"as a required authorization request parameter, it is similarly required in a pushed authorization request\"), and this one carries none — no client_id parameter, no Authorization: Basic header and no client assertion.", codes::STS_OAUTH_0405);
+        }
+        if let Err(no) =
+            ask.federation.register(ask, &client_id, &body, true).await
+        {
+            return refuse(no.status, &no.error, &no.description, no.code);
         }
         let registered = self.clients.client_config_of(&client_id);
         if !self.mode.issues_to_unregistered_applications()
