@@ -333,9 +333,6 @@ class ProtocolStack {
     // over the directory slot like the five above.
     this.build('common/post_login_policy', require('./post_login_policy'),
                'PostLoginPolicy');
-    // #3028: the agent approval policy, the eighth kind, like the seventh.
-    this.build('common/agent_approval_policy',
-               require('./agent_approval_policy'), 'AgentApprovalPolicy');
     this.build('authn/webauthn_policy', require('../authn/webauthn_policy'),
                'WebauthnPolicy');
     // #105: a registration's attestation statement, verified. A library

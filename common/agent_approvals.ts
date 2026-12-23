@@ -221,19 +221,6 @@ const APPROVAL_ROWS = {
 
 const sharedApprovals = AgentStore.shared<ApprovalRow>(APPROVAL_ROWS);
 
-/**
- * What `mayEndSession()` is asked with. Each is read from this service's own
- * records, and none from the request.
- */
-interface EndSessionFacts {
-  /** The person is one of those the request was put to, and still is. */
-  approver: boolean;
-  /** Their denial of this request is the one just recorded. */
-  denied: boolean;
-  /** The session is the one the request was made in. */
-  sessionOfRequest: boolean;
-}
-
 interface ApprovalDeps {
   log: typeof helpers.log;
   store: AgentStore<ApprovalRow>;
@@ -252,6 +239,8 @@ interface ApprovalDeps {
          resource: string): boolean;
   /** The execution sessions (`agent_sessions.ts`). */
   sessions(): Json;
+  /** Asks the access-control policy (`agent_administration.ts`). */
+  administration(): Json;
   mail(): Json;
   audit(): Json;
   scheduler(): Json;
@@ -344,6 +333,9 @@ class AgentApprovals {
       },
       sessions: function (): Json {
         return require('./agent_sessions');
+      },
+      administration: function (): Json {
+        return require('./agent_administration');
       },
       mail: function (): Json {
         return require('./mail');
@@ -991,18 +983,11 @@ class AgentApprovals {
   // reason in `refused`.
   private answerable(id: unknown, username: string):
       { row: ApprovalRow | null, refused: Json } {
-    const { log, store, now, approvers } = this.deps;
+    const { log, now } = this.deps;
     log.debug("Entering AgentApprovals.answerable().");
-    const who = String(username || '').toLowerCase();
-    const key = typeof id === 'string' && id ? store.keys('id:' + id)[0]
-      : undefined;
-    const row = key ? store.get(key) : null;
-    const wasAsked = !!row && !!who && row.asked.some(function (one) {
-      return one.toLowerCase() === who;
-    });
+    const row = this.rowOf(id);
     let refused: Json = null;
-    if (!row || !wasAsked || !approvers.available(username) ||
-        !this.stillApprover(row, username)) {
+    if (!row || !this.relationsTo(row, username).length) {
       refused = this.refuse(AgentApprovals.CODE_NOT_YOURS, NOT_YOURS);
     } else if (row.state === 'expired' || row.expiresAt <= now()) {
       refused = this.refuse(AgentApprovals.CODE_EXPIRED, EXPIRED);
@@ -1043,7 +1028,7 @@ class AgentApprovals {
   }
 
   /**
-   * Records a person's answer. The caller has checked how they signed in.
+   * Records a person's answer, which `refusalOf()` was asked about first.
    * Denying a request that was approved and not spent withdraws it.
    *
    * @param id - the request
@@ -1051,7 +1036,8 @@ class AgentApprovals {
    * @param approve - true to approve, false to deny
    * @param facts - `amr`, what their session proved, and `standing` where
    *   they let the agent repeat it: `days`, `runs` and `limits`. With
-   *   `endSession`, a denial ends the execution session as well
+   *   `endSession`, a denial ends the execution session as well, where the
+   *   policy permits it to `caller`
    * @returns a promise of `{ ok: true, state, standing }`, with
    *   `sessionEnded` where that was asked, or a refusal
    */
@@ -1117,33 +1103,76 @@ class AgentApprovals {
     }
     const out: Json = { ok: true, state: state, standing: given };
     if (!approve && facts && facts.endSession === true) {
-      out.sessionEnded = this.endSession(written, username);
+      out.sessionEnded = this.endSession(written, username,
+                                         facts.caller);
     }
     log.debug("Leaving AgentApprovals.answer(). " + state);
     return out;
   }
 
   /**
-   * Whether a person who denied a request may end the execution session it
-   * was made in. The one place that decides it.
+   * Asks the access-control policy whether a person may answer a request:
+   * who asks, whether they are one of its approvers now, what became of it,
+   * and how they signed in. `answer()` reads the request again under its
+   * claim, so what was decided here still holds when it is written.
    *
-   * @param facts - what this service's records say
-   * @returns whether they may
+   * @param id - the request
+   * @param caller - who asks, as `agent_administration.ts` describes them
+   * @param act - `approve` or `deny`; denying what was approved is asked as
+   *   `withdraw`
+   * @param signIn - `{ age, limit, classes }` of their session
+   * @returns null when they may, or the refusal, which says nothing about a
+   *   request that is not theirs
    */
-  mayEndSession(facts: EndSessionFacts): boolean {
+  refusalOf(id: unknown, caller: Json, act: 'approve' | 'deny',
+      signIn?: Json): Json {
     const { log } = this.deps;
-    log.debug("Entering AgentApprovals.mayEndSession().");
-    const yes = facts.approver === true && facts.denied === true &&
-      facts.sessionOfRequest === true;
-    log.debug("Leaving AgentApprovals.mayEndSession(). " + yes);
-    return yes;
+    log.debug("Entering AgentApprovals.refusalOf(). " + act);
+    const row = this.rowOf(id);
+    const relations = row ? this.relationsTo(row, caller.name) : [];
+    // What has expired or was answered is nobody's to decide any more, and
+    // only its approvers are told so.
+    const over = relations.length
+      ? this.answerable(id, caller.name).refused : null;
+    const out = over || this.deps.administration().decide({
+      kind: 'agent-approval', id: row ? row.id : '',
+      act: act === 'deny' && row && row.state === 'approved' ? 'withdraw'
+        : act,
+      caller: caller, relations: relations, state: row ? [row.state] : [],
+      approval: row ? row.approval : undefined, signIn: signIn });
+    log.debug("Leaving AgentApprovals.refusalOf(). " + !out);
+    return out;
+  }
+
+  // The request of an id, or null.
+  private rowOf(id: unknown): ApprovalRow | null {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.rowOf().");
+    const key = typeof id === 'string' && id ? store.keys('id:' + id)[0]
+      : undefined;
+    log.debug("Leaving AgentApprovals.rowOf(). " + !!key);
+    return key ? store.get(key) : null;
+  }
+
+  // `approver` for somebody the request was put to, whom the register and
+  // the directory still name.
+  private relationsTo(row: ApprovalRow, username: string): string[] {
+    const { log, approvers } = this.deps;
+    log.debug("Entering AgentApprovals.relationsTo().");
+    const who = String(username || '').toLowerCase();
+    const yes = !!who && row.asked.some(function (one) {
+      return one.toLowerCase() === who;
+    }) && approvers.available(username) && this.stillApprover(row, username);
+    log.debug("Leaving AgentApprovals.relationsTo(). " + yes);
+    return yes ? ['approver'] : [];
   }
 
   // Ends the session of a request that was just denied, and nothing else:
   // the delegation stays, and so does every other session of it. The denial
   // is recorded already and stands whatever happens here. False where the
   // session may still be running.
-  private endSession(row: ApprovalRow, username: string): boolean {
+  private endSession(row: ApprovalRow, username: string, caller: Json):
+      boolean {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.endSession().");
     let code = '';
@@ -1152,19 +1181,15 @@ class AgentApprovals {
       const sessions = this.deps.sessions();
       const held = sessions.get(row.sessionId);
       const session = held && held.ok === true ? held.session : null;
-      const who = username.toLowerCase();
       if (!session) {
         code = AgentApprovals.CODE_NOT_ENDED;
-      } else if (!this.mayEndSession({
-        approver: this.stillApprover(row, username) &&
-          row.asked.some(function (one) {
-            return one.toLowerCase() === who;
-          }),
-        denied: row.answeredBy === username &&
-          (row.state === 'denied' || row.state === 'cancelled'),
-        sessionOfRequest: session.delegationId === row.relationshipId &&
+      } else if (this.deps.administration().decide({
+        kind: 'agent-approval', id: row.id, act: 'endSession',
+        caller: caller, relations: row.answeredBy === username
+          ? this.relationsTo(row, username) : [],
+        state: session.delegationId === row.relationshipId &&
           'urn:uuid:' + session.agentId === row.agentId
-      })) {
+          ? ['session-of-request'] : [] })) {
         code = AgentApprovals.CODE_NOT_ENDED_BY;
       } else {
         const done = session.endedAt ? null : sessions.terminate(session.id);
@@ -1193,14 +1218,14 @@ class AgentApprovals {
   /**
    * What a person who approves a request may let the agent repeat.
    *
-   * @param agentId - the agent
+   * @param request - the request, as `waitingFor()` lists it
    * @returns `{ days, runs, choose }`, or null
    */
-  offer(agentId: string): Json {
+  offer(request: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentApprovals.offer().");
     log.debug("Leaving AgentApprovals.offer().");
-    return this.deps.standing().offer(agentId);
+    return this.deps.standing().offer(request);
   }
 
   // What a person is shown.

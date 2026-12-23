@@ -505,37 +505,6 @@ model AuthenticationPolicy {
 
 @domain(#{
   area: "Policy",
-  entry: "policy.agentApproval",
-  what: "Whether a person may let an agent repeat what they approved."
-})
-model AgentApprovalPolicy {
-  @fromAttr(#{attr: "stsAgentApprovalStanding"})
-  `standing`?: string;
-
-  @fromAttr(#{attr: "stsAgentApprovalPersonChooses"})
-  `personChooses`?: string;
-
-  @fromAttr(#{attr: "stsAgentApprovalAdministratorChooses"})
-  `administratorChooses`?: string;
-
-  @fromAttr(#{attr: "stsAgentApprovalMaxDays"})
-  `maxDays`?: integer;
-
-  @fromAttr(#{attr: "stsAgentApprovalMaxRuns"})
-  `maxRuns`?: integer;
-
-  @fromAttr(#{attr: "stsAgentApprovalEndOnNewError"})
-  `endOnNewError`?: string;
-
-  @fromAttr(#{attr: "stsAgentApprovalEndAtRisk"})
-  `endAtRisk`?: string;
-
-  @fromAttr(#{attr: "description"})
-  `description`?: string[];
-}
-
-@domain(#{
-  area: "Policy",
   entry: "policy.locale",
   what: "Which languages a realm offers."
 })

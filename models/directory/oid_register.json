@@ -887,14 +887,7 @@
   "stsDelegationParent": 1728,
   "stsDelegationDownstream": 1729,
   "stsDelegationApproval": 1730,
-  "stsDelegationNotBefore": 1731,
-  "stsAgentApprovalStanding": 1732,
-  "stsAgentApprovalPersonChooses": 1733,
-  "stsAgentApprovalAdministratorChooses": 1734,
-  "stsAgentApprovalMaxDays": 1735,
-  "stsAgentApprovalMaxRuns": 1736,
-  "stsAgentApprovalEndOnNewError": 1737,
-  "stsAgentApprovalEndAtRisk": 1738
+  "stsDelegationNotBefore": 1731
  },
  "classes": {
   "spiffeAgent": 1,
@@ -925,8 +918,7 @@
   "xacmlPolicy": 23,
   "xacmlPolicyRepository": 27,
   "stsAgent": 28,
-  "stsDelegation": 29,
-  "stsAgentApprovalPolicy": 30
+  "stsDelegation": 29
  },
  "publishedElsewhere": {
   "attributes": [
