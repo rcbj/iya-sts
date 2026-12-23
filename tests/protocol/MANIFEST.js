@@ -1973,6 +1973,11 @@ const JOBS = [
   // Its product realm needs a key-encryption key and a store, as every
   // product and store stack has.
   { file: 'sts_federation_answer_binding.js', browser: false, local: true },
+  // What the registers keep, take and answer: a registered client's
+  // credentials in no stored document, one policy root under ten promotions
+  // at once, ALFA that would lose a rule refused, one device per key, and a
+  // declared wtrealm. Its product realm needs what the job above needs.
+  { file: 'sts_register_rules.js',       browser: false, local: true },
   // #104 (2026-09-23): the deliberate defects and the loosening SPIFFE
   // switches — refused on write in a product realm, and ignored where they
   // are read once a realm holding them is switched to product (the ID
