@@ -1071,7 +1071,7 @@ class AccessTokenRefused extends Error {
 }
 
 const AGENT_UNDELEGATED = 'This client is an agent\'s own. It is issued ' +
-  'a token for a person only on a delegation from that person.';
+  'a token for a person by a grant that reads their delegation to it.';
 
 // A refusal by one of the two REFRESH TOKEN sender-constraint settings (#34,
 // 2026-09-15), carried the same way and for the same reason. It is thrown from
@@ -9043,7 +9043,8 @@ class OAuth2Server {
    * host store does not return is that refusal.
    *
    * @param input - `kind` (`wag`, `id-jag` or `person`), `clientId`, `parties`,
-   *   `delegators`, `subject`, `scope`, `audiences`, `holderJkt`,
+   *   `delegators`, `subject`, `scope`, `audiences`, `resources` (those of
+   *   the audiences the request named as an RFC 8707 resource), `holderJkt`,
    *   `holderRequired`, `nbf`, `iat`, and the `agentSession` the request
    *   named. A `hostId` member is ignored
    * @param hostId - the accepted host id, or omitted so the client's
@@ -9080,6 +9081,15 @@ class OAuth2Server {
       if (body.kind === 'person' && relationship && !audiences.length &&
           (relationship.audiences || []).length === 1) {
         audiences = relationship.audiences;
+      }
+      // An RFC 8707 resource is held to the delegation's resources AND, as
+      // the token's audience, to its audiences, as in an exchange.
+      if (body.resources && body.resources.length && relationship) {
+        const allowed = relationship.resources || [];
+        audiences = audiences.filter(function (one: string): boolean {
+          return body.resources.indexOf(one) < 0 ||
+            allowed.indexOf(one) >= 0;
+        });
       }
       if (body.approvalSettled !== true && relationship &&
           require('../common/agent_approvals').requiresApproval(
@@ -9215,6 +9225,12 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.agentPersonGrant(). No agent.");
       return { refused: false, options: {} };
     }
+    const undelegated = require('./agent_renewal').personRefusal(
+      input.clientId, input.username);
+    if (undelegated) {
+      log.debug("Leaving OAuth2Server.agentPersonGrant(). No delegation.");
+      return { refused: true, ...undelegated };
+    }
     // A delegation has no authorization details, so none are inside one.
     const granted = input.details && input.details.length
       ? { refused: true, code: 'STS-AGENT-0106',
@@ -9227,6 +9243,7 @@ class OAuth2Server {
         subject: input.username,
         scope: input.scope,
         audiences: input.resources,
+        resources: input.resources,
         holderJkt: input.jkt,
         holderRequired: !!input.jkt,
         agentSession: input.agentSession
@@ -14841,6 +14858,20 @@ class OAuth2Server {
       // honoured whatever the person then answers about scopes.
       // -------------------------------------------------------------------
       authn.notePresented(session, 'OAuth 2.0 / OIDC', req, q.client_id);
+      // AN AGENT'S OWN CLIENT, AND A PERSON WHO DELEGATED NOTHING TO IT
+      // (#3028): refused here, where the person is first known, so that no
+      // consent is asked for and no code is issued. The token endpoint asks
+      // again. (The fine-grained block below argues `access_denied`.)
+      const undelegated = require('./agent_renewal').personRefusal(
+        String(q.client_id || ''),
+        String((session.user || {}).username || ''));
+      if (undelegated) {
+        errorCodes.mark(res, undelegated.code);
+        log.debug("Leaving OAuth2Server.authorizeRequest(). No delegation " +
+                  "to the agent.");
+        // error-code: none — marked above with the refusal's own code
+        return fail('access_denied', undelegated.sentence);
+      }
       // -------------------------------------------------------------------
       // FINE-GRAINED AUTHORIZATION (#564, P3), BEFORE THE CONSENT BLOCK.
       //
@@ -20583,6 +20614,7 @@ class OAuth2Server {
         agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
+        resources: requestedResources,
         holderJkt: dpopJkt,
         holderRequired: !!dpopJkt,
         nbf: checked.claims ? checked.claims.nbf : undefined,
@@ -20853,6 +20885,7 @@ class OAuth2Server {
         agentSession: body.agent_session,
         scope: checked.scope,
         audiences: requestedResources,
+        resources: requestedResources,
         holderJkt: dpopJkt,
         holderRequired: !!dpopJkt
       });

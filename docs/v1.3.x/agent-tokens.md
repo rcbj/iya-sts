@@ -75,11 +75,12 @@ refresh.
 
 A person can sign in to an agent's own client: with the authorization code
 flow, the device grant or CIBA. **Signing in and consenting are not
-a delegation.** The token endpoint asks for the person's delegation to that
-agent and issues what an exchange of the person's token would have: the
-overlap, with the same claims. Without a delegation the request is refused,
-and a device code or CIBA request can be used once there is one. An
-authorization code cannot: it is spent when it is presented.
+a delegation.** Without a live delegation from that person to that agent the
+request is refused as soon as the person is known, before they are asked for
+consent. The token endpoint asks again, and so does each refresh.
+
+With a delegation the token is what an exchange of the person's token would
+have been: the overlap, with the same claims.
 
 `authorization_details` are refused, because a delegation has none. A
 delegation with one audience needs no `resource` in the request. The

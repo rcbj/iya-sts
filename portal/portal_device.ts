@@ -235,6 +235,15 @@ class PortalDevice {
         'No device is waiting with that code. It may have expired: start ' +
         'again on the device.', { view: this.view(typed, null) });
     }
+    // An agent's own client this person delegated nothing to (#3028) is not
+    // drawn for approval.
+    const undelegated = require('../oauth-oidc/agent_renewal').personRefusal(
+      String(record.clientId || ''), caller.username);
+    if (undelegated) {
+      log.debug("Leaving PortalDevice.getView(). No delegation.");
+      return ctx.refuse(res, HttpStatus.FORBIDDEN, undelegated.code,
+                        undelegated.sentence);
+    }
     log.debug("Leaving PortalDevice.getView(). The request.");
     return ctx.json(res, 200, this.view(typed, record));
   }
@@ -289,6 +298,11 @@ class PortalDevice {
         return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
                           'STS-OAUTH-1033', answered.why,
                           { view: this.view('', null) });
+      }
+      if (answered.errorCode === 'STS-AGENT-0398') {
+        log.debug("Leaving PortalDevice.answer(). No delegation.");
+        return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0398',
+                          answered.why);
       }
       log.debug("Leaving PortalDevice.answer(). Refused.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0095', answered.why,

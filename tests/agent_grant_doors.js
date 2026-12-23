@@ -29,8 +29,9 @@
 //    and introspection. Revoking a token stays possible.
 // 5. A PERSON'S GRANT TO AN AGENT'S OWN CLIENT, by authorization code,
 //    device code and CIBA, polled or pushed: signing in and consenting is
-//    no delegation, so it is refused without one and spends no device code
-//    or CIBA request. With one it is what an exchange would have issued, and
+//    no delegation, so the person is stopped before they are asked, and
+//    what they approved gets nothing once the delegation is gone, spending
+//    no device code or CIBA request. With one it is what an exchange would have issued, and
 //    its refresh stops with the delegation. No token comes from the
 //    authorization endpoint, and a password or an ordinary client's
 //    refresh token gets the agent nothing. An agent HOST's client is no
@@ -427,6 +428,7 @@ function childMain() {
 
     // --- 4. The client credential, at every endpoint that asks for one.
     const stopped = agentOf('stopped');
+    delegate(stopped);
     const back = 'https://client.example/' + stopped.client;
     const secret = { client_id: stopped.client,
       client_secret: 'secret-' + stopped.client };
@@ -500,13 +502,19 @@ function childMain() {
     const BOTH = 'openid ' + READ + ' ' + WRITE;
     const proved = { acr: '1', amr: ['pwd'],
                      authTime: Math.floor(Date.now() / 1000) };
-    // Each gives a function that redeems what the person approved.
+    // Each gives a function that redeems what the person approved, or the
+    // text they were refused with.
     const approved = {
       'an authorization code': async function (client) {
         const to = 'https://client.example/' + client;
-        const got = await chain.authorizationCode('http://127.0.0.1:' + port,
-          { clientId: client, redirectUri: to, username: ALICE,
-            password: 'x', scope: BOTH, extra: { resource: AUDIENCE } });
+        let got = null;
+        try {
+          got = await chain.authorizationCode('http://127.0.0.1:' + port,
+            { clientId: client, redirectUri: to, username: ALICE,
+              password: 'x', scope: BOTH, extra: { resource: AUDIENCE } });
+        } catch (e) {
+          return String((e && e.message) || e);
+        }
         return function () {
           return as(client, { grant_type: 'authorization_code',
             code: got.code, code_verifier: got.verifier, redirect_uri: to });
@@ -518,8 +526,9 @@ function childMain() {
             scope: BOTH, resource: AUDIENCE });
         const said = await device.answer(begun.json.user_code, ALICE, true,
           proved);
-        note(said.ok === true, 'fixture: the device code is approved',
-          begun.text + JSON.stringify(said.why));
+        if (said.ok !== true) {
+          return said.errorCode + ' access_denied ' + said.why;
+        }
         return function () {
           return as(client, { grant_type: DEVICE,
             device_code: begun.json.device_code });
@@ -529,6 +538,9 @@ function childMain() {
         const begun = await send('POST', '/oauth2/bc-authorize',
           { client_id: client, client_secret: 'secret-' + client,
             scope: BOTH, login_hint: ALICE });
+        if (!begun.json.auth_req_id) {
+          return begun.text;
+        }
         const said = await ciba.answer(begun.json.auth_req_id, ALICE, true,
           proved);
         note(said.ok === true, 'fixture: the CIBA request is approved',
@@ -564,10 +576,19 @@ function childMain() {
       note(plainly.status === 200 && !claimsOf(plainly).relationshipId,
         '5. ' + name + ': an ordinary client is served as before',
         brief(plainly));
+      const before398 = coded('STS-AGENT-0398');
+      const stoppedAt = await approved[name](own.client);
+      note(/access_denied/.test(String(stoppedAt)) &&
+        (name === 'a device code' ||
+          coded('STS-AGENT-0398') === before398 + 1),
+      '5. ' + name + ': the person is stopped without a delegation',
+      String(stoppedAt));
+      const passing = delegate(own);
       const redeem = await approved[name](own.client);
+      delegations.revoke(passing);
       const none = await redeem();
       note(refusedAs(none, 400, 'invalid_grant'), '5. ' + name +
-        ': approved, and refused without a delegation', brief(none));
+        ': approved, and refused once the delegation is gone', brief(none));
       const held = delegate(own);
       alice = await personToken();
       const model = claimsOf(await exchange(own.client, 'access_token'));
@@ -616,12 +637,14 @@ function childMain() {
         : real.call(credentials, operation, args);
     };
     const unread = [await pushed(own.client), await pushed(plain)];
+    const unasked = require(ROOT_DIR + '/oauth-oidc/agent_renewal')
+      .personRefusal(plain, ALICE);
     const asked503 = await as(plain, { grant_type: 'client_credentials',
       scope: READ });
     credentials.agentStore = real;
     note(unread.every(function (one) {
       return !!one.why && !one.claims.sub;
-    }) && asked503.status === 503, '5. a register that cannot be read ' +
+    }) && asked503.status === 503 && !!unasked, '5. a register that cannot be read ' +
       'issues nothing, pushed or asked for',
     JSON.stringify(unread) + brief(asked503));
 
@@ -634,6 +657,19 @@ function childMain() {
         [{ type: 'payment' }] }, priced)).code === 'STS-AGENT-0106',
     '5. authorization_details are in no delegation, and are refused',
     JSON.stringify(engine.agentPersonGrant(priced)));
+    // A resource is held to the delegation's resources in every grant.
+    const unlisted = agentOf('unlisted');
+    delegate(unlisted, { resources: [] });
+    alice = await personToken();
+    const byDoor = [await exchange(unlisted.client, 'access_token'),
+      await bearer['RFC 7523'](unlisted.client),
+      await bearer['RFC 7522'](unlisted.client),
+      await (await approved['a device code'](unlisted.client))()];
+    note(byDoor.every(function (one) {
+      return one.status === 400 && !one.json.access_token;
+    }), '5. a resource the delegation does not list is refused by an ' +
+      'exchange, an assertion grant and a person\'s grant alike',
+    byDoor.map(brief).join(' | '));
     // The delegation made for the push still stands: these are refused for
     // what they are.
     const front = await send('GET', '/oauth2/authorize?' +
@@ -647,7 +683,7 @@ function childMain() {
     const typed = await as(own.client, { grant_type: 'password',
       username: ALICE, password: 'x', scope: READ, resource: AUDIENCE });
     note(refusedAs(typed, 400, 'invalid_grant') &&
-      coded('STS-AGENT-0398') === 1, '5. nor for the person\'s password',
+      /their delegation/.test(typed.text), '5. nor for the person\'s password',
     brief(typed));
     const later = clientOf('later');
     const early = await (await approved['an authorization code'](later))();

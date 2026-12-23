@@ -7002,7 +7002,9 @@ person asks one of the two.
 **A person's own grant to an agent's client is an exchange in effect.** The
 code, device and CIBA grants, and `cibaPushTokens()`, ask
 `agentPersonGrant()` before they spend what they redeem; consent is not a
-delegation. `refuseUndelegated()` in `issue()` is the backstop: a grant that
+delegation. `AgentRenewal.personRefusal()` stops the person earlier (rcbj,
+2026-12-23): at the authorization endpoint above consent, on the device page
+and its approval, and at `bc-authorize`. `refuseUndelegated()` in `issue()` is the backstop: a grant that
 names no relationship mints an agent's client nothing but its own
 client-credentials token, so a new grant is refused until it asks.
 

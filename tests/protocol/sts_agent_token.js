@@ -33,7 +33,8 @@
 //    exchange and the refresh. The same agent for Bob is still served, and
 //    so is an agent of Alice's at another host.
 // 12. The person signs in to an agent's own client. Without a delegation
-//    the code, the device code and the CIBA request get nothing; with one
+//    they are stopped before they are asked, by code, PAR, device code and
+//    CIBA, and what they approved gets nothing once it is revoked. With one
 //    each token is what an exchange would issue, and introspects as
 //    inactive once the delegation is revoked. The authorization endpoint
 //    issues no token itself. An agent's own token is no subject token.
@@ -553,10 +554,67 @@ async function ownClient() {
   const portal = await portalSignin.signInToThePortal(BASE, ALICE, null,
     { password: PASSWORD });
   const invalid = refusal(HttpStatus.BAD_REQUEST, 'invalid_grant');
+  const own = { client_id: agent.client, client_secret:
+    secrets[agent.client], scope: 'openid ' + READ };
+  const post = function (path, form) {
+    return kit.call('POST', BASE + path,
+      new URLSearchParams(Object.assign({}, own, form)));
+  };
+  const refusedAt = async function (extra) {
+    let said = '';
+    try {
+      await chain.authorizationCode(BASE, { clientId: agent.client,
+        redirectUri: redirectUri, username: ALICE, password: PASSWORD,
+        scope: own.scope, extra: extra });
+    } catch (e) {
+      log.debug('Caught in refusedAt(): ' + e.message);
+      said = e.message;
+    }
+    return { status: HttpStatus.FORBIDDEN, json: {}, text: said };
+  };
+  const pair = registry.pkce();
+  const par = await post('/oauth2/par', { response_type: 'code',
+    redirect_uri: redirectUri, state: 's', code_challenge: pair.challenge,
+    code_challenge_method: pair.method });
+  const shown = await post('/oauth2/device_authorization', {});
+  const stops = {
+    'a code': function () {
+      return refusedAt({});
+    },
+    'a pushed request': function () {
+      return refusedAt({ request_uri: par.json.request_uri });
+    },
+    'the device page': function () {
+      return portal.page('/portal/device',
+        { user_code: shown.json.user_code });
+    },
+    'a device approval': function () {
+      return portal.act('/portal/device',
+        { action: 'approve', user_code: shown.json.user_code });
+    },
+    'a CIBA request': function () {
+      return post('/oauth2/bc-authorize', { login_hint: ALICE });
+    }
+  };
+  for (const name of Object.keys(stops)) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0398', async function () {
+      const r = await stops[name]();
+      return { status: r.status, json: r.json || {},
+               text: String(r.text || JSON.stringify(r.json)) };
+    }, function (r) {
+      return r.status === HttpStatus.FORBIDDEN &&
+        (/^\{/.test(r.text) || /access_denied/.test(r.text));
+    });
+    job.check('12. stopped with no delegation: ' + name, function () {});
+  }
+  const passing = await kit.delegate(BASE, world.alice, agent.urn,
+    world.alice, { scopes: [READ], heldScopes: [READ],
+      audiences: [AUDIENCE] });
   const before = await approvedBy(portal, agent.client, redirectUri);
+  await kit.admin(BASE, '/agent-delegations/revoke', { id: passing.id });
   for (const name of Object.keys(before)) {
     const r = await token(agent.client, before[name]);
-    job.check('12. approved, and refused with no delegation: the ' + name,
+    job.check('12. approved, and refused once it is revoked: the ' + name,
       function () {
         assert.ok(invalid(r), r.status + ' ' + r.text.slice(0, 300));
       });
@@ -687,7 +745,7 @@ async function main() {
   await ownClient();
   await many();
   await stopped();
-  assert.ok(job.checks >= 39, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 44, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

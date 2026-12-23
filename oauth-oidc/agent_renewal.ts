@@ -27,6 +27,11 @@
 // leaves out what is about renewing: the client, an approval that was
 // spent, and a restriction hold, which stops new tokens.
 //
+// `personRefusal()` IS THE FIRST QUESTION OF A PERSON'S OWN GRANT to an
+// agent's client (rcbj, 2026-12-23): is there a live delegation from them to
+// it. It is asked as soon as the person is known, before consent is drawn,
+// and again where the token is issued.
+//
 // A session nobody holds is one that ended and was swept, or was never
 // opened here. Both refuse.
 // ---------------------------------------------------------------------------
@@ -39,6 +44,9 @@ type Json = any;
 const { log } = helpers;
 
 const NO_ROOT = 'The delegation does not say whom the agent acts for.';
+
+const UNDELEGATED = 'This client is an agent\'s own. It may act for a ' +
+  'person only on a delegation from that person.';
 
 const OUTSIDE = 'The delegation this token was issued on no longer covers ' +
   'its renewal.';
@@ -112,6 +120,39 @@ class AgentRenewal {
     }
     log.debug("Leaving AgentRenewal.ended(). " + !!refused);
     return refused ? 'STS-AGENT-0395' : null;
+  }
+
+  /**
+   * Why a person may not sign in to, or approve, this client, or null. An
+   * ordinary client is never refused. An agent's needs a live delegation
+   * from this person to that agent, and a register that cannot be read
+   * refuses.
+   *
+   * @param clientId - the client the request names
+   * @param username - the person
+   * @returns `{ code, sentence }`, or null
+   */
+  static personRefusal(clientId: string, username: string):
+      { code: string, sentence: string } | null {
+    log.debug("Entering AgentRenewal.personRefusal().");
+    let allowed = false;
+    try {
+      const owner = require('../common/agents').agentForOauthClient(clientId);
+      allowed = !!owner && owner.ok === true && !owner.agentId;
+      if (!allowed && owner && owner.agentId && username) {
+        const person = require('../common/delegation_policy')
+          .canonicalParty(username, false);
+        const hop = person ? require('../common/agent_delegations')
+          .live(String(person), String(owner.agentId)) : null;
+        allowed = !!hop && hop.ok === true;
+      }
+    } catch (e) {
+      log.debug("Caught in AgentRenewal.personRefusal(): " +
+        ((e && (e as Error).message) || e));
+      allowed = false;
+    }
+    log.debug("Leaving AgentRenewal.personRefusal(). " + allowed);
+    return allowed ? null : { code: 'STS-AGENT-0398', sentence: UNDELEGATED };
   }
 
   /**

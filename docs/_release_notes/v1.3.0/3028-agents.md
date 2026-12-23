@@ -39,8 +39,9 @@ as its own OAuth client needs a live delegation whatever `actor_token` it
 sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
 assertion, a workload grant, an identity assertion, a GNAP derivation and a
 WS-Trust request included. A refresh token and a GNAP rotation are decided
-on the delegation again. A person who signs in to an agent's own client gives
-it nothing without a delegation, and with one the token names the agent.
+on the delegation again. **A person cannot sign in to an agent's own client
+without a delegation to that agent**, by authorization code, device grant or
+CIBA; with one the token names the agent.
 **An OAuth client credential that was never
 activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.

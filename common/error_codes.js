@@ -26435,9 +26435,10 @@ const CODES = [
       'be asked for that person (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0398',
-    summary: 'An agent\'s own OAuth client asked for a person\'s token, or ' +
-      'a refresh of one, by a grant that named no delegation from that ' +
-      'person (#3028).',
+    summary: 'A person signed in to, or was asked to approve, an agent\'s ' +
+      'own OAuth client, or it asked for that person\'s token, with no ' +
+      'live delegation from that person to the agent, or with a register ' +
+      'that could not be read (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0399',
     summary: 'An agent\'s own OAuth client asked the authorization endpoint ' +
