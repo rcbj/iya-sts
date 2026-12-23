@@ -375,6 +375,16 @@ async function whoSays(w) {
     assert.strictEqual(made.status, HttpStatus.FORBIDDEN,
                        made.text.slice(0, 300));
   });
+  const reader = await machine('admin:read');
+  for (const act of ['assess', 'compromise', 'clearCompromise']) {
+    const r = await post('/agent-risk/' + act,
+      Object.assign({ agent: fresh.id }, act === 'assess' ? { score: 1 } : {}),
+      reader);
+    job.check('11. ' + act + ' needs admin:write', function () {
+      assert.strictEqual(r.status, HttpStatus.FORBIDDEN,
+                         r.text.slice(0, 300));
+    });
+  }
   await overTheSocket(fresh);
 
   // Admin Write's own policy does not take the refusal away.
@@ -501,7 +511,7 @@ async function test() {
   for (const one of made) {
     await kit.admin(BASE, '/agents/terminate', { id: one.id });
   }
-  assert.ok(job.checks >= 45, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 48, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

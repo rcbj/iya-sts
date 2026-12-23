@@ -13428,13 +13428,14 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   const references = ['application', 'group', 'person', 'agent'].reduce(
     function (all, holder) {
       return all.concat(SecurityOperations.referenceAttributes(holder));
-    }, []);
+    }, SecurityOperations.AGENT_ATTRIBUTES.slice());
   const named = types.filter(function (type, n, all) {
     return references.indexOf(type) >= 0 && all.indexOf(type) === n;
   });
   if (named.length) {
     log.debug('Leaving securityNeedOf(). A policy reference.');
-    return 'it writes ' + named.join(', ') + ', which names a policy';
+    return 'it writes ' + named.join(', ') + ', which names a policy ' +
+           'or says what one is told';
   }
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);

@@ -14599,8 +14599,7 @@ class AdminApi {
         const inRealm = tokenRealm === realms.DEFAULT_ID ||
           tokenRealm === realms.currentId();
         if (scopes.indexOf('admin:security') >= 0 && inRealm &&
-            (AdminApi.isSecurityAdminMembers(dn, fields) ||
-             AdminApi.isAgentSecurityField(dn, fields)) &&
+            AdminApi.isSecurityAdminMembers(dn, fields) &&
             holdsNow(SecurityOperations.REGISTER_ROLE)) {
           return true;
         }
@@ -14737,26 +14736,6 @@ class AdminApi {
       answer = false;
     }
     log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). " + answer);
-    return answer;
-  }
-
-  /**
-   * Whether a write changes only what a Security Administrator says of an
-   * agent (`SecurityOperations.AGENT_ATTRIBUTES`), on an entry directly
-   * under this realm's `ou=agents`.
-   *
-   * @param dn - the entry's DN
-   * @param fields - the protected fields the write changes, lower-cased
-   * @returns true when it is exactly that
-   */
-  static isAgentSecurityField(dn: string, fields: string[]): boolean {
-    log.debug("Entering AdminApi.isAgentSecurityField().");
-    const ldap = require('../ldap/ldap_server');
-    const under = ldap.normalizeDn('ou=agents,' + ldap.baseDn());
-    const target = ldap.normalizeDn(String(dn));
-    const answer = fields.length > 0 && target.endsWith(',' + under) &&
-      SecurityOperations.agentAttributesIn(fields).length === fields.length;
-    log.debug("Leaving AdminApi.isAgentSecurityField(). " + answer);
     return answer;
   }
 

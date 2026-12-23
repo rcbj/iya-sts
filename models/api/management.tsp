@@ -54330,7 +54330,7 @@ op `getAgentRisk`(
     `responses`:#{
       `200`:#{`description`:"It is recorded.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
-      `403`:#{`description`:"The caller is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
@@ -54343,7 +54343,7 @@ op `assessAgentRisk`(
   `requestBody/content/application~1json/schema`: AgentRiskAssessBody,
   `responses/200/content/application~1json/schema`: AgentRiskOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
-  `responses/403/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -54358,7 +54358,7 @@ op `assessAgentRisk`(
     `responses`:#{
       `200`:#{`description`:"It is marked.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
-      `403`:#{`description`:"The caller is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
@@ -54371,7 +54371,7 @@ op `markAgentCompromised`(
   `requestBody/content/application~1json/schema`: AgentRiskMarkBody,
   `responses/200/content/application~1json/schema`: AgentRiskOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
-  `responses/403/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
@@ -54386,7 +54386,7 @@ op `markAgentCompromised`(
     `responses`:#{
       `200`:#{`description`:"The mark is off.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
-      `403`:#{`description`:"The caller is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller is not an administrator, or is an agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"It could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
@@ -54399,7 +54399,7 @@ op `clearAgentCompromise`(
   `requestBody/content/application~1json/schema`: AgentRiskMarkBody,
   `responses/200/content/application~1json/schema`: AgentRiskOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
-  `responses/403/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
