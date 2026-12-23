@@ -280,6 +280,12 @@ const JOBS = [
   // It waits a minute. `local: true`: the register is ours. The realm is
   // removed.
   { file: 'sts_agent_approval.js',       browser: false, local: true },
+  // TRANSACTION TOKENS (#3028, section 22): issued to a client bound to an
+  // agent host or named by policy, replaced eight times at the most, and
+  // refused at every door as anything else. The lab's gateway and tool run
+  // on sockets of the job's own. It waits twelve seconds for one to expire.
+  // `local: true`: the token and its rules are ours. The realm is removed.
+  { file: 'sts_agent_txn_token.js',      browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent

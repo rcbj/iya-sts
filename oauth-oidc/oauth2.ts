@@ -14150,6 +14150,13 @@ class OAuth2Server {
                (alg || 'missing') + '), and every ID Token this service ' +
                'issues is signed, so it is not one this service issued.' };
     }
+    // Signed with the same keys, and never an ID Token (#3028).
+    if (helpers.isTransactionToken(hint)) {
+      log.debug("Leaving OAuth2Server.verifyIdTokenHint(). A Transaction " +
+                "Token.");
+      return { ok: false, reason: 'signature',
+               why: 'the id_token_hint is a Transaction Token.' };
+    }
     let verified: Json = null;
     try {
       if (/^(RS|PS)(256|384|512)$/.test(alg)) {
