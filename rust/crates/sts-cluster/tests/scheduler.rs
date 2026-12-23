@@ -25,10 +25,18 @@ use sts_cluster::schedule::{
     Schedules, Scope,
 };
 use sts_cluster::scheduler::{
-    Audit, Claim, ClaimRefused, Claims, Clock, Cluster, Deps, LeaseHandler,
+    Audit, By, Claim, ClaimRefused, Claims, Clock, Cluster, Deps, LeaseHandler,
     Realms, RunRows, Scheduler,
 };
 use sts_core::realm::Realm;
+
+fn by(actor: &str) -> By<'_> {
+    By {
+        actor,
+        via: "/admin/scheduler",
+        channel: "console",
+    }
+}
 
 #[derive(Default)]
 struct World {
@@ -466,22 +474,10 @@ async fn a_manual_run_is_queued_once_and_run_once() {
     let ran = count.load(Ordering::SeqCst);
 
     let first = s
-        .request_run(
-            "test.manual",
-            None,
-            json!({ "x": 1 }),
-            "alice",
-            "/admin/scheduler",
-        )
+        .request_run("test.manual", None, json!({ "x": 1 }), &by("alice"))
         .unwrap();
     let again = s
-        .request_run(
-            "test.manual",
-            None,
-            json!({ "x": 1 }),
-            "alice",
-            "/admin/scheduler",
-        )
+        .request_run("test.manual", None, json!({ "x": 1 }), &by("alice"))
         .unwrap();
     assert!(
         !first.already_queued
@@ -509,15 +505,15 @@ async fn a_manual_run_is_queued_once_and_run_once() {
         r.err().map(|e| e.error_code.as_str())
     };
     assert_eq!(
-        code(s.request_run("test.nosuch", None, Json::Null, "", "")),
+        code(s.request_run("test.nosuch", None, Json::Null, &by(""))),
         Some("STS-SCHED-0004")
     );
     assert_eq!(
-        code(s.request_run("test.offjob", None, Json::Null, "", "")),
+        code(s.request_run("test.offjob", None, Json::Null, &by(""))),
         Some("STS-SCHED-0006")
     );
     assert_eq!(
-        code(s.request_run("test.realm", Some("gone"), Json::Null, "", "")),
+        code(s.request_run("test.realm", Some("gone"), Json::Null, &by(""))),
         Some("STS-SCHED-0012")
     );
 }
@@ -662,7 +658,7 @@ async fn a_step_down_is_obeyed_at_the_next_tick() {
     let s = node(&w, false);
     s.register(ok_job("test.job", 60_000.0, &count)).unwrap();
     lead(&s).await;
-    let answer = s.request_step_down("bob", "/admin/scheduler").unwrap();
+    let answer = s.request_step_down(&by("bob")).unwrap();
     assert!(answer["command"].as_str().unwrap().starts_with("command|"));
     s.tick().await;
     settle(&s).await;

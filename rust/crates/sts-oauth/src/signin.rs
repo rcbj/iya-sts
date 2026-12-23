@@ -28,13 +28,13 @@
 //! single cell, nothing to record). The application's own mechanisms come
 //! through [`MechanismPolicy`], whose default answers what Node answers for
 //! an entry naming none, and the partners through
-//! [`HomeRealms`](sts_authn::home_realms::HomeRealms).
+//! [`HomeRealmsSlot`], and no sign-in is begun while nothing is in it.
 
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::account_sets::encode_uri_component;
-use sts_authn::home_realms::HomeRealms;
+use sts_authn::home_realms::{HomeRealmsSlot, Unasked};
 use sts_authn::ports::Request;
 use sts_authn::Sessions;
 use sts_core::realm_store::RealmMap;
@@ -218,7 +218,7 @@ pub struct PendingSignIns {
     pub pending: RealmMap<Json>,
     pub settings: Arc<Settings>,
     pub mechanisms: Arc<dyn MechanismPolicy>,
-    pub homes: Arc<dyn HomeRealms>,
+    pub homes: Arc<HomeRealmsSlot>,
     pub random_id: Arc<dyn Fn(usize) -> String + Send + Sync>,
     pub now_ms: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
@@ -279,13 +279,13 @@ impl PendingSignIns {
     /// exchange itself; then the application's own list; then the partners
     /// its entry names. What cannot be done is carried as a sentence and
     /// shown: a password box in a partner's place looks just like it working.
-    fn mechanism_for(&self, application: &str) -> Chosen {
+    fn mechanism_for(&self, application: &str) -> Result<Chosen, Unasked> {
         let wanted = application.trim();
         if wanted.is_empty() {
-            return Chosen::of("password", "default");
+            return Ok(Chosen::of("password", "default"));
         }
         let (allowed, usable, problem) = self.declared_for(wanted);
-        if let Some(broker) = self.homes.broker_for(wanted) {
+        if let Some(broker) = self.homes.broker_for(wanted)? {
             tracing::info!(
                 "authn: the federation relationship \"{}\" says this sign-in \
                  is \"{}\". {}",
@@ -297,13 +297,13 @@ impl PendingSignIns {
                 "" => "password",
                 known => known,
             };
-            return Chosen {
+            return Ok(Chosen {
                 via: broker.via,
                 problem: broker.problem,
                 allowed,
                 federation: broker.onward.unwrap_or(Json::Null),
                 ..Chosen::of(mechanism, "relationship")
-            };
+            });
         }
         let mut chosen = Chosen {
             problem,
@@ -317,18 +317,18 @@ impl PendingSignIns {
             // button on it, for the person is choosing between it and the
             // rest.
             [_, _, ..] => {
-                let partners = usable
-                    .iter()
-                    .any(|one| one == "federation")
-                    .then(|| self.homes.partners_of(wanted))
-                    .flatten();
+                let asked = usable.iter().any(|one| one == "federation");
+                let partners = match asked {
+                    true => self.homes.partners_of(wanted)?,
+                    false => None,
+                };
                 if let Some(mut partners) = partners {
                     partners["auto"] = json!(false);
                     chosen.federation = partners;
                 }
             }
             only => {
-                if let Some(home) = self.homes.partners_of(wanted) {
+                if let Some(home) = self.homes.partners_of(wanted)? {
                     let own = home["problem"].as_str().unwrap_or("");
                     if !own.is_empty() {
                         chosen.problem = own.to_string();
@@ -347,15 +347,22 @@ impl PendingSignIns {
                 }
             }
         }
-        chosen
+        Ok(chosen)
     }
 
     /// Where a sign-in goes that a partner makes: no record is written, for
     /// the browser comes back to the partner's own door, which finishes it.
-    fn partner_for(&self, opts: &Begin, chosen: &Chosen) -> Option<String> {
+    fn partner_for(
+        &self,
+        opts: &Begin,
+        chosen: &Chosen,
+    ) -> Result<Option<String>, Unasked> {
         let (id, why) = match chosen.straight_to() {
             Some(id) => (id.to_string(), "configured"),
-            None => (self.homes.home_realm(&opts.domain_hint)?, "domain_hint"),
+            None => match self.homes.home_realm(&opts.domain_hint)? {
+                Some(id) => (id, "domain_hint"),
+                None => return Ok(None),
+            },
         };
         let problems = &chosen.federation["problems"];
         tracing::info!(
@@ -363,12 +370,12 @@ impl PendingSignIns {
             via = %chosen.via, %problems,
             "authn: this sign-in goes straight to a partner"
         );
-        Some(format!(
+        Ok(Some(format!(
             "{PARTNER_PATH}/{}?returnTo={}&application={}",
             encode_uri_component(&id),
             encode_uri_component(&opts.return_to),
             encode_uri_component(&opts.application)
-        ))
+        )))
     }
 
     /// `beginAuthenticationHere(opts)`.
@@ -384,8 +391,11 @@ impl PendingSignIns {
                 return_to
             ));
         }
-        let chosen = self.mechanism_for(&opts.application);
-        if let Some(partner) = self.partner_for(opts, &chosen) {
+        let unasked = |no: Unasked| no.to_string();
+        let chosen = self.mechanism_for(&opts.application).map_err(unasked)?;
+        if let Some(partner) =
+            self.partner_for(opts, &chosen).map_err(unasked)?
+        {
             return Ok((partner, None));
         }
         let choosing = chosen.choosing();

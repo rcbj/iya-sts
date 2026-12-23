@@ -25,11 +25,13 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::stack::Stack;
 
 mod client_tests;
+mod connected_tests;
 mod console_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
 mod people_tests;
+mod profile_tests;
 mod saml_tests;
 mod slo_tests;
 mod told_tests;
@@ -156,12 +158,25 @@ impl Browser {
         to: &str,
         form: &str,
     ) -> Answer {
+        self.send_with(run, method, to, form, &[]).await
+    }
+
+    async fn send_with(
+        &mut self,
+        run: &Run,
+        method: &str,
+        to: &str,
+        form: &str,
+        more: &[(&str, &str)],
+    ) -> Answer {
+        let more: String =
+            more.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
         let cookies: Vec<String> =
             self.0.iter().map(|(n, v)| format!("{n}={v}")).collect();
         let text = format!(
             "{method} {to} HTTP/1.1\r\nHost: sts.example\r\nConnection: \
              close\r\nCookie: {}\r\nContent-Type: \
-             application/{}\r\nContent-Length: {}\r\n\r\n{form}",
+             application/{}\r\n{more}Content-Length: {}\r\n\r\n{form}",
             cookies.join("; "),
             match form.starts_with('{') {
                 true => "json",
@@ -245,7 +260,11 @@ impl Run {
             ] },
         });
         for (group, values) in more.as_object().unwrap() {
-            for (name, value) in values.as_object().unwrap() {
+            let Some(values) = values.as_object() else {
+                operator[group] = values.clone();
+                continue;
+            };
+            for (name, value) in values {
                 operator[group][name] = value.clone();
             }
         }
@@ -636,7 +655,7 @@ async fn at_once(units: bool) {
         let run = run.clone();
         tokio::spawn(async move {
             let done = browser.ask(&run, "GET", &back).await;
-            (done.status, done.session().is_some())
+            (done.status, done.session().is_some(), done.text)
         })
     };
     let all: Vec<_> = (0..SENT)
@@ -644,7 +663,7 @@ async fn at_once(units: bool) {
         .collect();
     let mut signed_in = 0;
     for done in all {
-        let (status, session) = done.await.unwrap();
+        let (status, session, _) = done.await.unwrap();
         assert_eq!(status == 303, session, "{status}");
         signed_in += usize::from(session);
     }
@@ -662,7 +681,8 @@ async fn at_once(units: bool) {
         all.push(one(browser, run.back("", &sent, &code)));
     }
     for done in all {
-        assert_eq!(done.await.unwrap(), (303, true));
+        let (status, session, text) = done.await.unwrap();
+        assert_eq!((status, session), (303, true), "{text}");
     }
     assert_eq!(run.linked("default").len(), 2);
     assert_eq!(run.noted("fedAuthentications"), (SENT + 1).to_string());

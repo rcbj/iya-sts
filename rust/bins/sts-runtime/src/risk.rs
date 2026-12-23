@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use axum::http::Method;
 use serde_json::{json, Value as Json};
-use sts_cluster::scheduler::Scheduler;
+use sts_cluster::scheduler::{By, Scheduler};
 use sts_core::mode::Mode;
 use sts_core::realm::RealmRegistry;
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -196,7 +196,12 @@ impl Around {
         else {
             return;
         };
-        let asked = scheduler.request_run(job, None, Json::Null, "system", why);
+        let by = By {
+            actor: "system",
+            via: why,
+            channel: "internal",
+        };
+        let asked = scheduler.request_run(job, None, Json::Null, &by);
         if let Err(no) = asked {
             tracing::warn!("risk: {job} was not asked for: {}", no.why);
         }

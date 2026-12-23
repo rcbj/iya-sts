@@ -94,7 +94,16 @@ impl Federation {
             loop {
                 match claims.claim(CLAIM, id, &here, CLAIM_MS).await {
                     Ok(claim) => return Ok(claim),
-                    Err(ClaimRefused::Store(why)) => return Err(why),
+                    Err(ClaimRefused::Store(why)) => {
+                        // An answer carries what this says, and not what the
+                        // store did.
+                        tracing::error!(
+                            "{}federation: whether another node is writing \
+                             somebody could not be asked: {why}",
+                            tag(codes::STS_CLUSTER_0013)
+                        );
+                        return Err("the store could not be asked".to_string());
+                    }
                     Err(ClaimRefused::Held) if Instant::now() >= until => {
                         return Err("another node is still busy".to_string());
                     }

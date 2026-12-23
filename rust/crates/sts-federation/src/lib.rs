@@ -13,6 +13,8 @@
 //! | [`secrets`] | this service's credentials at a partner |
 //! | [`register`] | `create()`, `update()`, `remove()` |
 //! | [`usage`] | `recordUse()`, `recordFailure()` |
+//! | [`graph`] | `federation_graph.ts` |
+//! | [`drawing`] | `web_federation_diagram.ts` |
 //! | [`links`] | `federation_links.ts` |
 //! | [`map`], [`unmapped`] | `federation_map.ts` |
 //! | [`subject`] | `subjectDecision()` of `federation_sp.ts` |
@@ -24,6 +26,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod drawing;
+pub mod graph;
 pub mod links;
 pub mod map;
 pub mod pattern;

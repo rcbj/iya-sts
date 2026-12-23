@@ -14,12 +14,11 @@ use sts_core::errors::{self, codes};
 use sts_core::log::tag;
 use sts_core::time::now_ms_f64;
 use sts_crypto::{b64, random, secrets};
-use sts_directory::funnel;
 use sts_federation::map::{map_incoming, Incoming};
 use sts_federation::record::Record;
 use sts_federation::relying::client::Held;
 use sts_federation::relying::flow::{self, Flow};
-use sts_federation::relying::sign_in::{self, SignIn};
+use sts_federation::relying::sign_in::{self, SignIn, Signer};
 use sts_federation::relying::{bag_rows, Refused, Said};
 use sts_federation::subject::{self, Decision, How};
 use sts_federation::surface;
@@ -34,17 +33,26 @@ use super::{answer, failed, Step, Turn};
 /// How a sign-in here that links an account names itself.
 const LINK_VIA: &str = "Federation link";
 /// The cookie that says which browser is linking.
-const LINK_COOKIE: &str = "sts_fed_link";
+pub(super) const LINK_COOKIE: &str = "sts_fed_link";
 /// What the application register calls a partner.
 const PARTNER_KIND: &str = "federation-identity-provider";
 
-fn said(key: &'static str) -> Said {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn said(key: &'static str) -> Said {
     Said::Message(key, Vec::new())
 }
 
-fn told(key: &'static str, params: &[(&'static str, &str)]) -> Said {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn told(key: &'static str, params: &[(&'static str, &str)]) -> Said {
     let params = params.iter().map(|(n, v)| (*n, json!(v))).collect();
     Said::Message(key, params)
+}
+
+/// What became of a sign-in that was let through.
+enum Begun {
+    Session(Json),
+    /// What the person is asked for before they are made.
+    Lacks(Vec<String>),
 }
 
 impl Turn<'_> {
@@ -77,12 +85,11 @@ impl Turn<'_> {
                  answered with an earlier authentication.",
             ));
         }
-        if result.connect.is_some() {
-            return Err(failed(
-                "linking from the portal is not served by this runtime yet",
-            ));
+        // A provider connected from the portal signs nobody in.
+        if let Some(asked) = result.connect.clone() {
+            return self.finish_connect(record, &result, &asked);
         }
-        let mapped = self.mapped(record, &result);
+        let mut mapped = self.mapped(record, &result);
         self.fed.stores.note_unmapped(record.id(), &mapped.unmapped);
         if mapped.who.username.is_empty() {
             let mut no = sign_in::unnamed(record, &result);
@@ -93,26 +100,56 @@ impl Turn<'_> {
         // decided and written: a cap is counted, and a link looked for,
         // before somebody is made.
         let turn = self.fed.shared.door.turn();
-        let mut decision = self.decided(record, &result, &mapped)?;
+        let first = self.decide(record, &result, &mapped);
         // And at every other node, where somebody is to be made or linked.
-        let mut alone = None;
-        if decision.create || decision.how == How::Matched {
-            alone = Some(self.alone(record)?);
-            decision = self.decided(record, &result, &mapped)?;
-        }
+        // A refusal is asked again too: the directory is read more than once
+        // to decide, and whoever was made in between had no link yet and a
+        // name that was taken.
+        let settled = |one: &Decision| !one.create && one.how != How::Matched;
+        let (alone, decision) = match first {
+            Ok(one) if settled(&one) => (None, one),
+            _ => {
+                let alone = self.alone(record)?;
+                (Some(alone), self.decided(record, &result, &mapped)?)
+            }
+        };
         if decision.how == How::Confirm {
             drop(turn);
             return self.begin_linking(record, result, &decision);
         }
-        let session = self.session(record, &result, &mapped, &decision)?;
+        // What the partner did not send and the realm requires of everybody
+        // is asked of the person first, once.
+        if let Some(given) = result.supplied(&decision) {
+            super::profile::with_supplied(&mut mapped, given);
+        }
+        let begun = self.session(record, &result, &mapped, &decision)?;
         drop(alone);
         drop(turn);
-        self.signed_in(record, &result, &mapped, &decision, &session)
+        self.began(record, result, &mapped, &decision, begun)
+    }
+
+    fn began(
+        &mut self,
+        record: &Record,
+        result: SignIn,
+        mapped: &Incoming,
+        decision: &Decision,
+        begun: Begun,
+    ) -> Step<Response> {
+        match begun {
+            Begun::Session(session) => {
+                self.signed_in(record, &result, mapped, decision, &session)
+            }
+            Begun::Lacks(asked) => {
+                self.begin_profile(record, result, decision, asked)
+            }
+        }
     }
 
     // Nobody else, at any node, is let in for the first time through this
     // relationship while it is held.
-    fn alone(&self, record: &Record) -> Step<Alone> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn alone(&self, record: &Record) -> Step<Alone> {
         self.fed.alone(self.rt, record.id()).map_err(|why| {
             let mut no = failed(format!(
                 "who comes in through {} cannot be decided: {why}",
@@ -123,21 +160,30 @@ impl Turn<'_> {
         })
     }
 
-    // `subjectDecision()`, and `refuseSubject()` where it is a refusal.
+    // `subjectDecision()`.
+    fn decide(
+        &self,
+        record: &Record,
+        result: &SignIn,
+        mapped: &Incoming,
+    ) -> Result<Decision, subject::Refusal> {
+        subject::decide(
+            &Rules(self.deps()),
+            &Persons(&self.fed.shared),
+            record,
+            &result.asserted(),
+            mapped,
+        )
+    }
+
+    // The same, and `refuseSubject()` where it is a refusal.
     fn decided(
         &self,
         record: &Record,
         result: &SignIn,
         mapped: &Incoming,
     ) -> Step<Decision> {
-        let decided = subject::decide(
-            &Rules(self.deps()),
-            &Persons(&self.fed.shared),
-            record,
-            &result.asserted(),
-            mapped,
-        );
-        decided.map_err(|no| {
+        self.decide(record, result, mapped).map_err(|no| {
             let issuer = match result.issuer.as_str() {
                 "" => record.text("fedPeer"),
                 issuer => issuer,
@@ -225,18 +271,14 @@ impl Turn<'_> {
              (link-at-first-sign-in).",
             record.id()
         );
-        let https = self.deps().settings.value_of("global.https").as_bool();
-        self.out.append_cookie(format!(
-            "{LINK_COOKIE}={binding}; Path=/; HttpOnly; SameSite=Lax; \
-             Max-Age={}{}",
-            self.cookie_age(),
-            if https { "; Secure" } else { "" }
-        ));
+        let cookie = self.step_cookie(&binding);
+        self.out.append_cookie(cookie);
         Ok(self.sent_to(&to))
     }
 
     // A redirect inside this service, in the realm's own address.
-    fn sent_to(&self, target: &str) -> Response {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn sent_to(&self, target: &str) -> Response {
         let call = Call {
             request: (*self.arrived.session_request()).clone(),
             base: self.arrived.base.clone(),
@@ -282,11 +324,12 @@ impl Turn<'_> {
             Err(NotTaken::Unasked) => return Err(answer::not_now()),
         };
         let who = held.username.clone();
-        let record = self.still_usable(&held.id)?;
+        let record = self.still_usable(
+            &held.id,
+            "refusals.federation.relationshipGonePartner",
+        )?;
         let presented = self.arrived.cookie(LINK_COOKIE);
-        self.out.append_cookie(format!(
-            "{LINK_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
-        ));
+        self.drop_step_cookie();
         let not_linked = |code, why| {
             let what = "refusals.federation.what.accountNotLinked";
             Refused::new(403, code, said(what), why)
@@ -335,17 +378,7 @@ impl Turn<'_> {
         let mapped = self.mapped(&record, &result);
         // What verified the answer is asked for again before anything is
         // decided: it was held for as long as the person took.
-        let signer = result.signer.clone().ok_or_else(|| {
-            Refused::new(
-                500,
-                codes::STS_FED_0194,
-                "This service failed while finishing the sign-in",
-                "The partner's answer was held while you were asked for \
-                 something here, and what verified it was not held with it, \
-                 so whether that signer may still be used cannot be asked. \
-                 Start the federated sign-in again.",
-            )
-        })?;
+        let signer = self.held_signer(&result)?;
         self.still_accepted(&record, &signer)?;
         let turn = self.fed.shared.door.turn();
         let alone = self.alone(&record)?;
@@ -366,14 +399,35 @@ impl Turn<'_> {
         if !held.link.is_empty() {
             decision.link = held.link.clone();
         }
-        let session = self.session(&record, &result, &mapped, &decision)?;
+        let begun = self.session(&record, &result, &mapped, &decision)?;
         drop(alone);
         drop(turn);
-        self.signed_in(&record, &result, &mapped, &decision, &session)
+        self.began(&record, result, &mapped, &decision, begun)
+    }
+
+    /// `heldSigner()`: what verified an answer that was held.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn held_signer(&self, result: &SignIn) -> Step<Signer> {
+        result.signer.clone().ok_or_else(|| {
+            Refused::new(
+                500,
+                codes::STS_FED_0194,
+                "This service failed while finishing the sign-in",
+                "The partner's answer was held while you were asked for \
+                 something here, and what verified it was not held with it, \
+                 so whether that signer may still be used cannot be asked. \
+                 Start the federated sign-in again.",
+            )
+        })
     }
 
     // The relationship an answer was held for, if it may still sign in.
-    fn still_usable(&mut self, id: &str) -> Step<Record> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn still_usable(
+        &mut self,
+        id: &str,
+        gone: &'static str,
+    ) -> Step<Record> {
         let record = relationship(&self.fed.shared, id);
         let facts = Rules(self.deps());
         let usable = record.as_ref().is_some_and(|r| {
@@ -395,10 +449,7 @@ impl Turn<'_> {
                     codes::STS_FED_0005
                 },
                 said("refusals.federation.what.relationshipNotUsable"),
-                told(
-                    "refusals.federation.relationshipGonePartner",
-                    &[("id", id)],
-                ),
+                told(gone, &[("id", id)]),
             )),
         }
     }
@@ -472,54 +523,16 @@ impl Turn<'_> {
         !answer.allowed
     }
 
-    // The realm's attribute policy, asked before somebody is made: what
-    // they would lack.
-    fn lacking(&self, username: &str, mapped: &Incoming) -> Vec<String> {
-        let deps = self.deps();
-        let policy = crate::family_policy::PersonAttributes::new(
-            self.fed.shared.door.dir().clone(),
-            deps.settings.clone(),
-            deps.mode.clone(),
-        );
-        let Some(required) = policy.required() else {
-            return Vec::new();
-        };
-        let invents = deps.mode.predicate("inventsClaimValues");
-        let plan = funnel::name_plan(
-            username,
-            None,
-            "",
-            invents.unwrap_or(false),
-            &|_| None,
-        );
-        let mut have: Map<String, Json> = Map::new();
-        for (name, values) in plan.attributes {
-            have.insert(name.to_lowercase(), json!(values));
-        }
-        for (name, value) in &mapped.attributes {
-            have.insert(name.to_lowercase(), json!(value));
-        }
-        sts_policy::kinds::attributes::AttributePolicy::derive_common_name(
-            &mut have,
-        );
-        let empty = |value: &Json| match value {
-            Json::Array(all) => all.iter().all(|v| v == ""),
-            one => one.is_null() || one == "",
-        };
-        required
-            .into_iter()
-            .filter(|n| have.get(&n.to_lowercase()).is_none_or(empty))
-            .collect()
-    }
-
-    // `startFederatedSession()`: the session, or why there is none.
+    // `startFederatedSession()`: the session, or why there is none. What is
+    // missing is asked for after the sign-in's risk, so nobody it refuses is
+    // shown the form.
     fn session(
         &mut self,
         record: &Record,
         result: &SignIn,
         mapped: &Incoming,
         decision: &Decision,
-    ) -> Step<Json> {
+    ) -> Step<Begun> {
         let username = decision.username.as_str();
         let via = sign_in::via(record);
         let now = now_ms_f64() as i64;
@@ -576,6 +589,12 @@ impl Turn<'_> {
             let what = "refusals.federation.what.notProvisioned";
             Refused::new(403, code, said(what), why)
         };
+        if decision.create && result.supplied(decision).is_none() {
+            let asked = self.to_ask(username, mapped);
+            if !asked.is_empty() {
+                return Ok(Begun::Lacks(asked));
+            }
+        }
         if decision.create {
             let missing = self.lacking(username, mapped).join(", ");
             if !missing.is_empty() {
@@ -609,7 +628,7 @@ impl Turn<'_> {
                 // which network. No refusal of a password.
                 self.deps().risk.signed_up(username);
             }
-            return Ok(session);
+            return Ok(Begun::Session(session));
         }
         let refused = detail
             .get("refusedWith")

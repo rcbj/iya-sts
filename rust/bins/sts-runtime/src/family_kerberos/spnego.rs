@@ -96,7 +96,7 @@ impl Stores {
     pub fn declare(deps: &FamilyDeps) -> Stores {
         let made = |name: &str, field: Option<&'static str>, key, times| {
             let settings = deps.settings.clone();
-            let spec = StoreSpec {
+            StoreSpec {
                 retain: Retain::Age,
                 expires_at: Some(Arc::new(move |row: &Json, _: &str| {
                     let at = field.map_or(row, |f| &row[f]).as_f64()?;
@@ -104,8 +104,7 @@ impl Stores {
                     (at > 0.0 && ttl > 0).then_some(at + ttl as f64)
                 })),
                 ..StoreSpec::persisted(name)
-            };
-            spec
+            }
         };
         let stored = |spec| RealmMap::new(&deps.lifecycle, &deps.handles, spec);
         Stores {

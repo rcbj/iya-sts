@@ -91,6 +91,17 @@ pub struct Flow {
     pub binding_hash: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<SignIn>,
+    // Of a newcomer who is asked for what their entry lacks (`kind` is
+    // `profile`): the attributes, how often they were answered wrongly, the
+    // form's token and what was wrong last.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<String>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub attempts: f64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub csrf: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub problem: String,
 }
 
 fn is_zero(n: &f64) -> bool {

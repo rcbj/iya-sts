@@ -62,12 +62,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
          revokes is not noted.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|GatePorts for Gate",
-        "realm_refusal",
-        "None hands the question to the crate's own `admin_scope`, which \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
         "listeners_of advertised_base",
         "Addresses drawn on a page.",
@@ -782,10 +776,6 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/solo.rs|end_gnap_grants",
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
-    ),
-    (
-        "crates/sts-authn/src/home_realms.rs|offered",
-        "filled with the federation family: without it no partner is offered on the sign-in screen",
     ),
     (
         "crates/sts-logout/src/wiring.rs|can_tell_partner",
