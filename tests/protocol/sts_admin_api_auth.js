@@ -587,8 +587,14 @@ async function theDocumentDescribesTheGate() {
         // because none of them changes anything. The list is
         // READS_ONLY_POSTS, above.
         const readingPost = post && READS_ONLY_POSTS.indexOf(path) >= 0;
+        // AND A WRITE THAT IS ALWAYS A SECURITY CHANGE (#645, #3028),
+        // whatever its body says: the gate asks admin:security.
+        const secured = post &&
+          (/^\/admin-api\/agent-platforms\//.test(path) ||
+           path === "/admin-api/agents/setApprovalPolicy");
         const wanted = feed ? "device:compliance"
           : pepFeed ? "xacml:pep-audit"
+          : secured ? "admin:security"
           : (method.toUpperCase() === "GET" || readingPost ? "admin:read"
                                                            : "admin:write");
         const security = document.paths[path][method].security || [];
