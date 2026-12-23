@@ -31,6 +31,13 @@ function holdAll(_party, scopes, operations, targets) {
            resources: ((targets || {}).resources || []).slice() };
 }
 
+// And answers for it, where a delegation names it as the sponsor.
+function stands(party) {
+  log.debug('Entering stands().');
+  log.debug('Leaving stands().');
+  return party ? 'enabled' : 'gone';
+}
+
 /**
  * Runs a test file with every delegator holding what is asked.
  *
@@ -41,12 +48,13 @@ function during(run) {
   log.debug('Entering during().');
   log.debug('Leaving during().');
   return async function (t) {
-    const real = authority.holding;
+    const real = { holding: authority.holding, standing: authority.standing };
     authority.holding = holdAll;
+    authority.standing = stands;
     try {
       await run(t);
     } finally {
-      authority.holding = real;
+      Object.assign(authority, real);
     }
   };
 }

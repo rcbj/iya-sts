@@ -700,6 +700,7 @@ function compromiseSuspends(t) {
     delegate: 'urn:uuid:' + liveId,
     sponsor: dn,
     expiresAt: '2099-01-01T00:00:00Z',
+    operations: ['read'],
     scopes: ['payroll.read'],
     audiences: ['https://payroll.example'],
     resources: ['acct:1'],

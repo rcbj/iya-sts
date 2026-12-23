@@ -21371,7 +21371,7 @@ class OAuth2Server {
                                'The subject_token has been revoked.');
       }
       if (subjectVerified && !subjectAssertion && !subjectKerberos &&
-          self.agentTokenEnded(subject)) {
+          !self.asDelegatedNow(subject)) {
         errorCodes.mark(res, 'STS-AGENT-0395');
         log.debug("Leaving OAuth2Server.tokenGrant(). An agent's token.");
         return self.oauthError(res, 400, 'invalid_request',
@@ -23746,43 +23746,29 @@ class OAuth2Server {
   }
 
   /**
-   * Whether a verified token is an agent's whose delegation, agent or
-   * execution session has ended (#3028), or whose delegator has lost every
-   * scope or API it is for. Any other token is not.
+   * What a verified token is good for now (#3028). An agent's is decided
+   * again, and has the scopes that are left. Any other is as it was issued,
+   * and nothing is asked about it.
    *
    * @param claims - the token's claims
-   * @returns true when it is no longer good
-   */
-  private agentTokenEnded(claims: Json): boolean {
-    const { log, errorCodes } = this.deps;
-    log.debug("Entering OAuth2Server.agentTokenEnded().");
-    const code = require('./agent_renewal').ended(claims);
-    if (code) {
-      log.info(errorCodes.tag(code) + 'oauth2: an agent\'s token is no ' +
-               'longer good; its delegation, its agent or its execution ' +
-               'session has ended.');
-    }
-    log.debug("Leaving OAuth2Server.agentTokenEnded(). " + !!code);
-    return !!code;
-  }
-
-  /**
-   * An agent's token with the scopes its delegation still passes on
-   * (#3028). Any other token as it is.
-   *
-   * @param claims - the token's claims
-   * @returns the claims to answer from
+   * @returns the claims to answer from, or null when it has ended
    */
   private asDelegatedNow(claims: Json): Json {
-    const { log } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.asDelegatedNow().");
-    const named = claims.scope && (claims.relationshipId ||
-      (claims.agent_binding && claims.agent_binding.relationshipId));
-    const out = named ? Object.assign({}, claims, { scope:
-      require('./agent_renewal').scopeNow({ relationshipId: named,
-        scope: claims.scope, aud: claims.resources || claims.aud }) })
-      : claims;
-    log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!named);
+    const bound = claims.typ === 'Refresh' && claims.agent_binding
+      ? Object.assign({ scope: claims.scope, aud: claims.resources },
+                      claims.agent_binding) : claims;
+    const now = require('./agent_renewal').use(bound);
+    let out = claims;
+    if (now.code) {
+      log.info(errorCodes.tag(now.code) + 'oauth2: an agent\'s token is no ' +
+               'longer good.');
+      out = null;
+    } else if (now.scope !== String(claims.scope || '')) {
+      out = Object.assign({}, claims, { scope: now.scope });
+    }
+    log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!out);
     return out;
   }
 
@@ -23812,12 +23798,9 @@ class OAuth2Server {
           log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
           return inactive;
         }
-        if (self.agentTokenEnded(found.claims)) {
-          log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
-          return inactive;
-        }
-        log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, active.");
-        return answerOf(self.asDelegatedNow(found.claims));
+        const left = self.asDelegatedNow(found.claims);
+        log.debug("Leaving OAuth2Server.introspectionOf(). Opaque, " + !!left);
+        return left ? answerOf(left) : inactive;
       }
       if (found.kind === 'inactive' ||
           (found.kind === 'unknown' && opaqueAccessToken.issuesOpaque())) {
@@ -23862,14 +23845,9 @@ class OAuth2Server {
       log.debug("Leaving OAuth2Server.introspectionOf(). Revoked.");
       return inactive;
     }
-    if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
-      ? Object.assign({ scope: claims.scope, aud: claims.resources },
-                      claims.agent_binding) : claims)) {
-      log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
-      return inactive;
-    }
-    log.debug("Leaving OAuth2Server.introspectionOf(). Active.");
-    return answerOf(self.asDelegatedNow(claims));
+    const left = self.asDelegatedNow(claims);
+    log.debug("Leaving OAuth2Server.introspectionOf(). " + !!left);
+    return left ? answerOf(left) : inactive;
   }
 
   // ---------------------------------------------------------------------------

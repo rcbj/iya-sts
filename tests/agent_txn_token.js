@@ -262,10 +262,8 @@ async function operations(t, k) {
     const back = unlisted(one[2]);
     const now = [await issue(one[1], token),
       await replace(one[1], good.response && good.response.access_token)];
-    t.check(now.every(function (answer) {
-      return !!answer.refused && !answer.response;
-    }), 'A. none is listed by ' + one[0] + ': neither issued nor replaced',
-    now.map(said).join());
+    t.equal(now.map(said).join(), 'STS-AGENT-0420,STS-AGENT-0420',
+      'A. none is listed by ' + one[0] + ': neither issued nor replaced');
     back();
     t.equal(said(await issue(one[1], token)), 'issued',
       'A. and issued once it lists them again');

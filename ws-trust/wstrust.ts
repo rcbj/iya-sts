@@ -272,6 +272,8 @@ interface AgentConfirmation {
   actor?: string;
   relationshipId?: string;
   sessionId?: string;
+  // The agent of a token it asked for as itself.
+  stsAgent?: string;
 }
 
 interface AgentProjectionAnswer {
@@ -723,6 +725,9 @@ class WsTrust {
       const sessionText = this.agentClaimText(confirmation.sessionId);
       if (sessionText) {
         claims.sessionId = sessionText;
+      }
+      if (confirmation.stsAgent) {
+        claims.sts_agent = confirmation.stsAgent;
       }
     } else {
       scope = this.configuredScope(application);
@@ -4130,7 +4135,8 @@ class WsTrust {
       log.debug("Caught in WsTrust.agentTokenProblem(): " +
                 ((e && e.message) || e));
     }
-    if (!claims || (!claims.relationshipId && !claims.sessionId)) {
+    if (!claims || (!claims.relationshipId && !claims.sessionId &&
+        !claims.sts_agent)) {
       log.debug("Leaving WsTrust.agentTokenProblem(). No agent's.");
       return null;
     }
@@ -4615,11 +4621,9 @@ class WsTrust {
    * situation, the subject, the actor and the relationship id are
    * copied onto it only when each is a non-empty string. An object,
    * a blank and a missing field are left off. A refusal and a
-   * projection that does not apply do not carry them. When the
-   * projection applies and has passed, the stored risk facts are
-   * read. A facts refusal issues nothing. A pass
-   * leaves the scopes and audiences as they stand. No score is
-   * sent, and a low level grants nothing.
+   * projection that does not apply do not carry them. An RST has no
+   * transaction to approve, so the policy refuses a delegation that asks
+   * for an approval.
    *
    * @param auth - `authenticate()`'s answer
    * @param audience - the AppliesTo
@@ -4724,7 +4728,6 @@ class WsTrust {
     if (agentId && jwt && scope) {
       input.scope = scope;
     }
-    let relationshipId = '';
     if (delegate && delegator) {
       try {
         const delegations = require('../common/agent_delegations');
@@ -4735,8 +4738,7 @@ class WsTrust {
           : agentExchange.onward(token, delegate);
         if (row) {
           input.relationship = row;
-          relationshipId = String(row.id || '');
-          if (token.relationshipId === relationshipId) {
+          if (token.relationshipId === row.id) {
             input.priorSessionId = token.sessionId;
           }
         }
@@ -4829,60 +4831,6 @@ class WsTrust {
       return answer;
     }
     const sessionText = this.agentClaimText(projected.sessionId);
-    if (agentId.trim() !== '') {
-      let assessed: any = null;
-      let failed = false;
-      try {
-        const facts = require('../risk/agent_facts');
-        const realms = require('../common/realms');
-        assessed = facts.evaluate({
-          subject: agentId,
-          relationshipId: relationshipId,
-          sessionId: sessionText,
-          realm: realms.currentId()
-        });
-      } catch (e) {
-        // The risk read threw. That is not a grant: nothing is
-        // issued. A request with no agent never reaches here.
-        log.debug("Caught in WsTrust.projectDelegation(): " +
-          ((e && e.message) || e));
-        failed = true;
-      }
-      if (failed || !assessed || assessed.ok !== true) {
-        let factsCode = '';
-        if (assessed) {
-          factsCode = String(errorCodes.codeOf(assessed) || '');
-        }
-        if (!factsCode) {
-          factsCode = 'STS-AGENT-0105';
-        }
-        let factsWhy = 'The agent projection refused this request.';
-        const errors = assessed && assessed.errors;
-        if (errors && errors.length) {
-          factsWhy = String(errors[0]);
-        }
-        answer = {
-          ok: false, applies: true, errorCode: factsCode,
-          why: factsWhy, confirmation: null
-        };
-        log.debug("Leaving WsTrust.projectDelegation(). Refused.");
-        return answer;
-      }
-      require('../common/agent_correlation').append(sessionText, 'risk',
-        assessed.level);
-    }
-    // An approval is one transaction's, and an RST has none to spend.
-    if (agentId && input.relationship &&
-        require('../common/agent_approvals').requiresApproval(
-          input.relationship)) {
-      answer = {
-        ok: false, applies: true, errorCode: 'STS-AGENT-0353',
-        why: 'The delegation requires an approval, which this request ' +
-          'cannot carry.', confirmation: null
-      };
-      log.debug("Leaving WsTrust.projectDelegation(). An approval.");
-      return answer;
-    }
     // The situation fields (#3028). Only a non-empty string is
     // copied, and it is not trimmed. An object, a blank and a
     // missing field are omitted. A refusal and a skip returned
@@ -4925,31 +4873,65 @@ class WsTrust {
   }
 
   /**
-   * Whether a party to an Issue or a Renew is an agent, or an agent's OAuth
-   * client, that may be issued nothing now (#3028). A token a party asks
-   * about itself passes no projection, so nothing else would ask.
+   * What an agent, or an agent's OAuth client, that is a party to an Issue or
+   * a Renew may be issued (#3028). A delegation was decided by the
+   * projection, and then only the client's own credential is asked about.
+   * With none the agent acts for itself, and the policies say whether it may.
    *
    * @param parties - who asked, and whom the token is about
-   * @returns `{ errorCode, why }`, or null
+   * @param audience - the AppliesTo
+   * @param tokenTypeReq - the requested token type
+   * @param delegated - what the projection issued, or null
+   * @returns `{ errorCode, why }`, the rights an agent's own token has, or
+   *   null for a request that names no agent
    */
-  private agentRefusal(parties: string[]):
-      { errorCode: string, why: string } | null {
+  private agentItself(parties: string[], audience: string, tokenTypeReq,
+      delegated: AgentConfirmation | null):
+      { errorCode: string, why: string, own: AgentConfirmation | null } |
+      null {
     const { log, errorCodes } = this.deps;
-    log.debug("Entering WsTrust.agentRefusal().");
+    log.debug("Entering WsTrust.agentItself().");
     const agents = require('../common/agents');
     let refused: any = null;
-    parties.forEach((party): void => {
-      const text = String(party || '').trim();
-      if (refused || !text || text === 'anonymous') {
-        return;
-      }
+    let own: AgentConfirmation | null = null;
+    const names = parties.map((one) => String(one || '').trim())
+      .filter((one, i, all) => !!one && one !== 'anonymous' &&
+        all.indexOf(one) === i);
+    for (const text of names) {
       const clientId = this.clientIdOf(text);
-      refused = clientId ? agents.oauthClientBlock(clientId)
-        : (this.agentParty(text) ? agents.issuanceRefusal(text, null) : null);
-    });
-    log.debug("Leaving WsTrust.agentRefusal(). " + !!refused);
-    return refused ? { errorCode: String(errorCodes.codeOf(refused)),
-                       why: String(refused.errors[0]) } : null;
+      refused = clientId ? agents.oauthClientBlock(clientId) : null;
+      const owner = !refused && clientId && !delegated
+        ? agents.agentForOauthClient(clientId) : null;
+      if (owner && owner.ok !== true) {
+        refused = owner;
+      }
+      const agentId = owner && owner.ok === true ? String(owner.agentId || '')
+        : (!clientId && !delegated && this.agentParty(text) ? text : '');
+      if (!refused && agentId) {
+        const scope = !krb5Tokens.isType(tokenTypeReq) &&
+          this.tokenTypeAsked(tokenTypeReq) === JWT_TOKEN_TYPE
+          ? this.configuredScope(this.appliesToApplication(audience)) : '';
+        const granted = require('../common/agent_issuance').issueItself({
+          agentId: agentId, clientIds: clientId ? [clientId] : [],
+          door: 'ws-trust', grant: 'client_credentials',
+          scopes: scope.split(/\s+/).filter(Boolean),
+          audiences: audience ? [audience] : [] });
+        refused = granted.ok === true ? null : granted;
+        own = granted.ok === true ? { scopes: granted.scopes,
+          audiences: granted.audiences, resources: [], operations: [],
+          stsAgent: agentId } : null;
+      }
+      if (refused) {
+        break;
+      }
+    }
+    const out = !refused && !own ? null : { own: refused ? null : own,
+      errorCode: refused ? String(errorCodes.codeOf(refused) ||
+                                  'STS-AGENT-0105') : '',
+      why: refused ? String((refused.errors && refused.errors[0]) ||
+                            'The agent may not do this now.') : '' };
+    log.debug("Leaving WsTrust.agentItself(). " + !!refused);
+    return out;
   }
 
   /**
@@ -5716,17 +5698,20 @@ class WsTrust {
         subject = renewNamed;
       }
     }
-    const stopped = this.agentRefusal([auth.delegation
+    const stopped = this.agentItself([auth.delegation
       ? String(auth.delegation.requester || '') : String(auth.subject || ''),
-      String(subject || '')]);
-    if (stopped) {
+      String(subject || '')], String(audience || ''), tokenTypeReq,
+    confirmation);
+    if (stopped && stopped.own) {
+      confirmation = stopped.own;
+    } else if (stopped) {
       log.info('wstrust: refused a token for "' + String(subject) + '" to "' +
                audience + '": ' + stopped.why);
       log.debug("Leaving the RST handler. An agent that may not be issued " +
                 "one.");
       return { status: HttpStatus.FORBIDDEN, version: version,
                errorCode: stopped.errorCode,
-               // error-code: none — decided in agentRefusal(), carried above
+               // error-code: none — decided in agentItself(), carried above
                body: this.soapFault(version, stopped.why, 'RequestFailed',
                                     trustNs) };
     }

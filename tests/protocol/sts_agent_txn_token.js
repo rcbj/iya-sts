@@ -170,6 +170,8 @@ async function working(w, name) {
 
 async function shipsOff(w) {
   log.debug('Entering shipsOff().');
+  await kit.admin(BASE, '/applications/add', { application: w.web,
+    attribute: 'oauthGrantType', value: EXCHANGE });
   const mine = await w.signIn();
   await refused('1. with nothing bound and no policy, a client is refused',
     'STS-AGENT-0641', 'unauthorized_client', function () {
@@ -797,7 +799,7 @@ async function elsewhere(w) {
   await kit.admin(BASE, '/applications/add', { application: agent.client,
     attribute: 'appAllowedToDelegateTo', value: second });
   await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [READ],
-    heldScopes: [READ], audiences: [audience], operations: ['read'] });
+    heldScopes: [READ], audiences: [audience] });
   const got = await w.exchange(agent.client,
     await w.signIn({ resource: audience, scope: READ }),
     { resource: audience, scope: READ });

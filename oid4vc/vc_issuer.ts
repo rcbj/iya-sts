@@ -3001,7 +3001,19 @@ class VcIssuer {
       log.debug("Leaving VcIssuer.presentCredential(). Threw.");
       return refused;
     }
-    if (lived && lived.ok === true) {
+    // A live delegation whose agent may not use it now is shown as no
+    // relationship either: the agent is held, suspended or compromised.
+    const used = lived && lived.ok === true
+      ? require('../common/agent_issuance').mayUse({ door: 'oid4vc',
+        relationshipId: String(lived.relationship.id) }, []) : null;
+    if (used && !used.ok) {
+      const refused = this.agentRefusal(used.refused.code,
+        'The agent may not do this now.');
+      log.debug("Leaving VcIssuer.presentCredential(). " +
+        used.refused.code);
+      return refused;
+    }
+    if (used) {
       log.debug("Leaving VcIssuer.presentCredential().");
       return { ok: true, authority: false };
     }

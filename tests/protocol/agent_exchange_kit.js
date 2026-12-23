@@ -53,7 +53,7 @@ async function world(base, more) {
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: scopes }, fields) });
+        oauthAllowedScope: scopes.concat('openid') }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -63,7 +63,7 @@ async function world(base, more) {
     const identifier = 'agw-' + name + '-' + stamp;
     await application(identifier, {
       oauthAudience: ['https://' + identifier + '.example.com'],
-      oauthGrantType: [EXCHANGE, 'client_credentials'],
+      oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
       appDelegationSemantics: ['delegation', 'impersonation'],
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
@@ -81,12 +81,13 @@ async function world(base, more) {
   }
 
   // A new token of the person's: one an agent exchanged is refused to
-  // another. `how` may name another `username`, `scope` or `resource`, and
-  // `whole` answers the token response.
+  // another. `how` is the scope to ask for, or may name another `username`,
+  // `scope` or `resource`; with `whole` it answers the token response.
   async function signIn(how) {
     log.debug('Entering signIn().');
     const as = Object.assign({ username: username, resource: audience,
-      scope: scopes.join(' '), whole: false }, how || {});
+      scope: scopes.join(' '), whole: false },
+    typeof how === 'string' ? { scope: how } : how || {});
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: as.username, password: password,
       scope: as.scope, extra: { resource: as.resource } });
@@ -119,7 +120,7 @@ async function world(base, more) {
     log.debug('Entering delegation().');
     log.debug('Leaving delegation().');
     return kit.delegate(base, dn, agent.urn, dn, { scopes: scopes,
-      heldScopes: scopes, audiences: [audience], operations: ['read'] });
+      heldScopes: scopes, audiences: [audience] });
   }
 
   // An active agent with its client, its host and, unless `alone`, a live

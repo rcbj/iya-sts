@@ -25957,7 +25957,7 @@ const CODES = [
   { code: 'STS-AGENT-0113',
     summary: 'A workload grant was refused because the requested scope ' +
       'is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0120',
     summary: 'An authorization was denied because a capability was ' +
       'treated as a grant. A capability is a description (#3028).',
@@ -26504,6 +26504,10 @@ const CODES = [
     summary: 'An agent was refused because the sponsor of it, or of a ' +
       'delegation it acts on, is disabled, gone or could not be read ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0420',
+    summary: 'An agent was refused a token, a renewal or the use of a token ' +
+      'because a delegation of its chain lists no operations (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
