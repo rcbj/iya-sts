@@ -126,6 +126,7 @@ fn stack_over(
     }
     SignInStack::declare(RuntimeParts {
         devices: None,
+        binding: None,
         gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         transactions: sts_transactions::Transactions::new(

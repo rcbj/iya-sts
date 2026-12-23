@@ -62,6 +62,7 @@ fn missing<T>(what: &str) -> Asked<T> {
 /// Everything the PDP asks outside itself, in the ambient realm.
 pub struct World {
     pub(crate) devices: Arc<crate::devices::Register>,
+    pub passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub lifecycle: Arc<RealmLifecycle>,
@@ -180,8 +181,8 @@ impl SignInFacts for World {
     fn held_factors(&self, _: &str, _: &str) -> Asked<Vec<String>> {
         missing("the factors a person holds")
     }
-    fn device_bound_required(&self, _: &str, _: &str) -> Asked<bool> {
-        missing("an application's passkey profile")
+    fn device_bound_required(&self, _: &str, application: &str) -> Asked<bool> {
+        Ok(self.passkeys.device_bound_required(application))
     }
 }
 

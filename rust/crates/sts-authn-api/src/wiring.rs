@@ -34,7 +34,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
-use sts_authn::ports::{self as authn_ports, Request, Response};
+use sts_authn::ports::{self as authn_ports, Request};
 use sts_authn::{Sessions, SessionsDeps};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
@@ -946,13 +946,21 @@ impl authn_ports::AuditLog for Unconfigured {
 }
 
 impl authn_ports::DeviceBinding for Unconfigured {
-    fn offer(&self, _response: &mut Response, _session: &Json) {}
+    fn offer(&self, _session: &Json) -> Option<Json> {
+        None
+    }
 
     fn honours(&self, _session: &Json, _request: Option<&Request>) -> bool {
         true
     }
 
-    fn note_skipped(&self, _session: &Json, _request: Option<&Request>) {}
+    fn note_skipped(
+        &self,
+        _session: &Json,
+        _request: Option<&Request>,
+    ) -> Option<Json> {
+        None
+    }
 
     // `bindingOf()` of a session no browser key was offered for.
     fn binding_of(&self, _session: &Json) -> Json {
@@ -1345,6 +1353,8 @@ pub struct RuntimeParts {
     /// The register of devices, asked which one a sign-in comes from;
     /// `None` recognises none.
     pub devices: Option<Arc<dyn authn_ports::Devices>>,
+    /// Sessions bound to a key their browser holds; `None` binds none.
+    pub binding: Option<Arc<dyn authn_ports::DeviceBinding>>,
     /// Who hears of a changed or compromised credential: every door of
     /// this surface says it here.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
@@ -1446,7 +1456,10 @@ impl SignInStack {
                     None => unconfigured.clone(),
                 },
                 audit: unconfigured.clone(),
-                binding: unconfigured.clone(),
+                binding: match &parts.binding {
+                    Some(binding) => binding.clone(),
+                    None => unconfigured.clone(),
+                },
                 backchannel: None,
                 session_management: None,
                 risk: None,

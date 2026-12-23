@@ -1812,6 +1812,7 @@ impl OAuthStack {
         let mut session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url,
             ..sts_authn::ports::Request::default()
@@ -1912,6 +1913,7 @@ impl OAuthStack {
         let mut session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url,
             ..sts_authn::ports::Request::default()
@@ -2616,6 +2618,7 @@ impl OAuthStack {
         let session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url: request.uri().to_string(),
             ..sts_authn::ports::Request::default()
