@@ -1178,6 +1178,22 @@ class AgentHosts {
   }
 
   /**
+   * Who a host names, each on its own, for the access-control policy.
+   *
+   * @param id - the host's id
+   * @returns the owners and the operators, or null for no such host
+   */
+  stewards(id: string): { id: string, owner: string[],
+      operator: string[] } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.stewards().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    log.debug("Leaving AgentHosts.stewards(). " + !!row);
+    return row ? { id: row.id, owner: row.owners.slice(),
+      operator: row.operators.slice() } : null;
+  }
+
+  /**
    * Whether any of these distinguished names owns or operates a host, from
    * the index.
    *

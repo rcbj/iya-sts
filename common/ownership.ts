@@ -118,6 +118,9 @@ interface OwnerIdentity {
   groups: { dn: string; cn: string }[];
   // `dnKey()` of the person's DN and of each group's.
   keys: string[];
+  // Present, and true, when the directory could not be read, so that
+  // "nobody" and "could not tell" are two answers (#3028).
+  unreadable?: boolean;
 }
 
 /**
@@ -289,6 +292,7 @@ class Ownership {
       // to.
       log.debug("Caught in Ownership.identityOf(): " +
                 ((e && e.message) || e));
+      out.unreadable = true;
     }
     out.keys = [out.dn].concat(out.groups.map(function (one) {
       return one.dn;
