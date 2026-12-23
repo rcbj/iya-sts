@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value as Json};
 use sts_mgmt_api::account::{Asked, Out};
 use sts_oauth::consent::{Agreed, ConsentRegister, APPLIED_ATTRIBUTE};
+use sts_pdp::issuance::Kind;
 use sts_registers::applications::checks::uris::permission_operator_code_problem;
 use sts_registers::applications::tables::Tables;
 use sts_registers::js::locale_compare;
@@ -35,12 +36,12 @@ const OIDC_SCOPES: [&str; 6] = [
 
 /// `SIGN_IN_FAMILIES`: the family, what the gate is asked about, and how
 /// the page says it.
-const SIGN_IN_FAMILIES: [(&str, &str, &str); 5] = [
-    ("oidc", "issue-id-token", "an ID Token"),
-    ("oauth2", "issue-access-token", "an access token"),
-    ("saml2", "issue-saml-assertion", "a SAML 2.0 assertion"),
-    ("saml11", "issue-saml-assertion", "a SAML 1.1 assertion"),
-    ("wsfed", "issue-wsfed-token", "a WS-Federation token"),
+const SIGN_IN_FAMILIES: [(&str, Kind, &str); 5] = [
+    ("oidc", Kind::IdToken, "an ID Token"),
+    ("oauth2", Kind::AccessToken, "an access token"),
+    ("saml2", Kind::SamlAssertion, "a SAML 2.0 assertion"),
+    ("saml11", Kind::SamlAssertion, "a SAML 1.1 assertion"),
+    ("wsfed", Kind::WsFedToken, "a WS-Federation token"),
 ];
 
 fn text(value: &Json) -> String {
@@ -177,16 +178,19 @@ impl Account {
             return Reach::NoSignIn;
         }
         let identifier = text(&app["identifier"]);
-        let mut answered: Vec<(&str, bool)> = Vec::new();
+        let mut answered: Vec<(&Kind, bool)> = Vec::new();
         for (_, kind, _) in &families {
             if answered.iter().any(|(k, _)| k == kind) {
                 continue;
             }
-            let answer = self.shared.issuance.check(&json!({
-                "application": identifier, "kind": kind, "preview": true,
-                "subject": { "kind": "user", "name": asked.who(),
-                             "authenticated": true },
-            }));
+            let answer = self.shared.issuance.check(
+                *kind,
+                &json!({
+                    "application": identifier, "preview": true,
+                    "subject": { "kind": "user", "name": asked.who(),
+                                 "authenticated": true },
+                }),
+            );
             answered.push((kind, answer.allowed));
         }
         let (permitted, withheld): (Vec<_>, Vec<_>) = families

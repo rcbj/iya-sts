@@ -52,6 +52,9 @@
 //      403 (STS-WSFED-0028), one to an entry without it is answered, and the
 //      identity-provider-initiated link still signs in to the relying party
 //      whose own start is off.
+//   g. an entry whose authentication policy (`appAuthnPolicy`) allows only
+//      `webauthn` sends a session that signed in on a password to sign in
+//      again, and refuses it (STS-WSFED-0018) if it comes back unchanged.
 //
 // NOT HERE, AND WHY: the in-process file's section g, the step-up on RISK.
 // A session's risk comes from scoring against datasets the suite does not
@@ -126,6 +129,8 @@ const RP_OPEN = "urn:wsi:" + TAG + ":open";
 const RP_NOREPLY = "urn:wsi:" + TAG + ":no-reply";
 const RP_CLOSED = "urn:wsi:" + TAG + ":closed";
 const RP_IDP_ONLY = "urn:wsi:" + TAG + ":idp-only";
+const RP_MECH = "urn:wsi:" + TAG + ":passkey-only";
+const REPLY_MECH = "https://mech-" + TAG + ".wsi.example.test/wsfed";
 const REPLY_PLAIN = "https://plain-" + TAG + ".wsi.example.test/wsfed";
 const REPLY_OPEN = "https://open-" + TAG + ".wsi.example.test/wsfed";
 const REPLY_CLOSED = "https://closed-" + TAG + ".wsi.example.test/wsfed";
@@ -134,9 +139,9 @@ const REPLY_IDP_ONLY = "https://idp-only-" + TAG + ".wsi.example.test/wsfed";
 // equals sign, a percent sign and a non-ASCII letter — the in-process file's.
 const WCTX = "rm=0&id=passive ru=%2Fhome é";
 
-// Eighteen checks in every mode (three each in a, b, e and f, five in c,
-// one in d) — a FLOOR rather than an exact count, because product adds c0.
-const FLOOR = 18;
+// Twenty-one checks in every mode (three each in a, b, e, f and g, five in
+// c, one in d) — a FLOOR rather than an exact count, because product adds c0.
+const FLOOR = 21;
 
 let checks = 0;
 function check(what, fn) {
@@ -341,6 +346,12 @@ async function setUp() {
   await createRelyingParty(RP_IDP_ONLY, { wsfedReplyUrl: [REPLY_IDP_ONLY],
                                           wsfedIdpInitiatedSso: "TRUE",
                                           wsfedSpInitiatedSso: "FALSE" });
+  await ok(realmBase() + "/admin-api/policies/save-named-authn-policy",
+           { name: "passkey-only", mechanisms: ["webauthn"] },
+           "saved the authentication policy passkey-only");
+  await createRelyingParty(RP_MECH, { wsfedReplyUrl: [REPLY_MECH],
+                                      wsfedIdpInitiatedSso: "TRUE",
+                                      appAuthnPolicy: "passkey-only" });
   const product = await registry.isProduct(realmBase());
   log.info(REALM + " is in " + (product ? "PRODUCT" : "DEVELOPMENT") +
            " mode.");
@@ -577,6 +588,35 @@ async function sectionF(person) {
   log.debug("Leaving sectionF().");
 }
 
+// --- g. a session that signed in some other way than the entry allows -----
+async function sectionG(person) {
+  log.debug("Entering sectionG().");
+  log.info("=== g. a relying party whose policy allows only webauthn ===");
+  const own = signInUrl(RP_MECH, REPLY_MECH);
+  for (const [name, url] of [["the link", link(RP_MECH)],
+                             ["its own wsignin1.0", own]]) {
+    const r = await person.go("GET", url);
+    check("g1. " + name + ": a session signed in on a password is sent to " +
+          "sign in again, with no token", function () {
+      assert.strictEqual(r.status, HttpStatus.SEE_OTHER,
+                         r.text.slice(0, 300));
+      assert.ok(/\/authn\//.test(r.location), r.location);
+      assert.ok(!formOf(r).wresult, "a wresult was sent");
+    });
+  }
+  const before = await codeCount("STS-WSFED-0018");
+  const back = await person.go("GET", own + "&sts_mechanism_retry=1");
+  const stillRecorded = await recorded("STS-WSFED-0018", before);
+  check("g2. back from that one trip still on a password, it is refused " +
+        "403 (STS-WSFED-0018)", function () {
+    assert.strictEqual(back.status, HttpStatus.FORBIDDEN,
+                       back.text.slice(0, 300));
+    assert.ok(!formOf(back).wresult, "a wresult was sent");
+    assert.ok(stillRecorded, "no audit row carries STS-WSFED-0018");
+  });
+  log.debug("Leaving sectionG().");
+}
+
 async function test() {
   log.debug("Entering test().");
   log.info("Driving identity-provider-initiated WS-Federation at " + base);
@@ -587,6 +627,7 @@ async function test() {
   await sectionD(person);
   await sectionE(person);
   await sectionF(person);
+  await sectionG(person);
   // A FLOOR ON THE COUNT, for the reason sts_admin_console.js gives: a
   // section that stops being called takes its assertions with it.
   assert.ok(checks >= FLOOR, "only " + checks + " checks ran; a section has " +
