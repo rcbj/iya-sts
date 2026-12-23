@@ -640,6 +640,8 @@ interface AdminApiDeps {
   loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
     ROUTES?: any[];
   };
+  // Directory → why an agent was permitted or refused (#3028).
+  loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
   // Directory → agent hosts, their holds, and the workload-evidence
@@ -987,6 +989,9 @@ class AdminApi {
       },
       loadAgentSessionsApi: function () {
         return require('./agent_sessions_api');
+      },
+      loadAgentDecisionsApi: function () {
+        return require('./agent_decisions_api');
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
@@ -3397,7 +3402,7 @@ class AdminApi {
             loadOpenPgpApi,
             loadAgentsApi,
             loadAgentDelegationsApi,
-            loadAgentSessionsApi,
+            loadAgentSessionsApi, loadAgentDecisionsApi,
             loadAgentStandingApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
@@ -11914,6 +11919,9 @@ class AdminApi {
       // one session does not end its delegation. No route table is
       // no rows, so a missing ROUTES does not stop the start.
       ...(loadAgentSessionsApi().ROUTES || []),
+      // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
+      // refused, read only (`mgmt-api/agent_decisions_api.ts`).
+      ...loadAgentDecisionsApi().ROUTES,
       // DIRECTORY → STANDING APPROVAL (#3028). Enable is the
       // security-administrator check inside the handler, and a realm
       // administrator is refused there

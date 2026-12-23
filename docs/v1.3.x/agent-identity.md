@@ -97,9 +97,9 @@ These checks are made in development mode and in product mode alike.
 | Token exchange, GNAP and WS-Trust for an agent | In place |
 | Execution sessions | In place |
 | Agent hosts | In place |
-| Restriction holds | In place at the token endpoints. Approvals and AuthZEN do not yet say whom the agent acts for, so there a hold on one person stops everybody's agents on that host |
+| Restriction holds | In place: a hold covers every agent of one person on one host. The host's owners and operators may place and restore it, and the person and the realm's administrators are told |
 | One-transaction and standing approvals | Partly in place |
-| Authorization through AuthZEN and XACML | Partly in place |
+| Authorization through AuthZEN and XACML | In place in this service |
 | Risk facts and security events for agents | Partly in place |
 | Agent-host metrics | Planned |
 | Workload Authorization Grant and ID-JAG from an outside issuer | Planned |

@@ -78,8 +78,8 @@ WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
 
 **A person cannot sign in to an agent's own client without delegating to that
-agent.** The authorization code flow, the device grant and CIBA are refused
-before consent is asked for. See
+agent.** The authorization code flow, the device grant, CIBA and a GNAP
+request are refused before the person is asked for consent. See
 [When a person signs in to the agent](agent-tokens.md#when-a-person-signs-in-to-the-agent).
 
 An agent may exchange a token another agent was issued for a person. The
@@ -95,8 +95,9 @@ delegated to it nested inside (RFC 8693 section 4.1). It is read from the
 stored delegation, never copied from the presented token.
 
 A delegation that requires an approval is used by a token exchange, which is
-the one request that can carry the approval. The assertion grants, a GNAP
-derivation and WS-Trust refuse it.
+the one request that can name what is to be approved. The assertion grants, a
+GNAP derivation and WS-Trust refuse it. See
+[Approving one transaction](#approving-one-transaction).
 
 A refresh token issued to an agent in a token exchange stands on that
 delegation. The delegation, the agent, its restriction hold and its client
@@ -326,6 +327,133 @@ refusal names what was wrong in `errors` and does not carry an error code.
 An operator finds the code on the audit row and in the log. The codes are
 listed on [Error codes](error-codes.md).
 
+## What an agent may do
+
+An enforcement point, such as a gateway in front of an API, asks
+[AuthZEN](authzen.md) about an agent as it asks about a person:
+
+```json
+{
+  "subject":  { "type": "agent", "id": "urn:uuid:7c0f..." },
+  "action":   { "name": "read" },
+  "resource": { "type": "api", "id": "https://payroll.example/api" },
+  "context":  { "application": "payroll",
+                "sts_agent": { "session": "5b1e..." } }
+}
+```
+
+The subject is the agent's id, its `urn:uuid:` or its distinguished name. The
+client id of the agent's own OAuth client names it too. A subject of type
+`agent` that is not an agent of the realm is denied once the realm has an
+agent.
+
+**Two things have to allow the action**, and then the realm's own policy
+decides as it does for everybody:
+
+1. **The delegation.** A live delegation to the agent names the operation and
+   the resource. Nothing else can add one: not a capability, not a policy and
+   not the request.
+2. **The policy `agent-authorization`** of the realm. It can refuse an action
+   that a delegation covers.
+
+The realm reads the rest from its own records: the owner, the sponsor, the
+lifecycle, the depth of the delegation, the host and its holds, the execution
+session and the risk. A value in the request for one of those is not read. A
+record that is missing or cannot be read refuses.
+
+**Ask the realm itself, not a remote PEP's edge PDP**, about an agent. The edge
+PDP has the realm's policies and not its delegations, so it decides an agent
+by the policies alone.
+
+### Which delegation
+
+An agent may work for several people. `context.sts_agent` says which work the
+question is about:
+
+| Member | What it names |
+|---|---|
+| `session` | An execution session of the agent. The question is decided by the delegation of that session |
+| `delegation` | A delegation to the agent. The newest live session on it is used |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+
+With neither a session nor a delegation, exactly one delegation has to cover
+the question. When two do, the answer is a denial, because the work of one
+person must not be done with the authority of another. The agent needs a live
+session on the delegation. Asking does not open one, and does not spend an
+approval.
+
+### The policy
+
+`agent-authorization` is an [XACML](xacml.md) policy in the realm's
+repository, written when the realm's first agent is registered. It permits an
+active or restricted agent, and denies one whose risk is HIGH. An agent with
+no risk recorded is LOW. Edit it on the console like any other policy, or
+build it again from the template *Agent authorization (AI agents)*, which can
+also bound the depth of a delegation and name operations no agent may do. An
+edit decides the next question. **With the policy deleted, disabled or
+damaged, every agent is refused.**
+
+A rule reads these attributes. The operation and the resource are the
+standard `action-id` and `resource-id`, both strings.
+
+| Attribute | Category | What it holds |
+|---|---|---|
+| `urn:sts:xacml:agent:owner`, `:sponsor` | subject | A distinguished name |
+| `urn:sts:xacml:agent:lifecycle` | subject | `active` or `restricted` |
+| `urn:sts:xacml:agent:capability` | subject | The capabilities, which grant nothing |
+| `urn:sts:xacml:agent:workload` | subject | The agent's active SPIFFE IDs |
+| `urn:sts:xacml:agent:delegation`, `:session` | environment | Their ids |
+| `urn:sts:xacml:agent:delegator` | environment | Who granted this delegation |
+| `urn:sts:xacml:agent:principal` | environment | Who the chain of delegations begins with |
+| `urn:sts:xacml:agent:delegation-depth` | environment | How many delegations the chain has, an integer |
+| `urn:sts:xacml:agent:host` | environment | The ids of the hosts the agent runs on |
+| `urn:sts:xacml:agent:risk-level` | environment | `LOW` or `HIGH` |
+| `urn:sts:xacml:agent:approval` | environment | `not-required` or `approved` |
+
+For example, in ALFA, a policy that keeps agents out of one API:
+
+```
+namespace example {
+    attribute lifecycle { category = subjectCat
+        id = "urn:sts:xacml:agent:lifecycle" type = string }
+    attribute risk { category = environmentCat
+        id = "urn:sts:xacml:agent:risk-level" type = string }
+    attribute resource { category = resourceCat
+        id = "urn:oasis:names:tc:xacml:1.0:resource:resource-id"
+        type = string }
+    policy agents {
+        apply denyOverrides
+        rule noPayroll { deny
+            target clause resource == "https://payroll.example/api" }
+        rule highRisk { deny target clause risk == "HIGH" }
+        rule others { permit target clause lifecycle == "active" }
+    }
+}
+```
+
+Import it under the name `agent-authorization`. A Permit that carries an
+obligation is refused, because nothing here could carry the obligation out.
+
+### Why it was decided
+
+The answer names the decision, permitted or denied:
+
+```json
+{ "decision": false,
+  "context": { "sts_agent": { "decision_id": "0c6a...",
+    "policy": "agent-authorization", "policy_revision": 4,
+    "delegation": "91d2...", "session": "5b1e..." } } }
+```
+
+The reason is for an administrator and is not in the answer.
+`GET /admin-api/agent-decisions` reads it: `?id=` is one decision, `?agent=`
+and `?session=` are the newest of one agent or one session. A decision holds
+the question, the facts, the policy with its revision and the digest of its
+text, and the reason. It does not change when the policy does. The
+`authzen.decision` row of the audit log has the same id. A decision is kept
+for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
+recorded is answered as an error.
+
 ## Agent hosts
 
 An agent host is where agents run: a gateway, a laptop fleet, a build
@@ -413,3 +541,66 @@ The filter is a GET. Register, update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its credentials
 and its attestation digests. A reader who may not write sees the list
 and the agent, and no form.
+
+## Approving one transaction
+
+A delegation whose `approval` is `ciba` or `webauthn` issues nothing until a
+person has approved the one transaction the agent names. `ciba` is the name of
+the kind only: the realm's CIBA setting does not matter.
+
+**The agent names the transaction in its token exchange**, as the one entry
+of `authorization_details` (RFC 9396):
+
+```json
+[{ "type": "agent_transaction", "payment_id": "invoice-4711",
+   "payee": "Acme Ltd", "amount": "125.00", "currency": "EUR" }]
+```
+
+Every member is required, the amount is a string, and no other member is
+accepted. No claim of the subject token is an approval, or names one. The
+type is accepted in a token exchange for an access token and nowhere else.
+
+**The answer of the token endpoint says where the transaction stands.** The
+agent repeats the same request until it is answered.
+
+| `error` | Meaning |
+|---|---|
+| `authorization_pending` | Somebody was asked, and has not answered |
+| `access_denied` | It was denied, or its approval was withdrawn |
+| `expired_token` | Nobody answered in time, or the approval was not used in time |
+| `invalid_grant` | The approval was already spent |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+
+**An approval covers what the person saw and nothing else**: the agent, the
+delegation, the execution session, the scopes, the audiences and every member
+of the transaction. The same `payment_id` under the same delegation with
+anything changed is refused, and nobody is asked again. A `payment_id` can be
+asked about again a day after its request expired.
+
+**An approval is spent once**, on one access token that carries the
+transaction, lives for at most `agents.approvedTokenLifetimeS` (five minutes)
+and has no refresh token. Of several requests at once, on any node, one is
+issued a token. Everything else is decided first, and the hold, the
+delegation, the agent and its session are read again at that moment, so a
+request that is refused for one of them spends nothing.
+
+**Who is asked.** The person who made the delegation. Where an agent, an
+application or a group made it, the person at the beginning of the chain, or
+else the sponsor when that is a person. When that person is disabled, or has
+not answered in the first half of the time, every member of the group at the
+beginning of the chain, or of the sponsoring group, who has an email address:
+at most 100. With neither, the request is refused. The first answer decides.
+Who may answer is read again when the answer arrives, and an agent never
+answers: a token issued to an agent's client, or through a delegation, is
+refused.
+
+**They answer on [Agent approvals](user-facing-pages.md#agent-approvals)** in
+the portal. The message they are sent says only that something waits. An
+approval needs a sign-in no older than `agents.approvalAuthenticationAgeS`
+(five minutes), and a phishing-resistant one, such as a passkey, where the
+delegation says `webauthn`. A denial needs neither. An approval can be
+withdrawn until it is spent.
+
+A request waits for `agents.approvalLifetimeS` (one hour), at most twenty per
+delegation. The audit log records the request, the group it was put to, the
+answer, the expiry and the spend, each with who was asked and who answered.

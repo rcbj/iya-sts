@@ -1559,6 +1559,18 @@
     "en": "f55874a104fe39a1",
     "text": "Lo mismo de forma predeterminada. Con devices.androidRevocationRequired activado, una cadena sin comprobar se registra como autodeclarada: entonces una clave de dispositivo se rechaza (STS-DEVICE-0024) y una declaración WebAuthn android-key no es de confianza."
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "Se rechaza una credencial de hardware mientras este nodo no pueda saber qué dispositivos se notificaron como perdidos en otros nodos"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "Un nodo que lleva un minuto sin leer los cambios de los demás nodos, o cuya lectura del registro de cambios está desactivada, responde según las notificaciones que tiene, de modo que un dispositivo notificado como perdido en otro nodo desde entonces sigue iniciando sesión aquí."
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "Ese nodo rechaza los inicios de sesión y registros con una llave de acceso, un certificado de cliente o un token de código importado hasta que vuelva a leer los cambios de los demás (STS-HWTOKEN-0019). Una lista de dispositivos bloqueados que no se puede leer causa el rechazo en ambos modos."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Una atestación de clave TPM en una solicitud de certificado de dispositivo debe ser reciente"

@@ -1202,6 +1202,7 @@ class AccountApi {
       sub: String(claims.sub || ''),
       realm: realms.currentId(),
       clientId: issuedTo,
+      delegated: !!(claims.act || claims.relationshipId || claims.sts_agent),
       scopes: carried,
       expiresAt: claims.exp ? Number(claims.exp) : null,
       sessionId: sid,

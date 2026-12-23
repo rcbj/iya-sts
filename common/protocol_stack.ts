@@ -368,11 +368,15 @@ class ProtocolStack {
     require('./agent_holds');
     require('./agent_notices');
     require('./agent_evidence_mail');
+    // Why an agent was permitted or refused, for the same reason.
+    require('../xacml/agent_explanations').registerJobs();
     // Their execution sessions, what each exchange is bound to and what
     // happened in each session, for the same reason.
     require('./agent_sessions');
     require('./agent_projection');
     require('./agent_correlation');
+    // The transactions agents ask a person to approve, for the same reason.
+    require('./agent_approvals');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -385,6 +389,10 @@ class ProtocolStack {
     // the three token modules reach at the moment of use.
     this.build('common/token_entries', require('./token_entries'),
                'TokenEntries');
+    // #3147: the lost and stolen devices a realm refuses, a library the
+    // token register writes and every credential door asks.
+    this.build('common/device_blocks', require('./device_blocks'),
+               'DeviceBlocks');
     this.build('common/hardware_tokens', require('./hardware_tokens'),
                'HardwareTokens');
     // #1955 P3: the per-realm SSH user CA's policy and hardware-token
@@ -1939,6 +1947,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_evidence_api',
                require('../mgmt-api/agent_evidence_api'),
                'AgentEvidenceApi');
+    this.build('mgmt-api/agent_decisions_api',
+               require('../mgmt-api/agent_decisions_api'),
+               'AgentDecisionsApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');

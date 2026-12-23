@@ -6999,6 +6999,11 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**The transaction to approve is the request's `authorization_details`, never
+a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
+accepted at the token exchange alone, and `withoutStrayTransaction()` refuses
+one that no approval covered, because the token would carry it as if one had.
+
 **A person's own grant to an agent's client is an exchange in effect.** The
 code, device and CIBA grants, and `cibaPushTokens()`, ask
 `agentPersonGrant()` before they spend what they redeem; consent is not a
@@ -7014,6 +7019,11 @@ of the agent; GNAP's rotation and release ask the same class. Where an
 approval was spent there is no refresh token, because the approval was for one
 transaction. An execution session that has ended refuses, and the same class
 answers introspection and every door a derived token comes back to (`ended()`).
+**A token has what its delegator still holds**: introspection and this
+service's own resource endpoints read the scope claim through `scopeNow()`,
+and a token with no scope left, or for no API left, has ended. RFC 7662
+section 2.2 lets the answer differ from the token. A permission is matched
+under its bare name only on a token for its own API.
 
 **Every door asks for the hold in `AgentRenewal.hold()`**, which names the
 person at the root of the stored chain. A hold is on one person's agents at
@@ -7031,8 +7041,9 @@ not authority.
 **What the issued `act` says comes from that same row**
 (`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
 through `parent`. The first live delegation that happens to name the presenter
-(`issuedAct()`) is only for a token with no relationship id. GNAP's `act` stays the chain of
-deriving resource servers. A refresh or a GNAP rotation
-that carries a scope, an audience or a resource the delegation no longer
-passes on is refused rather than narrowed (`AgentRenewal`, `STS-AGENT-0352`),
-so a client learns that it lost something.
+(`issuedAct()`) is only for a token with no relationship id. GNAP's `act` is
+still the chain of deriving clients, each agent's own client named as the agent
+(`gnap/CLAUDE.md`). A refresh or a GNAP rotation that carries a scope, an
+audience or a resource the delegation no longer passes on is refused rather
+than narrowed (`AgentRenewal`, `STS-AGENT-0352`), so a client learns that it
+lost something.

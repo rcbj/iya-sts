@@ -7883,6 +7883,14 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#3028). The delegation and the agent\'s other ' +
           'sessions stay as they are. Mirrors POST ' +
           '/admin/agent-sessions/terminate.' },
+  { path: '/admin-api/agent-decisions', group: 'Management API',
+    name: 'Agent decisions', specs: ['openapi'],
+    effect: 'reads why agents were permitted or refused',
+    what: 'NON-SPEC (#3028). One decision by its id, or the newest of an ' +
+          'agent, of a session or of the realm: the question, the ' +
+          'delegation, the session, the facts, the policy with its ' +
+          'revision and digest, and the reason. Kept 30 days. Mirrors GET ' +
+          '/admin/agent-decisions.' },
   { path: '/admin-api/agent-standing/enable', group: 'Management API',
     name: 'Enable standing approval', specs: ['openapi'],
     effect: 'turns standing approval on or off for the realm',

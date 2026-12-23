@@ -26,6 +26,8 @@ and the nudge.
 | `xacml_model.js` | The vocabulary: the identifiers the specification fixes, the shape of a policy tree, and the seven decision values. **No I/O.** |
 | `xacml_request.js` | **The one request builder (#306, part E of #88).** #88 section 7's AuthorizationRequest — principal and its type, roles, client, target, audience, requested action and scopes, protocol, grant type, intermediary — spelt from ONE vocabulary and grouped into XACML's categories. Every PEP builds through it: the issuance, access, risk and signal PEPs, the demonstration PEP at `/xacml/protected`, `/admin/xacml/decide`, and the remote PEP, which copies it beside the engine. It decides nothing; the shared identifiers (`ROLE`, `SUBJECT_KIND`) live here because a remote PEP cannot load `xacml_templates.ts`. `tests/xacml_request.js` fails on a module that goes back to building its own. **No I/O.** |
 | `xacml_attribute_rows.ts` | **The attribute-row grammar and value rules (#563, #564)**: the categories and datatypes a row may name, the reserved identifiers no row may name, the member-path grammar, and how a JSON value becomes XACML values under a row. Shared by AuthZEN's catalogue and FGA's `xacml` rows, never copied — see *Fine-grained authorization's request*, rule 3cy. **No I/O.** |
+| `agent_authorization.ts`, `agent_tool_policy.ts` | **What an AI agent may do (#3028).** The delegation's intersection in code, then the realm's `agent-authorization` policy. See *THE AGENT AUTHORIZATION POLICY* below. |
+| `agent_explanations.ts` | **Why an agent was permitted or refused (#3028)**, a row each in the shared store; its job is `agents.decisions-retention`. |
 | `fga_map.ts` | **A validated RFC 9396 authorization detail as an XACML request (#564, P2)**: the grammar of a type's `xacml` and `notForPolicy` members, the built-in rows of the common data fields, `uncovered()`, the definition digest, and `request()` through the builder's `fga()`. Rule 3cy. **No I/O.** |
 | `xacml_datatypes.js` | The seventeen datatypes — parse, write, equality, ordering. The table every function is generated over. **No I/O.** |
 | `xacml_functions.js` | The standard function library: 275 identifiers, about thirty implementations. **No I/O.** |
@@ -353,6 +355,7 @@ and overridable per realm like the first two (#62), but the filter named only
 the first two, so a realm's override of either was sent to every remote PEP.
 The bound pull (`boundPull()`), a route's policy choice (`withheldNames()`)
 and AuthZEN's repository (`FgaPep`'s `pepRepository`) withhold the same four.
+**A fifth is withheld by its fixed name (#3028): `agent-authorization`**, below.
 
 **THE REASON IS NOT SECRECY, IT IS THAT THEY WOULD BREAK THE PEP THAT PULLED
 THEM.** Those four decide THIS service's questions against attributes only this
@@ -4481,3 +4484,32 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## THE AGENT AUTHORIZATION POLICY (#3028, section 10, 2026-12-23)
+
+`authzen/agent_decision.ts` gathers an agent's facts from the registers,
+`agent_authorization.ts` asks two questions, and both have to say yes:
+
+1. **Does the delegation name the operation and the resource?** Code, and no
+   policy is asked when it does not. A policy written wrong can therefore
+   refuse too much and can never widen a delegation.
+2. **Does the realm's policy permit it?** `agent_tool_policy.ts` evaluates the
+   repository entry `agent-authorization` with the real engine.
+
+**IT IS SEEDED AND NOT BUILT IN, unlike the other four.** Their absence means
+"use the built-in document"; this one's means refuse, so that deleting or
+disabling it stops every agent of the realm. `agents.create()` calls `seed()`
+before it stores the realm's FIRST agent, so an existing realm gains no entry
+until it uses the feature, and a policy an administrator deleted does not come
+back while there are agents. The name is fixed: a setting naming another would
+be a second way to have none.
+
+**EVERYTHING BUT A PLAIN PERMIT REFUSES**, each under a code: missing 0430,
+disabled 0431, does not load 0432, Deny 0122, NotApplicable 0433,
+Indeterminate or a throw 0434, a Permit with an obligation 0435 (nothing here
+could discharge it). The template's designators are `MustBePresent`, so a fact
+that is not there is Indeterminate and never "did not match the Deny rule".
+
+**A new fact is three edits**: `XacmlTemplates.AGENT_ATTRIBUTE`,
+`AgentToolPolicy.buildRequest()`, and the table in `docs/v1.3.x/agents.md`.
+`tests/agent_tool_policy.js` 7 fails until a rule on it decides.

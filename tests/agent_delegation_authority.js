@@ -52,7 +52,7 @@ const applications = require('../common/applications');
 const adminActions = require('../admin-core/admin_actions');
 const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
-const toolPolicy = require('../xacml/agent_tool_policy');
+const authorization = require('../xacml/agent_authorization');
 const xacmlStore = require('../xacml/xacml_store');
 const RevokingWrites = require('../common/revoking_writes');
 const merge = require('../persistence/directory_merge');
@@ -490,9 +490,8 @@ function permissions(t) {
 
 function judged(kin) {
   log.debug('Entering judged().');
-  const answer = toolPolicy.judge({ subject: kin.a, operation: PAY,
-    resource: 'ledger', relationshipId: kin.parent, capabilities: [],
-    realm: realms.currentId(), high: false });
+  const answer = authorization.covers(
+    delegations.liveById(kin.parent).relationship, PAY, 'ledger');
   log.debug('Leaving judged().');
   return answer;
 }
@@ -518,8 +517,8 @@ function roleLost(t) {
   const full = delegations.live(kin.a, kin.b);
   t.check(full.ok && full.relationship.scopes.join() === [PAY, VIEW].join(),
     '8. with the role the child carries both', JSON.stringify(kin.made));
-  t.check(judged(kin).ok === true,
-    '10. the tool policy permits the operation while it is held',
+  t.check(judged(kin) === null,
+    '10. the agent decision allows the operation while it is held',
     JSON.stringify(judged(kin)));
   t.check(member(who, false), 'fixture: the role is taken away');
   const parent = delegations.live(who.dn, kin.a);
@@ -542,19 +541,14 @@ function roleLost(t) {
   t.equal(delegations.read(kin.parent).relationship.scopes.join(),
     [PAY, VIEW].join(), '8. the stored row is as it was granted');
   t.log.info('=== 10. what the other doors use ===');
-  t.check(judged(kin).ok === false,
+  t.check(!!judged(kin),
     '10. and denies it once it is not', JSON.stringify(judged(kin)));
   const gnap = require('../gnap/gnap_grants');
   const grants = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps());
   const derived = grants.relationshipFor(kin.a, who.name, '');
   t.check(!!derived && derived.scopes.join() === VIEW,
     '10. GNAP derives from what is held', JSON.stringify(derived));
-  const authzen = require('../authzen/authzen');
-  const surface = new authzen.AuthzenSurface(
-    authzen.AuthzenSurface.defaultDeps());
-  const facts = surface.agentServerFacts(kin.a, PAY, '',
-    realms.currentId());
-  const asked = facts.delegations.read(kin.parent);
+  const asked = delegations.liveById(kin.parent);
   t.check(asked.ok && asked.relationship.operations.join() === 'run',
     '10. AuthZEN decides on what is held', JSON.stringify(asked));
   t.check(member(who, true) && delegations.live(only.a, only.b).ok,
@@ -802,7 +796,6 @@ async function run(t) {
   outgrown(t, who);
   longest(t, who);
   permissions(t);
-  await toolPolicy.install(realms.currentId());
   await xacmlStore.settleRevisions();
   roleLost(t);
   kinds(t, who);

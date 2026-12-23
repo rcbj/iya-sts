@@ -1536,6 +1536,14 @@ class GnapGrants {
     log.debug("Entering GnapGrants.approverRefusal().");
     const app = applications.get(grant.client.identifier) ||
                 { identifier: grant.client.identifier, fields: {} };
+    // AN AGENT'S OWN CLIENT (#3028): the person is stopped before they are
+    // asked, as at the authorization endpoint, unless they delegated to it.
+    // `release()` asks again.
+    const undelegated = this.undelegated(grant, app, username);
+    if (undelegated) {
+      log.debug("Leaving GnapGrants.approverRefusal(). No delegation.");
+      return undelegated;
+    }
     const ctx = this.rightsContext(req, Object.assign({}, grant, {
       ro: { username: username, sessionId: null, amr: [], acr: '' } }),
       app, 'interaction');
@@ -2725,7 +2733,8 @@ class GnapGrants {
     this.copyAgentClaims(projected, stashed);
     grant.agentClaims = stashed;
     grant.actorChain = this.deps.delegation.actorChainFor(
-      grant.client.identifier, null, '', grant.grantEndpoint).act;
+      grant.client.identifier, null, '', grant.grantEndpoint,
+      { [grant.client.identifier]: caller.agentId }).act;
     log.debug("Leaving GnapGrants.projectPerson(). Granted.");
     return { scopes: scopes };
   }
@@ -2972,9 +2981,16 @@ class GnapGrants {
     // #526: the chain begins with the existing token's client where it
     // carries none yet, and every entry is written by this authorization
     // server — its issuer, the derived token's own `iss`.
+    // A party that is an agent's client is named as that agent (#3028).
+    const first = this.deps.applications.get(existing.instanceId);
+    const named = { [app.identifier]: this.callerAgent(grant, app).agentId };
+    if (existing.instanceId && !named[existing.instanceId]) {
+      named[existing.instanceId] = this.callerAgent({ client: {
+        identifier: existing.instanceId } }, first).agentId;
+    }
     const chain = delegation.actorChainFor(app.identifier, existing.act,
                                            existing.instanceId,
-                                           grant.grantEndpoint);
+                                           grant.grantEndpoint, named);
     if (!chain.ok) {
       log.debug("Leaving GnapGrants.deriveToken(). The chain is too deep.");
       return chain;
@@ -3063,7 +3079,7 @@ class GnapGrants {
     // continuation, or of the token `scopesOnly` rewrites. A skip
     // and a refusal stash nothing. sessionId is not sid.
     const projected = this.projectDerived(grant, app, existing,
-      derivedJudged.tokens, originalRo, asked.agentSession);
+      derivedJudged.tokens, originalRo, asked.agentSession, chain.act);
     if (!projected.applies && asked.agentSession) {
       grant.state = STATE.FINALIZED;
       store.saveGrant(grant, 'refused: a session with no agent');
@@ -3178,7 +3194,7 @@ class GnapGrants {
    *   on a pass
    */
   private projectDerived(grant, app, existing, tokens, originalRo,
-                         agentSession?) {
+                         agentSession?, act?) {
     const { log, errorCodes } = this.deps;
     log.debug("Entering GnapGrants.projectDerived().");
     const clientIds = this.clientIdsOf(grant, app, existing);
@@ -3228,8 +3244,8 @@ class GnapGrants {
       exchangeId: String((existing && existing.jti) || ''),
       expiresAt: Number(existing && existing.exp) || undefined
     };
-    if (existing && existing.act) {
-      input.act = existing.act;
+    if (act) {
+      input.act = act;
     }
     let relationship: any = null;
     if (agentId) {
@@ -3465,6 +3481,18 @@ class GnapGrants {
    * @param app - its client's application, or null
    * @returns `{ ok, agentId, name }`, both empty for an ordinary client
    */
+  private undelegated(grant, app, username) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.undelegated().");
+    const renewal = require('../oauth-oidc/agent_renewal');
+    const refused = this.clientNames(grant, app).map(function (name) {
+      return renewal.personRefusal(name, username);
+    }).filter(Boolean)[0];
+    log.debug("Leaving GnapGrants.undelegated(). " + !!refused);
+    return refused ? this.refusal(refused.code, refused.sentence,
+      'request_denied', HttpStatus.FORBIDDEN) : null;
+  }
+
   private callerAgent(grant, app):
       { ok: boolean, agentId: string, name: string } {
     const { log } = this.deps;
@@ -3863,6 +3891,21 @@ class GnapGrants {
    * @param allowed - the intersection
    * @returns the right, or null
    */
+  /**
+   * One token's rights within a list of scopes, as an issuance narrows them.
+   *
+   * @param access - the token's rights
+   * @param scopes - the scopes that may be left
+   * @returns the rights that are left
+   */
+  accessWithin(access, scopes) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.accessWithin().");
+    const kept = this.scopesOnly([{ access: access }], scopes)[0];
+    log.debug("Leaving GnapGrants.accessWithin().");
+    return kept ? kept.access : [];
+  }
+
   private rightWithin(right, allowed) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.rightWithin().");
@@ -5227,7 +5270,8 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
+      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+        : 'STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
     }
     // And an agent's is decided again (#3028): the credential, its
@@ -5659,6 +5703,7 @@ export = {
   manageToken: slot.forward('manageToken'),
   decide: slot.forward('decide'),
   approverRefusal: slot.forward('approverRefusal'),
+  accessWithin: slot.forward('accessWithin'),
   rememberedFor: slot.forward('rememberedFor'),
   forwardToOwner: slot.forward('forwardToOwner'),
   refuseUnmetStepUp: slot.forward('refuseUnmetStepUp'),
