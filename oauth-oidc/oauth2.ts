@@ -19965,8 +19965,11 @@ class OAuth2Server {
       const agentBinding = claims.agent_binding || null;
       // A wider scope is already refused, by checkRefreshRequest().
       const agentProblem = agentBinding
-        ? require('./agent_renewal').refusal(agentBinding,
-                                             [String(client.client_id || '')])
+        ? require('./agent_renewal').refusal(Object.assign({}, agentBinding,
+            { renews: {
+              scopes: String(body.scope || claims.scope || '').split(/\s+/),
+              targets: refreshResources } }),
+            [String(client.client_id || '')])
         : null;
       if (agentProblem) {
         errorCodes.mark(res, agentProblem.code);
@@ -22464,8 +22467,11 @@ class OAuth2Server {
         const issuedSub = String(subject.sub || '');
         if (issuedSub) {
           const agentActChain = require('./agent_act_chain');
-          tokenAct = agentActChain.issuedAct(act, issuedSub,
-            actIssuer, String(client.client_id || ''));
+          const exchanger = String(client.client_id || '');
+          tokenAct = agentRelationship
+            ? agentActChain.onRelationship(act, issuedSub, actIssuer,
+                                           exchanger, agentRelationship)
+            : agentActChain.issuedAct(act, issuedSub, actIssuer, exchanger);
         }
         act = tokenAct;
         exchanged = await issue({

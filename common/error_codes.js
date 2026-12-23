@@ -26294,39 +26294,6 @@ const CODES = [
   { code: 'STS-AGENT-0289',
     summary: 'The delegate is not an agent (#3028).',
     spec: '' },
-  { code: 'STS-AGENT-0290',
-    summary: 'Name a script (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0291',
-    summary: 'That script is not one of the fixed scripts (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0292',
-    summary: 'A tool call that carries a token is not forwarded ' +
-      '(#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0293',
-    summary: 'A tool call that carries a relationship is not ' +
-      'forwarded (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0294',
-    summary: 'A tool call that carries a permit is not forwarded ' +
-      '(#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0295',
-    summary: 'The lab grants no authority (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0296',
-    summary: 'The lab is not an MCP server (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0297',
-    summary: 'The lab is not an LLM gateway (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0298',
-    summary: 'The lab does not use the network (#3028).',
-    spec: '' },
-  { code: 'STS-AGENT-0299',
-    summary: 'The lab does not start a container (#3028).',
-    spec: '' },
   { code: 'STS-AGENT-0300',
     summary: 'The workload-evidence link could not be mailed (#3028).',
     spec: '' },
@@ -26434,6 +26401,38 @@ const CODES = [
       'workload that is not an active credential of that agent: ' +
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0410',
+    summary: 'A portal agent delegation was refused: the signed-in caller ' +
+      'is not a person entry of this realm, or the directory could not ' +
+      'say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0411',
+    summary: 'A person named an agent delegation on the portal that does ' +
+      'not exist or is somebody else\'s (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0412',
+    summary: 'A person\'s agent delegation named no scope or no audience ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0413',
+    summary: 'A person tried to resume an agent delegation they did not ' +
+      'suspend, or one whose sponsor is gone. An administrator resumes it ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0414',
+    summary: 'A person\'s agent delegation did not name an agent by its id ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0415',
+    summary: 'A person already has as many live agent delegations as the ' +
+      'portal grants (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0416',
+    summary: 'A delegation names an audience or a resource its delegator ' +
+      'may not use: the delegator holds none of the roles the application ' +
+      'behind it requires, or in product mode no application registers it ' +
+      '(#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

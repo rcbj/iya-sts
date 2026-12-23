@@ -2852,3 +2852,15 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
+
+**The delegator and the sponsor are the token's person, never a field.**
+Somebody else's delegation is answered as one that does not exist, to read and
+to change. **A person resumes only what they suspended here**
+(`AgentDelegations.suspendedThrough()`): a suspension by an administrator, or
+by the agent's or the sponsor's own change, is not theirs to undo, and an
+administrator who suspends a delegation the person already suspended takes it
+over. The history a person reads says which changes were theirs and does not
+name the administrator who made another. `DELEGATIONS_MAX` bounds what the
+grant form reads on each request; `/admin-api` has no such bound.

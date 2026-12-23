@@ -610,39 +610,39 @@ class AgentEvidenceApi {
    *
    * @returns the route rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AgentEvidenceApi.buildRoutes().");
-    const table = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'POST', path: OFFER_PATH,
         tag: 'Directory', operationId: 'offerAgentEvidence',
         mirrors: 'POST /admin/agent-evidence/offer',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json): Promise<void> {
+        handler: function (req, res): Promise<void> {
           return self.offer(req, res);
         } },
       { method: 'POST', path: REVEAL_PATH,
         tag: 'Directory', operationId: 'revealAgentEvidence',
         mirrors: 'POST /admin/agent-evidence/reveal',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json): Promise<void> {
+        handler: function (req, res): Promise<void> {
           return self.reveal(req, res);
         } },
       { method: 'POST', path: SUBMIT_PATH,
         tag: 'Directory', operationId: 'submitAgentEvidence',
         mirrors: 'POST /admin/agent-evidence/submit',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json): Promise<void> {
+        handler: function (req, res): Promise<void> {
           return self.submit(req, res);
         } }
     ];
     log.debug("Leaving AgentEvidenceApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 const slot = new InstanceSlot<AgentEvidenceApi>(
   'mgmt-api/agent_evidence_api',
@@ -678,7 +678,7 @@ export = {
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
   },
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();
     helpers.log.debug("Leaving ROUTES().");

@@ -3995,8 +3995,8 @@ class Agents {
 
   /**
    * Stores one delegation suspended or revoked because of what happened to
-   * its agent or its sponsor, with the audit row and the signal of it. A
-   * row that could not be stored is an error row and an answer of false:
+   * its agent or its sponsor, with an audit row that says why. The engine
+   * signals it. A row that could not be stored is an error row and an answer of false:
    * it is still what it was, and the others are still tried.
    *
    * @param store - the write
@@ -4021,7 +4021,6 @@ class Agents {
     if (ok) {
       this.recorded('agent.delegation.cascaded', id, actor,
         'delegation ' + to, { to: to, because: because });
-      this.signal('delegation-' + to, id);
     } else {
       this.cascadeFailed(id, to, because, actor);
     }
@@ -4113,7 +4112,7 @@ class Agents {
    * Stores suspended on each live delegation that names this agent,
    * as delegator or delegate. The two indexes are read. The register
    * is not. A past row is left: suspend would refuse it. Resume of
-   * the agent does not call resume here.
+   * the agent does not call resume here. The engine signals each row.
    *
    * @param agentId - the agent
    * @param actor - who acted
@@ -4121,13 +4120,13 @@ class Agents {
    */
   suspendDelegations(agentId: string, actor: string): boolean {
     const { log } = this.deps;
+    const self = this;
     log.debug("Entering Agents.suspendDelegations().");
     let complete = true;
     try {
       const delegations = require('./agent_delegations');
       const rows = Agents.rowsForAgent(delegations, agentId);
       const now = Date.now();
-      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status !== 'active') {
           return;
@@ -4141,7 +4140,8 @@ class Agents {
           return;
         }
         complete = self.cascaded(function (): Json {
-          return delegations.suspend(row.id);
+          return delegations.suspend(row.id, { actor: actor,
+            through: 'lifecycle' });
         }, String(row.id), 'suspended', agentId, actor) && complete;
       });
     } catch (e) {
@@ -4160,7 +4160,7 @@ class Agents {
    * Stores revoked on each delegation that names this agent and is
    * not already revoked, including a suspended row and a past row.
    * The two indexes are read. The register is not. Revoke cascades
-   * to the children of that row.
+   * to the children of that row, and the engine signals each one.
    *
    * @param agentId - the agent
    * @param actor - who acted
@@ -4168,12 +4168,12 @@ class Agents {
    */
   revokeDelegations(agentId: string, actor: string): boolean {
     const { log } = this.deps;
+    const self = this;
     log.debug("Entering Agents.revokeDelegations().");
     let complete = true;
     try {
       const delegations = require('./agent_delegations');
       const rows = Agents.rowsForAgent(delegations, agentId);
-      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status === 'revoked') {
           return;
@@ -4184,7 +4184,8 @@ class Agents {
           return;
         }
         complete = self.cascaded(function (): Json {
-          return delegations.revoke(row.id);
+          return delegations.revoke(row.id, { actor: actor,
+            through: 'lifecycle' });
         }, String(row.id), 'revoked', agentId, actor) && complete;
       });
     } catch (e) {
@@ -4280,7 +4281,8 @@ class Agents {
         return !!now && ['pending', 'active', 'restricted'].indexOf(now) < 0;
       });
     const out = stopped ? this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE) : null;
-    log.debug("Leaving Agents.partiesRefusal(). " + stopped);
+    log.debug("Leaving Agents.partiesRefusal(). " +
+              stopped);
     return out;
   }
 
@@ -4373,9 +4375,10 @@ class Agents {
    * returned it.
    *
    * @param body - the grant
+   * @param by - `{ actor, through }`, who grants it and by which door
    * @returns the relationship, or a refusal
    */
-  delegate(body: Json): Json {
+  delegate(body: Json, by?: Json): Json {
     const { log } = this.deps;
     log.debug("Entering Agents.delegate().");
     let delegations: Json = null;
@@ -4401,12 +4404,7 @@ class Agents {
       log.debug("Leaving Agents.delegate(). Not active.");
       return stopped;
     }
-    const granted = delegations.grant(form);
-    if (granted && granted.ok === true && granted.relationship &&
-        granted.relationship.id) {
-      this.signal('delegation-created',
-        String(granted.relationship.id));
-    }
+    const granted = delegations.grant(form, by);
     log.debug("Leaving Agents.delegate().");
     return granted;
   }
@@ -4671,13 +4669,13 @@ class Agents {
    */
   sponsorWent(dn: string, by?: string): void {
     const { log } = this.deps;
+    const self = this;
     log.debug("Entering Agents.sponsorWent().");
     const actor = String(by || require('./audit').currentActor() || '');
     try {
       const delegations = require('./agent_delegations');
       const rows = Agents.relationshipsOf(delegations.sponsoredBy(dn));
       const now = Date.now();
-      const self = this;
       rows.forEach(function (row: Json): void {
         if (!row || !row.id || row.status !== 'active') {
           return;
@@ -4689,7 +4687,8 @@ class Agents {
           return;
         }
         self.cascaded(function (): Json {
-          return delegations.suspend(row.id);
+          return delegations.suspend(row.id, { actor: actor,
+            through: 'lifecycle' });
         }, String(row.id), 'suspended', dn, actor);
       });
     } catch (e) {

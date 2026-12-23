@@ -388,8 +388,8 @@ function childMain() {
     const nested = claimsOf(passed);
     note(passed.status === 200 && nested.relationshipId === below &&
       nested.situation === 'agent-for-agent' && nested.scope === READ &&
-      JSON.stringify(nested.act || {}).indexOf(parent.client) > 0 &&
-      JSON.stringify(nested.act || {}).indexOf(child.client) > 0,
+      JSON.stringify(nested.act || {}).indexOf(parent.urn) > 0 &&
+      JSON.stringify(nested.act || {}).indexOf(child.urn) > 0,
     '3b. a delegation between two agents is what the second is issued on',
     brief(passed));
     const other = await exchange(child.client, 'access_token',

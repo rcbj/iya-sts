@@ -45,7 +45,8 @@ class AgentRenewal {
    * cannot be read refuses.
    *
    * @param bound - what the credential was issued on: `relationshipId`,
-   *   and where they were kept `agentId` and `sessionId`
+   *   and where they were kept `agentId` and `sessionId`; and `renews`,
+   *   the scopes and the audiences or resources the renewal would carry
    * @param clientIds - the names of the client renewing, its own first
    * @returns `{ code, sentence }`, or null
    */
@@ -69,6 +70,31 @@ class AgentRenewal {
       sentence: String((refused.errors && refused.errors[0]) || OUTSIDE)
     };
     log.debug("Leaving AgentRenewal.refusal(). " + out.code);
+    return out;
+  }
+
+  /**
+   * Whether a renewal carries something the delegator has lost since the
+   * relationship was granted: stored on it, and not in what it passes on
+   * now. A role taken off the delegator narrows a renewal as it narrows an
+   * exchange.
+   *
+   * @param renews - the scopes and targets the renewal would carry
+   * @param stored - the relationship as it was granted
+   * @param live - the relationship as it may be used now
+   * @returns whether one of them is lost
+   */
+  private static lost(renews: Json, stored: Json, live: Json): boolean {
+    log.debug("Entering AgentRenewal.lost().");
+    const asked = renews || {};
+    const gone = function (carried: Json, list: string): boolean {
+      return [].concat(carried || []).some(function (one: string): boolean {
+        return stored[list].indexOf(one) >= 0 && live[list].indexOf(one) < 0;
+      });
+    };
+    const out = gone(asked.scopes, 'scopes') ||
+      gone(asked.targets, 'audiences') || gone(asked.targets, 'resources');
+    log.debug("Leaving AgentRenewal.lost(). " + out);
     return out;
   }
 
@@ -121,6 +147,10 @@ class AgentRenewal {
     if (live.relationship.id !== row.id || !named || !delegate ||
         named.identity !== delegate.identity) {
       log.debug("Leaving AgentRenewal.decide(). Another relationship.");
+      return AgentRenewal.outside();
+    }
+    if (AgentRenewal.lost(bound.renews, row, live.relationship)) {
+      log.debug("Leaving AgentRenewal.decide(). No longer held.");
       return AgentRenewal.outside();
     }
     // An approval is spent by one transaction, and a renewal has none.

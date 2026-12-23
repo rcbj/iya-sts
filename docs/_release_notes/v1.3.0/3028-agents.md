@@ -65,3 +65,11 @@ its own realm. Two acts on one agent in different processes at once lose
 nothing either of them stored, and the more severe one stands. SCIM refuses
 a token an agent acts with, as `/admin-api` does, on an entry of the agent
 register.
+
+An audience and a resource follow the same rule: a delegator passes on only
+one whose application they may use themselves, and in product mode only one
+that an application registers. **A person delegates to an agent on the
+portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
+what they granted; `portalPages.agentDelegations` hides the page. Every change
+of a delegation is a row of the audit log and an entry of its history. A token
+an agent is issued for a person names each agent of the delegation in `act`.
