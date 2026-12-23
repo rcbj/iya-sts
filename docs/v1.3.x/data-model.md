@@ -12,7 +12,7 @@ body, and neither is a PostgreSQL row.
 **The model is the source.** Every directory object with a published table is
 written in it: applications, roles, devices, service accounts, SPIFFE
 registrations, XACML policies and enforcement points, federation relationships,
-and the seven kinds of policy. The service reads what the image build generates
+and the eight kinds of policy. The service reads what the image build generates
 from it. A policy's settings are there too: their types, defaults, limits, and
 labels. So are people, groups, the registers that keep one JSON value, and the
 directory's lists of attribute spellings and of the attributes it withholds. The
@@ -203,7 +203,7 @@ and `class_keys` is `objectClass`.
 
 * [Directory](directory.md): a user and an application, and which page configures each.
 * [People](people.md) and [Applications](applications.md): the two objects the protocols name.
-* [Policies](policies.md): the seven kinds, and how a named policy is chosen.
+* [Policies](policies.md): the eight kinds, and how a named policy is chosen.
 * [Directory models](data-model-directory.md): every directory model, in reading form.
 * [Persistence models](data-model-persistence.md): every table, column by column.
 * [LDAP schema](ldap-schema.md): the names, and the containers.

@@ -604,7 +604,6 @@ function install(calls) {
     return answerFor();
   };
   facts.evaluate = function () {
-    calls.facts += 1;
     return { ok: true, level: 'LOW', sequence: null, now: 1 };
   };
   facts.record = function () {
@@ -692,11 +691,10 @@ function copiesOntoModel(t, grants) {
   log.debug('Leaving copiesOntoModel().');
 }
 
-async function passed(t, grants, minted, calls) {
+async function passed(t, grants, minted) {
   log.debug('Entering passed().');
   state.mode = 'kept';
   minted.length = 0;
-  calls.facts = 0;
   const call = await derive(grants);
   const result = call.result;
   const token = result && result.body && result.body.access_token;
@@ -706,7 +704,7 @@ async function passed(t, grants, minted, calls) {
   const bodyKeys = Object.keys((result && result.body) || {}).join(',');
   const text = JSON.stringify(token || null);
   t.check(!call.failed && result && result.ok === true &&
-    minted.length === 1 && calls.facts === 1 &&
+    minted.length === 1 &&
     stashKeys === 'actor,relationshipId,situation,subject' &&
     stash.situation === SITUATION && stash.subject === SUBJECT &&
     stash.actor === ACTOR && stash.relationshipId === REL &&
@@ -730,46 +728,41 @@ async function passed(t, grants, minted, calls) {
   log.debug('Leaving passed().');
 }
 
-async function skipped(t, grants, minted, calls) {
+async function skipped(t, grants, minted) {
   log.debug('Entering skipped().');
   state.mode = 'skip';
   minted.length = 0;
-  calls.facts = 0;
   const call = await derive(grants);
   const result = call.result;
   const token = result && result.body && result.body.access_token;
   const model = minted[0] && minted[0].model;
   t.check(!call.failed && result && result.ok === true &&
     !has(call.grant, 'agentClaims') && minted.length === 1 &&
-    calls.facts === 0 && sameAsStash(null, model) &&
+    sameAsStash(null, model) &&
     model.sub === null && model.instanceId === IDENTIFIER &&
     responseKeys(token) && requestsClean(call.grant),
     '7. a projection that does not apply stashes nothing',
     call.failed || JSON.stringify({
       stash: call.grant.agentClaims,
-      model: model,
-      facts: calls.facts
+      model: model
     }));
   log.debug('Leaving skipped().');
 }
 
-async function refused(t, grants, minted, calls) {
+async function refused(t, grants, minted) {
   log.debug('Entering refused().');
   state.mode = 'refuse';
   minted.length = 0;
-  calls.facts = 0;
   const call = await derive(grants);
   const result = call.result;
   t.check(!call.failed && result && result.ok === false &&
-    !has(call.grant, 'agentClaims') && minted.length === 0 &&
-    calls.facts === 0,
+    !has(call.grant, 'agentClaims') && minted.length === 0,
     '8. a projection that did not pass stashes nothing and mints ' +
       'nothing',
     call.failed || JSON.stringify({
       ok: result && result.ok,
       stash: call.grant.agentClaims,
-      minted: minted.length,
-      facts: calls.facts
+      minted: minted.length
     }));
   log.debug('Leaving refused().');
 }
@@ -825,7 +818,7 @@ async function spaced(t, grants, minted) {
 async function run(t) {
   log.debug('Entering run().');
   const saved = capture();
-  const calls = { facts: 0, record: 0, compromise: 0, host: 0 };
+  const calls = { record: 0, compromise: 0, host: 0 };
   const minted = [];
   let grants = null;
   try {
@@ -836,9 +829,9 @@ async function run(t) {
     grants = engine(minted);
     install(calls);
     copiesOntoModel(t, grants);
-    await passed(t, grants, minted, calls);
-    await skipped(t, grants, minted, calls);
-    await refused(t, grants, minted, calls);
+    await passed(t, grants, minted);
+    await skipped(t, grants, minted);
+    await refused(t, grants, minted);
     await blanks(t, grants, minted);
     await spaced(t, grants, minted);
     t.check(calls.record === 0 && calls.compromise === 0,

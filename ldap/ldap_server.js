@@ -443,6 +443,9 @@ const attributePolicy = require('../common/attribute_policy');
 // `ou=postLoginPolicies`, for the six policies' reason: a LEAF whose store
 // this directory is. It selects by group, through `personGroups` below.
 const postLoginPolicy = require('../common/post_login_policy');
+// THE AGENT APPROVAL POLICY (#3028), `ou=agentApprovalPolicies`: a leaf like
+// the seven before it.
+const agentApprovalPolicy = require('../common/agent_approval_policy');
 const mode = require('../common/mode');
 // The attributes no outside source may write (#94), asked at the federated
 // write. A leaf.
@@ -1107,6 +1110,15 @@ function postLoginPoliciesDn() {
   log.debug("Entering postLoginPoliciesDn().");
   log.debug("Leaving postLoginPoliciesDn().");
   return 'ou=postLoginPolicies,' + baseDn();
+}
+
+// ou=agentApprovalPolicies is the AGENT APPROVAL POLICY register (#3028), an
+// eighth container for the same reason. `common/agent_approval_policy.ts`
+// owns the schema.
+function agentApprovalPoliciesDn() {
+  log.debug("Entering agentApprovalPoliciesDn().");
+  log.debug("Leaving agentApprovalPoliciesDn().");
+  return 'ou=agentApprovalPolicies,' + baseDn();
 }
 
 function attributeDefinitionsDn() {
@@ -3334,10 +3346,15 @@ const subtreeClocks = realms.keyed(function () {
 // `all` until the first lookup and after a write that did not say where;
 // `dirty` holds the entries written since the last lookup, and only those
 // are read again. `bySlot` maps a reference to entry keys, `byKey` an entry
-// to its references, `unreadable` an entry to the text nothing could parse.
+// to its references, `unreadable` an entry to the text nothing could parse,
+// `kinds` how many references of each kind are recorded.
 const agentIndexes = realms.keyed(function () {
+  // `lasting` holds the agents that have not ended and never expire, and
+  // `expiring` the others that have not ended, by the hour they expire in.
   return { container: '', all: true, dirty: new Set(), builds: 0,
-           bySlot: new Map(), byKey: new Map(), unreadable: new Map() };
+           bySlot: new Map(), byKey: new Map(), unreadable: new Map(),
+           kinds: new Map(), lasting: new Set(), expiring: new Map(),
+           hourOf: new Map() };
 });
 
 const agentIndexCount = cacheRegistry.counter('ldap.agent-index');
@@ -4359,6 +4376,10 @@ attributePolicy.SCHEMA.attributes.forEach(function (row) {
 // #1096: the post-login activity policy's.
 postLoginPolicy.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the post-login activity policy schema');
+});
+// #3028: the agent approval policy's.
+agentApprovalPolicy.SCHEMA.attributes.forEach(function (row) {
+  learnName(row.name, 'the agent approval policy schema');
 });
 xacmlStore.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the XACML policy schema');
@@ -6357,6 +6378,18 @@ function seedTree() {
       'sn, mail) applies where neither exists. Enforced in product mode. ' +
       'common/attribute_policy.ts holds the schema; GET /admin/policies ' +
       'publishes it.'
+  }, { origin: 'seed' });
+  // And the agent approval policy's (#3028), for the same reason.
+  putEntry(agentApprovalPoliciesDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'agentApprovalPolicies',
+    description: 'AGENT APPROVAL POLICY profiles: whether a person may let ' +
+      'an agent repeat what they approved, and how often. cn=default covers ' +
+      'every agent that names no other; while it is absent a realm other ' +
+      'than the default one follows the DEFAULT REALM\'s, and nothing is ' +
+      'allowed where neither exists. An agent names another profile in ' +
+      'stsAgentApprovalPolicy. common/agent_approval_policy.ts holds the ' +
+      'schema; GET /admin/policies publishes it.'
   }, { origin: 'seed' });
   // And the post-login activity policy's (#1096), for the same reason.
   putEntry(postLoginPoliciesDn(), {
@@ -12537,6 +12570,13 @@ if (typeof attributePolicy.setDirectory === 'function') {
            'ou=attributePolicies is unreachable and the built-in attribute ' +
            'policy cannot be edited.');
 }
+// THE AGENT APPROVAL POLICY'S CONTAINER (#3028).
+agentApprovalPolicy.setDirectory({
+  allAgentApprovalPolicies: allAgentApprovalPolicies,
+  writeAgentApprovalPolicy: writeAgentApprovalPolicy,
+  deleteAgentApprovalPolicy: deleteAgentApprovalPolicy
+});
+
 // THE POST-LOGIN ACTIVITY POLICY'S CONTAINER (#1096), guarded the same way,
 // with the passkey policy's group hooks (#535, #1235) for its selection.
 if (typeof postLoginPolicy.setDirectory === 'function') {
@@ -13420,7 +13460,7 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
     return 'it is ' + securityCn + ', the Security Administrator\'s group';
   }
   const types = changedTypes || [];
-  const references = ['application', 'group', 'person'].reduce(
+  const references = ['application', 'group', 'person', 'agent'].reduce(
     function (all, holder) {
       return all.concat(SecurityOperations.referenceAttributes(holder));
     }, []);
@@ -16583,6 +16623,56 @@ function readAgentEntry(cn) {
   return { dn: stored.dn, attributes: attributes };
 }
 
+// The index, with every entry written since it was last asked read again.
+function agentIndexNow(describe) {
+  log.debug('Entering agentIndexNow().');
+  const container = normalizeDn(agentsDn());
+  const cache = agentIndexes();
+  if (cache.container !== container) {
+    cache.container = container;
+    cache.all = true;
+  }
+  if (cache.all) {
+    // Marked first: a throw below leaves it to be read again.
+    const keys = entriesUnder(agentsDn()).map(function (stored) {
+      return normalizeDn(stored.dn);
+    });
+    cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
+                                      Array.from(cache.unreadable.keys()),
+                                      Array.from(cache.lasting),
+                                      Array.from(cache.hourOf.keys())));
+    cache.all = false;
+    cache.builds += 1;
+    agentIndexCount.miss();
+  } else {
+    agentIndexCount.hit();
+  }
+  Array.from(cache.dirty).forEach(function (key) {
+    refreshAgentIndexEntry(cache, container, key, describe);
+    cache.dirty.delete(key);
+  });
+  log.debug('Leaving agentIndexNow().');
+  return cache;
+}
+
+// Whether any agent of the realm records a reference of this kind, from the
+// same index: a count, never a scan. An entry nobody can parse may have one.
+function anyAgentReference(kind, describe) {
+  log.debug('Entering anyAgentReference(). ' + kind);
+  const cache = agentIndexNow(describe);
+  const yes = cache.unreadable.size > 0 || (cache.kinds.get(kind) || 0) > 0;
+  log.debug('Leaving anyAgentReference(). ' + yes);
+  return yes;
+}
+
+// One more, or one fewer, reference of a slot's kind (`Agents.slotOf()`).
+function countAgentSlot(cache, slot, by) {
+  log.debug('Entering countAgentSlot().');
+  const kind = slot.split('\u0000')[0];
+  cache.kinds.set(kind, (cache.kinds.get(kind) || 0) + by);
+  log.debug('Leaving countAgentSlot().');
+}
+
 // THE AGENTS RECORDING ONE CREDENTIAL REFERENCE, WITHOUT READING THE
 // REGISTER (#3028). Every token request asks which agent holds its client.
 //
@@ -16602,29 +16692,7 @@ function readAgentEntry(cn) {
 // does not stop the other clients.
 function agentEntriesBySlot(slot, text, describe) {
   log.debug('Entering agentEntriesBySlot().');
-  const container = normalizeDn(agentsDn());
-  const cache = agentIndexes();
-  if (cache.container !== container) {
-    cache.container = container;
-    cache.all = true;
-  }
-  if (cache.all) {
-    // Marked first: a throw below leaves it to be read again.
-    const keys = entriesUnder(agentsDn()).map(function (stored) {
-      return normalizeDn(stored.dn);
-    });
-    cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
-                                      Array.from(cache.unreadable.keys())));
-    cache.all = false;
-    cache.builds += 1;
-    agentIndexCount.miss();
-  } else {
-    agentIndexCount.hit();
-  }
-  Array.from(cache.dirty).forEach(function (key) {
-    refreshAgentIndexEntry(cache, container, key, describe);
-    cache.dirty.delete(key);
-  });
+  const cache = agentIndexNow(describe);
   const rows = [];
   (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
@@ -16643,6 +16711,58 @@ function agentEntriesBySlot(slot, text, describe) {
   return { rows: rows, unreadable: unreadable };
 }
 
+const HOUR_MS_OF_INDEX = 60 * 60 * 1000;
+
+// Files one entry among the agents that have not ended. `until` is when it
+// expires: 0 has ended, and Infinity never does.
+function fileAgentPresence(cache, key, until) {
+  log.debug('Entering fileAgentPresence().');
+  const before = cache.hourOf.get(key);
+  if (before !== undefined) {
+    const bucket = cache.expiring.get(before);
+    if (bucket) {
+      bucket.delete(key);
+    }
+    cache.hourOf.delete(key);
+  }
+  cache.lasting.delete(key);
+  if (until === Infinity) {
+    cache.lasting.add(key);
+  } else if (until > 0) {
+    const hour = Math.floor(until / HOUR_MS_OF_INDEX);
+    if (!cache.expiring.has(hour)) {
+      cache.expiring.set(hour, new Map());
+    }
+    cache.expiring.get(hour).set(key, until);
+    cache.hourOf.set(key, hour);
+  }
+  log.debug('Leaving fileAgentPresence().');
+}
+
+// HOW MANY AGENTS HAVE NOT ENDED (#3028), without reading the register: the
+// metrics ask at every registration. Only the entries expiring in this very
+// hour are looked at one by one; an hour that has passed is dropped, and an
+// agent given a later expiry is filed again by the write that gave it.
+function presentAgentCount(describe, now) {
+  log.debug('Entering presentAgentCount().');
+  const cache = agentIndexNow(describe);
+  const hour = Math.floor(now / HOUR_MS_OF_INDEX);
+  let count = cache.lasting.size;
+  cache.expiring.forEach(function (bucket, at) {
+    if (at > hour) {
+      count += bucket.size;
+    } else if (at < hour) {
+      cache.expiring.delete(at);
+    } else {
+      bucket.forEach(function (until) {
+        count += until > now ? 1 : 0;
+      });
+    }
+  });
+  log.debug('Leaving presentAgentCount(). ' + count + '.');
+  return count;
+}
+
 // One entry's references, read again after a write to it. An entry that
 // cannot be parsed keeps the references it had, so that damaging a record
 // does not free the client it named.
@@ -16651,6 +16771,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   const stored = key !== container && isUnder(key, container)
     ? entries.get(key) : null;
   const told = stored ? describe(copiedDeviceEntry(stored)) : { slots: [] };
+  fileAgentPresence(cache, key, told.until || 0);
   if (!told.slots) {
     cache.unreadable.set(key, String(told.raw || ''));
     log.debug('Leaving refreshAgentIndexEntry(). Unreadable.');
@@ -16663,6 +16784,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
       holders.delete(key);
       if (!holders.size) {
         cache.bySlot.delete(slot);
+        countAgentSlot(cache, slot, -1);
       }
     }
   });
@@ -16674,6 +16796,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   told.slots.forEach(function (slot) {
     if (!cache.bySlot.has(slot)) {
       cache.bySlot.set(slot, new Set());
+      countAgentSlot(cache, slot, 1);
     }
     cache.bySlot.get(slot).add(key);
   });
@@ -17146,6 +17269,8 @@ if (typeof credentials.setDirectory === 'function') {
     hasAgentEntries: hasAgentEntries,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
+    presentAgentCount: presentAgentCount,
+    anyAgentReference: anyAgentReference,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
@@ -28333,6 +28458,27 @@ function deletePostLoginPolicy(name) {
   return deletePolicyEntryIn(postLoginPoliciesDn(), name);
 }
 
+// ou=agentApprovalPolicies (#3028): the same three, through the same helpers.
+function allAgentApprovalPolicies() {
+  log.debug('Entering allAgentApprovalPolicies().');
+  log.debug('Leaving allAgentApprovalPolicies().');
+  return policyEntriesIn(agentApprovalPoliciesDn());
+}
+
+function writeAgentApprovalPolicy(name, attributes) {
+  log.debug('Entering writeAgentApprovalPolicy().');
+  log.debug('Leaving writeAgentApprovalPolicy().');
+  return writePolicyEntryIn(agentApprovalPoliciesDn(),
+                            'agentApprovalPolicies', name, attributes,
+                            'agent approval policy');
+}
+
+function deleteAgentApprovalPolicy(name) {
+  log.debug('Entering deleteAgentApprovalPolicy().');
+  log.debug('Leaving deleteAgentApprovalPolicy().');
+  return deletePolicyEntryIn(agentApprovalPoliciesDn(), name);
+}
+
 function allAttributeDefinitions() {
   log.debug('Entering allAttributeDefinitions().');
   log.debug('Leaving allAttributeDefinitions().');
@@ -33788,6 +33934,9 @@ function forgetPersonHoldings(name, dn, door, also) {
     } },
     { what: 'mail preferences', act: function () {
       require('../common/mail').forgetPerson(name);
+    } },
+    { what: 'agent notices', act: function () {
+      require('../common/agent_notices').forgetPerson(dn);
     } },
     { what: 'federation blocks', act: function () {
       const federations = require('../federation/federation').list()

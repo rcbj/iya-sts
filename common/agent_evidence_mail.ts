@@ -8,151 +8,112 @@
 // ---------------------------------------------------------------------------
 // THE WORKLOAD-EVIDENCE LINK (#3028, section 18).
 //
-// offer() mints a random token, mails it and keeps only its SHA-256.
-// The raw token is never stored, so reveal() cannot repeat the mailed
-// one: it mints a second token for the same link, once, and keeps that
-// one's hash beside the first. Either token spends the one link. The
-// row, which every process shares (`common/agent_store.ts`), keeps the
-// hashes, the agent, the digest, the addressee's DN and role,
-// the realm, and an expiry this module sets: fifteen minutes from its
-// own clock. A caller cannot name the expiry, and the body is not an
-// address. `address`, `email`, `to`, `mail`, `recipient` and `mailto`
-// are refused. The directory is where the address is read, and this
-// module does not read it: `Mail.send` takes the addressee's
-// directory username, and the address is that entry's `mail`.
+// Another way to record what `attestWorkload` records: a person who owns or
+// operates an agent, or administers the realm, is mailed a link, signs in as
+// themselves, and submits their own evidence text. The text is hashed by the
+// register (`agents.act('attestWorkload')`), so the link and the
+// administrative act store the same record under the same rules, and neither
+// keeps the text.
 //
-// submit() takes the token, the text, and the actor's DN. The text
-// is that argument. It is not copied off the offer, and it is not
-// written on the row. The actor must be the addressee. The spend is
-// cluster_claims.claim() with scope `agent-evidence` and the hash as
-// the value, so a second submit is refused even from another
-// process. reveal() spends a claim of its own the same way. An expired link is refused before that claim, and a
-// missing digest is refused at offer.
+//   offer()  chooses nobody's text. A digest, a text and an address on the
+//            request are refused. The token is random, is mailed, and is
+//            kept as its SHA-256 alone, so nobody can read it back.
+//   look()   what the page draws. It spends nothing, because a mail scanner
+//            opens links.
+//   submit() asks the register whether it would take the evidence BEFORE it
+//            spends the link, so a mistyped expiry does not cost a new one,
+//            and then spends it with `cluster_claims.claim()`: two processes
+//            cannot both follow one link. The claim comes before the record.
+//            If the record then fails, the link is spent and nothing is
+//            stored, which is the side to fail on.
 //
-// The role is owner, operator, or administrator. Anyone else is
-// refused. Codes STS-AGENT-0260 through STS-AGENT-0274 are marked
-// on the refusal and are not registered in the table by this file.
+// THE LINK IS NOT A SIGN-IN. The person comes from the caller's own token
+// and has to be the one it was mailed to.
 //
-// After the row is stored, the link is mailed. The path is this
-// service's own (`/agent-evidence/submit`); mail puts the pinned
-// origin in front of it. The token is in that path and is not logged.
-// If `send` refuses or throws, the offer is refused and the row is
-// dropped, so reveal has nothing. A second submit still spends once.
-// A library. It registers no route. The list holds at most CAP rows.
-// An offer that finds it full drops expired rows first, so a full
-// list of expired links does not refuse the next offer forever.
+// WHAT THE PERSON IS TO THE AGENT IS READ AT EVERY STEP, never from the
+// request and never from the row: somebody who stopped being an operator
+// after the mail went out cannot use it. A register or a roster that cannot
+// be read throws, and both doors answer that with a refusal.
+//
+// The lifetime is this module's, fifteen minutes on its own clock. The rows
+// are shared by every process (`common/agent_store.ts`). At CAP, expired
+// ones go first.
+//
+// A library. It registers no route. The doors are
+// `mgmt-api/agent_evidence_api.ts` (the offer) and
+// `portal/portal_agent_evidence.ts` (the person's).
 // ---------------------------------------------------------------------------
 
 import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
+import realms = require('./realms');
 import AgentStore = require('./agent_store');
 import claims = require('../cluster/cluster_claims');
+
+type Json = any;
 
 const log = bunyan.createLogger({ name: 'sts-agent-evidence-mail' });
 config.registerLogger(log);
 
 const NAME_AGENT = 'Name the agent.';
-const NAME_DIGEST = 'Name the workload-evidence digest.';
 const NAME_ADDRESSEE = 'Name the person the link is for.';
-const BAD_ROLE = 'The link goes to the owner, an operator, or ' +
-  'an administrator.';
+const NO_PERSON = 'No such user.';
+const UNRELATED = 'The link goes to the owner, an operator, or an ' +
+  'administrator.';
 const ADDRESS = 'The address is not taken from the request.';
+const NOT_OWN = 'The evidence is what the person submits. It is not taken ' +
+  'from the offer.';
 const FULL = 'The list of workload-evidence links is full.';
-const NO_TOKEN = 'That workload-evidence link has no token to reveal.';
+const NOT_MAILED = 'The workload-evidence link could not be mailed.';
 const NAME_TOKEN = 'Name the link.';
 const UNKNOWN = 'No such workload-evidence link.';
 const EXPIRED = 'That workload-evidence link has expired.';
 const ACTOR = 'Only the person the link was sent to can submit it.';
-const NAME_TEXT = 'Submit the evidence text.';
-const LONG_TEXT = 'The evidence text was rejected.';
+const NO_LONGER = 'You are no longer the agent\'s owner, an operator, or ' +
+  'an administrator.';
 const SPENT = 'That workload-evidence link was already used.';
 const UNCONFIRMED = 'The workload-evidence link could not be ' +
   'confirmed unused.';
-const NAME_REALM = 'Name the realm.';
 
 const ADDRESS_KEYS = ['address', 'email', 'to', 'mail', 'recipient',
   'mailto'];
 
-const NOT_MAILED = 'The workload-evidence link could not be mailed.';
+// What the person says, which nobody may say for them.
+const EVIDENCE_KEYS = ['digest', 'text', 'attestation'];
 
-const DIGEST_HEX = /^[0-9a-fA-F]{64}$/;
-
-// A mail value: text, or a `mailValues` message the channel words in the
-// recipient's language (`common/mail.ts`).
-type MailValue = string | { i18n: string; params: { [key: string]: string } };
+type MailValue = string | { i18n: string,
+  params?: { [key: string]: string } };
 
 interface Refusal {
   ok: false;
   errors: string[];
 }
 
-interface Offered {
-  ok: true;
-  offerId: string;
-  expiresAt: number;
-}
-
-interface Revealed {
-  ok: true;
-  token: string;
-}
-
-interface Submitted {
-  ok: true;
-  agentId: string;
-  digest: string;
-  text: string;
-  addresseeDn: string;
-  addresseeRole: string;
-  realm: string;
-}
-
-interface StoredLink {
-  ok: true;
-  link: EvidenceLink;
-}
-
 interface EvidenceLink {
   offerId: string;
   tokenHash: string;
-  /** The hash of the token reveal() minted, or ''. */
-  revealedHash: string;
   agentId: string;
-  digest: string;
   addresseeDn: string;
+  /** What the message called them. A decision reads the register. */
   addresseeRole: string;
   realm: string;
   expiresAt: number;
   spent: boolean;
 }
 
-interface ClaimAnswer {
-  ok?: boolean;
-  reason?: string;
+interface MailRequest {
+  username: string;
+  template: string;
+  values?: { [key: string]: MailValue };
+  links?: { [key: string]: string };
+  via?: string;
+  actor?: string;
 }
-
-interface ReadOk {
-  kind: 'ok';
-  value: string;
-}
-
-interface ReadMissing {
-  kind: 'missing';
-}
-
-interface ReadLong {
-  kind: 'long';
-}
-
-type ReadValue = ReadOk | ReadMissing | ReadLong;
 
 interface EvidenceDeps {
-  log: {
-    debug(message: string): void;
-    warn(message: string): void;
-  };
+  log: { debug(message: string): void; warn(message: string): void };
   errorCodes: {
     mark(target: object, code: string): object;
     tag(code: string): string;
@@ -162,26 +123,21 @@ interface EvidenceDeps {
     randomToken(bits: number): string;
   };
   claims: {
-    claim(opts: {
-      scope: string;
-      value: string;
-      ttlMs: number;
-      realm: string;
-    }): Promise<ClaimAnswer>;
+    claim(opts: { scope: string, value: string, ttlMs: number,
+                  realm: string }): Promise<{ ok?: boolean,
+                                              reason?: string }>;
   };
   now(): number;
+  realm(): string;
   cap: number;
   links: AgentStore<EvidenceLink>;
-  mail: {
-    send(req: {
-      username: string;
-      template: string;
-      values?: { [key: string]: MailValue };
-      links?: { [key: string]: string };
-      via?: string;
-      actor?: string;
-    }): { ok?: boolean };
-  };
+  mail: { send(req: MailRequest): { ok?: boolean } };
+  // The register, whose person each DN is, and the realm's administrators.
+  // Each is required when it is first asked.
+  agents(): Json;
+  ownership(): Json;
+  roster(): Json;
+  audit(): Json;
 }
 
 const LINK_ROWS = {
@@ -189,21 +145,14 @@ const LINK_ROWS = {
   // The offer id is random and never reused.
   tombstone: true,
   indexBy: function (row: EvidenceLink): string[] {
-    return [row.tokenHash, row.revealedHash].filter(Boolean)
-      .map(function (hash) {
-        return 'token:' + hash;
-      });
+    return ['token:' + row.tokenHash];
   },
-  // A link only moves forward: revealed, then spent.
+  // A link only moves forward, to spent.
   mergeRow: function (mine: EvidenceLink, theirs: EvidenceLink):
       EvidenceLink {
     log.debug("Entering mergeLink().");
     log.debug("Leaving mergeLink().");
-    return Object.assign({}, mine, {
-      revealedHash: mine.revealedHash > theirs.revealedHash
-        ? mine.revealedHash : theirs.revealedHash,
-      spent: mine.spent || theirs.spent
-    });
+    return Object.assign({}, mine, { spent: mine.spent || theirs.spent });
   },
   expiresAt: function (row: EvidenceLink): number {
     return row.expiresAt;
@@ -215,9 +164,8 @@ const sharedLinks = AgentStore.shared<EvidenceLink>(LINK_ROWS);
 /**
  * The emailed workload-evidence link (#3028).
  *
- * Every instance reads the links all processes share, unless a test
- * gives it a store of its own.
- * `offer` mails the link. It does not issue a second token.
+ * Every instance reads the links all processes share, unless a test gives
+ * it a store of its own.
  */
 class AgentEvidenceMail {
   /** How long a link stays usable, set here and not by the caller. */
@@ -232,54 +180,49 @@ class AgentEvidenceMail {
   /** The store's options, for a test that merges two rows. */
   static readonly LINK_ROWS = LINK_ROWS;
 
-  /** The claim that lets one caller reveal a link. */
-  static readonly REVEAL_SCOPE = 'agent-evidence-reveal';
-
   /** The message. The subject does not carry the token. */
   static readonly LINK_TEMPLATE = 'agent-evidence-link';
 
   /**
-   * The path mail turns into a link on this service's pinned origin.
-   * Not a request Host and not a caller URL.
+   * The portal page mail turns into a link on this service's pinned
+   * origin. Not a request Host and not a caller URL.
    */
-  static readonly SUBMIT_PATH = '/agent-evidence/submit';
-
-  /** The longest evidence text submit() will accept. It is not stored. */
-  static readonly TEXT_MAX = 4096;
-
-  static readonly AGENT_MAX = 128;
+  static readonly SUBMIT_PATH = '/portal/agent-evidence';
 
   static readonly DN_MAX = 2048;
 
-  static readonly REALM_MAX = 128;
+  static readonly AGENT_MAX = 128;
 
-  /** Longer than any token this module mints. A longer one matches nothing. */
+  /** Longer than any token this module mints. */
   static readonly TOKEN_MAX = 512;
 
   static readonly CODE_AGENT = 'STS-AGENT-0260';
-  static readonly CODE_DIGEST = 'STS-AGENT-0261';
   static readonly CODE_ADDRESSEE = 'STS-AGENT-0262';
   static readonly CODE_ROLE = 'STS-AGENT-0263';
   static readonly CODE_ADDRESS = 'STS-AGENT-0264';
   static readonly CODE_FULL = 'STS-AGENT-0265';
-  static readonly CODE_REVEAL = 'STS-AGENT-0266';
   static readonly CODE_TOKEN = 'STS-AGENT-0267';
   static readonly CODE_UNKNOWN = 'STS-AGENT-0268';
   static readonly CODE_EXPIRED = 'STS-AGENT-0269';
   static readonly CODE_ACTOR = 'STS-AGENT-0270';
-  static readonly CODE_TEXT = 'STS-AGENT-0271';
   static readonly CODE_SPENT = 'STS-AGENT-0272';
   static readonly CODE_UNCONFIRMED = 'STS-AGENT-0273';
-  static readonly CODE_REALM = 'STS-AGENT-0274';
 
   /** The relay refused the message, or send() threw. */
   static readonly CODE_MAIL = 'STS-AGENT-0300';
 
+  static readonly CODE_PERSON = 'STS-AGENT-0312';
+
+  /** The offer carried evidence. */
+  static readonly CODE_NOT_OWN = 'STS-AGENT-0530';
+
+  /** The addressee stopped being anything to the agent. */
+  static readonly CODE_NO_LONGER = 'STS-AGENT-0532';
+
   private readonly deps: EvidenceDeps;
 
   /**
-   * @param deps - the clock, the claim store, and the hash; omitted
-   *   uses this module's own
+   * @param deps - what a test replaces; the rest is this module's own
    */
   constructor(deps?: Partial<EvidenceDeps>) {
     const resolved = Object.assign(AgentEvidenceMail.defaultDeps(),
@@ -292,24 +235,26 @@ class AgentEvidenceMail {
   /**
    * The dependencies of the instance this module exports.
    *
-   * @returns the real claim store, clock, and hash
+   * @returns the real registers, claim store, clock, and hash
    */
   static defaultDeps(): EvidenceDeps {
     log.debug("Entering AgentEvidenceMail.defaultDeps().");
-    const deps: EvidenceDeps = {
+    log.debug("Leaving AgentEvidenceMail.defaultDeps().");
+    return {
       log: log,
       errorCodes: errorCodes,
       crypto: stsCrypto,
       claims: claims,
-      now: function () {
-        return Date.now();
-      },
+      now: (): number => Date.now(),
+      realm: (): string => String(realms.currentId()),
       cap: AgentEvidenceMail.CAP,
       links: sharedLinks,
-      mail: { send: AgentEvidenceMail.sendLink }
+      mail: { send: AgentEvidenceMail.sendLink },
+      agents: (): Json => require('./agents'),
+      ownership: (): Json => require('./ownership'),
+      roster: (): Json => require('../admin-ui/admin_rbac'),
+      audit: (): Json => require('./audit')
     };
-    log.debug("Leaving AgentEvidenceMail.defaultDeps().");
-    return deps;
   }
 
   /**
@@ -324,281 +269,318 @@ class AgentEvidenceMail {
   }
 
   /**
-   * Stores a link. The expiry is fifteen minutes on this clock. The
-   * raw token is not in the result and not on the row.
+   * Mails one link. The token is not in the result and not on the row.
    *
-   * @param input - agentId, digest, addresseeDn, addresseeRole, realm
+   * @param input - `agentId` and `addresseeDn`, a username or a DN
+   * @param actor - who offers it, for the audit row
    * @returns the offer id and the expiry, or one sentence
    */
-  offer(input: unknown): Offered | Refusal {
-    const { log: logger } = this.deps;
+  offer(input: unknown, actor: string = ''):
+      { ok: true, offerId: string, expiresAt: number } | Refusal {
+    const { log: logger, crypto, links } = this.deps;
     logger.debug("Entering AgentEvidenceMail.offer().");
     const record = this.recordOf(input);
-    if (!record) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_AGENT,
-        NAME_AGENT);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Not a record.");
-      return refusal;
+    const named = this.offerRefusal(record);
+    if (named) {
+      logger.debug("Leaving AgentEvidenceMail.offer(). The request.");
+      return named;
     }
-    if (this.addressSupplied(record)) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ADDRESS,
-        ADDRESS);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Address.");
-      return refusal;
+    const subject = this.deps.agents().evidenceSubject(
+      this.trimmed(record.agentId, AgentEvidenceMail.AGENT_MAX));
+    if (!subject || subject.ok !== true) {
+      logger.debug("Leaving AgentEvidenceMail.offer(). The agent.");
+      return subject;
     }
-    const agentId = this.trimmed(record.agentId,
-      AgentEvidenceMail.AGENT_MAX);
-    if (!agentId) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_AGENT,
-        NAME_AGENT);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Agent.");
-      return refusal;
+    const found = this.deps.agents().person(
+      this.trimmed(record.addresseeDn, AgentEvidenceMail.DN_MAX));
+    if (!found || found.kind !== 'person' || !found.dn) {
+      logger.debug("Leaving AgentEvidenceMail.offer(). Nobody.");
+      return this.refuse(AgentEvidenceMail.CODE_PERSON, NO_PERSON);
     }
-    const digest = this.digestValue(record.digest);
-    if (!digest) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_DIGEST,
-        NAME_DIGEST);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Digest.");
-      return refusal;
-    }
-    const addresseeDn = this.trimmed(record.addresseeDn,
-      AgentEvidenceMail.DN_MAX);
-    if (!addresseeDn) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ADDRESSEE,
-        NAME_ADDRESSEE);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Addressee.");
-      return refusal;
-    }
-    const addresseeRole = this.roleValue(record.addresseeRole);
-    if (!addresseeRole) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ROLE,
-        BAD_ROLE);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Role.");
-      return refusal;
-    }
-    const realm = this.trimmed(record.realm,
-      AgentEvidenceMail.REALM_MAX);
-    if (!realm) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_REALM,
-        NAME_REALM);
-      logger.debug("Leaving AgentEvidenceMail.offer(). Realm.");
-      return refusal;
+    const role = this.roleOf(found.dn, subject.agent);
+    if (!role) {
+      logger.debug("Leaving AgentEvidenceMail.offer(). Unrelated.");
+      return this.refuse(AgentEvidenceMail.CODE_ROLE, UNRELATED);
     }
     if (!this.roomForAnother()) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_FULL, FULL);
       logger.debug("Leaving AgentEvidenceMail.offer(). Full.");
-      return refusal;
+      return this.refuse(AgentEvidenceMail.CODE_FULL, FULL);
     }
-    const token = this.deps.crypto.randomToken(256);
-    const tokenHash = this.hashToken(token);
-    const offerId = this.deps.crypto.randomToken(256);
-    const expiresAt = this.deps.now() + AgentEvidenceMail.LIFETIME_MS;
+    const token = crypto.randomToken(256);
     const row: EvidenceLink = {
-      offerId: offerId,
-      tokenHash: tokenHash,
-      revealedHash: '',
-      agentId: agentId,
-      digest: digest,
-      addresseeDn: addresseeDn,
-      addresseeRole: addresseeRole,
-      realm: realm,
-      expiresAt: expiresAt,
+      offerId: crypto.randomToken(256),
+      tokenHash: this.hashToken(token),
+      agentId: subject.agent,
+      addresseeDn: found.dn,
+      addresseeRole: role,
+      realm: this.deps.realm(),
+      expiresAt: this.deps.now() + AgentEvidenceMail.LIFETIME_MS,
       spent: false
     };
-    this.deps.links.put(offerId, row);
-    // The row is stored. Mail reads the directory address from the
-    // username. A refusal or a throw drops the row, so reveal has
-    // nothing and the offer does not succeed.
-    const mailed = this.deliver(row, token);
-    if (mailed) {
-      this.deps.links.remove(offerId);
+    links.put(row.offerId, row);
+    // The row is stored first, so the link works when it arrives. One that
+    // was not queued is dropped again.
+    const unsent = this.deliver(row, token);
+    if (unsent) {
+      links.remove(row.offerId);
       logger.debug("Leaving AgentEvidenceMail.offer(). Not mailed.");
-      return mailed;
+      return unsent;
     }
-    const out: Offered = {
-      ok: true,
-      offerId: offerId,
-      expiresAt: expiresAt
-    };
+    this.recordOffer(row, actor);
     logger.debug("Leaving AgentEvidenceMail.offer().");
-    return out;
+    return { ok: true, offerId: row.offerId, expiresAt: row.expiresAt };
   }
 
   /**
-   * A token for the link, once: a new one, because the mailed token is
-   * stored as its hash alone. A second call, in this process or in any
-   * other, has nothing left to return.
+   * What the link is for, to the person it was sent to. Nothing is spent.
    *
-   * @param input - `{ offerId }` from offer()
-   * @returns the token, or one sentence
+   * @param input - `token`, and `actorDn` as the server resolved it
+   * @returns the agent and the SPIFFE credentials it may name, or one
+   *   sentence
    */
-  async reveal(input: unknown): Promise<Revealed | Refusal> {
-    const { log: logger, links, claims: store } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.reveal().");
-    const record = this.recordOf(input);
-    const offerId = record ?
-      this.trimmed(record.offerId, AgentEvidenceMail.TOKEN_MAX) : null;
-    const row = offerId ? links.get(offerId) : null;
-    if (!offerId || !row || row.revealedHash || row.spent ||
-        row.expiresAt <= this.deps.now()) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_REVEAL,
-        NO_TOKEN);
-      logger.debug("Leaving AgentEvidenceMail.reveal(). None.");
-      return refusal;
+  look(input: unknown): Json {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.look().");
+    const opened = this.open(this.recordOf(input));
+    if (opened.ok !== true) {
+      logger.debug("Leaving AgentEvidenceMail.look(). Refused.");
+      return opened;
     }
-    let claimed: ClaimAnswer | null = null;
-    try {
-      claimed = await store.claim({
-        scope: AgentEvidenceMail.REVEAL_SCOPE,
-        value: row.tokenHash,
-        ttlMs: this.ttlOf(row),
-        realm: row.realm
-      });
-    } catch (e) {
-      // Not known to be the first call, so no token is minted.
-      logger.debug("Caught in AgentEvidenceMail.reveal(): " +
-        ((e && (e as Error).message) || e));
-    }
-    if (!claimed || claimed.ok !== true) {
-      const used = !!claimed && claimed.reason === 'used';
-      const refusal = used
-        ? this.refuse(AgentEvidenceMail.CODE_REVEAL, NO_TOKEN)
-        : this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED, UNCONFIRMED);
-      logger.debug("Leaving AgentEvidenceMail.reveal(). Not claimed.");
-      return refusal;
-    }
-    const token = this.deps.crypto.randomToken(256);
-    const hash = this.hashToken(token);
-    links.change(offerId, function (copy) {
-      copy.revealedHash = hash;
-    });
-    logger.debug("Leaving AgentEvidenceMail.reveal().");
-    return { ok: true, token: token };
+    logger.debug("Leaving AgentEvidenceMail.look().");
+    return { ok: true, agent: opened.subject.agent,
+             name: opened.subject.name, role: opened.role,
+             credentials: opened.subject.credentials,
+             expiresAt: opened.row.expiresAt };
   }
 
   /**
-   * Spends the link. The text is the argument, not a value stored
-   * when the link was offered. The actor must be the addressee. The
-   * claim value is the hash.
+   * Records the person's evidence and spends the link.
    *
-   * @param input - token, text, and the actorDn the server resolved
-   * @returns the digest and the submitted text, or one sentence
+   * @param input - `token`, `credential`, `text` and `expiresAt` from the
+   *   person, `actorDn` and `actor` as the server resolved them
+   * @returns the register's answer, or one sentence
    */
-  submit(input: unknown): Promise<Submitted | Refusal> {
+  async submit(input: unknown): Promise<Json> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.submit().");
     const record = this.recordOf(input);
-    const token = this.tokenOf(record ? record.token : undefined);
-    if (token.kind === 'missing') {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_TOKEN,
-        NAME_TOKEN);
-      logger.debug("Leaving AgentEvidenceMail.submit(). No token.");
-      return Promise.resolve(refusal);
+    const opened = this.open(record);
+    if (opened.ok !== true) {
+      logger.debug("Leaving AgentEvidenceMail.submit(). Refused.");
+      return opened;
     }
-    if (token.kind === 'long') {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_UNKNOWN,
-        UNKNOWN);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Long token.");
-      return Promise.resolve(refusal);
+    const row: EvidenceLink = opened.row;
+    const register = this.deps.agents();
+    const form = { id: row.agentId, credential: record.credential,
+                   attestation: record.text, expiresAt: record.expiresAt };
+    const stopped = register.evidenceRefusal(form);
+    if (stopped) {
+      logger.debug("Leaving AgentEvidenceMail.submit(). The evidence.");
+      return stopped;
     }
-    const row = this.byToken(token.value);
-    if (!row) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_UNKNOWN,
-        UNKNOWN);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Unknown.");
-      return Promise.resolve(refusal);
+    const unclaimed = await this.spend(row);
+    if (unclaimed) {
+      logger.debug("Leaving AgentEvidenceMail.submit(). Not claimed.");
+      return unclaimed;
     }
-    if (row.expiresAt <= this.deps.now()) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_EXPIRED,
-        EXPIRED);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Expired.");
-      return Promise.resolve(refusal);
-    }
-    const actorDn = record ?
-      this.trimmed(record.actorDn, AgentEvidenceMail.DN_MAX) : null;
-    if (!actorDn || actorDn !== row.addresseeDn) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ACTOR, ACTOR);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Actor.");
-      return Promise.resolve(refusal);
-    }
-    const text = this.evidenceText(record ? record.text : undefined);
-    if (text.kind === 'missing') {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_TEXT,
-        NAME_TEXT);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Text.");
-      return Promise.resolve(refusal);
-    }
-    if (text.kind === 'long') {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_TEXT,
-        LONG_TEXT);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Long text.");
-      return Promise.resolve(refusal);
-    }
-    if (row.spent) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Spent.");
-      return Promise.resolve(refusal);
-    }
-    const ttlMs = this.ttlOf(row);
-    let pending: Promise<ClaimAnswer>;
-    try {
-      pending = this.deps.claims.claim({
-        scope: AgentEvidenceMail.CLAIM_SCOPE,
-        value: row.tokenHash,
-        ttlMs: ttlMs,
-        realm: row.realm
-      });
-    } catch (e) {
-      // claim() does not reject. A throw is a broken dependency, and
-      // the link stays unspent so the person can retry.
-      logger.debug("Caught in AgentEvidenceMail.submit(): " +
-        ((e && (e as Error).message) || e));
-      const refusal = this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED,
-        UNCONFIRMED);
-      logger.debug("Leaving AgentEvidenceMail.submit(). Throw.");
-      return Promise.resolve(refusal);
-    }
-    const self = this;
-    logger.debug("Leaving AgentEvidenceMail.submit().");
-    return Promise.resolve(pending).then(function (claimed) {
-      return self.afterClaim(row, text.value, claimed);
-    }, function (e) {
-      self.deps.log.debug("Caught in AgentEvidenceMail.submit(): " +
-        ((e && (e as Error).message) || e));
-      return self.refuse(AgentEvidenceMail.CODE_UNCONFIRMED,
-        UNCONFIRMED);
-    });
+    const done = await register.act('attestWorkload', form,
+      { name: String(record.actor || ''), kind: 'person' });
+    logger.debug("Leaving AgentEvidenceMail.submit(). " +
+      !!(done && done.ok === true));
+    return done;
   }
 
   /**
-   * The row that was stored. It has the hash and not the token, and
-   * it has the digest and not the submitted text.
+   * The row that was stored. It has the hash and not the token.
    *
-   * @param input - `{ offerId }`
-   * @returns a copy of the row, or one sentence
+   * @param offerId - from offer()
+   * @returns the row, or null
    */
-  stored(input: unknown): StoredLink | Refusal {
+  stored(offerId: string): EvidenceLink | null {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.stored().");
-    const record = this.recordOf(input);
-    const offerId = record ?
-      this.trimmed(record.offerId, AgentEvidenceMail.TOKEN_MAX) : null;
-    const row = offerId ? this.deps.links.get(offerId) : null;
-    if (!row) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_UNKNOWN,
-        UNKNOWN);
-      logger.debug("Leaving AgentEvidenceMail.stored(). None.");
-      return refusal;
-    }
-    const out: StoredLink = { ok: true, link: this.copy(row) };
     logger.debug("Leaving AgentEvidenceMail.stored().");
+    return this.deps.links.get(String(offerId || ''));
+  }
+
+  /**
+   * What a person is to an agent now: its owner or in the group that owns
+   * it, one of its operators, or an administrator of this realm.
+   *
+   * @param dn - the person's DN
+   * @param agentId - the agent
+   * @returns `owner`, `operator`, `administrator`, or ''
+   */
+  roleOf(dn: string, agentId: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.roleOf().");
+    const username = this.usernameOf(dn);
+    const view = username ? this.deps.agents().list({ agent: agentId }) :
+      null;
+    const agent = view && view.kind === 'one' ? view.agent : null;
+    let role = '';
+    if (agent) {
+      const ownership = this.deps.ownership();
+      const keys: string[] = ownership.identityOf(username).keys;
+      const holds = function (value: unknown): boolean {
+        return !!value && keys.indexOf(ownership.dnKey(value)) >= 0;
+      };
+      if (holds(agent.owner)) {
+        role = 'owner';
+      } else if ((agent.operators || []).some(holds)) {
+        role = 'operator';
+      } else {
+        const held = this.deps.roster().rolesOf(username);
+        // `open` is development's unclaimed console, which gives every
+        // signed-in person every role. That is not an administrator.
+        role = held && held.write === true && held.open !== true ?
+          'administrator' : '';
+      }
+    }
+    logger.debug("Leaving AgentEvidenceMail.roleOf(). " + role);
+    return role;
+  }
+
+  /**
+   * Why an offer's own fields refuse it, or null.
+   *
+   * @param record - the request
+   * @returns the refusal, or null
+   */
+  private offerRefusal(record: Record<string, unknown>): Refusal | null {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.offerRefusal().");
+    // Present is refused whether or not it is empty: neither is a field
+    // of an offer.
+    const has = (key: string): boolean =>
+      Object.prototype.hasOwnProperty.call(record, key);
+    let out: Refusal | null = null;
+    if (ADDRESS_KEYS.some(has)) {
+      out = this.refuse(AgentEvidenceMail.CODE_ADDRESS, ADDRESS);
+    } else if (EVIDENCE_KEYS.some(has)) {
+      out = this.refuse(AgentEvidenceMail.CODE_NOT_OWN, NOT_OWN);
+    } else if (!this.trimmed(record.agentId, AgentEvidenceMail.AGENT_MAX)) {
+      out = this.refuse(AgentEvidenceMail.CODE_AGENT, NAME_AGENT);
+    } else if (!this.trimmed(record.addresseeDn,
+        AgentEvidenceMail.DN_MAX)) {
+      out = this.refuse(AgentEvidenceMail.CODE_ADDRESSEE, NAME_ADDRESSEE);
+    }
+    logger.debug("Leaving AgentEvidenceMail.offerRefusal(). " + !!out);
     return out;
   }
 
   /**
-   * Hands `Mail.send` the addressee's directory username and a path.
-   * The token is only in that path. It is not logged, and this does
-   * not mint another one. A refusal is the offer's refusal.
+   * The link a token opens, for the person presenting it.
+   *
+   * @param record - `token` and `actorDn`
+   * @returns `{ ok, row, role, subject }`, or the refusal
+   */
+  private open(record: Record<string, unknown>): Json {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.open().");
+    const token = typeof record.token === 'string' ? record.token : '';
+    const actorDn = this.trimmed(record.actorDn, AgentEvidenceMail.DN_MAX);
+    let out: Json = null;
+    if (!token) {
+      out = this.refuse(AgentEvidenceMail.CODE_TOKEN, NAME_TOKEN);
+    }
+    const row = out ? null : this.byToken(token);
+    if (!out && !row) {
+      out = this.refuse(AgentEvidenceMail.CODE_UNKNOWN, UNKNOWN);
+    } else if (!out && row.expiresAt <= this.deps.now()) {
+      out = this.refuse(AgentEvidenceMail.CODE_EXPIRED, EXPIRED);
+    } else if (!out && (!actorDn ||
+        actorDn.toLowerCase() !== row.addresseeDn.toLowerCase())) {
+      out = this.refuse(AgentEvidenceMail.CODE_ACTOR, ACTOR);
+    } else if (!out && row.spent) {
+      out = this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
+    }
+    if (out) {
+      logger.debug("Leaving AgentEvidenceMail.open(). Refused.");
+      return out;
+    }
+    const role = this.roleOf(row.addresseeDn, row.agentId);
+    if (!role) {
+      logger.debug("Leaving AgentEvidenceMail.open(). Unrelated.");
+      return this.refuse(AgentEvidenceMail.CODE_NO_LONGER, NO_LONGER);
+    }
+    const subject = this.deps.agents().evidenceSubject(row.agentId);
+    logger.debug("Leaving AgentEvidenceMail.open().");
+    return subject && subject.ok === true ?
+      { ok: true, row: row, role: role, subject: subject } : subject;
+  }
+
+  /**
+   * Spends the link, once in the cluster. An answer that is not known
+   * leaves the row unspent and refuses.
+   *
+   * @param row - the link
+   * @returns the refusal, or null when this caller spent it
+   */
+  private async spend(row: EvidenceLink): Promise<Refusal | null> {
+    const { log: logger, claims: store, links } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.spend().");
+    let claimed: { ok?: boolean, reason?: string } | null = null;
+    try {
+      claimed = await store.claim({
+        scope: AgentEvidenceMail.CLAIM_SCOPE,
+        value: row.tokenHash,
+        // The claim outlives the link, so an expired claim never makes a
+        // live link usable again.
+        ttlMs: AgentEvidenceMail.LIFETIME_MS,
+        realm: row.realm
+      });
+    } catch (e) {
+      logger.debug("Caught in AgentEvidenceMail.spend(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const won = !!claimed && claimed.ok === true;
+    const used = !won && !!claimed && claimed.reason === 'used';
+    if (won || used) {
+      links.change(row.offerId, function (copy) {
+        copy.spent = true;
+      });
+    }
+    logger.debug("Leaving AgentEvidenceMail.spend(). " + won);
+    return won ? null : used ?
+      this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT) :
+      this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED, UNCONFIRMED);
+  }
+
+  /**
+   * One audit row for a link that was mailed. Neither the token nor the
+   * address is on it.
+   *
+   * @param row - the link
+   * @param actor - who offered it
+   */
+  private recordOffer(row: EvidenceLink, actor: string): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.recordOffer().");
+    try {
+      this.deps.audit().audit({
+        protocol: 'Management API',
+        channel: 'https',
+        outcome: 'success',
+        action: 'agent.evidence.offered',
+        actor: actor,
+        summary: 'workload-evidence link mailed',
+        target: row.agentId,
+        detail: { addressee: row.addresseeDn, role: row.addresseeRole,
+                  expiresAt: new Date(row.expiresAt).toISOString() }
+      });
+    } catch (e) {
+      // The link is mailed. Losing the row does not call it back.
+      logger.debug("Caught in AgentEvidenceMail.recordOffer(): " +
+        ((e && (e as Error).message) || e));
+    }
+    logger.debug("Leaving AgentEvidenceMail.recordOffer().");
+  }
+
+  /**
+   * Hands `Mail.send` the addressee's directory username and a path. The
+   * address is that entry's `mail`, which this module never sees. The
+   * token is in the path's fragment and is not logged.
    *
    * @param row - the link just stored
    * @param token - the raw token, not written on the row
@@ -608,14 +590,6 @@ class AgentEvidenceMail {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.deliver().");
     const username = this.usernameOf(row.addresseeDn);
-    if (!username) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ADDRESSEE,
-        NOT_MAILED);
-      logger.debug("Leaving AgentEvidenceMail.deliver(). No username.");
-      return refusal;
-    }
-    const minutes = String(Math.round(
-      AgentEvidenceMail.LIFETIME_MS / 60000));
     let sent: { ok?: boolean } | null = null;
     try {
       sent = this.deps.mail.send({
@@ -627,7 +601,8 @@ class AgentEvidenceMail {
           // Worded in the recipient's language by the mail channel.
           role: { i18n: 'mailValues.agent.role',
                   params: { role: row.addresseeRole } },
-          expiresMinutes: minutes
+          expiresMinutes: String(Math.round(
+            AgentEvidenceMail.LIFETIME_MS / 60000))
         },
         links: {
           link: AgentEvidenceMail.SUBMIT_PATH + '#token=' +
@@ -637,47 +612,45 @@ class AgentEvidenceMail {
         actor: username
       });
     } catch (e) {
-      // send() does not throw. A stand-in that does is the same
-      // refusal, and the caller of offer drops the token.
       logger.debug("Caught in AgentEvidenceMail.deliver(): " +
         ((e && (e as Error).message) || e));
-      const refusal = this.refuse(AgentEvidenceMail.CODE_MAIL,
-        NOT_MAILED);
-      logger.debug("Leaving AgentEvidenceMail.deliver(). Throw.");
-      return refusal;
     }
-    if (!sent || sent.ok !== true) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_MAIL,
-        NOT_MAILED);
-      logger.debug("Leaving AgentEvidenceMail.deliver(). Not queued.");
-      return refusal;
-    }
-    logger.debug("Leaving AgentEvidenceMail.deliver().");
-    return null;
+    const queued = !!sent && sent.ok === true;
+    logger.debug("Leaving AgentEvidenceMail.deliver(). " + queued);
+    return queued ? null :
+      this.refuse(AgentEvidenceMail.CODE_MAIL, NOT_MAILED);
   }
 
   /**
-   * The uid on the addressee's distinguished name. Anything else,
-   * including an address, is not a username `Mail.send` may take.
+   * The real mail channel, required when the first link is sent.
    *
-   * @param dn - the addressee's distinguished name
+   * @param req - a username, the template, and a path
+   * @returns what `Mail.send` answered
+   */
+  private static sendLink(req: MailRequest): { ok?: boolean } {
+    log.debug("Entering AgentEvidenceMail.sendLink().");
+    const channel = require('./mail');
+    const sent = channel.send(req);
+    log.debug("Leaving AgentEvidenceMail.sendLink().");
+    return sent;
+  }
+
+  /**
+   * The uid on a person's distinguished name.
+   *
+   * @param dn - the distinguished name
    * @returns the uid, or ''
    */
   private usernameOf(dn: string): string {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.usernameOf().");
     const matched = /^uid=([^,]+)/i.exec(String(dn || '').trim());
-    let out = '';
-    if (matched && matched[1] && matched[1].indexOf('@') < 0) {
-      out = matched[1];
-    }
-    logger.debug("Leaving AgentEvidenceMail.usernameOf(). " +
-      (out ? 'Resolved.' : 'No uid on the distinguished name.'));
-    return out;
+    logger.debug("Leaving AgentEvidenceMail.usernameOf(). " + !!matched);
+    return matched ? matched[1] : '';
   }
 
   /**
-   * The link a token opens, whether the token was mailed or revealed.
+   * The link a token opens.
    *
    * @param token - the raw token
    * @returns the link, or null
@@ -685,63 +658,11 @@ class AgentEvidenceMail {
   private byToken(token: string): EvidenceLink | null {
     const { log: logger, links } = this.deps;
     logger.debug("Entering AgentEvidenceMail.byToken().");
-    const keys = links.keys('token:' + this.hashToken(token));
+    const keys = token.length > AgentEvidenceMail.TOKEN_MAX ? [] :
+      links.keys('token:' + this.hashToken(token));
     const row = keys.length === 1 ? links.get(keys[0]) : null;
-    logger.debug("Leaving AgentEvidenceMail.byToken().");
+    logger.debug("Leaving AgentEvidenceMail.byToken(). " + !!row);
     return row;
-  }
-
-  /**
-   * The agent a token's link is about, for the door's admission. The
-   * link is not spent and nothing else about it is told.
-   *
-   * @param token - the presented token
-   * @returns the agent id, or ''
-   */
-  agentOfToken(token: unknown): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.agentOfToken().");
-    const read = this.tokenOf(token);
-    const row = read.kind === 'ok' ? this.byToken(read.value) : null;
-    logger.debug("Leaving AgentEvidenceMail.agentOfToken().");
-    return row ? row.agentId : '';
-  }
-
-  /**
-   * Records that a link was used.
-   *
-   * @param row - the link
-   */
-  private spend(row: EvidenceLink): void {
-    const { log: logger, links } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.spend().");
-    links.change(row.offerId, function (copy) {
-      copy.spent = true;
-    });
-    logger.debug("Leaving AgentEvidenceMail.spend().");
-  }
-
-  /**
-   * The real mail channel. Loaded here so a test that replaces `mail`
-   * does not have to construct it, and so this file's load does not
-   * pull the channel in before a caller has asked to send.
-   *
-   * @param req - a username, the template, and a path
-   * @returns what `Mail.send` answered
-   */
-  private static sendLink(req: {
-    username: string;
-    template: string;
-    values?: { [key: string]: MailValue };
-    links?: { [key: string]: string };
-    via?: string;
-    actor?: string;
-  }): { ok?: boolean } {
-    log.debug("Entering AgentEvidenceMail.sendLink().");
-    const channel = require('./mail');
-    const sent = channel.send(req);
-    log.debug("Leaving AgentEvidenceMail.sendLink().");
-    return sent;
   }
 
   /**
@@ -751,7 +672,7 @@ class AgentEvidenceMail {
    * @param sentence - what the caller is told
    * @returns `{ ok: false, errors }`
    */
-  refuse(code: string, sentence: string): Refusal {
+  private refuse(code: string, sentence: string): Refusal {
     const { log: logger, errorCodes: codes } = this.deps;
     logger.debug("Entering AgentEvidenceMail.refuse().");
     const out: Refusal = { ok: false, errors: [sentence] };
@@ -763,132 +684,24 @@ class AgentEvidenceMail {
   }
 
   /**
-   * What the claim answered. `used` records the spend. `store` does
-   * not: the link stays unspent and the submit is still refused.
-   * The text in a success is the argument, not a field of the row.
-   *
-   * @param row - the link the claim was for
-   * @param text - the text the submit presented
-   * @param claimed - the claim's answer, which does not reject
-   * @returns the acceptance, or one sentence
-   */
-  private afterClaim(row: EvidenceLink, text: string,
-      claimed: ClaimAnswer | null): Submitted | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.afterClaim().");
-    if (row.expiresAt <= this.deps.now()) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_EXPIRED,
-        EXPIRED);
-      logger.debug("Leaving AgentEvidenceMail.afterClaim(). Expired.");
-      return refusal;
-    }
-    if (claimed && claimed.ok === true) {
-      this.spend(row);
-      const out: Submitted = {
-        ok: true,
-        agentId: row.agentId,
-        digest: row.digest,
-        text: text,
-        addresseeDn: row.addresseeDn,
-        addresseeRole: row.addresseeRole,
-        realm: row.realm
-      };
-      logger.debug("Leaving AgentEvidenceMail.afterClaim().");
-      return out;
-    }
-    if (claimed && claimed.reason === 'used') {
-      this.spend(row);
-      const refusal = this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
-      logger.debug("Leaving AgentEvidenceMail.afterClaim(). Used.");
-      return refusal;
-    }
-    const refusal = this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED,
-      UNCONFIRMED);
-    logger.debug("Leaving AgentEvidenceMail.afterClaim(). Store.");
-    return refusal;
-  }
-
-  /**
-   * How long the claim has to cover the rest of the link. The
-   * claim's own floor may be longer; the row's expiry is what
-   * refuses a submit after the link has ended.
-   *
-   * @param row - the stored link
-   * @returns a lifetime in milliseconds, at least one second
-   */
-  private ttlOf(row: EvidenceLink): number {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.ttlOf().");
-    let ttlMs = Math.floor(row.expiresAt - this.deps.now());
-    if (!isFinite(ttlMs) || ttlMs < 1000) {
-      ttlMs = 1000;
-    }
-    logger.debug("Leaving AgentEvidenceMail.ttlOf().");
-    return ttlMs;
-  }
-
-  /**
    * Room for one more row. At the cap, expired rows go first.
    *
    * @returns true when a row can be stored
    */
   private roomForAnother(): boolean {
-    const { log: logger } = this.deps;
+    const { log: logger, links, cap } = this.deps;
     logger.debug("Entering AgentEvidenceMail.roomForAnother().");
-    const cap = this.deps.cap;
-    if (this.deps.links.size() < cap) {
-      logger.debug("Leaving AgentEvidenceMail.roomForAnother().");
-      return true;
+    if (links.size() >= cap) {
+      const now = this.deps.now();
+      links.all().forEach(function (row) {
+        if (row.expiresAt <= now) {
+          links.remove(row.offerId);
+        }
+      });
     }
-    this.evictExpired(this.deps.now());
-    const open = this.deps.links.size() < cap;
-    logger.debug("Leaving AgentEvidenceMail.roomForAnother(). " +
-      open);
-    return open;
-  }
-
-  /**
-   * Drops links whose server expiry has passed, spent or not. Asked
-   * only when the list is full.
-   *
-   * @param now - the clock, in milliseconds
-   * @returns how many rows were dropped
-   */
-  private evictExpired(now: number): number {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.evictExpired().");
-    const { links } = this.deps;
-    const dead = links.all().filter(function (row) {
-      return row.expiresAt <= now;
-    });
-    dead.forEach(function (row) {
-      links.remove(row.offerId);
-    });
-    logger.debug("Leaving AgentEvidenceMail.evictExpired(). " +
-      dead.length);
-    return dead.length;
-  }
-
-  /**
-   * True when the body carries an address. The field is refused
-   * whether or not it is empty: this module does not take one.
-   *
-   * @param record - the offer body
-   * @returns true when an address field is present
-   */
-  private addressSupplied(record: Record<string, unknown>): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.addressSupplied().");
-    let found = false;
-    for (let i = 0; i < ADDRESS_KEYS.length; i++) {
-      if (Object.prototype.hasOwnProperty.call(record,
-          ADDRESS_KEYS[i])) {
-        found = true;
-      }
-    }
-    logger.debug("Leaving AgentEvidenceMail.addressSupplied(). " +
-      found);
-    return found;
+    const room = links.size() < cap;
+    logger.debug("Leaving AgentEvidenceMail.roomForAnother(). " + room);
+    return room;
   }
 
   /**
@@ -906,152 +719,32 @@ class AgentEvidenceMail {
   }
 
   /**
-   * A SHA-256 hex digest, stored in lowercase. Anything else is
-   * missing: a link with no digest is not offered.
-   *
-   * @param raw - the presented digest
-   * @returns the digest, or null
-   */
-  private digestValue(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.digestValue().");
-    const text = this.trimmed(raw, 64);
-    let out: string | null = null;
-    if (text && DIGEST_HEX.test(text)) {
-      out = text.toLowerCase();
-    }
-    logger.debug("Leaving AgentEvidenceMail.digestValue().");
-    return out;
-  }
-
-  /**
-   * owner, operator, or administrator. The comparison is exact after
-   * trimming. A sponsor, a delegator, or a blank is not one of them.
-   *
-   * @param raw - the presented role
-   * @returns the role, or null
-   */
-  private roleValue(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.roleValue().");
-    const text = this.trimmed(raw, 32);
-    let out: string | null = null;
-    if (text === 'owner' || text === 'operator' ||
-        text === 'administrator') {
-      out = text;
-    }
-    logger.debug("Leaving AgentEvidenceMail.roleValue().");
-    return out;
-  }
-
-  /**
-   * The presented token, or why it cannot be looked up. The string
-   * is not trimmed: a token this module minted has no spaces, and
-   * trimming one a caller padded would be a different token. The
-   * kind is not the token, so a text of "missing" is still a token.
-   *
-   * @param raw - the presented token
-   * @returns the token, or missing, or long
-   */
-  private tokenOf(raw: unknown): ReadValue {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.tokenOf().");
-    if (typeof raw !== 'string' || raw.length === 0) {
-      logger.debug("Leaving AgentEvidenceMail.tokenOf(). Missing.");
-      return { kind: 'missing' };
-    }
-    if (raw.length > AgentEvidenceMail.TOKEN_MAX) {
-      logger.debug("Leaving AgentEvidenceMail.tokenOf(). Long.");
-      return { kind: 'long' };
-    }
-    logger.debug("Leaving AgentEvidenceMail.tokenOf().");
-    return { kind: 'ok', value: raw };
-  }
-
-  /**
-   * The evidence text, or why it was refused. A blank is missing. A
-   * text over the cap is rejected. The characters are kept as
-   * submitted: this is not a stored copy, and it is not trimmed into
-   * a different sentence. A text whose words are "missing" is still
-   * the text.
-   *
-   * @param raw - the presented text
-   * @returns the text, or missing, or long
-   */
-  private evidenceText(raw: unknown): ReadValue {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.evidenceText().");
-    if (typeof raw !== 'string' || raw.trim().length === 0) {
-      logger.debug(
-        "Leaving AgentEvidenceMail.evidenceText(). Missing.");
-      return { kind: 'missing' };
-    }
-    if (raw.length > AgentEvidenceMail.TEXT_MAX) {
-      logger.debug("Leaving AgentEvidenceMail.evidenceText(). Long.");
-      return { kind: 'long' };
-    }
-    logger.debug("Leaving AgentEvidenceMail.evidenceText().");
-    return { kind: 'ok', value: raw };
-  }
-
-  /**
-   * A trimmed non-empty string within `max`, or null. A number is
-   * not coerced into one.
+   * A trimmed string within `max`, or ''. A number is not coerced.
    *
    * @param raw - the presented value
    * @param max - the longest string that is still accepted
-   * @returns the string, or null
+   * @returns the string
    */
-  private trimmed(raw: unknown, max: number): string | null {
+  private trimmed(raw: unknown, max: number): string {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.trimmed().");
-    let out: string | null = null;
-    if (typeof raw === 'string') {
-      const text = raw.trim();
-      if (text.length > 0 && text.length <= max) {
-        out = text;
-      }
-    }
+    const text = typeof raw === 'string' ? raw.trim() : '';
     logger.debug("Leaving AgentEvidenceMail.trimmed().");
-    return out;
+    return text.length <= max ? text : '';
   }
 
   /**
-   * The body as a record. An array is not one.
+   * The input as a record. Anything that is not one is empty.
    *
    * @param input - the caller's argument
-   * @returns the record, or null
+   * @returns the record
    */
-  private recordOf(input: unknown): Record<string, unknown> | null {
+  private recordOf(input: unknown): Record<string, unknown> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.recordOf().");
-    let out: Record<string, unknown> | null = null;
-    if (input && typeof input === 'object' && !Array.isArray(input)) {
-      out = input as Record<string, unknown>;
-    }
     logger.debug("Leaving AgentEvidenceMail.recordOf().");
-    return out;
-  }
-
-  /**
-   * A copy of every field on the row. Extra fields are kept, so a
-   * text or a raw token written onto the row is visible.
-   *
-   * @param row - the stored link
-   * @returns the same fields
-   */
-  private copy(row: EvidenceLink): EvidenceLink {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.copy().");
-    const source = row as unknown as Record<string, unknown>;
-    const out = {} as EvidenceLink;
-    const names = Object.keys(source);
-    const target = out as unknown as Record<string, unknown>;
-    for (let i = 0; i < names.length; i++) {
-      target[names[i]] = source[names[i]];
-    }
-    logger.debug("Leaving AgentEvidenceMail.copy().");
-    return out;
+    return input && typeof input === 'object' && !Array.isArray(input) ?
+      input as Record<string, unknown> : {};
   }
 }
 

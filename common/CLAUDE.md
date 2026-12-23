@@ -88,10 +88,12 @@ more than one family needs it, not because it felt general.
 | `own_members.ts` | **A NAME A CALLER CHOSE READS AN OWN MEMBER, NEVER AN INHERITED ONE (2026-11-12).** `has(node, key)` (an own member, or digits below an array's length — #1664's `ownStep()`, moved here), `read(node, key)` (that member or `undefined`) and `put(node, key, value)` (an own data member, `__proto__` included, never the prototype). Every lookup of a name from a request, an RFC 9396 detail, an AuthZEN request, a policy or a stored row in a plain-object table in `xacml/`, `authzen/` and `oauth-oidc/authorization_details.ts` goes through it; `xacml/CLAUDE.md` lists them. A leaf over `helpers`. `tests/own_members.js`. |
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
-| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
+| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
+| `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
+| `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -2065,7 +2067,7 @@ request worker possible at all.
 | 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
 | 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
 | 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
-| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The three stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
+| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The four stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
 | 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
@@ -15185,11 +15187,25 @@ The file's header is the argument; what a maintainer needs beside it:
   expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
-* **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
-  on a token record here: the server cannot see an OpenPGP card. The
-  `openpgp` retirer IS installed (`hardware_tokens.registerRetirer()`, from
-  this module's wire step), so a later phase that records an attested card
-  key gets the lost-key removal for free.
+* **A key is hardware-bound only by a device's attestation of it** (#3148,
+  `common/openpgp_attestation.ts`, whose header lists what is checked and
+  why). `register()` takes one beside the proof and `attest()` takes one for
+  the key registered already; the use case is `openpgp-attestation`, the
+  shipped roots `common/pki_openpgp_anchors.json`. **Compared as public keys**
+  (`crypto.openpgpPublicKeys()`), never by the fingerprint, name or date in
+  the statement, which the admin PIN can overwrite. **The key that signed the
+  challenge must be among those attested** (STS-OPENPGP-0053): a foreign
+  public encryption key can be bound as anybody's subkey, and its statement
+  would otherwise put them on its holder's device. **At registration the
+  entry is written before the device's record, and put back when the record
+  is refused** (`openpgp_keys.ts`'s header argues the order), the former key
+  only when the block register says it is not blocked: nothing asks again
+  when a key is encrypted to or published, as a sign-in does of a code token
+  or a passkey. A removed or
+  replaced key STAYS on the record, because the same OpenPGP key can be
+  registered again and a later loss must block it. No post-quantum OpenPGP
+  key can be attested, so `post_login_mail.ts` offers no OpenPGP key while
+  `openpgp.requireAttestation` is on.
 * **The key is on the entry** (`stsOpenPgpKey`, `-Fingerprint`, `-KeyInfo`,
   `stsMailEncryption`; OIDs 920–923, a jump clear of P2/P4/P7's numbers) and
   written through `setDirectory()`'s narrow writer, filled by
@@ -20112,7 +20128,21 @@ none of these is an identity.
 **A hold is a set of marks and not a flag.** Each place adds a random mark
 and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
-than lift one**; only cleared holds make room.
+than lift one**; only cleared holds make room. **A restore is claimed** on the
+hold's id and the marks it saw, so of several at once, on any nodes, one is
+made and one is told of; one whose claim no store can confirm is refused and
+the hold stays. The standing approvals under a hold are read from their own
+register at the answer (`STS-AGENT-0469` and `null` when they cannot be), and
+never kept on the hold.
+
+**`agent_notices.ts` is what people are told.** `record({ person, kind, ref,
+values })` files one notice for one person; `announce()` files and mails it to
+the person and every administrator of the realm. Neither throws, so a caller
+does not undo its act over one; a failure is one `agent.notice.failed` row
+with the first code. **A new kind is a row in `KINDS`**, a sentence in
+`common/locales/portalAgents/en.json`, a mail template, and the enum in
+`models/api/agent_portal.tsp`. The sentence is written when it is read, in the
+reader's language, from values kept as text.
 
 **`agent_sessions.ts`, `agent_projection.ts` and `agent_correlation.ts` are
 on it too, and none of them asks to be told that a delegation ended.** A
@@ -20125,17 +20155,41 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**Token requests of one agent write no row in common.** Each is a unit of
+work (#1590), so a write on a row another open one wrote waits for it, and
+two that wait for each other cost one a 503 (`STS-STORE-0195`), which
+exchanges at once for one agent did. **An event of a session's record is
+therefore a row of its own**, in the token's own unit: every token issued is in
+the record and no other is, up to the newest 1000 events of a session. It is
+not written after the commit, because a crash between the two would leave a
+token out. A session is opened outside the request that opens it, since the
+next request is issued in it while the first is still open; the binding of a
+subject token to its agent and the host's own session are written the same
+way. A standing
+approval's count, its end and the errors it has seen are `AgentStore.touch()`,
+and its used transactions are noted after the commit.
+`tests/agent_token_units.js` holds all of it; a new write on the token path
+that two requests of one agent share fails there.
+
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
-it asks or spends in the same call.** The row's key is the delegation and the
-`payment_id`, so the same payment with another amount finds the first request
-and is refused, rather than putting a second question to the person. Until
+it asks or spends in the same call.** A transaction is any action: one
+operation (`actions`) on one resource (`identifier`), and a payment is the
+kind that has a payee, an amount and a currency (rcbj, 2026-12-23: general
+workflows). `coversNow()` holds both to the delegation's lists before anybody
+is asked. It reads the STORED list to know that there is a limit and the LIVE
+one to know what it is, because a delegator who lost an operation leaves an
+empty live list, which is not "no limit". The row's key is the delegation and
+the `transaction_id`, so the same transaction with anything changed finds the
+first request and is refused, rather than putting a second question to the
+person. Until
 #3028's section 12 the exchange asked and redeemed in one breath, from claims
 of the subject token, and nobody was ever asked. Three rules follow:
 
 * **The approval is the last thing an exchange decides.** Whatever else can
-  refuse is decided first, or a person's approval is spent on nothing. The
-  hold, the chain and the session are read once more after the claim, and a
-  refusal there releases it.
+  refuse is decided first, the issuance policy and the client's own rules
+  included (`lastRefusal`), or a person's approval is spent on nothing. Both
+  agent policies are asked once more after the claim, for exactly what the
+  token would carry and what was approved, and a refusal there releases it.
 * **A decision that issues nothing asks `isApproved()`**, with the hash of
   the whole transaction. An operation and a resource do not name one.
   `matches()` answers false until its last caller is gone.
@@ -20145,3 +20199,36 @@ of the subject token, and nobody was ever asked. Three rules follow:
 
 `agent_approvers.ts` reads who may answer from the register and the directory,
 at the ask and again at the answer. A stored name is only who was told.
+
+## `agent_metrics.ts` AND `agent_host_sessions.ts`: WHAT AGENTS DID (#3028, 2026-12-23)
+
+**They are `admin_stats.js`'s counters, not a second store of statistics**:
+that module requires this one at load and `snapshot()` answers its
+`report()`, so both metrics doors show it. Each process adds to its own row
+(`merge: 'own'`) and a reader adds them up; `peak` is the highest and not the
+sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
+
+1. **An act is counted where it is done**, with `record(counter, agent)`,
+   after its write. The name is looked up in the register, and one it does
+   not hold counts nothing, so a caller may pass every party of an act. Pass
+   `once` for an act two processes may both do to one thing, an ending or a
+   revocation: a cluster claim decides which of them counts.
+2. **`unique` keeps no set of ids.** The agent's entry says it was counted
+   (`stsAgentCounted`), written with the entry. An entry an LDAP client added
+   has no mark, and is counted at the first act that meets it.
+3. **`present` is the directory index's** (`presentAgentCount()`), so neither
+   a registration nor a page reads the register.
+4. **Which host session an act was in is a fact of the request**:
+   `stsAgentHostSession` on it, or the session `/admin-api`'s verified token
+   was issued in. The token endpoint learns the session only when it
+   answers, so what it does before waits (`later()`, `settle()`).
+5. **A session's id is worked out from its grant**, so two processes open
+   one. `issued()` is for a grant of the host's own and `acting()` for an
+   exchange, GNAP and WS-Trust; both take `authenticated` from the endpoint
+   that verified the credential, never from a request.
+6. **Whether a session is live is worked out at the read**
+   (`agent_hosts.ts`, `isLive()`), from its refresh token or its last use.
+   `agent_retention.ts` writes an ending down, and replaces the ids a session
+   met with their number an hour after it ended.
+7. **The caps keep the counts**: a session row dropped at a host's 5000 is
+   added to the host's `dropped`, which `unique` includes.

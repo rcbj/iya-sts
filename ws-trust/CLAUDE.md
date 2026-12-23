@@ -487,6 +487,11 @@ and a SAML 1.1 `delegates` attribute name that stored chain for an
 agent subject, least to most recent, and keep the RST's delegates
 for a person (`tests/agent_wstrust_saml.js`).
 `tests/agent_wstrust_act.js` holds the JWT.
+
+**Whether an agent is issued a token is the agent policies' to answer**
+(`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*), and `projectDelegation()` asks
+them once, for the token as it would be issued. An agent that asks for itself
+is asked about too (`agentItself()`), and its JWT carries `sts_agent`.
 `tests/wstrust_jwt_claims.js` still holds a person's token.
 
 **The exceptions, each with its reason:**

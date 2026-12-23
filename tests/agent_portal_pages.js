@@ -20,6 +20,7 @@
 delete process.env.CONFIG_FILE;
 
 const hosts = require('../common/agent_hosts');
+const HttpStatus = require('../common/http_status');
 const errorCodes = require('../common/error_codes');
 const approvals = require('../portal/portal_agent_approvals');
 const hostPages = require('../portal/portal_agent_hosts');
@@ -173,6 +174,8 @@ function directory() {
   return dir;
 }
 
+const AUDITED = [];
+
 function portalHosts(store) {
   log.debug('Entering portalHosts().');
   const mod = new hostPages.PortalAgentHosts({
@@ -186,6 +189,17 @@ function portalHosts(store) {
       log.debug('Entering directoryFn().');
       log.debug('Leaving directoryFn().');
       return directory();
+    },
+    agents: function () {
+      return { principal: function (name) {
+        return name.indexOf('=') > 0 ? { kind: 'person', dn: name }
+          : { kind: 'none', dn: '' };
+      } };
+    },
+    audit: function () {
+      return { audit: function (row) {
+        AUDITED.push(row);
+      } };
     },
     errorCodes: errorCodes
   });
@@ -253,7 +267,9 @@ function waiting(id) {
   return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
     agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
     relationshipId: 'rel-' + id, sessionId: 'session-' + id,
-    subject: 'uid=alice', approval: 'webauthn', paymentId: 'pay-' + id,
+    subject: 'uid=alice', approval: 'webauthn', transactionId: 'pay-' + id,
+    operation: 'act-' + id, resource: 'res-' + id,
+    details: [{ name: 'note', value: '<i>' + id + '</i>' }],
     payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
     scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
     answeredBy: '', at: '2026-12-23T10:00:00Z',
@@ -274,30 +290,27 @@ function lists(t) {
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];
+        }, offer: function () {
+          return null;
+        } };
+      },
+      standing: function () {
+        return { listFor: function () {
+          return [];
         } };
       }
     }));
   let i = 0;
   for (i = 0; i < 25; i += 1) {
     held.alice.push(waiting('task-' + i));
-    book.recordNotice('alice', {
-      id: 'note-' + i,
-      summary: 'Note ' + i
-    });
   }
-  book.recordNotice('bob', { id: 'note-bob', summary: 'Bob note' });
   const opened = door();
   const tasks = operation(book, opened.ctx, 'GET',
     '/account-api/agent-approvals');
-  const notices = operation(book, opened.ctx, 'GET',
-    '/account-api/agent-notifications');
   t.check(!!tasks && tasks.mirrors === 'GET /portal/agent-approvals' &&
-    tasks.operationId === 'getAgentApprovalTasks' &&
-    !!notices &&
-    notices.mirrors === 'GET /portal/agent-notifications' &&
-    notices.operationId === 'getAgentNotifications',
-    '1a. the two lists are separate account operations',
-    JSON.stringify([tasks && tasks.path, notices && notices.path]));
+    tasks.operationId === 'getAgentApprovalTasks',
+    '1a. the tasks are an account operation of their own',
+    JSON.stringify(tasks && tasks.path));
   const page1 = call(tasks, opened.bag, person('alice'),
     { query: { page: '1' }, body: {} });
   const html1 = draw('/portal/agent-approvals', page1, { page: '1' });
@@ -312,15 +325,43 @@ function lists(t) {
     html1.indexOf('data-id="task-bob"') < 0,
     '1b. approval tasks draw twenty rows, and not the next page',
     JSON.stringify(page1 && page1.paging));
-  ['pay-task-0', 'rel-task-0', 'session-task-0', 'https://bank.example',
+  ['pay-task-0', 'act-task-0', 'res-task-0', 'rel-task-0',
+   'session-task-0', 'https://bank.example',
    'urn:uuid:44444444-4444-4444-8444-444444444444', 'LOW', 'uid=alice']
     .forEach(function (text) {
       t.check(html1.indexOf(text) >= 0, '1b. a task shows ' + text);
     });
+  const plain = Object.assign({}, waiting('task-x'));
+  ['payee', 'amount', 'currency'].forEach(function (name) {
+    delete plain[name];
+  });
+  const other = draw('/portal/agent-approvals', { kind: 'tasks',
+    rows: [plain], paging: page1.paging }, {});
+  t.check(other.indexOf('act-task-x') >= 0 &&
+    other.indexOf('res-task-x') >= 0 &&
+    other.indexOf('data-field="payee"') < 0 &&
+    other.indexOf('data-field="amount"') < 0,
+  '1b. an action that is no payment is drawn with no payment line');
+  t.check(other.indexOf('data-detail="note">&lt;i&gt;task-x') >= 0,
+    '1b. and its details as they were sent, escaped', other.slice(0, 1500));
   t.check(html1.indexOf('<b>Acme') < 0, '1b. and escapes what an agent sent');
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');
+  // What the runtime hands the page when its read was refused or failed.
+  ['/portal/agent-approvals', '/portal/agent-notifications'].forEach(
+    function (path) {
+      [{ ok: false, errors: ['No.'] }, {}, null].forEach(function (view) {
+        const unread = draw(path, view, {});
+        t.check(unread.indexOf('portalAgents.approvals.unread') >= 0 &&
+          unread.indexOf('portalAgents.approvals.empty') < 0,
+        '1b. ' + path + ' given ' + JSON.stringify(view) + ' says that it ' +
+          'could not be read, never that nothing waits', unread);
+      });
+    });
+  t.check(draw('/portal/agent-approvals', { kind: 'tasks', rows: [] }, {})
+    .indexOf('portalAgents.approvals.empty') >= 0,
+  '1b. a list that was read and is empty says so');
   const page2 = call(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });
@@ -335,24 +376,17 @@ function lists(t) {
     JSON.stringify(page2 && page2.rows.map(function (row) {
       return row.id;
     })));
-  const notes1 = call(notices, opened.bag, person('alice'),
-    { query: { page: '1' }, body: {} });
-  const notesHtml = draw('/portal/agent-notifications', notes1,
-    { page: '1' });
-  const notes2 = call(notices, opened.bag, person('alice'),
-    { query: { page: '2' }, body: {} });
-  t.check(notes1 && notes1.kind === 'notices' &&
-    notes1.rows.length === 20 && notes1.paging.per === 20 &&
-    notes1.paging.total === 25 && notes1.paging.pages === 2 &&
-    countRows(notesHtml) === 20 &&
+  // What a person was told is `tests/agent_notices.js`'s; here, the page.
+  const notesHtml = draw('/portal/agent-notifications', { kind: 'notices',
+    rows: [{ id: 'note-1', kind: 'hold-placed', ref: 'h', at: '',
+             summary: 'A <b>hold</b>' }],
+    paging: { page: 1, pages: 1, per: 20, total: 1 } }, { page: '1' });
+  t.check(countRows(notesHtml) === 1 &&
     notesHtml.indexOf('portalAgents.notices.heading') >= 0 &&
     notesHtml.indexOf('portalAgents.approvals.heading') < 0 &&
-    notesHtml.indexOf('data-id="note-20"') < 0 &&
-    notesHtml.indexOf('data-id="note-bob"') < 0 &&
-    notes2 && notes2.rows.length === 5 &&
-    notes2.paging.per === 20,
-    '1d. notifications are their own list of twenty',
-    JSON.stringify(notes1 && notes1.paging));
+    notesHtml.indexOf('<b>') < 0,
+    '1d. notifications are drawn as their own list, and escaped',
+    notesHtml);
   const bob = call(tasks, opened.bag, person('bob'),
     { query: {}, body: {} });
   const nobody = call(tasks, opened.bag, person(''),
@@ -455,7 +489,7 @@ function rules(t) {
     body: { id: id, role: 'owner', operators: [OTHER] }
   });
   const afterOp = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0251' && opTry && opTry.ok === false &&
     opTry.errors && opTry.errors[0] === OP_OPERATORS &&
     afterOp.ok === true && afterOp.host.operators.length === 1 &&
@@ -464,12 +498,20 @@ function rules(t) {
     afterOp.host.roles[0] === 'reader',
     '3b. an operator who sets operators is refused',
     JSON.stringify(opTry));
+  const opRoles = call(post, opened.bag, person('op'), {
+    query: {}, body: { id: id, roles: ['writer'] }
+  });
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
+    'STS-AGENT-0581' && opRoles.errors[0] ===
+    'An operator cannot change the roles.' &&
+    store.get(id).host.roles.join() === 'reader',
+    '3b. and so is one who sets the roles', JSON.stringify(opRoles));
   const last = call(post, opened.bag, person('alice'), {
     query: {},
     body: { id: id, owners: [] }
   });
   const afterLast = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0253' && last && last.ok === false &&
     last.errors && last.errors[0] === LAST_OWNER &&
     afterLast.ok === true && afterLast.host.owners.length === 1 &&
@@ -480,20 +522,20 @@ function rules(t) {
     query: { id: id }, body: {}
   });
   const opHtml = draw('/portal/agent-hosts/host', opView, { id: id });
-  t.check(opened.bag.status === 200 && opView &&
+  t.check(opened.bag.status === HttpStatus.OK && opView &&
     opView.role === 'operator' &&
     opHtml.indexOf('name="operators"') < 0 &&
     opHtml.indexOf('name="owners"') < 0 &&
-    opHtml.indexOf('name="roles"') >= 0 &&
+    opHtml.indexOf('name="roles"') < 0 && opHtml.indexOf('<form') < 0 &&
     opHtml.indexOf('name="enabled"') < 0 &&
     opHtml.indexOf('class="owner-remove"') < 0,
-    '3d. an operator page does not assign operators or owners',
+    '3d. an operator page changes neither operators, owners nor roles',
     opHtml);
   const ownView = call(get, opened.bag, person('alice'), {
     query: { id: id }, body: {}
   });
   const ownHtml = draw('/portal/agent-hosts/host', ownView, { id: id });
-  t.check(opened.bag.status === 200 && ownView &&
+  t.check(opened.bag.status === HttpStatus.OK && ownView &&
     ownView.role === 'owner' &&
     ownHtml.indexOf('name="operators"') >= 0 &&
     ownHtml.indexOf('name="owners"') >= 0 &&
@@ -523,7 +565,7 @@ function rules(t) {
     body: { id: id, enabled: true, roles: ['writer'] }
   });
   const afterPolicy = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0202' && policy && policy.errors &&
     policy.errors[0] === STANDING &&
     afterPolicy.host.roles[0] === 'reader' &&
@@ -535,7 +577,8 @@ function rules(t) {
     body: { id: id, displayName: 'Renamed', roles: ['writer'] }
   });
   const afterName = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code === '' &&
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN &&
+    opened.bag.code === '' &&
     renamed && renamed.ok === false && renamed.errors &&
     renamed.errors[0] === NOT_PORTAL &&
     afterName.host.displayName === 'Gateway' &&
@@ -547,7 +590,7 @@ function rules(t) {
     body: { id: id, roles: ['writer'] }
   });
   const afterAgent = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.FORBIDDEN && opened.bag.code ===
     'STS-AGENT-0004' && agent && agent.errors &&
     agent.errors[0] === NOT_ADMIN &&
     afterAgent.host.roles[0] === 'reader',
@@ -558,7 +601,7 @@ function rules(t) {
     body: { id: id, email: 'alice@example.com', roles: ['writer'] }
   });
   const afterMail = store.get(id);
-  t.check(opened.bag.status === 200 && mailed && mailed.ok === true &&
+  t.check(opened.bag.status === HttpStatus.OK && mailed && mailed.ok === true &&
     mailed.message === 'portalAgents.host.saved for alice' &&
     afterMail.host.roles.length === 1 &&
     afterMail.host.roles[0] === 'writer' &&
@@ -566,10 +609,21 @@ function rules(t) {
     afterMail.host.displayName === 'Gateway',
     '3j. an email is not authority, and a role name change is',
     JSON.stringify(mailed));
+  const row = AUDITED[AUDITED.length - 1] || {};
+  t.check(row.action === 'agent.host.updated' && row.actor === 'alice' &&
+    row.target === id, '3j. and it is audited', JSON.stringify(row));
+  const nobody = call(post, opened.bag, person('alice'), {
+    query: {}, body: { id: id, operators: ['nobody'] }
+  });
+  t.check(opened.bag.status === HttpStatus.BAD_REQUEST && opened.bag.code ===
+    'STS-AGENT-0583' && nobody.ok === false &&
+    store.get(id).host.operators.join() === OP,
+    '3j. a name the directory does not hold is no operator',
+    JSON.stringify(nobody));
   const unnamed = call(post, opened.bag,
     { username: '', sub: '', realm: 'default' },
     { query: {}, body: { id: id, roles: ['reader'] } });
-  t.check(opened.bag.status === 400 && opened.bag.code ===
+  t.check(opened.bag.status === HttpStatus.BAD_REQUEST && opened.bag.code ===
     'STS-AGENT-0203' && unnamed && unnamed.errors &&
     unnamed.errors[0] === NAME_CALLER,
     '3k. a change with no signed-in person is refused',
@@ -577,14 +631,15 @@ function rules(t) {
   const empty = call(get, opened.bag, person('alice'),
     { query: {}, body: {} });
   const emptyHtml = draw('/portal/agent-hosts/host', empty, {});
-  t.check(opened.bag.status === 200 && empty && empty.host === null &&
+  t.check(opened.bag.status === HttpStatus.OK && empty && empty.host === null &&
     emptyHtml.indexOf('<form') < 0,
     '3l. a host page with no id draws no form',
     emptyHtml);
   const stranger = call(get, opened.bag, person('carol'), {
     query: { id: id }, body: {}
   });
-  t.check(opened.bag.status === 404 && stranger && stranger.ok === false &&
+  t.check(opened.bag.status === HttpStatus.NOT_FOUND && stranger &&
+    stranger.ok === false &&
     stranger.errors && stranger.errors[0] === NO_HOST,
     '3m. a person who is neither owner nor operator is told there ' +
     'is no such host',
@@ -593,7 +648,7 @@ function rules(t) {
   const gina = call(get, opened.bag, person('gina'), {
     query: { id: grouped.host.id }, body: {}
   });
-  t.check(grouped.ok === true && opened.bag.status === 200 &&
+  t.check(grouped.ok === true && opened.bag.status === HttpStatus.OK &&
     gina && gina.role === 'owner' && gina.host &&
     gina.host.id === grouped.host.id,
     '3n. a group DN already on the host makes that member an owner',

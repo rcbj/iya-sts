@@ -311,6 +311,7 @@ const EXACT: Record<string, string> = {
   'tab-locale': 'languages.html#the-locale-policy',
   'tab-attributes':
     'configure-scim.html#the-attribute-policy-in-product-mode',
+  'tab-agentApproval': 'policies.html#agent-approval-policy',
   'tab-profiles': 'policies.html#all-profiles',
   'tab-transfer': 'policies.html#export-and-import',
   'cfg-families': 'applications.html#the-console-page-and-the-api',
@@ -454,6 +455,8 @@ const PORTAL: Record<string, string> = {
   '/portal/agent-delegations': 'user-facing-pages.html#agent-delegations',
   '/portal/agent-delegations/delegation':
     'user-facing-pages.html#agent-delegations',
+  '/portal/agent-evidence':
+    'user-facing-pages.html#the-workload-evidence-page',
   '/portal/device': 'configure-oidc-flows.html',
   '/portal/claim-sources': 'oauth-oidc.html',
   '/portal/connected-accounts': 'federation-consumer-providers.html',

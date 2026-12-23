@@ -920,7 +920,8 @@ function onRelationship(t) {
   const made = [];
   const grant = function (from, to, more) {
     const out = delegations.grant(Object.assign({ delegator: from,
-      delegate: to, sponsor: SPONSOR, scopes: ['read'], expiresAt: FUTURE },
+      delegate: to, sponsor: SPONSOR,
+      operations: ['read'], scopes: ['read'], expiresAt: FUTURE },
     more || {}));
     made.push(out);
     return out.ok === true ? out.relationship.id : '';

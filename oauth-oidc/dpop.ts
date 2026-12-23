@@ -1554,8 +1554,9 @@ class Dpop {
     // AN AGENT'S TOKEN IS READ AGAIN AT EVERY USE (#3028): its delegation,
     // its agent and its execution session. Required here and not at the top:
     // this file may join no cycle, and any other token asks nothing.
-    const agentCode = verified && claims.relationshipId
-      ? require('./agent_renewal').ended(claims) : null;
+    const agentUse = verified && (claims.relationshipId || claims.sts_agent)
+      ? require('./agent_renewal').use(claims) : null;
+    const agentCode = agentUse ? agentUse.code : '';
     if (agentCode) {
       res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
       log.debug("Leaving Dpop.presentedAccessToken(). An agent's token whose " +
@@ -1565,6 +1566,9 @@ class Dpop {
       vciError(res, 401, 'invalid_token',
                'The access token is no longer active.');
       return null;
+    }
+    if (agentUse && claims.scope) {
+      claims = Object.assign({}, claims, { scope: agentUse.scope });
     }
 
     // RFC 8705 section 3.1 — the OTHER sender constraint, checked here for

@@ -31,13 +31,13 @@ with a JWT-SVID, and a Security Administrator can require an attestation.
 `admin.securityGroup` set or reset for a trust realm now needs that role too.
 
 A relationship is an entry under `ou=delegations`. Where a token is issued
-about an agent, its `act` claim is that stored chain: the non-Kerberos
-token exchange, a JWT bearer grant this service has accepted as an agent
-grant, a WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion
-about an agent names that chain. A token about a person keeps the act the
-request already produced, and a SAML assertion about a person still names
-the RST delegates. A GNAP derived token's `act` is still the
-resource server that derived it. The chain does not grant anything.
+about an agent, its `act` claim is that stored chain: the non-Kerberos token
+exchange, a JWT bearer grant this service has accepted as an agent grant, a
+WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion about an agent
+names that chain. A token about a person keeps the act the request already
+produced, and a SAML assertion about a person still names the RST delegates. A
+GNAP derived token's `act` still names the client that derived it, and names
+an agent's client as the agent. The chain does not grant anything.
 
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
@@ -46,24 +46,31 @@ sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
 assertion, a workload grant, an identity assertion, a GNAP derivation and a
 WS-Trust request included. A refresh token and a GNAP rotation are decided
 on the delegation again. **A person cannot sign in to an agent's own client
-without a delegation to that agent**, by authorization code, device grant or
-CIBA; with one the token names the agent.
+without a delegation to that agent**, by authorization code, device grant, CIBA
+or GNAP; with one the token names the agent.
 **An OAuth client credential that was never
 activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
 
 **A delegation can require a person to approve each transaction.** The agent
-names the payment in its token exchange and waits. The person sees it on the
+names one action in its token exchange, such as deleting a record or paying
+an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
-so, and the approval is good for one token for exactly that payment.
+so, and the approval is good for one token for exactly that action.
+
+**A person can let an approved action repeat**, where a Security Administrator
+allows it. The new [agent approval policy](policies.md#agent-approval-policy)
+is off by default. The person fixes the details, gives a number a ceiling, and
+chooses for how long and how often, up to 90 days and 100 runs unless the
+policy says otherwise. It ends early on a new kind of error or on high risk,
+and anything outside its limits asks the person again.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
-agents of one person on one host, restore them, and offer a workload-evidence
-link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
-`/admin-api/agent-evidence`. A hold takes effect in every process and on
-every node as soon as it is answered, and is kept across a restart in
-product mode.
+agents of one person on one host and restore them through
+`/admin-api/agent-hosts` and `/admin-api/agent-holds`. A hold takes effect in
+every process and on every node as soon as it is answered, and is kept across
+a restart in product mode.
 
 A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
@@ -79,11 +86,23 @@ what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
 
+**An agent's owner or operator records workload evidence from a mailed link.**
+`POST /admin-api/agent-evidence/offer` mails a link to the address the
+directory holds. The person signs in to the portal at
+`/portal/agent-evidence` and writes the evidence, and the service stores its
+digest as `attestWorkload` does. The link works once, for fifteen minutes.
+
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
-process at once. A hold on one person's agents at a host no longer stops
+process at once. Introspection leaves out a scope the person has since lost.
+A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+An agent host's session opens when the host's own client authenticates, and
+the metrics page and `GET /admin-api/metrics` now count what agents do, for
+the realm and for each host session. **An operator of a host can no longer
+change its roles**, and a client id can belong to one host only.
 
 **What an agent may do is decided by an XACML policy of the realm**,
 `agent-authorization`, on top of its delegation. An AuthZEN question about an
@@ -94,3 +113,19 @@ kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
 A remote PEP's edge PDP never decides an agent: it sends the question to the
 service, and refuses when the service cannot answer.
+
+**The same policy decides an agent's tokens**, with one built into the service
+that holds an agent to its delegation: every issue, renewal and use, in every
+grant, GNAP and WS-Trust. A hold, a denial by the policy, a HIGH risk or a
+sponsor who is disabled stops a token the agent already has, and it is good
+again once that ends. An agent's own client credentials token is decided too,
+and its client has to be on an agent host. **A delegation that lists no
+operations is issued no token.** A resource in a delegation covers the
+addresses beneath it, and an empty list covers nothing. An approval counts for
+the one operation and resource that was approved.
+
+A restriction hold covers every agent of one person on one host. An owner or
+an operator of the host may place and restore it without being an
+administrator, and an agent may not. A hold already restored is refused. The
+person and every administrator of the realm are told, by mail and on the
+portal.

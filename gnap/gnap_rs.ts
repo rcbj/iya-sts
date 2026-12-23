@@ -216,7 +216,7 @@ class GnapRs {
     }
     const rs = caller.app;
     monitor.record(rs.identifier, 'rs.introspection', {});
-    const record: any = store.tokenByValue(parsed.request.accessToken);
+    let record: any = store.tokenByValue(parsed.request.accessToken);
     const problem = this.liveProblem(record);
     let inactiveWhy = problem;
     // THE RESOURCE OWNER DISABLED, OR THE CLIENT'S ENTRY GONE OR NO LONGER
@@ -229,6 +229,18 @@ class GnapRs {
       inactiveWhy = ended.why;
       log.info(this.deps.errorCodes.tag(ended.code) + 'gnap: a token ' +
                'introspected while ' + ended.why);
+    }
+    // AN AGENT'S TOKEN HAS THE RIGHTS ITS DELEGATION STILL PASSES ON (#3028):
+    // the person may have lost one since. The stored record is unchanged.
+    if (!inactiveWhy && (record.relationshipId || record.sts_agent)) {
+      const left = grants.accessWithin(record.access, Object.assign(
+        { all: !record.relationshipId },
+        require('../oauth-oidc/agent_renewal').use(record)));
+      if (left.length) {
+        record = Object.assign({}, record, { access: left });
+      } else {
+        inactiveWhy = 'the person no longer holds what it gives';
+      }
     }
     if (!inactiveWhy) {
       const names = this.rsNamesOf(rs);

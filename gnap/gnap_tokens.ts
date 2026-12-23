@@ -545,7 +545,7 @@ class GnapTokens {
     log.debug("Entering GnapTokens.keepAgentClaims().");
     if (source && typeof source === 'object' && target) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId', 'sessionId'];
+        'relationshipId', 'sessionId', 'sts_agent'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const value = source[name];

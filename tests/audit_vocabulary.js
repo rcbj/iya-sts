@@ -116,6 +116,11 @@ const BUILT = {
     except: ["'agent.approval.' + state"],
     values: ['agent.approval.approved', 'agent.approval.denied',
              'agent.approval.cancelled'] },
+  // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
+  'common/agent_standing.ts|action': {
+    via: { call: 'this.record', arg: 1 },
+    except: ["'agent.standing.' + state"],
+    values: ['agent.standing.ended', 'agent.standing.revoked'] },
   // ---- common/agents.ts: the register's one audit helper, `recorded()`.
   'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core

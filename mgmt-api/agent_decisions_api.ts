@@ -40,7 +40,7 @@ interface AgentDecisionsApiDeps {
   loadExplanations(): { find(query: Json): Json };
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 /**
  * The `/admin-api/agent-decisions` operation.
@@ -113,20 +113,20 @@ class AgentDecisionsApi {
    *
    * @returns the route rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
     log.debug("Entering AgentDecisionsApi.buildRoutes().");
     const self = this;
-    const table = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: PATH, tag: 'Directory',
         operationId: 'getAgentDecisions',
         mirrors: 'GET /admin/agent-decisions', parameters: QUERY.slice(),
-        handler: function (req: Json, res: Json): void {
+        handler: function (req, res): void {
           self.list(req, res);
         } }
     ];
     log.debug("Leaving AgentDecisionsApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
@@ -148,7 +148,7 @@ export = {
   installInstance: (instance: AgentDecisionsApi): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     slot.get();
     return routes;
   }

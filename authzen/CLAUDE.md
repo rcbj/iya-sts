@@ -1403,12 +1403,12 @@ agent may do what BOTH allow.
   another's work.
 * **Nothing is opened or spent.** A session says what an agent did, and
   `isApproved()` reads an approval the token exchange spends.
-* **`AgentDecision.riskLevel()` is the one place the default is decided**: no
-  risk recorded is LOW. A store that cannot be read has no level, and refuses.
+* **The facts and the policies are the ones every door asks**
+  (`xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*). This file finds which
+  delegation and session the question is about, and decides nothing.
 * **The hosts are the agent's own OAuth clients' and the caller's.** A gateway
   over mutual TLS has no client id and is not where the agent runs. Every one
-  of them is asked for a hold, through `AgentRenewal.hold()`, which names the
-  person the chain begins with.
+  of them is asked for a hold on the person the chain begins with.
 * **The decision is kept once, when its outcome is known** (`keepAgent()`),
   and a permit that cannot be kept is a 500 (0447). A search candidate is not
   kept: it is a list being filtered, not an action.

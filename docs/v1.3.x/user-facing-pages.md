@@ -270,6 +270,7 @@ not drawn.
 | Agent notifications (#3028) | `/portal/agent-notifications` |
 | What agents may do for you: delegate to an agent, suspend, resume and revoke (#3028) | `/portal/agent-delegations`, `/portal/agent-delegations/delegation` |
 | Agent hosts you own or operate (#3028) | `/portal/agent-hosts`, `/portal/agent-hosts/host` |
+| Workload evidence for an agent, from a mailed link (#3028) | `/portal/agent-evidence` |
 | Your devices | `/portal/devices` |
 | Your self-issued IDs | `/portal/self-issued` |
 | Add a credential to your wallet, and the ones issued to you | `/portal/wallet` |
@@ -291,18 +292,30 @@ not an AuthZEN access request.
 
 #### Agent approvals
 
-`/portal/agent-approvals` lists the transactions agents have asked the
-signed-in person to approve, twenty at a time: the payment, the agent, whom
-it acts for, the delegation, the session, the scopes, where the token would
-be used, the risk and when the request expires. **Approve** and **Deny**
+`/portal/agent-approvals` lists the actions agents have asked the signed-in
+person to approve, twenty at a time: the operation, the resource, every detail
+as the agent sent it, the agent, whom it acts for, the delegation, the
+session, the scopes, where the token would be used, the risk and when the
+request expires. A payment also shows its payee, amount and currency. **Approve** and **Deny**
 answer it. An approval may ask the person to sign in again, with a passkey
 where the delegation requires one. One that is approved and not used yet can
 be withdrawn. See [Approving one transaction](agents.md#approving-one-transaction).
 
+Where the realm's [agent approval policy](policies.md#agent-approval-policy)
+allows it, an approval has **Let this repeat**, with how long, how many runs
+and which details may differ. What still repeats is listed below the tasks,
+each with **Revoke**. See
+[A recurring activity](agent-approvals.md#a-recurring-activity).
+
+If the page cannot read the list, it says so. It never shows an empty list
+instead.
+
 #### Agent notifications
 
-`/portal/agent-notifications` lists what that person has been told,
-twenty at a time.
+`/portal/agent-notifications` lists what that person has been told about
+agents, the newest first, twenty at a time: a [restriction
+hold](agents.md#restriction-holds) placed or restored. A realm's
+administrators see there what they were told too.
 
 #### Agent delegations
 
@@ -334,6 +347,16 @@ and the owners, except the last owner. An operator can change roles
 and cannot assign operators. Creating, deleting and renaming a host
 are not done here. A security-administrator policy is not changed
 here.
+
+#### The workload-evidence page
+
+`/portal/agent-evidence` is the page a workload-evidence link opens. It is
+not in the column. Sign in as the person the message was sent to. The page
+names the agent and its SPIFFE credentials. Choose one, write what runs
+behind it, and say for how many days the evidence counts, up to 365. The
+service records a digest of the text and not the text, so keep a copy if you
+need the words again. The link works once, for fifteen minutes
+([Agents](agents.md#the-workload-evidence-link)).
 
 **Resources I own** is a section of the portal's column with four pages. Each
 lists the roles, groups, service accounts or applications whose owners name
