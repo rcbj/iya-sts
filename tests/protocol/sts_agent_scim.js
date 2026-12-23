@@ -14,7 +14,7 @@
 // does not administer the register, and SCIM asks what /admin-api asks.
 //
 // The agent's token is a real RFC 8693 exchange of a person's: its subject
-// is that person, and the agent is named by its client in `act`. The
+// is that person, and the agent is named in `act`. The
 // realm's SCIM scope is a permission the person holds through a role, since
 // nobody holds `scim:write` to pass on. The person's own token is let
 // through, which is what shows that the refusal is the agent and not the
@@ -128,8 +128,7 @@ async function walk() {
   job.check('0. the agent\'s token is the person\'s by its subject, ' +
     'and names the agent', function () {
     assert.strictEqual(claims.sub, claimsOf(own).sub);
-    assert.strictEqual(claims.act.sub.replace(/^urn:sts:client:/, ''),
-      agent.client, JSON.stringify(claims));
+    assert.strictEqual(claims.act.sub, agent.urn, JSON.stringify(claims));
     assert.ok(String(claims.scope).split(' ').indexOf(SCIM) >= 0,
       claims.scope);
   });
@@ -176,7 +175,7 @@ async function walk() {
   job.check('3b. nor does a client that exchanged the agent\'s token',
     function () {
       assert.strictEqual(claimsOf(onward).client_id, relay);
-      assert.ok(JSON.stringify(claimsOf(onward).act).indexOf(agent.client) > 0,
+      assert.ok(JSON.stringify(claimsOf(onward).act).indexOf(agent.urn) > 0,
         JSON.stringify(claimsOf(onward)));
     });
   const made = await scim('POST', '/Groups', token, {
