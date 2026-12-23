@@ -26,6 +26,8 @@
 //   8  an agent that acts for itself needs no host; one it has that cannot be
 //      read refuses, and a hold at either of two is found
 //   9  a stored list that is too long gets no token
+//  10  an address that climbs, or hides a slash, is not beneath the one the
+//      delegation names, at the doors that read an address
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -272,6 +274,41 @@ async function tooLong(t, k) {
   log.debug('Leaving tooLong().');
 }
 
+// What is beneath a permitted address is covered, and what only seems so is
+// not.
+function beneath(t, k) {
+  log.debug('Entering beneath().');
+  t.log.info('=== 10. an address beneath a permitted one ===');
+  const w = world.ready(k);
+  const gnap = require('../gnap/gnap_grants');
+  const app = k.applications.get(w.agent.client);
+  // Each answers whether the address is left. A GNAP right is asked for at
+  // the audience of its session as well.
+  const doors = {
+    'AuthZEN': (address) => world.ask(k, w.agent.urn,
+      { resource: address }).permit,
+    'GNAP': function (address) {
+      const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
+        .projectDerived({ client: { identifier: w.agent.client,
+          instanceId: w.agent.client } }, app,
+        { sub: w.owner.name, username: w.owner.name,
+          jti: 'jti-' + Math.random() },
+        [{ access: [{ type: 'api', actions: ['openid'],
+                      locations: [world.RESOURCE, address] }] }], {}, '');
+      return got.ok === true && got.kept.targets.indexOf(address) >= 0;
+    }
+  };
+  for (const name of Object.keys(doors)) {
+    t.equal(doors[name](world.RESOURCE + '/deeds'), true,
+      '10. ' + name + ': one beneath it');
+    ['/../other', '/%2e%2e/other', '/a%2fother'].forEach(function (end) {
+      t.equal(doors[name](world.RESOURCE + end), false,
+        '10. ' + name + ': ' + end);
+    });
+  }
+  log.debug('Leaving beneath().');
+}
+
 // Its own token, from its own client.
 function ownToken(w) {
   log.debug('Entering ownToken().');
@@ -358,6 +395,7 @@ async function run(t) {
     await onlyPolicy(t, k);
     itself(t, k);
     await tooLong(t, k);
+    beneath(t, k);
   });
   log.debug('Leaving run().');
 }
