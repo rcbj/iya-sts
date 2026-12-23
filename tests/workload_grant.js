@@ -241,8 +241,12 @@ function childMain() {
             body || {}), 'agk'), action);
         };
       };
-      await narrow('a suspended agent\'s grant', 'STS-AGENT-0302',
-        'access_denied', act('suspend'), act('resume'));
+      // Suspending an agent suspends its delegations, which is what is read
+      // first.
+      await narrow('a suspended agent\'s grant', 'STS-AGENT-0072',
+        'access_denied', act('suspend'), function () {
+          w.revive(robot, row);
+        });
       await narrow('a grant whose workload is suspended here',
         'STS-AGENT-0626', 'access_denied',
         act('suspendCredential', { credential: known.id }),
@@ -251,13 +255,17 @@ function childMain() {
       let hold = null;
       await narrow('a grant while a hold is in force at the platform\'s host',
         'STS-AGENT-0223', 'access_denied', function () {
-          hold = w.must(holds.place({ userId: w.alice, hostId: robot.host },
+          hold = w.must(holds.place({ userId: w.alice, hostId: robot.host,
+            hosts: [{ id: robot.host }] },
             { administrator: true, name: 'agk', realm: 'example' }),
           'a hold').hold;
         }, function () {
-          w.must(holds.restore({ holdId: hold.id, id: hold.id },
-            { administrator: true, name: 'agk', realm: 'example' }),
-          'the hold is lifted');
+          return holds.restore({ holdId: hold.id, id: hold.id,
+            hosts: [{ id: robot.host }] },
+          { administrator: true, name: 'agk', realm: 'example' })
+            .then(function (lifted) {
+              w.must(lifted, 'the hold is lifted');
+            });
         });
       await narrow('a grant the realm\'s policy denies', 'STS-AGENT-0122',
         'access_denied', function () {
@@ -322,7 +330,8 @@ function childMain() {
       note(second.ok === true && third.ok === false &&
         third.code === 'STS-AGENT-0628' && count() === 2,
       '7. no more than its limit are made', JSON.stringify([second, third]));
-      const kept = w.delegations.delegatorsOf(went[0].grant.sts_agent)[0];
+      const kept = w.delegations.liveById(went[0].grant.relationshipId)
+        .relationship;
       note(!!kept && [].concat(kept.operations).join() === 'read',
         '7. the delegation made with it lists the registration\'s operations',
         JSON.stringify(kept));

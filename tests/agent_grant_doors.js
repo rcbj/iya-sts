@@ -422,7 +422,7 @@ function childMain() {
     const apart = await exchange(renewing.client, 'access_token',
       { agent_session: 'no-such-session' });
     note(refusedAs(apart, HttpStatus.BAD_REQUEST, 'invalid_request') &&
-      coded('STS-AGENT-0091') === 1, '3. a session nobody ' +
+      coded('STS-AGENT-0092') === 1, '3. a session nobody ' +
       'opened is refused', brief(apart));
     const hidden = await exchange(renewing.client, 'access_token',
       { exchange_semantics: 'impersonation' });

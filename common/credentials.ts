@@ -15363,6 +15363,7 @@ export = {
   oidfedStore: slot.forward('oidfedStore'),
   agentStore: slot.forward('agentStore'),
   delegationStore: slot.forward('delegationStore'),
+  agentPlatformStore: slot.forward('agentPlatformStore'),
   audSubsOf: slot.forward('audSubsOf'),
   writeAudSubs: slot.forward('writeAudSubs'),
   claimsAggregationStore: slot.forward('claimsAggregationStore'),

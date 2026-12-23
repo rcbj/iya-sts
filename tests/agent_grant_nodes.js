@@ -9,9 +9,10 @@
 // A PLATFORM'S ASSERTION AT TWO PROCESSES OVER ONE STORE (#3028, section 20).
 //
 // Two real processes, each the whole service with a directory of its own, and
-// one table of claims between them: a directory of files, each made with
-// `wx`, which the operating system gives to one of them. `redeem()` is the
-// real one, and so is `cluster/cluster_claims.js`.
+// two tables between them, the claims and the used assertions: files, each
+// made with `wx`, which the operating system gives to one of them. `redeem()`
+// is the real one, and so are `cluster/cluster_claims.js` and
+// `common/used_assertions.js`.
 //
 //   A  one assertion presented to both is issued one token
 //   B  CONTROL: with no shared store it is issued two, so A is the store's
@@ -90,11 +91,40 @@ function childMain() {
       return fs.existsSync(row(scope, realm, key));
     }
   };
+  // The history of used assertions, which has a driver of its own.
+  const usedStore = {
+    claimUsedAssertion: async function (used) {
+      const at = file('used.' + Buffer.from(used.realm + '|' + used.key)
+        .toString('hex'));
+      try {
+        fs.writeFileSync(at, JSON.stringify(used), { flag: 'wx' });
+      } catch (e) {
+        if (e.code !== 'EEXIST') {
+          throw e;
+        }
+        return { claimed: false, live: 1, existing: used };
+      }
+      return { claimed: true, live: 1 };
+    },
+    settleUsedAssertion: async function () {
+      return true;
+    },
+    listUsedAssertions: async function () {
+      return { rows: [], total: 0 };
+    },
+    purgeUsedAssertions: async function () {
+      return 0;
+    },
+    removeUsedAssertions: async function () {
+      return 0;
+    }
+  };
   require(ROOT + '/tests/agent_grant_kit.js').inChild(async function (w) {
+    const history = w.load('common/used_assertions');
+    await history.setStore(usedStore, 'two-process test');
     const persistence = w.load('persistence/persistence');
-    let store = shared;
     persistence.clusterStore = function () {
-      return store;
+      return shared;
     };
     const robot = w.agent('robot');
     w.delegate(w.alice, robot);
@@ -149,9 +179,9 @@ function childMain() {
     for (let i = 0; i < ROUNDS; i += 1) {
       await present('once-' + i, given.once[i]);
     }
-    store = null;
+    await history.setStore({}, 'none');
     await present('control', given.control);
-    store = shared;
+    await history.setStore(usedStore, 'two-process test');
     await present('newcomer', given.newcomer[ME]);
     await present('last', given.last[ME]);
     fs.writeFileSync(file('answers.' + ME), JSON.stringify(answers));

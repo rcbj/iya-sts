@@ -282,7 +282,11 @@ class AgentPlatformGrant {
         // Another key of the set may be the one that signed it.
         log.debug("Caught in AgentPlatformGrant.verified(): " +
           ((e && (e as Error).message) || e));
-        if (e && (e as Error).name === 'TokenExpiredError') {
+        // Both are asked after the signature.
+        if (['TokenExpiredError', 'NotBeforeError'].indexOf(
+          String(e && (e as Error).name)) >= 0 ||
+            /^invalid (exp|nbf) value$/.test(
+              String(e && (e as Error).message))) {
           throw AgentPlatformGrant.time();
         }
       }
@@ -756,7 +760,7 @@ class AgentPlatformGrant {
       OauthOidcProperties.DAY_MS).toISOString();
     const row = { id: 'proposed', status: 'active', expiresAt: until,
       notBefore: '', depth: 1, approval: 'none',
-      delegator: platform.sponsor,
+      delegator: platform.sponsor, sponsor: platform.sponsor,
       delegate: 'urn:uuid:' + require('../common/crypto').randomUuid(),
       delegates: [] as string[], scopes: platform.scopes,
       audiences: platform.audiences, resources: platform.audiences,

@@ -159,10 +159,11 @@ function childMain() {
       w.policy();
       await w.accepted('6. and it is issued once the policy permits it',
         jag(), mine);
+      // Its client is a credential, suspended with it, so nobody is found.
       w.agents.act('suspend', { id: desk.id }, 'agk');
       await w.refusedFor('6. a suspended agent\'s grant',
-        'STS-AGENT-0302', jag(), mine);
-      w.agents.act('resume', { id: desk.id }, 'agk');
+        'STS-AGENT-0627', jag(), mine);
+      w.revive(desk, row);
       const back = w.unlisted('Delegation', row,
         'stsDelegationOperation');
       await w.refusedFor('6. a grant on a delegation that lists no ' +

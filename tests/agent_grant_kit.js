@@ -190,6 +190,19 @@ function world(note) {
       { enabled: enabled !== false, isRoot: false });
     must(written, 'the realm\'s agent policy');
   };
+  // An agent that was suspended, as an administrator puts it back: resuming
+  // it resumes neither its credentials nor its delegations.
+  const revive = function (agent, row) {
+    const resumed = must(agents.act('resume', { id: agent.id }, 'agk'),
+      'resume');
+    resumed.agent.credentials.forEach(function (cred) {
+      if (cred.status === 'suspended') {
+        must(agents.act('activateCredential', { id: agent.id,
+          credential: cred.id }, 'agk'), 'its ' + cred.kind);
+      }
+    });
+    must(delegations.resume(row), 'its delegation');
+  };
   // Takes the operations off a stored row, as one written before they were
   // required has none, and answers the way to put them back.
   const unlisted = function (kind, id, attribute) {
@@ -219,6 +232,7 @@ function world(note) {
            agent: agent, delegate: delegate, register: register, ask: ask,
            refusedFor: refusedFor, accepted: accepted, agents: agents,
            policy: policy, hosts: hosts, unlisted: unlisted,
+           revive: revive,
            delegations: delegations, platforms: platforms,
            federation: federation };
 }

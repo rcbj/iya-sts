@@ -43,9 +43,9 @@ const ABOUT = /agent/i;
 
 // The English words a language writes the same way.
 const SAME = {
-  fr: ['Agent', 'Agents', 'Agent / DN', 'Attestation', 'Attestations',
-       'Description', 'Notifications'],
-  es: ['no', 'Roles'],
+  fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
+       'Attestations', 'Description', 'Notifications'],
+  es: ['no', 'No', 'Roles'],
   fil: ['Agent', 'Agent / DN', 'Digest'],
   sv: ['Agent', 'Agent / DN', 'Id', 'Sponsor', 'Status'],
   de: ['Agent', 'Agent / DN', 'Digest', 'Name', 'Sponsor', 'Status']

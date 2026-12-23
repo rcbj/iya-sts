@@ -2984,6 +2984,8 @@ class Agents {
           // Absent, and so not written, for every other kind.
           issuer: cred.issuer,
           subject: cred.subject,
+          tenant: cred.tenant,
+          platform: cred.platform,
           status: cred.status,
           rotatedFrom: cred.rotatedFrom,
           history: cred.history.map(function (event: CredEvent): Json {
