@@ -600,6 +600,41 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
         }))
     }
 
+    fn read_activation(
+        &self,
+        name: &str,
+    ) -> Hook<Option<sts_credentials::credentials::ActivationLink>> {
+        Ok(self.person(name).and_then(|(_, _, e)| {
+            let hash = first(&e, "stsActivationToken")?;
+            let expires = first(&e, "stsActivationExpires");
+            Some(sts_credentials::credentials::ActivationLink {
+                hash: hash.to_string(),
+                expires_ms: expires.and_then(|v| v.parse().ok()).unwrap_or(0),
+            })
+        }))
+    }
+
+    fn write_activation(
+        &self,
+        name: &str,
+        link: Option<sts_credentials::credentials::ActivationLink>,
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        let (hash, expires) = match link {
+            Some(l) => {
+                (Some(vec![l.hash]), Some(vec![l.expires_ms.to_string()]))
+            }
+            None => (None, None),
+        };
+        let changes = [
+            ("stsActivationToken", hash),
+            ("stsActivationExpires", expires),
+        ];
+        Ok(self.write_all(&realm, &key, None, &changes) == Some(true))
+    }
+
     fn is_person(&self, name: &str) -> Hook<bool> {
         Ok(self.person(name).is_some())
     }

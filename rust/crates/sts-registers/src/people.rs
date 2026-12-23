@@ -34,10 +34,14 @@ use crate::js;
 use crate::outcome::Outcome;
 use crate::port::*;
 
+#[path = "people_editor.rs"]
+pub mod editor;
 #[path = "people_factors.rs"]
 mod factors;
 #[path = "people_resets.rs"]
 mod resets;
+#[path = "people_service.rs"]
+mod service;
 
 /// `USERS_ACTIONS`, in Node's order.
 pub const USERS_ACTIONS: [&str; 62] = [
@@ -312,7 +316,8 @@ impl AccountState {
         logout.end_factor_sessions(who, factor, o)
     }
 
-    /// `endEverything(who, opts)`: the global sign-out, for a disable.
+    /// `endEverything(who, opts)` and `signOutEverywhere()`: the global
+    /// sign-out.
     fn end_everything(&self, who: &str, o: &Value) -> Value {
         let Some(logout) = self.logout.as_ref() else {
             return json!({"ended": false, "terminated": 0, "backchannel": [],
@@ -323,17 +328,18 @@ impl AccountState {
             v if v.is_empty() => d.to_string(),
             v => v,
         };
-        let result = logout.terminate(
-            &self.key_of(who),
-            &json!([]),
-            &json!({
-                "actor": get("actor", ""),
-                "channel": get("channel", "internal"),
-                "by": get("by", "an administrator disabling the account"),
-                "initiatingEntity": get("initiatingEntity", "admin"),
-                "providerCommand": false,
-            }),
-        );
+        let mut options = json!({
+            "actor": get("actor", ""),
+            "channel": get("channel", "internal"),
+            "by": get("by", "an administrator disabling the account"),
+            "initiatingEntity": get("initiatingEntity", "admin"),
+        });
+        // A sign-out sends its OpenID Provider Command unless the caller
+        // says otherwise: only a disable does, which sends its own.
+        if let Some(sent) = o.get("providerCommand") {
+            options["providerCommand"] = sent.clone();
+        }
+        let result = logout.terminate(&self.key_of(who), &json!([]), &options);
         let count = |k: &str| {
             result.get(k).and_then(Value::as_array).map_or(0, Vec::len)
         };
@@ -431,6 +437,8 @@ impl AccountState {
                     "actor": o.actor,
                     "channel": if o.via.is_empty() { "http" } else { &o.via },
                     "initiatingEntity": initiating, "by": by,
+                    // The disable's own `suspend` says it.
+                    "providerCommand": false,
                 }),
             ))
         } else {
@@ -529,6 +537,7 @@ pub struct PeopleDeps {
     pub service_accounts: Arc<dyn ServiceAccounts>,
     pub signals: Arc<dyn AccountSignals>,
     pub mailer: Arc<dyn LinkMailer>,
+    pub editing: Arc<dyn editor::PersonEditing>,
     pub mode: Arc<dyn Mode>,
     pub audit: Arc<dyn Audit>,
 }
@@ -556,8 +565,12 @@ impl People {
         actor: &str,
     ) -> Option<Outcome> {
         let action = js::or_empty(body.get("action"));
-        if let Some(done) = self.factor_act(&action, body, via, actor) {
-            return Some(done);
+        let done = self
+            .factor_act(&action, body, via, actor)
+            .or_else(|| self.service_account_act(&action, body, via, actor))
+            .or_else(|| self.attribute_act(&action, body, via, actor));
+        if done.is_some() {
+            return done;
         }
         match action.as_str() {
             "create" => Some(self.create_user(body, via, actor)),
@@ -568,6 +581,7 @@ impl People {
             "set-password" => Some(self.set_password(body, via, actor)),
             "reset-password" => Some(self.reset(body, false, via, actor)),
             "issue-password-reset" => Some(self.reset(body, true, via, actor)),
+            "issue-activation" => Some(self.issue_activation(body, actor)),
             known if USERS_ACTIONS.contains(&known) => None,
             _ => Some(refused(
                 codes::STS_ADMIN_0500,
@@ -1081,7 +1095,7 @@ impl People {
                 }
             }
         } else if credential == "activation" {
-            let issued = d.credentials.issue_activation(&user);
+            let issued = d.credentials.issue_activation(&user).value;
             if !issued.get("ok").is_some_and(js::truthy) {
                 let errors: Vec<String> = issued
                     .get("errors")

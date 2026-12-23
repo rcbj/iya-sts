@@ -285,8 +285,10 @@ fn ownership_of(
                 Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
                 Arc::new(RegSettings(settings.clone())),
             )),
-            applications: Arc::new(RegApps(apps)),
-            service_accounts: Arc::new(NoServiceAccounts),
+            applications: apps,
+            service_accounts: crate::person_rules::register(
+                dir, settings, &mode,
+            ),
             scope_policy: Arc::new(owners::OwnerScopes {
                 settings: settings.clone(),
                 scopes: Arc::new(sts_oauth::scopes::ScopePolicy {

@@ -65,6 +65,8 @@ mod policies;
 mod realm_seed;
 #[path = "admin_roles.rs"]
 mod roles;
+#[path = "admin_service_accounts.rs"]
+mod service_accounts_views;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_views.rs"]
@@ -75,7 +77,7 @@ mod views;
 mod create_cost;
 #[cfg(test)]
 #[path = "admin_operation_tests.rs"]
-mod operation_tests;
+pub(crate) mod operation_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
@@ -835,53 +837,6 @@ impl rp::Audit for LogAudit {
     }
 }
 
-/// The application register's answers the other registers ask.
-pub(crate) struct RegApps(pub(crate) Arc<ApplicationRegistry>);
-
-impl rp::Applications for RegApps {
-    fn get(&self, identifier: &str) -> Json {
-        self.0.get(identifier).unwrap_or(Json::Null)
-    }
-    fn list(&self) -> Vec<Json> {
-        self.0.list()
-    }
-    fn required_roles_of(&self, identifier: &str) -> Vec<String> {
-        self.0.required_roles_of(identifier)
-    }
-    fn role_gating_for(&self, id: &str) -> Json {
-        self.0.role_gating_for(id).unwrap_or(Json::Null)
-    }
-    fn for_permission(&self, id: &str) -> Json {
-        self.0.for_permission(id).unwrap_or(Json::Null)
-    }
-    fn setting_for(&self, identifier: &str, key: &str) -> Json {
-        self.0.setting_for(identifier, key)
-    }
-    fn update_application(
-        &self,
-        _identifier: &str,
-        _change: &Json,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_internal_identifier(&self, identifier: &str) -> bool {
-        self.0.is_internal_identifier(identifier)
-    }
-    fn owner_protected(&self, _identifier: &str) -> bool {
-        false
-    }
-    fn set_owner_protected(
-        &self,
-        _identifier: &str,
-        _flag: bool,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn owner_values(&self) -> Vec<Vec<String>> {
-        self.0.owner_values()
-    }
-}
-
 /// The built-in issuance policy's per-scope rules a narrowing meets
 /// (`xacml/xacml_scope_verdicts.js`'s `decide()` over the `role-issuance`
 /// template, `xacml_templates.ts`): a scope its resource GATES BY ROLE is
@@ -1206,7 +1161,12 @@ impl PersonWriter {
             // the catalogue and the editor's rows (STS-LDAP-0047, 0106).
             let supplied = match sts_registers::persona::person_attributes_from(
                 &options["attributes"],
-                &sts_registers::persona::EditableRow::of_realm(&tree, r),
+                &crate::family_policy::PolicyReads::within(
+                    &tree,
+                    &self.dir.settings,
+                    &self.mode,
+                )
+                .editable_rows(&realm::current_id()),
             ) {
                 Ok(s) => s,
                 Err((code, value)) => {
@@ -1283,14 +1243,17 @@ impl PersonWriter {
                 .as_str()
                 .is_some_and(|e| !e.is_empty());
             if !exempt {
-                use sts_directory::ports::PersonRules;
                 let enforced = !self
                     .mode
                     .predicate("createsIncompletePeople")
                     .unwrap_or(false);
-                if let Some(refusal) = sts_directory::ports::DefaultPersonRules
-                    .attribute_create_refusal(&attributes, enforced)
-                {
+                let refusal = tree.rules().attribute_create_refusal(
+                    tree.place(r),
+                    &wanted,
+                    &attributes,
+                    enforced,
+                );
+                if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
                                        "errors": [refusal.message] }),
@@ -1695,6 +1658,9 @@ impl rp::Credentials for PeopleCredentials {
             Err(e) => rp::Marked::plain(json!({ "ok": false, "errors": [e] })),
         }
     }
+    fn password_reset_required(&self, name: &str) -> bool {
+        self.credentials.password_reset_required(name)
+    }
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Json {
         json!(self.credentials.set_password_reset_required(name, flag))
     }
@@ -1773,37 +1739,12 @@ impl rp::Credentials for PeopleCredentials {
             code: v.code,
         }
     }
-    fn issue_activation(&self, _name: &str) -> Json {
-        json!({ "ok": false,
-                "errors": ["An activation link is not ported to this runtime yet."] })
-    }
-}
-
-/// Service accounts: not ported. Nothing is refused, nothing is one.
-struct NoServiceAccounts;
-
-impl rp::ServiceAccounts for NoServiceAccounts {
-    fn write_refusal(&self, _fields: &Json) -> Option<rp::PolicyRefusal> {
-        None
-    }
-    fn check(&self, _body: &Json, _existing: &str) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": true }))
-    }
-    fn set(&self, _username: &str, _change: &Json) -> Json {
-        json!({ "ok": false,
-                "errors": ["Service accounts are not ported to this runtime yet."] })
-    }
-    fn list(&self) -> Vec<Json> {
-        Vec::new()
-    }
-    fn of(&self, _name: &str) -> Json {
-        Json::Null
-    }
-    fn set_owner_protected(&self, _name: &str, _flag: bool) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_service_account_name(&self, _name: &str) -> bool {
-        false
+    fn issue_activation(&self, name: &str) -> rp::Marked {
+        let v = self.credentials.issue_activation(name);
+        rp::Marked {
+            value: v.value,
+            code: v.code,
+        }
     }
 }
 
@@ -2360,6 +2301,19 @@ impl SetupPorts for Setup {
         let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
         self.families.application_credentials(row, max)
     }
+    fn application_roles(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        let required = match &row["fields"]["appRequiredRole"] {
+            Json::Null => Vec::new(),
+            Json::Array(all) => all.clone(),
+            one => vec![one.clone()],
+        };
+        let required: Vec<String> = required
+            .iter()
+            .filter_map(|one| one.as_str().map(str::to_string))
+            .collect();
+        Some(self.views.roles.of_application(identifier, &required))
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
@@ -2571,6 +2525,8 @@ pub(crate) struct Registers {
     pub scopes: Arc<sts_oauth::scopes::ScopePolicy>,
     pub roles: Arc<sts_registers::roles::Roles>,
     pub ownership: Arc<sts_registers::ownership::Ownership>,
+    pub service_accounts:
+        Arc<sts_registers::service_accounts::ServiceAccountRegister>,
     pub roster: Arc<RosterRoles>,
     forgetters: sts_registers::cascade::Forgetters,
 }
@@ -2583,7 +2539,11 @@ impl Registers {
         let domain = settings.value_of("global.domain");
         let tree = Arc::new(Mutex::new(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
-                .with_settings(settings.clone()),
+                .with_settings(settings.clone())
+                .with_rules(Arc::new(crate::person_rules::RealmRules {
+                    settings: settings.clone(),
+                    mode: mode.clone(),
+                })),
         ));
         let dir = LiveDir::new(
             settings.clone(),
@@ -2611,6 +2571,11 @@ impl Registers {
             }),
             effects.clone(),
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: dir.tree.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         effects.of(&apps);
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
@@ -2655,19 +2620,34 @@ impl Registers {
         ));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
+        let service_accounts =
+            crate::person_rules::register(&dir, &settings, &mode);
         let ownership = Arc::new(sts_registers::ownership::Ownership::new(
             sts_registers::ownership::OwnershipDeps {
                 settings: Arc::new(RegSettings(settings.clone())),
                 directory: Arc::new(owners::OwnerDir(dir.clone())),
                 roles: roles.clone(),
-                applications: Arc::new(RegApps(apps.clone())),
-                service_accounts: Arc::new(NoServiceAccounts),
+                applications: apps.clone(),
+                service_accounts: service_accounts.clone(),
                 scope_policy: Arc::new(owners::OwnerScopes {
                     settings: settings.clone(),
                     scopes: scopes.clone(),
                 }),
             },
         ));
+        // Weak: the ownership register holds the accounts it is told to.
+        let owners = Arc::downgrade(&ownership);
+        service_accounts.callers_are(Arc::new(move |who| {
+            let Some(owners) = owners.upgrade() else {
+                return (String::new(), Vec::new());
+            };
+            let found = owners.identity_of(who);
+            let keys = found["keys"].as_array().into_iter().flatten();
+            (
+                found["dn"].as_str().unwrap_or("").to_string(),
+                keys.filter_map(|k| k.as_str().map(String::from)).collect(),
+            )
+        }));
         // An application removed leaves no role that names it.
         effects.told(&sts_registers::cascade::Registers {
             roles: roles.clone(),
@@ -2683,6 +2663,7 @@ impl Registers {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
         }
     }
@@ -2699,7 +2680,7 @@ impl Registers {
         };
         Arc::new(RolePermissions::new(RolePermissionsDeps {
             roles: self.roles.clone(),
-            applications: Arc::new(RegApps(self.apps.clone())),
+            applications: self.apps.clone(),
             audit: Arc::new(LogAudit(audit)),
             roster: self.roster.clone(),
             ownership: Arc::new(owners::Owns(self.ownership.clone())),
@@ -2864,6 +2845,7 @@ impl AdminStack {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
             forgetters,
         } = registers;
@@ -2903,9 +2885,17 @@ impl AdminStack {
                     audit: Some(parts.audit.clone()),
                 })),
                 credentials: credentials.clone(),
-                service_accounts: Arc::new(NoServiceAccounts),
+                service_accounts: service_accounts.clone(),
                 signals: Arc::new(parts.signals.clone()),
                 mailer: Arc::new(NoMailer),
+                editing: Arc::new(crate::person_editing::Editing {
+                    dir: dir.clone(),
+                    policies: crate::family_policy::PersonAttributes::new(
+                        dir.clone(),
+                        settings.clone(),
+                        mode.clone(),
+                    ),
+                }),
                 mode: Arc::new(RegMode {
                     mode: mode.clone(),
                     registry: parts.registry.clone(),
@@ -3027,7 +3017,7 @@ impl AdminStack {
                     role_actions: Arc::new(
                         sts_registers::role_actions::RoleActions::new(
                             roles.clone(),
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                             Arc::new(LogAudit(parts.audit.clone())),
                             console_roles.clone(),
                         ),
@@ -3047,6 +3037,14 @@ impl AdminStack {
                         mode: mode.clone(),
                         audit: parts.audit.clone(),
                     },
+                    service_accounts:
+                        service_accounts_views::ConsoleServiceAccounts {
+                            accounts: service_accounts.clone(),
+                            ownership: ownership.clone(),
+                            dir: dir.clone(),
+                            settings: settings.clone(),
+                            mode: mode.clone(),
+                        },
                     policies: policies::ConsolePolicies {
                         dir: dir.clone(),
                         apps: apps.clone(),
@@ -3059,7 +3057,7 @@ impl AdminStack {
                     },
                     app_permissions: Arc::new(
                         sts_registers::app_permissions::AppPermissions::new(
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                         ),
                     ),
                     apps: apps.clone(),

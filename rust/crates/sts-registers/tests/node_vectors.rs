@@ -85,6 +85,7 @@ fn people_over(replay: &Arc<Replay>) -> People {
             service_accounts: replay.clone(),
             signals: replay.clone(),
             mailer: replay.clone(),
+            editing: Arc::new(replay::NoEditing),
             mode: replay.clone(),
             audit: replay.clone(),
         },

@@ -280,8 +280,11 @@ impl LiveCopy {
             // log that no longer reaches back.
             None => {
                 let fresh = self.fresh(&realms);
-                *self.tree.lock().unwrap_or_else(PoisonError::into_inner) =
-                    fresh;
+                let mut tree =
+                    self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+                // The copy before this one says what a write is held to.
+                *tree = fresh.with_rules(tree.rules_held());
+                drop(tree);
                 self.uncommitted().clear();
             }
         }

@@ -83,6 +83,8 @@ pub struct RosterRole {
     pub what: &'static str,
 }
 
+#[path = "roles_of_application.rs"]
+mod of_application;
 pub use table::{BUILT_IN, NATIVE_ROLES, ROSTER_ROLES};
 
 /// `APPLICATION_SEPARATOR`: an application's role is `<role>@<app>`.

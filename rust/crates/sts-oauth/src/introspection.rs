@@ -43,6 +43,7 @@ use sts_core::errors::codes;
 use crate::answer::{Answer, Body};
 use crate::bcp::{self, Question};
 use crate::client_auth::{MethodHints, PeerCertificate, Presented, Verified};
+use crate::grant_signals::Act;
 use crate::token_endpoint::{client_from, TokenEndpoint};
 
 /// `introspection_jwt.MEDIA_TYPE`.
@@ -877,6 +878,7 @@ impl TokenEndpoint {
                     &sts_core::realm::current_id(),
                     &|r: &Json| s(r.get("grantId")) == family,
                     &format!("{}, with the refresh token of its grant", via),
+                    Act::by("user"),
                     self.clock.now_ms(),
                 );
                 self.revoke_family_by_id(&family, &owner).await;

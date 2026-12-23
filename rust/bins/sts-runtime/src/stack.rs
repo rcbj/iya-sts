@@ -898,6 +898,10 @@ impl Stack {
             settings.clone(),
             revoked,
         );
+        let hears = signals.clone();
+        tokens.tell_of_grants(Arc::new(move |ended| {
+            hears.say(crate::account_events::Change::Grant(Box::new(ended)));
+        }));
         // TRANSACTION REPLAY PROTECTION (#2447): the registry of single-use
         // identifiers, and its four sweeps.
         let transactions = crate::transactions::registry(

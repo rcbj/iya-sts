@@ -57,10 +57,12 @@ use crate::totp::Totp;
 use crate::yubiotp::YubiOtp;
 use crate::Verdict;
 
+mod activation;
 mod census;
 mod one_time;
 mod own_factors;
 mod reset_links;
+pub use activation::ActivationLink;
 pub use one_time::{
     HOTP_ATTRIBUTE, HOTP_COUNTER_SCOPE, TOTP_STEP_SCOPE, YUBI_ATTRIBUTE,
     YUBI_COUNTER_SCOPE,

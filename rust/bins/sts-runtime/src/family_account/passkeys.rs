@@ -23,7 +23,7 @@ use super::Account;
 
 /// The person's passkey profile, chosen for the work on this thread and
 /// forgotten after it: a pool's thread serves somebody else next.
-struct Chosen;
+pub(super) struct Chosen;
 
 impl Drop for Chosen {
     fn drop(&mut self) {
@@ -36,7 +36,8 @@ fn text(value: &Json) -> String {
 }
 
 impl Account {
-    fn chosen(&self, who: &str) -> Chosen {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn chosen(&self, who: &str) -> Chosen {
         let chosen = Chosen;
         self.shared.deps.signin.webauthn.select(who, "");
         chosen

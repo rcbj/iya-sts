@@ -61,8 +61,9 @@ pub mod write;
 
 pub mod ports;
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use self::checks::values::{NoSources, ValueSources};
 use serde_json::{Map, Value};
 use sts_core::errors::ErrorCode;
 use sts_directory::Directory;
@@ -177,6 +178,7 @@ pub struct ApplicationRegistry {
     env: Arc<dyn AppEnv>,
     effects: Arc<dyn AppEffects>,
     fga: RwLock<Option<Arc<dyn FgaLifecycle>>>,
+    sources: OnceLock<Arc<dyn ValueSources>>,
     /// `pendingCredentialWrites`: the credential changes written and not
     /// yet announced, by realm and identifier, in the order first written.
     pending: Mutex<Vec<write::PendingCredentialWrite>>,
@@ -208,8 +210,22 @@ impl ApplicationRegistry {
             env,
             effects,
             fga: RwLock::new(None),
+            sources: OnceLock::new(),
             pending: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Gives the register what its value checks ask of other modules, once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_value_sources(&self, sources: Arc<dyn ValueSources>) {
+        if self.sources.set(sources).is_err() {
+            tracing::warn!("a register's value sources were given twice");
+        }
+    }
+
+    // A hot path (asked of every value written), so it carries no span.
+    pub(crate) fn sources(&self) -> &dyn ValueSources {
+        self.sources.get().map_or(&NoSources, |held| held.as_ref())
     }
 
     /// `setFgaLifecycle(hooks)`: installs the slot, or empties it.
