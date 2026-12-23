@@ -166,7 +166,9 @@ The history keeps the last 16 changes. The audit log keeps them all.
 Revoking a delegation revokes every delegation granted under it, and ends the
 execution sessions opened on each of them. Every limit
 on a child is checked again at use against the parent as it is now. A chain
-is at most 64 delegations long.
+is at most 64 delegations long. The scopes, the audiences, the resources, the
+operations and the agents a delegation names are lists of at most 64 values, of
+at most 1024 characters each; a delegation with a longer one is refused.
 
 Revoke and terminate keep the entry. They do not delete it.
 

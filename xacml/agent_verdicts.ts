@@ -166,6 +166,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'unknown': { default: UNKNOWN, use: UNKNOWN },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
                 renew: 'STS-AGENT-0352' },
+  'oversized': { default: 'STS-AGENT-0421' },
   'risk-unknown': { default: 'STS-AGENT-0436' },
   'value': { default: 'STS-AGENT-0418' },
   'unreadable': { default: 'STS-AGENT-0442' }

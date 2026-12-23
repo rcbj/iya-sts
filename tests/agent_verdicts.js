@@ -25,6 +25,7 @@
 //      every use refuses; put back, each is open again
 //   8  an agent that acts for itself needs no host; one it has that cannot be
 //      read refuses, and a hold at either of two is found
+//   9  a stored list that is too long gets no token
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -241,6 +242,36 @@ async function noOperations(t, k) {
   log.debug('Leaving noOperations().');
 }
 
+// A row from before there was a limit gets no token, and can be ended.
+async function tooLong(t, k) {
+  log.debug('Entering tooLong().');
+  t.log.info('=== 9. a stored list that is too long ===');
+  const w = world.ready(k);
+  const real = k.delegations.chainOf;
+  const lists = { delegates: 0, operations: 0, resources: 0, audiences: 0,
+                  scopes: 0 };
+  for (const name of Object.keys(lists)) {
+    k.delegations.chainOf = function (id) {
+      const got = real(id);
+      return !got.ok ? got : Object.assign({}, got, {
+        rows: got.rows.map((row) => Object.assign({}, row, {
+          [name]: (row[name] || []).concat(Array.from({ length: 65 },
+            (_, i) => 'https://v' + i + '.example/')) })) });
+    };
+    try {
+      const doors = world.doorsOf(w);
+      t.equal(await doors.refresh(), 'STS-AGENT-0421', '9. ' + name +
+        ': a refresh');
+      t.equal(await doors.use(), 'STS-AGENT-0395', '9. ' + name +
+        ': a use');
+    } finally {
+      k.delegations.chainOf = real;
+    }
+  }
+  await refusedEverywhere(t, w, '', '9. as it is stored');
+  log.debug('Leaving tooLong().');
+}
+
 // Its own token, from its own client.
 function ownToken(w) {
   log.debug('Entering ownToken().');
@@ -326,6 +357,7 @@ async function run(t) {
     await noOperations(t, k);
     await onlyPolicy(t, k);
     itself(t, k);
+    await tooLong(t, k);
   });
   log.debug('Leaving run().');
 }

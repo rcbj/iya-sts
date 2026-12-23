@@ -4532,6 +4532,11 @@ issue ask through `common/agent_issuance.ts`, a renewal and a use through
 * **A delegation that lists no operation gives no token** (rcbj, 2026-12-23,
   STS-AGENT-0420), at any link, at issue, renewal, session and use. There is
   no switch, and an approval does not lift it.
+* **A list of a delegation has at most 64 values of 1024 characters**
+  (STS-AGENT-0421, `AgentDelegations.oversized()`), because every use compares
+  the lists of the whole chain. `grant()` refuses more, and a longer row that
+  is stored already can be read and ended and gets no token: its lists are
+  not put to a policy.
 * **Every link's sponsor has to be enabled**, and the agent's own, read each
   time (STS-AGENT-0419). The act that suspends a delegation when its sponsor
   goes can fail, and this does not depend on it.
