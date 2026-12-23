@@ -12,6 +12,7 @@
   "sponsor": "Tagapagtaguyod (WAG lang)",
   "scopes": "Mga saklaw, pinaghihiwalay ng puwang",
   "audiences": "Mga tatanggap, pinaghihiwalay ng puwang",
+  "operations": "Mga operasyong nakalista sa delegasyon sa unang paggamit, pinaghihiwalay ng puwang",
   "host": "Host ng agent (WAG lang)",
   "firstUse": "Irehistro ang di-kilalang agent sa unang gamit",
   "agentLimit": "Pinakamaraming agent na irerehistro sa unang gamit",

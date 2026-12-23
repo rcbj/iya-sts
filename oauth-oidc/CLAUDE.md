@@ -7009,7 +7009,7 @@ issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
 
 **A platform's assertion is valid in code and permitted by policy**
 (`agent_platform_grant.ts`). It is verified against its registration's own
-keys and spent; then `xacml/agent_verdicts.ts` is asked. The registration's
+keys and spent; then `common/agent_issuance.ts` asks the policies. The registration's
 limits and the assertion's own are `limits`, holders of the same coverage
 question as each link of the delegation, so no subset is computed there. A
 check of authority added to that file is a bug. `tests/workload_grant.js`,

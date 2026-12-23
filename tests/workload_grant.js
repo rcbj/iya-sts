@@ -273,6 +273,14 @@ function childMain() {
         'authorization_details', 'STS-AGENT-0631', wag(),
       { details: [{ type: 'x' }] });
       note(details.error === 'invalid_request', '6. as an invalid request');
+      const back = w.unlisted('Delegation', row,
+        'stsDelegationOperation');
+      const empty6 = await w.refusedFor('6. a grant on a delegation that ' +
+        'lists no operations', 'STS-AGENT-0420', wag());
+      note(empty6.error === 'access_denied', '6. as access denied');
+      back();
+      await w.accepted('6. and it is issued once the delegation lists them',
+        wag());
       w.delegations.revoke(row);
       const alone = await w.ask(wag());
       note(alone.ok === false && alone.error === 'access_denied',
@@ -284,7 +292,7 @@ function childMain() {
       const site = w.register({ name: 'Fresh', profile: 'wag',
         issuer: fresh.issuer, jwks: JSON.stringify(fresh.jwks),
         sponsor: 'alice-' + w.stamp, host: robot.host,
-        firstUse: true, agentLimit: 2 });
+        firstUse: true, operations: ['read'], agentLimit: 2 });
       const newcomer = function (name) {
         return w.ask(wag({ sub: name, nickname: 'Desk ' + name }, {},
           fresh));
@@ -312,6 +320,17 @@ function childMain() {
       note(second.ok === true && third.ok === false &&
         third.code === 'STS-AGENT-0628' && count() === 2,
       '7. no more than its limit are made', JSON.stringify([second, third]));
+      const kept = w.delegations.delegatorsOf(went[0].grant.sts_agent)[0];
+      note(!!kept && [].concat(kept.operations).join() === 'read',
+        '7. the delegation made with it lists the registration\'s operations',
+        JSON.stringify(kept));
+      const bare = w.unlisted('AgentPlatform', site.id,
+        'stsAgentPlatformOperation');
+      const empty = await newcomer('fifth');
+      note(empty.ok === false && count() === 2,
+        '7. a registration that lists no operations makes no agent',
+        JSON.stringify(empty));
+      bare();
       w.must(w.platforms.act('update', { id: site.id, firstUse: false },
         'agk'), 'first use is off');
       const off = await newcomer('fourth');

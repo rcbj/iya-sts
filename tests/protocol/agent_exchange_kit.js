@@ -112,7 +112,18 @@ async function world(base) {
     log.debug('Entering delegation().');
     log.debug('Leaving delegation().');
     return kit.delegate(base, dn, agent.urn, dn, { scopes: [SCOPE],
-      heldScopes: [SCOPE], audiences: [audience] });
+      heldScopes: [SCOPE], audiences: [audience], operations: ['read'] });
+  }
+
+  // Tries to delegate with no operation listed: refused when it is made, or
+  // stored and good for nothing. The answer of the service.
+  function empty(agent) {
+    log.debug('Entering empty().');
+    log.debug('Leaving empty().');
+    return kit.call('POST', base + '/admin-api/agent-delegations/grant', {
+      delegator: dn, delegate: agent.urn, sponsor: dn, scopes: [SCOPE],
+      heldScopes: [SCOPE], audiences: [audience], resources: [audience],
+      operations: [], expiresAt: '2099-01-01T00:00:00Z' });
   }
 
   // An active agent with its client, its host and, unless `alone`, a live
@@ -135,7 +146,7 @@ async function world(base) {
     secretOf: function (identifier) {
       return secrets[identifier];
     }, agent: agent,
-    delegation: delegation };
+    empty: empty, delegation: delegation };
 }
 
 function issued(r) {

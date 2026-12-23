@@ -163,6 +163,13 @@ function childMain() {
       await w.refusedFor('6. a suspended agent\'s grant',
         'STS-AGENT-0302', jag(), mine);
       w.agents.act('resume', { id: desk.id }, 'agk');
+      const back = w.unlisted('Delegation', row,
+        'stsDelegationOperation');
+      await w.refusedFor('6. a grant on a delegation that lists no ' +
+        'operations', 'STS-AGENT-0420', jag(), mine);
+      back();
+      await w.accepted('6. and it is issued once the delegation lists them',
+        jag(), mine);
       w.delegations.revoke(row);
       const gone = await w.ask(jag(), mine);
       note(gone.ok === false && gone.error === 'access_denied',

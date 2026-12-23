@@ -53800,6 +53800,8 @@ op `revokeAgentDelegation`(
   `sponsor`: string;
   `scopes`: string[];
   `audiences`: string[];
+  @js(#{`description`:"The operations the delegation made at a first use lists."})
+  `operations`: string[];
   `host`: string;
   `firstUse`: boolean;
   `agentLimit`: integer;
@@ -53843,6 +53845,8 @@ op `revokeAgentDelegation`(
   `scopes`?: string[];
   @js(#{`description`:"The audiences a redeemed grant may be given."})
   `audiences`?: string[];
+  @js(#{`description`:"For wag, the operations the delegation made at a first use lists. Needed when first use is on."})
+  `operations`?: string[];
   @js(#{`description`:"For wag, the agent host the platform runs its agents on, by the id this service assigned.",`maxLength`:1024})
   `host`?: string;
   @js(#{`description`:"For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set."})

@@ -26266,13 +26266,13 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0276',
     summary: 'The relationship is not live (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0277',
     summary: 'The requested scope is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0278',
     summary: 'The requested audience is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0279',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26284,7 +26284,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0282',
     summary: 'Name the agent the grant is for (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0283',
     summary: 'Name the client credential (#3028).',
     spec: '' },
@@ -26296,7 +26296,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0286',
     summary: 'The named agent is not the delegate (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0287',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26305,7 +26305,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0289',
     summary: 'The delegate is not an agent (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0300',
     summary: 'The workload-evidence link could not be mailed (#3028).',
     spec: '' },
@@ -26489,6 +26489,20 @@ const CODES = [
     summary: 'A delegation names an audience or a resource its delegator ' +
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0417',
+    summary: 'An agent marked as compromised asked for a token, or used one ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0418',
+    summary: 'A request for an agent named a value no delegation can list: ' +
+      'an address with a dot segment or an escaped slash, or a value with a ' +
+      'control character (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0419',
+    summary: 'An agent was refused because the sponsor of it, or of a ' +
+      'delegation it acts on, is disabled, gone or could not be read ' +
       '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0430',

@@ -82,6 +82,8 @@ interface AgentFacts {
   holders: Holder[];
   parties: string[];
   standing: string[];
+  // How each sponsor stands: of every link, and of the agent.
+  sponsors: string[];
   lifecycles: string[];
   hostIds: string[];
   hostCount: number;
@@ -98,10 +100,18 @@ interface AgentFacts {
   allowedSemantics: string[];
   approval: string;
   approvalKind: string;
+  // The one operation on the one resource the approval is of, or null.
+  approvedFor: Approved | null;
   // The status of the credential the agent is known by at this door, where
   // the door named one, and whether a platform may have an agent made.
   credential?: string;
   firstUse?: boolean;
+}
+
+/** What somebody approved. */
+interface Approved {
+  operation: string;
+  resource: string;
 }
 
 /** What a door says. Everything but the agent is optional. */
@@ -124,10 +134,9 @@ interface Asking {
   credentials?: boolean;
   door?: string;
   grant?: string;
+  // What the request does that a delegation has to allow by name:
+  // `impersonation`.
   semantics?: string[];
-  allowedSemantics?: string[];
-  // `approved` once this transaction has one.
-  approval?: string;
   // Who else limits what is asked, beside the delegation: a platform's
   // registration, and the assertion it signed.
   limits?: Holder[];
@@ -135,6 +144,9 @@ interface Asking {
   // the registration lets a first use make an agent.
   credential?: string;
   firstUse?: boolean;
+  // What was approved, once it was. The boundary compares it with what is
+  // asked, so an approval of one action is none of another.
+  approval?: Approved | null;
 }
 
 type Gathered = { ok: true, facts: AgentFacts } |
@@ -271,8 +283,10 @@ class AgentQuestion {
       parties: links.map((one) => one.to).concat(
         links.map((one) => one.from)[links.length - 1]).filter((one) =>
           one.indexOf('agent:') === 0),
-      approvalKind: links[0].approval });
+      approvalKind: links[0].approval,
+      allowedSemantics: [].concat(leaf.semantics || []).map(String) });
     const authority = this.deps.authority();
+    this.sponsored(rows.map((row) => row.sponsor), facts);
     let held: Json = null;
     facts.standing = rows.map(function (row, i): string {
       const from = party(row.delegator);
@@ -293,6 +307,23 @@ class AgentQuestion {
       resources: (held && held.resources) || [],
       operations: (held && held.operations) || [] }]);
     log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  // How each of these sponsors stands. One sponsor is read once.
+  private sponsored(names: unknown[], facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.sponsored().");
+    const party = this.deps.delegations().AgentDelegations.party;
+    const authority = this.deps.authority();
+    const known = new Map<string, string>();
+    facts.sponsors = (facts.sponsors || []).concat(names.map((name) => {
+      const who = party(name);
+      const key = who ? String(who.identity) : '';
+      const state = known.get(key) || authority.standing(who);
+      known.set(key, state);
+      return state;
+    }));
+    log.debug("Leaving AgentQuestion.sponsored().");
   }
 
   /**
@@ -317,6 +348,7 @@ class AgentQuestion {
       log.debug("Leaving AgentQuestion.agent(). None.");
       return { credentials: [] };
     }
+    this.sponsored([held.sponsor], facts);
     const evidence = agents.evidenceOf(held);
     if (!evidence) {
       throw new Unanswered('unreadable',
@@ -490,8 +522,9 @@ class AgentQuestion {
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
     this.riskOf(facts);
-    facts.approval = asking.approval ||
-      (facts.approvalKind === 'none' ? 'not-required' : 'required');
+    facts.approvedFor = asking.approval || null;
+    facts.approval = facts.approvalKind === 'none' ? 'not-required'
+      : (facts.approvedFor ? 'approved' : 'required');
     log.debug("Leaving AgentQuestion.read().");
   }
 
@@ -509,7 +542,7 @@ class AgentQuestion {
       door: String(asking.door || ''), grant: String(asking.grant || ''),
       audience: String(asking.audience || ''),
       semantics: asking.semantics || [],
-      allowedSemantics: asking.allowedSemantics || [],
+      allowedSemantics: [],
       credential: asking.credential, firstUse: asking.firstUse,
       chain: [], holders: [], parties: [], standing: [] };
     let out: Gathered;

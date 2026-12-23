@@ -130,7 +130,8 @@ function childMain() {
       };
       const site = w.register({ name: name, profile: 'wag', issuer: issuer,
         jwks: JSON.stringify(given.jwks), sponsor: 'alice-' + w.stamp,
-        host: robot.host, firstUse: true, agentLimit: limit });
+        host: robot.host, firstUse: true, operations: ['read'],
+        agentLimit: limit });
       stsCrypto.randomUuid = random;
       w.note(site.id === id, 'fixture: both processes have the one ' +
         'registration of ' + name, site.id);

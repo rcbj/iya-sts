@@ -12,6 +12,7 @@
   "sponsor": "Parrain (WAG uniquement)",
   "scopes": "Portées, séparées par des espaces",
   "audiences": "Destinataires, séparés par des espaces",
+  "operations": "Opérations énumérées par une délégation de première utilisation, séparées par des espaces",
   "host": "Hôte d’agents (WAG uniquement)",
   "firstUse": "Enregistrer un agent inconnu à sa première utilisation",
   "agentLimit": "Nombre maximal d’agents enregistrés à la première utilisation",

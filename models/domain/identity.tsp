@@ -695,6 +695,9 @@ model AgentPlatform {
   @fromAttr(#{attr: "stsAgentPlatformAudience"})
   audiences?: string[];
 
+  @fromAttr(#{attr: "stsAgentPlatformOperation"})
+  operations?: string[];
+
   @fromAttr(#{attr: "stsAgentPlatformHost"})
   host?: string;
 

@@ -911,7 +911,8 @@
   "stsAgentPlatformDelegationDays": 1793,
   "stsAgentPlatformFederation": 1794,
   "stsAgentPlatformStatus": 1795,
-  "stsAgentPlatformCreatedBy": 1796
+  "stsAgentPlatformCreatedBy": 1796,
+  "stsAgentPlatformOperation": 1797
  },
  "classes": {
   "spiffeAgent": 1,

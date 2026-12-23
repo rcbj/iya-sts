@@ -482,7 +482,8 @@ by a claim and its value. The sponsor is a person of the realm. A group cannot
 be one.
 
 A `wag` registration may also create an agent the first time the platform
-names it. That is off by default, and needs a limit of 1 to 100 agents.
+names it. That is off by default, and needs a limit of 1 to 100 agents
+and the operations the new agent's delegation lists.
 [Agent tokens](agent-tokens.md#agents-from-an-outside-platform) says what a
 request needs.
 

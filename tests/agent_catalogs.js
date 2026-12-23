@@ -83,7 +83,8 @@ const DELEGATION = {
 };
 const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
   tenantClaim: '4', tenantValue: '5', jwks: '6', jwksUri: '', sponsor: '7',
-  scopes: ['8'], audiences: ['9'], host: '10', firstUse: true,
+  scopes: ['8'], audiences: ['9'], operations: ['15'], host: '10',
+  firstUse: true,
   agentLimit: 11, delegationDays: 12, federation: '13', status: 'active',
   createdBy: '14' };
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],

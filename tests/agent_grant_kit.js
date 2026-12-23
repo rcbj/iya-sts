@@ -151,12 +151,14 @@ function world(note) {
     return must(delegations.grant(Object.assign({ delegator: from,
       delegate: to.urn, sponsor: from, scopes: [READ],
       heldScopes: [READ, WRITE], audiences: [AUDIENCE],
-      resources: [AUDIENCE], expiresAt: '2099-01-01T00:00:00Z' },
+      resources: [AUDIENCE], operations: ['read'],
+      expiresAt: '2099-01-01T00:00:00Z' },
     extra || {})), 'a delegation').relationship.id;
   };
   const register = function (body) {
     return must(platforms.act('register', Object.assign({
-      scopes: [READ, WRITE], audiences: [AUDIENCE] }, body), 'agk'),
+      scopes: [READ, WRITE], audiences: [AUDIENCE] },
+    body.firstUse ? { operations: ['read'] } : {}, body), 'agk'),
     'the registration ' + body.name).platform;
   };
   const JKT = 'A'.repeat(43);
@@ -188,13 +190,35 @@ function world(note) {
       { enabled: enabled !== false, isRoot: false });
     must(written, 'the realm\'s agent policy');
   };
+  // Takes the operations off a stored row, as one written before they were
+  // required has none, and answers the way to put them back.
+  const unlisted = function (kind, id, attribute) {
+    const credentials = load('common/credentials');
+    const store = kind === 'AgentPlatform' ? credentials.agentPlatformStore
+      : credentials.delegationStore;
+    const had = store('list' + kind + 'Entries', []).filter(function (one) {
+      return String(one.attributes.cn) === id;
+    })[0].attributes;
+    const less = Object.keys(had).reduce(function (out, name) {
+      return name.toLowerCase() === attribute.toLowerCase() ? out
+        : Object.assign(out, { [name]: had[name] });
+    }, {});
+    const write = function (attributes) {
+      return store('write' + kind + 'Entry', [id, attributes]);
+    };
+    note(Object.keys(less).length === Object.keys(had).length - 1 &&
+      write(less) !== false, 'fixture: ' + id + ' lists no operation');
+    return function () {
+      write(had);
+    };
+  };
   log.debug('Leaving world().');
   return { note: note, must: must, load: load, outside: outside,
            stamp: stamp, AUDIENCE: AUDIENCE, READ: READ, WRITE: WRITE,
            JKT: JKT, ISSUER: ISSUER, alice: alice, bob: bob, person: person,
            agent: agent, delegate: delegate, register: register, ask: ask,
            refusedFor: refusedFor, accepted: accepted, agents: agents,
-           policy: policy, hosts: hosts,
+           policy: policy, hosts: hosts, unlisted: unlisted,
            delegations: delegations, platforms: platforms,
            federation: federation };
 }

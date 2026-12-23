@@ -271,6 +271,13 @@ async function registered() {
   }, refused('access_denied'));
   job.check('6. a valid grant with no delegation behind it is refused',
     function () {});
+  await state.world.empty(worker);
+  const bare = await redeem({});
+  job.check('6. nor is one whose delegation would list no operations',
+    function () {
+      assert.ok(bare.status === HttpStatus.BAD_REQUEST &&
+        bare.json.error === 'access_denied', bare.text.slice(0, 300));
+    });
   await state.world.delegation(worker);
   const spent = platform.sign({ aud: state.issuer, sub: 'worker-7' },
     { typ: platforms.WAG });

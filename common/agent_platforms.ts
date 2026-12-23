@@ -89,6 +89,7 @@ interface Platform {
   sponsor: string;
   scopes: string[];
   audiences: string[];
+  operations: string[];
   host: string;
   firstUse: boolean;
   agentLimit: number;
@@ -203,6 +204,7 @@ class AgentPlatforms {
       sponsor: text(c.sponsor),
       scopes: list(c.scopes),
       audiences: list(c.audiences),
+      operations: list(c.operations),
       host: text(c.host),
       firstUse: c.firstUse === true,
       agentLimit: count(c.agentLimit, AgentPlatforms.AGENT_MAX),
@@ -228,7 +230,8 @@ class AgentPlatforms {
       Name: [p.name], Profile: [p.profile], Issuer: [p.issuer],
       TenantClaim: [p.tenantClaim], TenantValue: [p.tenantValue],
       Jwks: [p.jwks], JwksUri: [p.jwksUri], Sponsor: [p.sponsor],
-      Scope: p.scopes, Audience: p.audiences, Host: [p.host],
+      Scope: p.scopes, Audience: p.audiences, Operation: p.operations,
+      Host: [p.host],
       FirstUse: [p.firstUse ? 'TRUE' : ''],
       AgentLimit: [p.agentLimit ? String(p.agentLimit) : ''],
       DelegationDays: [p.delegationDays ? String(p.delegationDays) : ''],
@@ -443,9 +446,9 @@ class AgentPlatforms {
     log.debug("Entering AgentPlatforms.shaped().");
     const was: Json = held || { id: require('./crypto').randomUuid(), name: '',
       profile: '', issuer: '', tenantClaim: '', tenantValue: '', jwks: '',
-      jwksUri: '', sponsor: '', scopes: [], audiences: [], host: '',
-      firstUse: false, agentLimit: 0, delegationDays: DAYS_DEFAULT,
-      federation: '', status: 'active', createdBy: actor };
+      jwksUri: '', sponsor: '', scopes: [], audiences: [],
+      operations: [], host: '', firstUse: false, agentLimit: 0,
+      delegationDays: DAYS_DEFAULT, federation: '', status: 'active', createdBy: actor };
     const p: Platform = Object.assign({}, was);
     const problems: string[] = [];
     const sent = function (key: string): boolean {
@@ -474,7 +477,7 @@ class AgentPlatforms {
     } else if (sent('jwksUri') && !sent('jwks')) {
       p.jwks = '';
     }
-    ['scopes', 'audiences'].forEach(function (key: string): void {
+    ['scopes', 'audiences', 'operations'].forEach(function (key: string): void {
       if (sent(key)) {
         const read = AgentPlatforms.listOf(body[key]);
         if (!read) {
@@ -580,6 +583,10 @@ class AgentPlatforms {
       if (p.firstUse && !p.agentLimit) {
         problems.push('First use needs a limit on the agents it registers.');
       }
+      if (p.firstUse && !p.operations.length) {
+        problems.push('First use needs the operations its agents may do. A ' +
+          'delegation that lists none allows nothing.');
+      }
       if (p.federation) {
         problems.push('A wag registration has no federation relationship.');
       }
@@ -589,10 +596,10 @@ class AgentPlatforms {
         problems.push('Name the federation relationship whose links say ' +
           'which person a subject is.');
       }
-      if (p.firstUse || p.sponsor || p.host) {
-        problems.push('An id-jag registration has no sponsor, no host and ' +
-          'no first use: its agents are registered already and act for the ' +
-          'person each assertion is about.');
+      if (p.firstUse || p.sponsor || p.host || p.operations.length) {
+        problems.push('An id-jag registration has no sponsor, no host, no ' +
+          'operations and no first use: its agents are registered already ' +
+          'and act for the person each assertion is about.');
       }
     }
     if (problems.length) {
@@ -641,7 +648,7 @@ class AgentPlatforms {
   }
 
   /**
-   * A list of scopes or audiences, or null for one that is not usable. A
+   * A list of scopes, audiences or operations, or null for one that is not usable. A
    * form's text is one value to a line or a space.
    *
    * @param value - a list, or a text
@@ -673,7 +680,8 @@ class AgentPlatforms {
     log.debug("Entering AgentPlatforms.view().");
     log.debug("Leaving AgentPlatforms.view().");
     return Object.assign({}, p, { scopes: p.scopes.slice(),
-                                  audiences: p.audiences.slice() });
+                                  audiences: p.audiences.slice(),
+                                  operations: p.operations.slice() });
   }
 
   private refuse(code: string, ...sentences: string[]): Json {

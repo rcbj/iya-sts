@@ -149,7 +149,8 @@ within the registration's limits and what the sponsor holds.
 
 The token's scopes are those the request, the grant, the registration and the
 delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
-decides last. A grant with no delegation behind it is refused.
+decides last. A grant with no delegation behind it is refused, and so is one
+whose delegation lists no operations.
 
 There is no refresh token, and the token does not outlive the grant. A
 long-running agent presents a new grant each time, so retiring it at the
@@ -172,7 +173,8 @@ the assertion links nobody. An `act` may only name the agent that presents it.
 
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
-valid assertion with no delegation behind it is refused with `access_denied`.
+valid assertion with no delegation behind it, or with one that lists no
+operations, is refused with `access_denied`.
 
 ## Transaction Tokens *(planned)*
 

@@ -12,6 +12,7 @@
   "sponsor": "Patrocinador (solo WAG)",
   "scopes": "Ámbitos, separados por espacios",
   "audiences": "Audiencias, separadas por espacios",
+  "operations": "Operaciones que enumera una delegación de primer uso, separadas por espacios",
   "host": "Host de agentes (solo WAG)",
   "firstUse": "Registrar un agente desconocido en su primer uso",
   "agentLimit": "Máximo de agentes registrados en el primer uso",

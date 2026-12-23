@@ -16,7 +16,7 @@
 //
 // VALIDITY IS DECIDED HERE AND PERMISSION IS NOT. Whether this platform,
 // client, host and agent may have what is asked for is asked of the embedded
-// PDP (`xacml/agent_verdicts.ts`), one value at a time. What a registration
+// PDP (`common/agent_issuance.ts`), one value at a time. What a registration
 // allows at most, and what the assertion says, are holders of the same
 // question as each link of the delegation: every one has to pass a value on.
 //
@@ -609,28 +609,33 @@ class AgentPlatformGrant {
 
   /**
    * A refusal of the policies as this endpoint says it. A value nobody
-   * passes on is the caller's `error`; anything about the agent, its
-   * delegation or its host is `access_denied`; and what could not be read may
-   * be asked again.
+   * passes on is `invalid_scope` or `invalid_target`; anything about the
+   * agent, its delegation or its host is `access_denied`; and what could not
+   * be read may be asked again.
    *
-   * @param verdict - the verdict
-   * @param error - the error of a refused value
-   * @param sentence - its sentence
+   * @param verdict - the policies' verdict
    * @returns the refusal
    */
-  private static denied(verdict: Json, error: string, sentence: string):
-      PlatformRefusal {
+  private static denied(verdict: Json): PlatformRefusal {
     log.debug("Entering AgentPlatformGrant.denied().");
-    const why = verdict.refused || verdict.dropped[0];
-    const said = require('../xacml/agent_verdicts').refusal(
-      Object.assign({}, verdict, { refused: why }));
-    const value = ['uncovered', 'value', 'policy'].indexOf(why.reason) >= 0;
+    const why = verdict.refused;
+    const dropped = verdict.dropped.filter(function (one: Json): boolean {
+      return one.reason === why.reason;
+    })[0] || {};
+    const value = ['uncovered', 'value'].indexOf(why.reason) >= 0;
     const unread = ['unreadable', 'risk-unknown'].indexOf(why.reason) >= 0;
+    const kind = !value ? 'access_denied'
+      : (dropped.question && dropped.question.scope !== undefined
+        ? 'invalid_scope' : 'invalid_target');
+    const sentence = value ? 'The agent may not have that ' +
+      (kind === 'invalid_scope' ? 'scope' : 'resource') + '. Whoever it ' +
+      'acts for has to delegate it, and the platform\'s registration has to ' +
+      'allow it.'
+      : require('../xacml/agent_verdicts').refusal(verdict).errors[0];
     log.debug("Leaving AgentPlatformGrant.denied(). " + why.reason);
     // error-code: none — the verdict's own code is carried on
     return new PlatformRefusal(why.code,
-      unread ? 'temporarily_unavailable' : (value ? error : 'access_denied'),
-      value ? sentence : String(said.errors[0]),
+      unread ? 'temporarily_unavailable' : kind, String(sentence),
       unread ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST);
   }
 
@@ -669,7 +674,8 @@ class AgentPlatformGrant {
   }
 
   /**
-   * Asks both policies, and then opens or joins the execution session.
+   * Asks `common/agent_issuance.ts`, which asks both policies and opens or
+   * joins the execution session.
    *
    * @param input - `redeem()`'s
    * @param valid - `validated()`'s answer
@@ -678,51 +684,34 @@ class AgentPlatformGrant {
    */
   private static permitted(input: Json, valid: Json): Json {
     log.debug("Entering AgentPlatformGrant.permitted().");
-    const verdicts = require('../xacml/agent_verdicts');
     const { platform, claims, who, asked } = valid;
     const clientId = String(input.clientId || '');
     const relationshipId = AgentPlatformGrant.delegationOf(who.principal,
                                                            who.agentId);
-    const about = require('../common/agent_question').gather({
+    if (!relationshipId) {
+      log.debug("Leaving AgentPlatformGrant.permitted(). No delegation.");
+      throw new PlatformRefusal('STS-AGENT-0398', 'access_denied',
+        'Nobody has delegated to that agent here. Whoever it acts for does ' +
+        'that first.');
+    }
+    let refused: PlatformRefusal | null = null;
+    const granted = require('../common/agent_issuance').issue({
       agentId: who.agentId, relationshipId: relationshipId,
       sessionId: input.agentSession, audience: asked.target,
+      scopes: asked.scopes, audiences: [asked.target],
       clientIds: clientId ? [clientId] : undefined, hostIds: who.hostIds,
       credentials: true, credential: who.credential, door: 'platform',
       grant: require('./assertion_grant').GRANT_TYPE,
-      limits: [AgentPlatformGrant.limitOf(platform), asked.said] });
-    const opens = verdicts.ask({ action: verdicts.ACTION.OPEN_SESSION,
-                                 about: about });
-    if (!opens.ok) {
-      log.debug("Leaving AgentPlatformGrant.permitted(). The agent.");
-      throw AgentPlatformGrant.denied(opens, 'access_denied',
-        'The agent may not do this now.');
-    }
-    const target = verdicts.ask({ action: verdicts.ACTION.ISSUE,
-      about: about, questions: [{ target: asked.target }] });
-    if (!target.ok) {
-      log.debug("Leaving AgentPlatformGrant.permitted(). The resource.");
-      throw AgentPlatformGrant.denied(target, 'invalid_target',
-        'The agent may not use that resource. Whoever it acts for has to ' +
-        'delegate it, and the platform\'s registration has to allow it.');
-    }
-    const scopes = verdicts.ask({ action: verdicts.ACTION.ISSUE,
-      about: about, questions: asked.scopes.map(function (one: string) {
-        return { scope: one };
-      }) });
-    if (!scopes.ok) {
-      log.debug("Leaving AgentPlatformGrant.permitted(). The scopes.");
-      throw AgentPlatformGrant.denied(scopes, 'invalid_scope',
-        'The agent may have none of the scopes. Whoever it acts for has to ' +
-        'delegate one, and the platform\'s registration has to allow it.');
-    }
-    const session = require('../common/agent_sessions').resolve({
-      agentId: who.agentId, delegationId: relationshipId,
-      audience: asked.target, named: input.agentSession });
-    if (session.ok !== true) {
-      log.debug("Leaving AgentPlatformGrant.permitted(). The session.");
-      // error-code: none — the session store's own code is carried on
-      throw new PlatformRefusal(String(errorCodes.codeOf(session) ||
-        'STS-AGENT-0619'), 'access_denied', String(session.errors[0]));
+      limits: [AgentPlatformGrant.limitOf(platform), asked.said],
+      onRefusal: function (verdict: Json): void {
+        refused = AgentPlatformGrant.denied(verdict);
+      } });
+    if (granted.ok !== true) {
+      log.debug("Leaving AgentPlatformGrant.permitted(). Refused.");
+      // error-code: none — the policies' code, or the session store's
+      throw refused || new PlatformRefusal(
+        String(errorCodes.codeOf(granted) || 'STS-AGENT-0619'),
+        'access_denied', String(granted.errors[0]));
     }
     const person = platform.profile === 'id-jag';
     // The chain begins with the token's subject: the person, or the agent
@@ -735,9 +724,7 @@ class AgentPlatformGrant {
       user: person ? helpers.userFor(who.username)
         : { sub: who.agentId, username: who.agentId },
       token_client_id: clientId || 'urn:sts:agent-platform:' + platform.id,
-      scope: scopes.kept.map(function (one: Json) {
-        return one.scope;
-      }).join(' '),
+      scope: granted.scopes.join(' '), operations: granted.operations,
       idTokenFollowsIssuedScope: true, withRefresh: false,
       audience: asked.target, resources: [asked.target],
       // The token does not outlive the platform's own word for the agent.
@@ -747,7 +734,7 @@ class AgentPlatformGrant {
       actor: person ? who.agentId : '', act: act || undefined,
       origin: { iss: platform.issuer, sub: String(claims.sub) },
       sts_agent: who.agentId, relationshipId: relationshipId,
-      sessionId: String(session.session.id)
+      sessionId: granted.sessionId
     };
   }
 
@@ -773,7 +760,7 @@ class AgentPlatformGrant {
       delegate: 'urn:uuid:' + require('../common/crypto').randomUuid(),
       delegates: [] as string[], scopes: platform.scopes,
       audiences: platform.audiences, resources: platform.audiences,
-      operations: [] as string[] };
+      operations: platform.operations };
     const ask = function (questions: Json[]): Json {
       return verdicts.ask({ action: verdicts.ACTION.FIRST_USE,
         questions: questions,
@@ -786,17 +773,20 @@ class AgentPlatformGrant {
     const targets = ask(platform.audiences.map(function (one: string) {
       return { target: one };
     }));
-    if (!scopes.ok || !targets.ok) {
+    const operations = ask(platform.operations.map(function (one: string) {
+      return { operation: one };
+    }));
+    const refusal = [scopes, targets, operations].filter(function (one) {
+      return !one.ok;
+    })[0];
+    if (refusal) {
       log.debug("Leaving AgentPlatformGrant.firstUse(). Refused.");
-      const refused = AgentPlatformGrant.denied(scopes.ok ? targets : scopes,
-        'access_denied', 'The sponsor of the platform holds nothing it may ' +
-        'delegate to this agent.');
-      if (refused.code === 'STS-AGENT-0625') {
-        throw new PlatformRefusal(refused.code, 'invalid_grant',
+      if (refusal.refused.code === 'STS-AGENT-0625') {
+        throw new PlatformRefusal('STS-AGENT-0625', 'invalid_grant',
           'This realm does not know that agent. An administrator of this ' +
           'service registers it.');
       }
-      throw refused;
+      throw AgentPlatformGrant.denied(refusal);
     }
     const handles = await AgentPlatformGrant.place(platform, claims);
     const made = AgentPlatformGrant.make(platform, claims, Object.assign({},
@@ -804,6 +794,8 @@ class AgentPlatformGrant {
         return one.scope;
       }), audiences: targets.kept.map(function (one: Json) {
         return one.target;
+      }), operations: operations.kept.map(function (one: Json) {
+        return one.operation;
       }) }));
     if (!made) {
       await require('../cluster/cluster_claims').releaseMany(handles);
@@ -885,7 +877,8 @@ class AgentPlatformGrant {
       () => agents.delegate({ delegator: platform.sponsor,
         delegate: 'urn:uuid:' + id, sponsor: platform.sponsor,
         scopes: row.scopes, audiences: row.audiences,
-        resources: row.audiences, expiresAt: row.expiresAt },
+        resources: row.audiences, operations: row.operations,
+        expiresAt: row.expiresAt },
       { actor: name, through: 'platform' }),
       () => agents.act('issueCredential', { id: id, kind: 'workload',
         issuer: platform.issuer, subject: claims.sub,

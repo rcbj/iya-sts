@@ -135,6 +135,7 @@ class AgentPlatformsPage {
           (yes ? '' : ' selected') + '>' + t.html(NS + 'no') +
           '</option><option value="true"' + (yes ? ' selected' : '') +
           '>' + t.html(NS + 'yes') + '</option></select>') +
+        page.text(t, 'operations', (v.operations || []).join(' '), 8192) +
         page.text(t, 'agentLimit', v.agentLimit || '', 3) +
         page.text(t, 'delegationDays', v.delegationDays || '', 3) : '') +
       (!p || !wag ? page.text(t, 'federation', v.federation, 1024) : '');
@@ -205,6 +206,7 @@ class AgentPlatformsPage {
       row('audiences', esc((p.audiences || []).join(' '))) +
       (wag ? row('sponsor', esc(p.sponsor)) + row('host', code(p.host)) +
         row('firstUse', t.html(NS + (p.firstUse === true ? 'yes' : 'no'))) +
+        row('operations', esc((p.operations || []).join(' '))) +
         row('agentLimit', esc(String(p.agentLimit || ''))) +
         row('delegationDays', esc(String(p.delegationDays || '')))
         : row('federation', code(p.federation))) +

@@ -12,6 +12,7 @@
   "sponsor": "发起人（仅 WAG）",
   "scopes": "范围，以空格分隔",
   "audiences": "受众，以空格分隔",
+  "operations": "首次使用委派所列的操作，以空格分隔",
   "host": "代理主机（仅 WAG）",
   "firstUse": "首次使用时注册未知代理",
   "agentLimit": "首次使用时最多注册的代理数",

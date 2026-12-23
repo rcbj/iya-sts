@@ -57,8 +57,11 @@ function childMain() {
         'no audience': { audiences: [] },
         'a host nobody registered': { host: 'nobody' },
         'no host': { host: '' },
-        'first use with no limit': { firstUse: true },
-        'a limit over the most': { firstUse: true, agentLimit: 101 },
+        'first use with no limit': { firstUse: true, operations: ['read'] },
+        'first use that lists no operations': { firstUse: true,
+          agentLimit: 3 },
+        'a limit over the most': { firstUse: true, operations: ['read'],
+          agentLimit: 101 },
         'a delegation of ten years': { delegationDays: 3650 },
         'a federation relationship': { federation: 'x' }
       };
@@ -130,7 +133,7 @@ function childMain() {
             Object.assign({ id: p.id }, change)));
       }
       const more = act('update', { id: p.id, scopes: [w.READ, w.WRITE],
-        firstUse: true, agentLimit: 3 });
+        firstUse: true, operations: ['read'], agentLimit: 3 });
       note(more.ok === true && more.platform.scopes.length === 2 &&
         more.platform.name === 'Night' && more.platform.agentLimit === 3 &&
         more.platform.jwks === good.jwks, '5. an update changes what it ' +

@@ -155,6 +155,14 @@ async function refusals() {
   await kit.refusedAs(BASE, 'STS-AGENT-0398', function () {
     return redeem({ client_id: alone.client }, {}, alone.client);
   }, refused('access_denied'));
+  const lone = await state.world.agent('empty', true);
+  await state.world.empty(lone);
+  const bare = await redeem({ client_id: lone.client }, {}, lone.client);
+  job.check('3. nor does one whose delegation would list no operations',
+    function () {
+      assert.ok(bare.status === HttpStatus.BAD_REQUEST &&
+        bare.json.error === 'access_denied', bare.text.slice(0, 300));
+    });
   const rows = await kit.call('GET', BASE +
     '/admin-api/agent-delegations?delegate=' + encodeURIComponent(alone.urn));
   job.check('3. and an agent nobody delegated to gets nothing, and no ' +

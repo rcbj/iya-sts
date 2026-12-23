@@ -168,4 +168,11 @@ model AgentPlatform {
     what: "Who registered it."
   })
   stsAgentPlatformCreatedBy?: string;
+
+  // OID 1797.
+  @attr(#{
+    kind: "multi",
+    what: "An operation the delegation made at a first use lists. First use needs one."
+  })
+  stsAgentPlatformOperation?: string[];
 }

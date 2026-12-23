@@ -12,6 +12,7 @@
   "sponsor": "Sponsor (endast WAG)",
   "scopes": "Omfattningar, åtskilda med blanksteg",
   "audiences": "Målgrupper, åtskilda med blanksteg",
+  "operations": "Åtgärder som en delegering vid första användningen anger, åtskilda med blanksteg",
   "host": "Agentvärd (endast WAG)",
   "firstUse": "Registrera en okänd agent vid första användningen",
   "agentLimit": "Högsta antal agenter registrerade vid första användningen",
