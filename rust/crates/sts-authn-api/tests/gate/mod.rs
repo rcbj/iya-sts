@@ -25,6 +25,15 @@ impl sts_authn::ports::Gate for Gate {
     fn device_requirement(&self) -> Vec<String> {
         Vec::new()
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 impl sts_authn_api::ports::SignInGate for Gate {
@@ -33,6 +42,16 @@ impl sts_authn_api::ports::SignInGate for Gate {
     }
     fn console_roles_of(&self, _: &str) -> (bool, bool) {
         (false, false)
+    }
+    fn role_box_offered(&self, _: &str) -> bool {
+        false
+    }
+    fn role_eligible(
+        &self,
+        _: &str,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> bool {
+        false
     }
     fn bootstrap_name(&self) -> String {
         "admin".to_string()

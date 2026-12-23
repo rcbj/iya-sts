@@ -94,7 +94,7 @@ impl Account {
         ))
     }
 
-    fn note(&self, link: &Link<'_>, mut row: Json) {
+    fn note_link(&self, link: &Link<'_>, mut row: Json) {
         row["actor"] = json!(link.who);
         self.record(link.asked, row);
     }
@@ -127,7 +127,7 @@ impl Account {
             checked.reason()
         );
         if opening {
-            self.note(
+            self.note_link(
                 link,
                 json!({
                     "action": "portal.activate.refused",
@@ -223,7 +223,7 @@ impl Account {
                 (codes::STS_AUTHN_0182, "store")
             }
         };
-        self.note(
+        self.note_link(
             link,
             json!({
                 "action": "portal.activate.refused", "outcome": "failure",
@@ -311,7 +311,7 @@ impl Account {
             });
         if !done.ok() {
             let code = done.code.unwrap_or(codes::STS_PORTAL_0005);
-            self.note(
+            self.note_link(
                 link,
                 json!({
                     "action": "portal.activate.mfa.refused",
@@ -362,7 +362,7 @@ impl Account {
                 .find(|key| key["credentialId"] == id)
                 .unwrap_or(Json::Null),
             Err((code, said)) => {
-                self.note(
+                self.note_link(
                     link,
                     json!({
                         "action": "portal.activate.key.refused",
@@ -404,7 +404,7 @@ impl Account {
                     "You registered a security key for your new account.",
             }),
         );
-        self.note(
+        self.note_link(
             link,
             json!({
                 "action": "portal.activate.key.enrolled",
@@ -559,7 +559,7 @@ impl Account {
         if let Some(pending) = pending {
             let kind = pending["kind"].as_str().unwrap_or("");
             let lane = pending["lane"].as_str().unwrap_or("");
-            self.note(
+            self.note_link(
                 link,
                 json!({
                     "action": "portal.activate.key.started",
@@ -617,7 +617,7 @@ impl Account {
             Json::Null
         };
         if !enrolment.is_null() {
-            self.note(
+            self.note_link(
                 link,
                 json!({
                     "action": "portal.activate.mfa.started",
@@ -670,7 +670,7 @@ impl Account {
             .note_activation_recovery(&deps.signin.webauthn, who);
         deps.credentials.consume_activation(who);
         held.spent();
-        self.note(
+        self.note_link(
             link,
             json!({
                 "action": "portal.activate",

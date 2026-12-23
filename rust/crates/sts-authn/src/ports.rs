@@ -32,14 +32,27 @@ pub struct Request {
     pub user_agent: String,
     /// The client address the audit log would record.
     pub address: String,
+    /// The `Secure-Session-Skipped` header (#743).
+    pub skipped: String,
     /// The sign-in form's `device_fp`, where it posted one (#62 P6).
     pub device_fp: String,
+    /// The client certificate of the connection, for the device it may be
+    /// a key of. One that is refused on revocation is not here.
+    pub certificate: Option<PresentedCertificate>,
     /// The address as express's `req.url` holds it once the realm prefix
     /// is off: the path and its query. What a selection ticket is bound to
     /// (#561) and taken off ([`crate::Sessions::spend_account_ticket`]).
     pub url: String,
     /// What the account set's doors leave on the request (#561).
     pub accounts: AccountMarks,
+}
+
+/// A client certificate the handshake proved the key of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentedCertificate {
+    pub der: std::sync::Arc<Vec<u8>>,
+    /// Whether its chain verified (`mtls.peerVerified()`).
+    pub verified: bool,
 }
 
 /// A protocol's hint about which account a request is for (#561,
@@ -198,12 +211,40 @@ pub trait SignInPolicy: Send + Sync {
     fn select_passkey_policy(&self, username: &str, application: &Value);
 }
 
+/// A sign-in, as the question of its dynamic roles has it.
+#[derive(Debug, Clone, Copy)]
+pub struct RoleQuestion<'a> {
+    pub username: &'a str,
+    /// As the protocol names it; '' at a door that names none.
+    pub application: &'a str,
+    pub amr: &'a [String],
+    pub acr: &'a str,
+}
+
+/// The dynamic roles a sign-in may choose from (`roleOfferFor()`, #1072).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RoleOffer {
+    /// `{ name, localName, displayName, description, selection,
+    /// exclusiveGroup }` of each.
+    pub offered: Vec<Value>,
+    /// One of them has to be chosen. True with nothing offered is a
+    /// sign-in that cannot start: nobody could say what is required.
+    pub required: bool,
+}
+
 /// The issuance gate (`common/issuance_gate.js`): the session question and
 /// the device requirement. The decision is the XACML engine's.
 pub trait Gate: Send + Sync {
     /// `gate.check(ask)`: `{ allowed, why, policy, mechanism, device, risk }`.
     fn check(&self, ask: &Value) -> Value;
     fn device_requirement(&self) -> Vec<String>;
+    /// `roleOfferFor()`; for a sign-in that names no application, only
+    /// whether a role of the realm's is required of the person
+    /// (`role_eligibility.requiredFor()`).
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> RoleOffer;
+    /// `role_eligibility.applicationOf()`: the registry's identifier of an
+    /// application, or the name given where nothing has it.
+    fn role_application(&self, named: &str) -> String;
 }
 
 /// The credential checks `startSession()` asks of a passkey and an account
@@ -294,9 +335,17 @@ pub trait SessionObserver: Send + Sync {
 
 /// The device-bound session (#725, `authn/device_bound_sessions.ts`).
 pub trait DeviceBinding: Send + Sync {
-    fn offer(&self, response: &mut Response, session: &Value);
+    /// The answer sets this session's cookie: the binding (`dbsc`) to keep
+    /// on it, where it was offered one.
+    fn offer(&self, session: &Value) -> Option<Value>;
     fn honours(&self, session: &Value, request: Option<&Request>) -> bool;
-    fn note_skipped(&self, session: &Value, request: Option<&Request>);
+    /// The browser said that it will not bind this session: the binding to
+    /// keep on it, where that is news.
+    fn note_skipped(
+        &self,
+        session: &Value,
+        request: Option<&Request>,
+    ) -> Option<Value>;
     fn binding_of(&self, session: &Value) -> Value;
 }
 

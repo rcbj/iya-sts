@@ -14,10 +14,6 @@
 //!
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
-//! * the acts that manage a stream AT a partner (`/admin-api`'s federation
-//!   signals operations, discovery among them): each is a request to the
-//!   partner that the act waits for, and an act of the management API may
-//!   not dial while it holds that API's one-at-a-time lock;
 //! * a client certificate (`gate.rs`): refused;
 //! * GNAP's grants and the register of devices, which this runtime does not
 //!   have: they name nobody and nothing;
@@ -27,8 +23,10 @@
 //!   administrator sets, and every write of a person's entry do
 //!   (`changes.rs`).
 
+mod account;
 mod admin;
 mod changes;
+mod claims;
 mod dial;
 mod gate;
 mod here;
@@ -37,10 +35,13 @@ mod observe;
 mod once;
 mod own;
 mod partner;
+mod partner_acts;
 mod routes;
 mod send;
 mod stores;
 mod wire;
+
+pub(crate) use changes::names_in;
 
 #[cfg(test)]
 mod ssf_tests;
@@ -62,7 +63,8 @@ use sts_ssf::receivers::{ArrivalRefusal, SURFACES};
 use sts_ssf::streams::{self, StreamStore as _};
 use tokio::runtime::Handle;
 
-use crate::family::{Family, Shared};
+use crate::family::{Family, Opened, Shared};
+use crate::family_oid4vc::keys::Keys;
 use dial::{Door, Partners};
 use here::Here;
 use own::Pushed;
@@ -73,6 +75,8 @@ use wire::{broken, document, empty, Arrived};
 /// Shared Signals.
 pub struct Ssf {
     shared: Arc<Shared>,
+    /// The realm's signing keys and their certificates.
+    keys: Arc<Keys>,
     stores: Arc<Stores>,
     pushes: Arc<Pushes>,
     partners: Arc<Partners>,
@@ -91,6 +95,7 @@ impl Ssf {
         let stores = Stores::declare(&shared.deps);
         shared.partner_blocks.get_or_init(|| stores.blocks.clone());
         let ssf = Arc::new(Ssf {
+            keys: Keys::over(&shared.deps),
             stores,
             pushes: Arc::new(Pushes::through(Arc::new(Door(
                 shared.deps.trust.outbound.clone(),
@@ -102,6 +107,11 @@ impl Ssf {
             last_why: jobs::LastWhy::default(),
             shared,
         });
+        ssf.define_undoing();
+        let own = Arc::downgrade(&ssf);
+        if ssf.shared.partner_signals.set(own).is_err() {
+            tracing::debug!("ssf: a second family of one stack");
+        }
         observe::watch(&ssf);
         changes::listen(&ssf);
         let lifecycle = &ssf.shared.deps.lifecycle;
@@ -119,6 +129,7 @@ impl Ssf {
     fn here(&self, channel: &'static str) -> Here {
         Here {
             shared: self.shared.clone(),
+            keys: self.keys.clone(),
             stores: self.stores.clone(),
             pushes: self.pushes.clone(),
             partners: self.partners.clone(),
@@ -371,6 +382,10 @@ impl Here {
 impl Family for Ssf {
     fn name(&self) -> &'static str {
         "ssf"
+    }
+
+    fn opened(&self, services: &Opened) {
+        self.keys.opened(services);
     }
 
     fn administers(&self, name: &str) -> bool {

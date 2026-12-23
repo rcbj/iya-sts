@@ -51,6 +51,7 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, RealmView, StoreHandles};
+use sts_core::sentence::Sentence;
 use sts_core::unit::Units;
 
 use crate::account_sets::AccountSets;
@@ -347,6 +348,25 @@ impl Sessions {
             String::new()
         };
         cookie::cookie_line(name, value, &domain, self.https())
+    }
+
+    /// The offer of a binding to a session whose cookie an answer sets.
+    fn offer_binding(&self, session: &mut Object) {
+        let offered = self.deps.binding.offer(&Value::Object(session.clone()));
+        if let Some(binding) = offered {
+            session.insert("dbsc".into(), binding.clone());
+            self.keep_binding(&js::or_empty(session.get("id")), binding);
+        }
+    }
+
+    fn keep_binding(&self, id: &str, binding: Value) {
+        let kept = self.note_session_changed(id, |row| {
+            // A key that arrived meanwhile stands.
+            if !js::truthy(row.get("dbsc").and_then(|b| b.get("jkt"))) {
+                row.insert("dbsc".into(), binding);
+            }
+        });
+        tracing::debug!("authn: a binding's state was kept: {kept}");
     }
 
     /// `cookieSession(req, cookieName)`: the session a cookie names IF it
@@ -1573,6 +1593,17 @@ impl Sessions {
             return None;
         }
 
+        if self.held_for_roles(
+            detail,
+            username,
+            amr,
+            acr,
+            via,
+            request.is_some() && authenticated && !keyed,
+        ) {
+            return None;
+        }
+
         let due = if !authenticated
             || keyed
             || detail.get("postLoginDone") == Some(&json!(true))
@@ -1749,9 +1780,13 @@ impl Sessions {
         }));
         stats = js::assign(&stats, &Self::stats_extra(detail));
         stats.insert("sessionId".into(), json!(session_id));
-        self.deps
-            .records
-            .record_authentication(&Value::Object(stats), request);
+        // `recorded`: the door wrote this authentication's row itself, with
+        // its own protocol and method (WS-Trust's requester).
+        if stats.shift_remove("recorded") != Some(json!(true)) {
+            self.deps
+                .records
+                .record_authentication(&Value::Object(stats), request);
+        }
         let user = self.deps.people.user_for(username);
         if !js::truthy(user.get("sub"))
             && authenticated
@@ -1904,9 +1939,7 @@ impl Sessions {
         }
         if detail.get("cookie") != Some(&json!(false)) {
             response.set_cookie(self.cookie_line(SESSION_COOKIE, &value));
-            self.deps
-                .binding
-                .offer(response, &Value::Object(session.clone()));
+            self.offer_binding(&mut session);
         }
         // INTO THE BROWSER'S ACCOUNT SET (#561), after the session cookie:
         // that one is written by replacing, the set's is appended.
@@ -1999,6 +2032,117 @@ impl Sessions {
         Some(session)
     }
 
+    /// THE DYNAMIC ROLES THIS SIGN-IN MAY CHOOSE (#1072), once every rule
+    /// before it has said yes: true where the session does not start now.
+    ///
+    /// HELD where the door can draw the step (`postLoginHold`), for a
+    /// session that started first is one the person could take to the
+    /// application without choosing. A DOOR THAT CANNOT DRAW IT is refused
+    /// where a role is required, and otherwise starts one with no dynamic
+    /// role: it never assumes a choice.
+    fn held_for_roles(
+        &self,
+        detail: &mut Object,
+        username: &str,
+        amr: &[String],
+        acr: &str,
+        via: &str,
+        somebody: bool,
+    ) -> bool {
+        let is = |detail: &Object, name: &str| {
+            detail.get(name) == Some(&json!(true))
+        };
+        if !somebody
+            || username.is_empty()
+            || is(detail, "rolesDone")
+            || is(detail, "rolesSettled")
+        {
+            return false;
+        }
+        let application = js::or_empty(detail.get("application"));
+        let draws = is(detail, "postLoginHold");
+        // The screen's own sign-in with no application has none to choose
+        // roles for.
+        if application.is_empty() && draws {
+            return false;
+        }
+        let offer = self.deps.gate.role_offer(&RoleQuestion {
+            username,
+            application: &application,
+            amr,
+            acr,
+        });
+        let door = if via.is_empty() { "sign-in" } else { via };
+        let (code, key) = if draws && !offer.offered.is_empty() {
+            tracing::info!(
+                "authn: the session for \"{username}\" is HELD at the {door} \
+                 door: {} dynamic role(s) may be chosen{}.",
+                offer.offered.len(),
+                if offer.required { ", one required" } else { "" }
+            );
+            detail.insert(
+                "roleSelection".into(),
+                json!({ "offer": { "offered": offer.offered,
+                                   "required": offer.required },
+                        "amr": amr, "acr": acr, "via": via }),
+            );
+            (codes::STS_XACML_0330, "refusals.authn.rolesAfterSignIn")
+        } else if offer.required {
+            let code = codes::STS_XACML_0329;
+            tracing::info!(
+                "{}authn: a session for \"{username}\" was REFUSED at the \
+                 {door} door: a required dynamic role cannot be chosen \
+                 there.",
+                tag(code.as_str())
+            );
+            self.deps.audit.audit(&json!({
+                "action": "roles.selection.refused", "actor": username,
+                "errorCode": code.as_str(), "outcome": "failure",
+                "protocol": if via.is_empty() { "OAuth 2.0 / OIDC" }
+                            else { via },
+                "channel": "http", "target": "",
+                "summary": format!("a session for {username} was refused at \
+                    the {door} door: a required dynamic role cannot be \
+                    chosen there"),
+                "detail": { "application": application } }));
+            (code, "refusals.authn.roleNotChoosableHere")
+        } else {
+            return false;
+        };
+        let why = Sentence::say(key, &[]);
+        detail.insert("refusedWith".into(), json!(code.as_str()));
+        detail.insert("refusedWhy".into(), json!(why.text()));
+        detail.insert("refusedMessage".into(), why.message());
+        true
+    }
+
+    /// A ROLE CHOICE MADE ON THIS SIGN-IN REPLACES the session's for its
+    /// application, and only for it: the choice for another application
+    /// stays. A sign-in whose role step did not run changes nothing.
+    fn replace_role_choice(&self, session: &mut Object, detail: &Object) {
+        let named = js::or_empty(detail.get("application"));
+        if detail.get("rolesDone") != Some(&json!(true)) || named.is_empty() {
+            return;
+        }
+        let gate = &self.deps.gate;
+        let application = gate.role_application(&named);
+        let rows = |of: Option<&Value>| {
+            of.and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        let mut kept = rows(session.get("selectedRoles"));
+        kept.retain(|one| {
+            one.is_object()
+                && gate.role_application(&js::or_empty(one.get("application")))
+                    != application
+        });
+        kept.extend(rows(detail.get("selectedRoles")).iter().map(|one| {
+            json!({ "role": js::string_of(one.get("role")),
+                    "application": application,
+                    "at": js::num(js::number_or_zero(one.get("at"))) })
+        }));
+        session.insert("selectedRoles".into(), Value::Array(kept));
+    }
+
     /// `reauthenticateSession()`: the same person on a live session — an
     /// event ADDED (the first kept, then the most recent, at most
     /// [`MAX_SESSION_EVENTS`]), the handle rotated, `sid` and the derived
@@ -2046,6 +2190,7 @@ impl Sessions {
         s.insert("authTime".into(), event["at"].clone());
         s.insert("via".into(), event["via"].clone());
         s.insert("lastSeenAt".into(), js::num(self.now()));
+        self.replace_role_choice(&mut s, detail);
         self.mark_presentation_held(&mut s, true);
         self.bind_partner_session(&mut s, detail);
         let value = self.mint(&mut s);
@@ -2053,7 +2198,7 @@ impl Sessions {
         self.here().set(&id, Value::Object(s.clone()));
         if detail.get("cookie") != Some(&json!(false)) {
             response.set_cookie(self.cookie_line(SESSION_COOKIE, &value));
-            self.deps.binding.offer(response, &Value::Object(s.clone()));
+            self.offer_binding(&mut s);
         }
         let protocol = js::string_of(event.get("via"));
         let method = record::method_phrase_for(amr);
@@ -2074,9 +2219,13 @@ impl Sessions {
         );
         stats = js::assign(&stats, &Self::stats_extra(detail));
         stats.insert("sessionId".into(), json!(id));
-        self.deps
-            .records
-            .record_authentication(&Value::Object(stats), request);
+        // `recorded`: the door wrote this authentication's row itself, with
+        // its own protocol and method (WS-Trust's requester).
+        if stats.shift_remove("recorded") != Some(json!(true)) {
+            self.deps
+                .records
+                .record_authentication(&Value::Object(stats), request);
+        }
         let application = js::or_empty(detail.get("application"));
         let count = s["events"].as_array().map_or(0, Vec::len) as f64
             + js::number_or_zero(s.get("eventsDropped"));
@@ -2443,7 +2592,7 @@ impl Sessions {
         &self,
         request: &Request,
         id: &str,
-        session: Value,
+        mut session: Value,
         ignore_binding: bool,
         to_end: bool,
     ) -> Option<Value> {
@@ -2487,7 +2636,11 @@ impl Sessions {
         if !to_end {
             self.act_while_live(id);
         }
-        self.deps.binding.note_skipped(&session, Some(request));
+        let skipped = self.deps.binding.note_skipped(&session, Some(request));
+        if let Some(binding) = skipped {
+            session["dbsc"] = binding.clone();
+            self.keep_binding(id, binding);
+        }
         if !ignore_binding
             && !self.deps.binding.honours(&session, Some(request))
         {

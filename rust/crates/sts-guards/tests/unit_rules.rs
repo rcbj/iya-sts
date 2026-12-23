@@ -47,6 +47,7 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
+    "bins/sts-runtime/src/family_verifications/retention.rs|later stands",
     "bins/sts-runtime/src/family_kerberos/spnego.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
@@ -60,6 +61,8 @@ const DEPARTS: &[&str] = &[
     "crates/sts-oauth/src/grants.rs|independent",
     "crates/sts-oauth/src/minted.rs|later stands",
     "crates/sts-oauth/src/revocation.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
     "crates/sts-pap/src/monitor.rs|independent",
 ];
 
@@ -118,6 +121,10 @@ const JOBS: &[(&str, &str)] = &[
         "one relationship's row at a time, read again as it is written",
     ),
     (
+        "bins/sts-runtime/src/remote_intents.rs|job",
+        "one row at a time, marked before it is worked on",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),
@@ -131,6 +138,12 @@ const JOBS: &[(&str, &str)] = &[
         "one row for a realm, written once under a claim",
     ),
     (
+        "bins/sts-runtime/src/family_verifications/retention.rs|job",
+        "nobody's: each person's evidence goes with one write of their \
+         entry, and the cursor moves last, so a run that stops half way is \
+         finished by the next",
+    ),
+    (
         "bins/sts-runtime/src/family_saml/refresh.rs|job",
         "a unit for each service provider refreshed",
     ),
@@ -141,6 +154,10 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/main.rs|register_renew_job",
         "certificates of this process, in no store",
+    ),
+    (
+        "crates/sts-deliveries/src/sweep.rs|sweep_job",
+        "each attempt is claimed and recorded by itself",
     ),
     (
         "bins/sts-runtime/src/stack.rs|build",

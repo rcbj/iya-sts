@@ -6625,6 +6625,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'webauthn-node.json', build: webauthn },
                  { file: 'sigstore-node.json', build: sigstore },
                  { file: 'x509-node.json', build: x509Vectors },
+                 // Each described whole, with the path it builds.
+                 { file: 'certificate-details-node.json',
+                   build: async function () {
+                     const held = await x509Vectors();
+                     return require('./certificate-details-vectors.js')
+                       .build(ROOT, held.certificates);
+                   } },
                  { file: 'limbo-node.json', build: limbo },
                  { file: 'foreign-node.json', build: foreign },
                  { file: 'realms-node.json', build: realmsVectors },
@@ -6680,6 +6687,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./people-vectors.js').build(ROOT);
                    } },
+                 // The register of devices (#444):
+                 // tests/tools/device-vectors.js.
+                 { file: 'devices-node.json',
+                   build: function () {
+                     return require('./device-vectors.js').build(ROOT);
+                   } },
                  // The registers over the directory (#444, phase 4):
                  // tests/tools/registers-vectors.js.
                  { file: 'registers-node.json',
@@ -6725,6 +6738,19 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./passkey-policy-vectors.js')
                        .build(ROOT);
+                   } },
+                 // A person's identity verifications (#444):
+                 // tests/tools/identity-verification-vectors.js.
+                 { file: 'identity-verifications-node.json',
+                   build: function () {
+                     return require('./identity-verification-vectors.js')
+                       .build(ROOT);
+                   } },
+                 // Front-Channel Logout's fan-out (#444):
+                 // tests/tools/frontchannel-vectors.js.
+                 { file: 'frontchannel-node.json',
+                   build: function () {
+                     return require('./frontchannel-vectors.js').build(ROOT);
                    } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.

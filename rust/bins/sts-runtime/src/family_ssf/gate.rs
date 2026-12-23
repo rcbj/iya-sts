@@ -5,16 +5,18 @@
 //! [`Credentials`] over the authorization server, the passwords, the
 //! console's roster and the register of applications.
 //!
-//! A GNAP access token is judged by the GNAP family (`family_gnap::Seam`).
-//! One credential has no verifier in this runtime, and is refused: a client
-//! certificate is not an identity here, so a request that shows one is a
-//! request that shows none.
+//! A GNAP access token is judged by the GNAP family (`family_gnap::Seam`),
+//! and a client certificate by the realm's certificate authority
+//! (`trust::clients`) or, for another authority's, by the one entry that
+//! stores it (`trust::signers`).
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_credentials::credentials::VerifyOptions;
 use sts_credentials::limits::Limit;
+use sts_crypto::jws_alg::Hash;
 use sts_oauth::answer::Body;
+use sts_oauth::authorize::IssuanceSubject;
 use sts_oauth::userinfo::UserinfoAsk;
 use sts_ssf::auth::{
     AuthMode, AuthRefusal, Caller, CertificateAnswer, CertificateHolder,
@@ -24,6 +26,7 @@ use sts_ssf::auth::{
 use tokio::runtime::Handle;
 
 use crate::family_gnap::Carrying;
+use crate::trust::{hex_of, Unknown};
 
 use super::here::Here;
 use super::stores::{field, object};
@@ -252,12 +255,66 @@ impl Credentials for Asking<'_> {
             .is_some_and(|all| all.iter().any(|g| g["role"] == json!("write")))
     }
 
+    // `tlsClientCertificates.checkSocket(socket, { stored: true })`.
     async fn certificate(&self) -> CertificateAnswer {
-        CertificateAnswer::Absent
+        let trust = &self.here.shared.deps.trust;
+        let connection = self.sent.connection.clone();
+        let Some(peer) = trust.client_of(connection.clone()).await else {
+            return CertificateAnswer::Absent;
+        };
+        let authorized = connection
+            .and_then(|one| one.tls)
+            .is_some_and(|tls| tls.authorized);
+        if !authorized {
+            return CertificateAnswer::Absent;
+        }
+        if let Some((code, _, why)) = peer.revocation_refused {
+            return CertificateAnswer::Revoked {
+                code: Some(code),
+                why,
+            };
+        }
+        let issued = peer.issued.unwrap_or_default();
+        if issued.issued_here {
+            if !issued.accepted {
+                return CertificateAnswer::Refused { why: issued.why };
+            }
+            return CertificateAnswer::Held(CertificateHolder {
+                kind: issued.kind,
+                name: issued.username,
+                serial_hex: issued.serial_hex,
+                still_held: issued.held,
+                ..CertificateHolder::default()
+            });
+        }
+        match trust.stored_on(&peer.der) {
+            Ok(held) => CertificateAnswer::Held(CertificateHolder {
+                kind: held.kind.to_string(),
+                name: held.name,
+                serial_hex: held.serial,
+                fingerprint: hex_of(Hash::Sha256, &peer.der),
+                stored: true,
+                still_held: true,
+                why: format!(
+                    "an outside certificate authority's certificate, stored \
+                     in userCertificate on {} in the \"{}\" realm",
+                    held.dn,
+                    realm::current_id()
+                ),
+            }),
+            Err(Unknown::Nowhere(why)) => {
+                tracing::debug!("ssf: {why}");
+                CertificateAnswer::NotStored
+            }
+            Err(Unknown::Twice(why)) => {
+                tracing::debug!("ssf: {why}");
+                CertificateAnswer::StoredTwice
+            }
+        }
     }
 
-    async fn still_held(&self, _: &CertificateHolder) -> bool {
-        false
+    async fn still_held(&self, holder: &CertificateHolder) -> bool {
+        holder.still_held
     }
 
     async fn declared_scopes(&self, client: &str) -> Option<Vec<String>> {
@@ -265,8 +322,29 @@ impl Credentials for Asking<'_> {
         scopes.declared_scopes(client)
     }
 
-    // Asked of a certificate's holder alone, and there is none.
-    async fn narrow_scope(&self, _: &[String], _: &str) -> Vec<String> {
-        Vec::new()
+    async fn narrow_scope(
+        &self,
+        scopes: &[String],
+        application: &str,
+    ) -> Vec<String> {
+        let subject = IssuanceSubject {
+            application: true,
+            name: application.to_string(),
+            authenticated: true,
+        };
+        let narrowed = self.here.shared.deps.oauth.tokens.gated.narrow(
+            &scopes.join(" "),
+            &subject,
+            application,
+            "tls_client_certificate",
+            // Such a caller has no session, so it chose no roles.
+            "",
+        );
+        narrowed["scope"]
+            .as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .map(str::to_string)
+            .collect()
     }
 }

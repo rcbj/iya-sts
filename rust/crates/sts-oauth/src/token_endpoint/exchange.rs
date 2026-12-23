@@ -41,8 +41,6 @@
 //!   Profile types are not taken (`STS-OAUTH-0627`), and one asked for is
 //!   refused `STS-OAUTH-0994` as Node refuses it with the output off (its
 //!   default).
-//! * NATIVE SSO (#130, `nativeSsoExchange()`): the device secret is not a
-//!   type taken (`STS-OAUTH-0627`).
 //! * OPAQUE TOKENS (#501, off by default): a handle is not found, and reads
 //!   as a token this realm cannot verify.
 //! * A PERSON IN ANOTHER CELL (#98 D6): cells are not ported.
@@ -57,6 +55,7 @@ use super::exchange_assertion::{consumed, is_assertion_type};
 use super::{s, values_of, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
 use crate::assertion_grant::Asserted;
+use crate::delegation_acts::Act;
 use crate::delegation_policy::{
     may_act_names, row_text, DelegationPolicy, NoDelegationDirectory, Question,
 };
@@ -167,13 +166,16 @@ pub fn exchange_type_problem(
             ),
         ));
     }
-    if !actor_type.is_empty() && kind_of_type(&actor_type).is_empty() {
+    if !actor_type.is_empty()
+        && actor_type != DEVICE_SECRET_TYPE
+        && kind_of_type(&actor_type).is_empty()
+    {
         return Some((
             codes::STS_OAUTH_0627,
             format!(
                 "actor_token_type \"{}\" is not a type this service \
-                 exchanges; it takes {}.",
-                actor_type, supported
+                 exchanges; it takes {}, or {} for Native SSO.",
+                actor_type, supported, DEVICE_SECRET_TYPE
             ),
         ));
     }
@@ -470,6 +472,36 @@ impl TokenEndpoint {
         })
     }
 
+    /// `boundIdTokenRefusal(claims, dpopJkt)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn unproved_binding(
+        &self,
+        claims: &Json,
+        issuing: &Issuing<'_>,
+    ) -> Option<Answer> {
+        let jwk = claims.pointer("/cnf/jwk").filter(|j| j.is_object())?;
+        let bound = crate::dpop::thumbprint(jwk).unwrap_or_default();
+        let jkt = &issuing.dpop_jkt;
+        if !bound.is_empty() && bound == *jkt {
+            return None;
+        }
+        let from = if jkt.is_empty() {
+            String::new()
+        } else {
+            format!("; this proof is from {jkt}")
+        };
+        Some(self.refusal(
+            codes::STS_OAUTH_0707,
+            400,
+            "invalid_dpop_proof",
+            &format!(
+                "The ID Token presented is bound to a key (cnf.jwk, OpenID \
+                 Connect Key Binding), so it must be presented with a DPoP \
+                 proof from that key{from}."
+            ),
+        ))
+    }
+
     fn invalid(&self, code: ErrorCode, description: &str) -> Answer {
         self.refusal(code, 400, "invalid_request", description)
     }
@@ -492,6 +524,9 @@ impl TokenEndpoint {
             self.settings.clone(),
         )
         .issuer_for(&base);
+        if s(body.get("actor_token_type")).trim() == DEVICE_SECRET_TYPE {
+            return self.native_sso_exchange(issuing, &issuer).await;
+        }
         let strict = !self.mode.exchanges_unverified_tokens();
         let now = self.clock.now_s();
         // THE SUBJECT. A refresh token is opened first, and verified like
@@ -609,27 +644,8 @@ impl TokenEndpoint {
             }
         }
         // Key Binding section 7 (#150), whether or not it verified.
-        if let Some(jwk) = subject.pointer("/cnf/jwk").filter(|j| j.is_object())
-        {
-            let bound = crate::dpop::thumbprint(jwk).unwrap_or_default();
-            let jkt = &issuing.dpop_jkt;
-            if bound.is_empty() || jkt.is_empty() || bound != *jkt {
-                return self.refusal(
-                    codes::STS_OAUTH_0707,
-                    400,
-                    "invalid_dpop_proof",
-                    &format!(
-                        "The ID Token presented is bound to a key (cnf.jwk, \
-                         OpenID Connect Key Binding), so it must be presented \
-                         with a DPoP proof from that key{}.",
-                        if jkt.is_empty() {
-                            String::new()
-                        } else {
-                            format!("; this proof is from {}", jkt)
-                        }
-                    ),
-                );
-            }
+        if let Some(refused) = self.unproved_binding(&subject, issuing) {
+            return refused;
         }
         let subject_jti = s(subject.get("jti"));
         if subject_verified
@@ -998,10 +1014,10 @@ impl TokenEndpoint {
         } else {
             exchange_audiences.clone()
         };
-        let exchange_type = if issued_semantics == "impersonation" {
-            "oauth-impersonation"
+        let exchange_act = if issued_semantics == "impersonation" {
+            Act::OauthImpersonation
         } else {
-            "oauth-delegation"
+            Act::OauthDelegation
         };
         let subject_presented = if !subject_username.is_empty() {
             subject_username.clone()
@@ -1039,8 +1055,8 @@ impl TokenEndpoint {
             };
             let first = decision.targets.first().cloned().unwrap_or_default();
             if let Some(acts) = &self.acts {
-                acts.record(&json!({
-                    "protocol": "OAuth 2.0", "type": exchange_type,
+                acts.record(exchange_act, &json!({
+                    "protocol": "OAuth 2.0",
                     "outcome": "refused",
                     "initial": { "presented": subject_presented,
                                  "what": "the subject of the token presented" },
@@ -1275,8 +1291,8 @@ impl TokenEndpoint {
                         } else { "did not ask for one" }),
                 }));
             }
-            acts.record(&json!({
-                "protocol": "OAuth 2.0", "type": exchange_type,
+            acts.record(exchange_act, &json!({
+                "protocol": "OAuth 2.0",
                 "outcome": "issued",
                 "initial": {
                     "presented": if subject_presented.is_empty() {

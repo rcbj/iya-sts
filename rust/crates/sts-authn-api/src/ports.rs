@@ -30,6 +30,16 @@ pub trait SignInGate: sts_authn::ports::Gate {
     /// `checkPasskey(question)`: `{ verdict, code, reason }`, of a passkey
     /// that is registered or used, or an account recovered.
     fn check_passkey(&self, question: &Json) -> Json;
+    /// `roleBoxOffered(application)`: whether the screen draws "Choose
+    /// roles for this sign-in". It says nothing about any person.
+    fn role_box_offered(&self, application: &str) -> bool;
+    /// `role_eligibility.decide()` with the stage `issue`: whether the
+    /// person may take up this role now.
+    fn role_eligible(
+        &self,
+        role: &str,
+        asked: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> bool;
     /// `consoleRolesOf(name)`: (read, write), by the groups of the ambient
     /// realm's roster. A second factor may be asked of administrators
     /// alone, so whoever cannot tell says that the person is one.
@@ -76,6 +86,8 @@ pub trait SignInFacts: AccountSignals {
     /// application narrows a sign-in to (#475); empty for every one.
     fn mfa_allowed_for(&self, application: &str, username: &str)
         -> Vec<String>;
+    /// Who answers for the dynamic roles of a sign-in.
+    fn roles(&self) -> &dyn SignInGate;
     /// `clientDisplay(application)`: `{ name, logo, logoOrigin, policy,
     /// tos }`, or null.
     fn client_display(&self, application: &str) -> Json;

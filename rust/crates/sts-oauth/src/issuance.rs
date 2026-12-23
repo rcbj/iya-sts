@@ -52,6 +52,9 @@ pub struct Question<'a> {
     pub act: &'a Json,
     /// The sign-on session it rests on, `""` for none.
     pub session_id: &'a str,
+    /// The registered device the request proved, as a fact; `Null` for
+    /// none, and the session's sign-in then says which.
+    pub device: &'a Json,
 }
 
 /// Why nothing is issued, and the code each endpoint records it under.
@@ -124,6 +127,10 @@ pub trait IssuanceGate: Send + Sync {
         application: &str,
         grant: &str,
     ) -> Result<(), Refused>;
+    /// `authn.roleChoiceOwed(session, application)`: whether single sign-on
+    /// has to send the person to sign in again first, the application
+    /// requiring a dynamic role this session chose nothing for.
+    fn role_choice_owed(&self, session: &Json, application: &str) -> bool;
 }
 
 /// `NO_ROLE_SELECTION_GRANTS`, without the two that have no person to
@@ -137,6 +144,28 @@ const ASKS_NOBODY: [&str; 7] = [
     "device_code",
     "ciba",
 ];
+
+/// `selectionSessionOf(opts)`: the session whose chosen dynamic roles a
+/// grant's tokens may carry (#1072), or an empty one where the grant, or the
+/// one a refresh descends from, has no browser in it: the session it names
+/// is one a person approved on, or signed in to an EARLIER client with.
+#[tracing::instrument(level = "debug")]
+pub fn selection_session<'s>(
+    grant: &str,
+    origin_grant: &str,
+    session_id: &'s str,
+) -> &'s str {
+    let origin = if grant == "refresh_token" {
+        origin_grant
+    } else {
+        grant
+    };
+    let nobody = ["client_credentials", "pre-authorized code"];
+    if ASKS_NOBODY.contains(&origin) || nobody.contains(&origin) {
+        return "";
+    }
+    session_id
+}
 
 /// `checkIssuance()`: every kind of token about to be minted, and the role
 /// nobody can be asked for. All of them are held to the tighter of every
@@ -169,4 +198,21 @@ pub fn check_tokens(
         )?;
     }
     Ok(caps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::selection_session;
+
+    #[test]
+    fn a_grant_with_no_browser_carries_no_session_that_chose_a_role() {
+        for grant in ["device_code", "ciba", "password", "client_credentials"] {
+            assert_eq!(selection_session(grant, "", "s"), "");
+            assert_eq!(selection_session("refresh_token", grant, "s"), "");
+        }
+        for grant in ["authorization_code", "implicit"] {
+            assert_eq!(selection_session(grant, "", "s"), "s");
+            assert_eq!(selection_session("refresh_token", grant, "s"), "s");
+        }
+    }
 }

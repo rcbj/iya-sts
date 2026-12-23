@@ -99,6 +99,8 @@ pub struct Stack {
     /// The sign-on session, the credentials and `/authn-api` with the
     /// sign-in surface's shells (`8` and `8-api`, #444 phase 5).
     pub signin: sts_authn_api::wiring::SignInStack,
+    /// Sessions bound to a key their browser holds.
+    pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// `/authn-api`'s router and the authorization server's, put behind
     /// the HTTP layer.
     pub authn_routes: axum::Router,
@@ -130,6 +132,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// What was issued that is no JWT, and which of it is revoked.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The protocol families that are one file each (`family.rs`).
     pub families: crate::family::Families,
     /// The audit log (`common/audit.js`).
@@ -440,6 +444,7 @@ impl Stack {
         // What changes an account, said to the receivers (`family_ssf`).
         let signals = crate::account_events::Signals::default();
         directory.observed_by(Arc::new(signals.clone()));
+        signals.hear_settings(&settings);
         let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
@@ -910,6 +915,26 @@ impl Stack {
         tokens.tell_of_grants(Arc::new(move |ended| {
             hears.say(crate::account_events::Change::Grant(Box::new(ended)));
         }));
+        // What this realm issues that is no JWT, and which of it is revoked.
+        let artifacts = {
+            let bytes = sts_crypto::random::random_bytes(4);
+            let bytes = sts_crypto::random::or_stop(bytes);
+            let hex: String =
+                bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let held = Arc::downgrade(&persistence);
+            sts_registers::issued_artifacts::IssuedArtifacts::declare(
+                &lifecycle,
+                &handles,
+                format!("{}-{hex}", std::process::id()),
+                Arc::new(move |handle: &str| {
+                    held.upgrade()
+                        .and_then(|p| p.minted())
+                        .map(|m| m.fan_in().remote_rows(handle, None, ""))
+                        .unwrap_or_default()
+                }),
+                Arc::new(|| sts_core::time::now_ms_f64() as i64),
+            )
+        };
         // TRANSACTION REPLAY PROTECTION (#2447): the registry of single-use
         // identifiers, and its four sweeps.
         let transactions = crate::transactions::registry(
@@ -976,8 +1001,32 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let told = Arc::new(sts_logout::wiring::BackSlot::default());
+        // THE REGISTER OF DEVICES (`common/devices.ts`), before the sign-in
+        // service, which recognises them.
+        let devices =
+            crate::devices::Register::declare(crate::devices::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                lifecycle: lifecycle.clone(),
+                handles: handles.clone(),
+                live: directory.clone(),
+                index: index.clone(),
+                audit: audit.clone(),
+                signals: signals.clone(),
+            });
         let signin_gate =
             Arc::new(crate::family_issuance::SignInGateSlot::default());
+        let binding = crate::family_device_bound::declare(
+            crate::family_device_bound::Parts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                audit: audit.clone(),
+                persistence: persistence.clone(),
+            },
+        );
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -991,9 +1040,14 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                devices: Some(Arc::new(crate::devices::Recogniser(
+                    devices.clone(),
+                ))),
+                binding: Some(binding.clone()),
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
+                backchannel: Some(told.clone()),
                 transactions: transactions.clone(),
             },
         );
@@ -1047,6 +1101,8 @@ impl Stack {
             &persistence,
         );
         let world = Arc::new(crate::family_kerberos::policy::World {
+            passkeys: signin.profiles.clone(),
+            devices: devices.clone(),
             watch: watch.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1094,6 +1150,7 @@ impl Stack {
         let gnap = crate::family_gnap::Seam::default();
         let custom = Arc::new(crate::claim_sets::Issuing::over(
             &crate::admin_api::RegisterParts {
+                devices: devices.clone(),
                 signals: signals.clone(),
                 // It reads claims, and changes no application.
                 gnap: Default::default(),
@@ -1111,9 +1168,11 @@ impl Stack {
         ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                node_name: node_name.clone(),
                 signals: signals.clone(),
-                custom,
+                custom: custom.clone(),
                 gnap,
+                devices: devices.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1133,6 +1192,7 @@ impl Stack {
                     Some(surfaces.shells().surfaces.rules.clone()),
                 ),
                 pending: signin.signin.stores.pending.clone(),
+                homes: signin.signin.homes.clone(),
                 profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
@@ -1166,9 +1226,14 @@ impl Stack {
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let back: Arc<dyn sts_authn::ports::Backchannel> =
+            oauth.channels.back.clone();
+        told.set(&back);
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout_federation =
             Arc::new(sts_logout::wiring::FederationSlot::default());
+        let logout_wallet = Arc::new(sts_logout::wiring::Oid4vcSlot::default());
+        let logout_kerberos = Arc::new(sts_logout::wiring::Krb5Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1180,8 +1245,13 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                channels: oauth.channels.clone(),
                 saml2: logout_saml2.clone(),
                 federation: logout_federation.clone(),
+                artifacts: artifacts.clone(),
+                wallet: logout_wallet.clone(),
+                kerberos: logout_kerberos.clone(),
+                grants: oauth.tokens.grants.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1194,6 +1264,8 @@ impl Stack {
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 watch: watch.clone(),
+                artifacts: artifacts.clone(),
+                devices: devices.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1265,6 +1337,7 @@ impl Stack {
         let families = crate::family::declare(crate::family::FamilyDeps {
             watch: watch.clone(),
             signals: signals.clone(),
+            issuing: custom.clone(),
             policies: policies.clone(),
             conditional: conditional.clone(),
             trust: trust.clone(),
@@ -1291,6 +1364,9 @@ impl Stack {
             logout: logout.logout.clone(),
             logout_saml2,
             logout_federation: logout_federation.clone(),
+            artifacts: artifacts.clone(),
+            logout_wallet,
+            logout_kerberos,
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),
@@ -1303,15 +1379,31 @@ impl Stack {
             points: admin_stack.points.clone(),
             selected,
             forgetters: forgetters.clone(),
+            devices: devices.clone(),
+            binding: binding.clone(),
+            passkeys: signin.profiles.clone(),
             transactions: transactions.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
         }
         admin_stack.families.set_protocols(families.clone());
+        scheduler.register(oauth.ciba_delivery.job())?;
+        scheduler.register(
+            oauth
+                .channels
+                .back
+                .queue
+                .sweep_job(sts_logout::backchannel::SWEEP),
+        )?;
+        admin_stack.families.set_signals(signals.clone());
+        admin_stack.families.set_outbound(oauth.outbound());
         admin_stack
             .families
             .set_directory(index.clone(), audit.clone());
+        admin_stack
+            .families
+            .set_oauth(oauth.clone(), enroll_claims.clone());
         let authn_routes = authn_routes.merge(families.routes());
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
@@ -1356,6 +1448,7 @@ impl Stack {
             origin,
             cluster_mode: resolved,
             signin,
+            binding,
             authn_routes,
             oauth,
             policies,
@@ -1370,6 +1463,7 @@ impl Stack {
             listener_keys,
             watch,
             node_name,
+            artifacts,
             saml,
             families,
             audit,
@@ -1463,6 +1557,7 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
             load: self.load.clone(),
+            challenges: self.enroll.est.challenges(),
         });
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
@@ -1508,6 +1603,10 @@ impl Stack {
         let mut routes = self
             .authn_routes
             .clone()
+            .layer(axum::middleware::from_fn_with_state(
+                self.trust.clone(),
+                crate::devices::certificate_of,
+            ))
             .route("/oauth2/jwks", axum::routing::get(jwks_get))
             .route(
                 "/{as}/oauth2/jwks",
@@ -1554,6 +1653,9 @@ impl Stack {
                     gate: Arc::new(crate::issuance::CertificateIssuance {
                         policies: self.policies.clone(),
                     }),
+                    devices: Arc::new(crate::devices::Certifier(
+                        self.admin.dir.devices.clone(),
+                    )),
                 },
                 authority.clone(),
             );
@@ -1562,6 +1664,7 @@ impl Stack {
             self.admin.families.set_door(
                 self.trust.door.clone(),
                 self.trust.truststores.clone(),
+                self.trust.pins.clone(),
             );
             self.admin.families.install(
                 authority.clone(),
@@ -1590,9 +1693,22 @@ impl Stack {
             gate: self.gate.clone(),
             units: self.units.clone(),
         };
-        let routes = routes.layer(axum::middleware::from_fn(
-            crate::threads::answer_the_refused,
-        ));
+        let offering = crate::family_device_bound::Offering {
+            binding: self.binding.clone(),
+            sessions: self.signin.sessions.clone(),
+            registry: self.registry.clone(),
+        };
+        let routes = routes
+            .layer(axum::middleware::from_fn(move |request, next| {
+                crate::family_device_bound::offer(
+                    offering.clone(),
+                    request,
+                    next,
+                )
+            }))
+            .layer(axum::middleware::from_fn(
+                crate::threads::answer_the_refused,
+            ));
         // OUTSIDE EVEN THAT, what became of an operation whose transaction
         // identifier was redeemed: its outcome is the answer as it leaves,
         // a unit that could not be committed included.

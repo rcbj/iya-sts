@@ -16,7 +16,7 @@
 //! |---|---|---|
 //! | [`AuthnPort`] | `authn/authn.ts` | `sts-authn`'s `Sessions` ([`crate::wiring::SessionsPort`]) |
 //! | [`StatsPort`] | `common/admin_stats.js` | `sts-oauth`'s token register for the tokens; the artifact register is the identity register's slice |
-//! | [`FrontChannelPort`] | `oauth-oidc/frontchannel_logout.ts` | the OAuth slice (part two) |
+//! | [`FrontChannelPort`] | `oauth-oidc/frontchannel_logout.ts` | [`crate::frontchannel`] |
 //! | [`BackchannelPort`] | `oauth-oidc/backchannel_logout.ts` | the OAuth slice (part two) |
 //! | [`WsFedPort`] | `ws-federation/wsfed.ts` | the WS-Federation phase |
 //! | [`Saml2Port`] | `saml/saml2_sso.ts` | the SAML phase |
@@ -269,6 +269,9 @@ pub trait Krb5Port: Send + Sync {
     fn find(&self, names: &[String], realm: &str) -> Value;
     /// `signOut(names, realm)`: `{ name, realm, signedOutAt }`, or null.
     fn sign_out(&self, names: &[String], realm: &str) -> Value;
+    /// `clearSignOut(names, realm)`: the instant that was undone, or null.
+    /// Development's alone, which the caller holds.
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Value;
 }
 
 /// `ldap/ldap_server.js`: the bound connections, which may be another

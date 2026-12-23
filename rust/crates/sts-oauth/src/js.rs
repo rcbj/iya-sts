@@ -144,10 +144,7 @@ pub fn node_segment_json(segment: &str) -> Result<Json, String> {
 /// parse failure's message.
 pub fn segment_json(compact: &str, index: usize) -> Result<Json, String> {
     let segment = compact.split('.').nth(index).unwrap_or("");
-    let bytes = sts_crypto::b64::decode_loose(segment).unwrap_or_default();
-    let text = String::from_utf8_lossy(&bytes).to_string();
-    serde_json::from_str::<Json>(&text)
-        .map_err(|e| json_parse_message(&text, &e))
+    node_segment_json(segment)
 }
 
 /// One member of a compact JWT's header, as text, or empty.

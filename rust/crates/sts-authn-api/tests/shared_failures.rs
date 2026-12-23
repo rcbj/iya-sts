@@ -87,6 +87,9 @@ async fn node(
     }
     directory.put("default", e);
     let stack = SignInStack::declare(RuntimeParts {
+        backchannel: None,
+        devices: None,
+        binding: None,
         gate: Arc::new(gate::Gate::Everybody),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         transactions: sts_transactions::Transactions::new(

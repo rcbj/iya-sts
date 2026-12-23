@@ -300,9 +300,11 @@ impl Nudger {
         let pem = |one: &Json| js::text(one.get("certificatePem"));
         let issuing = pem(&chain);
         let root = pem(&chain["root"]);
+        // An unread authority pins nobody: nothing is sent.
+        const UNREAD: &str = "the realm's pep-tls authority does not read";
         let pin = Pin {
-            root: thumbprint_of(&root),
-            issuing: thumbprint_of(&issuing),
+            root: thumbprint_of(&root).ok_or(UNREAD)?,
+            issuing: thumbprint_of(&issuing).ok_or(UNREAD)?,
             code: codes::STS_XACML_0260,
             why: PINNED,
         };

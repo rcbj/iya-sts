@@ -1220,3 +1220,9 @@ On the cutover release's list (D21) as well.
   with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
   only for whoever won it, so the holder may try again once the store answers.
   It is still redeemed once: the claim decides that, not the removal.
+
+### 11.5 Deliberate differences in what a register takes
+
+* **An application's certificate that is no certificate is refused**, 400 in
+  both modes, wherever one is given: at its creation, and at an add, a set or
+  an upload. In Node a creation keeps the text as it is.

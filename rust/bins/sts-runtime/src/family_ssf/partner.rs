@@ -15,9 +15,11 @@
 //! brought is kept before the next request acknowledges it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::response::Response;
+use hyper::Method;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
@@ -60,6 +62,9 @@ impl PartnerKeys for Had {
 #[derive(Default)]
 pub(super) struct Polled {
     pub received: usize,
+    /// What was done to people here because of it.
+    pub acted: usize,
+    pub rounds: usize,
     pub refused: usize,
     /// Why it stopped short; '' where it did not.
     pub why: String,
@@ -281,8 +286,9 @@ impl Here {
         Ok(keys)
     }
 
-    // How long one poll may take, which bounds its mark (`pollBoundMs()`).
-    fn poll_bound_ms(&self) -> i64 {
+    /// How long one poll may take, which bounds its mark (`pollBoundMs()`).
+    // A hot path, so it carries no span.
+    pub fn poll_bound_ms(&self) -> i64 {
         let rounds = self.number("ssf.foreignPollMaxRounds").max(1) + 1;
         rounds * 3 * self.number("ssf.foreignTimeoutMs").max(1)
     }
@@ -293,13 +299,19 @@ impl Here {
     }
 
     /// `pollOnce()`: a partner's stream asked, what it held taken, and that
-    /// acknowledged. `None` where another process is polling it.
+    /// acknowledged. `None` where another poll of it is under way: this
+    /// process's own is waited for as long as `waits`.
     #[tracing::instrument(level = "debug", skip(self, rt))]
     pub fn poll_partner(
         &self,
         rt: &Handle,
         id: &str,
+        waits: Duration,
     ) -> Result<Option<Polled>, String> {
+        let named = format!("{} ssf.poll {id}", realm::current_id());
+        let Some(_mine) = self.mine(rt, named, waits) else {
+            return Ok(None);
+        };
         let entries = self.relationships();
         let entry = entries
             .iter()
@@ -332,20 +344,23 @@ impl Here {
         let endpoint = field(&row, "pollEndpoint");
         let mut out = Polled::default();
         while let Some(body) = run.next_request() {
-            let asked = self.call_partner(id, &credential, &endpoint, &body);
-            let answer = match rt.block_on(asked) {
-                Ok(answer) if answer.is_object() => answer,
-                Ok(_) => {
-                    out.why = "it did not answer a JSON object".to_string();
-                    run.failed();
-                    break;
-                }
-                Err(why) => {
-                    out.why = why;
-                    run.failed();
-                    break;
-                }
-            };
+            let heard = rt.block_on(self.ask_partner(
+                id,
+                &credential,
+                Method::POST,
+                &endpoint,
+                Some(&body),
+            ));
+            out.rounds += 1;
+            if !heard.ok() || !heard.json.is_object() {
+                out.why = match heard.ok() {
+                    true => "it did not answer a JSON object".to_string(),
+                    false => heard.why,
+                };
+                run.failed();
+                break;
+            }
+            let answer = heard.json;
             for (jti, token) in run.answered(&answer) {
                 out.received += 1;
                 let one = relationship.clone();
@@ -360,7 +375,12 @@ impl Here {
                         out.refused += 1;
                         run.settled(&jti, Some(&no));
                     }
-                    Ok(_) => run.settled(&jti, None),
+                    Ok(taken) => {
+                        if let Taken::Acted(done) = taken {
+                            out.acted += done;
+                        }
+                        run.settled(&jti, None);
+                    }
                     // Neither acknowledged nor refused: it is sent again.
                     Err(why) => {
                         out.why = format!("a SET was not taken: {why}");
@@ -421,7 +441,9 @@ fn terminated(done: &Json) -> &[Json] {
     done["terminated"].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn block_key(fed_id: &str, username: &str) -> String {
+/// The key of a person's block by a partner.
+/// A hot path: a text made of two, so it carries no span.
+pub(super) fn block_key(fed_id: &str, username: &str) -> String {
     format!("{fed_id}|{}", username.to_lowercase())
 }
 
@@ -638,19 +660,42 @@ impl PartnerRealm for Here {
         });
         Ok(())
     }
-    // The register of devices is not in this runtime: a device nobody here
-    // knows, which is what the event's record then says.
-    fn device(&self, _: &str, _: &str) -> Result<Option<String>, StoreError> {
-        Ok(None)
+    fn device(
+        &self,
+        id: &str,
+        thumbprint: &str,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self.shared.deps.devices.read(|reader| {
+            reader
+                .by_id(id)
+                .or_else(|| reader.by_key(thumbprint, ""))
+                .map(|device| device.id)
+        }))
     }
     fn set_compliance(
         &self,
-        _: &str,
-        _: &str,
-        _: &str,
-        _: &Cause,
+        device: &str,
+        status: &str,
+        reason: &str,
+        cause: &Cause,
     ) -> Result<(), StoreError> {
-        Err(StoreError("there is no register of devices here".into()))
+        let devices = &self.shared.deps.devices;
+        let done = devices.act(false, |register| {
+            let actor = &cause.actor;
+            register.set_compliance(device, status, "caep", actor, reason)
+        });
+        match done {
+            Ok(done) => {
+                devices.follow(&done.steps);
+            }
+            // The event was still read: its record says what it asked for.
+            Err(no) => tracing::info!(
+                "{}ssf: the compliance of device {device} was not set: {}",
+                tag(no.code),
+                no.why
+            ),
+        }
+        Ok(())
     }
     // One that is not recorded does not fail the delivery.
     fn note_signal(

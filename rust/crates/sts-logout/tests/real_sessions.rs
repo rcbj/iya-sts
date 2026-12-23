@@ -146,6 +146,15 @@ impl Gate for Plain {
     fn device_requirement(&self) -> Vec<String> {
         Vec::new()
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 impl CredentialChecks for Plain {
@@ -178,11 +187,15 @@ impl AuditLog for Plain {
 }
 
 impl DeviceBinding for Plain {
-    fn offer(&self, _r: &mut Response, _s: &Value) {}
+    fn offer(&self, _s: &Value) -> Option<Value> {
+        None
+    }
     fn honours(&self, _s: &Value, _r: Option<&Request>) -> bool {
         true
     }
-    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) {}
+    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) -> Option<Value> {
+        None
+    }
     fn binding_of(&self, _s: &Value) -> Value {
         Value::Null
     }
@@ -243,6 +256,8 @@ struct World {
     logout: Logout,
     sessions: Arc<Sessions>,
     register: Arc<TokenRegister>,
+    grants: Arc<sts_oauth::grants::GrantStores>,
+    artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     cookies: Vec<String>,
     sids: Vec<String>,
 }
@@ -344,6 +359,18 @@ fn world_at(product: bool, later_ms: i64) -> World {
         }
     }
     let people: Arc<dyn People> = p.clone();
+    let grants = sts_oauth::grants::GrantStores::declare(
+        &lifecycle,
+        &handles,
+        settings.clone(),
+    );
+    let artifacts = sts_registers::issued_artifacts::IssuedArtifacts::declare(
+        &lifecycle,
+        &handles,
+        "a-process".into(),
+        Arc::new(|_| Vec::new()),
+        Arc::new(move || now),
+    );
     let unported = Arc::new(Unported {
         settings: settings.clone(),
     });
@@ -353,18 +380,28 @@ fn world_at(product: bool, later_ms: i64) -> World {
             begin: Arc::new(|_o: &Value| "/authn/login?authn=x".to_string()),
         }),
         stats: Arc::new(TokensPort {
-            keys: IdentityKeys { people },
+            keys: IdentityKeys {
+                people: people.clone(),
+            },
+            artifacts: artifacts.clone(),
             register: Some(register.clone()),
-            settings,
+            settings: settings.clone(),
         }),
-        frontchannel: unported.clone(),
+        frontchannel: Arc::new(sts_logout::frontchannel::FrontChannel {
+            settings: settings.clone(),
+            clients: Arc::new(NoClients),
+        }),
         backchannel: unported.clone(),
         wsfed: unported.clone(),
         saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
         federation_slo: Arc::new(sts_logout::wiring::FederationSlot::default()),
-        oauth2: unported.clone(),
-        oid4vc: unported.clone(),
-        krb5: unported.clone(),
+        oauth2: Arc::new(sts_logout::codes::Codes {
+            grants: grants.clone(),
+            keys: IdentityKeys { people },
+            now_ms: Arc::new(move || now as f64),
+        }),
+        oid4vc: Arc::new(sts_logout::wiring::Oid4vcSlot::default()),
+        krb5: Arc::new(sts_logout::wiring::Krb5Slot::default()),
         ldap: unported.clone(),
         gnap: unported.clone(),
         grants: unported.clone(),
@@ -379,6 +416,8 @@ fn world_at(product: bool, later_ms: i64) -> World {
         logout,
         sessions,
         register,
+        grants,
+        artifacts,
         cookies,
         sids,
     }
@@ -400,6 +439,14 @@ fn revoked(w: &World, jti: &str) -> bool {
     w.register
         .get(&realm, jti)
         .is_some_and(|r| r["revoked"] == json!(true))
+}
+
+struct NoClients;
+
+impl sts_logout::frontchannel::Registered for NoClients {
+    fn client_config_of(&self, _client_id: &str) -> Value {
+        Value::Null
+    }
 }
 
 #[test]
@@ -495,4 +542,39 @@ fn ending_another_session_needs_no_recent_sign_in() {
         assert!(w.sessions.session_by_id(&w.sids[1]).is_none(), "it ended");
         assert!(w.sessions.session_by_id(&w.sids[0]).is_some());
     }
+}
+
+/// What a sign-out drops besides sessions and tokens: this person's codes,
+/// with what one already bought, and the assertions they hold. Another
+/// person's stand.
+#[test]
+fn a_global_sign_out_drops_codes_and_marks_assertions() {
+    let w = world(true);
+    let later = chrono::Utc::now().timestamp_millis() + 60_000;
+    for (digest, username) in [("hers", "dora"), ("another", "bobw")] {
+        let row = json!({ "user": { "username": username },
+            "client_id": "appA", "expires": later, "ttlMs": 60_000 });
+        w.grants.codes.set(digest, row);
+        w.grants.redeemed.set(digest, json!({ "forget": later }));
+    }
+    let row = json!({ "id": "_a", "subject": "dora", "expiresAt": later });
+    let held = w.artifacts.record("SAML 2.0", row);
+    let row = json!({ "id": "_b", "subject": "bobw", "expiresAt": later });
+    let other = w.artifacts.record("SAML 2.0", row);
+    let mut reply = Reply::default();
+    let got = w
+        .logout
+        .sign_out_act(
+            &asked(&w.cookies[0]),
+            &mut reply,
+            &serde_json::Map::new(),
+        )
+        .unwrap();
+    assert_eq!(got.status, 200, "{got:?}");
+    assert!(!w.grants.codes.has("hers"), "her code is dropped");
+    assert!(!w.grants.redeemed.has("hers"), "and what it bought");
+    assert!(w.grants.codes.has("another") && w.grants.redeemed.has("another"));
+    let mark = w.artifacts.revoked(&held);
+    assert!(mark.is_some(), "her assertion is disowned");
+    assert!(w.artifacts.revoked(&other).is_none(), "his is not");
 }

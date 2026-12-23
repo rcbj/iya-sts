@@ -320,7 +320,11 @@ impl AppEffects for AuditedEffects {
         sts_crypto::xmldsig::rsa_floor_registration_problem(der, &policy)
     }
     fn dial_problem(&self, url: &str) -> String {
-        NoAppEffects.dial_problem(url)
+        sts_trust::outbound::policy::federation_url_problem(
+            &self.settings,
+            &self.mode,
+            url,
+        )
     }
     fn ssf_event_known(&self, uri: &str) -> bool {
         sts_ssf::events::by_uri(uri).is_some()

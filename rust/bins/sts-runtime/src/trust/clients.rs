@@ -68,7 +68,8 @@ pub(crate) struct Identity {
 
 /// The holder a register slot names, `person:alice:0123456789ab`
 /// (`slotHolder()`).
-fn slot_holder(slot: &str) -> Option<(&str, &str)> {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn slot_holder(slot: &str) -> Option<(&str, &str)> {
     let (rest, mark) = slot.rsplit_once(':')?;
     let (kind, id) = rest.split_once(':')?;
     let marked = mark.len() == 12

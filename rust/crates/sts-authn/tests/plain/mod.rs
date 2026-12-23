@@ -166,6 +166,15 @@ impl Gate for Plain {
     fn device_requirement(&self) -> Vec<String> {
         Vec::new()
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 impl CredentialChecks for Plain {
@@ -215,11 +224,15 @@ impl AuditLog for Plain {
 }
 
 impl DeviceBinding for Plain {
-    fn offer(&self, _r: &mut Response, _s: &Value) {}
+    fn offer(&self, _s: &Value) -> Option<Value> {
+        None
+    }
     fn honours(&self, _s: &Value, _r: Option<&Request>) -> bool {
         true
     }
-    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) {}
+    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) -> Option<Value> {
+        None
+    }
     fn binding_of(&self, _s: &Value) -> Value {
         Value::Null
     }

@@ -498,12 +498,17 @@ operation as it is and every store writes at once, as before.
   The outbound door (`bins/sts-runtime/src/outbound/`) is told by each
   caller what its request does there, `Effect::Asks` or `Effect::Changes`,
   and refuses the second.
-* **Step 5 is done for what the runtime runs.** No request of the runtime
-  calls a partner yet, so `unit::outside()` has no caller outside the tests:
-  each family that is wired in puts its call there. Nor is an import wired in;
-  when it is, it declares its steps with `unit::step()`. `unit_rules.rs` lists
-  every job and every outward connection with its reason, both ways, so a new
-  one fails until somebody has said which it is.
+* **An act that changes something at a partner** goes through
+  `unit::outside()`, by `while_nothing_is_held()` (`sts-runtime/src/let_go.rs`):
+  it reads, commits what it wrote, asks, and writes in a new unit if what it
+  read still stands, else it is refused and nothing of the answer is kept.
+  `remote_intents.rs` is the way back: a row that says what is about to be
+  asked is committed first, and undoes it where the answer was not recorded.
+  A partner's signals and federation's registration are made so; the next
+  family that changes something elsewhere uses the same two. No import is
+  wired in; when one is, it declares its steps with `unit::step()`.
+  `unit_rules.rs` lists every job and every outward connection with its
+  reason, both ways, so a new one fails until somebody has said which it is.
 
 **Tests under real concurrency:**
 

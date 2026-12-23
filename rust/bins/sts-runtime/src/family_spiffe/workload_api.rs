@@ -263,6 +263,10 @@ impl Spiffe {
                 })
                 .await?;
             self.note_issued(&entry.id).await?;
+            let row = json!({ "subject": svid.spiffe_id, "entryId": entry.id,
+                "audience": "", "serial": svid.serial_hex,
+                "hint": entry.hint });
+            self.record_svid("X.509", row, svid.expires_at);
             let left = svid.expires_at - chrono::Utc::now().timestamp();
             if left > 0 && (shortest == 0 || left < shortest) {
                 shortest = left;
@@ -327,6 +331,10 @@ impl Spiffe {
                 })
                 .await?;
             self.note_issued(&entry.id).await?;
+            let row = json!({ "subject": entry.spiffe_id,
+                "entryId": entry.id, "audience": audience, "serial": "",
+                "hint": entry.hint });
+            self.record_svid("JWT", row, minted.expires_at);
             svids.push(wire::Jwtsvid {
                 spiffe_id: entry.spiffe_id,
                 svid: minted.token,

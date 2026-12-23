@@ -16,10 +16,11 @@ use sts_core::errors::codes;
 use super::{s, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
 use crate::assertion_grant::{Asserted, GrantAsk, Profile};
+use crate::delegation_acts::Act;
 
 /// The delegation register's sentences for a profile.
 struct Told {
-    act: &'static str,
+    act: Act,
     document: &'static str,
     attribute: &'static str,
     method: &'static str,
@@ -28,13 +29,13 @@ struct Told {
 fn told(profile: Profile) -> Told {
     match profile {
         Profile::Jwt => Told {
-            act: "oauth-assertion-grant",
+            act: Act::OauthAssertionGrant,
             document: "RFC 7523 section 2.1",
             attribute: "oauthAssertionIssuer",
             method: "RFC 7523 JWT bearer assertion",
         },
         Profile::Saml => Told {
-            act: "oauth-saml-assertion-grant",
+            act: Act::OauthSamlAssertionGrant,
             document: "RFC 7522 section 2.1",
             attribute: "oauthSamlAssertionIssuer",
             method: "RFC 7522 SAML 2.0 bearer assertion",
@@ -130,7 +131,7 @@ impl TokenEndpoint {
         };
         let built = self.issue(issuing, opts).await;
         if let (Ok(payload), Some(acts)) = (&built, &self.acts) {
-            acts.record(&delegated(&told, &held, client_id, payload));
+            acts.record(told.act, &delegated(&told, &held, client_id, payload));
         }
         self.respond(built)
     }
@@ -176,7 +177,6 @@ fn delegated(
     let carried: Vec<&str> = held.claims.keys().map(String::as_str).collect();
     json!({
         "protocol": "OAuth 2.0",
-        "type": told.act,
         "outcome": "issued",
         "initial": {
             "presented": held.subject,

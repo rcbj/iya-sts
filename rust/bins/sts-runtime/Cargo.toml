@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 sts-core.workspace = true
+sts-deliveries.workspace = true
 sts-crypto.workspace = true
 sts-audit.workspace = true
 sts-cluster.workspace = true
@@ -25,6 +26,7 @@ sts-oauth.workspace = true
 sts-tls.workspace = true
 sts-authn.workspace = true
 sts-authn-api.workspace = true
+sts-devices.workspace = true
 sts-directory.workspace = true
 sts-registers.workspace = true
 sts-logout.workspace = true
@@ -77,6 +79,7 @@ tower = { version = "0.5", features = ["util"] }
 [dev-dependencies]
 # Where a test's database is (`sts_guards::databases`).
 sts-guards.workspace = true
+roxmltree.workspace = true
 mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.
 postgres-openssl.workspace = true

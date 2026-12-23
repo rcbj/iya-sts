@@ -81,6 +81,11 @@ pub trait Clients: Send + Sync {
     fn permission_of(&self, _id: &str) -> Option<(String, String, String)> {
         None
     }
+    /// `nativeSsoOf(clientId)`: the Native SSO group the client is enabled
+    /// in, or `""`.
+    fn native_sso_group(&self, _client_id: &str) -> String {
+        String::new()
+    }
     /// `forClientId(name)` found an application.
     fn is_client_id(&self, _name: &str) -> bool {
         false
@@ -535,6 +540,25 @@ impl Clients for RegisterClients {
             "authorization_details_types":
                 values_of(fields.get("oauthAuthorizationDetailsTypes")),
         });
+        // Where a sign-out tells it, by either channel.
+        for (member, field) in [
+            ("frontchannel_logout_uri", "oauthFrontchannelLogoutUri"),
+            ("backchannel_logout_uri", "oauthBackchannelLogoutUri"),
+        ] {
+            config[member] = text(fields, field);
+        }
+        for (member, field) in [
+            (
+                "frontchannel_logout_session_required",
+                "oauthFrontchannelLogoutSessionRequired",
+            ),
+            (
+                "backchannel_logout_session_required",
+                "oauthBackchannelLogoutSessionRequired",
+            ),
+        ] {
+            config[member] = flag(fields, field);
+        }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".
         if let Some(out) = config.as_object_mut() {
@@ -686,6 +710,13 @@ impl Clients for RegisterClients {
                 crate::js::string_of(f.get("baseUri")),
             )
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn native_sso_group(&self, client_id: &str) -> String {
+        crate::js::string_of(
+            self.registry.native_sso_of(client_id).get("group"),
+        )
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
