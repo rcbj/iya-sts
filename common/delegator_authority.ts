@@ -164,7 +164,8 @@ class DelegatorAuthority {
       judge = (scopes) => this.heldByPerson(String(facts.username), scopes);
     } else if (party.kind === 'application') {
       judge = (scopes) => this.heldByApplication(
-        String(facts.application || ''), scopes);
+        String(this.deps.load('credentials').delegationStore(
+          'delegationApplicationAt', [facts.dn]) || ''), scopes);
     }
     log.debug("Leaving DelegatorAuthority.judgeOf().");
     return judge;
