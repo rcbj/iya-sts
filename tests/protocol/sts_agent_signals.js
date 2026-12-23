@@ -195,7 +195,9 @@ async function repeats(world) {
     scopes: [exchange.SCOPE], heldScopes: [exchange.SCOPE],
     audiences: [world.audience], approval: "ciba", operations: ["delete"] });
   await act(world, "/policies/save-agentApproval-policy", {
-    profile: "repeat", standing: true, maxDays: 30, maxRuns: 10 });
+    profile: "repeat", standing: true, personChooses: true,
+    administratorChooses: true, maxDays: 30, maxRuns: 10, endOnNewError: true,
+    endAtRisk: "HIGH" });
   await act(world, "/agents/setApprovalPolicy", { id: agent.id,
                                                   policy: "repeat" });
   const asked = await world.exchange(agent.client, await world.signIn(), {
