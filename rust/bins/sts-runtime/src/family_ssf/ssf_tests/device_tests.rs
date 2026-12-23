@@ -9,6 +9,7 @@ use sts_tls::{ConnectionFacts, TlsFacts};
 
 use super::change_tests::{hears_all, until};
 use super::claim_tests::Browser;
+use super::role_tests::PATIENCE;
 use super::*;
 
 const NODE_DATABASES: [(&str, &str); 2] = [
@@ -48,6 +49,22 @@ fn presenting(der: &[u8], authorized: bool) -> ConnectionFacts {
 fn a_jwk() -> Json {
     let key = sts_crypto::jws::generate_key("ES256").unwrap();
     json!(key.public_jwk().unwrap().unwrap())
+}
+
+/// A key of its own, proven over a challenge as it was answered.
+fn key_proof(asked: &Json) -> String {
+    let key = sts_crypto::jws::generate_key("ES256").unwrap();
+    let jwk = key.public_jwk().unwrap().unwrap();
+    let head = json!({ "alg": "ES256", "typ": asked["typ"], "jwk": jwk });
+    let claims = json!({
+        "nonce": asked["challenge"], "aud": asked["audience"],
+        "iat": chrono::Utc::now().timestamp(),
+    });
+    let part = |of: Json| sts_crypto::b64::encode(of.to_string().as_bytes());
+    let input = format!("{}.{}", part(head), part(claims));
+    let signed =
+        sts_crypto::jws::sign_input("ES256", &key, input.as_bytes()).unwrap();
+    format!("{input}.{}", sts_crypto::b64::encode(&signed))
 }
 
 impl Service {
@@ -234,6 +251,11 @@ async fn a_sign_in(units: bool) {
     let gone = on.device("set-status", gone).await;
     assert_eq!(gone["sessionsEnded"], 1, "{gone}");
     assert_eq!(from(&on), [Json::Null]);
+    // Nor does another session begin on it.
+    let mut again = Browser::new(&on, "default");
+    let (code, no) = again.tried("dora").await;
+    assert_eq!((code, &no["next"]), (400, &json!("refused")), "{no}");
+    assert_eq!(from(&on), [Json::Null]);
     on.stop().await;
 }
 
@@ -307,17 +329,48 @@ async fn on_two_nodes(kind: &str, variable: &str, units: bool) {
     }
 
     // One key given to two devices at the two nodes at once is one's.
-    let jwk = a_jwk();
-    let give = async |on: &Service, id: &str| {
-        let body = json!({ "id": id, "kind": "jwk", "value": jwk });
-        let path = "/admin-api/devices/add-key".to_string();
-        on.admin_act(path, body).await.0
+    for _ in 0..4 {
+        let jwk = a_jwk();
+        let give = async |on: &Service, id: &str| {
+            let body = json!({ "id": id, "kind": "jwk", "value": jwk });
+            let path = "/admin-api/devices/add-key".to_string();
+            on.admin_act(path, body).await.0
+        };
+        let (first, second) =
+            tokio::join!(give(&one, &made[0]), give(&two, &made[1]));
+        let mut both = [first, second];
+        both.sort_unstable();
+        assert_eq!(both, [200, 400], "{kind}");
+        // And after it has been given back, still.
+        assert_eq!(give(&two, &made[2]).await, 400, "{kind}");
+    }
+
+    // One challenge answered many times at both nodes at once registers one
+    // device.
+    let here = Browser::portal(&one, "default", &who).await;
+    let there = here.at_node(&two);
+    let (code, asked) = here
+        .ask("POST", "/devices/challenge", Some(json!({})))
+        .await;
+    assert_eq!(code, 200, "{asked}");
+    let is_there = async {
+        while there.ask("GET", "/devices", None).await.1["proof"]["challenge"]
+            != asked["challenge"]
+        {}
     };
-    let (first, second) =
-        tokio::join!(give(&one, &made[0]), give(&two, &made[1]));
-    let mut both = [first, second];
-    both.sort_unstable();
-    assert_eq!(both, [200, 400], "{kind}");
+    let waited = tokio::time::timeout(PATIENCE, is_there).await;
+    assert!(waited.is_ok(), "{kind}: the other node has no challenge");
+    let answers = (0..6).map(|n| {
+        let at = if n % 2 == 0 { &here } else { &there };
+        let body = json!({ "challenge": asked["challenge"],
+                           "proof": key_proof(&asked) });
+        at.ask("POST", "/devices/proof", Some(body))
+    });
+    let answers = futures_util::future::join_all(answers).await;
+    let made = answers.iter().filter(|(code, _)| *code == 201).count();
+    assert_eq!(made, 1, "{kind}: {answers:?}");
+    let held = one.get(&mine).await;
+    assert_eq!(held["devices"].as_array().unwrap().len(), 2 * EACH + 1);
     one.stop().await;
     two.stop().await;
     std::fs::remove_file(kek).unwrap();

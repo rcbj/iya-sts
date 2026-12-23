@@ -20,7 +20,7 @@ use sts_core::settings::Settings;
 use sts_credentials::limits::{MemoryBuckets, RateLimiter};
 use sts_enroll::acme::store::AcmeStore;
 use sts_enroll::acme::Acme;
-use sts_enroll::core::{Core, CoreDeps};
+use sts_enroll::core::{Core, CoreDeps, Entry, Outcome, Refusal};
 use sts_enroll::est::{Est, EstStore};
 use sts_enroll::http::Req;
 use sts_enroll::ports::*;
@@ -38,6 +38,44 @@ struct Declares;
 impl IssuanceGate for Declares {
     fn certificate_allowed(&self, _application: &str, _family: &str) -> bool {
         true
+    }
+}
+
+/// A register of devices that holds none and takes none.
+struct NoDevices;
+
+fn no_register<T>() -> Outcome<T> {
+    let code = sts_core::errors::codes::STS_DEVICE_0028;
+    Err(Refusal::new(code, 503, "no register of devices"))
+}
+
+#[async_trait::async_trait]
+impl Devices for NoDevices {
+    async fn by_id(&self, _: &str) -> Outcome<Option<Device>> {
+        Ok(None)
+    }
+    async fn holder(&self, _: &str) -> Outcome<Option<String>> {
+        Ok(None)
+    }
+    async fn attested(&self, _: Option<Vec<u8>>, _: &str) -> Outcome<Attested> {
+        no_register()
+    }
+    async fn spend_nonce(&self, _: &[u8], _: &str, _: &str) -> Outcome<()> {
+        no_register()
+    }
+    fn refused(&self, _: &str) {}
+    async fn create(
+        &self,
+        _: &Entry,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Outcome<String> {
+        no_register()
+    }
+    async fn withdraw(&self, _: &str, _: &str) {}
+    async fn keep(&self, _: DeviceCertificate) -> Outcome<()> {
+        no_register()
     }
 }
 
@@ -311,6 +349,7 @@ pub fn world() -> World {
         applications: Arc::new(NoApplications),
         passwords: Arc::new(AnyPassword),
         crypto: CryptoPool::start(2, 64).unwrap(),
+        devices: Arc::new(NoDevices),
         roster: Arc::new(NoRoster),
         gate: Arc::new(Declares),
         fields: fields.clone(),

@@ -21,8 +21,8 @@
 //!   caller.
 //!
 //! `/nonce`'s rows are kept in `devices.challenges`, Node's store and
-//! shape, declared here until the device register is ported (it is the
-//! `csr-attestation` purpose of `device_enrolment.ts`'s challenges).
+//! shape, declared here (the `csr-attestation` purpose of
+//! `device_enrolment.ts`'s challenges); the register of devices spends them.
 
 pub mod codec;
 
@@ -665,6 +665,8 @@ impl Est {
                 key_source: "client".into(),
                 key_alg: csr.key_alg.clone(),
                 via: "est:simpleenroll".into(),
+                attestations: csr.attestations.clone(),
+                attestation_session: Est::nonce_handle_of(req),
                 ..Default::default()
             })
             .await;

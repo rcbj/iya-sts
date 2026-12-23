@@ -964,6 +964,8 @@ impl Stack {
                 audit: audit.clone(),
                 signals: signals.clone(),
             });
+        let sign_in_devices =
+            Arc::new(crate::issuance::SignInDevices::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -980,6 +982,7 @@ impl Stack {
                 devices: Some(Arc::new(crate::devices::Recogniser(
                     devices.clone(),
                 ))),
+                device_gate: Some(sign_in_devices.clone()),
                 signals: Arc::new(signals.clone()),
                 crypto: threads.crypto.clone(),
             },
@@ -1053,6 +1056,7 @@ impl Stack {
             }),
             None,
         ));
+        sign_in_devices.decided_by(policies.clone());
         // THE CLAIM SETS, which a token is issued from and the console
         // changes: the one declaration of both stores.
         let claim_sets =
@@ -1509,6 +1513,9 @@ impl Stack {
                     gate: Arc::new(crate::issuance::CertificateIssuance {
                         policies: self.policies.clone(),
                     }),
+                    devices: Arc::new(crate::devices::Certifier(
+                        self.admin.dir.devices.clone(),
+                    )),
                 },
                 authority.clone(),
             );

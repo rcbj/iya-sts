@@ -518,6 +518,8 @@ pub struct RuntimeParts {
     pub fields: Arc<dyn crate::ports::CertificateFields>,
     /// Whether an application may be issued a certificate over a family.
     pub gate: Arc<dyn crate::ports::IssuanceGate>,
+    /// The register a device's certificate is kept in.
+    pub devices: Arc<dyn crate::ports::Devices>,
 }
 
 /// `audit.record(row)` and `audit.failure(code, row)` into the audit log;
@@ -684,6 +686,7 @@ impl EnrollStack {
                 crypto: parts.crypto.clone(),
             }),
             crypto: parts.crypto.clone(),
+            devices: parts.devices.clone(),
             roster: Arc::new(GroupRoster {
                 directory: parts.directory.clone(),
                 registry: parts.registry.clone(),

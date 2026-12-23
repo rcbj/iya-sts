@@ -83,6 +83,18 @@ impl Portal<'_> {
         assert!(!said.text.contains("Cannot "), "{path}: {}", said.text);
         (said.status, said.json())
     }
+
+    /// The same person with the same token at another node.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn at_node<'b>(&self, on: &'b Service) -> Portal<'b> {
+        Portal {
+            on,
+            base: self.base.clone(),
+            prefix: self.prefix.clone(),
+            key: self.key.clone(),
+            token: self.token.clone(),
+        }
+    }
 }
 
 /// The value of a query's parameter.
@@ -234,6 +246,17 @@ impl<'a> Browser<'a> {
         act: &str,
         body: Json,
     ) -> Json {
+        let (code, done) = self.asked(page, act, body).await;
+        assert_eq!(code, 200, "{done}");
+        done
+    }
+
+    async fn asked(
+        &mut self,
+        page: &str,
+        act: &str,
+        body: Json,
+    ) -> (u16, Json) {
         let shown = self.send("GET", page, &[], "").await;
         assert_eq!(shown.status, 200, "{}", shown.text);
         let token = shown.json()["csrf"].as_str().unwrap().to_string();
@@ -244,20 +267,27 @@ impl<'a> Browser<'a> {
         ];
         let path = format!("{page}{act}");
         let done = self.send("POST", &path, &headers, &body.to_string()).await;
-        assert_eq!(done.status, 200, "{}", done.text);
-        done.json()
+        (done.status, done.json())
     }
 
     /// The password at the sign-in screen, which leaves a session and has
     /// not been back to the authorization endpoint.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) async fn password(&mut self, who: &str) -> Json {
+        let (code, done) = self.tried(who).await;
+        assert_eq!(code, 200, "{done}");
+        done
+    }
+
+    /// The same, whatever is answered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn tried(&mut self, who: &str) -> (u16, Json) {
         let screen = self.authorize().await;
         let id = parameter(&screen, "authn");
         assert!(!id.is_empty(), "{screen}");
         let page = format!("/authn-api/pending/{id}");
         let body = json!({ "username": who, "password": "any" });
-        self.act(&page, "/password", body).await
+        self.asked(&page, "/password", body).await
     }
 
     /// The scopes of the token a signed-in person's console gets.

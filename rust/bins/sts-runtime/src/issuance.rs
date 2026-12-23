@@ -5,12 +5,12 @@
 //! [`IssuanceGate`] over the one set of policies this process holds
 //! (`family_kerberos::policy`), which the KDC asks too.
 //!
-//! WHAT IT DOES NOT KNOW. No risk is assessed in this runtime and no
-//! registered device is recognized, so a rule about either finds nothing;
+//! WHAT IT DOES NOT KNOW. No risk is assessed in this runtime, so a rule
+//! about it finds nothing;
 //! a sign-in that a NAMED authentication policy governs cannot be judged,
 //! and is refused in product (`World::allowed_mechanisms`).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::json;
 use sts_core::realm;
@@ -106,5 +106,43 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
             "claims": null,
         });
         self.policies.issuance(&realm::current_id(), &asked).allowed
+    }
+}
+
+/// The same policy, asked by the sign-in service whether a session may begin
+/// on the device it knows. The service is built before the policies are, so
+/// they are handed over once they exist; until then every sign-in is
+/// refused.
+#[derive(Default)]
+pub struct SignInDevices {
+    policies: OnceLock<Arc<Policies>>,
+}
+
+impl SignInDevices {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decided_by(&self, policies: Arc<Policies>) {
+        if self.policies.set(policies).is_err() {
+            tracing::debug!("issuance: the sign-in has its policies already.");
+        }
+    }
+}
+
+impl sts_authn::ports::Gate for SignInDevices {
+    fn check(&self, ask: &serde_json::Value) -> serde_json::Value {
+        match self.policies.get() {
+            Some(held) => held.issuance(&realm::current_id(), ask).to_json(),
+            None => json!({
+                "allowed": false, "why": "The service has not started.",
+                "device": { "refusal": "unknown" },
+            }),
+        }
+    }
+
+    fn device_requirement(&self) -> Vec<String> {
+        let Some(held) = self.policies.get() else {
+            return vec!["compliant".into()];
+        };
+        let asked = held.gate().device_requirement(&realm::current_id());
+        asked.into_iter().map(str::to_string).collect()
     }
 }

@@ -345,6 +345,7 @@ impl Views {
                 self.factors.roster(&self.users_list_json(asked))
             }
             "getDirectoryEntries" => self.directory_entries_json(asked),
+            "getDirectoryDevices" => self.directory_devices_json(asked),
             "getDirectoryService" => self.directory_service_json(asked),
             "getAudit" => self.audit_json(asked, setup),
             // `verifyIntegrity()` over every process's rows of the realm.
@@ -2232,6 +2233,32 @@ fn directory_entry_matches(
     })
 }
 
+// `deviceEntryMatches()`: the DN, or a value that is not a verifier.
+fn device_matches(entry: &sts_store::model::StoredEntry, find: &str) -> bool {
+    let model = sts_directory::DirectoryModel::get();
+    entry.dn.to_lowercase().contains(find)
+        || entry.attributes.iter().any(|(name, values)| {
+            !model.is_secret(name)
+                && values.iter().any(|v| v.to_lowercase().contains(find))
+        })
+}
+
+// `deviceShownAttributes()`.
+fn device_entry_row(entry: &sts_store::model::StoredEntry) -> Json {
+    let model = sts_directory::DirectoryModel::get();
+    let withheld = json!(["(withheld: a verifier, as from every LDAP read)"]);
+    let mut attributes = Map::new();
+    for (name, values) in &entry.attributes {
+        let shown = if model.is_secret(name) {
+            withheld.clone()
+        } else {
+            json!(values)
+        };
+        attributes.insert(model.canonical_name(name), shown);
+    }
+    json!({ "dn": entry.dn, "attributes": attributes })
+}
+
 impl Views {
     /// `directoryWindow`: the people and devices held as a window over
     /// the store (`persistence.directoryWindowWanted()`): `postgres-lru`,
@@ -2343,6 +2370,93 @@ impl Views {
                 "search": search,
                 "entries": shown,
             })
+        })
+    }
+
+    /// `ldapDevicesView(req)`'s JSON (`GET /admin-api/ldap/devices`): the
+    /// entries under `ou=devices`, the verifier withheld; and where Node
+    /// windows the directory, `windowedDevicesView()`'s, as above.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn directory_devices_json(&self, asked: &Asked<'_>) -> Json {
+        let realm_id = realm::current_id();
+        let wanted = text_of(asked.query, "q").trim().to_string();
+        let needle = wanted.to_lowercase();
+        let windowed = self.windowed();
+        self.dir.with(|t| {
+            let Some(r) = t.realms().iter().position(|x| x.id == realm_id)
+            else {
+                return json!({ "directory": false });
+            };
+            let base = &t.realms()[r].base;
+            let container = format!("ou=devices,{base}");
+            let under = format!(
+                ",{}",
+                sts_ldap::service_dn::normalize_dn(Some(&container))
+            );
+            let mut listed: Vec<&sts_store::model::StoredEntry> = t.realms()[r]
+                .entries
+                .iter()
+                .filter(|(key, _)| key.ends_with(&under))
+                .map(|(_, entry)| entry)
+                .collect();
+            listed.sort_by(|a, b| {
+                if windowed {
+                    store_order(&a.dn, &b.dn)
+                } else {
+                    sts_registers::js::locale_compare(&a.dn, &b.dn)
+                }
+            });
+            let count = listed.len();
+            let scanned = if windowed && !needle.is_empty() {
+                count.min(DIRECTORY_SEARCH_SCAN)
+            } else {
+                count
+            };
+            let filtered: Vec<&sts_store::model::StoredEntry> = listed
+                [..scanned]
+                .iter()
+                .filter(|e| needle.is_empty() || device_matches(e, &needle))
+                .copied()
+                .collect();
+            let options = Options {
+                noun: if windowed { "entries" } else { "devices" },
+                ..Options::default()
+            };
+            let paging = Paging::of(asked.query, filtered.len(), options);
+            // Past the furthest the store's walk goes nothing is shown, and
+            // `pageCap` says why.
+            let before = (paging.page - 1).saturating_mul(paging.per_page);
+            let is_past =
+                windowed && needle.is_empty() && before >= WINDOWED_PAGE_CAP;
+            let shown: Vec<Json> = paging
+                .slice(&filtered)
+                .into_iter()
+                .filter(|_| !is_past)
+                .map(device_entry_row)
+                .collect();
+            let told = sts_devices::admin::directory_table();
+            let mut out = json!({
+                "baseDn": base, "container": container,
+                "count": count, "matched": filtered.len(),
+                "shown": shown.len(),
+                "filter": { "q": (!wanted.is_empty()).then_some(&wanted) },
+                "page": paging.page, "pages": paging.pages,
+                "perPage": paging.per_page,
+                "firstRow": paging.first_row, "lastRow": paging.last_row,
+                "sourceOfTruth": told["sourceOfTruth"],
+                "schema": told["schema"],
+                "entries": shown, "paging": paging.to_json(),
+            });
+            if windowed && !needle.is_empty() {
+                out["search"] = json!({
+                    "complete": count < DIRECTORY_SEARCH_SCAN,
+                    "scanned": scanned, "scanLimit": DIRECTORY_SEARCH_SCAN,
+                });
+            }
+            if is_past {
+                out["pageCap"] = json!(WINDOWED_PAGE_CAP);
+            }
+            out
         })
     }
 

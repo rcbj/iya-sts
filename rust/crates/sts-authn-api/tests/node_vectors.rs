@@ -79,6 +79,7 @@ fn build(version: &str) -> Built {
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
         devices: None,
+        device_gate: None,
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),

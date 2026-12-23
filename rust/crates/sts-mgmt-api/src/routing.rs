@@ -170,6 +170,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::CreateRole
         | Operation::RevokeAdminRole
         | Operation::GetDirectoryEntries
+        | Operation::GetDirectoryDevices
         | Operation::GetDirectoryService
         | Operation::GetAudit
         | Operation::GetSessions

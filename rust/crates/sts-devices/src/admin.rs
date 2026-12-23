@@ -5,6 +5,8 @@
 //! Devices page as its body says it, a report of the MDM feed, and what the
 //! pages are told.
 
+use std::sync::LazyLock;
+
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::js::{number, string, string_or, trim, truthy_opt};
@@ -44,7 +46,17 @@ const FILTERS: [&str; 8] = [
     "status",
 ];
 
-const REGISTRATION: &str = include_str!("../tables/registration.json");
+static REGISTRATION: LazyLock<Json> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../tables/registration.json"))
+        .unwrap_or_default()
+});
+
+/// What `GET /admin-api/ldap/devices` says of the container: whose word its
+/// entries are (`sourceOfTruth`), and the `schema` of one.
+// A constant's reading, which is a hot path: no span.
+pub fn directory_table() -> &'static Json {
+    &REGISTRATION["directory"]
+}
 
 // `String(value || '').trim()`.
 fn trimmed(value: Option<&Json>) -> String {
@@ -458,7 +470,7 @@ pub struct Registration {
 /// `registrationView()`, with Google's status list.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn registration_view(world: &dyn World, of: Registration) -> Json {
-    let table: Json = serde_json::from_str(REGISTRATION).unwrap_or_default();
+    let table = &*REGISTRATION;
     let notes = &table["notes"];
     let on = |key: &str| world.setting(key) == true;
     let max = number(&world.setting("devices.complianceFeedMaxReports"));

@@ -44,6 +44,13 @@ use crate::admin_api::LiveDir;
 use crate::family::Shared;
 use crate::family_kerberos::basics::setting_json;
 
+mod certification;
+pub(crate) mod enrolment;
+mod one_key;
+
+pub(crate) use certification::Certifier;
+use one_key::{InAct, Keys};
+
 const LAST_USE: &str = "when a device was last used is a note about the \
                         request, which does not wait for it";
 const ENROLLED_OVER: [(&str, &str); 2] = [("est", "EST"), ("scep", "SCEP")];
@@ -76,6 +83,8 @@ pub(crate) struct Register {
     pub activity: Activity,
     shared: OnceLock<Weak<Shared>>,
     authority: OnceLock<Arc<Authority>>,
+    /// `devices.challenges`, which EST declares: its nonces are rows of it.
+    challenges: OnceLock<RealmMap<Json>>,
 }
 
 /// An act on the register, over a copy of the directory.
@@ -104,6 +113,7 @@ impl Register {
             activity: Activity::default(),
             shared: OnceLock::new(),
             authority: OnceLock::new(),
+            challenges: OnceLock::new(),
         })
     }
 
@@ -117,8 +127,14 @@ impl Register {
 
     /// The certificate authority has started.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn opened(&self, authority: &Arc<Authority>) {
-        if self.authority.set(authority.clone()).is_err() {
+    pub fn opened(
+        &self,
+        authority: &Arc<Authority>,
+        challenges: &RealmMap<Json>,
+    ) {
+        if self.authority.set(authority.clone()).is_err()
+            || self.challenges.set(challenges.clone()).is_err()
+        {
             tracing::debug!("devices: the authority was given already.");
         }
     }
@@ -155,13 +171,14 @@ impl Register {
     // written.
     fn over<T>(
         &self,
+        world: &dyn reg::World,
         tree: &mut Directory,
         realm_id: &str,
         f: impl FnOnce(&mut Acting<'_>) -> T,
     ) -> Option<T> {
         let place = LiveDir::realm_index(tree, realm_id)?;
         Some(f(&mut Acting {
-            world: self,
+            world,
             tree: InTree {
                 directory: tree,
                 realm: place,
@@ -189,14 +206,25 @@ impl Register {
             return Err(unwritten());
         };
         let id = realm::current_id();
-        let once = |dir: &Arc<LiveDir>| {
-            self.over(&mut dir.tree(), &id, |register| f(register))
-                .unwrap_or_else(|| Err(unwritten()))
-        };
-        if in_turn {
-            shared.door.act_in_turn(once, unwritten)
-        } else {
-            shared.door.act(once, unwritten)
+        let mut keys = Keys::of(&shared);
+        loop {
+            let world = InAct {
+                of: self,
+                keys: &keys,
+            };
+            let once = |dir: &Arc<LiveDir>| {
+                self.over(&world, &mut dir.tree(), &id, |register| f(register))
+                    .unwrap_or_else(|| Err(unwritten()))
+            };
+            let done = if in_turn {
+                shared.door.act_in_turn(once, unwritten)
+            } else {
+                shared.door.act(once, unwritten)
+            };
+            // Once for each key it takes, which are few.
+            if !keys.claim()? {
+                return done;
+            }
         }
     }
 
@@ -221,7 +249,7 @@ impl Register {
                 continue;
             };
             let steps = realm::run_sync(one, || {
-                self.over(tree, id, |register| {
+                self.over(self, tree, id, |register| {
                     register.forget_owner(dn, "a directory delete").2
                 })
             });

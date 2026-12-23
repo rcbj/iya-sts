@@ -8,11 +8,10 @@
 //! The register itself is `devices.rs`, which the sign-in service and the
 //! gates ask too.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
-use sts_core::realm_store::RealmMap;
 use sts_credentials::js::{string_or, trim};
 use sts_devices::admin::{self, Reported};
 use sts_devices::model::Device;
@@ -28,12 +27,10 @@ use crate::family::{Family, Opened, Shared};
 
 /// Who acts, where the caller is the management API.
 const VIA: &str = "the management API at /admin-api/devices";
-const PURPOSES: [&str; 3] = ["key", "webauthn", "csr-attestation"];
 
 /// The family.
 pub struct Devices {
     shared: Arc<Shared>,
-    challenges: OnceLock<RealmMap<Json>>,
 }
 
 fn answered(body: Json) -> Answered {
@@ -65,10 +62,7 @@ fn no(of: &Refused, page: bool) -> Answered {
 impl Devices {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
-        Arc::new(Devices {
-            challenges: OnceLock::new(),
-            shared,
-        })
+        Arc::new(Devices { shared })
     }
 
     // A hot path, an accessor: no span.
@@ -339,27 +333,6 @@ impl Devices {
         ])
     }
 
-    /// `describeChallenges()`.
-    fn challenges(&self) -> Json {
-        let now = chrono::Utc::now().timestamp_millis() as f64;
-        let live = self.challenges.get().map_or(0, |held| {
-            held.entries()
-                .iter()
-                .filter(|(_, row)| {
-                    row["expiresAt"].as_f64().is_some_and(|at| at > now)
-                })
-                .count()
-        });
-        json!({
-            "store": "devices.challenges", "perRealm": true,
-            "persisted": true, "live": live,
-            "ttlSeconds":
-                self.register().setting("devices.challengeTtlSeconds"),
-            "max": self.register().setting("devices.maxChallenges"),
-            "purposes": PURPOSES,
-        })
-    }
-
     /// `registrationViewWithStatus()`.
     fn registration(&self, asked: &Asked<'_>) -> Answered {
         let mode = &self.shared.deps.mode;
@@ -371,7 +344,7 @@ impl Devices {
                 accepts_unattested: mode.accepts_unattested_device_keys(),
                 requires_fresh: mode.requires_fresh_key_attestation(),
                 trust_anchors: self.trust_anchors(),
-                challenges: self.challenges(),
+                challenges: register.describe_challenges(),
                 settings: asked.setup.map_or(Json::Null, |setup| {
                     setup.page_settings("/admin/device-registration")
                 }),
@@ -421,10 +394,7 @@ impl Family for Devices {
     }
 
     fn opened(&self, services: &Opened) {
-        self.register().opened(&services.pki);
-        if self.challenges.set(services.challenges.clone()).is_err() {
-            tracing::debug!("devices: the challenges were given already.");
-        }
+        self.register().opened(&services.pki, &services.challenges);
     }
 
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {

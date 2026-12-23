@@ -14,6 +14,7 @@
 
 mod certificates;
 mod claim_locales;
+mod devices;
 mod factors;
 mod gnap;
 mod grants;
@@ -607,6 +608,10 @@ impl AccountPorts for Account {
             "answerDeviceRequest" => self.answer_device(asked),
             "getGnapGrants" => return self.gnap_grants(asked),
             "revokeGnapGrant" => return self.revoke_gnap_grant(asked),
+            "getDevices" => self.devices(asked),
+            "actOnDevices" => self.act_on_devices(asked),
+            "deviceChallenge" => self.device_challenge(asked),
+            "deviceProof" => self.device_proof(asked),
             "getSecurityActivity" => self.security_activity(asked),
             "moveRiscParticipation" => self.move_participation(asked),
             "listSshCertificates" => self.ssh_certificates(asked),

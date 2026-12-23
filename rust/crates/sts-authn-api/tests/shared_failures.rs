@@ -85,6 +85,7 @@ async fn node(
     directory.put("default", e);
     let stack = SignInStack::declare(RuntimeParts {
         devices: None,
+        device_gate: None,
         signals: Arc::new(sts_credentials::ports::NoSignals),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,

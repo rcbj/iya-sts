@@ -828,6 +828,8 @@ pub struct Unconfigured {
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
     /// Who hears of a changed or compromised credential.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
+    /// The realm's rule about devices.
+    pub device_gate: Option<Arc<dyn authn_ports::Gate>>,
 }
 
 impl Unconfigured {
@@ -883,7 +885,8 @@ impl authn_ports::SignInPolicy for Unconfigured {
 
 impl authn_ports::Gate for Unconfigured {
     /// The default policy's two rules about HOW somebody signed in, which
-    /// the named authentication policy sets; no other is asked here.
+    /// the named authentication policy sets, and then the realm's rule about
+    /// devices; no other is asked here.
     fn check(&self, ask: &Json) -> Json {
         let text = |at: &str| ask.pointer(at).and_then(Json::as_str);
         let event = ask.get("authenticationEvent");
@@ -911,11 +914,27 @@ impl authn_ports::Gate for Unconfigured {
                 return no;
             }
         }
+        // The realm's rule about devices, where this is not a keyed door,
+        // which has asked nothing about one yet.
+        let is_deferred = ask.get("deviceDeferred") == Some(&json!(true));
+        if let Some(gate) = self.device_gate.as_ref().filter(|_| !is_deferred) {
+            let mut asked = ask.clone();
+            asked["rolesWaived"] = json!(true);
+            let answer = gate.check(&asked);
+            let is_about_it = answer
+                .get("device")
+                .is_some_and(|device| device.is_object());
+            if answer.get("allowed") == Some(&json!(false)) && is_about_it {
+                return answer;
+            }
+        }
         json!({ "allowed": true, "why": "" })
     }
 
     fn device_requirement(&self) -> Vec<String> {
-        Vec::new()
+        let gate = self.device_gate.as_ref();
+        gate.map(|gate| gate.device_requirement())
+            .unwrap_or_default()
     }
 }
 
@@ -1381,6 +1400,9 @@ pub struct RuntimeParts {
     /// The register of devices, asked which one a sign-in comes from;
     /// `None` recognises none.
     pub devices: Option<Arc<dyn authn_ports::Devices>>,
+    /// Asked whether a session may begin on the device it knows; `None`
+    /// has no rule about one.
+    pub device_gate: Option<Arc<dyn authn_ports::Gate>>,
     /// Who hears of a changed or compromised credential: every door of
     /// this surface says it here.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
@@ -1431,6 +1453,7 @@ impl SignInStack {
             audit: parts.audit.clone(),
             profiles: profiles.clone(),
             signals: parts.signals.clone(),
+            device_gate: parts.device_gate.clone(),
         });
         let credentials = Arc::new(Credentials::new(CredentialsDeps {
             env: env.clone(),

@@ -132,6 +132,12 @@ pub trait World {
     fn now_ms(&self) -> i64;
     /// `credentials.keysOf(username)`.
     fn security_keys(&self, username: &str) -> Vec<Json>;
+    /// Whether an act may give this key to a device: a service of several
+    /// nodes keeps the others from it until the act is written.
+    // Hot path: nothing, here.
+    fn hold_key(&self, _thumbprint: &str) -> Result<(), Refused> {
+        Ok(())
+    }
 }
 
 /// `Number(config.value(key))`.
@@ -1304,6 +1310,7 @@ impl Register<'_> {
     // `keyTaken()`: a key identifies one device.
     fn not_taken(&self, key: &Json) -> Result<(), Refused> {
         let thumbprint = string(&key["thumbprint"]);
+        self.world.hold_key(&thumbprint)?;
         match self.read().by_key(&thumbprint, "") {
             Some(holder) => refused(
                 codes::STS_DEVICE_0005,
