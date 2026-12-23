@@ -267,6 +267,13 @@ const JOBS = [
   // readable. A missing id is refused. `local: true`: the routes
   // are ours. The realms are removed.
   { file: 'sts_agent_session.js',        browser: false, local: true },
+  // SHARED SIGNALS ABOUT AGENTS (#3028). Two applications receive on poll
+  // streams: every event type from its own door reaches the one concerned
+  // and never the other, 150 events all arrive, a partner's signed
+  // compromise suspends the agent, and a realm that tells nobody refuses it
+  // all the same. `local: true`: the types are ours. It listens as the
+  // partner. The realms are removed.
+  { file: 'sts_agent_signals.js',        browser: false, local: true },
   // A STANDING APPROVAL (#3028, section 13): given only with a person's own
   // approval under a policy that allows it, a hundred runs at eight at a
   // time, and what is outside its limits asks. Holds, a new kind of error,
@@ -288,6 +295,12 @@ const JOBS = [
   // pending again outside it, and a derived grant (RFC 9767). `local: true`:
   // the right and the register are ours. The realm is removed.
   { file: 'sts_agent_gnap_approval.js',  browser: false, local: true },
+  // TRANSACTION TOKENS (#3028, section 22): issued to a client bound to an
+  // agent host or named by policy, replaced eight times at the most, and
+  // refused at every door as anything else. The lab's gateway and tool run
+  // on sockets of the job's own. It waits twelve seconds for one to expire.
+  // `local: true`: the token and its rules are ours. The realm is removed.
+  { file: 'sts_agent_txn_token.js',      browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent
@@ -331,6 +344,25 @@ const JOBS = [
   { file: 'sts_agent_token.js',          browser: false, local: true },
   { file: 'sts_agent_gnap.js',           browser: false, local: true },
   { file: 'sts_agent_wstrust.js',        browser: false, local: true },
+  // THE SCIM AGENT RESOURCE (#3028, section 20). Off by default. On, it is
+  // the register's own acts: scim:write alone changes nothing, the owner
+  // changes the one agent, and an agent holding ADMIN_WRITE changes neither
+  // itself nor its owner and sponsor. `local: true`: the resource and its
+  // rule are ours. The realm is removed.
+  { file: 'sts_agent_scim_resource.js',  browser: false, local: true },
+  // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
+  // 20). Issued to the agent, its owner or an administrator; refused by the
+  // Verifier, and by the published status list, once the agent is suspended
+  // or revoked. `local: true`: the types are ours. The realm is removed.
+  { file: 'sts_agent_credential.js',     browser: false, local: true },
+  // AN ASSERTION ABOUT AN AGENT FROM ANOTHER ISSUER (#3028, section 20). With
+  // no platform registered none is accepted, and one about a person never
+  // names a local agent. `local: true`: the registration is ours. The realm
+  // is removed.
+  { file: 'sts_agent_platform.js',       browser: false, local: true },
+  { file: 'sts_agent_idjag.js',          browser: false, local: true },
+  // The same between two realms, one of which trusts the other's keys.
+  { file: 'sts_agent_federation.js',     browser: false, local: true },
   // WHAT AN AGENT MAY DO, BY THE REALM'S POLICY (#3028): AuthZEN questions
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
@@ -3816,6 +3848,9 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // THE SCIM AND THE CREDENTIAL JOB'S REALM (#3028): its people, their
+  // tokens, and applications with a secret. Not a job.
+  'agent_door_kit.js',
   // #3028, section 19: a realm set up for one real MCP gateway, and the tool
   // servers behind it.
   'agent_gateway_kit.js',

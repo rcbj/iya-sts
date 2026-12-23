@@ -1330,6 +1330,12 @@ access-control policy first. **A new attribute of either model is protected, or
 is named as one that only describes** in `tests/agent_admin_faults.js`, which
 fails until one of the two is done.
 
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
 ## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
 
 One entry per relationship; `common/agent_delegations.ts` says what it means.
@@ -4061,6 +4067,11 @@ Product mode only, as the rest of this rule. (A `memberOf` naming that group
 was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
+
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
 
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 

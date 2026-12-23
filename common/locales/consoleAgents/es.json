@@ -30,6 +30,7 @@
   "credentials": "Credenciales",
   "attestations": "Atestaciones",
   "kind": "Tipo",
+  "tenant": "Inquilino (solo carga de trabajo)",
   "ref": "Referencia",
   "status": "Estado",
   "usable": "Utilizable",

@@ -990,6 +990,136 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "name": "Agent Status Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "current_status",
+        "required": true,
+        "what": "The agent's lifecycle now."
+       },
+       {
+        "name": "previous_status",
+        "required": false,
+        "what": "The agent's lifecycle before."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "name": "Agent Ownership Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register.",
+      "offered": true,
+      "members": [
+       {
+        "name": "role",
+        "required": true,
+        "what": "Which responsibility moved."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "name": "Agent Delegation Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "delegation_id",
+        "required": true,
+        "what": "The delegation's id, as the agent's tokens name it."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "name": "Agent Hold Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "hold_id",
+        "required": true,
+        "what": "The hold's id."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "name": "Agent Approval Revoked",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "approval_id",
+        "required": true,
+        "what": "The approval's id."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+      "name": "Agent Runtime Compromised",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows.",
+      "offered": true,
+      "members": [
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -1813,6 +1943,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -1885,6 +2021,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -1919,6 +2061,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -1953,6 +2101,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -2018,6 +2172,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -2072,6 +2232,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -2106,6 +2272,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -2140,6 +2312,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -2205,6 +2383,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2239,6 +2423,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2273,6 +2463,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -2381,6 +2577,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2415,6 +2617,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2449,6 +2657,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -2535,6 +2749,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2569,6 +2789,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2603,6 +2829,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -4656,6 +4888,136 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "name": "Agent Status Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "current_status",
+        "required": true,
+        "what": "The agent's lifecycle now."
+       },
+       {
+        "name": "previous_status",
+        "required": false,
+        "what": "The agent's lifecycle before."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "name": "Agent Ownership Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register.",
+      "offered": true,
+      "members": [
+       {
+        "name": "role",
+        "required": true,
+        "what": "Which responsibility moved."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "name": "Agent Delegation Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "delegation_id",
+        "required": true,
+        "what": "The delegation's id, as the agent's tokens name it."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "name": "Agent Hold Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "hold_id",
+        "required": true,
+        "what": "The hold's id."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "name": "Agent Approval Revoked",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "approval_id",
+        "required": true,
+        "what": "The approval's id."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+      "name": "Agent Runtime Compromised",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows.",
+      "offered": true,
+      "members": [
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -5479,6 +5841,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5551,6 +5919,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5585,6 +5959,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -5619,6 +5999,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -5684,6 +6070,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -5738,6 +6130,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -5772,6 +6170,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -5806,6 +6210,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -5871,6 +6281,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5905,6 +6321,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -5939,6 +6361,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -6047,6 +6475,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -6081,6 +6515,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -6115,6 +6555,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -6201,6 +6647,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -6235,6 +6687,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -6269,6 +6727,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -8322,6 +8786,136 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "name": "Agent Status Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "current_status",
+        "required": true,
+        "what": "The agent's lifecycle now."
+       },
+       {
+        "name": "previous_status",
+        "required": false,
+        "what": "The agent's lifecycle before."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "name": "Agent Ownership Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register.",
+      "offered": true,
+      "members": [
+       {
+        "name": "role",
+        "required": true,
+        "what": "Which responsibility moved."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "name": "Agent Delegation Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "delegation_id",
+        "required": true,
+        "what": "The delegation's id, as the agent's tokens name it."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "name": "Agent Hold Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "hold_id",
+        "required": true,
+        "what": "The hold's id."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "name": "Agent Approval Revoked",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "approval_id",
+        "required": true,
+        "what": "The approval's id."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+      "name": "Agent Runtime Compromised",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows.",
+      "offered": true,
+      "members": [
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -9145,6 +9739,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9217,6 +9817,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9251,6 +9857,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9285,6 +9897,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9350,6 +9968,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -9404,6 +10028,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -9438,6 +10068,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -9472,6 +10108,12 @@
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
       "urn:iya:sts:secevent:event-type:access-request-finished",
+      "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -9537,6 +10179,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9571,6 +10219,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9605,6 +10259,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9713,6 +10373,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9747,6 +10413,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9781,6 +10453,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9867,6 +10545,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9901,6 +10585,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9935,6 +10625,12 @@
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
      "urn:iya:sts:secevent:event-type:access-request-finished",
+     "urn:iya:sts:secevent:event-type:agent-status-changed",
+     "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+     "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+     "urn:iya:sts:secevent:event-type:agent-hold-changed",
+     "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+     "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -12001,6 +12697,136 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+      "name": "Agent Status Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "current_status",
+        "required": true,
+        "what": "The agent's lifecycle now."
+       },
+       {
+        "name": "previous_status",
+        "required": false,
+        "what": "The agent's lifecycle before."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+      "name": "Agent Ownership Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register.",
+      "offered": true,
+      "members": [
+       {
+        "name": "role",
+        "required": true,
+        "what": "Which responsibility moved."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+      "name": "Agent Delegation Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "delegation_id",
+        "required": true,
+        "what": "The delegation's id, as the agent's tokens name it."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+      "name": "Agent Hold Changed",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "hold_id",
+        "required": true,
+        "what": "The hold's id."
+       },
+       {
+        "name": "change",
+        "required": true,
+        "what": "What happened to it."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+      "name": "Agent Approval Revoked",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+      "offered": true,
+      "members": [
+       {
+        "name": "approval_id",
+        "required": true,
+        "what": "The approval's id."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
+      "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+      "name": "Agent Runtime Compromised",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows.",
+      "offered": true,
+      "members": [
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it happened, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -13900,7 +14726,7 @@
    "verdict": {
     "ok": false,
     "errors": [
-     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:access-request-finished, urn:iya:sts:secevent:event-type:announcement."
+     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:access-request-finished, urn:iya:sts:secevent:event-type:agent-status-changed, urn:iya:sts:secevent:event-type:agent-ownership-changed, urn:iya:sts:secevent:event-type:agent-delegation-changed, urn:iya:sts:secevent:event-type:agent-hold-changed, urn:iya:sts:secevent:event-type:agent-approval-revoked, urn:iya:sts:secevent:event-type:agent-runtime-compromised, urn:iya:sts:secevent:event-type:announcement."
     ],
     "warnings": []
    }
@@ -15380,6 +16206,224 @@
   },
   {
    "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+   "name": "Agent Status Changed",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "current_status"
+   ],
+   "members": [
+    {
+     "name": "current_status",
+     "required": true,
+     "type": "enum",
+     "values": [
+      "active",
+      "suspended",
+      "restricted",
+      "expired",
+      "revoked",
+      "terminated"
+     ],
+     "what": "The agent's lifecycle now."
+    },
+    {
+     "name": "previous_status",
+     "required": false,
+     "type": "enum",
+     "values": [
+      "inactive",
+      "active",
+      "suspended",
+      "restricted",
+      "expired",
+      "revoked",
+      "terminated"
+     ],
+     "what": "The agent's lifecycle before."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "current_status": "active",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same."
+  },
+  {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+   "name": "Agent Ownership Changed",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "role"
+   ],
+   "members": [
+    {
+     "name": "role",
+     "required": true,
+     "type": "enum",
+     "values": [
+      "owner",
+      "sponsor"
+     ],
+     "what": "Which responsibility moved."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "role": "owner",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register."
+  },
+  {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+   "name": "Agent Delegation Changed",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "delegation_id",
+    "change"
+   ],
+   "members": [
+    {
+     "name": "delegation_id",
+     "required": true,
+     "type": "string",
+     "what": "The delegation's id, as the agent's tokens name it."
+    },
+    {
+     "name": "change",
+     "required": true,
+     "type": "enum",
+     "values": [
+      "granted",
+      "suspended",
+      "resumed",
+      "revoked"
+     ],
+     "what": "What happened to it."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "delegation_id": "",
+    "change": "granted",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same."
+  },
+  {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+   "name": "Agent Hold Changed",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "hold_id",
+    "change"
+   ],
+   "members": [
+    {
+     "name": "hold_id",
+     "required": true,
+     "type": "string",
+     "what": "The hold's id."
+    },
+    {
+     "name": "change",
+     "required": true,
+     "type": "enum",
+     "values": [
+      "placed",
+      "restored"
+     ],
+     "what": "What happened to it."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "hold_id": "",
+    "change": "placed",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same."
+  },
+  {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+   "name": "Agent Approval Revoked",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "approval_id"
+   ],
+   "members": [
+    {
+     "name": "approval_id",
+     "required": true,
+     "type": "string",
+     "what": "The approval's id."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "approval_id": "",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same."
+  },
+  {
+   "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+   "name": "Agent Runtime Compromised",
+   "family": "sts",
+   "subject": "required",
+   "required": [],
+   "members": [
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it happened, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows."
+  },
+  {
+   "kind": "row",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "name": "Announcement",
    "family": "sts",
@@ -15749,6 +16793,48 @@
   {
    "kind": "transmit",
    "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "ok": true,
    "errors": []
@@ -15973,6 +17059,48 @@
   {
    "kind": "transmit",
    "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "ok": true,
    "errors": []
@@ -16191,6 +17319,48 @@
    "kind": "transmit",
    "mode": "defects",
    "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-status-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-hold-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
    "ok": true,
    "errors": []
   },

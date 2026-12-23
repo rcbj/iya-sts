@@ -132,6 +132,7 @@
   "nav.applications": "應用程式",
   "nav.devices": "裝置",
   "nav.agents": "代理程式",
+  "nav.agent-platforms": "代理平台",
   "nav.hardware-tokens": "硬體權杖",
   "nav.hardware-tokens-settings": "硬體權杖",
   "nav.piv": "PIV",

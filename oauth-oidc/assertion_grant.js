@@ -164,7 +164,7 @@ const personAssertions = require('../common/person_assertions');
 // The names a leaf gives its holder, defined once (#1827).
 const SubjectUrn = require('../common/subject_urn');
 const config = require('../common/config');
-const { log, STS } = require('../common/helpers');
+const { log, STS, isTransactionToken } = require('../common/helpers');
 
 // RFC 7523 section 2.1. One value, spelt once.
 /**
@@ -204,6 +204,7 @@ const GRANT_ERROR = 'invalid_grant';
 const usedAssertions = require('../common/used_assertions');
 // A leaf: the fetched `jwks_uri` key sets (#120).
 const clientJwks = require('./client_jwks');
+const AgentAssertion = require('./agent_assertion');
 
 function skewSeconds() {
   log.debug("Entering skewSeconds().");
@@ -1187,6 +1188,14 @@ async function verify(opts) {
     return { ok: false, errorCode: 'STS-OAUTH-0039', error: GRANT_ERROR,
              description: 'the assertion is not a JWT: ' + e.message };
   }
+  // A Transaction Token names a person and this issuer, and is no
+  // authorization grant, whoever's key signed it (#3028).
+  if (isTransactionToken(jws)) {
+    log.debug('Leaving verify(). A Transaction Token.');
+    return { ok: false, errorCode: 'STS-AGENT-0657', error: GRANT_ERROR,
+             description: 'a Transaction Token is not an authorization ' +
+                          'grant.' };
+  }
   const alg = String((header && header.alg) || '');
   if (alg === 'none') {
     // RFC 7523 section 3 claim 9. Named rather than left to fall out of the
@@ -1206,6 +1215,19 @@ async function verify(opts) {
              description: 'this assertion is signed "' + alg + '" and this ' +
                           'service verifies ' +
                           stsCrypto.JWS_SIGNING_ALGS.join(', ') + '.' };
+  }
+
+  // AN ASSERTION THAT DECLARES ITSELF AN AGENT'S IS NOT THIS PROFILE'S
+  // (#3028). A Workload Authorization Grant and an ID-JAG are verified with
+  // the keys of the registration they name and with nothing else, so neither
+  // is tried against an application's or a certificate's here. With no
+  // registration, neither is accepted. Asked before anything is spent.
+  if (AgentAssertion.kindOf(header && header.typ)) {
+    log.debug('Leaving verify(). An agent grant of no registered platform.');
+    return { ok: false, errorCode: 'STS-AGENT-0600', error: GRANT_ERROR,
+             description: 'No platform registered in this realm issues this ' +
+                          'assertion. An administrator of this realm has to ' +
+                          'register the platform first.' };
   }
 
   const iss = String((unverified && unverified.iss) || '');
@@ -1728,7 +1750,7 @@ async function verify(opts) {
 // is either the assertion's own protocol furniture or something the token
 // endpoint decides for itself — an `exp` copied off an assertion would produce
 // a token that expires when the assertion did, which is a token lifetime set
-// by whoever signed the assertion. The last three say that this service
+// by whoever signed the assertion. The last four say that this service
 // decided a delegation to an agent (#3028), which no assertion can state for
 // it: a resource server and introspection read them as that decision.
 /**
@@ -1736,7 +1758,8 @@ async function verify(opts) {
  */
 const PROTOCOL_CLAIMS = ['iss', 'sub', 'aud', 'exp', 'nbf', 'iat', 'jti',
                          'scope', 'cnf', 'typ', 'azp', 'client_id',
-                         'sts_agent', 'relationshipId', 'situation'];
+                         'sts_agent', 'relationshipId', 'situation',
+                         'sts_origin'];
 
 /**
  * Returns an assertion's claims other than `PROTOCOL_CLAIMS`, to carry onto the

@@ -933,6 +933,259 @@
    ]
   },
   {
+   "id": "urn:ietf:params:scim:schemas:core:2.0:Agent",
+   "name": "Agent",
+   "description": "An agent's identity as represented in a SCIM service.",
+   "attributes": [
+    {
+     "drawn": {
+      "name": "schemas",
+      "type": "reference",
+      "referenceTypes": [
+       "uri"
+      ],
+      "multiValued": true,
+      "description": "",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "always",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": true,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "id",
+      "type": "string",
+      "multiValued": false,
+      "description": "",
+      "required": true,
+      "caseExact": true,
+      "mutability": "readOnly",
+      "returned": "always",
+      "uniqueness": "global"
+     },
+     "direction": "out",
+     "shadow": true,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "meta",
+      "type": "complex",
+      "multiValued": false,
+      "description": "",
+      "required": true,
+      "mutability": "readOnly",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": true,
+     "subAttributes": [
+      {
+       "drawn": {
+        "name": "resourceType",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": true,
+        "caseExact": true,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "both",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "created",
+        "type": "dateTime",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "lastModified",
+        "type": "dateTime",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "location",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "caseExact": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "version",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "caseExact": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      }
+     ]
+    },
+    {
+     "drawn": {
+      "name": "active",
+      "type": "boolean",
+      "multiValued": false,
+      "description": "Whether the agent may act: true while its lifecycle is active or restricted. Setting it true activates a pending agent and resumes a suspended one; setting it false suspends the agent. It never lifts a restriction, and an expired, revoked or terminated agent does not become active again.",
+      "required": true,
+      "mutability": "readWrite",
+      "returned": "default"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "description",
+      "type": "string",
+      "multiValued": false,
+      "description": "The agent's human-readable description.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "displayName",
+      "type": "string",
+      "multiValued": false,
+      "description": "The human-readable name of the agent, suitable for display to end-users.",
+      "required": true,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "agentUserName",
+      "type": "string",
+      "multiValued": false,
+      "description": "A unique identifier for the agent. This service assigns it: it is the agent's id, and a value sent is ignored.",
+      "required": true,
+      "caseExact": false,
+      "mutability": "readOnly",
+      "returned": "default",
+      "uniqueness": "server"
+     },
+     "direction": "out",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "owners",
+      "type": "complex",
+      "multiValued": true,
+      "description": "The responsible party for this agent. A write that does not leave exactly one is refused.",
+      "required": false,
+      "mutability": "readWrite",
+      "returned": "default"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": [
+      {
+       "drawn": {
+        "name": "value",
+        "type": "string",
+        "multiValued": false,
+        "description": "The id of the User or Group that owns this agent, or the distinguished name of an application.",
+        "required": true,
+        "caseExact": false,
+        "mutability": "readWrite",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "both",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "$ref",
+        "type": "reference",
+        "referenceTypes": [
+         "User",
+         "Group"
+        ],
+        "multiValued": false,
+        "description": "The URI of the SCIM resource representing the owner.",
+        "required": false,
+        "caseExact": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      }
+     ]
+    },
+    {
+     "extension": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+     "required": false
+    }
+   ]
+  },
+  {
    "id": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
    "name": "EnterpriseUser",
    "description": "Enterprise User",
@@ -1707,6 +1960,253 @@
        "subAttributes": []
       }
      ]
+    }
+   ]
+  },
+  {
+   "id": "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+   "name": "IyaStsAgent",
+   "description": "What this service's agent register holds beside the Agent schema. A PUT that leaves a member out leaves it as it is; a PATCH removes one.",
+   "attributes": [
+    {
+     "drawn": {
+      "name": "schemas",
+      "type": "reference",
+      "referenceTypes": [
+       "uri"
+      ],
+      "multiValued": true,
+      "description": "",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": true,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "id",
+      "type": "string",
+      "multiValued": false,
+      "description": "",
+      "required": true,
+      "caseExact": true,
+      "mutability": "readOnly",
+      "returned": "always",
+      "uniqueness": "global"
+     },
+     "direction": "out",
+     "shadow": true,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "externalId",
+      "type": "string",
+      "multiValued": false,
+      "description": "",
+      "required": false,
+      "caseExact": true,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": true,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "meta",
+      "type": "complex",
+      "multiValued": false,
+      "description": "",
+      "required": true,
+      "mutability": "readOnly",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": true,
+     "subAttributes": [
+      {
+       "drawn": {
+        "name": "resourceType",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": true,
+        "caseExact": true,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "both",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "created",
+        "type": "dateTime",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "lastModified",
+        "type": "dateTime",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "location",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "caseExact": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      },
+      {
+       "drawn": {
+        "name": "version",
+        "type": "string",
+        "multiValued": false,
+        "description": "",
+        "required": false,
+        "caseExact": false,
+        "mutability": "readOnly",
+        "returned": "default",
+        "uniqueness": "none"
+       },
+       "direction": "out",
+       "shadow": false,
+       "subAttributes": []
+      }
+     ]
+    },
+    {
+     "drawn": {
+      "name": "sponsor",
+      "type": "string",
+      "multiValued": false,
+      "description": "The id of the User or Group that sponsors this agent, or an application's distinguished name. A create needs one.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "operators",
+      "type": "string",
+      "multiValued": true,
+      "description": "The ids of the Users and Groups that operate this agent.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "purpose",
+      "type": "string",
+      "multiValued": false,
+      "description": "What the agent is for.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "expiresAt",
+      "type": "dateTime",
+      "multiValued": false,
+      "description": "When the agent expires.",
+      "required": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "capabilities",
+      "type": "string",
+      "multiValued": true,
+      "description": "What the agent is described as able to do. A description, and no authority.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readWrite",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "both",
+     "shadow": false,
+     "subAttributes": []
+    },
+    {
+     "drawn": {
+      "name": "lifecycleState",
+      "type": "string",
+      "multiValued": false,
+      "description": "The agent's lifecycle, as it stands now.",
+      "required": false,
+      "caseExact": false,
+      "mutability": "readOnly",
+      "returned": "default",
+      "uniqueness": "none"
+     },
+     "direction": "out",
+     "shadow": false,
+     "subAttributes": []
     }
    ]
   }

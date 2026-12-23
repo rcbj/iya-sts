@@ -410,6 +410,41 @@ principal, so a token whose subject is a person is still an agent's.
 
 ---
 
+## THE AGENT RESOURCE (#3028, section 20): `scim_agents.ts`
+
+Off by default (`scim.agents`). `/Agents` is a second DOOR to the register,
+never a second register: every write is `Agents.act()`, so its guards, its
+lifecycle table and its audit rows (`protocol` SCIM, from the principal's door)
+are the ones `/admin-api/agents` has. It is why a `/Users` or `/Groups` write
+of an agent entry stays refused, the section above.
+
+* **`scim:write` is not the authorization; the embedded PDP's answer is.**
+  `callerFor()` states who asks, as `common/agent_administration.ts` describes
+  them, and the realm's access policy decides by the rules `/admin-api` is
+  decided by: ADMIN_WRITE, or an owner or operator by exact DN. It is asked
+  here before the agent is looked up, and by the register about what the
+  write changes. A console reader's read is the management API's question.
+  Only an
+  administrator creates or lists. **Nothing but a Permit permits**, so with
+  `xacml.enforceAccess` off or the policy disabled `/Agents` refuses everybody,
+  administrators included: the console is where that is put right. The register
+  refuses an agent whatever it holds.
+* **DELETE terminates**, and a terminated agent is 404: the entry is the
+  record of what the agent was.
+* **A PATCH acts on what it changed.** The library reads the resource, edits
+  it and writes it whole, so the read is kept as a snapshot and only the
+  difference becomes an act. Without it a rename would also be a sponsor
+  change, which an operator may not make.
+* **`externalId` is out of the published schema** because the register has no
+  place for it (#206's rule).
+* The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
+  draft (checked 2026-12-23). No conformance is claimed.
+
+`tests/agent_scim_resource.js`,
+`tests/protocol/sts_agent_scim_resource.js`.
+
+---
+
 ## THE LAST SECURITY ADMINISTRATOR (#3072, rcbj 2026-12-19)
 
 A Group write through `SecurityRoster.writeWithClaim()`, so a removal from

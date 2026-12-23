@@ -2541,8 +2541,9 @@ const PROSE_ROUTES = ['/admin-api/scim', '/admin-api/scim/monitor'];
 /**
  * The SCIM resource types the monitor counts.
  */
-const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Bulk', 'ServiceProviderConfig',
-                             'ResourceType', 'Schema', 'Self', 'None'];
+const SCIM_RESOURCE_TYPES = ['User', 'Group', 'Agent', 'Bulk',
+                             'ServiceProviderConfig', 'ResourceType', 'Schema',
+                             'Self', 'None'];
 
 // ---------------------------------------------------------------------------
 // THE COUNTERS ARE PER TRUST REALM, AND THEY WERE NOT UNTIL 2026-09-06.
@@ -4804,7 +4805,9 @@ const RESERVED_JWT_CLAIMS = [
   // draft-ietf-oauth-status-list section 6.1's reference (#432): where a
   // resource server checking an access token on its own reads whether it was
   // revoked. A settable one would point every token at a list somebody chose.
-  'status'
+  'status',
+  // Who an agent's work began with at another issuer (#3028).
+  'sts_origin'
 ];
 
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).

@@ -634,6 +634,8 @@ interface AdminApiDeps {
   loadAgentsApi(): typeof import('./agents_api');
   // Directory → Agent delegations' operations (#3028).
   loadAgentDelegationsApi(): typeof import('./agent_delegations_api');
+  // Directory → the platforms whose agent assertions are redeemed (#3028).
+  loadAgentPlatformsApi(): typeof import('./agent_platforms_api');
   // Directory → Agent sessions' operations (#3028). The module
   // exports a route table when it has one. A missing table is no
   // rows, so building this API does not throw.
@@ -986,6 +988,9 @@ class AdminApi {
       },
       loadAgentDelegationsApi: function () {
         return require('./agent_delegations_api');
+      },
+      loadAgentPlatformsApi: function () {
+        return require('./agent_platforms_api');
       },
       loadAgentSessionsApi: function () {
         return require('./agent_sessions_api');
@@ -3401,7 +3406,7 @@ class AdminApi {
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
             loadAgentsApi,
-            loadAgentDelegationsApi,
+            loadAgentDelegationsApi, loadAgentPlatformsApi,
             loadAgentSessionsApi, loadAgentDecisionsApi,
             loadAgentStandingApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
@@ -8998,7 +9003,11 @@ class AdminApi {
           // rejection is a defect here rather than something a request can
           // cause — so it is a 500 naming the message rather than an unhandled
           // rejection that hangs the request.
-          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body)))
+          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body),
+            // What the gate held to admin:security. With no gate, as for
+            // every other act, nobody is asked.
+            { security: !self.tokenRequired() ||
+                        !!(res.locals && res.locals.securityChange) }))
             .then(function (result) {
               if (!result.ok) {
                 errorCodes.mark(res,
@@ -11915,6 +11924,10 @@ class AdminApi {
       // (`mgmt-api/agent_delegations_api.ts`). A relationship is not
       // authority.
       ...loadAgentDelegationsApi().ROUTES,
+      // DIRECTORY → AGENT PLATFORMS (#3028): the outside issuers whose agent
+      // assertions this realm redeems. Every write is a Security
+      // Administrator's (`mgmt-api/agent_platforms_api.ts`).
+      ...loadAgentPlatformsApi().ROUTES,
       // DIRECTORY → AGENT SESSIONS (#3028): the retained sessions,
       // open and terminate (`mgmt-api/agent_sessions_api.ts`). Ending
       // one session does not end its delegation. No route table is
@@ -12858,6 +12871,11 @@ class AdminApi {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      changesStanding: function (given) {
+        log.debug("Entering changesStanding().");
+        log.debug("Leaving changesStanding().");
+        return adminActions.xacmlChangesStanding(given);
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {

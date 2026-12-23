@@ -2391,10 +2391,11 @@ class AdminActions {
    * `{ ok, why }` answer to the `{ ok, errors }` every other resource answers.
    *
    * @param body - the parsed body, whose `action` names the act
+   * @param context - `security`: the door asked for a security administrator
    * @returns `{ ok, errors, why, … }`, or a promise of it
    */
   xacmlAction(body: IyaApi.AdminActionBody<
-    '/admin-api/xacml'>) {
+    '/admin-api/xacml'>, context?: { security?: boolean }) {
     const { log } = this.deps;
     const self = this;
     log.debug('Entering AdminActions.xacmlAction(). action=' + (body ||
@@ -2404,7 +2405,8 @@ class AdminActions {
       return this.refused('STS-ADMIN-0501',
                           { ok: false, errors: [this.noXacml().message] });
     }
-    const answered = xacmlPages.action(body);
+    const answered = xacmlPages.action(body,
+                                       !!context && context.security === true);
     // `issue-pep-certificate` (2026-09-13) answers a PROMISE — a key pair and a
     // certificate are both asynchronous — and every other XACML action answers
     // a result. Settled here rather than by making every action asynchronous,
@@ -2428,6 +2430,21 @@ class AdminActions {
       log.debug('Leaving converted(). ok=' + result.ok);
       return self.refusedBy('STS-ADMIN-0517', result);
     }
+  }
+
+  /**
+   * Whether an XACML act would change a policy that decides standing
+   * approvals (#3028), which only a security administrator may.
+   *
+   * @param body - the parsed body, whose `action` names the act
+   * @returns whether it would; false where there is no XACML module
+   */
+  xacmlChangesStanding(body: Record<string, any>): boolean {
+    const { log } = this.deps;
+    log.debug('Entering AdminActions.xacmlChangesStanding().');
+    const yes = !!xacmlPages && xacmlPages.changesStanding(body) === true;
+    log.debug('Leaving AdminActions.xacmlChangesStanding(). ' + yes);
+    return yes;
   }
 
   /**
@@ -15288,6 +15305,7 @@ export = {
   permissionsAction: slot.forward('permissionsAction'),
   noXacml: slot.forward('noXacml'),
   xacmlAction: slot.forward('xacmlAction'),
+  xacmlChangesStanding: slot.forward('xacmlChangesStanding'),
   USER_FIELD_PREFIX: USER_FIELD_PREFIX,
   userFieldsFrom: slot.forward('userFieldsFrom'),
   truthy: slot.forward('truthy'),

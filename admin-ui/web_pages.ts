@@ -85,6 +85,7 @@ import HardwareTokensPage = require('./web_hardware_tokens');
 import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import AgentsPage = require('./web_agents');
+import AgentPlatformsPage = require('./web_agent_platforms');
 import AgentStandingPage = require('./web_agent_standing');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
@@ -744,6 +745,9 @@ const PAGES: WebPage[] = [
     operation: '/admin-api/devices', render: DevicesPage.render },
   { path: '/admin/agents', title: 'Agents',
     operation: '/admin-api/agents', render: AgentsPage.render },
+  { path: '/admin/agent-platforms', title: 'Agent platforms',
+    operation: '/admin-api/agent-platforms',
+    render: AgentPlatformsPage.render },
   { path: '/admin/agent-standing', title: 'Standing approvals',
     operation: '/admin-api/agent-standing',
     render: AgentStandingPage.render },

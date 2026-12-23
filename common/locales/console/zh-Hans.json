@@ -132,6 +132,7 @@
   "nav.applications": "应用",
   "nav.devices": "设备",
   "nav.agents": "代理",
+  "nav.agent-platforms": "代理平台",
   "nav.hardware-tokens": "硬件令牌",
   "nav.hardware-tokens-settings": "硬件令牌",
   "nav.piv": "PIV",

@@ -51,6 +51,8 @@
 //      read, a stream-updated is recorded, a stateless verification is
 //      acknowledged and verifies nothing, and a session-revoked a policy
 //      initiated ends the session;
+//   Q. an AI agent a partner reports compromised is suspended (#3028), by
+//      either kind of relationship and only from a verified SET;
 //   N. one poll of a stream at a time (GitHub Actions run #493): a poll-now
 //      and the poll job together reach the partner one after the other, and
 //      a stream another process is polling is skipped by the job and waited
@@ -334,7 +336,17 @@ function childMain() {
         compliance.push(id + '=' + status);
       }
     };
+    const stoppedAgents = [];
     const deps = Object.assign(module_.SsfTransmitters.defaultDeps(), {
+      agents: function () {
+        return { compromised: function (id, by) {
+          if (id === 'urn:uuid:unknown') {
+            return { ok: false, errors: ['No such agent.'] };
+          }
+          stoppedAgents.push(by.actor + ' ' + id);
+          return { ok: true, suspended: true };
+        } };
+      },
       fedHttp: function () {
         return fedHttp;
       },
@@ -639,6 +651,41 @@ function childMain() {
          'ssf.actOnSignalsInDevelopment it is observed and revokes nothing',
          JSON.stringify([rowOf(switchedOff.jti).reactions,
                          rowOf(watched.jti).reactions]));
+
+    // --- Q. an agent reported compromised (#3028) ---------------------------
+    const AGENT = 'urn:uuid:0b1f4d5e-1111-4222-8333-444455556666';
+    const agentSet = function (iss, uri) {
+      return set('x', { format: 'complex',
+        agent: { format: 'uri', uri: uri } }, { iss: iss, events: {
+        'urn:iya:sts:secevent:event-type:agent-runtime-compromised': {}
+      } });
+    };
+    const reported = async function (id, claims, broken) {
+      delete claims.events[RISC + 'x'];
+      const text = sign(claims);
+      await rx.receive(federation.get(id),
+        broken ? text.slice(0, -6) + 'AAAAAA' : text, 'push');
+      return (rowOf(claims.jti).reactions || [])[0] || {};
+    };
+    const fromPartner = await reported('partner', agentSet(ISS, AGENT));
+    const fromMdm = await reported('mdm', agentSet('https://mdm.test', AGENT));
+    const forged = await reported('partner', agentSet(ISS, AGENT), true);
+    const nobody = await reported('partner',
+                                  agentSet(ISS, 'urn:uuid:unknown'));
+    config.setOverride('ssf.actOnSignalsInDevelopment', false);
+    const seenOnly = await reported('partner', agentSet(ISS, AGENT));
+    config.setOverride('ssf.actOnSignalsInDevelopment', true);
+    note(JSON.stringify(stoppedAgents) === JSON.stringify([
+      'federation:partner ' + AGENT, 'federation:mdm ' + AGENT]) &&
+         fromPartner.done === true && fromMdm.done === true &&
+         !forged.reaction && nobody.done === false &&
+         /No such agent/.test(nobody.why || '') &&
+         seenOnly.observed === true,
+         'Q1. either kind of partner\'s verified agent-runtime-compromised ' +
+         'suspends the agent it names; an unverified one does nothing, an ' +
+         'unknown agent is said, and development only observes',
+         JSON.stringify([stoppedAgents, fromPartner, fromMdm, forged, nobody,
+                         seenOnly]));
 
     // --- L. what the conformance suite's receiver plans ask (#932) --------
     const cfMade = federation.create({ fedId: 'conf',

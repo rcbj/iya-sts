@@ -80,6 +80,9 @@ function hooks() {
       return group === GROUP && /^stspasswordpolicy$/i.test(attribute)
         ? [NAMED] : [];
     },
+    changesStanding: function (body) {
+      return body.action === 'delete' && body.name === 'agent-approval';
+    },
     fieldsCoveredBy: function (body) {
       return Object.keys(body || {}).filter(function (key) {
         return key.indexOf('field.') === 0;
@@ -151,6 +154,10 @@ function classifier(t) {
   t.equal(kindOf('POST', '/admin/agent-standing/revoke', ''), null,
           'B5. revoking an agent\'s standing approval is Admin Write\'s ' +
           '(#3028)');
+  t.equal(kindOf('POST', '/admin/agent-platforms', 'register'), 'platform',
+          'B6. registering an agent platform is one (#3028)');
+  t.equal(kindOf('GET', '/admin/agent-platforms', ''), null,
+          'B7. and reading the registrations is not');
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',
@@ -296,6 +303,11 @@ function classifier(t) {
           'B31. an application\'s is not');
   t.equal(kindOf('POST', '/admin/xacml', 'save-policy', {}), null,
           'B32. an XACML policy stays Admin Write\'s (rcbj\'s decision)');
+  t.equal(kindOf('POST', '/admin/xacml', 'delete', { name: 'agent-approval' }),
+          'standing', 'B33. but one that decides standing approvals (#3028)');
+  t.equal(kindOf('POST', '/admin/xacml/authzen', 'delete',
+                 { name: 'agent-approval' }), null,
+          'B34. and AuthZEN\'s acts are not XACML\'s');
   log.debug("Leaving classifier().");
 }
 
