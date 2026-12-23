@@ -214,8 +214,13 @@ async function person(name) {
 // session.
 async function readyAgent(name, owner, from, terms) {
   log.debug('Entering readyAgent(). ' + name);
-  const it = await kit.agent(BASE, owner, 'aga-' + name + '-' + STAMP,
-                             name + ' ' + STAMP);
+  const client = 'aga-' + name + '-' + STAMP;
+  await kit.admin(BASE, '/applications/create', { identifier: client,
+    kind: 'oauth2-client', name: client, protocols: ['oauth2'],
+    fields: { oauthClientId: [client], oauthConfidential: 'TRUE',
+              oauthClientSecret: 'Secret-' + kit.stamp() + kit.stamp(),
+              oauthGrantType: ['client_credentials'] } });
+  const it = await kit.agent(BASE, owner, client, name + ' ' + STAMP);
   it.host = (await kit.host(BASE, from, it.client)).id;
   it.delegation = await delegate(from, it, terms);
   it.session = await session(it, it.delegation, API);
