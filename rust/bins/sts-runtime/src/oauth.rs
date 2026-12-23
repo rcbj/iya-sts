@@ -2236,7 +2236,10 @@ impl OAuthStack {
         // A NAMED SERVER'S OWN FAPI PROFILE (#138): in force for its
         // requests, the realm's where it names none.
         let own = self.servers.fapi_of(&id);
-        named::run(id, named::with_fapi(own, handler())).await
+        // Boxed: what handles it is the largest thing here, and each layer
+        // around it would have it once more.
+        let work = Box::pin(handler());
+        named::run(id, named::with_fapi(own, work)).await
     }
 }
 

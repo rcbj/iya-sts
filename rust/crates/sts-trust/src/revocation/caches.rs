@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use sts_cache::{BoundedMap, Counter, Policy};
@@ -159,6 +160,12 @@ impl<T> Drop for Seat<'_, T> {
     }
 }
 
+/// Makes a future on the heap, in a frame that is gone by the time it runs.
+#[inline(never)]
+fn boxed<W: Future>(work: impl FnOnce() -> W) -> Pin<Box<W>> {
+    Box::pin(work())
+}
+
 impl<T: Clone> Flights<T> {
     pub(crate) fn new() -> Flights<T> {
         Flights {
@@ -180,7 +187,9 @@ impl<T: Clone> Flights<T> {
             key,
             cell,
         };
-        let done = seat.cell.get_or_init(work);
+        // On the heap, all of it: a question asks others from in here, one
+        // in the other, and a stack that runs out ends the process.
+        let done = seat.cell.get_or_init(|| boxed(work));
         sts_core::unit::waiting(done).await.clone()
     }
 
