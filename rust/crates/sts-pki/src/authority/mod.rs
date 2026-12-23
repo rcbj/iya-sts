@@ -24,6 +24,7 @@ pub mod catalog;
 pub mod config;
 pub mod crl;
 pub mod hierarchy;
+pub mod key_set;
 pub mod merge;
 pub mod ocsp;
 pub mod revocation;

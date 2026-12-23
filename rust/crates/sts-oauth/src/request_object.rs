@@ -564,7 +564,14 @@ impl RequestObjects {
         let exp = claims
             .get("exp")
             .map(|e| crate::js::to_number(e) as i64)
-            .unwrap_or_else(|| (self.now_s)() + 600);
+            .map(|exp| exp.saturating_add(self.skew()))
+            .unwrap_or_else(|| {
+                (self.now_s)()
+                    + self
+                        .settings
+                        .value_of("oauth2.requestObjectJtiRetentionS")
+                        .as_int()
+            });
         Some((client_id.to_string(), jti, exp))
     }
 
@@ -574,7 +581,7 @@ impl RequestObjects {
         // THE SHARED HISTORY, where the door claimed this object on arrival
         // (`usedAssertions.peek()`'s look, answered by that claim): a row
         // another request or process holds is a replay.
-        if let Some(Err(crate::used_assertions::NotClaimed::Replay(_))) =
+        if let Some(Err(crate::used_assertions::NotClaimed::Replay(existing))) =
             crate::used_assertions::arrival().and_then(|a| a.look(client, jti))
         {
             tracing::warn!(
@@ -583,7 +590,9 @@ impl RequestObjects {
                 client,
                 json!(jti)
             );
-            return Some(refusal(codes::STS_OAUTH_0374, "invalid_request_object", "this request object has been used already. Its `jti` is remembered until the object expires, because a signed request object captured off the wire is a credential for the request inside it until then. Sign a fresh one, with a new `jti`, for each authorization request.".into()));
+            return Some(Self::replayed(&crate::used_assertions::used_as(
+                &existing,
+            )));
         }
         let now = (self.now_s)();
         let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
@@ -595,20 +604,83 @@ impl RequestObjects {
                 client,
                 json!(jti)
             );
-            return Some(refusal(codes::STS_OAUTH_0374, "invalid_request_object", "this request object has been used already. Its `jti` is remembered until the object expires, because a signed request object captured off the wire is a credential for the request inside it until then. Sign a fresh one, with a new `jti`, for each authorization request.".into()));
+            return Some(Self::replayed(""));
         }
         None
     }
 
-    /// `spend(once)`: the `jti` noted when a response is issued on it.
+    /// `spend(once)`: the `jti` used up, BEFORE anything is issued on the
+    /// object: claimed in the shared history (on arrival, or now), so that
+    /// of two responses on one object exactly one is made. A history that
+    /// cannot be asked issues nothing. The refusal carries its status.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn spend(&self, once: &(String, String, i64)) {
-        // Kept in the shared history: the arrival claim is accepted.
-        if let Some(a) = crate::used_assertions::arrival() {
-            let _ = a.take(&once.0, &once.1);
+    pub async fn spend(
+        &self,
+        once: &(String, String, i64),
+        used: Option<&crate::used_assertions::UsedAssertions>,
+    ) -> Result<(), (u16, Refusal)> {
+        use crate::used_assertions::{used_as, ClaimAsk, NotClaimed};
+        let (client, jti, expires) = once;
+        let Some(used) = used else {
+            let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+            return match seen.insert(format!("{} {}", client, jti), *expires) {
+                None => Ok(()),
+                Some(_) => Err((400, Self::replayed(""))),
+            };
+        };
+        let ask = ClaimAsk {
+            format: "jwt".into(),
+            use_: "request-object".into(),
+            issuer: client.clone(),
+            identifier: jti.clone(),
+            expires_at: expires.saturating_mul(1000),
+            client_id: client.clone(),
+            ..ClaimAsk::default()
+        };
+        match used.accept(ask).await {
+            Ok(_) => Ok(()),
+            Err(NotClaimed::Replay(existing)) => {
+                tracing::warn!(
+                    "request_object: client \"{}\" used the request object \
+                     jti {} again; nothing is issued on it.",
+                    client,
+                    json!(jti)
+                );
+                Err((400, Self::replayed(&used_as(&existing))))
+            }
+            Err(NotClaimed::Full { cap, .. }) => {
+                tracing::warn!(
+                    "{}request_object: the used-assertion history for this \
+                     realm is full of unexpired rows \
+                     (oauth2.assertionReplayCacheSize = {}), so a request \
+                     object from \"{}\" is refused rather than a live one \
+                     forgotten.",
+                    sts_core::log::tag(codes::STS_OAUTH_0375),
+                    cap,
+                    client
+                );
+                Err((503, refusal(codes::STS_OAUTH_0375, "temporarily_unavailable", "this authorization server is holding as many unexpired documents as it is configured to remember (oauth2.assertionReplayCacheSize), and it will not forget one that could still be replayed in order to accept this request object. Retry shortly.".into())))
+            }
+            Err(NotClaimed::Store(why)) => {
+                tracing::error!(
+                    "{}request_object: the used-assertion history could not \
+                     record the request object jti {} from \"{}\": {}. \
+                     Nothing is issued on it.",
+                    sts_core::log::tag(codes::STS_OAUTH_0376),
+                    json!(jti),
+                    client,
+                    why
+                );
+                Err((500, refusal(codes::STS_OAUTH_0376, "server_error", "this authorization server could not record that the request object has been used, so it has issued nothing on it.".into())))
+            }
         }
-        let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
-        seen.insert(format!("{} {}", once.0, once.1), once.2);
+    }
+
+    /// `replayDescription(existing)`, refused.
+    fn replayed(earlier: &str) -> Refusal {
+        refusal(codes::STS_OAUTH_0374, "invalid_request_object", format!(
+            "this request object has been used already{}. Its `jti` is remembered until the object expires, because a signed request object captured off the wire is a credential for the request inside it until then. Sign a fresh one, with a new `jti`, for each authorization request.",
+            earlier))
     }
 
     /// `resolve(opts)`: `Ok(None)` for a request that is not JWT-secured.

@@ -370,3 +370,39 @@ fn a_role_lost_before_the_write_does_not_allow_it() {
     let got = ask(&service, "secapp", verb, url, vec![], body, (None, true));
     assert_eq!(got.status, 204, "{}", got.body);
 }
+
+/// Nor is anything written for somebody whose account was disabled after
+/// their credential was checked, whatever they write.
+#[test]
+fn a_caller_disabled_before_the_write_writes_nothing() {
+    let (service, state) = world(&json!({}));
+    let state = || state.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = state().entries.clone();
+    let user = |name: &str| {
+        json!({ "userName": name, "name": { "familyName": "T" },
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"] })
+        .to_string()
+    };
+    let group = |name: &str| {
+        json!({ "displayName": name,
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"] })
+        .to_string()
+    };
+    let asks = [
+        ("POST", "/Users", user("new")),
+        ("PUT", "/Users/id-1", user("alice")),
+        ("DELETE", "/Users/id-1", String::new()),
+        ("POST", "/Groups", group("new")),
+        ("PUT", "/Groups/id-11", group("staff")),
+        ("DELETE", "/Groups/id-11", String::new()),
+    ];
+    for (verb, url, body) in asks {
+        state().is_locked_out = true;
+        state().disabled = false;
+        let more = (None, true);
+        let got = ask(&service, "admin", verb, url, vec![], &body, more);
+        assert_eq!(got.status, 403, "{verb} {url}: {}", got.body);
+        assert!(got.body.contains("was disabled while"), "{}", got.body);
+        assert_eq!(state().entries, before, "{verb} {url}");
+    }
+}

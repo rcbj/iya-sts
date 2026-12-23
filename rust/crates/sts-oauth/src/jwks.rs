@@ -578,12 +578,11 @@ pub fn jwks_body(keys: Vec<Json>) -> String {
         .unwrap_or_else(|_| "{}".to_string())
 }
 
-/// The certificate authority's records as the store holds them: the
-/// realm's hierarchy row and the service's (`keystore.pkiFor()`), over
-/// [`sts_store::key_sets::KeySets`].
+/// The certificate authority's records: the realm's hierarchy row and the
+/// service's (`keystore.pkiFor()`), each read once for the whole document.
 pub struct StoredSources {
-    pub sets: std::sync::Arc<sts_store::key_sets::KeySets>,
-    pub realm: String,
+    pub realm: Option<Json>,
+    pub service: Option<Json>,
     pub now_ms: f64,
 }
 
@@ -594,13 +593,17 @@ impl CertificateSources for StoredSources {
         slot: &str,
         kid: &str,
     ) -> Option<(String, Vec<String>)> {
-        self.sets
-            .published_certificate_for(&self.realm, use_case, slot, kid)
+        sts_store::key_sets::published_in(
+            self.realm.as_ref()?,
+            use_case,
+            slot,
+            kid,
+        )
     }
 
     fn service_root_pem(&self) -> Option<String> {
-        self.sets
-            .pki_row("*service")?
+        self.service
+            .as_ref()?
             .pointer("/root/certificatePem")?
             .as_str()
             .map(str::to_string)
@@ -611,7 +614,7 @@ impl CertificateSources for StoredSources {
     /// signer's AKP key is not read here yet (its SPKI decoding is
     /// `pqcX509.decodeSpki()`), so such a signer publishes no key.
     fn pinned_signers(&self, use_case: &str) -> Vec<PinnedSigner> {
-        let Some(row) = self.sets.pki_row(&self.realm) else {
+        let Some(row) = &self.realm else {
             return Vec::new();
         };
         let mut out = Vec::new();

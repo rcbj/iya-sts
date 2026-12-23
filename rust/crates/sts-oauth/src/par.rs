@@ -262,7 +262,7 @@ impl PushedRequests {
         }
         let now = (self.now_ms)();
         let key = Self::key_of(uri);
-        let Some(mut record) = self.store.get(&key) else {
+        let Some(record) = self.store.get(&key) else {
             return Err(refused(
                 codes::STS_OAUTH_0410,
                 "the request_uri is not one this authorization server \
@@ -326,9 +326,10 @@ impl PushedRequests {
                 ),
             ));
         }
-        let reads = crate::js::to_number(&record["reads"]) as i64 + 1;
-        record["reads"] = json!(reads);
-        self.store.set(&key, record.clone());
+        // READ, AND NOT WRITTEN: Node counts each read on the row here. Two
+        // requests on one request_uri would then both change a row that only
+        // the winner of its claim may, and in a unit of work the one that
+        // commits second is rolled back. The count is moved by `spend()`.
         let flag = |name: &str| record.get(name) == Some(&Json::Bool(true));
         Ok(Resolved {
             params: record
@@ -362,6 +363,8 @@ impl PushedRequests {
             return false;
         }
         record["spentAt"] = json!((self.now_ms)() as i64);
+        let reads = crate::js::to_number(&record["reads"]) as i64 + 1;
+        record["reads"] = json!(reads);
         self.store.set(&key, record);
         true
     }

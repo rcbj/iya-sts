@@ -57,6 +57,9 @@
 mod admin_api;
 mod admin_families;
 mod admin_node;
+mod assertion_keys;
+#[cfg(test)]
+mod assertion_keys_tests;
 mod certificates;
 mod family;
 mod family_gate;
@@ -69,6 +72,7 @@ mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod identity_funnel;
+mod key_certification;
 mod ldap_listener;
 mod listener;
 mod listeners;
@@ -421,6 +425,9 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     stack
         .saml
         .set_back_channel(crate::saml::back_channel_of(&listeners));
+    if stack.listeners.set(listeners.clone()).is_err() {
+        tracing::debug!("tls: the listeners were already handed over.");
+    }
     check_every_policy(&settings, &listeners);
     // 5.
     let custom = match sts_tls::definitions::service_listeners(&settings) {

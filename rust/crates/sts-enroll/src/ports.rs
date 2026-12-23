@@ -149,18 +149,20 @@ pub trait IssuanceGate: Send + Sync {
     fn certificate_allowed(&self, application: &str, family: &str) -> bool;
 }
 
-/// `CertificateTrust.fields('enrollment-credential', ...)`: what paranoid
-/// PKI mode asks of a certificate's own fields, which is nothing where the
-/// mode is off. The refusal is its code and its sentence.
+/// The certificate trust door (`CertificateTrust`), under
+/// `enrollment-credential`. The refusal is its code and its sentence.
 pub trait CertificateFields: Send + Sync {
-    /// A certificate presented as a credential; `scep` for the signer of a
-    /// SCEP message, whose key signs and encrypts.
+    /// `realmLeaf()`: a certificate presented as a credential verifies to
+    /// THIS realm's authority with revocation read, and its fields pass
+    /// where paranoid PKI mode asks them; `scep` for the signer of a SCEP
+    /// message, whose key signs and encrypts.
     fn credential(
         &self,
         der: &[u8],
         scep: bool,
     ) -> Result<(), CertificateRefused>;
-    /// The signer of any SCEP message, which may be self-signed.
+    /// The signer of any SCEP message, which may be self-signed: `fields()`
+    /// alone, which asks nothing where paranoid PKI mode is off.
     fn signer(&self, der: &[u8]) -> Result<(), CertificateRefused>;
 }
 

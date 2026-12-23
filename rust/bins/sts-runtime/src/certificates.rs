@@ -40,6 +40,28 @@ impl ListenerMaterial {
         self.branch.as_ref().map(|b| b.root_pem().to_string())
     }
 
+    /// `listenerChainPem()`: the leaves first, a reader looking for the
+    /// server's certificate taking the first; then each issuer once; then
+    /// the anchors. A supplied certificate brings its own anchor or none,
+    /// and is never said to be under this service's Root.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn published_pem(&self) -> String {
+        let leaves = self.certificates.iter().map(|one| &one.cert_pem);
+        let issuers = self.certificates.iter().flat_map(|one| &one.chain_pem);
+        let anchors = self
+            .certificates
+            .iter()
+            .filter_map(|c| c.anchor_pem.as_ref());
+        let mut out: Vec<&str> = Vec::new();
+        for pem in leaves.chain(issuers).chain(anchors) {
+            let pem = pem.trim();
+            if !out.contains(&pem) {
+                out.push(pem);
+            }
+        }
+        out.iter().map(|pem| format!("{pem}\n")).collect()
+    }
+
     /// `certificateProvenance()`'s phrase.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn provenance(&self) -> &'static str {

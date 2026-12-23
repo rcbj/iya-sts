@@ -111,6 +111,10 @@ pub trait Connection: Send + Sync {
     /// The client certificate on it, as `common/tls_client_certificates`
     /// and the revocation check answer about it.
     fn certificate(&self) -> Certificate;
+    /// The same certificate as it was presented, DER, whether or not an
+    /// anchor verified it: an access token is bound to a certificate and not
+    /// to who issued it (RFC 8705 section 3).
+    fn presented_certificate(&self) -> Option<&[u8]>;
 }
 
 /// What a client certificate came to.
@@ -1947,11 +1951,14 @@ impl Turnstile<'_> {
         }
         if entry.is_none() {
             let dn = directory
-                .create_person(&NewPerson {
-                    user_name: name,
-                    invent: true,
-                    by: None,
-                })
+                .create_person(
+                    &NewPerson {
+                        user_name: name,
+                        invent: true,
+                        by: None,
+                    },
+                    &|| true,
+                )
                 .map_err(|e| {
                     refusal(
                         if e.existing { 409 } else { 400 },
