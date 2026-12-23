@@ -3144,7 +3144,7 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(existing);
     if (ended) {
       log.debug("Leaving GnapGrants.deriveToken(). " + ended.why);
-      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
         : 'STS-GNAP-0733', 'the existing access token is not ' +
           'active at this authorization server: ' + ended.why + ' (RFC 9767 ' +
           'section 4).', 'invalid_request');
@@ -5392,7 +5392,7 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+      return this.refusal(/^STS-AGENT-/.test(ended.code || '') ? ended.code
         : 'STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
     }

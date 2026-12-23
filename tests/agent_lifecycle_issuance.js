@@ -102,7 +102,8 @@ function clientFor(agent, clientId, ownerDn) {
 function grantBody(from, to, sponsor, extra) {
   log.debug('Entering grantBody().');
   const body = Object.assign({ delegator: from, delegate: to,
-    sponsor: sponsor, scopes: [SCOPE], heldScopes: [SCOPE],
+    sponsor: sponsor,
+    operations: ['read'], scopes: [SCOPE], heldScopes: [SCOPE],
     audiences: [AUDIENCE], expiresAt: FUTURE }, extra || {});
   log.debug('Leaving grantBody().');
   return body;

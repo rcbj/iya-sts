@@ -61,7 +61,8 @@ function agent(t, owner, name) {
 function delegate(t, from, to, sponsor, more) {
   log.debug('Entering delegate().');
   const made = delegations.grant(Object.assign({ delegator: from,
-    delegate: to, sponsor: sponsor, expiresAt: FUTURE, scopes: [],
+    delegate: to, sponsor: sponsor, expiresAt: FUTURE,
+    operations: ['read'], scopes: [],
     heldScopes: [], audiences: [AUDIENCE], approval: 'ciba' }, more || {}));
   t.check(made && made.ok === true, 'fixture: ' + from + ' to ' + to,
           JSON.stringify(made));
