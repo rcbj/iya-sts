@@ -20922,6 +20922,11 @@ async function zcapVerifyDelegation(doc, options) {
   log.debug("Entering zcapVerifyDelegation(). " + o.cryptosuite);
   let result;
   try {
+    // Before the library reads it: the capability is the presenter's.
+    const tooLarge = doorKeys.jsonldProblem(doc);
+    if (tooLarge) {
+      throw new Error(tooLarge);
+    }
     const lib = await zcapLibraries();
     let verifyOptions;
     if (o.cryptosuite === ZCAP_LEGACY_SUITE) {
@@ -28196,6 +28201,8 @@ module.exports = {
   jsonldToRdf: doorKeys.jsonldToRdf,
   jsonldExpand: doorKeys.jsonldExpand,
   jsonldCompact: doorKeys.jsonldCompact,
+  jsonldProblem: doorKeys.jsonldProblem,
+  jsonldDropped: doorKeys.jsonldDropped,
   verifySignedDataObject: doorKeys.verifySignedDataObject,
   verifyPkijsCertificateChain: verifyPkijsCertificateChain,
   // #2647 P4: the key-encryption key (crypto_impl/door_kek.js).

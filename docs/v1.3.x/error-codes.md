@@ -4609,6 +4609,9 @@ Raised from: oid4vc/.
 | `STS-VC-0201` | A proof of possession carried private key material in its header's jwk. | invalid_proof (HTTP 400) |
 | `STS-VC-0202` | A Deferred Credential Request named a transaction that belongs to another access token's person or client. | invalid_transaction_id (HTTP 400) |
 | `STS-VC-0203` | The cluster claim store could not be asked whether a deferred credential was already collected, so it was not issued. | server_error (HTTP 503) |
+| `STS-VC-0204` | A JSON-LD document had more values, nesting, text or proofs than this service processes, so it was refused before it was read. | the caller's own refusal of a document or proof |
+| `STS-VC-0205` | A member of a JSON-LD document refers to nothing under its context. A signature would not have covered it, so the document was neither signed nor accepted. | the caller's own refusal of a document or proof |
+| `STS-VC-0206` | A BBS proof was about more messages than any credential issued here has, so it was refused before any of it was computed. | the presentation is refused |
 
 ## STS-SSF
 

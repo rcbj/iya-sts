@@ -2155,6 +2155,31 @@ byte for byte its Appendix vector — `tests/vc_rdfc_suites.js`), not with
 the Digital Bazaar library the suite derives with, so the two check each
 other (`vendored/bbs2023.js`'s argument, made again).
 
+**A SIGNATURE COVERS THE WHOLE DOCUMENT, OR THERE IS NONE (2026-12-22).**
+Two ways it did not:
+
+* The selective-disclosure steps replaced blank node labels anywhere in an
+  N-Quad's LINE, literals included, as a plain `/_:\S+/` does. A claim of
+  `code _:alpha` was signed as `code _:undefined`, and a holder could disclose
+  `code _:beta` under the same proof, in `ecdsa-sd-2023` and `bbs-2023` alike.
+  `vc_ecdsa_sd.ts`'s `LABELS` and `SKOLEMS` match a literal and an IRI first
+  and hand them back, and a label the map does not name is an error.
+* A `@vocab` value that expands to nothing (`@something`, a term the context
+  sets to null) is dropped by the conversion to RDF and passes safe mode.
+  `VcJsonLd.expand()` refuses it (STS-VC-0205) and `canonize()` works from
+  that expansion, so signing and verifying agree. A JSON `null` is still
+  dropped, as JSON-LD defines it.
+
+**AND CHECKING ONE HAS A LIMIT**, because all of it runs on the thread that
+serves everybody, before the signature is known to be good:
+`common/crypto_impl/jsonld_bounds.js` bounds a document's values, depth and
+text (STS-VC-0204), `MAX_PROOFS` a set, and `bbs2023.js`'s `proofProblem()`
+the messages a BBS proof claims to be about (STS-VC-0206), at over 2 ms each.
+Issuing holds to the same bounds. The array of mandatory indexes is read into
+a `Set` for the same reason. `ecdsa-sd-2023` signs for itself, so it asks the
+realm's `vc.cryptosuites` and `vc.acceptedCryptosuites` itself too.
+`tests/vc_signed_whole.js`.
+
 **WHO SIGNED IT IS A WARNING, NOT A REFUSAL, AT THIS VERIFIER.**
 Verification is that every proof verifies against a key its method's
 controller authorizes (Data Integrity); whether that controller is the

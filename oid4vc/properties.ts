@@ -47,6 +47,8 @@ class Oid4vcProperties {
   static readonly MAX_ISSUED = 4096;
   // oid4vc/vc_issued.ts
   static readonly MAX_PER_ROW = 64;
+  // oid4vc/vc_data_integrity.ts: the proofs of one document's set.
+  static readonly MAX_PROOFS = 32;
   // oid4vc/vc_issuer.ts
   static readonly VCI_NONCE_TTL_MS = 5 * 60 * 1000;
   // oid4vc/vc_mdoc.ts
