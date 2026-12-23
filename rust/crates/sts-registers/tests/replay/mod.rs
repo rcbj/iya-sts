@@ -767,3 +767,51 @@ impl RosterClaims for Replay {
     }
     fn release(&self, _handle: &str) {}
 }
+
+/// The attribute acts are held to Node over HTTP: no vector replays one.
+pub struct NoEditing;
+
+impl sts_registers::people::editor::PersonEditing for NoEditing {
+    fn locate(
+        &self,
+        _: &str,
+    ) -> Option<sts_registers::people::editor::EditedPerson> {
+        None
+    }
+    fn rows(&self) -> Vec<sts_registers::persona::EditableRow> {
+        Vec::new()
+    }
+    fn holder_refusal(
+        &self,
+        _: &str,
+        _: &sts_registers::people::editor::EditedPerson,
+    ) -> Option<PolicyRefusal> {
+        None
+    }
+    fn edit_refusal(
+        &self,
+        _: &serde_json::Map<String, Value>,
+        _: &serde_json::Map<String, Value>,
+        _: &serde_json::Map<String, Value>,
+    ) -> Option<String> {
+        None
+    }
+    fn stored_form(&self, _: &str, value: &str) -> String {
+        value.to_string()
+    }
+    fn value_refusal(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[String],
+    ) -> Option<PolicyRefusal> {
+        None
+    }
+    fn write(
+        &self,
+        _: &str,
+        _: &[(String, Vec<String>)],
+    ) -> Result<bool, PolicyRefusal> {
+        Ok(false)
+    }
+}

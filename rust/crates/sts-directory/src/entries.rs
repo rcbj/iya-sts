@@ -33,6 +33,7 @@ use sts_store::codec::{certificate_digests_of, CERTIFICATE_ATTRIBUTES};
 
 use crate::directory::Directory;
 use crate::entry::{Entry, EntryExt};
+use crate::identity_values::{binding_value_of, card_uuid_of};
 
 /// What a value is looked up as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,9 +94,14 @@ pub enum Field {
     AssertionIssuer,
     /// `true` for an entry whose `stsServiceAccount` is TRUE.
     ServiceAccount,
+    /// A card's UUID (`stsPivCardUuid`), in its canonical form.
+    CardUuid,
+    /// A certificate sign-in binding (`stsCertificateBinding`), in its
+    /// canonical form.
+    CertificateBinding,
 }
 
-const FIELDS: usize = 20;
+const FIELDS: usize = 22;
 
 /// The attribute [`Field::DecryptionKey`] files.
 const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
@@ -328,6 +334,14 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     }
     if Directory::is_service_account(&entry.attributes) {
         put(Field::ServiceAccount, "true".to_string());
+    }
+    let cards = entry.values("stspivcarduuid").iter();
+    for one in cards.filter_map(|v| card_uuid_of(v)) {
+        put(Field::CardUuid, one);
+    }
+    let bindings = entry.values("stscertificatebinding").iter();
+    for one in bindings.filter_map(|v| binding_value_of(v)) {
+        put(Field::CertificateBinding, one);
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));

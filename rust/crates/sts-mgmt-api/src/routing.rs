@@ -122,6 +122,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddServiceAccountOwner
         | Operation::RemoveServiceAccountOwner
         | Operation::SetServiceAccountDestination
+        | Operation::SetUserAttribute
+        | Operation::AddUserAttributeValue
+        | Operation::RemoveUserAttributeValue
+        | Operation::UpdateUserFields
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserSecurityKey

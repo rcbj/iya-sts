@@ -1150,7 +1150,12 @@ impl PersonWriter {
             // the catalogue and the editor's rows (STS-LDAP-0047, 0106).
             let supplied = match sts_registers::persona::person_attributes_from(
                 &options["attributes"],
-                &sts_registers::persona::EditableRow::of_realm(&tree, r),
+                &crate::family_policy::PolicyReads::within(
+                    &tree,
+                    &self.dir.settings,
+                    &self.mode,
+                )
+                .editable_rows(&realm::current_id()),
             ) {
                 Ok(s) => s,
                 Err((code, value)) => {
@@ -2285,6 +2290,19 @@ impl SetupPorts for Setup {
         let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
         self.families.application_credentials(row, max)
     }
+    fn application_roles(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        let required = match &row["fields"]["appRequiredRole"] {
+            Json::Null => Vec::new(),
+            Json::Array(all) => all.clone(),
+            one => vec![one.clone()],
+        };
+        let required: Vec<String> = required
+            .iter()
+            .filter_map(|one| one.as_str().map(str::to_string))
+            .collect();
+        Some(self.views.roles.of_application(identifier, &required))
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
@@ -2537,6 +2555,11 @@ impl Registers {
             }),
             effects.clone(),
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: dir.tree.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         effects.of(&apps);
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
@@ -2848,6 +2871,14 @@ impl AdminStack {
                 service_accounts: service_accounts.clone(),
                 signals: Arc::new(parts.signals.clone()),
                 mailer: Arc::new(NoMailer),
+                editing: Arc::new(crate::person_editing::Editing {
+                    dir: dir.clone(),
+                    policies: crate::family_policy::PersonAttributes::new(
+                        dir.clone(),
+                        settings.clone(),
+                        mode.clone(),
+                    ),
+                }),
                 mode: Arc::new(RegMode {
                     mode: mode.clone(),
                     registry: parts.registry.clone(),

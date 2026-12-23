@@ -76,10 +76,6 @@ macro_rules! not_yet_ported {
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
-        | Operation::SetUserAttribute
-        | Operation::AddUserAttributeValue
-        | Operation::RemoveUserAttributeValue
-        | Operation::UpdateUserFields
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor

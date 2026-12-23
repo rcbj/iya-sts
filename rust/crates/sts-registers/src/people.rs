@@ -34,6 +34,8 @@ use crate::js;
 use crate::outcome::Outcome;
 use crate::port::*;
 
+#[path = "people_editor.rs"]
+pub mod editor;
 #[path = "people_factors.rs"]
 mod factors;
 #[path = "people_resets.rs"]
@@ -531,6 +533,7 @@ pub struct PeopleDeps {
     pub service_accounts: Arc<dyn ServiceAccounts>,
     pub signals: Arc<dyn AccountSignals>,
     pub mailer: Arc<dyn LinkMailer>,
+    pub editing: Arc<dyn editor::PersonEditing>,
     pub mode: Arc<dyn Mode>,
     pub audit: Arc<dyn Audit>,
 }
@@ -560,7 +563,8 @@ impl People {
         let action = js::or_empty(body.get("action"));
         let done = self
             .factor_act(&action, body, via, actor)
-            .or_else(|| self.service_account_act(&action, body, via, actor));
+            .or_else(|| self.service_account_act(&action, body, via, actor))
+            .or_else(|| self.attribute_act(&action, body, via, actor));
         if done.is_some() {
             return done;
         }

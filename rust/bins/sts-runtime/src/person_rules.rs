@@ -36,7 +36,7 @@ pub struct RealmRules {
     pub mode: Arc<Mode>,
 }
 
-fn object_of(attributes: &Attributes) -> Map<String, Json> {
+pub(crate) fn object_of(attributes: &Attributes) -> Map<String, Json> {
     let held = attributes.iter();
     held.map(|(k, v)| (k.clone(), Json::from(v.clone())))
         .collect()

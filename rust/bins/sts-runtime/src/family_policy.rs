@@ -26,6 +26,7 @@ use sts_policy::ports::{
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
     RegistrationRows, WriteOutcome,
 };
+use sts_registers::persona::EditableRow;
 use sts_registers::port::Settings as _;
 
 use crate::admin_api::{groups_of_user, LiveDir, RegSettings};
@@ -56,6 +57,8 @@ fn ou_of(container: Container) -> Option<&'static str> {
         Container::AttributeDefinitions => Some("attributeDefinitions"),
         Container::Password => Some("passwordPolicies"),
         Container::Locale => Some("localePolicies"),
+        Container::Passkey => Some("passkeyPolicies"),
+        Container::PostLogin => Some("postLoginPolicies"),
         Container::ServiceAccount => Some("serviceAccountPolicies"),
         _ => None,
     }
@@ -97,6 +100,31 @@ impl<'a> PolicyReads<'a> {
         ServiceAccountPolicy::new(self.ports())
     }
 
+    /// `definitions()`: the realm's custom attributes.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn definitions(&self, realm: &str) -> Vec<Definition> {
+        AttributePolicy::new(self.ports()).definitions(realm)
+    }
+
+    /// The policies of a kind an application may name, in the order its
+    /// register lists them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn names_of(&self, kind: &str, realm: &str) -> Vec<String> {
+        let listed = match kind {
+            "authn" => {
+                let named = AuthnPolicy::new(self.ports()).named(realm);
+                return named.into_iter().map(|p| p.name).collect();
+            }
+            "passkey" => PasskeyPolicy::new(self.ports()).list(realm),
+            "locale" => LocalePolicy::new(self.ports()).list(realm),
+            "password" => PasswordPolicy::new(self.ports()).list(realm),
+            "post_login" => PostLoginPolicy::new(self.ports()).list(realm),
+            _ => Vec::new(),
+        };
+        let names = listed.iter().filter_map(|one| one["name"].as_str());
+        names.map(str::to_lowercase).collect()
+    }
+
     /// `requiresOwner(profileForReference(reference, holder))`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn requires_owner(
@@ -127,6 +155,39 @@ impl<'a> PolicyReads<'a> {
         } else {
             String::new()
         }
+    }
+
+    /// What of the editor's rows is the realm's: its own attributes, and the
+    /// policies a person may name, as there are now.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn editable_rows(&self, realm: &str) -> Vec<EditableRow> {
+        let mut rows = self.with(|t| {
+            LiveDir::realm_index(t, realm)
+                .map(|r| EditableRow::of_realm(t, r))
+                .unwrap_or_default()
+        });
+        let kinds = [
+            (
+                "stsServiceAccountPolicy",
+                self.service_accounts().list(realm),
+            ),
+            (
+                "stsAttributePolicy",
+                AttributePolicy::new(self.ports()).list(realm),
+            ),
+        ];
+        for (name, held) in kinds {
+            let mut choices = vec!["default".to_string()];
+            for one in &held {
+                let named = one["name"].as_str().unwrap_or("");
+                let named = named.trim().to_lowercase();
+                if !named.is_empty() && !choices.contains(&named) {
+                    choices.push(named);
+                }
+            }
+            rows.push(EditableRow::reference(name, choices));
+        }
+        rows
     }
 
     /// `createRefusal()`: the sentence, where a new person is incomplete.
@@ -442,8 +503,7 @@ impl PersonAttributes {
     /// `definitions()`: the realm's custom attributes.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn definitions(&self) -> Vec<Definition> {
-        let reads = self.reads();
-        AttributePolicy::new(reads.ports()).definitions(&realm::current_id())
+        self.reads().definitions(&realm::current_id())
     }
 
     /// `required()`, where the realm enforces it.
@@ -482,6 +542,24 @@ impl PersonAttributes {
         said(&kind.edit_refusal(&id, before, after, Some(&about)))
     }
 
+    /// `editRefusal()` of one attribute, where `whole` is the entry as the
+    /// edit leaves it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn edit_refusal_of(
+        &self,
+        before: &Object,
+        after: &Object,
+        whole: &Object,
+    ) -> Option<String> {
+        let reads = self.reads();
+        let kind = AttributePolicy::new(reads.ports());
+        let uid = whole.get("uid").and_then(|v| v[0].as_str());
+        let uid = uid.unwrap_or_default();
+        let about = subject(uid, whole);
+        let id = realm::current_id();
+        said(&kind.edit_refusal(&id, before, after, Some(&about)))
+    }
+
     /// `personEditor.checkCreateValues()`: the values as they are stored, or
     /// why one is not a value of the attribute.
     #[tracing::instrument(level = "debug", skip(self, values))]
@@ -490,12 +568,8 @@ impl PersonAttributes {
         name: &str,
         values: &[String],
     ) -> Result<Vec<String>, String> {
-        use sts_registers::persona::{check_create_values, EditableRow};
-        let custom: Vec<EditableRow> = self
-            .definitions()
-            .iter()
-            .map(|d| EditableRow::custom(&d.name, &d.syntax, d.multi))
-            .collect();
+        use sts_registers::persona::check_create_values;
+        let custom = self.reads().editable_rows(&realm::current_id());
         let Some(checked) = check_create_values(name, values, &custom) else {
             return Err(format!("{name} is not an attribute of this realm."));
         };

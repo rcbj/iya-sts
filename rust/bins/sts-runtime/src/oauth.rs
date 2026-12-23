@@ -900,6 +900,11 @@ impl OAuthStack {
                 gnap.clone(),
             ),
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: directory.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =
             Arc::new(RegisterClients {

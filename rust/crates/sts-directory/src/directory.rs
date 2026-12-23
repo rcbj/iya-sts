@@ -168,7 +168,7 @@ const MAX_OWNERS: usize = 25;
 
 const SASL_MECHANISMS: &[&str] = &["EXTERNAL"];
 
-const DESCRIPTION_OPERATOR_CODE: &str =
+pub(crate) const DESCRIPTION_OPERATOR_CODE: &str =
     "A description cannot carry an operator error code. Those codes are \
 recorded, and a description is stored text that this service would send back.";
 
@@ -394,7 +394,7 @@ fn credential_door(ty: &str) -> &'static str {
 }
 
 // `STS-[A-Z]+-[0-9]{4}` in a value.
-fn carries_operator_code(value: &str) -> bool {
+pub(crate) fn carries_operator_code(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut i = 0;
     while let Some(at) = value[i..].find("STS-") {
@@ -1250,6 +1250,15 @@ impl Directory {
                 .attributes
                 .insert(name.to_lowercase(), values.clone());
         }
+        if let Some((code, why)) =
+            self.identity_value_refusal(r, dn, &mut stored.attributes)
+        {
+            return Err(LdapError::new(
+                "ConstraintViolationError",
+                why,
+                Some(code),
+            ));
+        }
         stored
             .attributes
             .insert("createtimestamp".to_string(), vec![now.clone()]);
@@ -1984,7 +1993,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         let history: Vec<String> =
             previous.get("pwdhistory").cloned().unwrap_or_default();
         match self.rules.prepare_password(
-            &Self::username_of_dn(&dn),
+            &Self::username_of_dn(dn),
             &value,
             had.as_deref().unwrap_or(""),
             &history,
@@ -2902,6 +2911,16 @@ account",
                     ));
                 }
             }
+        }
+        if let Some((code, why)) =
+            self.identity_value_refusal(r, &stored.dn, &mut working)
+        {
+            return Err(self.refuse(
+                Some(code),
+                format!("a modify of {dn} was refused: {why}"),
+                LdapError::new("ConstraintViolationError", why, None),
+                &dn,
+            ));
         }
         // A PROTECTED FIELD (#2971), on the changes as applied: an add of a
         // value already held changes nothing and is not refused.

@@ -94,6 +94,7 @@ mod listeners;
 mod live_copy;
 mod oauth;
 mod outbound;
+mod person_editing;
 mod person_rules;
 #[cfg(test)]
 mod person_rules_tests;
@@ -112,6 +113,7 @@ mod threads;
 mod trust;
 #[cfg(test)]
 mod unit_tests;
+mod value_sources;
 mod who;
 
 use std::collections::HashMap;
