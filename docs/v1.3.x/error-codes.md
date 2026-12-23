@@ -5639,6 +5639,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0629` | A platform's assertion was refused because another request is making its agent (#3028). | — |
 | `STS-AGENT-0630` | A platform's assertion was refused because its agent could not be made (#3028). | — |
 | `STS-AGENT-0631` | A platform's assertion was refused because the request names authorization_details (#3028). | — |
+| `STS-AGENT-0632` | A WS-Trust request was refused because the JWT it presents is of work that began at another issuer (#3028). | — |
 
 ## STS-HWTOKEN
 

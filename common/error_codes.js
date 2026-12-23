@@ -26927,6 +26927,10 @@ const CODES = [
     summary: 'A platform\'s assertion was refused because the request ' +
       'names authorization_details (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0632',
+    summary: 'A WS-Trust request was refused because the JWT it presents is ' +
+      'of work that began at another issuer (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

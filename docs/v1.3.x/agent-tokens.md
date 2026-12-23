@@ -107,7 +107,8 @@ compared with the delegation's `scopes`, and each of its `locations` with its
 passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
 `privileges`.
 
-A delegation that requires an approval cannot be used by WS-Trust.
+A delegation that requires an approval cannot be used by WS-Trust, and nor can
+a token with `sts_origin`.
 
 ## What the token says
 

@@ -279,6 +279,20 @@ function childMain() {
         }, function () {
           w.policy();
         });
+      // An RSTR cannot say where the work began, so WS-Trust refuses it.
+      const Trust = w.load('ws-trust/wstrust').WsTrust;
+      const trust = new Trust(Trust.defaultDeps());
+      ['sts_origin', 'other'].forEach(function (claim) {
+        trust.readOwnJwt = function () {
+          return { ok: true, subject: 'x', claims: { sub: 'x',
+            [claim]: { iss: issuer.issuer, sub: SUB } } };
+        };
+        const read = trust.delegatedJwt({ textContent: 'x' }, 'ActAs');
+        note(claim === 'other' ? !read.refused && read.subject === 'x'
+          : read.errorCode === 'STS-AGENT-0632' && !read.subject,
+        '6. WS-Trust ' + (claim === 'other' ? 'takes a token without it'
+          : 'refuses a token with sts_origin'), JSON.stringify(read));
+      });
       const details = await w.refusedFor('6. a grant naming ' +
         'authorization_details', 'STS-AGENT-0631', wag(),
       { details: [{ type: 'x' }] });
