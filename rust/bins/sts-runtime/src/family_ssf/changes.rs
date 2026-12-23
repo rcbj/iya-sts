@@ -27,7 +27,8 @@ use sts_directory::{Directory as Tree, EntryExt as _};
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
-    certificate_changed, credential_compromised, CertificateNames,
+    certificate_changed, credential_change_required, credential_compromised,
+    recovery_activated, CertificateNames, Raised,
 };
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
@@ -47,6 +48,8 @@ const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
 enum Due {
     Credential(Json),
     Compromised(Json),
+    ChangeRequired(Json),
+    Recovery(Json),
     Certificate(Json),
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
@@ -69,6 +72,8 @@ impl Due {
         match self {
             Due::Credential(change)
             | Due::Compromised(change)
+            | Due::ChangeRequired(change)
+            | Due::Recovery(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -136,6 +141,31 @@ impl Here {
         });
     }
 
+    // An act of RISC's, as its own notice says it.
+    fn raised(
+        &self,
+        rt: &Handle,
+        raised: &Raised,
+    ) -> Result<Emitted, StoreError> {
+        let notice = &raised.notice;
+        let text = |name: &str| string_or(notice.get(name), "");
+        self.account_act(
+            rt,
+            &AccountNotice {
+                act: &text("act"),
+                username: &text("username"),
+                application: &text("application"),
+                values: notice.get("values").cloned().unwrap_or_default(),
+                context: ActContext {
+                    initiating_entity: &text("initiatingEntity"),
+                    reason_admin: &text("reasonAdmin"),
+                    ..ActContext::default()
+                },
+                ..AccountNotice::default()
+            },
+        )
+    }
+
     fn change_event(
         &self,
         rt: &Handle,
@@ -147,25 +177,14 @@ impl Here {
             Due::Credential(change) => {
                 self.credential_event(rt, &object(change))
             }
-            // `accountSignals.credentialCompromised()`.
             Due::Compromised(notice) => {
-                let raised = credential_compromised(&object(notice)).notice;
-                let text = |name: &str| string_or(raised.get(name), "");
-                self.account_act(
-                    rt,
-                    &AccountNotice {
-                        act: &text("act"),
-                        username: &text("username"),
-                        application: &text("application"),
-                        values: raised["values"].clone(),
-                        context: ActContext {
-                            initiating_entity: &text("initiatingEntity"),
-                            reason_admin: &text("reasonAdmin"),
-                            ..ActContext::default()
-                        },
-                        ..AccountNotice::default()
-                    },
-                )
+                self.raised(rt, &credential_compromised(&object(notice)))
+            }
+            Due::ChangeRequired(notice) => {
+                self.raised(rt, &credential_change_required(&object(notice)))
+            }
+            Due::Recovery(notice) => {
+                self.raised(rt, &recovery_activated(&object(notice)))
             }
             Due::Certificate(change) => {
                 let change = object(change);
@@ -313,6 +332,8 @@ impl Listener for Hearing {
             _ if !on => return,
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
+            Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
+            Change::Recovery(notice) => Due::Recovery(notice),
             Change::Certificate(change) => Due::Certificate(change),
             Change::ApplicationRemoved {
                 identifier,

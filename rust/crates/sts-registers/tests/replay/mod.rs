@@ -662,6 +662,19 @@ impl AccountSignals for Replay {
     fn credential_changed(&self, change: &Value) {
         self.call("accountSignals", "credentialChanged", json!([change]));
     }
+    fn credential_change_required(&self, change: &Value) {
+        self.call(
+            "accountSignals",
+            "credentialChangeRequired",
+            json!([change]),
+        );
+    }
+    fn recovery_activated(&self, change: &Value) {
+        self.call("accountSignals", "recoveryActivated", json!([change]));
+    }
+    fn credential_compromised(&self, change: &Value) {
+        self.call("accountSignals", "credentialCompromised", json!([change]));
+    }
 }
 
 impl LinkMailer for Replay {

@@ -443,11 +443,11 @@ pub trait RolePolicies: Send + Sync {
 pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
     /// RISC's account-credential-change-required.
-    fn credential_change_required(&self, _change: &Value) {}
+    fn credential_change_required(&self, change: &Value);
     /// RISC's recovery-activated.
-    fn recovery_activated(&self, _change: &Value) {}
+    fn recovery_activated(&self, change: &Value);
     /// RISC's credential-compromise.
-    fn credential_compromised(&self, _change: &Value) {}
+    fn credential_compromised(&self, change: &Value);
 }
 
 /// What other protocols hold in a person's name and give up when the person

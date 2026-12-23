@@ -25,6 +25,10 @@ pub(crate) enum Change {
     Credential(Json),
     /// `credentialCompromised(notice)`.
     Compromised(Json),
+    /// `credentialChangeRequired(notice)`.
+    ChangeRequired(Json),
+    /// `recoveryActivated(notice)`.
+    Recovery(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
     /// `noteApplicationRemoved()`: an application's entry is gone.
@@ -132,5 +136,14 @@ impl sts_credentials::ports::AccountSignals for Signals {
 impl rp::AccountSignals for Signals {
     fn credential_changed(&self, change: &Json) {
         self.say(Change::Credential(change.clone()));
+    }
+    fn credential_change_required(&self, notice: &Json) {
+        self.say(Change::ChangeRequired(notice.clone()));
+    }
+    fn recovery_activated(&self, notice: &Json) {
+        self.say(Change::Recovery(notice.clone()));
+    }
+    fn credential_compromised(&self, notice: &Json) {
+        self.say(Change::Compromised(notice.clone()));
     }
 }
