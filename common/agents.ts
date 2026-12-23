@@ -111,6 +111,8 @@ interface Held {
   // What this agent counts as while nobody has assessed its risk, in place
   // of the realm's `agents.unassessedRisk`, or ''.
   unassessedRisk: string;
+  // 'TRUE' while it is marked as compromised, or ''.
+  compromised: string;
 }
 
 interface TextOk {
@@ -713,6 +715,9 @@ class Agents {
     }
     if (held.unassessedRisk) {
       attributes.stsAgentUnassessedRisk = [held.unassessedRisk];
+    }
+    if (held.compromised) {
+      attributes.stsAgentCompromised = [held.compromised];
     }
     helpers.log.debug("Leaving Agents.attributesOf().");
     return attributes;
@@ -1741,7 +1746,8 @@ class Agents {
       operators: Array.isArray(concept.operators) ?
         concept.operators.slice() : [],
       approvalPolicy: String(concept.approvalPolicy || ''),
-      unassessedRisk: String(concept.unassessedRisk || '')
+      unassessedRisk: String(concept.unassessedRisk || ''),
+      compromised: String(concept.compromised || '')
     };
     log.debug("Leaving Agents.heldOf(). " + held.identifier);
     return held;
@@ -2415,7 +2421,8 @@ class Agents {
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
       approvalPolicy: '',
-      unassessedRisk: ''
+      unassessedRisk: '',
+      compromised: ''
     };
     if (Agents.present(form, 'approvalPolicy') ||
         Agents.present(form, 'unassessedRisk')) {
@@ -2593,7 +2600,8 @@ class Agents {
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
       approvalPolicy: held.approvalPolicy,
-      unassessedRisk: held.unassessedRisk
+      unassessedRisk: held.unassessedRisk,
+      compromised: held.compromised
     };
     const changed = CHANGEABLE.filter(function (field): boolean {
       return String((next as Json)[field]) !==
@@ -2756,7 +2764,8 @@ class Agents {
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy,
-      unassessedRisk: held.unassessedRisk
+      unassessedRisk: held.unassessedRisk,
+      compromised: held.compromised
     };
     if (!this.write(next)) {
       const refused = this.refuse('STS-AGENT-0006',
@@ -5190,6 +5199,8 @@ class Agents {
       return refused;
     }
     const marked = this.markCompromised(held.identifier, by);
+    // Read again: the mark is on the entry the suspension rewrites.
+    const noted = this.one(held.identifier) || held;
     const seen = this.effective(held.lifecycle, held.expiresAt,
       Date.now());
     if (['suspended', 'revoked', 'terminated', 'expired']
@@ -5198,7 +5209,7 @@ class Agents {
       return marked ? { ok: true, suspended: false } : this.refuse(
         'STS-AGENT-0565', 'The compromise could not be recorded.');
     }
-    const moved = this.move(held, 'suspend', { reason: 'runtime-compromise' },
+    const moved = this.move(noted, 'suspend', { reason: 'runtime-compromise' },
       // This service's own act, on a report it accepted. Nobody asked.
       { name: String(by.actor || ''), standing: ['internal'] });
     // `move()` also refuses when the agent IS stored suspended and a
@@ -5214,6 +5225,27 @@ class Agents {
         'the compromise could not be recorded.');
     }
     return suspended ? { ok: true, suspended: true } : moved;
+  }
+
+  /**
+   * Writes the compromise mark on an agent's entry, for a start that finds no
+   * mark in the shared records (`risk/agent_facts.ts` keeps those, and is the
+   * caller). It is no act of its own: the caller audits.
+   *
+   * @param identifier - the agent
+   * @param marked - whether it is marked
+   * @returns false when the entry could not be stored; an agent that is not
+   *   in the register has none to store
+   */
+  noteCompromised(identifier: string, marked: boolean): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.noteCompromised(). " + marked);
+    const held = this.one(identifier);
+    const value = marked ? 'TRUE' : '';
+    const ok = !held || held.compromised === value ||
+      this.write(Object.assign({}, held, { compromised: value }));
+    log.debug("Leaving Agents.noteCompromised(). " + ok);
+    return ok;
   }
 
   // The compromise mark of an agent, in this realm. Resuming the agent does
@@ -5383,6 +5415,7 @@ export = {
   sponsorChanged: slot.forward('sponsorChanged'),
   sponsorWent: slot.forward('sponsorWent'),
   compromised: slot.forward('compromised'),
+  noteCompromised: slot.forward('noteCompromised'),
   clientsOf: slot.forward('clientsOf'),
   SCHEMA: Agents.SCHEMA
 };

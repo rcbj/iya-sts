@@ -158,6 +158,10 @@ function classifier(t) {
           'B6. registering an agent platform is one (#3028)');
   t.equal(kindOf('GET', '/admin/agent-platforms', ''), null,
           'B7. and reading the registrations is not');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'clearCompromise'), 'risk',
+          'B7a. taking the compromise mark off an agent is one (#3028)');
+  t.equal(kindOf('POST', '/admin/agent-risk', 'compromise'), null,
+          'B7b. and putting it on is not');
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',

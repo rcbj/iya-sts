@@ -55,6 +55,7 @@ const KEYS = {
   'agents.hosts': 'a random UUID per host',
   'agents.notices': 'a random UUID per notice',
   'agents.sessions': 'a random UUID per session',
+  'risk.agentAssessments': 'a random UUID per assessment',
   'authn.accountSets': 'a random id per browser',
   'authn.sessions': 'a random session id',
   'cells.deliveries': 'a random id per delivery',

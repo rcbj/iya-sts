@@ -674,9 +674,10 @@ is audited. An owner or an operator cannot, and an agent never can.
 **Directory → Agent risk** (`/admin/agent-risk`) lists the agents that are
 marked, and shows one agent's level with the acts.
 
-In product mode the scores and the marks are kept in the database and survive a
-restart. A development realm keeps neither, as it keeps none of the tokens it
-issued: an agent that was suspended with its mark is still suspended.
+The mark is kept on the agent's entry (`stsAgentCompromised`), so it survives a
+restart wherever the directory does. The scores survive one in product mode. A
+development realm forgets them, as it forgets the tokens it issued, and an
+agent nobody has scored counts as `agents.unassessedRisk` says.
 
 ### What a partner reports
 

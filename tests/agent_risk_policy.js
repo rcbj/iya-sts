@@ -189,8 +189,22 @@ function compromised(t, k) {
   world.editPolicy(k, { refuseRisk: 'none' });
   t.equal(world.ask(k, w.agent.urn).permit, false,
     '6. it is refused at a risk of nothing, whatever the realm\'s policy');
+  // What a development realm has after a restart: the directory, and no
+  // shared record.
+  k.facts.deps.marks.remove(w.agent.id);
+  t.equal(world.ask(k, w.agent.urn).permit, false,
+    '6. it is refused after a restart that kept only the directory');
   world.must(k.facts.clearCompromise({ subject: w.agent.urn }), 'clear');
   t.equal(world.ask(k, w.agent.urn).permit, true, '6. until it is taken off');
+  const other = world.ready(k).agent;
+  world.must(k.agents.compromised(other.urn, { actor: 'x' }), 'report');
+  k.facts.deps.marks.remove(other.id);
+  world.must(k.agents.act('resume', { id: other.id }, 'the-admin'), 'resume');
+  world.must(k.agents.act('update', { id: other.id, purpose: 'another' },
+                          'the-admin'), 'update');
+  t.check(k.facts.compromised(other.urn) &&
+    k.agents.one(other.id).lifecycle === 'active',
+  '6. neither resuming nor editing an agent takes the mark off');
   world.editPolicy(k);
   log.debug('Leaving compromised().');
 }

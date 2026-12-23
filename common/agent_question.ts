@@ -97,6 +97,9 @@ interface AgentFacts {
   assessmentId: string;
   // What the agent's entry says of an agent nobody assessed, or ''.
   unassessedRisk: string;
+  // Whether its entry says it is compromised: `risk/agent_facts.ts` reads it
+  // where the shared records have no mark.
+  notedCompromised: boolean;
   compromised: boolean;
   clientAgents: string[];
   sessionId: string;
@@ -379,6 +382,7 @@ class AgentQuestion {
     }
     Object.assign(facts, { owner: String(held.owner || ''),
       unassessedRisk: String(held.unassessedRisk || ''),
+      notedCompromised: !!held.compromised,
       sponsor: String(held.sponsor || ''),
       capabilities: held.capabilities || [],
       attestation: evidence.state, attestationRequired: evidence.required,
@@ -487,7 +491,7 @@ class AgentQuestion {
     log.debug("Entering AgentQuestion.riskOf().");
     const risk = this.deps.risk();
     const answer = risk.evaluate({ subject: facts.agentId,
-      own: facts.unassessedRisk,
+      own: facts.unassessedRisk, noted: facts.notedCompromised,
       relationshipId: facts.relationshipId || facts.basis,
       sessionId: facts.sessionId || facts.basis });
     const known = !!answer && answer.ok === true;

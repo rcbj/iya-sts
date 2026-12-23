@@ -51,6 +51,15 @@ function make(rows, over) {
     setting: (key) => settings[key],
     now: o.now || Date.now,
     agents: () => ({ one: () => o.entry || null,
+                     noteCompromised: function (id, marked) {
+                       if (o.entry && o.entry.away) {
+                         return false;
+                       }
+                       if (o.entry) {
+                         o.entry.compromised = marked ? 'TRUE' : '';
+                       }
+                       return true;
+                     },
                      lifecycleOf: () => 'active' }),
     metrics: () => ({ record: function () {
       log.debug('Entering record(). Nothing is counted.');
@@ -292,7 +301,79 @@ function marks(t) {
     '7. there is none to take off');
   refused(t, one.compromise({}), 'STS-AGENT-0150', '7. nobody');
   t.equal(told.length, 1, '7. what follows was asked for once');
+
+  // A start that finds the directory and no shared record.
+  const entry = {};
+  const before = make(null, { entry: entry });
+  before.compromise({ subject: AGENT });
+  const after = make(null, { entry: entry });
+  t.check(after.compromised(AGENT) && after.standing(AGENT).compromised &&
+    after.standing(AGENT, '', true).compromised,
+  '7. a restart that lost the shared records leaves it marked');
+  t.equal(after.clearCompromise({ subject: AGENT }).ok, true,
+    '7. and there is still a way to take it off');
+  t.equal([after, make(null, { entry: entry })].some((one) =>
+    one.compromised(AGENT)), false, '7. which the next restart leaves off');
+  // The entry of a node that lost a race does not speak for the record.
+  before.deps.marks.put(AGENT, Object.assign({},
+    before.deps.marks.get(AGENT)));
+  t.equal(before.standing(AGENT, '', false).compromised, true,
+    '7. the shared record decides while there is one');
+  const away = make(null, { entry: { away: true } });
+  refused(t, away.compromise({ subject: AGENT }), 'STS-AGENT-0154',
+    '7. an entry that cannot be stored is said');
+  t.equal(away.compromised(AGENT), true, '7. and the agent is marked');
+  refused(t, away.clearCompromise({ subject: AGENT }), 'STS-AGENT-0154',
+    '7. a mark that cannot come off the entry');
+  t.equal(away.compromised(AGENT), true, '7. stays on');
   log.debug('Leaving marks().');
+}
+
+// What another service reports raises a level and never lowers one.
+function partners(t) {
+  log.debug('Entering partners().');
+  t.log.info('=== 7b. a partner\'s word ===');
+  const PARTNER = 'federation:partner';
+  const told = [];
+  const facts = make(null, { told: told });
+  const says = (level, source, one) => (one || facts).reported({
+    subject: AGENT, level: level, source: source || PARTNER });
+  const level = (one) => (one || facts).standing(AGENT).level;
+  say(facts, 1);
+  t.check(says('MEDIUM').changed === true && level() === 'MEDIUM',
+    '7b. MEDIUM raises a LOW agent');
+  t.check(says('high').changed === true && level() === 'HIGH',
+    '7b. and HIGH raises it further');
+  t.equal(told.filter((one) => one[2] !== one[3]).map((one) => one[3]).join(),
+    'MEDIUM,HIGH', '7b. each change of the level is told');
+  const rows = facts.history(AGENT).length;
+  t.check(says('LOW').changed === false && says('MEDIUM').changed === false &&
+    says('HIGH').changed === false && level() === 'HIGH' &&
+    facts.history(AGENT).length === rows,
+  '7b. its later LOW or MEDIUM changes nothing, and is not kept');
+  // Two of its events at once: the lower one has the later sequence.
+  facts.deps.store.put('late', { id: 'late', agent: AGENT, source: PARTNER,
+    signals: [], reason: '', by: '', sessionId: '', settles: false,
+    reported: true, score: 3, at: 1,
+    sequence: facts.newest(AGENT) + 1 });
+  t.equal(level(), 'HIGH', '7b. nor when both arrive at once');
+  say(facts, 0, 'administrator', { settles: true });
+  t.equal(level(), 'LOW', '7b. an administrator settles it');
+  t.check(says('MEDIUM').changed === true && level() === 'MEDIUM',
+    '7b. and what it reports after that counts');
+  ['MEDIUM', 'HIGH', 'refuse'].forEach(function (setting) {
+    const nobody = make(null, { settings: { 'agents.unassessedRisk':
+      setting } });
+    says('LOW', PARTNER, nobody);
+    says('MEDIUM', PARTNER, nobody);
+    t.equal(level(nobody), setting.toUpperCase(),
+      '7b. it makes no agent assessed: ' + setting + ' stands');
+  });
+  const low = make();
+  says('HIGH', PARTNER, low);
+  t.equal(level(low), 'HIGH', '7b. where it is worse, it counts');
+  refused(t, says('SEVERE'), 'STS-AGENT-0534', '7b. a word that is no level');
+  log.debug('Leaving partners().');
 }
 
 function followed(t) {
@@ -345,6 +426,7 @@ function run(t) {
   named(t);
   unreadable(t);
   marks(t);
+  partners(t);
   followed(t);
   cost(t);
   log.debug('Leaving run().');

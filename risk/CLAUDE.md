@@ -1493,8 +1493,10 @@ hit the same trap through `request_pool.js` in P0.
 
 `compromise()` only marks. Suspending the agent as well is
 `Agents.compromised()`'s, which the API and the received signal both call.
-`clearCompromise` is a Security Administrator's (`SECURITY_ACTS`). Both rows are
-minted state, so a restart keeps them in product mode only.
+`clearCompromise` is a Security Administrator's (`SECURITY_ACTS`). **The mark is also on
+the agent's entry** (`stsAgentCompromised`): the shared row decides while there
+is one, and the entry where there is none, which is what a restart leaves in
+development. The assessments are minted state and come back in product only.
 
 ## Tests
 

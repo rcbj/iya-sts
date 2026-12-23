@@ -29,8 +29,8 @@ the service is another's.
   reset a Security Administrator's password and sign in as them.
 * **Say what an [AI agent](agents.md#agent-risk) nobody has scored counts as**:
   `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`. Over
-  LDAP, `stsAgentUnassessedRisk` and `stsAgentApprovalPolicy` need the role in
-  every mode.
+  LDAP, `stsAgentUnassessedRisk`, `stsAgentApprovalPolicy` and
+  `stsAgentCompromised` need the role in every mode.
 * **Take the mark off a [compromised agent](agents.md#a-compromised-agent)**.
   Admin Write puts one on.
 

@@ -325,10 +325,11 @@ class AgentFacts {
    * @param subject - the agent, by its id, its `urn:uuid:` or its DN
    * @param own - what its entry says of an agent nobody assessed, where the
    *   caller has read it; the entry is read otherwise, if it is needed
+   * @param noted - whether its entry says it is compromised, likewise
    * @returns how it stands
    * @throws where the records cannot be read
    */
-  standing(subject: unknown, own?: string): Standing {
+  standing(subject: unknown, own?: string, noted?: boolean): Standing {
     const { log } = this.deps;
     log.debug("Entering AgentFacts.standing().");
     const key = AgentFacts.keyOf(subject);
@@ -350,14 +351,32 @@ class AgentFacts {
         level = least;
       }
     }
-    const mark = this.deps.marks.get(key);
+    const compromised = this.isMarked(key, noted);
     log.debug("Leaving AgentFacts.standing(). " + level);
-    return { level: level, compromised: !!mark && mark.marked !== false,
+    return { level: level, compromised: compromised,
       assessmentId: top ? top.id : '', score: top ? top.score : null,
       sequence: top ? top.sequence : null,
       at: top ? new Date(top.at).toISOString() : '',
       signals: top ? top.signals.slice() : [],
       sources: current.map((row) => row.source), unassessed: !top };
+  }
+
+  // THE SHARED RECORD DECIDES WHERE THERE IS ONE: of two processes that write
+  // it at once, the one that marked wins, which an entry cannot promise. Where
+  // there is none, the agent's entry does. A development realm keeps no
+  // record across a restart and does keep its directory, and an agent must
+  // not come back clean because the service was started again. It runs at
+  // every use of an agent's token: no Entering/Leaving pair.
+  private isMarked(key: string, noted?: boolean): boolean {
+    const mark = this.deps.marks.get(key);
+    if (mark) {
+      return mark.marked !== false;
+    }
+    if (noted !== undefined) {
+      return noted;
+    }
+    const held = this.deps.agents().one(key);
+    return !!held && !!held.compromised;
   }
 
   /**
@@ -564,7 +583,8 @@ class AgentFacts {
    * "no risk" to. `now` is the server's clock, whatever the body says.
    *
    * @param body - `subject`, `relationshipId`, `sessionId`, and `own`, what
-   *   the agent's entry says of an agent nobody assessed
+   *   the agent's entry says of an agent nobody assessed, and `noted`,
+   *   whether it says that the agent is compromised
    * @returns `{ ok: true, level, sequence, assessmentId, compromised, now }`,
    *   or a refusal
    * @throws where the records cannot be read
@@ -583,7 +603,7 @@ class AgentFacts {
       log.debug("Leaving AgentFacts.evaluate(). Not named.");
       return this.refuse(missing[0], missing[1]);
     }
-    const held = this.standing(given.subject, given.own);
+    const held = this.standing(given.subject, given.own, given.noted);
     log.debug("Leaving AgentFacts.evaluate(). " + held.level);
     return { ok: true, level: held.level, sequence: held.sequence,
              assessmentId: held.assessmentId, compromised: held.compromised,
@@ -633,13 +653,21 @@ class AgentFacts {
     let changed = false;
     try {
       const held = marks.get(key);
-      changed = marked !== (!!held && held.marked !== false);
+      changed = marked !== this.isMarked(key);
+      // On the entry first when it comes off, and last when it goes on: what
+      // fails half way leaves the agent marked.
+      if (changed && !marked) {
+        this.note(key, false);
+      }
       if (changed) {
         marks.put(key, { id: key, marked: marked,
           source: AgentFacts.text(given.source),
           reason: AgentFacts.text(given.reason),
           by: AgentFacts.text(given.by), at: now(),
           rev: ((held && held.rev) || 0) + 1 });
+      }
+      if (marked) {
+        this.note(key, true);
       }
     } catch (e) {
       log.debug("Caught in AgentFacts.mark(): " +
@@ -655,6 +683,17 @@ class AgentFacts {
     return { ok: true, changed: changed };
   }
 
+  // The mark on the agent's entry, or the reason it is not there, thrown.
+  private note(key: string, marked: boolean): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.note(). " + marked);
+    if (this.deps.agents().noteCompromised(key, marked) !== true) {
+      log.debug("Leaving AgentFacts.note(). Not stored.");
+      throw new Error('the entry of the agent could not be stored');
+    }
+    log.debug("Leaving AgentFacts.note().");
+  }
+
   /**
    * Whether an agent is marked as compromised.
    *
@@ -666,9 +705,9 @@ class AgentFacts {
     const { log } = this.deps;
     log.debug("Entering AgentFacts.compromised().");
     const key = AgentFacts.keyOf(subject);
-    const held = key ? this.deps.marks.get(key) : null;
+    const marked = !!key && this.isMarked(key);
     log.debug("Leaving AgentFacts.compromised().");
-    return !!held && held.marked !== false;
+    return marked;
   }
 
   /**

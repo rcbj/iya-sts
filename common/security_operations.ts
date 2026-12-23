@@ -175,11 +175,12 @@ class SecurityOperations {
                                                   UNASSESSED_SETTING]);
   /**
    * The attributes of an agent's entry that only a Security Administrator
-   * changes, lower-cased: its approval policy, and what it counts as while
-   * nobody has assessed its risk.
+   * changes, lower-cased: its approval policy, what it counts as while
+   * nobody has assessed its risk, and that it is compromised.
    */
   static readonly AGENT_ATTRIBUTES = Object.freeze(
-    ['stsagentapprovalpolicy', 'stsagentunassessedrisk']);
+    ['stsagentapprovalpolicy', 'stsagentunassessedrisk',
+     'stsagentcompromised']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;

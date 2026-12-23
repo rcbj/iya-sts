@@ -423,9 +423,23 @@ async function compromised(w, agent) {
     assert.strictEqual(used, false);
     assert.strictEqual(shown.compromised, true);
   });
+  const byWriter = await kit.call('POST', BASE +
+    '/admin-api/agent-risk/clearCompromise', { agent: agent.id },
+  await machine('admin:read admin:write'));
+  const still = await risk(agent.id);
+  const list = await kit.call('GET', BASE + '/admin-api/agent-risk');
+  job.check('7. admin:write does not take the mark off', function () {
+    assert.strictEqual(byWriter.status, HttpStatus.FORBIDDEN,
+                       byWriter.text.slice(0, 300));
+    assert.strictEqual(still.compromised, true);
+  });
+  job.check('7. the list of the marked agents has it', function () {
+    assert.ok(list.json.compromised.some((one) => one.agentId === agent.id),
+              list.text.slice(0, 300));
+  });
   await kit.admin(BASE, '/agent-risk/clearCompromise', { agent: agent.id });
   const after = await risk(agent.id);
-  job.check('7. the mark comes off by an act', function () {
+  job.check('7. admin:security does', function () {
     assert.strictEqual(after.compromised, false);
   });
   log.debug('Leaving compromised().');
@@ -519,7 +533,7 @@ async function test() {
   for (const one of made) {
     await kit.admin(BASE, '/agents/terminate', { id: one.id });
   }
-  assert.ok(job.checks >= 49, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 51, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

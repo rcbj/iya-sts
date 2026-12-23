@@ -42,7 +42,7 @@ function world(over) {
     log.debug('Entering quiet(). Nothing follows.');
   };
   const facts = new Facts(Object.assign({ now: now,
-    agents: () => ({ one: () => null }),
+    agents: () => ({ one: () => null, noteCompromised: () => true }),
     metrics: () => ({ record: quiet }),
     response: () => ({ assessed: quiet, marked: quiet }) },
   Facts.localStores()));
@@ -144,12 +144,43 @@ async function faults(t) {
   log.debug('Leaving faults().');
 }
 
+// Every change of a level is told, whoever scored it, and nothing else is.
+function told(t) {
+  log.debug('Entering told().');
+  const Response = require('../risk/agent_risk_response').constructor;
+  const Facts = require('../risk/agent_facts').constructor;
+  const sent = [];
+  const quiet = function () {
+    log.debug('Entering quiet(). Nothing follows.');
+  };
+  const response = new Response(Object.assign(Response.defaultDeps(), {
+    audit: () => ({ audit: quiet }),
+    sessions: () => ({ forAgent: () => ({ sessions: [] }) }),
+    signals: () => ({ emit: (event) => sent.push(event) }) }));
+  const facts = new Facts(Object.assign({ response: () => response,
+    agents: () => ({ one: () => null }),
+    metrics: () => ({ record: quiet }) }, Facts.localStores()));
+  const agent = nodeCrypto.randomUUID();
+  [[1, 'service'], [1, 'service'], [3, 'service'], [10, 'service']].forEach(
+    (row) => facts.record({ subject: agent, score: row[0], source: row[1] }));
+  facts.reported({ subject: agent, level: 'HIGH', source: 'federation:p' });
+  facts.record({ subject: agent, score: 0, source: 'administrator',
+                 settles: true });
+  t.equal(sent.map((one) => (one.previous || '-') + '>' + one.current)
+    .join(), '->LOW,LOW>MEDIUM,MEDIUM>HIGH,HIGH>LOW',
+  '7. each change of the level is told, once');
+  t.check(sent.every((one) => one.type === 'risk-level' &&
+    one.subject === agent), '7. about that agent', JSON.stringify(sent));
+  log.debug('Leaving told().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   require('../common/app');
   await seen(t);
   await people(t);
   await faults(t);
+  told(t);
   log.debug('Leaving run().');
 }
 

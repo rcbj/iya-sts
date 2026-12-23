@@ -891,6 +891,7 @@
   "stsDelegationNotBefore": 1731,
   "stsAgentCounted": 1740,
   "stsAgentUnassessedRisk": 1760,
+  "stsAgentCompromised": 1761,
   "stsAgentPlatformName": 1780,
   "stsAgentPlatformProfile": 1781,
   "stsAgentPlatformIssuer": 1782,

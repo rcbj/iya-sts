@@ -159,6 +159,10 @@ const RULES = [
    'STS-AGENT-0514'],
   ['agent-risk', 'assess', ADMIN, {}, 'Permit'],
   ['agent-risk', 'assess', OWNER, { relations: ['owner'] }, WRITE],
+  // Marking is Admin Write's, and taking the mark off is not.
+  ['agent-risk', 'compromise', ADMIN, {}, 'Permit'],
+  ['agent-risk', 'clearCompromise', SECURITY, {}, 'Permit'],
+  ['agent-risk', 'clearCompromise', ADMIN, {}, 'STS-AGENT-0514'],
   ['agent-risk', 'clearCompromise', caller('administrator', 'agent'), {},
    'STS-AGENT-0540'],
   // A deputy, only while the owner cannot act.

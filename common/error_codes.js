@@ -18853,8 +18853,8 @@ const CODES = [
       'attribute, a memberOf naming that group, or the entry of a person ' +
       'who holds the role; in every mode an entry under ou=policies that ' +
       'decides standing approvals, or an AI agent\'s ' +
-      'stsAgentApprovalPolicy or stsAgentUnassessedRisk. Admin Write does ' +
-      'not reach these.',
+      'stsAgentApprovalPolicy, stsAgentUnassessedRisk or ' +
+      'stsAgentCompromised. Admin Write does not reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',

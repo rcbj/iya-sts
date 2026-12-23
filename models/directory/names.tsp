@@ -601,7 +601,7 @@ namespace IyaSts.Directory;
   "stsAgentLifecycleChange", "stsAgentDisplayName", "stsAgentPurpose",
   "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
   "stsAgentOperator", "stsAgentApprovalPolicy", "stsAgentUnassessedRisk",
-  "stsAgentCredential", "stsAgentCounted",
+  "stsAgentCompromised", "stsAgentCredential", "stsAgentCounted",
 
   // AND ONE DELEGATION RELATIONSHIP (#3028): who delegated, to whom,
   // the sponsor, and the constraints. The row confers no authority.

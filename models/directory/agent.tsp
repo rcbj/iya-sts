@@ -139,6 +139,13 @@ model Agent {
   })
   stsAgentUnassessedRisk?: string;
 
+  @protectedField(#{why: "It says that the agent is compromised, which only a Security Administrator takes back."})
+  @attr(#{
+    kind: "single",
+    what: "TRUE while the agent is marked as compromised, which refuses it whatever a policy says. The service keeps the mark in its shared records too, and those decide while they are there; this value is what a start without them reads."
+  })
+  stsAgentCompromised?: string;
+
   @protectedField(#{why: "It decides whether the statistics count the agent."})
   @attr(#{
     kind: "single",
