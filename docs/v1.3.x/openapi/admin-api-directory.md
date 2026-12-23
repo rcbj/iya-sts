@@ -721,9 +721,9 @@ Scope: `admin:write`.
 
 `offerAgentEvidence`
 
-**Offer a workload-evidence link (#3028)**
+**Mail a workload-evidence link (#3028)**
 
-Offers one workload-evidence link. The answer is the offer id and when it expires, in milliseconds since the epoch. The raw token is not in the answer. An address on the body is refused and is not the recipient: mail goes to a directory address. What the addressee is to the agent is read from the agent's register entry and the realm's administrators, not from the body. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator. The link is spent once.
+Mails one link to a person, who signs in to the portal and records what runs behind one of the agent's SPIFFE credentials. The answer is the offer id and when the link expires, in milliseconds since the epoch. The token is not in the answer, and no operation returns it. An address, a digest or a text on the body is refused: mail goes to the directory's address, and the evidence is what the person writes. What the addressee is to the agent is read from the register, the group that owns it included, and from the realm's administrators. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator.
 
 **Mirrors** `POST /admin/agent-evidence/offer` on the admin console.
 
@@ -741,10 +741,9 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `addresseeDn` | string |  | The addressee, a username or a distinguished name. They have to be the agent's owner, one of its operators or an administrator of this realm. Mail goes to the address their directory entry holds, not to an address on the body. |
-| `agentId` | string |  | The agent the link is about. The id this service assigned, not a client id. |
-| `digest` | string |  | The SHA-256 digest of the evidence text, 64 hex digits. The text itself is not stored on the offer. |
+| `agentId` | string |  | The agent the link is about. The id this service assigned, not a client id. It has to have a SPIFFE credential that is not revoked. |
 
-**200**: The link was offered. The raw token is not here.
+**200**: The link was mailed. The token is not here.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -752,7 +751,7 @@ Scope: `admin:write`.
 | `offerId` | string | yes |  |
 | `ok` | boolean | yes |  |
 
-**400**: The operation was refused; `errors` says why and no token is returned.
+**400**: The operation was refused; `errors` says why.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -773,135 +772,7 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
-**503**: The link could not be confirmed. No token is returned.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-## POST /admin-api/agent-evidence/reveal
-
-`revealAgentEvidence`
-
-**Reveal a workload-evidence token once (#3028)**
-
-Returns a token for the link `offerId`, once. It is a second token for the same link: the mailed one is stored as its hash and cannot be repeated. The second call is refused, and the token is not put in a list. The write check runs first, against the agent the link is about, and a refusal leaves the token for a caller who is admitted.
-
-**Mirrors** `POST /admin/agent-evidence/reveal` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `offerId` | string |  | The offer a token is returned for, once. A second call is refused, and the token is not listed. |
-
-**200**: The raw token, once. It is not logged.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `ok` | boolean | yes |  |
-| `token` | string | yes |  |
-
-**400**: The operation was refused; `errors` says why. A second reveal is this refusal.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The token stays.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
-
-**503**: The link could not be confirmed. No token is returned.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-## POST /admin-api/agent-evidence/submit
-
-`submitAgentEvidence`
-
-**Submit workload evidence and spend the link (#3028)**
-
-Submits `text` and spends the link once. The person submitting is the subject of the access token, and has to be the person the link was sent to. The write check runs first, against the agent the link is about. A refusal does not spend the claim. `text` is only the field that was sent. A digest the offer stored is not copied into it. A second submit is refused. The answer carries the digest and the text, not the raw token.
-
-**Mirrors** `POST /admin/agent-evidence/submit` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `text` | string |  | The evidence text the person submits. Only this field is that text. |
-| `token` | string |  | The token from the mailed link or from reveal. Either one spends the link. A digest stored on the offer is not copied into this field. |
-
-**200**: The text was submitted and the link was spent. The raw token is not here.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `addresseeDn` | string | yes |  |
-| `addresseeRole` | string | yes |  |
-| `agentId` | string | yes |  |
-| `digest` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `realm` | string | yes |  |
-| `text` | string | yes |  |
-
-**400**: The operation was refused; `errors` says why. A second submit is this refusal.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The claim is not spent.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
-
-**503**: The link could not be confirmed unused.
+**503**: The register could not be read. Nothing was mailed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

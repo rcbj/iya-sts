@@ -1119,6 +1119,26 @@ async function atOnce() {
         assert.strictEqual(seen.scope, READ);
       });
     });
+  // Each request writes to the one session's record. None may be rolled back
+  // over another, and none may leave its token out of it.
+  const seen = together.map(function (r) {
+    return payload(issued(r, 'an exchange at once'));
+  });
+  const kept = await kit.session(BASE, seen[0].sessionId);
+  job.check('18. in one session, whose record names every token issued',
+    function () {
+      assert.strictEqual(new Set(seen.map(function (one) {
+        return one.sessionId;
+      })).size, 1);
+      const named = kept.correlation.events.filter(function (event) {
+        return event.kind === 'issuance';
+      }).map(function (event) {
+        return event.ref;
+      });
+      assert.deepStrictEqual(named.sort(), seen.map(function (one) {
+        return one.jti;
+      }).sort());
+    });
   const racing = people.slice(AT_ONCE, 2 * AT_ONCE).map(function (one) {
     return exchange(agent.client, one);
   });
@@ -1199,7 +1219,7 @@ async function main() {
   await atOnce();
   await many();
   await stopped();
-  assert.ok(job.checks >= 70, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 71, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

@@ -33,10 +33,16 @@
 //      become. It is pure, gives the same row from either side, and
 //      gives it again when merged with either side again.
 //   3. A lookup on a request goes through `indexBy`, never `all()`.
+//   4. Requests that have nothing to do with each other write no row in
+//      common. A write on a row another open request wrote waits for it,
+//      and two that wait for each other cost one a 503. Something that
+//      happened is a row of its own (`agent_correlation.ts`); a count on a
+//      row many requests use is a `touch()`.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import realms = require('./realms');
+import writeScope = require('../persistence/write_scope');
 
 /** What the three registers' rows are: JSON, and nothing else. */
 type Row = object;
@@ -71,8 +77,10 @@ class AgentStore<T extends Row> {
    * Wraps one set of rows. Use `shared()` or `local()`.
    *
    * @param rows - answers the ambient realm's rows
+   * @param handle - the handle they are stored under, or '' for a test's
    */
-  private constructor(private readonly rows: () => Rows<T>) {
+  private constructor(private readonly rows: () => Rows<T>,
+                      private readonly handle: string) {
     helpers.log.debug("Entering AgentStore.constructor().");
     helpers.log.debug("Leaving AgentStore.constructor().");
   }
@@ -91,7 +99,7 @@ class AgentStore<T extends Row> {
     helpers.log.debug("Leaving AgentStore.shared().");
     return new AgentStore<R>(function (): Rows<R> {
       return map;
-    });
+    }, options.persist);
   }
 
   /**
@@ -118,7 +126,7 @@ class AgentStore<T extends Row> {
         parts.set(id, part);
       }
       return part;
-    });
+    }, '');
   }
 
   /**
@@ -217,6 +225,30 @@ class AgentStore<T extends Row> {
     edit(copy);
     this.put(key, copy);
     return copy;
+  }
+
+  /**
+   * `change()` for what a request only counts or notes on a row that others
+   * use at the same time. It is no part of the request's unit of work, so no
+   * request waits for another over it, and it stands if the request is
+   * rolled back. Over a row an open request has written it is a `change()`.
+   *
+   * @param key - the row's key
+   * @param edit - changes the copy
+   * @returns the row written, or null when there is none
+   */
+  touch(key: string, edit: (row: T) => void): T | null {
+    let out: T | null = null;
+    const write = (): void => {
+      out = this.change(key, edit);
+    };
+    if (this.handle) {
+      writeScope.touch('m', [this.handle, String(realms.currentId()), key]
+        .join('\0'), write);
+    } else {
+      write();
+    }
+    return out;
   }
 
   /**
