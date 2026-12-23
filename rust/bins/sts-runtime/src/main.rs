@@ -57,18 +57,22 @@
 mod admin_api;
 mod admin_families;
 mod admin_node;
+mod browser_sso;
 mod certificates;
 mod family;
 mod family_gate;
+mod family_issuance;
 mod family_kerberos;
 mod family_oid4vc;
 mod family_policy;
+mod family_saml;
 mod family_scim;
 mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod identity_funnel;
+mod launch_links;
 mod ldap_listener;
 mod listener;
 mod listeners;

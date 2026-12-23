@@ -75,7 +75,7 @@ pub trait Family: Send + Sync {
     /// An operation of its console page. `None` for one it does not have,
     /// which is answered as a route that is not there. It is asked while
     /// the request holds the registers' lock, so it may read and may not
-    /// call [`Door::act`].
+    /// call [`Door::act`]; it writes with [`Door::act_in_turn`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
         None
@@ -124,6 +124,9 @@ pub struct FamilyDeps {
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
     pub logout: Arc<sts_logout::Logout>,
+    /// Where SAML 2.0 says whom a sign-out tells.
+    pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    pub saml: Arc<crate::saml::SamlStack>,
     /// `ssf_receivers.announcements`, which the management API declares.
     pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
@@ -213,10 +216,21 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<T, E>(
         &self,
-        mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
         contended: impl FnOnce() -> E,
     ) -> Result<T, E> {
         let _turn = self.turn();
+        self.act_in_turn(f, contended)
+    }
+
+    /// [`Door::act`] for an operation of `/admin-api`, whose request has the
+    /// turn already and would wait for itself.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_in_turn<T, E>(
+        &self,
+        mut f: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        contended: impl FnOnce() -> E,
+    ) -> Result<T, E> {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         for _ in 0..TRIES {
             self.dir.reload();
@@ -313,6 +327,8 @@ pub struct Shared {
     pub door: Arc<Door>,
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
+    /// Whether an application may have something for a person.
+    pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
 }
 
@@ -330,12 +346,17 @@ impl Shared {
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
-        let access = crate::family_gate::Access::new(&deps, &registers);
+        let decisions =
+            Arc::new(crate::family_gate::Decisions::new(&deps, &registers));
+        let access = crate::family_gate::Access::new(&decisions);
+        let issuance =
+            crate::family_issuance::Issuance::new(&deps, &registers, decisions);
         Arc::new(Shared {
             deps,
             door,
             registers,
             access,
+            issuance,
             names: Names::default(),
         })
     }
@@ -408,7 +429,10 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
+    let [saml2, saml11] = crate::family_saml::Saml::families(shared.clone());
     Ok(Families(vec![
+        saml2,
+        saml11,
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

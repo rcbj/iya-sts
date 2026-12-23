@@ -52,7 +52,7 @@ fn no_realm(id: &str) -> Fault {
     Fault(format!("there is no realm \"{id}\""))
 }
 
-struct RuntimeEnvironment {
+pub(crate) struct RuntimeEnvironment {
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
@@ -222,7 +222,7 @@ fn strings(list: &Json) -> Vec<String> {
         .collect()
 }
 
-struct AuditJournal {
+pub(crate) struct AuditJournal {
     audit: Arc<sts_audit::AuditLog>,
     registry: Arc<RealmRegistry>,
 }
@@ -240,16 +240,17 @@ impl Journal for AuditJournal {
     }
 }
 
-/// `accessGate`: the one door a family asks through.
-pub struct Access {
-    gate: AccessGate,
-    /// `xacml/xacml_signal_pep.ts`, over the same policies.
-    reactions: ReactionPep,
+/// The PDP over the families' registers, which every gate here asks.
+pub(crate) struct Decisions {
+    pub(crate) engine: Arc<Engine>,
+    pub(crate) store: Arc<PolicyStore>,
+    pub(crate) environment: Arc<RuntimeEnvironment>,
+    pub(crate) journal: Arc<AuditJournal>,
 }
 
-impl Access {
+impl Decisions {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn new(deps: &FamilyDeps, registers: &Registers) -> Access {
+    pub(crate) fn new(deps: &FamilyDeps, registers: &Registers) -> Decisions {
         let environment = Arc::new(RuntimeEnvironment {
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),
@@ -262,26 +263,44 @@ impl Access {
             ownership: registers.ownership.clone(),
             dir: registers.dir.clone(),
         });
-        let store = PolicyStore::new(
+        let store = Arc::new(PolicyStore::new(
             Arc::new(Policies(registers.dir.clone())),
             None,
             None,
-        );
-        let engine = Arc::new(Engine::new(
-            Arc::new(store),
-            environment.clone(),
-            registered.clone(),
-            registered,
         ));
-        let journal = Arc::new(AuditJournal {
-            audit: deps.audit.clone(),
-            registry: deps.registry.clone(),
-        });
-        let reactions = ReactionPep::new(engine.clone());
-        let pep = Arc::new(AccessPep::new(engine, journal));
+        Decisions {
+            engine: Arc::new(Engine::new(
+                store.clone(),
+                environment.clone(),
+                registered.clone(),
+                registered,
+            )),
+            store,
+            environment,
+            journal: Arc::new(AuditJournal {
+                audit: deps.audit.clone(),
+                registry: deps.registry.clone(),
+            }),
+        }
+    }
+}
+
+/// `accessGate`: the one door a family asks through.
+pub struct Access {
+    gate: AccessGate,
+    /// `xacml/xacml_signal_pep.ts`, over the same policies.
+    reactions: ReactionPep,
+}
+
+impl Access {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(decisions: &Decisions) -> Access {
+        let engine = decisions.engine.clone();
+        let pep =
+            Arc::new(AccessPep::new(engine.clone(), decisions.journal.clone()));
         Access {
-            gate: AccessGate::new(Some(pep), environment),
-            reactions,
+            gate: AccessGate::new(Some(pep), decisions.environment.clone()),
+            reactions: ReactionPep::new(engine),
         }
     }
 

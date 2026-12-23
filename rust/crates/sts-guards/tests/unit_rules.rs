@@ -116,6 +116,10 @@ const JOBS: &[(&str, &str)] = &[
         "one row for a realm, written once under a claim",
     ),
     (
+        "bins/sts-runtime/src/family_saml/refresh.rs|job",
+        "a unit for each service provider refreshed",
+    ),
+    (
         "bins/sts-runtime/src/family_spiffe.rs|jobs",
         "a realm's authorities and their sequence, in one unit",
     ),

@@ -18,6 +18,7 @@ use sts_core::realm;
 use sts_core::settings::Settings;
 use sts_directory::EntryExt;
 use sts_policy::kinds::attributes::{AttributePolicy, Definition, Subject};
+use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
@@ -41,6 +42,7 @@ struct Reads {
 fn ou_of(container: Container) -> Option<&'static str> {
     match container {
         Container::Attributes => Some("attributePolicies"),
+        Container::Authn => Some("authnPolicies"),
         Container::AttributeDefinitions => Some("attributeDefinitions"),
         _ => None,
     }
@@ -240,6 +242,41 @@ impl PolicyEnvironment for Reads {
         _: &Object,
     ) -> sts_policy::Answer {
         sts_policy::Answer::of(Json::Null)
+    }
+}
+
+/// The named authentication policies in the ambient realm
+/// (`common/authn_policy.ts`).
+pub struct SignInPolicies(Reads);
+
+impl SignInPolicies {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn new(
+        dir: Arc<LiveDir>,
+        settings: Arc<Settings>,
+        mode: Arc<Mode>,
+    ) -> SignInPolicies {
+        SignInPolicies(Reads {
+            dir,
+            settings,
+            mode,
+        })
+    }
+
+    /// `mechanismsFor(fields, person)`: the policy that applies, with its
+    /// `mechanisms` and `secondFactors`.
+    #[tracing::instrument(level = "debug", skip(self, fields))]
+    pub fn mechanisms_for(
+        &self,
+        fields: Option<&Object>,
+        person: &str,
+    ) -> Json {
+        AuthnPolicy::new(Ports {
+            directory: &self.0,
+            applications: &self.0,
+            env: &self.0,
+        })
+        .mechanisms_for(&realm::current_id(), fields, person)
     }
 }
 

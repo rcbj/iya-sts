@@ -1,31 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! SAML 2.0 IN THE RUNTIME (`common/protocol_stack.ts`'s `10a`,
-//! `saml/saml2_sso`): `sts-saml`'s libraries over what the runtime holds,
-//! and the routes ported so far.
-//!
-//! | Route | Answered by |
-//! |---|---|
-//! | `GET /saml2/autopost.js` | the POST binding's one script |
-//! | `GET /saml2/metadata` | [`sts_saml::metadata::metadata_for`], signed with the realm's XML key |
+//! WHAT THE SAML FAMILIES STAND ON: the stores, the realm's XML signer and
+//! the metadata document. The endpoints are `family_saml.rs`'s.
 //!
 //! THE STORES ARE DECLARED UNDER NODE'S HANDLES before the store opens —
 //! `saml2_sso.artifacts` (keyed by the artifact's digest, `expires` in ms)
 //! and `saml2_sso.pendingRequests` — so what a 1.x install held is what this
 //! runtime holds (D11).
-//!
-//! WHAT IS NOT HERE YET, and how it is answered meanwhile: single sign-on,
-//! Single Logout, artifact resolution, the attribute authority, the
-//! identity-provider-initiated link and a document for one service provider
-//! (`/saml2/metadata/{sp}`) are not routes of this runtime; a deployment
-//! beside a Node service sends them there (`tests/tools/rust-saml-jobs.sh`'s
-//! proxy). WS-Federation's view of the document is the WS-Federation
-//! slice's; the other listeners SAML 2.0 is on (#472) are none here.
 
 use std::sync::{Arc, OnceLock};
 
-use axum::extract::Request as AxumRequest;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
@@ -37,9 +22,9 @@ use sts_core::settings::Settings;
 use sts_crypto::xmldsig::{self, XmlPolicy};
 use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{self, MetadataInputs, Published};
+use sts_saml::saml11_profile;
 use sts_saml::signing_failure::SigningFailure;
 use sts_store::persistence::Persistence;
-use sts_threads::crypto::CryptoPool;
 
 /// What the back channel presents: each listener certificate (PEM) with
 /// the chain the first is stored with, and the service Root.
@@ -81,10 +66,13 @@ pub struct SamlStack {
     pub artifacts: RealmMap<Json>,
     /// `saml2_sso.pendingRequests`.
     pub pending: RealmMap<Json>,
+    /// `saml11_sso.pendingFlows`.
+    pub flows11: RealmMap<Json>,
+    /// `saml11_sso.artifacts`.
+    pub artifacts11: RealmMap<Json>,
+    /// `saml11_sso.assertionsById`.
+    pub assertions11: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
-    /// The threads a document is signed on: `XmlSigner` signs where it is
-    /// called, so the caller is there.
-    crypto: Arc<CryptoPool>,
 }
 
 /// `settingList()`: an array, or a comma-separated string.
@@ -152,7 +140,8 @@ fn through_root(chain: &[String], root: Option<&str>) -> Vec<String> {
 /// `IssuerNames.issuer(base)` through `oauth2.issuerOf()`: a pinned
 /// `oauth2.issuer` wins — upgraded to `https://` on an HTTPS listener —
 /// and otherwise the base (#523).
-fn issuer_of(settings: &Settings, base: &str) -> String {
+#[tracing::instrument(level = "debug", skip(settings))]
+pub(crate) fn issuer_of(settings: &Settings, base: &str) -> String {
     let pinned = settings.value_of("oauth2.issuer").as_str().to_string();
     if pinned.is_empty() {
         return base.to_string();
@@ -180,7 +169,6 @@ impl SamlStack {
         persistence: Arc<Persistence>,
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
-        crypto: Arc<CryptoPool>,
     ) -> Arc<SamlStack> {
         let spec = |handle: &str| StoreSpec {
             retain: Retain::Age,
@@ -201,8 +189,22 @@ impl SamlStack {
                 handles,
                 spec("saml2_sso.pendingRequests"),
             ),
+            flows11: RealmMap::new(
+                lifecycle,
+                handles,
+                spec(saml11_profile::FLOWS_HANDLE),
+            ),
+            artifacts11: RealmMap::new(
+                lifecycle,
+                handles,
+                spec(saml11_profile::ARTIFACTS_HANDLE),
+            ),
+            assertions11: RealmMap::new(
+                lifecycle,
+                handles,
+                spec(saml11_profile::ASSERTIONS_HANDLE),
+            ),
             back_channel: OnceLock::new(),
-            crypto,
         })
     }
 
@@ -291,13 +293,17 @@ impl SamlStack {
         out
     }
 
-    /// `metadataFor(base, '')`: the unscoped document, or the signing
-    /// failure (#1865), a realm with no XML signing key included.
+    /// `metadataFor(base, sp)`: the document, or the signing failure
+    /// (#1865), a realm with no XML signing key included. `slug` and
+    /// `declared` are the service provider's it is scoped to: its path
+    /// segment and its `samlSpAuthnRequestsSigned`, '' for the unscoped one.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn metadata_document(
+    pub fn metadata_for(
         &self,
         base: &str,
         issuer: &str,
+        slug: &str,
+        declared: &str,
     ) -> Result<String, SigningFailure> {
         let s = &self.settings;
         let policy = xml_policy(s, &self.mode);
@@ -309,7 +315,7 @@ impl SamlStack {
             String::new()
         };
         let need = sts_saml::sp_signature::Requirement {
-            declared: String::new(),
+            declared: declared.to_string(),
             setting: s
                 .value_of("saml2.requireSignedAuthnRequests")
                 .as_str()
@@ -327,11 +333,11 @@ impl SamlStack {
             id: sts_saml::assertion::gen_id(),
             idp_entity_id: issuer.to_string(),
             base: base.to_string(),
-            endpoints: metadata::endpoints_for(base, ""),
+            endpoints: metadata::endpoints_for(base, slug),
             signing: published.clone(),
             encryption: published,
             back_channel_keys: self.back_channel_keys(),
-            saml11: metadata::saml11_parts(base, ""),
+            saml11: metadata::saml11_parts(base, slug),
             wsfed_role: String::new(),
             elsewhere: Vec::new(),
             want_authn_requests_signed: need.required().0,
@@ -347,86 +353,20 @@ impl SamlStack {
         metadata::metadata_for(&inputs, &signer)
     }
 
-    /// The routes ported so far.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn router(
-        self: &Arc<Self>,
-        http: Arc<sts_http::HttpLayer>,
-    ) -> axum::Router {
-        let me = self.clone();
-        axum::Router::new()
-            .route(
-                sts_saml::binding::AUTOPOST_PATH,
-                axum::routing::get(|| async { autopost() }),
-            )
-            .route(
-                metadata::METADATA_PATH,
-                axum::routing::get(move |r: AxumRequest| {
-                    let (me, http) = (me.clone(), http.clone());
-                    async move { me.serve_metadata(&http, r).await }
-                }),
-            )
-    }
-
     /// `artifactCount()` and `pendingRequestCount()`: what the ambient
     /// realm holds unresolved, for the console.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn counts(&self) -> (usize, usize) {
         (self.artifacts.len(), self.pending.len())
     }
-
-    /// `serveMetadata()` for the unscoped document.
-    async fn serve_metadata(
-        self: Arc<Self>,
-        http: &sts_http::HttpLayer,
-        request: AxumRequest,
-    ) -> Response {
-        let over_tls = request
-            .extensions()
-            .get::<sts_http::cookie_wire::OverTls>()
-            .is_some();
-        let prefix = http.registry().current_prefix();
-        let base = sts_authn_api::router::base_of(
-            &self.settings,
-            request.headers(),
-            over_tls,
-            &prefix,
-        );
-        let issuer = issuer_of(&self.settings, &base);
-        let me = self.clone();
-        let made = self
-            .crypto
-            .run(move || me.metadata_document(&base, &issuer))
-            .await;
-        let body = match made {
-            Ok(Ok(body)) => body,
-            Ok(Err(failure)) => return metadata_signing_failed(failure.code),
-            Err(e) => return metadata_signing_failed(e.code()),
-        };
-        let (artifacts, pending) = self.counts();
-        tracing::debug!(
-            "saml2: metadata served; {} artifact(s) and {} request(s) held",
-            artifacts,
-            pending
-        );
-        (
-            axum::http::StatusCode::OK,
-            [
-                (
-                    axum::http::header::CONTENT_TYPE,
-                    "application/samlmetadata+xml; charset=utf-8",
-                ),
-                (axum::http::header::CACHE_CONTROL, "no-store"),
-            ],
-            body,
-        )
-            .into_response()
-    }
 }
 
 /// `metadataSigningFailed()` (#1865): a 500 and no document, never the
 /// unsigned one in its place.
-fn metadata_signing_failed(code: sts_core::errors::ErrorCode) -> Response {
+#[tracing::instrument(level = "debug")]
+pub(crate) fn metadata_signing_failed(
+    code: sts_core::errors::ErrorCode,
+) -> Response {
     sts_http::mark(
         (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -445,9 +385,10 @@ fn metadata_signing_failed(code: sts_core::errors::ErrorCode) -> Response {
     )
 }
 
-/// `GET /saml2/autopost.js`: the one script the POST binding's page names,
-/// under the policy without `style-src` and `img-src`.
-fn autopost() -> Response {
+/// The one script a self-posting page names, under the policy without
+/// `style-src` and `img-src`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn script(text: &'static str) -> Response {
     let mut response = (
         axum::http::StatusCode::OK,
         [
@@ -457,7 +398,7 @@ fn autopost() -> Response {
             ),
             (axum::http::header::CACHE_CONTROL, "no-store"),
         ],
-        sts_saml::binding::AUTOPOST_SCRIPT,
+        text,
     )
         .into_response();
     if let Ok(v) = axum::http::HeaderValue::from_str(

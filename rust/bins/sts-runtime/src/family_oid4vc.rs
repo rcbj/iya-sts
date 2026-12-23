@@ -12,7 +12,7 @@
 mod fetched;
 mod issuer;
 mod keys;
-mod ports;
+pub(crate) mod ports;
 mod publish;
 mod stores;
 mod verifier;

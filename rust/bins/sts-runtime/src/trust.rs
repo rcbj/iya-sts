@@ -822,6 +822,8 @@ pub struct TrustParts<'a> {
 pub struct Trust {
     pub door: Arc<Door>,
     pub outbound: Arc<OutboundDoor>,
+    /// Whether the full checks hold for a purpose.
+    pub rules: Arc<Rules>,
     pub pins: Arc<Pins>,
     pub truststores: Arc<Truststores>,
     authority: Arc<OwnAuthority>,
@@ -941,7 +943,7 @@ impl Trust {
         revocation.register_caches(from.caches);
         door.register_caches(from.caches);
         from.settings
-            .add_write_rule(Arc::new(ParanoidWriteRule(rules)));
+            .add_write_rule(Arc::new(ParanoidWriteRule(rules.clone())));
         from.settings
             .add_write_rule(Arc::new(InternalHostsWriteRule));
         from.settings.add_write_rule(Arc::new(HostListRule));
@@ -953,6 +955,7 @@ impl Trust {
             pins: Arc::new(Pins::new(door.clone(), not_yet)),
             door,
             outbound,
+            rules,
             truststores,
             authority: own,
             client,

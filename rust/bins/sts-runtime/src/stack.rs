@@ -994,6 +994,7 @@ impl Stack {
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1005,6 +1006,7 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                saml2: logout_saml2.clone(),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
@@ -1052,6 +1054,15 @@ impl Stack {
             &handles,
         );
         scheduler.register(back_links.clone().job())?;
+        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
+        // declared before the store opens.
+        let saml = crate::saml::SamlStack::declare(
+            settings.clone(),
+            mode.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+        );
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1076,6 +1087,8 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            logout_saml2,
+            saml: saml.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
@@ -1086,16 +1099,6 @@ impl Stack {
         }
         admin_stack.families.set_protocols(families.clone());
         let authn_routes = authn_routes.merge(families.routes());
-        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
-        // declared before the store opens.
-        let saml = crate::saml::SamlStack::declare(
-            settings.clone(),
-            mode.clone(),
-            persistence.clone(),
-            &lifecycle,
-            &handles,
-            threads.crypto.clone(),
-        );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
         let barrier_settings = settings.clone();
@@ -1272,8 +1275,6 @@ impl Stack {
                     >| named_jwks(),
                 ),
             );
-        // SAML 2.0 (`10a`): the routes ported so far.
-        routes = routes.merge(self.saml.router(self.http.clone()));
         // `pki/pki_service.ts` (17b): the public revocation surface.
         if let Some(authority) = self.pki.get() {
             routes = routes.merge(crate::pki::routes(
