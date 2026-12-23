@@ -20,6 +20,8 @@
 //      over an assignment they cannot use, and give the dialler the assigned
 //      certificates over one they can
 //   C  so does the external PDP
+//   D  unassigned, the k8s workload attestor's CA FILE is the only trust too:
+//      missing or holding no certificate, nothing is dialled
 //
 // The registry is stubbed at `OutboundTls.truststores()`: what is under test
 // is what each caller does with an answer.
@@ -30,6 +32,7 @@ delete process.env.CONFIG_FILE;
 const log = require('bunyan').createLogger({ name: 'outbound_assigned_trust',
   level: process.env.LOG_LEVEL || 'info' });
 
+const config = require('../common/config');
 const OutboundTls = require('../common/outbound_tls');
 const k8s = require('../spiffe/spiffe_workload_attestor_k8s');
 const psat = require('../spiffe/spiffe_attestor_k8s_psat');
@@ -202,6 +205,63 @@ async function run(t) {
     t.check(seen.length === row[1] && seen[0] === row[2],
             'C. over the ' + row[0] + ' assignment the PDP is ' +
             (row[1] ? 'held to it' : 'not dialled'), JSON.stringify(seen));
+  }
+
+  t.log.info('=== D. the CA files, with nothing assigned ===');
+  const CONFIGURED = '/etc/test/kubelet-ca.crt';
+  const SERVICE_ACCOUNT =
+    '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt';
+  const fromFile = async function (files, method, setting) {
+    log.debug("Entering fromFile(). " + method);
+    const out = dialler();
+    const attestor = new k8s.K8sWorkloadAttestor(Object.assign(
+      k8s.K8sWorkloadAttestor.defaultDeps(function () {
+        return { podUid: '', containerId: '' };
+      }), { outbound: out, env: IN_CLUSTER }));
+    attestor.readOptional = function (file) {
+      return files[file] || '';
+    };
+    if (setting) {
+      config.setOverride('spiffe.k8sKubeletCaFile', setting);
+    }
+    try {
+      const why = await withResolution('unassigned', function () {
+        return attempt(function () {
+          return attestor[method]('default');
+        });
+      });
+      log.debug("Leaving fromFile().");
+      return { why: why, seen: out.seen };
+    } finally {
+      config.clearOverride('spiffe.k8sKubeletCaFile');
+    }
+  };
+  const both = {};
+  both[SERVICE_ACCOUNT] = PEM;
+  const hollow = Object.assign({}, both);
+  hollow[CONFIGURED] = 'no certificate here';
+  const held = {};
+  held[CONFIGURED] = PEM;
+  for (const row of [
+    ['a configured kubelet CA file that is missing', both, 'podList',
+     CONFIGURED],
+    ['a configured kubelet CA file with no certificate', hollow, 'podList',
+     CONFIGURED],
+    ['a missing service account CA, for the kubelet', {}, 'podList', ''],
+    ['a missing service account CA, for the API server', {},
+     'namespaceLabels', '']]) {
+    const got = await fromFile(row[1], row[2], row[3]);
+    t.check(got.why !== '' && got.seen.length === 0, 'D. ' + row[0] +
+            ' refuses, and nothing is dialled', JSON.stringify(got));
+  }
+  for (const row of [
+    ['the configured kubelet CA file', held, 'podList', CONFIGURED],
+    ['the service account CA', both, 'podList', ''],
+    ['the service account CA, for the API server', both, 'namespaceLabels',
+     '']]) {
+    const got = await fromFile(row[1], row[2], row[3]);
+    t.check(got.seen.length === 1 && got.seen[0].ca === PEM, 'D. ' + row[0] +
+            ' is what the server is held to', JSON.stringify(got));
   }
   log.debug("Leaving run().");
 }

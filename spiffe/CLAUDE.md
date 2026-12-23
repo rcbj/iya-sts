@@ -1702,7 +1702,10 @@ authority is active. `tests/spiffe_renewal_and_listeners.js`.
 * **An assigned truststore that cannot be used refuses the kubelet and the
   API server** (`OutboundTls.assignedCa()`, `STS-PKI-0336` where it holds
   nothing). Both attestors went back to the CA file, or to the federation
-  family's anchors, with the bearer token on the request.
+  family's anchors, with the bearer token on the request. **With nothing
+  assigned the CA file is held to the same rule** (`requiredCa()`):
+  `spiffe.k8sKubeletCaFile`, or the service account's `ca.crt` where it is
+  empty, refuses when it is missing or holds no certificate.
   `tests/outbound_assigned_trust.js`.
 
 ## The description page is a static surface's shell (#584, 2026-10-12)
