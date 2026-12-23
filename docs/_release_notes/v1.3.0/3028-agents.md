@@ -67,11 +67,10 @@ and anything outside its limits asks the person again.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
-agents of one person on one host, restore them, and offer a workload-evidence
-link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
-`/admin-api/agent-evidence`. A hold takes effect in every process and on
-every node as soon as it is answered, and is kept across a restart in
-product mode.
+agents of one person on one host and restore them through
+`/admin-api/agent-hosts` and `/admin-api/agent-holds`. A hold takes effect in
+every process and on every node as soon as it is answered, and is kept across
+a restart in product mode.
 
 A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
@@ -95,6 +94,12 @@ standard. With `oid4vci.agentCredentials` on, the OpenID4VCI issuer offers an
 agent, its owner or an administrator a signed credential about the agent or a
 delegation to it. The credential grants nothing: the Verifier reads the
 register again, and the status list follows it.
+
+**An agent's owner or operator records workload evidence from a mailed link.**
+`POST /admin-api/agent-evidence/offer` mails a link to the address the
+directory holds. The person signs in to the portal at
+`/portal/agent-evidence` and writes the evidence, and the service stores its
+digest as `attestWorkload` does. The link works once, for fifteen minutes.
 
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending

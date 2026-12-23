@@ -301,8 +301,9 @@ const JOBS = [
   // the metrics are ours. The realm is removed.
   { file: 'sts_agent_host_metrics.js',   browser: false, local: true },
   // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
-  // The same digest is refused on every agent. `local: true`: the
-  // register is ours. The realm is removed.
+  // The same digest is refused on every agent. A person records one from an
+  // emailed link too, read from Mailpit. `local: true`: the register is
+  // ours. The realm is removed.
   { file: 'sts_agent_workload.js',       browser: false, local: true },
   // AN AGENT'S JWT-SVID AT A TOKEN EXCHANGE (#3028). Its own workload is
   // accepted; another agent's, an expired one and a revoked one are not,

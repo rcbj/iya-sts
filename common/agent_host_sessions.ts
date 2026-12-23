@@ -33,6 +33,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import stsCrypto = require('./crypto');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -226,20 +227,24 @@ class AgentHostSessions {
       log.debug("Leaving AgentHostSessions.acting(). No host.");
       return '';
     }
-    const latest = hosts.latestSession(host);
-    let id = '';
-    if (latest) {
-      id = latest.id;
-      if (now() - (latest.used || 0) > TOUCH_MS) {
-        hosts.noteUse(host, id, { used: now() });
+    // Other requests work in this session while this one is open, so what is
+    // written of it is no part of this one's unit of work.
+    const id = writeScope.independent((): string => {
+      const latest = hosts.latestSession(host);
+      if (latest) {
+        if (now() - (latest.used || 0) > TOUCH_MS) {
+          hosts.noteUse(host, latest.id, { used: now() });
+        }
+        return latest.id;
       }
-    } else {
       const day = Math.floor(now() / DAY_MS);
-      for (let n = 0; n < DIRECT_CAP && !id; n += 1) {
+      let opened = '';
+      for (let n = 0; n < DIRECT_CAP && !opened; n += 1) {
         const key = ['direct', clientId, day, n].join(' ');
-        id = this.open(host, this.idOf(host, key), key, clientId, how);
+        opened = this.open(host, this.idOf(host, key), key, clientId, how);
       }
-    }
+      return opened;
+    }) as string;
     this.deps.metrics().settle(null, id);
     log.debug("Leaving AgentHostSessions.acting(). " + !!id);
     return id;

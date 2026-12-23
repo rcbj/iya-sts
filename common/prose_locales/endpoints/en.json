@@ -377,8 +377,6 @@
   "endpoints.route./admin-api/agent-holds/restore.name": "Restore held agents",
   "endpoints.route./admin-api/agent-holds/check.name": "Check a hold",
   "endpoints.route./admin-api/agent-evidence/offer.name": "Offer a workload-evidence link",
-  "endpoints.route./admin-api/agent-evidence/reveal.name": "Reveal a workload-evidence token",
-  "endpoints.route./admin-api/agent-evidence/submit.name": "Submit workload evidence",
   "endpoints.route./admin-api/hardware-tokens.name": "Hardware tokens",
   "endpoints.route./admin-api/hardware-tokens/oath.name": "Imported OATH tokens",
   "endpoints.route./admin-api/hardware-tokens/yubiotp.name": "Imported YubiKey OTPs",

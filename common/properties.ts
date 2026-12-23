@@ -315,6 +315,10 @@ class CommonProperties {
   static readonly AGENT_CAPABILITY_ITEM_MAX = 256;
   // common/agents.ts: named operators stored on one agent
   static readonly AGENT_OPERATOR_MAX = 32;
+  // common/agent_delegations.ts: values in one list of a delegation, and the
+  // length of one, as the portal's model has them
+  static readonly AGENT_DELEGATION_LIST_MAX = 64;
+  static readonly AGENT_DELEGATION_VALUE_MAX = 1024;
   // common/devices.ts
   static readonly ANDROID_BATCH = 200;
   // common/devices.ts and others

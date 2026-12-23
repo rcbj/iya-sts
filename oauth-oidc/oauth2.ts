@@ -4695,6 +4695,8 @@ class OAuth2Server {
     const sessionClaim = this.agentClaimText(opts.sessionId);
     if (sessionClaim) {
       payload.sessionId = sessionClaim;
+      require('../common/agent_correlation').append(sessionClaim, 'issuance',
+                                                    accessJti);
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
