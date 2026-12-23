@@ -106,6 +106,15 @@ impl sts_oauth::consent::ConsentDirectory for NoEntries {
     ) -> Result<bool, String> {
         Ok(true)
     }
+    fn replace_values(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: &[String],
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
     fn name_for_subject(&self, _: &str) -> String {
         String::new()
     }
@@ -759,6 +768,7 @@ async fn the_code_flow() {
             acts: None,
             devices: None,
             ciba: None,
+            consents: None,
         };
         // ---- Discovery ---------------------------------------------------
         for case in cases

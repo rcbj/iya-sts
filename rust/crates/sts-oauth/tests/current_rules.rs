@@ -297,6 +297,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         acts: None,
         devices: None,
         ciba: None,
+        consents: None,
     }
 }
 
@@ -355,6 +356,114 @@ fn a_pkce_verifier_is_compared_in_constant_time() {
     let check = &source[at..end];
     assert!(check.contains("constant_time_equals("), "{check}");
     assert!(!check.contains("computed != challenge"), "{check}");
+}
+
+/// Dora's entry: what they agreed to, and what they withdrew.
+#[derive(Default)]
+struct Agreements(std::sync::Mutex<HashMap<String, Vec<String>>>);
+impl sts_oauth::consent::ConsentDirectory for Agreements {
+    fn values_of(&self, _: &str, attribute: &str) -> Option<Vec<String>> {
+        let held = self.0.lock().unwrap().get(attribute).cloned();
+        Some(held.unwrap_or_default())
+    }
+    fn add_values(
+        &self,
+        key: &str,
+        attribute: &str,
+        values: &[String],
+    ) -> Result<bool, String> {
+        self.replace_values(key, attribute, &[], values)
+    }
+    fn replace_values(
+        &self,
+        _: &str,
+        attribute: &str,
+        gone: &[String],
+        added: &[String],
+    ) -> Result<bool, String> {
+        let mut held = self.0.lock().unwrap();
+        let mine = held.entry(attribute.to_string()).or_default();
+        mine.retain(|v| !gone.contains(v));
+        mine.extend(added.iter().cloned());
+        Ok(true)
+    }
+    fn name_for_subject(&self, _: &str) -> String {
+        "dora".into()
+    }
+}
+
+#[tokio::test]
+async fn a_withdrawn_consent_takes_the_tokens_issued_under_it() {
+    use sts_oauth::consent::{ConsentDirectory, ConsentRegister};
+    use sts_oauth::consent_withdrawal::Withdrawing;
+    let w = world(json!({}));
+    let entry = Arc::new(Agreements::default());
+    let agreed: Vec<String> = ["openid rp", "api rp", "api other"]
+        .iter()
+        .map(|one| format!("20261212000000Z {one}"))
+        .collect();
+    entry.add_values("dora", "oauthConsent", &agreed).unwrap();
+    let mut tokens = endpoint(&w, Arc::new(Dora::default()));
+    tokens.consents = Some(Arc::new(ConsentRegister {
+        settings: w.settings.clone(),
+        clients: Arc::new(Declared),
+        directory: entry.clone(),
+        answers: ConsentRegister::declare_answers(&w.lifecycle, &w.handles),
+        now_ms: Arc::new(|| NOW_S as f64 * 1000.0),
+    }));
+    let realm = sts_core::realm::current_id();
+    for (jti, kind, client, who, scope) in [
+        ("access", "access_token", "rp", "dora", "openid api"),
+        ("signs-in", "access_token", "rp", "dora", "openid"),
+        ("refresh", "refresh_token", "rp", "dora", "openid api"),
+        ("theirs", "access_token", "other", "dora", "api"),
+        ("hanks", "access_token", "rp", "hank", "api"),
+    ] {
+        tokens.register.record_jwt(
+            &realm,
+            &json!({ "jti": jti, "client_id": client, "username": who,
+                     "scope": scope, "exp": NOW_S + 600 }),
+            "",
+            &sts_oauth::minted::IssuedUnder {
+                kind: kind.into(),
+                ..Default::default()
+            },
+            NOW_S * 1000,
+        );
+    }
+    // The refresh token's grant issued a token that carries no `api`.
+    tokens.grants.note_grant_tokens(
+        false,
+        "grant",
+        "refresh",
+        "signs-in",
+        "rp",
+        (NOW_S + 600) as f64,
+        (NOW_S * 1000) as f64,
+    );
+    let api = Withdrawing::Scope {
+        client: "rp",
+        scope: "api",
+    };
+    let done = tokens.withdraw_consent("dora", api, "dora").await.unwrap();
+    assert_eq!((done.removed, done.revoked), (1, 3), "{}", done.message);
+    for gone in ["access", "refresh", "signs-in"] {
+        assert!(tokens.register.is_revoked(gone), "{gone}");
+    }
+    assert!(!tokens.register.is_revoked("theirs"));
+    assert!(!tokens.register.is_revoked("hanks"));
+    let left = entry.values_of("dora", "oauthConsent").unwrap();
+    assert_eq!(left, [agreed[0].clone(), agreed[2].clone()]);
+    let noted = entry.values_of("dora", "oauthConsentWithdrawn").unwrap();
+    assert_eq!(noted, [format!("{} api rp", done.at)]);
+    let again = tokens.withdraw_consent("dora", api, "dora").await;
+    assert_eq!(again.unwrap_err().code.as_str(), "STS-REG-0032");
+    let blank = Withdrawing::Application(" ");
+    let blank = tokens.withdraw_consent("dora", blank, "dora").await;
+    assert_eq!(blank.unwrap_err().code.as_str(), "STS-REG-0031");
+    let all = Withdrawing::Everything;
+    let all = tokens.withdraw_consent("dora", all, "hank").await.unwrap();
+    assert_eq!((all.removed, all.revoked), (2, 1));
 }
 
 /// Everything may be issued: what these vectors are about is asked after.

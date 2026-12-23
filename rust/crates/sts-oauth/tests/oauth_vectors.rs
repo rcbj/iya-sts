@@ -558,6 +558,7 @@ async fn token_endpoint() {
                 acts: None,
                 devices: None,
                 ciba: None,
+                consents: None,
             };
             let form: Vec<(String, String)> = case["form"]
                 .as_object()

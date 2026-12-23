@@ -294,6 +294,9 @@ pub struct TokenEndpoint {
     /// CIBA's backchannel requests (#131); `None` answers the grant as
     /// Node does with CIBA off.
     pub ciba: Option<Arc<crate::ciba::CibaRequests>>,
+    /// The consents a refresh is held against, and that a withdrawal takes
+    /// away (#172); `None` holds a refresh against none.
+    pub consents: Option<Arc<crate::consent::ConsentRegister>>,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -1734,6 +1737,27 @@ impl TokenEndpoint {
         self.revoke_family(family, client_id).await
     }
 
+    /// A code this service could not make at random: refused, never made
+    /// of anything else.
+    fn not_made(
+        &self,
+        what: &str,
+        why: &sts_crypto::error::CryptoError,
+    ) -> Answer {
+        tracing::error!(
+            "{}oauth2: a {} could not be made ({}). Refused.",
+            sts_core::log::tag(codes::STS_HTTP_0001),
+            what,
+            why
+        );
+        self.refusal(
+            codes::STS_HTTP_0001,
+            500,
+            "server_error",
+            "The authorization server could not answer this request.",
+        )
+    }
+
     async fn revoke_family(&self, family: &str, client_id: &str) -> bool {
         if family.is_empty() {
             return false;
@@ -2244,6 +2268,49 @@ impl TokenEndpoint {
                 400,
                 "invalid_grant",
                 "The refresh token was revoked.",
+            );
+        }
+        // THE CONSENT THIS GRANT STOOD ON, ASKED AGAIN (#172), in every
+        // mode, against the directory: so it holds on every node, and for a
+        // token the withdrawal's own walk never saw. A refusal takes the
+        // whole grant with it (RFC 7009 section 2.1).
+        let gone = self.consents.as_ref().and_then(|consents| {
+            consents.refresh_refusal(
+                &s(claims.get("username")),
+                &s(claims.get("client_id")),
+                &s(claims.get("scope")),
+                js::to_number(claims.get("grant_at").unwrap_or(&Json::Null)),
+                &s(claims.get("grant_type")),
+            )
+        });
+        if let Some(gone) = gone {
+            let via = if gone.code == codes::STS_OAUTH_0615 {
+                "the consent it was granted under was withdrawn"
+            } else {
+                "the consent it was granted under is not recorded"
+            };
+            let client = s(claims.get("client_id"));
+            let family = self.grants.family_of_refresh(&claims);
+            for member in self.grants.grant_members_of(&family, &jti) {
+                self.revoke(&member, via, false, 0);
+            }
+            if !family.is_empty() {
+                self.revoke_family(&family, &client).await;
+            }
+            tracing::info!(
+                "{}oauth2: a refresh by \"{}\" for \"{}\" was refused: {} \
+                 ({}).",
+                sts_core::log::tag(gone.code),
+                client,
+                s(claims.get("username")),
+                via,
+                gone.scope
+            );
+            return self.refusal(
+                gone.code,
+                400,
+                "invalid_grant",
+                &gone.description,
             );
         }
         let grant_session = s(claims.get("sid"));

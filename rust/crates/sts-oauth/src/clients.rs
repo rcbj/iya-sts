@@ -115,6 +115,10 @@ pub trait Clients: Send + Sync {
     fn global_consents_of(&self, _client_id: &str) -> Vec<String> {
         Vec::new()
     }
+    /// `globalConsentWithdrawalsOf(clientId)`: `<stamp> <scope>` each.
+    fn global_withdrawals_of(&self, _client_id: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// `applications.cibaOf(clientId).mode`: `poll`, `ping`, `push` or ''.
     fn ciba_mode_of(&self, _client_id: &str) -> String {
         String::new()
@@ -776,6 +780,14 @@ impl Clients for RegisterClients {
             }
         }
         out
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn global_withdrawals_of(&self, client_id: &str) -> Vec<String> {
+        self.registry
+            .get(client_id.trim())
+            .map(|e| values_of(e["fields"].get("oauthGlobalConsentWithdrawn")))
+            .unwrap_or_default()
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
