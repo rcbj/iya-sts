@@ -63,6 +63,7 @@
 #![forbid(unsafe_code)]
 
 pub mod answer;
+pub mod assertion_jwe;
 pub mod authorization_servers;
 pub mod authorize;
 pub mod bcp;
@@ -92,6 +93,7 @@ pub mod mtls;
 pub mod oauth21;
 pub mod pairwise;
 pub mod par;
+pub mod presented;
 pub mod refresh_crypto;
 pub mod reports;
 pub mod request_object;

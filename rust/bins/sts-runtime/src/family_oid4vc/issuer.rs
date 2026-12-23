@@ -498,7 +498,7 @@ impl Vc {
             content_type: String::new(),
             body: String::new(),
             token_in_query: has("access_token") || has("token"),
-            peer_der: None,
+            peer_der: asked.certificate.clone(),
         };
         let presented = d.oauth.userinfo.presented(&ask, place).await;
         let presented = presented.map_err(|answer| answer.into_response())?;

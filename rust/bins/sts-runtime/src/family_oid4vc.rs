@@ -66,6 +66,8 @@ pub struct Arrived {
     pub headers: HeaderMap,
     pub address: String,
     pub body: String,
+    /// The connection's client certificate, DER.
+    pub certificate: Option<Vec<u8>>,
 }
 
 impl Arrived {
@@ -233,6 +235,7 @@ impl Vc {
                 .get::<sts_http::body::ParsedBody>()
                 .and_then(|b| b.text.clone())
                 .unwrap_or_default(),
+            certificate: crate::family::presented_certificate(found),
         }
     }
 

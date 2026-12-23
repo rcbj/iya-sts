@@ -302,6 +302,7 @@ impl Authority {
                 ),
             ));
         };
+        let _row = self.lock_row();
         if let Some(already) = self.is_revoked(&id, ca, &serial_hex) {
             return Ok(Revoked {
                 entry: already,
@@ -363,6 +364,7 @@ impl Authority {
         serial: &str,
     ) -> Result<(), Refusal> {
         let id = scope_id(scope);
+        let _row = self.lock_row();
         let Some(held) = self.is_revoked(&id, ca, serial) else {
             return Err(Refusal::new(
                 codes::STS_PKI_0058,

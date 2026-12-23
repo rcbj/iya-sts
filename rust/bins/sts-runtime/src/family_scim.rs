@@ -83,6 +83,9 @@ const BASIC_DOOR: &str = "scim-basic";
 /// `federation_links.ts`'s `LINK_MAX`.
 const LINK_MAX: usize = 2048;
 
+// The password policy's lock on an entry: the account is disabled.
+const LOCK: &str = "pwdAccountLockedTime";
+
 fn text_of(value: Option<&Json>) -> String {
     match value {
         None | Some(Json::Null) => String::new(),
@@ -627,6 +630,7 @@ impl Directory for People {
     fn create_person(
         &self,
         person: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated> {
         let mut options = json!({ "invent": person.invent });
         match person.by {
@@ -650,6 +654,10 @@ impl Directory for People {
         };
         self.door().act(
             |dir| {
+                if !still() {
+                    // The service has its own words for it.
+                    return Err(refused(codes::STS_AUTHN_0200, String::new()));
+                }
                 let made = PersonWriter {
                     dir: dir.clone(),
                     mode: self.shared.deps.mode.clone(),
@@ -860,7 +868,6 @@ impl Directory for People {
                 "detail": { "source": "scim" },
             }));
         }
-        const LOCK: &str = "pwdAccountLockedTime";
         let was = !first(&read.attributes, LOCK).is_empty();
         let now = !first(attributes, LOCK).is_empty();
         if was != now {
@@ -1303,6 +1310,24 @@ impl Authority for People {
             .iter()
             .any(|r| r == "SECURITY_ADMIN"))
     }
+    // By the name given and by the key it is filed under; and in the entry
+    // as it is committed too. An operation that signed the caller in wrote
+    // to that entry, and reads its own version until it ends, which does
+    // not show a lock somebody else has put there since.
+    fn is_disabled(&self, user_name: &str) -> Result<bool, String> {
+        let raw = user_name.trim();
+        let key = sts_registers::persona::plain_identity_key(raw);
+        let live = &self.shared.deps.live;
+        Ok([raw, &key].iter().any(|name| {
+            self.person_named(name).is_some_and(|e| {
+                let at = normalize_dn(Some(&e.dn));
+                let committed = live.committed_row(&realm::current_id(), &at);
+                !first(&e.attributes, LOCK).is_empty()
+                    || committed
+                        .is_some_and(|c| !first(&c.attributes, LOCK).is_empty())
+            })
+        }))
+    }
     // `adminRbac.administers()`: a console role by a group, or the realm's
     // bootstrap administrator.
     fn administers(&self, user_name: &str) -> Result<bool, String> {
@@ -1441,9 +1466,10 @@ impl Tokens for Credentials {
             content_type: String::new(),
             body: String::new(),
             token_in_query: in_query,
-            // No certificate reaches here, so a token bound to one is
-            // refused.
-            peer_der: None,
+            peer_der: sent
+                .connection
+                .presented_certificate()
+                .map(<[u8]>::to_vec),
         };
         let userinfo = &self.shared.deps.oauth.userinfo;
         match self
@@ -1855,13 +1881,16 @@ impl Ledger for Spending {
     }
 }
 
-/// The certificate on the connection. There is no gate for one here, so
-/// none is ever taken as a credential.
-struct NoGate;
+/// The certificate on the connection, which a token may be bound to. There
+/// is no gate for one here, so none is ever taken as a credential.
+struct NoGate<'a>(Option<&'a [u8]>);
 
-impl Connection for NoGate {
+impl Connection for NoGate<'_> {
     fn certificate(&self) -> Certificate {
         Certificate::None
+    }
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        self.0
     }
 }
 
@@ -1880,6 +1909,8 @@ struct Arrived {
     headers: HeaderMap,
     address: String,
     body: String,
+    /// The connection's client certificate, DER.
+    certificate: Option<Vec<u8>>,
 }
 
 impl Arrived {
@@ -2062,6 +2093,7 @@ impl Scim {
             address: http.client_address_of(&headers, peer.as_ref()),
             headers,
             body,
+            certificate: crate::family::presented_certificate(found),
         }
     }
 
@@ -2096,7 +2128,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: arrived.header("dpop"),
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let request = Request {
             method,
@@ -2262,7 +2294,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: None,
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let endpoint = self.endpoint(runtime);
         let settings = self.auth_settings();

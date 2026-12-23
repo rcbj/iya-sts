@@ -255,6 +255,9 @@ impl Ledger for Fake {
 struct Tls<'a>(&'a Json);
 
 impl Connection for Tls<'_> {
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        None
+    }
     fn certificate(&self) -> Certificate {
         let c = self.0;
         let text = |name: &str| s(&c[name]).to_string();

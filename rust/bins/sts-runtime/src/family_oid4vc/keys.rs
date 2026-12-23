@@ -765,8 +765,8 @@ impl Keys {
             .ok_or_else(|| VcError::new("no key set is held for this realm"))?;
         let now_ms = sts_core::time::now_ms_f64();
         let sources = sts_oauth::jwks::StoredSources {
-            sets,
-            realm: realm::current_id(),
+            realm: sets.pki_row(&realm::current_id()),
+            service: sets.pki_row("*service"),
             now_ms,
         };
         sts_oauth::jwks::jwks_keys(&sts_oauth::jwks::JwksInputs {

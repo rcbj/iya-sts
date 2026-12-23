@@ -202,6 +202,38 @@ pub const PQ_ALGS: [&str; 12] = [
     "ML-DSA-87-Ed448",
 ];
 
+/// `publishedCertificateFor()` over a hierarchy's row in hand.
+#[tracing::instrument(level = "debug", skip(row))]
+pub fn published_in(
+    row: &Json,
+    use_case: &str,
+    slot: &str,
+    kid: &str,
+) -> Option<(String, Vec<String>)> {
+    let certs = row.get("certs")?;
+    let held = certs
+        .get(format!("{}:{}@{}", use_case, slot, kid))
+        .or_else(|| {
+            certs.get(format!("{}:{}", use_case, slot)).filter(|plain| {
+                plain.get("kid").and_then(Json::as_str) == Some(kid)
+            })
+        })?;
+    let strip = |pem: &str| -> String {
+        pem.lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect::<String>()
+            .split_whitespace()
+            .collect()
+    };
+    let cert = strip(held.get("certificatePem")?.as_str()?);
+    let chain = held
+        .get("chainPem")
+        .and_then(Json::as_array)
+        .map(|list| list.iter().filter_map(Json::as_str).map(strip).collect())
+        .unwrap_or_default();
+    Some((cert, chain))
+}
+
 /// `isPqJwsAlg()`.
 // Hot path (every signature): no span.
 pub fn is_pq_alg(alg: &str) -> bool {
@@ -782,30 +814,7 @@ impl KeySets {
                 return None;
             }
         };
-        let certs = row.get("certs")?;
-        let held = certs
-            .get(format!("{}:{}@{}", use_case, slot, kid))
-            .or_else(|| {
-                certs.get(format!("{}:{}", use_case, slot)).filter(|plain| {
-                    plain.get("kid").and_then(Json::as_str) == Some(kid)
-                })
-            })?;
-        let strip = |pem: &str| -> String {
-            pem.lines()
-                .filter(|l| !l.starts_with("-----"))
-                .collect::<String>()
-                .split_whitespace()
-                .collect()
-        };
-        let cert = strip(held.get("certificatePem")?.as_str()?);
-        let chain = held
-            .get("chainPem")
-            .and_then(Json::as_array)
-            .map(|list| {
-                list.iter().filter_map(Json::as_str).map(strip).collect()
-            })
-            .unwrap_or_default();
-        Some((cert, chain))
+        published_in(&row, use_case, slot, kid)
     }
 
     /// `keystore.pkiFor(scope)`: a certificate authority's row — a realm's

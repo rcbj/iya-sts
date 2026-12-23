@@ -284,6 +284,19 @@ impl Names {
     }
 }
 
+/// The client certificate of the request's connection, as DER: what an
+/// access token may be bound to (`sts_oauth::userinfo::UserinfoAsk`). Every
+/// family's door hands it on, or a bound token opens nothing there.
+// Hot path: one lookup for each request.
+pub(crate) fn presented_certificate(
+    found: &axum::http::Extensions,
+) -> Option<Vec<u8>> {
+    found
+        .get::<sts_tls::ConnectionFacts>()
+        .and_then(|c| c.tls.as_ref())
+        .and_then(|tls| tls.peer_chain.first().cloned())
+}
+
 /// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
 /// for as much.
 // A hot path, a header read: no span.
