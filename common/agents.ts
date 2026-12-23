@@ -803,7 +803,9 @@ class Agents {
   /**
    * Whether an agent was restricted before it was stopped, so that resuming
    * it does not give it back more than it had. A history that no longer
-   * says is read as restricted.
+   * says is read as restricted. Every move is read, because where two
+   * processes stopped it and restricted it at once the record holds both,
+   * in either order (`directory_merge.js`).
    *
    * @param raw - the stored change and its history
    * @returns whether it was
@@ -812,12 +814,13 @@ class Agents {
     helpers.log.debug("Entering Agents.wasRestricted().");
     const stops = ['suspended', 'quarantined'];
     const moves = Agents.historyOf(raw).filter((one) => !one.kind);
-    let at = moves.length - 1;
-    while (at > 0 && stops.indexOf(moves[at].from) >= 0) {
-      at -= 1;
-    }
-    const from = at >= 0 ? moves[at].from : '';
-    const yes = from === 'restricted' || stops.indexOf(from) >= 0;
+    const first = moves.length ? moves[0].from : '';
+    let yes = first === 'restricted' || stops.indexOf(first) >= 0;
+    moves.forEach(function (one) {
+      if (one.to === 'restricted' || one.to === 'active') {
+        yes = one.to === 'restricted';
+      }
+    });
     helpers.log.debug("Leaving Agents.wasRestricted(). " + yes);
     return yes;
   }
@@ -4143,12 +4146,20 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Claim.");
         return refused;
       }
-      const fresh = self.one(held.identifier) || held;
-      const again = Agents.bundle(fresh.records);
-      if (!again) {
+      // Read again: the claim was an await, and another act may have
+      // revoked the credential, or ended the agent, meanwhile.
+      const fresh = self.one(held.identifier);
+      const again = fresh && Agents.bundle(fresh.records);
+      if (!fresh || !again) {
         const refused = self.refuse('STS-AGENT-0006',
           'The agent could not be stored.');
         log.debug("Leaving Agents.storeDigest(). Unreadable after.");
+        return refused;
+      }
+      const bound = Agents.findCredential(again, credentialId);
+      if (!bound || bound.status === 'revoked') {
+        const refused = self.refuse('STS-AGENT-0015', CRED_ACT);
+        log.debug("Leaving Agents.storeDigest(). Revoked meanwhile.");
         return refused;
       }
       if (self.seen(hashed)) {

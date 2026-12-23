@@ -7,6 +7,17 @@
 // this differs.
 
 pub mod components {
+    #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct AgentSubjects {
+        /// The realm has at least one AI agent, or the service could not tell.
+        pub held: bool,
+        /// The subject types whose plain id names a person and never an agent's
+        /// OAuth client.
+        #[serde(rename = "personTypes")]
+        pub person_types: Vec<String>,
+    }
+
     /// The realm's authzen.callerAuthentication. The edge admits callers only when
     /// it is mtls.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -57,6 +68,12 @@ pub mod components {
         /// the whole catalogue.
         #[serde(rename = "fgaApplications", default, skip_serializing_if = "Option::is_none")]
         pub fga_applications: Option<Vec<String>>,
+        /// Which subjects may be an AI agent, whose evaluations the PEP forwards.
+        /// While held is true: every subject except a plain id (not urn:uuid: and
+        /// not a distinguished name) of one of personTypes. Absent on a service
+        /// older than agents.
+        #[serde(rename = "agentSubjects", default, skip_serializing_if = "Option::is_none")]
+        pub agent_subjects: Option<crate::pep_control_plane::components::AgentSubjects>,
         pub note: String,
     }
 

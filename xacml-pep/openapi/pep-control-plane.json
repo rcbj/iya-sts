@@ -1174,6 +1174,27 @@
           "tokenExchangeTokenTypes"
         ]
       },
+      "AgentSubjects": {
+        "type": "object",
+        "properties": {
+          "held": {
+            "type": "boolean",
+            "description": "The realm has at least one AI agent, or the service could not tell."
+          },
+          "personTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The subject types whose plain id names a person and never an agent's OAuth client."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "held",
+          "personTypes"
+        ]
+      },
       "AuthzenCatalogue": {
         "type": "object",
         "properties": {
@@ -1217,6 +1238,10 @@
               "type": "string"
             },
             "description": "Applications enforcing fine-grained authorization, whose evaluations the PEP forwards; each non-empty, at most 256 characters, or the PEP refuses the whole catalogue."
+          },
+          "agentSubjects": {
+            "$ref": "#/components/schemas/AgentSubjects",
+            "description": "Which subjects may be an AI agent, whose evaluations the PEP forwards. While held is true: every subject except a plain id (not urn:uuid: and not a distinguished name) of one of personTypes. Absent on a service older than agents."
           },
           "note": {
             "type": "string"

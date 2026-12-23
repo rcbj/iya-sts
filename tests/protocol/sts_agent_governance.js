@@ -624,6 +624,17 @@ async function restricted(c) {
   await act('suspend', { id: agent.id });
   const together = await Promise.all(Array.from({ length: AT_ONCE }, resume));
   const kept = await read(agent);
+  const other = await c.w.agent('below', true);
+  const passed = await kit.call('POST',
+    BASE + '/admin-api/agent-delegations/grant', { delegator: agent.urn,
+      delegate: other.urn, sponsor: c.w.dn, parent: agent.delegation,
+      scopes: [worlds.SCOPE], audiences: [c.w.audience],
+      resources: [c.w.audience], operations: ['read'], expiresAt: FUTURE });
+  job.check('10. suspended and resumed, it still passes nothing on',
+    function () {
+      assert.strictEqual(passed.status, HttpStatus.BAD_REQUEST);
+      assert.ok(/restricted/.test(passed.text), passed.text.slice(0, 300));
+    });
   job.check('10. a resume sent again, or eight at once, lifts no ' +
     'restriction', function () {
     assert.strictEqual(again.status, HttpStatus.BAD_REQUEST);

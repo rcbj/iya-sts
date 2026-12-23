@@ -391,6 +391,10 @@ function resumed(t, p) {
   act('releaseQuarantine', { id: agent.id });
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
     '6. and so it is when quarantined while restricted');
+  t.equal(agents.stop(agent.id, 'suspend', 'runtime-compromise').agent
+    .lifecycle, 'suspended', '6. a compromise suspends a restricted agent');
+  t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
+    '6. and resuming it leaves the restriction');
   const again = act('resume', { id: agent.id });
   t.check(codeOf(again) === 'STS-AGENT-0003' &&
     /use unrestrict/.test(JSON.stringify(again)) &&

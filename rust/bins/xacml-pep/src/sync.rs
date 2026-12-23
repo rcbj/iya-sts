@@ -263,6 +263,9 @@ pub struct Catalogue {
     /// The applications that enforce fine-grained authorization (#564):
     /// an evaluation about one of them is FORWARDED to the service.
     pub fga_applications: Arc<Vec<String>>,
+    /// Which subjects may be an AI agent (#3028): an evaluation about one of
+    /// them is FORWARDED to the service.
+    pub agent_subjects: Arc<AgentSubjects>,
     /// Rows this container's grammar refused, and values the PDP left out.
     pub refused: Vec<String>,
     pub left_out: u64,
@@ -375,6 +378,64 @@ pub const CALLER_ENDPOINTS: [&str; 2] = ["evaluation", "evaluations"];
 
 /// Reads a pulled caller list STRICTLY, as `parse_callers()` reads
 /// `PEP_AUTHZEN_CALLERS`: an entry that is not a name, at least one 64-digit
+/// Which subjects the service says may be an AI agent (#3028).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AgentSubjects {
+    /// The realm has an agent, or the service could not tell.
+    pub held: bool,
+    /// The types whose plain id names a person, in lower case.
+    pub person_types: Vec<String>,
+}
+
+impl AgentSubjects {
+    /// Whether this container cannot say that a subject is no agent, so the
+    /// SERVICE has to be asked. The service reads an agent out of its uuid,
+    /// its `urn:uuid:`, its DN, and the id of an OAuth client it holds; it
+    /// reads a client's id only from a type that is not a person's. This
+    /// asks about all of those and about more (a person's DN, a device), and
+    /// about fewer of none: where the two spell a comparison differently,
+    /// this one is the one that asks.
+    pub fn may_be(&self, subject_type: &str, subject_id: &str) -> bool {
+        if !self.held {
+            return false;
+        }
+        let id = subject_id.to_lowercase();
+        id.contains("urn:uuid:")
+            || id.contains('=')
+            || !self
+                .person_types
+                .iter()
+                .any(|one| one.eq_ignore_ascii_case(subject_type))
+    }
+}
+
+/// The catalogue's `agentSubjects` (#3028). ABSENT is a realm with no agent:
+/// a service that does not send it is older than agents. PRESENT and not of
+/// its shape, the whole catalogue is refused, as for `fgaApplications`:
+/// reading it as "none" would decide an agent here.
+pub fn parse_agent_subjects(said: &Value) -> Result<AgentSubjects, String> {
+    let Some(given) = said.get("agentSubjects") else {
+        return Ok(AgentSubjects::default());
+    };
+    let read = || -> Option<AgentSubjects> {
+        Some(AgentSubjects {
+            held: given.get("held")?.as_bool()?,
+            person_types: given
+                .get("personTypes")?
+                .as_array()?
+                .iter()
+                .map(|one| one.as_str().map(str::to_lowercase))
+                .collect::<Option<Vec<String>>>()?,
+        })
+    };
+    read().ok_or_else(|| {
+        "The PDP's AuthZEN catalogue carried an agentSubjects member that is \
+         not { held, personTypes }, so which evaluations must be forwarded \
+         to it cannot be told; the catalogue is refused whole."
+            .to_string()
+    })
+}
+
 /// The catalogue's `fgaApplications` (#564, P7): the applications that
 /// enforce fine-grained authorization. ABSENT is an empty list — a service
 /// that does not send it predates fine-grained authorization, so no
@@ -1808,6 +1869,13 @@ impl Sync {
                 return;
             }
         };
+        let agent_subjects = match parse_agent_subjects(said) {
+            Ok(subjects) => subjects,
+            Err(why) => {
+                self.keep_catalogue(&why, "STS-XPEP-0059");
+                return;
+            }
+        };
         let values = said["rows"].as_array().cloned().unwrap_or_default();
         let mut rows: Vec<Row> = Vec::new();
         let mut refused = Vec::new();
@@ -1852,6 +1920,7 @@ impl Sync {
             rows: Arc::new(rows),
             settings: AuthzenSettings::of(&said["settings"]),
             fga_applications: Arc::new(fga_applications),
+            agent_subjects: Arc::new(agent_subjects),
             refused,
             left_out: said["leftOut"].as_u64().unwrap_or(0),
             last_pull_at: iso_now(),
@@ -2778,6 +2847,74 @@ mod tests {
             json!({ "fgaApplications": ["x".repeat(257)] }),
         ] {
             assert!(parse_fga_applications(&bad).is_err(), "{}", bad);
+        }
+    }
+
+    /// `agentSubjects` (#3028): absent is no agent; anything not of its
+    /// shape refuses the whole catalogue.
+    #[test]
+    fn agent_subjects_are_read_whole_or_not_at_all() {
+        assert_eq!(
+            parse_agent_subjects(&json!({})),
+            Ok(AgentSubjects::default())
+        );
+        assert_eq!(
+            parse_agent_subjects(&json!({ "agentSubjects":
+                { "held": true, "personTypes": ["User", "person"] } })),
+            Ok(AgentSubjects {
+                held: true,
+                person_types: vec!["user".into(), "person".into()],
+            })
+        );
+        for bad in [
+            json!(null),
+            json!(true),
+            json!({}),
+            json!({ "held": true }),
+            json!({ "held": "yes", "personTypes": [] }),
+            json!({ "held": true, "personTypes": "user" }),
+            json!({ "held": true, "personTypes": ["user", 1] }),
+        ] {
+            let said = json!({ "agentSubjects": bad });
+            assert!(parse_agent_subjects(&said).is_err(), "{}", said);
+        }
+    }
+
+    /// Every form the service reads an agent out of is asked about, whatever
+    /// type the caller gave it; a person's plain id is not, and nothing is
+    /// in a realm that has no agent.
+    #[test]
+    fn every_form_that_may_name_an_agent_is_asked_about() {
+        let realm = AgentSubjects {
+            held: true,
+            person_types: vec![
+                "user".into(),
+                "person".into(),
+                "identity".into(),
+            ],
+        };
+        let uuid = "7c0f2d3e-1111-4222-8333-444455556666";
+        let urn = format!("urn:uuid:{}", uuid);
+        let dn = format!("cn={},ou=agents,dc=example,dc=com", uuid);
+        let asked = [
+            ("agent", uuid),
+            ("agent", "anything"),
+            ("Agent", "alice"),
+            ("user", urn.as_str()),
+            ("user", " URN:UUID:7C0F2D3E-1111-4222-8333-444455556666"),
+            ("user", dn.as_str()),
+            ("person", "CN=x, OU=Agents, DC=example"),
+            ("client", "payroll-bot"),
+            ("service", "payroll-bot"),
+            ("", "payroll-bot"),
+            (" user", "payroll-bot"),
+        ];
+        for (kind, id) in asked {
+            assert!(realm.may_be(kind, id), "{} {}", kind, id);
+            assert!(!AgentSubjects::default().may_be(kind, id));
+        }
+        for kind in ["user", "User", "person", "identity"] {
+            assert!(!realm.may_be(kind, "alice"), "{}", kind);
         }
     }
 

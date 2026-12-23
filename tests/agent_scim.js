@@ -34,6 +34,7 @@ const nodeCrypto = require("crypto");
 const ldap = require("../ldap/ldap_server");
 const applications = require("../common/applications");
 const agents = require("../common/agents");
+const administration = require("../common/agent_administration");
 const errorCodes = require("../common/error_codes");
 const scim = require("../scim/scim");
 
@@ -129,7 +130,8 @@ function delegated(t, w) {
   const person = "urn:uuid:11111111-1111-4111-8111-111111111111";
   const actorIsAgent = function (claims) {
     return agents.actorIsAgent({ name: w.alice, kind: "person", sub: person,
-      clientId: w.unbound, parties: agents.Agents.partiesOf(claims) });
+      clientId: w.unbound,
+      parties: administration.AgentAdministration.partiesOf(claims) });
   };
   [
     ["the agent it was issued to act as", { sts_agent: urn }, true],

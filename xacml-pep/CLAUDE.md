@@ -1255,12 +1255,37 @@ not applying.
   the group afterwards still owes them until the next enable. Nothing here
   checks that ahead of time: the service's answer is the check, and the
   `403`'s message says what to grant.
-* **NOT A PROTOCOL JOB.** No protocol job configures this container's edge
-  PDP (a client CA and a caller certificate presented to it), so the forward
-  is held by `cargo test` against a mock service on a loopback socket, and
-  the service's half — `fgaApplications` through a switch flip — by
-  `tests/authzen_evaluation.js` K10–K12 and `tests/protocol/sts_fga.js`
-  sections 3 and 10.
+* **WHAT HOLDS IT.** `cargo test` against a mock service on a loopback
+  socket, and the service's half — `fgaApplications` through a switch flip —
+  by `tests/authzen_evaluation.js` K10–K12 and `tests/protocol/sts_fga.js`
+  sections 3 and 10. `sts_xacml_remote_pep.js` section 12 forwards through
+  the real container, for an agent.
+
+### AN AI AGENT IS FORWARDED TOO (#3028, 2026-12-23)
+
+What an agent may do is its delegation, its session, its state and the
+`agent-authorization` policy, and none of them is here (the pull withholds the
+policy). So `forwarding()` sends the question the same way, with the same
+answers and the same 403 when the service cannot be asked.
+
+* **WHO IS AN AGENT IS THE CATALOGUE'S TO SAY, NEVER THE CALLER'S.**
+  `agentSubjects` carries `held` and `personTypes`, and
+  `AgentSubjects::may_be()` asks about everything except a plain id of a
+  person's type. That is a SUPERSET of `authzen/agent_decision.ts`'s
+  `agentOf()`, and must stay one: a form the service reads as an agent and this
+  does not is an agent decided from the root.
+* **A LIST OF AGENTS WAS REJECTED**: it is unbounded, building it is a scan on
+  each poll, and the agent registered since the last one would be decided here.
+* **FORWARDING BY TYPE ALONE, WITH NO FLAG, WAS REJECTED**: a realm with no
+  agent may use the type `agent` for something of its own.
+* **ABSENT IS NO AGENT** (a service older than agents); malformed refuses the
+  whole catalogue (`STS-XPEP-0059`), as `fgaApplications` does.
+* **WHAT IT COSTS**: in a realm with an agent, a device, a service or a person
+  named by urn or DN is a round trip, and needs the PEP's own admission. And a
+  realm's FIRST agent is decided here until the next catalogue pull.
+* `context.sts_agent` is a reserved member here as at the service, supplied and
+  mapped to nothing. Before, it was refused as undeclared, so no question that
+  named a session could have been forwarded.
 
 ### Who may ask: mutual TLS, and the service's own list, pulled
 

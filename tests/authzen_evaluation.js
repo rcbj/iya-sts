@@ -1310,6 +1310,35 @@ async function childBody() {
           'K12. switching it off again restores the catalogue the edge ' +
           'held, token and all', brief(r));
 
+  // WHETHER THE REALM HAS AN AI AGENT (#3028): what sends an agent's
+  // question here instead of to the policies an edge holds. In the token, so
+  // the first agent registered is pulled.
+  const beforeAgent = r = await request(port, 'GET', CATALOGUE, pullCred);
+  const none = r.json ? r.json.agentSubjects : null;
+  const registry = require(ROOT + '/common/agents');
+  const createdAgent = inRealm(function () {
+    return registry.act('create', { owner: 'azalice', sponsor: 'azalice',
+                                    purpose: 'the edge catalogue' }, 'test');
+  });
+  r = await request(port, 'GET', CATALOGUE + '?since=' +
+                    encodeURIComponent(tokenOf(beforeAgent)), pullCred);
+  const some = r.json ? r.json.agentSubjects : null;
+  t.check(!!none && none.held === false && createdAgent.ok === true &&
+          r.status === HttpStatus.OK && !!some && some.held === true &&
+          some.personTypes.indexOf('user') >= 0 &&
+          some.personTypes.indexOf('agent') < 0 &&
+          some.personTypes.indexOf('client') < 0,
+          'K13. the realm\'s first agent turns agentSubjects.held on and ' +
+          'moves the token', JSON.stringify([none, createdAgent, some]));
+  const decision = require(ROOT + '/authzen/agent_decision');
+  const unread = new decision.AgentDecision(Object.assign({},
+    decision.AgentDecision.defaultDeps(), { hasAgents: function () {
+      throw new Error('the register cannot be read');
+    } })).forEdge();
+  t.check(unread.held === true,
+          'K14. a register that cannot be read is "it may", never "none"',
+          JSON.stringify(unread));
+
   // -------------------------------------------------------------------------
   // P. THE CALLERS A REMOTE PEP PULLS (#1189)
   // -------------------------------------------------------------------------
