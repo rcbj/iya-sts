@@ -425,7 +425,8 @@ class AgentQuestion {
    * The hosts the agent runs on and the holds there. Every active OAuth
    * client of the agent counts, and not only the one that asks, so a hold at
    * any of its hosts is found at every door. Whether there is a host at all
-   * is asked of the client that asks, where there is one.
+   * is asked of the client that asks, where there is one. A client on two
+   * hosts has no host by that question, and a hold at either is still found.
    *
    * @param credentials - the agent's credentials
    * @param asking - the door's names for the client and its hosts
@@ -444,11 +445,13 @@ class AgentQuestion {
       String(hosts.hostForClient(one) || '');
     const given = asking.hostIds || (asking.clientIds ?
       asking.clientIds.map(forClient) : null);
-    const own = ids(credentials.filter((one) =>
-      one.kind === 'oauth-client' && one.status === 'active').map((one) =>
-      forClient(String(one.ref))));
+    const refs = credentials.filter((one) => one.kind === 'oauth-client' &&
+      one.status === 'active').map((one) => String(one.ref));
+    const own = ids(refs.map(forClient));
+    const every = refs.concat(asking.clientIds || []).map((one): string[] =>
+      hosts.hostsOfClient(one));
     const from = given ? ids(given) : own;
-    facts.hostIds = ids(from.concat(own));
+    facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
     facts.holds = 0;
     for (const id of facts.hostIds) {

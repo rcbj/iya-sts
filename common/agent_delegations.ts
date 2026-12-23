@@ -1548,8 +1548,10 @@ class AgentDelegations {
   private refusedAs(refused: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.refusedAs().");
-    const out = this.refuse(refused.code, SENTENCES[refused.code] ||
-      DIRECTION);
+    // Two rules share a code. One a caller has in the wrong direction is not
+    // told that there is a delegation the other way.
+    const out = this.refuse(refused.code, refused.reason === 'direction'
+      ? DIRECTION : SENTENCES[refused.code] || DIRECTION);
     log.debug("Leaving AgentDelegations.refusedAs().");
     return out;
   }
@@ -1931,6 +1933,7 @@ class AgentDelegations {
     this.makeRoom(id);
     this.writeRow(row);
     this.follow('grant', row, by);
+    this.counted('delegationsRecorded', row);
     const out = {
       ok: true,
       authority: false,
@@ -2552,6 +2555,21 @@ class AgentDelegations {
   }
 
   /**
+   * Tells the statistics of a relationship made or ended (#3028).
+   *
+   * @param counter - which count
+   * @param row - the relationship
+   * @param once - its id, where two processes may both have ended it
+   */
+  private counted(counter: string, row: Row, once?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.counted(). " + counter);
+    require('./agent_metrics').record(counter,
+      [row.delegator, row.delegate], once);
+    log.debug("Leaving AgentDelegations.counted().");
+  }
+
+  /**
    * Stores revoked on this row and on every descendant. A missing id is
    * refused, and a register that cannot be read throws before anything is
    * stored. Calling it again leaves the rows revoked.
@@ -2582,6 +2600,7 @@ class AgentDelegations {
         next.status = 'revoked';
         this.writeRow(next);
         this.follow('revoke', next, by, root.id);
+        this.counted('delegationsRevoked', next, next.id);
         if (next.id === root.id) {
           current = next;
         }

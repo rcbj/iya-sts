@@ -24,6 +24,7 @@ declare namespace IyaDomain {
     capabilities?: string[];
     operators?: string[];
     approvalPolicy?: string;
+    counted?: string;
     records?: string;
     realm?: string;
   }

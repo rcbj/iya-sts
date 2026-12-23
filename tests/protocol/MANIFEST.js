@@ -301,6 +301,12 @@ const JOBS = [
   // host list, no session and no addressee's role. `local: true`: the
   // routes are ours. The realm is removed.
   { file: 'sts_agent_host.js',           browser: false, local: true },
+  // A HOST'S SESSIONS AND THE AGENT METRICS (#3028). A host's client opens
+  // a session by authenticating and no request body does; what it does is
+  // counted in the session and the realm, unique and present apart; and
+  // who configures a host from the portal. `local: true`: the register and
+  // the metrics are ours. The realm is removed.
+  { file: 'sts_agent_host_metrics.js',   browser: false, local: true },
   // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
   // The same digest is refused on every agent. `local: true`: the
   // register is ours. The realm is removed.

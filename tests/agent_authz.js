@@ -59,7 +59,8 @@ function facts(change) {
       link('root', 'person:alice', 'agent:a',
            { depth: 2, delegates: ['agent:b'] })],
     holders: [], parties: ['agent:b', 'agent:a'], standing: ['stands'],
-    sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'], hostCount: 1,
+    sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'],
+    hostCount: 1,
     holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
     compromised: false, clientAgents: ['agent:b'], sessionId: 's',
     session: { agent: 'agent:b', delegationId: 'child', audience: API,
@@ -245,7 +246,8 @@ function eachRule(t, d) {
   });
   t.equal(Object.keys(RULES).sort().join(), named.slice().sort().join(),
     '1. every rule of the boundary has a row here');
-  named.forEach(function (name) {
+  // By the rows and not by the policy: a rule that is gone is asked too.
+  Object.keys(RULES).forEach(function (name) {
     const row = RULES[name];
     const before = d.asked.length;
     refused(t, d.ask(row[0], row[1], row[3]), row[2], row[4] || name,
@@ -254,6 +256,46 @@ function eachRule(t, d) {
       'is not asked');
   });
   log.debug('Leaving eachRule().');
+}
+
+// What was approved is one thing, so a token without it is no token.
+function approvedWhole(t, d) {
+  log.debug('Entering approvedWhole().');
+  t.log.info('=== 1c. what was approved ===');
+  const ask = function (operation) {
+    return d.ask(A.ISSUE, function (f) {
+      f.approvalKind = 'ciba';
+      f.approval = 'approved';
+      f.approvedFor = { operation: operation, resource: API };
+    }, [{ scope: 'openid' }, { operation: operation, resource: API }]);
+  };
+  const yes = ask('read');
+  t.check(yes.ok === true && yes.kept.length === 2, '1c. an approved ' +
+    'operation the delegation covers is kept', JSON.stringify(yes));
+  refused(t, ask('shred'), '0106', 'uncovered',
+    '1c. one it does not cover leaves nothing, the scope included');
+  log.debug('Leaving approvedWhole().');
+}
+
+// An agent that acts for itself, which asks with client credentials.
+function itself(t, d) {
+  log.debug('Entering itself().');
+  t.log.info('=== 1b. an agent that acts for itself ===');
+  const ask = function (change) {
+    return d.ask(A.ISSUE, function (f) {
+      Object.assign(f, { basis: 'itself', grant: 'client_credentials',
+        delegator: '', relationshipId: '', chain: [], holders: [],
+        parties: [], standing: [], lifecycles: ['active'], session: null,
+        sessionId: '', semantics: [], hostIds: [], hostCount: 0 },
+      change || {});
+    }, [{ scope: 'archive' }]);
+  };
+  t.equal(ask().ok, true, '1b. it needs no host');
+  refused(t, ask({ holds: 1, hostCount: 1 }), '0223', 'held',
+    '1b. a hold at one it has refuses it');
+  refused(t, ask({ attestation: 'stale' }), '0372', 'attestation',
+    '1b. and so does its evidence');
+  log.debug('Leaving itself().');
 }
 
 function values(t, d) {
@@ -339,6 +381,8 @@ function run(t) {
   log.debug('Entering run().');
   const d = decider();
   eachRule(t, d);
+  itself(t, d);
+  approvedWhole(t, d);
   values(t, d);
   needed(t, d);
   realm(t);

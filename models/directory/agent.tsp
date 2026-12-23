@@ -213,6 +213,12 @@ model Agent {
   @protectedField(#{why: "It decides which credentials are the agent."})
   @attr(#{
     kind: "single",
+    what: "TRUE once this service has counted the agent in its statistics, so that it is counted once. Every entry this service writes carries it; one an LDAP client added gets it when the agent is first used."
+  })
+  stsAgentCounted?: string;
+
+  @attr(#{
+    kind: "single",
     what: "The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none."
   })
   stsAgentCredential?: DirectoryJson;

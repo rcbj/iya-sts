@@ -27,7 +27,7 @@ Do not edit it by hand.
 
 | Model | TypeSpec | Container | Attributes |
 |---|---|---|---|
-| [Agent](#agent) | `Agent` | ou=agents | 14 |
+| [Agent](#agent) | `Agent` | ou=agents | 15 |
 | [AgentDelegation](#agentdelegation) | `AgentDelegation` | ou=delegations | 16 |
 | [Application](#application) | `Application` | ou=applications | 372 |
 | [Attribute source](#attribute-source) | `AttributeSource` | ou=attributesources | 4 |
@@ -131,6 +131,7 @@ One entry per agent. An agent is not a person, a client, a service account or a 
 | `owner` | one | RFC | `2.5.4.32` | The DN of the one person who owns the agent. An agent does not own itself, and an application is not an owner. |
 | `stsAgentApprovalPolicy` | one | this service | `1.3.6.1.4.1.67607.1.1.1716` | The name of the standing-approval policy that applies to this agent. Absent uses the realm default. A security administrator sets it. Naming a policy confers no authority. |
 | `stsAgentCapability` | several | this service | `1.3.6.1.4.1.67607.1.1.1714` | A capability the agent declares. It is a description, not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared. |
+| `stsAgentCounted` | one | this service | `1.3.6.1.4.1.67607.1.1.1740` | TRUE once this service has counted the agent in its statistics, so that it is counted once. Every entry this service writes carries it; one an LDAP client added gets it when the agent is first used. |
 | `stsAgentCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1705` | The subject of the token that created the agent. Not changed afterwards. |
 | `stsAgentCredential` | one | this service | `1.3.6.1.4.1.67607.1.1.1707` | The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none. |
 | `stsAgentDisplayName` | one | this service | `1.3.6.1.4.1.67607.1.1.1703` | The name an administrator sees. Absent when none was given. |

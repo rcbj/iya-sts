@@ -466,6 +466,9 @@ const CELL_MINTED = [
   // and is answered in the cell that asked.
   'agents.explanations', 'agents.explanationDrops', 'agents.refusals',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
+  // The agents' counters, and which agents each host session has met.
+  'admin_stats.agentCounts', 'admin_stats.agentHostCounts',
+  'admin_stats.agentHostAgents',
   'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',

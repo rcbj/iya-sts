@@ -16350,6 +16350,78 @@ function yubicoPivAttestationFacts(extensions) {
   return out;
 }
 
+// ----- Yubico's OpenPGP attestation extensions (#3148) ----------------------
+//
+// developers.yubico.com/PGP/Attestation.html, arc 1.3.6.1.4.1.41482.5. The
+// cardholder name (.1), the key's fingerprint (.4) and its generation date
+// (.5) are NOT read: the admin PIN can overwrite them, and that page says not
+// to trust them. The signature counter (.6) decides nothing here.
+/** Yubico's OpenPGP attestation extension OIDs, by what they carry. */
+const YUBICO_OPENPGP_EXTENSIONS = Object.freeze({
+  keySource: '1.3.6.1.4.1.41482.5.2',
+  firmware: '1.3.6.1.4.1.41482.5.3',
+  serial: '1.3.6.1.4.1.41482.5.7',
+  touch: '1.3.6.1.4.1.41482.5.8',
+  formFactor: '1.3.6.1.4.1.41482.5.9',
+  fips: '1.3.6.1.4.1.41482.5.10',
+  cspn: '1.3.6.1.4.1.41482.5.11'
+});
+// The User Interaction Flag, in the words the PIV policy uses; the two
+// "permanent" values are the policies the owner can no longer change.
+const YUBICO_OPENPGP_TOUCH = { 0: 'never', 1: 'always', 2: 'always',
+                               3: 'cached', 4: 'cached' };
+
+/**
+ * Reads Yubico's OpenPGP attestation extensions off a certificate's
+ * extensions, as `pki.attestationCertificateFacts()` answers them.
+ *
+ * @param extensions - `{ oid: { critical, value } }`
+ * @returns `{ statement, keySource, firmware, serial, touchPolicy,
+ *   formFactorName, shape, fips, cspn }`: `statement` whether it is an
+ *   attestation statement at all, `keySource` 'generated', 'imported' or ''
+ */
+function yubicoOpenpgpAttestationFacts(extensions) {
+  log.debug("Entering yubicoOpenpgpAttestationFacts().");
+  const ext = extensions || {};
+  // A value the page types as an Octet String or an Integer arrives as that
+  // DER element or as its bare octets; both are read.
+  const octetsOf = function (name, tag) {
+    const row = ext[YUBICO_OPENPGP_EXTENSIONS[name]];
+    let raw = row && row.value ? Buffer.from(row.value) : null;
+    if (raw && raw.length > 2 && raw[0] === tag &&
+        raw[1] === raw.length - 2) {
+      raw = raw.subarray(2);
+    }
+    return raw;
+  };
+  const one = function (name, tag) {
+    const raw = octetsOf(name, tag);
+    return raw && raw.length === 1 ? raw[0] : -1;
+  };
+  const source = one('keySource', 0x02);
+  const firmware = octetsOf('firmware', 0x04);
+  const serial = octetsOf('serial', 0x02);
+  const shape = one('formFactor', 0x04);
+  const known = shape > 0 ? YUBICO_FORM_FACTORS[shape & 0x0f] : null;
+  const out = {
+    statement: !!ext[YUBICO_OPENPGP_EXTENSIONS.keySource],
+    keySource: source === 1 ? 'generated' : (source === 0 ? 'imported' : ''),
+    firmware: firmware && firmware.length === 3
+      ? Array.from(firmware).join('.') : '',
+    serial: serial ? yubicoSerialOf(serial) : '',
+    touchPolicy: YUBICO_OPENPGP_TOUCH[one('touch', 0x04)] || '',
+    formFactorName: known ? known.name : '',
+    shape: known ? known.shape : 'other',
+    fips: !!ext[YUBICO_OPENPGP_EXTENSIONS.fips] ||
+      (shape > 0 && (shape & 0x80) !== 0),
+    cspn: !!ext[YUBICO_OPENPGP_EXTENSIONS.cspn] ||
+      (shape > 0 && (shape & 0x40) !== 0)
+  };
+  log.debug("Leaving yubicoOpenpgpAttestationFacts(). serial " +
+            (out.serial ? 'read' : 'absent') + ".");
+  return out;
+}
+
 // A certificate's certificatePolicies (RFC 5280 section 4.2.1.4): the
 // policy identifiers, in order, or [] when it carries none. Read for the
 // FIPS 201 PIV Authentication policy an outside PIV or CAC card's
@@ -25380,6 +25452,28 @@ async function openpgpReadKey(input, options) {
 }
 
 /**
+ * The public key of an OpenPGP key's primary and of each subkey, each as a
+ * canonical SubjectPublicKeyInfo (`canonicalSpki()`), for comparison with a
+ * card's attestation of it (#3148).
+ *
+ * @param key - the key `openpgpReadKey()` answered
+ * @returns `[{ fingerprint, primary, spki }]`; `spki` null for a key of an
+ *   algorithm no card attests, a post-quantum one among them
+ */
+function openpgpPublicKeys(key) {
+  log.debug("Entering openpgpPublicKeys().");
+  let keys = [];
+  if (key && key.keyPacket) {
+    keys = openpgpEngine.publicKeysOf(key).map(function (one) {
+      return Object.assign({}, one, {
+        spki: one.spki ? canonicalSpki(one.spki) : null });
+    });
+  }
+  log.debug("Leaving openpgpPublicKeys(). " + keys.length);
+  return keys;
+}
+
+/**
  * Normalises a challenge's text as a cleartext signature carries it: line
  * ends as LF, trailing white space on each line and at the end removed
  * (RFC 9580 section 7.1 strips it before signing).
@@ -28284,6 +28378,7 @@ module.exports = {
   openpgpAlgorithmProblem: openpgpAlgorithmProblem,
   openpgpRegistrationProblem: openpgpRegistrationProblem,
   openpgpReadKey: openpgpReadKey,
+  openpgpPublicKeys: openpgpPublicKeys,
   openpgpNormaliseText: openpgpNormaliseText,
   openpgpVerifyChallenge: openpgpVerifyChallenge,
   openpgpEncrypt: openpgpEncrypt,
@@ -28837,6 +28932,8 @@ module.exports = {
   YUBICO_PIV_STATEMENT: YUBICO_PIV_STATEMENT,
   YUBICO_PIV_EXTENSIONS: YUBICO_PIV_EXTENSIONS,
   yubicoPivAttestationFacts: yubicoPivAttestationFacts,
+  YUBICO_OPENPGP_EXTENSIONS: YUBICO_OPENPGP_EXTENSIONS,
+  yubicoOpenpgpAttestationFacts: yubicoOpenpgpAttestationFacts,
   certificatePolicyOids: certificatePolicyOids,
   tpm2bContents: tpm2bContents,
   tcgTpmCertifyStatement: tcgTpmCertifyStatement,

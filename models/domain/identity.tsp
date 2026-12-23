@@ -591,6 +591,9 @@ model Agent {
   @fromAttr(#{attr: "stsAgentApprovalPolicy", transform: "first"})
   approvalPolicy?: string;
 
+  @fromAttr(#{attr: "stsAgentCounted", transform: "first"})
+  counted?: string;
+
   @fromAttr(#{attr: "stsAgentValidFrom", transform: "first"})
   validFrom?: string;
 

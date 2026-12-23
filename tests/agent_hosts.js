@@ -457,7 +457,7 @@ function lastOwner(t) {
     'STS-AGENT-0254', NO_CONFIGURE,
     '4f. the person who was replaced is no longer an owner');
   const cara = person(CARA, { groups: [OPS] });
-  const grouped = makeHost(store, [OPS]);
+  const grouped = makeHost(store, [OPS], { clientId: 'grouped' });
   expect(t, store.update(cara, grouped.host.id, { owners: [CARA] }),
     'STS-AGENT-0252', ONLY_CALLER,
     '4g. a group owner cannot become the only owner');
@@ -568,7 +568,7 @@ function counters(t) {
   log.debug('Entering counters().');
   const store = fresh();
   const made = makeHost(store, [ALICE]);
-  const other = makeHost(store, [BOB]);
+  const other = makeHost(store, [BOB], { clientId: 'second' });
   t.check(made.ok === true && other.ok === true,
     '7 precondition: two hosts', JSON.stringify([made, other]));
   const id = made.host.id;
@@ -733,13 +733,13 @@ function uniqueCap(t) {
   const kept = store.reportSession(id, ids[1]);
   const still = store.reportSession(id, 'keep');
   t.check(extra.ok === true && extra.session.live === true &&
-    now.host.live === 2 && now.host.unique === 5000 &&
+    now.host.live === 2 && now.host.unique === 5001 &&
     now.report.oldestEnded === ids[1] &&
     dropped.ok === false && dropped.live !== true &&
     kept.ok === true && kept.counted === true && kept.live === false &&
     still.ok === true && still.live === true && still.counted === true,
-    '9b. past 5000, the oldest ended id is dropped and the live id ' +
-      'stays',
+    '9b. past 5000, the oldest ended id is dropped, the live id ' +
+      'stays, and the count of sessions does not fall',
     JSON.stringify({
       extra: extra && extra.ok,
       live: now.host && now.host.live,
@@ -752,7 +752,7 @@ function uniqueCap(t) {
   const repeated = store.openSession(id, evidence(ids[1]));
   const after = counts(store, id);
   t.check(repeated.ok === true && repeated.host.live === 3 &&
-    repeated.host.unique === 5000 &&
+    repeated.host.unique === 5001 &&
     after.report.oldestEnded === ids[2],
     '9c. a repeat of an ended id that is still counted does not ' +
       'increase unique',
