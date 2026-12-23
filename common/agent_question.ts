@@ -98,6 +98,14 @@ interface AgentFacts {
   allowedSemantics: string[];
   approval: string;
   approvalKind: string;
+  // The one operation on the one resource the approval is of, or null.
+  approvedFor: Approved | null;
+}
+
+/** What somebody approved. */
+interface Approved {
+  operation: string;
+  resource: string;
 }
 
 /** What a door says. Everything but the agent is optional. */
@@ -122,8 +130,9 @@ interface Asking {
   grant?: string;
   semantics?: string[];
   allowedSemantics?: string[];
-  // `approved` once this transaction has one.
-  approval?: string;
+  // What was approved, once it was. The boundary compares it with what is
+  // asked, so an approval of one action is none of another.
+  approval?: Approved | null;
 }
 
 type Gathered = { ok: true, facts: AgentFacts } |
@@ -467,8 +476,9 @@ class AgentQuestion {
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
     this.riskOf(facts);
-    facts.approval = asking.approval ||
-      (facts.approvalKind === 'none' ? 'not-required' : 'required');
+    facts.approvedFor = asking.approval || null;
+    facts.approval = facts.approvalKind === 'none' ? 'not-required'
+      : (facts.approvedFor ? 'approved' : 'required');
     log.debug("Leaving AgentQuestion.read().");
   }
 

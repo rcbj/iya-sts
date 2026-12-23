@@ -52,7 +52,8 @@ const applications = require('../common/applications');
 const adminActions = require('../admin-core/admin_actions');
 const credentials = require('../common/credentials');
 const delegations = require('../common/agent_delegations');
-const authorization = require('../xacml/agent_authorization');
+const verdicts = require('../xacml/agent_verdicts');
+const question = require('../common/agent_question');
 const xacmlStore = require('../xacml/xacml_store');
 const RevokingWrites = require('../common/revoking_writes');
 const merge = require('../persistence/directory_merge');
@@ -490,8 +491,10 @@ function permissions(t) {
 
 function judged(kin) {
   log.debug('Entering judged().');
-  const answer = authorization.covers(
-    delegations.liveById(kin.parent).relationship, PAY, 'ledger');
+  const got = verdicts.ask({ action: verdicts.ACTION.STAND,
+    about: question.gather({ relationshipId: kin.parent, only: 'chain' }),
+    questions: [{ operation: PAY, resource: 'ledger' }] });
+  const answer = got.ok ? null : got.refused;
   log.debug('Leaving judged().');
   return answer;
 }

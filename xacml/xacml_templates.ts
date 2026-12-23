@@ -1080,7 +1080,7 @@ const RISK_RESPONSE = {
 // WHAT AN AGENT'S ACTION IS, TO A POLICY (#3028). The facts the
 // `agent-authorization` policy is asked about, each read from this service's
 // own registers when the question is asked and never from the request
-// (`xacml/agent_authorization.ts`).
+// (`xacml/agent_boundary.ts`).
 // ---------------------------------------------------------------------------
 /**
  * The attribute identifiers of an agent, its delegation and its execution

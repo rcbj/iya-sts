@@ -15,6 +15,8 @@
 //      it holds stops being good
 //   2. a delegation with no expiry is refused
 //   3. a register that cannot be read makes nobody an ordinary party
+//   4. an approval is of one operation on one resource, and of no other the
+//      delegation covers
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -98,12 +100,50 @@ function unreadable(t, k) {
   log.debug('Leaving unreadable().');
 }
 
+const PAPERS = 'https://papers.example/v1';
+
+async function approvedOne(t, k) {
+  log.debug('Entering approvedOne().');
+  t.log.info('=== 4. an approval is of one action ===');
+  const approvals = require('../common/agent_approvals');
+  const w = world.ready(k, { approval: 'ciba', operations: ['sign', 'shred'],
+    resources: [world.RESOURCE, PAPERS] });
+  const transaction = { transaction_id: 'contract-7', actions: ['sign'],
+                        identifier: PAPERS };
+  const bound = { agentId: w.agent.urn, relationshipId: w.relationship,
+    sessionId: w.session, scopes: ['openid'], audiences: [world.RESOURCE],
+    transaction: transaction };
+  await approvals.settle(Object.assign({ approval: 'ciba',
+    subject: w.owner.dn, risk: 'LOW', refusal: function () {
+      return null;
+    } }, bound));
+  const row = approvals.waitingFor(w.owner.name)[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true,
+                                    { amr: ['pwd'] }), 'approval');
+  const ask = function (operation, resource) {
+    return world.ask(k, w.agent.urn, { operation: operation,
+      resource: resource, named: { scopes: bound.scopes,
+        audiences: bound.audiences, transaction: Object.assign(
+          { type: 'agent_transaction' }, transaction) } });
+  };
+  const yes = ask('sign', PAPERS);
+  t.check(yes.permit, '4. what was approved is permitted',
+          JSON.stringify(yes));
+  [['shred', PAPERS], ['sign', world.RESOURCE]].forEach(function (one) {
+    const got = ask(one[0], one[1]);
+    t.check(!got.permit && got.code === 'STS-AGENT-0443',
+      '4. ' + one.join(' on ') + ' was not approved', JSON.stringify(got));
+  });
+  log.debug('Leaving approvedOne().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   await world.inRealm(k, 'verdicts', async function () {
     await risk(t, k);
     unreadable(t, k);
+    await approvedOne(t, k);
   });
   noExpiry(t);
   log.debug('Leaving run().');

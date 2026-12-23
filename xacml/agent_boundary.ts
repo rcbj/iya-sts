@@ -96,7 +96,11 @@ const FACT = Object.freeze({
   SESSION_FOR: NS + 'session-for',
   SESSION_ASKED: NS + 'session-asked',
   SESSION_STATE: NS + 'session-state',
-  SESSION_EXPIRY: NS + 'session-expiry'
+  SESSION_EXPIRY: NS + 'session-expiry',
+  // "<operation or resource> <value>": of the approval, and of everything
+  // that is asked at once, whichever value one question is about.
+  APPROVED_FOR: NS + 'approved-for',
+  ACTING: NS + 'acting'
 });
 
 /** What a question is about. */
@@ -114,9 +118,9 @@ const ACTION = Object.freeze({
   ACT: 'act'
 });
 
-const RUNS: string[] = [ACTION.RUN, ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
-              ACTION.USE, ACTION.ACT];
-const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW, ACTION.ACT];
+const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
+                          ACTION.ACT];
+const RUNS: string[] = HOSTED.concat([ACTION.RUN, ACTION.USE]);
 const GRANTS: string[] = [ACTION.DELEGATE, ACTION.REDELEGATE];
 
 /** The obligation that carries the reason, and its one assignment. */
@@ -226,7 +230,8 @@ class AgentBoundary {
     return [
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
         'with client credentials, on no delegation.', A.both([
-        A.doing(HOSTED.concat([ACTION.USE])), A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
+        A.doing(HOSTED.concat([ACTION.USE])),
+        A.not(same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
                    B.value(TYPE.STRING, 'delegation'))),
         A.not(A.both([
           same(A.one(FACT.BASIS, TYPE.STRING, 'string'),
@@ -324,12 +329,21 @@ class AgentBoundary {
       ['compromised', 'The agent is not marked as compromised.', when(
         HOSTED.concat([ACTION.USE]),
         A.one(FACT.COMPROMISED, TYPE.BOOLEAN, 'boolean'))],
-      ['approval', 'What asks for an approval has one.', when(
+      // Neither is ever empty: an absent one is what refuses.
+      ['answerable', 'An agent that acts has an owner and a sponsor.', when(
+        [ACTION.ACT], A.any([AGENT.OWNER, AGENT.SPONSOR].map((one) => same(
+          A.one(one, TYPE.STRING, 'string'), B.value(TYPE.STRING, '')))))],
+      ['approval', 'What asks for an approval has one, of this operation ' +
+        'on this resource and no other.', when(
         [ACTION.ISSUE, ACTION.RENEW, ACTION.ACT], chain(A.both([
           A.not(same(A.one(AGENT.APPROVAL_KIND, TYPE.STRING, 'string'),
                      B.value(TYPE.STRING, 'none'))),
-          A.not(same(A.one(AGENT.APPROVAL, TYPE.STRING, 'string'),
-                     B.value(TYPE.STRING, 'approved')))])))]
+          A.any([
+            A.not(same(A.one(AGENT.APPROVAL, TYPE.STRING, 'string'),
+                       B.value(TYPE.STRING, 'approved'))),
+            A.not(A.within(A.env(FACT.APPROVED_FOR), A.bag(FACT.ACTING))),
+            A.not(A.within(A.bag(FACT.ACTING), A.env(FACT.APPROVED_FOR)))
+          ])])))]
     ];
   }
 
