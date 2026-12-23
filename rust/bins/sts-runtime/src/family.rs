@@ -102,6 +102,8 @@ pub struct FamilyDeps {
     pub(crate) devices: Arc<crate::devices::Register>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// The claims a token is issued with.
+    pub issuing: Arc<crate::claim_sets::Issuing>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,

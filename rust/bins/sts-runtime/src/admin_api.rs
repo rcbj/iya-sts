@@ -2845,7 +2845,7 @@ impl AdminStack {
             gnap: parts.oauth.gnap.clone(),
         };
         let registers = Registers::over(&register_parts);
-        let resolver = Arc::new(crate::claim_sets::Resolver::new(
+        let resolver = crate::claim_sets::Resolver::new(
             parts.claim_sets.clone(),
             &settings,
             &mode,
@@ -2853,7 +2853,8 @@ impl AdminStack {
             &registers.dir,
             &registers.apps,
             &registers.roles,
-        ));
+        );
+        let resolver = Arc::new(resolver.telling(&parts.signals));
         let console_claims = claims::ConsoleClaims {
             requested: sts_oauth::requested_claims::RequestedClaims {
                 directory: Arc::new(crate::oauth::ClaimEntries(

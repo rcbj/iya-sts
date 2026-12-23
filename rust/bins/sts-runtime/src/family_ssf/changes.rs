@@ -36,6 +36,7 @@ use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
 use tokio::runtime::Handle;
 
+use super::claims::{releases, FanOut, Members};
 use super::here::Here;
 use super::observe::{Emitted, Withdrawn, Written};
 use super::stores::object;
@@ -55,6 +56,8 @@ enum Due {
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
     Entry(Written),
+    Members(Arc<Members>),
+    Claims(FanOut),
 }
 
 impl Due {
@@ -81,6 +84,9 @@ impl Due {
             }
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Entry(written) => format!("p {}", written.username),
+            // About many, each step after the one before it.
+            Due::Members(_) => "members".to_string(),
+            Due::Claims(_) => "claims".to_string(),
         }
     }
 }
@@ -206,7 +212,16 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
-            Due::Entry(written) => self.entry_written(rt, &written),
+            Due::Entry(written) => {
+                let account = self.entry_written(rt, &written);
+                // The one not sent is not the other's.
+                let claims = self.entry_claims(rt, &written);
+                let mut all = account?;
+                all.add(claims?);
+                Ok(all)
+            }
+            Due::Members(of) => self.member_claims(rt, &of),
+            Due::Claims(of) => self.reshaped(rt, &of),
         }
     }
 }
@@ -252,6 +267,7 @@ impl Hearing {
         realm: &Realm,
         writes: Vec<EntryWrite>,
         reason: &str,
+        with_groups: bool,
     ) -> Vec<Written> {
         let base = ssf.shared.deps.registry.base_dn_of(realm);
         let users = format!(",ou=users,{}", base.to_lowercase());
@@ -294,6 +310,7 @@ impl Hearing {
                 username: Tree::person_name_of(entry),
                 dn: entry.dn.clone(),
                 reason: reason.to_string(),
+                with_groups,
                 before: one.before,
                 after: one.after,
             });
@@ -319,7 +336,21 @@ impl Listener for Hearing {
                 let Some(realm) = ssf.shared.deps.registry.get(&id) else {
                     return;
                 };
-                let people = Self::people(&ssf, &realm, writes, &reason);
+                // Who is in a group or holds a role, and what a partner is
+                // released, where somebody is told of it.
+                let told =
+                    realm::run_sync(realm.clone(), || here.acts_on("claims"));
+                let base = ssf.shared.deps.registry.base_dn_of(&realm);
+                let members =
+                    told.then(|| Members::among(&writes, &base)).flatten();
+                let released = if told {
+                    releases(&ssf, &realm, &writes)
+                } else {
+                    Vec::new()
+                };
+                let with_groups = members.is_some();
+                let people =
+                    Self::people(&ssf, &realm, writes, &reason, with_groups);
                 return realm::run_sync(realm, || {
                     for one in people {
                         // With Shared Signals off, only a name that has a
@@ -330,9 +361,16 @@ impl Listener for Hearing {
                             here.clone().told(Due::Entry(one));
                         }
                     }
+                    if let Some(of) = members {
+                        here.clone().told(Due::Members(of));
+                    }
+                    for of in released {
+                        here.clone().told(Due::Claims(of));
+                    }
                 });
             }
             _ if !on => return,
+            Change::Reshaped(of) => Due::Claims(of.into()),
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::Device(notice) => Due::Device(notice),

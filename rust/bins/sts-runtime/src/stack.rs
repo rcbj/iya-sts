@@ -430,6 +430,7 @@ impl Stack {
         // What changes an account, said to the receivers (`family_ssf`).
         let signals = crate::account_events::Signals::default();
         directory.observed_by(Arc::new(signals.clone()));
+        signals.hear_settings(&settings);
         let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
@@ -1075,7 +1076,7 @@ impl Stack {
         ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
-                custom,
+                custom: custom.clone(),
                 signals: signals.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
@@ -1222,6 +1223,7 @@ impl Stack {
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
             signals: signals.clone(),
+            issuing: custom.clone(),
             policies: policies.clone(),
             trust: trust.clone(),
             settings: settings.clone(),

@@ -52,6 +52,14 @@ pub(super) struct Emitted {
     pub streams: usize,
 }
 
+impl Emitted {
+    // A hot path (once an event), so it carries no span.
+    pub fn add(&mut self, other: Emitted) {
+        self.sent += other.sent;
+        self.streams += other.streams;
+    }
+}
+
 impl Here {
     /// The streams that take an event.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -434,16 +442,25 @@ pub(super) struct Written {
     pub before: Option<Arc<StoredEntry>>,
     pub after: Option<Arc<StoredEntry>>,
     pub reason: String,
+    /// Whether the same step wrote groups, which their members' back links
+    /// follow.
+    pub with_groups: bool,
 }
 
-fn attributes(entry: Option<&StoredEntry>) -> Object {
+// A hot path (every write of an entry), so it carries no span.
+pub(super) fn attributes(entry: Option<&StoredEntry>) -> Object {
     let all = entry.into_iter().flat_map(|e| &e.attributes);
     all.map(|(name, values)| (name.to_lowercase(), json!(values)))
         .collect()
 }
 
 // `DomainMap.fieldOf(concept, field, attributes)`.
-fn field_of(concept: &str, field: &str, attributes: &Object) -> Option<Json> {
+// A hot path too.
+pub(super) fn field_of(
+    concept: &str,
+    field: &str,
+    attributes: &Object,
+) -> Option<Json> {
     let held = attributes
         .iter()
         .map(|(name, values)| (name.clone(), values_of(Some(values))))
@@ -510,22 +527,23 @@ impl Withdrawn {
 
 /// Who holds a token, a person and an application of one name being two.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Bearer {
+pub(super) enum Bearer {
     Person(String),
     Application(String),
 }
 
 /// An event a door of this service raised (`emitProtocolEvent(asked)`).
-struct Raising<'a> {
-    protocol: &'a str,
-    uri: String,
-    subject: Option<Json>,
-    values: Json,
-    why: Reasons,
+pub(super) struct Raising<'a> {
+    pub protocol: &'a str,
+    pub uri: String,
+    pub subject: Option<Json>,
+    pub values: Json,
+    pub why: Reasons,
 }
 
 impl Here {
-    fn acts_on(&self, act: &str) -> bool {
+    // A hot path (every write of the directory), so it carries no span.
+    pub(super) fn acts_on(&self, act: &str) -> bool {
         self.on("ssf.enabled")
             && caep::auto_emit_acts(self.world()).contains(&act)
     }
@@ -595,7 +613,8 @@ impl Here {
     }
 
     // The complex subject of a person, as every token names them.
-    fn person(&self, username: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn person(&self, username: &str) -> Json {
         let sub = match self.subject_for_name(username) {
             sub if sub.is_empty() => username.to_string(),
             sub => sub,
@@ -701,10 +720,10 @@ impl Here {
 
     // ---- the claims of tokens already issued -----------------------------
 
-    // `liveClaimBearers(match)`: whoever holds a live token the change
-    // reaches, with the newest such token of each. The records of issued
-    // tokens hold no token.
-    fn bearers(&self, of: &Withdrawn) -> Vec<(Bearer, Json)> {
+    /// The records of the realm's tokens that are neither spent nor
+    /// revoked. They hold no token.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn live_tokens(&self) -> Vec<Json> {
         let register = &self.shared.deps.oauth.tokens.register;
         let skew = self.number("oauth2.clockSkewS") as f64;
         let now = Clock::now_ms(self) as f64 / 1000.0;
@@ -716,16 +735,33 @@ impl Here {
                 && (nbf == 0.0 || nbf - skew <= now)
                 && !register.is_revoked(token["jti"].as_str().unwrap_or(""))
         };
+        let mut all = register.records_in(&realm::current_id());
+        all.retain(|token| {
+            !token["username"].as_str().unwrap_or("").is_empty() && live(token)
+        });
+        all
+    }
+
+    /// `liveClaimBearers(match)`: whoever holds a live token the change
+    /// reaches, with the newest such token of each. It is said whether the
+    /// token is an application's own.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn bearers(
+        &self,
+        reaches: &dyn Fn(&Json, bool) -> bool,
+    ) -> Vec<(Bearer, Json)> {
+        let at = |token: &Json, name: &str| token[name].as_f64().unwrap_or(0.0);
         let mut newest: IndexMap<Bearer, Json> = IndexMap::new();
-        for token in register.records_in(&realm::current_id()) {
+        for token in self.live_tokens() {
             let text = |name: &str| token[name].as_str().unwrap_or("");
-            let username = text("username").to_string();
-            if username.is_empty() || !of.reaches(&token) || !live(&token) {
-                continue;
-            }
             // `applicationOfToken()`: the client of a client_credentials
             // grant holds the token itself.
-            let who = if text("grant") == "client_credentials" {
+            let own = text("grant") == "client_credentials";
+            if !reaches(&token, own) {
+                continue;
+            }
+            let username = text("username").to_string();
+            let who = if own {
                 match text("client_id") {
                     "" => Bearer::Application(username),
                     client => Bearer::Application(client.to_string()),
@@ -760,7 +796,7 @@ impl Here {
             "\"{}\" is no longer granted through {} on \"{}\"",
             of.scope, of.attribute, of.identifier
         );
-        for (who, token) in self.bearers(of) {
+        for (who, token) in self.bearers(&|token, _| of.reaches(token)) {
             let (subject, admin, user) = match &who {
                 Bearer::Person(name) => (
                     Some(self.person(name)),
@@ -797,7 +833,11 @@ impl Here {
     }
 
     // The streams that deliver a type, whomever they cover.
-    fn takers_of(&self, uri: &str) -> Result<Vec<Object>, StoreError> {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn takers_of(
+        &self,
+        uri: &str,
+    ) -> Result<Vec<Object>, StoreError> {
         let mut out = Vec::new();
         for record in self.stores.records()? {
             let owner = self.owner_of(&record).map_err(StoreError)?;
@@ -808,8 +848,9 @@ impl Here {
         Ok(out)
     }
 
-    // `emitProtocolEvent(asked)`.
-    fn protocol_event(
+    /// `emitProtocolEvent(asked)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn protocol_event(
         &self,
         rt: &Handle,
         asked: Raising<'_>,

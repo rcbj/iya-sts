@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
+use sts_core::settings::Settings;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 
@@ -45,6 +46,8 @@ pub(crate) enum Change {
         scope: String,
         audience: String,
     },
+    /// The claim sets, or a setting that shapes a claim.
+    Reshaped(Reshaped),
     /// `noteAccountChange()`: entries one step of a realm's directory wrote,
     /// and RISC's reason, or ''.
     Entries {
@@ -52,6 +55,16 @@ pub(crate) enum Change {
         writes: Vec<EntryWrite>,
         reason: String,
     },
+}
+
+/// What a configuration put into tokens otherwise than before
+/// (`announceClaimsReshaped(change)`).
+#[derive(Clone, Debug)]
+pub(crate) struct Reshaped {
+    /// The claim sets, as a token's record names its kind.
+    pub sets: Vec<String>,
+    pub names: Vec<String>,
+    pub why: String,
 }
 
 /// Whoever tells the receivers. It is called where the change is made,
@@ -86,6 +99,24 @@ impl Signals {
     pub(crate) fn heard_by(&self, listener: Arc<dyn Listener>) {
         if self.0.set(listener).is_err() {
             tracing::warn!("the account signals have their listener already");
+        }
+    }
+
+    /// Says which setting shaped a claim otherwise
+    /// (`announceClaimShape()`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn hear_settings(&self, settings: &Settings) {
+        let me = self.clone();
+        let tell = move |key: &str, names: Vec<String>| {
+            let sets = ["access_token", "id_token", "saml2", "saml11"];
+            me.say(Change::Reshaped(Reshaped {
+                sets: sets.map(String::from).to_vec(),
+                names,
+                why: format!("The setting {key} changed"),
+            }));
+        };
+        if !settings.set_claims_shaped(Arc::new(tell)) {
+            tracing::warn!("the settings have their claims' listener already");
         }
     }
 
