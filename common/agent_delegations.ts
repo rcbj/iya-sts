@@ -122,6 +122,8 @@ const HELD_CODE = 'STS-AGENT-0079';
 const EMPTY_CODE = 'STS-AGENT-0080';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STANDING_CODE = 'STS-AGENT-0331';
+const SPONSOR_CODE = 'STS-AGENT-0419';
+const UNKNOWN_CODE = 'STS-AGENT-0442';
 const TARGET_CODE = 'STS-AGENT-0416';
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
@@ -145,6 +147,8 @@ const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 const UNREADABLE = 'The delegations could not be read.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
+const SPONSORED = 'Whoever answers for a delegation has to be an enabled ' +
+  'entry of this realm.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const RANKS: Record<string, number> = {
@@ -164,6 +168,8 @@ const SENTENCES: Record<string, string> = {
   [NO_EXPIRY_CODE]: NO_EXPIRY,
   [HELD_CODE]: HELD,
   [STANDING_CODE]: STANDING,
+  [SPONSOR_CODE]: SPONSORED,
+  [UNKNOWN_CODE]: UNREADABLE,
   [TARGET_CODE]: TARGET
 };
 
@@ -254,6 +260,7 @@ interface Authority {
   holding(party: Party, scopes: string[], operations: string[],
     targets?: { audiences: string[]; resources: string[] }):
     Lists & { stands: boolean };
+  standing(party: Party | null): string;
 }
 
 // What hears of a change, each required when it is first told.
@@ -765,7 +772,9 @@ class AgentDelegations {
     const authority: Authority = {
       holding: (party, scopes, operations, targets) =>
         require('./delegator_authority').holding(party, scopes, operations,
-          targets)
+          targets),
+      standing: (party) =>
+        require('./delegator_authority').standing(party)
     };
     const listeners: Listeners = {
       audit: (event) => {

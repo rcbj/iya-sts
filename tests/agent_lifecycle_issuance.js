@@ -344,7 +344,7 @@ function everyDoor(t, ctx) {
       return ctx.gnap.agentRefusal({ client: { instanceId: client } }, app);
     },
     'a WS-Trust request': function () {
-      const out = ctx.wst.agentRefusal([client]);
+      const out = ctx.wst.agentItself([client], AUDIENCE, '', null);
       return out && { code: out.errorCode };
     },
     'a renewal': function () {
