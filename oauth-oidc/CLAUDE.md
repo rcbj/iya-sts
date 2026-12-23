@@ -6994,10 +6994,18 @@ asked before any branch (`agentClientRefusal()`, and again in
 `cibaPushTokens()`, which issue or answer without the token endpoint's gate).
 The exchange asks `projectTokenExchange()`, whose refusal is final whatever
 `requested_token_type` was sent: it alone reads the session, the act chain
-and the approval. The RFC 7523 and 7522 grants ask `applyAgentGrant()`, where
-the agent whose credential the client is counts as a party, so an assertion
-about a person is not that person's delegation. A new grant that names a
-person asks one of the two.
+and the approval. A person's own grant asks `applyAgentGrant()`. A new grant
+that names a person asks one of the two.
+
+**An assertion reaches an agent only as the kind its header declares**
+(`agent_assertion.ts`). The RFC 7523 and 7522 grants, both tokens of an
+exchange and UMA's `claim_token` are about people: `barred()` refuses one
+that names a local agent, wherever it names it, and one an agent's own client
+presents. `assertion_grant.js`'s `verify()` refuses a declared WAG or ID-JAG
+before any key is chosen, because the keys it would choose are an
+application's or a certificate's. Whoever adds a door that takes another
+issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
+(development) asks it too.
 
 **The transaction to approve is the request's `authorization_details`, never
 a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is

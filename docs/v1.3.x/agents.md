@@ -72,10 +72,17 @@ resumed. A pending agent may be given a delegation before it is activated.
 An agent that authenticates as its own OAuth client needs a live delegation
 whatever `actor_token` it sends. An `actor_token` that names anyone but that
 agent is refused. This holds for every way to a token about somebody else:
-a token exchange (a workload grant or an identity assertion asked for in one
-included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
-WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
+a token exchange, a GNAP derivation, and WS-Trust's ActAs and OnBehalfOf. A
+JWT or SAML 2.0 bearer assertion is about a person, so an agent's own client
+cannot present one, delegation or not. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
+
+**An assertion from another issuer never names an agent of this realm.** The
+issuer was trusted to say who a person is. A JWT or a SAML assertion that
+names a local agent is refused at the bearer grants and as either token of an
+exchange. An assertion whose `typ` header says it is a
+[workload grant or an identity assertion](agent-tokens.md) is refused too: no
+platform can be registered yet. An exchange never issues one of those two.
 
 **A person cannot sign in to an agent's own client without delegating to that
 agent.** The authorization code flow, the device grant and CIBA are refused

@@ -308,14 +308,18 @@ async function approvals() {
     scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE],
     approval: 'ciba' });
   const person = await signIn();
-  for (const asked of ['access_token', 'wag', 'id-jag']) {
-    const r = await exchange(asking.client, person,
-      { requested_token_type: TYPE + asked });
-    job.check('4. a required approval is asked for a ' + asked,
-      function () {
-        assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(r),
-          r.text.slice(0, 300));
-      });
+  const unapproved = await exchange(asking.client, person);
+  job.check('4. a token is refused without a required approval',
+    function () {
+      assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(
+        unapproved), unapproved.text.slice(0, 300));
+    });
+  for (const asked of ['wag', 'id-jag']) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0603', function () {
+      return exchange(asking.client, person,
+        { requested_token_type: TYPE + asked });
+    }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
+    job.check('4. an exchange never issues a ' + asked, function () {});
   }
   log.debug('Leaving approvals().');
 }

@@ -26629,6 +26629,32 @@ const CODES = [
       'the access token was issued to an agent\'s own OAuth ' +
       'client, or the register could not say (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0600',
+    summary: 'A workload authorization grant or an identity assertion ' +
+      'authorization grant was refused because no platform registered in ' +
+      'this realm issues it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0601',
+    summary: 'An assertion or a token from another issuer was refused ' +
+      'because it names an agent of this realm, or the register could not ' +
+      'say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0602',
+    summary: 'An assertion about a person was refused because the client ' +
+      'that presented it is an agent\'s own, or the register could not say ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0603',
+    summary: 'A token exchange was refused because it asked for a workload ' +
+      'authorization grant or an identity assertion authorization grant, ' +
+      'which this service does not issue (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0604',
+    summary: 'A token exchange was refused because its subject_token or its ' +
+      'actor_token is a workload authorization grant or an identity ' +
+      'assertion authorization grant, which only its own grant redeems ' +
+      '(#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

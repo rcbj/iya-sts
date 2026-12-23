@@ -12,13 +12,16 @@
 // own, and every token here is asked for over HTTP. Only the fixtures (the
 // person, the agent, its host, its delegation) are written in process.
 //
-// 1. RFC 7523 and RFC 7522 assertions about a person: an agent's client is
-//    refused without a delegation from them, and with one gets the overlap,
-//    a token naming the agent, and no refresh token. An assertion cannot
-//    state a delegation itself. An ordinary client is unchanged.
+// 1. RFC 7523 and RFC 7522 assertions are about a person: one that names an
+//    agent of this realm is refused, wherever it names it, and so is any that
+//    an agent's own client presents, delegation or not. One that declares
+//    itself a workload grant or an identity assertion is refused, because no
+//    platform is registered. The same at an RFC 8693 exchange, for both
+//    tokens. An assertion cannot state a delegation. An ordinary client is
+//    unchanged.
 // 2. RFC 8693: a delegation that requires an approval refuses an access
-//    token, a workload grant and an identity assertion alike, and an
-//    assertion grant refuses it too.
+//    token without one, and a workload grant or an identity assertion is
+//    never what an exchange issues.
 // 3. A refresh token from an agent's exchange renews with the delegation's
 //    claims, never wider, and not once the delegation is revoked.
 //    An agent acting for an agent is issued on the delegation between them,
@@ -211,8 +214,9 @@ function childMain() {
       return token(Object.assign({ client_id: client,
         client_secret: 'secret-' + client }, form));
     };
-    const jwtFor = function (extra) {
-      const head = b64u({ alg: 'RS256', typ: 'JWT', kid: jwk.kid });
+    const jwtFor = function (extra, header) {
+      const head = b64u(Object.assign({ alg: 'RS256', typ: 'JWT',
+                                        kid: jwk.kid }, header || {}));
       const now = Math.floor(Date.now() / 1000);
       const body = b64u(Object.assign({ iss: JWT_ISS, sub: ALICE,
         aud: TOKEN, iat: now, exp: now + 120, scope: READ + ' ' + WRITE,
@@ -221,10 +225,11 @@ function childMain() {
         Buffer.from(head + '.' + body), pair.privateKey)
         .toString('base64url');
     };
-    const samlFor = function (attributes) {
+    const samlFor = function (attributes, subject) {
       return signer.b64u(signer.sign(signer.buildAssertion({
-        issuer: SAML_ISS, subject: ALICE, audience: TOKEN,
-        recipient: TOKEN, attributes: attributes || {} }), samlCert.privateKeyPem, samlCert.certPem, {}));
+        issuer: SAML_ISS, subject: subject || ALICE, audience: TOKEN,
+        recipient: TOKEN, attributes: attributes || {} }),
+      samlCert.privateKeyPem, samlCert.certPem, {}));
     };
     const bearer = {
       'RFC 7523': function (client, claims) {
@@ -257,27 +262,108 @@ function childMain() {
         claimsOf(ordinary).relationshipId === undefined,
       '1. ' + name + ': an ordinary client is issued a token, and no ' +
       'agent claim the assertion wrote', brief(ordinary));
-      const none = await bearer[name](bearerAgent.client);
-      note(refusedAs(none, 400, 'invalid_grant'), '1. ' + name +
-        ': an agent with no delegation from the person is refused',
-      brief(none));
     }
     delegate(bearerAgent);
     for (const name of Object.keys(bearer)) {
-      const got = await bearer[name](bearerAgent.client, {
-        subject: 'invented', actor: 'invented', sessionId: 'invented',
-        operations: 'invented' });
-      const claims = claimsOf(got);
-      note(got.status === 200 && claims.scope === READ &&
-        [].concat(claims.aud).join() === AUDIENCE &&
-        claims.sts_agent === bearerAgent.urn && !got.json.refresh_token,
-      '1. ' + name + ': with a delegation it gets the overlap, named as ' +
-      'the agent\'s, and no refresh token', brief(got));
-      note(got.status === 200 &&
-        JSON.stringify(claims).indexOf('invented') < 0,
-      '1. ' + name + ': the assertion states nothing of the delegation',
+      const got = await bearer[name](bearerAgent.client);
+      note(refusedAs(got, 400, 'invalid_grant'), '1. ' + name + ': an ' +
+        'agent\'s client is refused, though the person delegated to it',
       brief(got));
     }
+    note(coded('STS-AGENT-0602') === 2, '1. each is recorded under ' +
+      'STS-AGENT-0602', coded('STS-AGENT-0602'));
+    const present = function (assertion, client) {
+      return as(client || plain, { grant_type: JWT_GRANT, resource: AUDIENCE,
+        scope: READ, assertion: assertion });
+    };
+    const agentDn = 'cn=' + bearerAgent.id + ',ou=agents,' +
+      dn.slice(dn.indexOf('dc='));
+    const naming = {
+      'its urn as the subject': { sub: bearerAgent.urn },
+      'its urn in capitals': { sub: bearerAgent.urn.toUpperCase() },
+      'its bare id': { sub: bearerAgent.id },
+      'its distinguished name': { sub: agentDn },
+      'its client': { sub: bearerAgent.client },
+      'it as the actor': { act: { sub: bearerAgent.urn } },
+      'it as a prior actor': { act: { sub: 'x',
+        act: { sub: bearerAgent.urn } } }
+    };
+    for (const what of Object.keys(naming)) {
+      const got = await present(jwtFor(naming[what]));
+      note(refusedAs(got, 400, 'invalid_grant'), '1. an assertion naming ' +
+        what + ' is refused', brief(got));
+    }
+    const samlNamed = await as(plain, { grant_type: SAML_GRANT,
+      resource: AUDIENCE, scope: READ,
+      assertion: samlFor({}, bearerAgent.urn) });
+    note(refusedAs(samlNamed, 400, 'invalid_grant'), '1. and a SAML one',
+      brief(samlNamed));
+    note(coded('STS-AGENT-0601') === Object.keys(naming).length + 1,
+      '1. each is recorded under STS-AGENT-0601', coded('STS-AGENT-0601'));
+    const STRANGER = 'agd-stranger-' + stamp;
+    await present(jwtFor({ sub: STRANGER }), bearerAgent.client);
+    note(!ldap.locateEntry(STRANGER), '1. a refused assertion creates nobody');
+    const kinds = ['oauth-wag+jwt', 'oauth-id-jag+jwt',
+      'application/oauth-wag+jwt', 'OAuth-ID-JAG+JWT'];
+    for (const typ of kinds) {
+      for (const client of [plain, bearerAgent.client]) {
+        const got = await present(jwtFor({}, { typ: typ }), client);
+        note(refusedAs(got, 400, 'invalid_grant'), '1. with no platform ' +
+          'registered, a "' + typ + '" is refused to ' +
+          (client === plain ? 'an ordinary client' : 'an agent\'s'),
+        brief(got));
+      }
+    }
+    note(coded('STS-AGENT-0600') === kinds.length * 2, '1. each is ' +
+      'recorded under STS-AGENT-0600', coded('STS-AGENT-0600'));
+    const claimed = await present(jwtFor({ typ: 'oauth-id-jag+jwt' }));
+    note(claimed.status === 200 && !claimsOf(claimed).sts_agent,
+      '1. a typ in the payload declares nothing', brief(claimed));
+
+    // The same assertions as the tokens of an exchange.
+    const alone = await as(plain, { grant_type: JWT_GRANT,
+      resource: AUDIENCE, scope: READ, assertion: jwtFor() });
+    const swap = function (extra, client) {
+      return as(client || plain, Object.assign({ grant_type: EXCHANGE,
+        subject_token: alone.json.access_token,
+        subject_token_type: TYPE + 'access_token', resource: AUDIENCE,
+        scope: READ }, extra));
+    };
+    const JWT_TYPE = TYPE + 'jwt';
+    const forged = jwtFor({ sub: bearerAgent.urn }).split('.').slice(0, 2)
+      .concat('AAAA').join('.');
+    const outside = {
+      'a subject_token naming an agent': { code: '0601', form: {
+        subject_token: jwtFor({ sub: bearerAgent.urn }),
+        subject_token_type: JWT_TYPE } },
+      'one that does not verify': { code: '0601', form: {
+        subject_token: forged } },
+      'an actor_token naming an agent': { code: '0601', form: {
+        actor_token: jwtFor({ sub: bearerAgent.urn }),
+        actor_token_type: JWT_TYPE } },
+      'a person\'s, from an agent\'s client': { code: '0602',
+        client: bearerAgent.client, form: { subject_token: jwtFor(),
+          subject_token_type: JWT_TYPE } },
+      'a workload grant': { code: '0604', form: {
+        subject_token: jwtFor({}, { typ: 'oauth-wag+jwt' }),
+        subject_token_type: JWT_TYPE } },
+      'an identity assertion as the actor': { code: '0604', form: {
+        actor_token: jwtFor({}, { typ: 'oauth-id-jag+jwt' }),
+        actor_token_type: JWT_TYPE } }
+    };
+    for (const what of Object.keys(outside)) {
+      const one = outside[what];
+      const earlier = coded('STS-AGENT-' + one.code);
+      const got = await swap(one.form, one.client);
+      note(refusedAs(got, 400, 'invalid_request') &&
+        coded('STS-AGENT-' + one.code) === earlier + 1,
+      '1. an exchange refuses ' + what + ' (STS-AGENT-' + one.code + ')',
+      brief(got));
+    }
+    const person = await swap({ subject_token: jwtFor(),
+      subject_token_type: JWT_TYPE });
+    note(person.status === 200, '1. and still takes a person\'s from an ' +
+      'ordinary client', brief(person));
 
     // --- 2. A delegation that requires an approval nobody gave.
     // A token per agent: one exchanged by an agent is refused to another.
@@ -304,39 +390,32 @@ function childMain() {
     };
     const asking = agentOf('asking');
     delegate(asking, { approval: 'ciba' });
-    for (const asked of ['access_token', 'wag', 'id-jag']) {
-      const got = await exchange(asking.client, asked);
-      note(refusedAs(got, 400, 'invalid_request'), '2. a delegation that ' +
-        'requires an approval refuses a ' + asked + ' without one',
-      brief(got));
-    }
-    for (const name of Object.keys(bearer)) {
-      const got = await bearer[name](asking.client);
-      note(refusedAs(got, 400, 'invalid_grant'),
-        '2. ' + name + ': and an assertion grant', brief(got));
-    }
-    note(coded('STS-AGENT-0353') === 2, '2. those two are recorded under ' +
-      'STS-AGENT-0353', coded('STS-AGENT-0353'));
+    const unapproved = await exchange(asking.client, 'access_token');
+    note(refusedAs(unapproved, 400, 'invalid_request'), '2. a delegation ' +
+      'that requires an approval refuses a token without one',
+    brief(unapproved));
 
     // --- 3. Renewal.
     const renewing = agentOf('renewing');
     const relationship = delegate(renewing);
     alice = await personToken();
     for (const asked of ['wag', 'id-jag']) {
-      const got = await exchange(renewing.client, asked);
-      note(got.status === 200 && claimsOf(got).scope === READ &&
-        !got.json.refresh_token, '3. a ' + asked + ' is issued to an ' +
-        'agent with a delegation, and is not renewable', brief(got));
+      for (const client of [renewing.client, plain]) {
+        const got = await exchange(client, asked);
+        note(refusedAs(got, 400, 'invalid_request'), '2. an exchange does ' +
+          'not issue a ' + asked + ' to ' + (client === plain
+          ? 'an ordinary client' : 'an agent with a delegation'),
+        brief(got));
+      }
     }
-    // Only the exchange's own projection settles the execution session.
-    const apart = { agent_session: 'no-such-session' };
-    for (const asked of ['access_token', 'wag', 'id-jag']) {
-      const got = await exchange(renewing.client, asked, apart);
-      note(refusedAs(got, 400, 'invalid_request'), '3. what the exchange ' +
-        'refuses, a ' + asked + ' is refused', brief(got));
-    }
-    note(coded('STS-AGENT-0108') === 3, '3. each is recorded under ' +
-      'STS-AGENT-0108', coded('STS-AGENT-0108'));
+    note(coded('STS-AGENT-0603') === 4, '2. each is recorded under ' +
+      'STS-AGENT-0603', coded('STS-AGENT-0603'));
+    // The exchange's projection settles the execution session.
+    const apart = await exchange(renewing.client, 'access_token',
+      { agent_session: 'no-such-session' });
+    note(refusedAs(apart, 400, 'invalid_request') &&
+      coded('STS-AGENT-0108') === 1, '3. a session that is not the ' +
+      'agent\'s is refused', brief(apart));
     const hidden = await exchange(renewing.client, 'access_token',
       { exchange_semantics: 'impersonation' });
     note(refusedAs(hidden, 400, 'invalid_request') &&

@@ -204,6 +204,7 @@ const GRANT_ERROR = 'invalid_grant';
 const usedAssertions = require('../common/used_assertions');
 // A leaf: the fetched `jwks_uri` key sets (#120).
 const clientJwks = require('./client_jwks');
+const AgentAssertion = require('./agent_assertion');
 
 function skewSeconds() {
   log.debug("Entering skewSeconds().");
@@ -1206,6 +1207,19 @@ async function verify(opts) {
              description: 'this assertion is signed "' + alg + '" and this ' +
                           'service verifies ' +
                           stsCrypto.JWS_SIGNING_ALGS.join(', ') + '.' };
+  }
+
+  // AN ASSERTION THAT DECLARES ITSELF AN AGENT'S IS NOT THIS PROFILE'S
+  // (#3028). A Workload Authorization Grant and an ID-JAG are verified with
+  // the keys of the registration they name and with nothing else, so neither
+  // is tried against an application's or a certificate's here. With no
+  // registration, neither is accepted. Asked before anything is spent.
+  if (AgentAssertion.kindOf(header && header.typ)) {
+    log.debug('Leaving verify(). An agent grant of no registered platform.');
+    return { ok: false, errorCode: 'STS-AGENT-0600', error: GRANT_ERROR,
+             description: 'No platform registered in this realm issues this ' +
+                          'assertion. An administrator of this realm has to ' +
+                          'register the platform first.' };
   }
 
   const iss = String((unverified && unverified.iss) || '');
