@@ -137,3 +137,8 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**Four MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
+project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the
+configuration of each and what each one cannot do.

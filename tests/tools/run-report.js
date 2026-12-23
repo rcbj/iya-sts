@@ -491,6 +491,7 @@ function vendoredJobs(options) {
                 conformance: !!entry.conformance,
                 // Needs a SAML interoperability peer (#189-#192); likewise.
                 samlPeer: String(entry.samlPeer || ''),
+                agentGateway: String(entry.agentGateway || ''),
                 // Needs the test peer (#586); likewise.
                 testPeer: !!entry.testPeer,
                 // A job may raise its own watchdog and may not lower it; see
@@ -2467,6 +2468,25 @@ async function main() {
                   'one the interoperability of the SAML profiles with ' +
                   job.samlPeer + ' is unchecked, and what stands is the ' +
                   'local SAML jobs and tests/saml_interop_findings.js.';
+      log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
+               why);
+      log.debug('Leaving runOne(). Not run.');
+      return Object.assign({}, job, {
+        status: 'skipped', ms: 0, code: null, assertions: [],
+        failures: [], why: why
+      });
+    }
+    if (job.agentGateway && !process.env['AGENT_GATEWAY_' +
+        job.agentGateway.toUpperCase() + '_URL']) {
+      // A DELIBERATE EXCLUSION, the SAML peers' (#3028): the gateway is
+      // somebody else's image, brought up only in the modes
+      // STS_TEST_AGENT_GATEWAYS_MODES names. One that was brought up and does
+      // not answer FAILS its job.
+      const why = 'this run brought up no ' + job.agentGateway + ' MCP ' +
+                  'gateway. ./run-tests.sh does in the modes ' +
+                  'STS_TEST_AGENT_GATEWAYS_MODES names (none by default); ' +
+                  'here ' + job.agentGateway + ' in front of tools is ' +
+                  'unchecked, and what stands is the local agent jobs.';
       log.warn('[' + n + '/' + jobs.length + '] SKIPPING ' + job.name + ' — ' +
                why);
       log.debug('Leaving runOne(). Not run.');
