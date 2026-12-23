@@ -32,7 +32,7 @@ use sts_spiffe::registry::{Refused, Registration, Selector};
 use sts_spiffe::surface::{self, Authentication, Counts, Facts, Listeners};
 
 use crate::admin_families::finish;
-use crate::family::prefers_json;
+use crate::family::{prefers_json, HeldCertificate};
 
 use super::caller::Surface;
 use super::listeners::Binding;
@@ -277,6 +277,42 @@ impl Spiffe {
         state["ready"] = json!(true);
         state["error"] = json!("");
         Ok(state)
+    }
+
+    /// The realm's authorities and what they are verified against. One that
+    /// cannot be read leaves the others' certificates listed.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn held_certificates(&self) -> Vec<HeldCertificate> {
+        let state = match self.authority_state() {
+            Ok(state) => state,
+            Err(why) => {
+                tracing::debug!("spiffe: no authority to list: {why}");
+                return Vec::new();
+            }
+        };
+        let row = |one: &Json, label: &str| HeldCertificate {
+            pem: one["certificatePem"].as_str().unwrap_or("").to_string(),
+            label: label.to_string(),
+            at: "spiffe",
+        };
+        let all = |name: &str| state[name].as_array().cloned();
+        let mut out = Vec::new();
+        for one in all("x509Authorities").unwrap_or_default() {
+            let retired = one["active"] != json!(true);
+            out.push(row(
+                &one,
+                if retired {
+                    "SPIFFE X.509 authority (retired)"
+                } else {
+                    "SPIFFE X.509 authority"
+                },
+            ));
+        }
+        for one in all("trustAnchors").unwrap_or_default() {
+            out.push(row(&one, "SPIFFE trust anchor"));
+        }
+        out.push(row(&state["root"], "SPIFFE bundle root"));
+        out
     }
 
     /// `description(req)`.

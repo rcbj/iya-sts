@@ -637,7 +637,9 @@ impl RealmChains {
             }
         }
         let anchored = path.last().is_some_and(|top| {
-            anchors.iter().any(|a| der_of_pem(a) == top.der)
+            anchors
+                .iter()
+                .any(|a| der_of_pem(a).is_some_and(|der| der == top.der))
         });
         if !anchored {
             return Err((
@@ -651,9 +653,10 @@ impl RealmChains {
         let row = self.own.row(id).unwrap_or(Json::Null);
         let ours = row["intermediate"]["certificatePem"]
             .as_str()
-            .map(der_of_pem)
-            .unwrap_or_default();
-        if ours.is_empty() || !path.iter().any(|one| one.der == ours) {
+            .and_then(der_of_pem);
+        let through =
+            ours.is_some_and(|ours| path.iter().any(|one| one.der == ours));
+        if !through {
             return Err((
                 codes::STS_PKI_0021,
                 format!(
@@ -848,7 +851,7 @@ impl RealmChains {
         let Some(top) = path.last() else {
             return ChainVerdict::refused(codes::STS_PKI_0156, String::new());
         };
-        let root = self.own.root_pem().map(|pem| der_of_pem(&pem));
+        let root = self.own.root_pem().and_then(|pem| der_of_pem(&pem));
         if root.as_ref() == Some(&top.held.der) {
             let above: Vec<Cert> = path[1..]
                 .iter()

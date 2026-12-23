@@ -42,6 +42,34 @@ fn refusal(code: ErrorCode, description: String) -> Refusal {
     (code, format!("OAuth 2.1 ({}) {}", DRAFT, description))
 }
 
+/// `registrationRefusal()` of a client that would authenticate with a SAML
+/// assertion.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn saml_registration_refusal() -> Refusal {
+    refusal(
+        codes::STS_OAUTH_0287,
+        format!(
+            "requires {AUDIENCE_DRAFT}, under which SAML bearer assertions \
+             \"MUST NOT be used for client authentication\", so this server \
+             will not register a client for \
+             token_endpoint_auth_method=saml2_bearer."
+        ),
+    )
+}
+
+/// `registrationRefusal()` of a public client that would use the client
+/// credentials grant.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn public_client_credentials_refusal() -> Refusal {
+    refusal(
+        codes::STS_OAUTH_0289,
+        "section 4.2: the client credentials grant is for confidential \
+         clients only, and this registration asks for it with \
+         token_endpoint_auth_method=none."
+            .to_string(),
+    )
+}
+
 fn s(v: Option<&Json>) -> String {
     crate::js::string_of(v)
 }

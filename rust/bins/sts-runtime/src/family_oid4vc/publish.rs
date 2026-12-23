@@ -31,7 +31,7 @@ use sts_oid4vc::status_codec::{
 use sts_oid4vc::{VcError, VcResult};
 
 use super::keys::CREDENTIAL;
-use super::ports::{NoArtifacts, OneApplication, OwnDids, RealmKeys};
+use super::ports::{OneApplication, OwnDids, RealmKeys};
 use super::{
     answer, compact, last_segment, now_ms, plain, pretty, Arrived, Vc, JSON,
     NO_STORE,
@@ -272,7 +272,7 @@ impl Vc {
         Statuses {
             settings: &*self.shared.deps.settings,
             entries: &*self.stores,
-            artifacts: &NoArtifacts,
+            artifacts: &self.issues,
             now_ms: now_ms(),
         }
     }

@@ -175,9 +175,15 @@ impl Saml11 {
             false => None,
         };
         let id = at.id.clone();
+        let row = json!({
+            "id": id, "subject": options.subject, "audience": rp,
+            "expiresAt": now_ms() as f64 + lifetime * 60_000.0,
+            "signed": key.is_some(),
+        });
         let (xml, _) = self.saml.sign(code, WHAT, move || {
             saml11::build(&at, &options, key.as_ref())
         })?;
+        self.saml.note_assertion("1.1", row);
         self.remember(&id, &xml, lifetime);
         Ok(xml)
     }

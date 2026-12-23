@@ -5,6 +5,7 @@
 
 use axum::response::IntoResponse;
 use sts_mgmt_api::setup::Answered;
+use tokio::sync::Semaphore;
 
 use super::*;
 
@@ -19,6 +20,10 @@ pub(super) struct Provider {
     /// By the code or the refresh token it is for.
     tokens: Mutex<HashMap<String, Json>>,
     asked: Mutex<Vec<String>>,
+    /// The clients deleted, and with what.
+    deleted: Mutex<Vec<String>>,
+    /// Told when a registration arrives, and what it then waits for.
+    holds: Mutex<Option<Arc<(Semaphore, Semaphore)>>>,
     who: Mutex<Json>,
 }
 
@@ -29,6 +34,12 @@ impl Provider {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn registered(&self) -> usize {
         self.registered.lock().unwrap().len()
+    }
+
+    /// The clients deleted there, each with its token.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn deleted(&self) -> Vec<String> {
+        self.deleted.lock().unwrap().clone()
     }
 
     /// What a code or a refresh token stands for.
@@ -64,14 +75,34 @@ async fn register(
     if let Some(status) = op.broken("/register") {
         return status.into_response();
     }
+    let holds = op.holds.lock().unwrap().clone();
+    if let Some(gate) = holds {
+        gate.0.add_permits(1);
+        gate.1.acquire().await.unwrap().forget();
+    }
     // Long enough that another request for the same client comes meanwhile.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let mut all = op.registered.lock().unwrap();
     all.push(asked);
     let n = all.len();
-    let said = json!({ "client_id": format!("c-{n}"),
-                       "client_secret": format!("secret-{n}") });
+    let issuer = op.issuer.lock().unwrap().clone();
+    let said = json!({
+        "client_id": format!("c-{n}"),
+        "client_secret": format!("secret-{n}"),
+        "registration_client_uri": format!("{issuer}/register/c-{n}"),
+        "registration_access_token": format!("manage-{n}") });
     (axum::http::StatusCode::CREATED, Body(said)).into_response()
+}
+
+async fn unregister(
+    State(op): At,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> axum::http::StatusCode {
+    let by = headers.get("authorization").map(|v| v.to_str().unwrap());
+    let said = format!("{id} {}", by.unwrap_or(""));
+    op.deleted.lock().unwrap().push(said);
+    axum::http::StatusCode::NO_CONTENT
 }
 
 async fn renewed(
@@ -117,6 +148,7 @@ impl Run {
         let theirs = axum::Router::new()
             .route("/.well-known/openid-configuration", get(configuration))
             .route("/register", post(register))
+            .route("/register/{id}", axum::routing::delete(unregister))
             .route("/token", post(renewed))
             .route("/jwks", get(keys))
             .route("/userinfo", get(who))
@@ -206,6 +238,36 @@ async fn a_client_is_registered_once_however_many_ask() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_client_is_registered_once_however_many_ask_in_units() {
     registers_once(true).await;
+}
+
+/// The relationship says something else by the time the partner answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_nobody_wants_any_more_is_deleted_at_the_partner() {
+    for units in [false, true] {
+        let (run, op) = Run::beside(units, json!({})).await;
+        run.relationship(
+            "default",
+            json!({ "fedDiscovery": "TRUE", "fedRegister": "TRUE",
+                    "fedClientId": "", "fedClientSecret": "" }),
+        );
+        let gate = Arc::new((Semaphore::new(0), Semaphore::new(0)));
+        *op.holds.lock().unwrap() = Some(gate.clone());
+        let (mut one, to) =
+            (Browser::default(), format!("/federation/login/{FED}"));
+        let changes = async {
+            gate.0.acquire().await.unwrap().forget();
+            let set = run.sets("fedClientId", "by-hand");
+            assert_eq!(set.status, 200, "{}", set.body);
+            gate.1.add_permits(1);
+        };
+        let (no, ()) = tokio::join!(one.ask(&run, "GET", &to), changes);
+        assert_eq!(no.status, 502, "{}", no.text);
+        assert_eq!(op.registered(), 1);
+        assert_eq!(run.noted("fedClientId"), "by-hand");
+        assert_eq!(run.noted("fedRegisteredIssuer"), "");
+        assert_eq!(op.deleted(), ["c-1 Bearer manage-1"]);
+        run.stop().await;
+    }
 }
 
 static DUE: AtomicUsize = AtomicUsize::new(1);

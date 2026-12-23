@@ -510,11 +510,27 @@ impl Saml {
             true => Some(self.key("saml2", codes::STS_SAML_0023, WHAT)?),
             false => None,
         };
+        let row = json!({
+            "id": at.id, "subject": subject, "audience": sp,
+            "expiresAt": now_ms() as f64 + lifetime * 60_000.0,
+            "signed": key.is_some(),
+        });
         let (subject, sp) = (subject.to_string(), sp.to_string());
-        self.sign(codes::STS_SAML_0023, WHAT, move || {
+        let built = self.sign(codes::STS_SAML_0023, WHAT, move || {
             assertion::build(&subject, &sp, &at, &options, key.as_ref())
-        })
-        .map(|built| built.xml)
+        })?;
+        self.note_assertion("2.0", row);
+        Ok(built.xml)
+    }
+
+    /// `recordAssertion()`: every assertion this realm issues, whichever
+    /// protocol carries it. `expiresAt` is a whole number of milliseconds.
+    #[tracing::instrument(level = "debug", skip(self, row))]
+    pub(crate) fn note_assertion(&self, version: &str, mut row: Json) {
+        row["expiresAt"] = json!(number_of(row.get("expiresAt")) as i64);
+        let kind = format!("SAML {version}");
+        let key = self.deps().artifacts.record(&kind, row);
+        tracing::debug!("saml: {kind} assertion recorded as {key}.");
     }
 
     // `assertionAskFor()`.

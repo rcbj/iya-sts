@@ -83,16 +83,19 @@ pub fn token_responses_allowed(settings: &Settings, mode: &Mode) -> bool {
 }
 
 impl Reports<'_> {
-    fn flag(&self, key: &str) -> bool {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn flag(&self, key: &str) -> bool {
         self.settings.value_of(key).as_bool()
     }
 
-    fn fapi(&self) -> String {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn fapi(&self) -> String {
         crate::authorization_servers::fapi_profile(self.settings)
     }
 
     /// `oauth21.enabled()`.
-    fn oauth21(&self) -> bool {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn oauth21(&self) -> bool {
         self.flag("oauth2.oauth21")
     }
 
@@ -103,12 +106,14 @@ impl Reports<'_> {
     }
 
     /// `implicitWaived()`.
-    fn implicit_waived(&self) -> bool {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn implicit_waived(&self) -> bool {
         waived(self.settings)
     }
 
     /// `fapi.forbidsRotation()`: FAPI 2.0.
-    fn forbids_rotation(&self) -> bool {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn forbids_rotation(&self) -> bool {
         matches!(self.fapi().as_str(), "2-security" | "2-message-signing")
     }
 
@@ -134,7 +139,8 @@ impl Reports<'_> {
 
     /// `dynamicRegistrationTokenResponseTypes()`: each value's words
     /// sorted, empty and repeated values dropped.
-    fn dynamic_types(&self) -> Vec<String> {
+    // A hot path: the token endpoint asks it, so no span.
+    pub(crate) fn dynamic_types(&self) -> Vec<String> {
         let raw = self
             .settings
             .value_of("oauth2.dynamicRegistrationTokenResponseTypes");

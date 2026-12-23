@@ -12,7 +12,7 @@
 //!
 //! THE CLIENT'S OWN ALGORITHM (OIDC Core section 3.1.3.7): the token is
 //! signed with the `id_token_signed_response_alg` the client registered —
-//! PS256 under FAPI 1.0 Advanced where it registered none, RS256 otherwise
+//! PS256 under a FAPI profile where it registered none, RS256 otherwise
 //! — with the realm's own RSA or curve key, or with the client's secret for
 //! an HMAC algorithm; `at_hash`, `c_hash` and `s_hash` use that algorithm's
 //! hash (#118). One it cannot sign with issues no ID Token, logged, where
@@ -21,8 +21,7 @@
 //! THE SUBJECT is the client's ([`crate::pairwise`]): public, pairwise per
 //! sector, or ephemeral per authentication.
 //!
-//! WHAT IS NOT HERE, and what is answered meanwhile: ID Token encryption,
-//! the enterprise claims, the Claims Providers, `cnf`
+//! WHAT IS NOT HERE, and what is answered meanwhile: the enterprise claims, the Claims Providers, `cnf`
 //! for `bound_key`, the device claims and `ds_hash`, and
 //! `oauth2.breakIdTokenNonce`.
 //!
@@ -53,16 +52,7 @@ pub struct CoreIdTokens {
     pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
     /// Where each one is recorded, as every other token issued is.
     pub register: Arc<TokenRegister>,
-}
-
-/// `fapi.defaultSigningAlg()`: PS256 under FAPI 1.0 Advanced.
-#[tracing::instrument(level = "debug", skip_all)]
-pub(crate) fn fapi_default_alg(settings: &Settings) -> &'static str {
-    if crate::authorization_servers::fapi_profile(settings) == "1-advanced" {
-        "PS256"
-    } else {
-        ""
-    }
+    pub encryption: crate::id_token_encryption::ClientEncryption,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -82,64 +72,69 @@ impl CoreIdTokens {
     fn half(value: &str, alg: &str) -> String {
         sts_crypto::jws_alg::id_token_half_hash(value, alg)
     }
+}
 
-    /// The signature: an HMAC with the client's secret, or the realm's key.
-    async fn sign(
-        &self,
-        payload: &Map<String, Json>,
-        alg: &str,
-        registered: &Json,
-    ) -> Result<String, String> {
-        if alg.starts_with("HS") {
-            let secret = s(registered.get("client_secret"));
-            if secret.is_empty() {
-                return Err(format!(
-                    "{} is signed with the client_secret, and this client \
-                     has none — a public client cannot use a symmetric \
-                     algorithm.",
-                    alg
-                ));
-            }
-            let key = sts_crypto::keys::JwsKey::from_jwk(&json!({
-                "kty": "oct",
-                "k": sts_crypto::b64::encode(secret.as_bytes()),
-            }))
-            .map_err(|e| e.to_string())?;
-            return sts_crypto::jws::sign_jws(
-                payload,
-                &key,
-                &sts_crypto::jws::SignOptions {
-                    algorithm: Some(alg.to_string()),
-                    ..sts_crypto::jws::SignOptions::default()
-                },
-            )
-            .map_err(|e| e.to_string());
-        }
-        // `pqSignatureRefusal(alg)`: a post-quantum signature only where
-        // the realm publishes a post-quantum key to verify it with.
-        if sts_store::key_sets::is_pq_alg(alg)
-            && matches!(
-                self.settings.value_of("keys.postQuantumSigning"),
-                sts_core::settings::SettingValue::Bool(false)
-            )
-        {
-            tracing::warn!(
-                "{}helpers: the \"{}\" realm was asked for a {} signature \
-                 while keys.postQuantumSigning is off there, and refused it; \
-                 a client or setting still names a post-quantum algorithm.",
-                sts_core::log::tag(sts_core::errors::codes::STS_KEYS_0158),
-                sts_core::realm::current_id(),
-                alg
-            );
+/// The signature of a token for one client: an HMAC with its secret, or the
+/// realm's key. The ID Token's and the Logout Token's.
+#[tracing::instrument(level = "debug", skip_all)]
+pub async fn client_signature(
+    settings: &Settings,
+    signer: &dyn Signer,
+    payload: &Map<String, Json>,
+    typ: &str,
+    alg: &str,
+    registered: &Json,
+) -> Result<String, String> {
+    if alg.starts_with("HS") {
+        let secret = s(registered.get("client_secret"));
+        if secret.is_empty() {
             return Err(format!(
-                "this realm does not sign with {}: keys.postQuantumSigning \
-                 is off, so it publishes no post-quantum key to verify the \
-                 signature with.",
+                "{} is signed with the client_secret, and this client \
+                 has none — a public client cannot use a symmetric \
+                 algorithm.",
                 alg
             ));
         }
-        self.signer.sign(payload, "JWT", alg).await
+        let key = sts_crypto::keys::JwsKey::from_jwk(&json!({
+            "kty": "oct",
+            "k": sts_crypto::b64::encode(secret.as_bytes()),
+        }))
+        .map_err(|e| e.to_string())?;
+        return sts_crypto::jws::sign_jws(
+            payload,
+            &key,
+            &sts_crypto::jws::SignOptions {
+                algorithm: Some(alg.to_string()),
+                header: Map::from_iter([("typ".to_string(), json!(typ))]),
+                ..sts_crypto::jws::SignOptions::default()
+            },
+        )
+        .map_err(|e| e.to_string());
     }
+    // `pqSignatureRefusal(alg)`: a post-quantum signature only where
+    // the realm publishes a post-quantum key to verify it with.
+    if sts_store::key_sets::is_pq_alg(alg)
+        && matches!(
+            settings.value_of("keys.postQuantumSigning"),
+            sts_core::settings::SettingValue::Bool(false)
+        )
+    {
+        tracing::warn!(
+            "{}helpers: the \"{}\" realm was asked for a {} signature \
+             while keys.postQuantumSigning is off there, and refused it; \
+             a client or setting still names a post-quantum algorithm.",
+            sts_core::log::tag(sts_core::errors::codes::STS_KEYS_0158),
+            sts_core::realm::current_id(),
+            alg
+        );
+        return Err(format!(
+            "this realm does not sign with {}: keys.postQuantumSigning \
+             is off, so it publishes no post-quantum key to verify the \
+             signature with.",
+            alg
+        ));
+    }
+    signer.sign(payload, typ, alg).await
 }
 
 impl CoreIdTokens {
@@ -176,16 +171,38 @@ impl CoreIdTokens {
         );
     }
 
+    /// Signed, then encrypted where the client registered it: both, for
+    /// the register is told the one and the client is given the other.
+    async fn sealed(
+        &self,
+        claims: &Map<String, Json>,
+        alg: &str,
+        registered: &Json,
+    ) -> Result<(String, String), String> {
+        let signed = client_signature(
+            &self.settings,
+            self.signer.as_ref(),
+            claims,
+            "JWT",
+            alg,
+            registered,
+        )
+        .await?;
+        let made = self
+            .encryption
+            .protect(signed.clone(), registered, "JWT")
+            .await?;
+        Ok((signed, made.token))
+    }
+
     /// `idToken()`: the claims, and the token over them.
     async fn minted(&self, base: &str, issuing: &Json) -> Option<String> {
         let client_id = s(issuing.get("client_id"));
         let registered = self.clients.client_config_of(&client_id);
         let alg = match s(registered.get("id_token_signed_response_alg")) {
             a if !a.is_empty() => a,
-            _ => match fapi_default_alg(&self.settings) {
-                "" => "RS256".to_string(),
-                d => d.to_string(),
-            },
+            _ => crate::token_algorithms::response_default(&self.settings)
+                .to_string(),
         };
         if sts_crypto::jws_alg::JwsAlg::by_name(&alg).is_none() {
             tracing::warn!(
@@ -327,18 +344,32 @@ impl CoreIdTokens {
         if !code.is_empty() {
             p.insert("c_hash".into(), json!(Self::half(&code, &alg)));
         }
+        // CIBA's push (section 10.3.1): the ID Token names the request it
+        // answers, and hashes the refresh token beside it.
+        let asked = s(issuing.get("ciba_auth_req_id"));
+        if !asked.is_empty() {
+            p.insert(
+                "urn:openid:params:jwt:claim:auth_req_id".into(),
+                json!(asked),
+            );
+            let refresh = s(issuing.get("refresh_token"));
+            if !refresh.is_empty() {
+                let half = Self::half(&refresh, &alg);
+                p.insert("rt_hash".into(), json!(half));
+            }
+        }
         let state = s(issuing.get("state"));
         if !state.is_empty() {
             p.insert("s_hash".into(), json!(Self::half(&state, &alg)));
         }
-        match self.sign(&p, &alg, &registered).await {
-            Ok(signed) => {
+        match self.sealed(&p, &alg, &registered).await {
+            Ok((signed, token)) => {
                 self.record(p, &signed, issuing);
-                Some(signed)
+                Some(token)
             }
             Err(e) => {
                 tracing::error!(
-                    "{}the ID Token could not be signed: {}",
+                    "{}the ID Token could not be made: {}",
                     sts_core::log::tag(sts_core::errors::codes::STS_OAUTH_0184),
                     e
                 );

@@ -33,6 +33,7 @@ use sts_oid4vc::proofs::{
 use sts_oid4vc::status::RevokedArtifacts;
 use sts_oid4vc::VcResult;
 use sts_pki::path::entry::Entry;
+use sts_registers::issued_artifacts::IssuedArtifacts;
 use sts_registers::persona::{plain_identity_key, Persona};
 use sts_store::key_sets::KeySet;
 use sts_trust::checks::Ask;
@@ -196,13 +197,13 @@ impl HostedKeys for NoneHosted {
     }
 }
 
-/// The register of revoked artifacts, which this runtime has not got: a
-/// credential is withdrawn by its status alone.
-pub struct NoArtifacts;
+/// The register of what this realm issued, which may have revoked a
+/// credential as an artifact.
+pub struct Issues(pub Arc<IssuedArtifacts>);
 
-impl RevokedArtifacts for NoArtifacts {
-    fn revoked(&self, _: &str) -> bool {
-        false
+impl RevokedArtifacts for Issues {
+    fn revoked(&self, artifact_key: &str) -> bool {
+        self.0.revoked(artifact_key).is_some()
     }
 }
 
@@ -650,12 +651,20 @@ impl DidApplications for OneApplication<'_> {
     }
 }
 
-/// What else decides whether a credential stands: its status.
-pub struct ByStatus<'a>(pub sts_oid4vc::status::Statuses<'a>);
+/// What else decides whether a credential stands: its status, and the
+/// register of what this realm issued.
+pub struct ByStatus<'a>(
+    pub sts_oid4vc::status::Statuses<'a>,
+    pub &'a IssuedArtifacts,
+);
 
 impl Withdrawn for ByStatus<'_> {
-    fn artifact(&self, _: &str) -> Option<(String, String)> {
-        None
+    fn artifact(&self, artifact_key: &str) -> Option<(String, String)> {
+        let mark = self.1.revoked(artifact_key)?;
+        let at = chrono::DateTime::from_timestamp_millis(mark.at);
+        let at = at
+            .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        Some((at.unwrap_or_default(), mark.via))
     }
     fn status_of(&self, status_key: &str) -> u64 {
         status_key.parse().map_or(0, |idx| self.0.status_of(idx))

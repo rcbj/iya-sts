@@ -113,12 +113,18 @@ pub fn ca_certificate_for(
             ),
         );
     };
-    let der = pem_to_der(
-        tier.get("certificatePem")
-            .and_then(Json::as_str)
-            .unwrap_or(""),
-    )
-    .unwrap_or_default();
+    let pem = tier.get("certificatePem").and_then(Json::as_str);
+    let der = match pem_to_der(pem.unwrap_or("")) {
+        Ok(der) if !der.is_empty() => der,
+        _ => {
+            return refuse(
+                500,
+                codes::STS_PKI_0070,
+                "This certificate authority's certificate does not read."
+                    .to_string(),
+            );
+        }
+    };
     Answer {
         status: 200,
         headers: vec![
@@ -209,28 +215,15 @@ pub fn ocsp_get(
     ca: &str,
     encoded: &str,
 ) -> Answer {
-    use base64::Engine;
     let text = encoded.replace(' ', "+");
     let valid = !text.is_empty()
         && text
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "+/=_-".contains(c));
     let der = if valid {
-        // node's Buffer.from(…, 'base64') reads both alphabets and stops at
-        // the first character it does not know.
-        let standard: String = text
-            .chars()
-            .map(|c| match c {
-                '-' => '+',
-                '_' => '/',
-                o => o,
-            })
-            .filter(|c| *c != '=')
-            .collect();
-        base64::engine::general_purpose::STANDARD_NO_PAD
-            .decode(standard.as_bytes())
-            .unwrap_or_default()
+        sts_crypto::b64::decode_as_node(&text)
     } else {
+        // Answered as the malformed request it is.
         Vec::new()
     };
     send_ocsp(authority.answer_ocsp(&scope_from_segment(segment), ca, &der))

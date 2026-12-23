@@ -368,10 +368,10 @@ impl ApplicationRegistry {
     /// addresses awaiting confirmation paged under `observedPage`. Absent
     /// rather than empty — their registers are not read here: most of
     /// `page` ([`Self::application_page_json`]), `warnings`, the
-    /// authentication attempts, `credentials` (the runtime adds it, which
-    /// holds the authority),
+    /// authentication attempts, `credentials` and `softwareStatements` (the
+    /// runtime adds both, which holds the authority and the key set),
     /// `sharedSignals`, `certificateEnrollment`, `customClaims`,
-    /// `claimSelections`, `tokenLifetimes`, `softwareStatements`,
+    /// `claimSelections`, `tokenLifetimes`,
     /// `applicationRoles` and `delegatedPermissions`.
     #[tracing::instrument(level = "debug", skip(self, query))]
     pub fn application_detail_json(

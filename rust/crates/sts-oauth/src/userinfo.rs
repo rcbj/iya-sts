@@ -256,6 +256,32 @@ impl UserInfo {
             || self.tokens.mode.enforces_oauth_security_bcp()
     }
 
+    /// `stepUpChallenged()`, RFC 9470 section 3: the challenge where the
+    /// authentication behind the token is not what this realm's resource
+    /// server asks for, under the scheme the token was presented with.
+    fn step_up(
+        &self,
+        scheme: &str,
+        claims: &Json,
+        r#where: &str,
+    ) -> Option<Answer> {
+        let need =
+            crate::step_up::own_resource_requirement(&self.tokens.settings);
+        let now = self.tokens.clock.now_s();
+        let (code, why) = crate::step_up::token_refusal(&need, claims, now)?;
+        tracing::info!(
+            "RFC 9470: {} challenged a token for client \"{}\": {why}",
+            r#where,
+            claims["client_id"].as_str().unwrap_or_default()
+        );
+        let mut a =
+            vci_error(code, 401, "insufficient_user_authentication", &why);
+        let header = crate::step_up::challenge_header(scheme, &need, &why);
+        // A header is ASCII; the description's dash is not.
+        a.set("WWW-Authenticate", &header.replace('\u{2014}', "-"));
+        Some(a)
+    }
+
     /// `presentedAccessToken(req, res, where, { formBody: true })`: the
     /// token, or the answer that refused it.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -432,13 +458,18 @@ impl UserInfo {
             .await
         {
             Ok(bound) => {
+                if let Some(challenged) =
+                    self.step_up(&scheme, &bound.claims, r#where)
+                {
+                    return Err(challenged);
+                }
                 return Ok(PresentedToken {
                     access_token: token,
                     claims: bound.claims,
                     scheme,
                     jkt: bound.jkt,
                     verified,
-                })
+                });
             }
             Err(Unproved::Scheme) => return Err(sent_as_bearer()),
             Err(Unproved::Proof(f)) => f,
@@ -885,10 +916,9 @@ impl UserInfo {
         let registered = self.tokens.clients.client_config_of(&client_id);
         let alg = match s(registered.get("id_token_signed_response_alg")) {
             alg if !alg.is_empty() => alg,
-            _ => match crate::id_token::fapi_default_alg(settings) {
-                "" => "RS256".to_string(),
-                alg => alg.to_string(),
-            },
+            _ => {
+                crate::token_algorithms::response_default(settings).to_string()
+            }
         };
         match self.signed(&payload, &alg, &registered).await {
             Ok(token) => {
@@ -971,7 +1001,10 @@ impl UserInfo {
         let signing = crate::metadata::USERINFO_SIGNING_ALG_VALUES_SUPPORTED;
         if sign_alg != "none"
             && (!signing.contains(&sign_alg.as_str())
-                || !self.fapi_allows(&sign_alg))
+                || !crate::token_algorithms::fapi_allows(
+                    &self.tokens.settings,
+                    &sign_alg,
+                ))
         {
             return Err(format!(
                 "This client registered userinfo_signed_response_alg=\"{}\" \
@@ -1037,19 +1070,6 @@ impl UserInfo {
         )
         .map_err(|e| e.to_string())?;
         Ok(("application/jwt; charset=utf-8".into(), jwe))
-    }
-
-    /// `fapi.signingAlgAllowed(alg)`.
-    fn fapi_allows(&self, alg: &str) -> bool {
-        match crate::authorization_servers::fapi_profile(&self.tokens.settings)
-            .as_str()
-        {
-            "1-advanced" => ["PS256", "ES256"].contains(&alg),
-            "2-security" | "2-message-signing" => {
-                ["PS256", "ES256", "EdDSA"].contains(&alg)
-            }
-            _ => true,
-        }
     }
 
     /// `signUserinfo(body, alg, registered, base, claims)`: `iss`, `aud`

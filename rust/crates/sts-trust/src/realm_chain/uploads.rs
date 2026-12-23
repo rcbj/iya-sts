@@ -381,7 +381,7 @@ impl RealmChains {
                 ),
             ));
         }
-        let root = self.own.root_pem().map(|pem| der_of_pem(&pem));
+        let root = self.own.root_pem().and_then(|pem| der_of_pem(&pem));
         let ours = root.as_ref() == Some(&top.held.der);
         let (source, revocation) = if ours {
             ("uploaded-realm-ca", self.of_this_realm(&id, &path, upload)?)

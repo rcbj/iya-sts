@@ -59,7 +59,7 @@ use crate::family_oid4vc::{answer, now_ms};
 use crate::family_saml::{at, Saml, Served};
 use crate::threads::Threads;
 
-mod decryption_admin;
+pub(crate) mod decryption_admin;
 mod ports;
 
 use ports::{Asking, Connection};

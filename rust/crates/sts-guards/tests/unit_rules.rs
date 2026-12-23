@@ -60,6 +60,8 @@ const DEPARTS: &[&str] = &[
     "crates/sts-oauth/src/grants.rs|independent",
     "crates/sts-oauth/src/minted.rs|later stands",
     "crates/sts-oauth/src/revocation.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
+    "crates/sts-registers/src/issued_artifacts.rs|independent",
 ];
 
 /// `file|function|call`.
@@ -117,6 +119,10 @@ const JOBS: &[(&str, &str)] = &[
         "one relationship's row at a time, read again as it is written",
     ),
     (
+        "bins/sts-runtime/src/remote_intents.rs|job",
+        "one row at a time, marked before it is worked on",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),
@@ -140,6 +146,10 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/main.rs|register_renew_job",
         "certificates of this process, in no store",
+    ),
+    (
+        "crates/sts-deliveries/src/sweep.rs|sweep_job",
+        "each attempt is claimed and recorded by itself",
     ),
     (
         "bins/sts-runtime/src/stack.rs|build",

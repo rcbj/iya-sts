@@ -849,6 +849,9 @@ pub struct AnchorFacts {
     pub not_before: String,
     pub not_after: String,
     pub fingerprint256: String,
+    /// The SHA-256 of its public key, which a certificate sign-in profile
+    /// names a CA by (#2080); empty for a key the reader cannot take.
+    pub spki_sha256: String,
     pub ca: bool,
     pub der: Vec<u8>,
 }
@@ -868,12 +871,37 @@ pub fn describe_anchor(pem: &str) -> PkiResult<AnchorFacts> {
         subject: c.subject(),
         issuer: c.issuer(),
         serial_hex: crate::der::hex(&c.serial),
-        not_before: c.not_before.to_rfc3339(),
-        not_after: c.not_after.to_rfc3339(),
+        not_before: crate::x509::time::iso(&c.not_before),
+        not_after: crate::x509::time::iso(&c.not_after),
         fingerprint256: fingerprint_colon_hex(&c.der),
+        spki_sha256: crate::fields::certificate_facts(&c.der)
+            .map(|facts| facts.spki_sha256)
+            .unwrap_or_default(),
         ca,
         der: c.der.clone(),
     })
+}
+
+/// `sameSubjectAnchor()`'s question of two certificates (#1242): whether a
+/// lookup of an issuer by name may find either. OpenSSL compares the names
+/// canonically, and rules one out only by the key identifiers, which differ
+/// in a rollover of a CA's key and are no help where either has none.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn shares_subject(one: &[u8], other: &[u8]) -> bool {
+    let read = |der: &[u8]| X509::from_der(der).ok();
+    let (Some(one), Some(other)) = (read(one), read(other)) else {
+        return false;
+    };
+    let (mine, theirs) = (one.subject_name(), other.subject_name());
+    if mine.entries().next().is_none()
+        || mine.try_cmp(theirs).ok() != Some(std::cmp::Ordering::Equal)
+    {
+        return false;
+    }
+    match (one.subject_key_id(), other.subject_key_id()) {
+        (Some(a), Some(b)) => a.as_slice() == b.as_slice(),
+        _ => true,
+    }
 }
 
 /// The anchors as OpenSSL takes them, for the client truststore.

@@ -26,6 +26,7 @@ mod dial;
 mod fapi;
 mod finish;
 mod groups;
+mod homes;
 mod jobs;
 mod keys;
 mod notifications;
@@ -43,6 +44,8 @@ mod wire;
 #[cfg(test)]
 mod federation_tests;
 
+pub(crate) use ports::{record_of, Keys};
+
 use std::sync::{Arc, OnceLock, Weak};
 
 use axum::extract::Request as HttpRequest;
@@ -50,6 +53,7 @@ use axum::http::StatusCode;
 use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use serde_json::{json, Value as Json};
+use sts_authn::home_realms::HomeRealms;
 use sts_authn::ports as authn;
 use sts_core::errors::codes;
 use sts_core::log::tag;
@@ -70,7 +74,7 @@ use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
-use self::ports::{entry_of, record_of, relationships, Rules};
+use self::ports::{entry_of, relationships, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;
@@ -303,6 +307,7 @@ impl Federation {
             pending: deps.signin.stores.pending.clone(),
             settings: deps.settings.clone(),
             mechanisms: Arc::new(EveryMechanism),
+            homes: deps.signin.homes.clone(),
             random_id: Arc::new(crate::oauth::random_id),
             now_ms: Arc::new(now_ms_f64),
         };
@@ -322,6 +327,9 @@ impl Federation {
         live.observed_by(me.clone());
         let port: Arc<dyn sts_logout::ports::FederationSloPort> = me.clone();
         me.shared.deps.logout_federation.set(&port);
+        let port: Arc<dyn HomeRealms> = me.clone();
+        me.shared.deps.signin.homes.set(&port);
+        me.define_undoing();
         me
     }
 

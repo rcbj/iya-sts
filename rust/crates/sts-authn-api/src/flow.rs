@@ -44,6 +44,7 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
 
+mod partners;
 mod passkeys;
 pub mod roles;
 pub use passkeys::POST_LOGIN_PATH;
@@ -203,6 +204,8 @@ pub struct SignIn {
     pub metadata: Arc<dyn Metadata>,
     /// `common/post_login.ts`'s progress rows (#1096).
     pub post_login: Arc<dyn PostLogin>,
+    /// The partners people sign in through, filled by their family.
+    pub homes: Arc<sts_authn::home_realms::HomeRealmsSlot>,
 }
 
 /// The issuance policy's sentence, as the screen says it.
@@ -539,7 +542,7 @@ impl SignIn {
     }
 
     /// `screenView(req, record, problem)`: every decision the screen's
-    /// markup was drawn under, as facts. The federation partners, the
+    /// markup was drawn under, as facts. The
     /// Kerberos door, the wallet, a passkey with no username, the
     /// certificate on the connection and the post-quantum panel are the
     /// slices' that port those doors; until then each is answered as Node
@@ -596,23 +599,6 @@ impl SignIn {
             Sentence::put(&all, &mut said);
             said
         };
-        let details: Vec<Json> = record
-            .get("details")
-            .and_then(Json::as_array)
-            .map(|l| {
-                l.iter()
-                    .map(|d| {
-                        let note = d.get("note");
-                        json!({ "label": text(d.get("label")),
-                                "value": match d.get("value") {
-                                    None | Some(Json::Null) => String::new(),
-                                    v => text(v) },
-                                "note": if truthy(note) { text(note) }
-                                        else { String::new() } })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let remember = self.facts.remembers_browsers() && locked.is_empty();
         let anonymous =
             truthy(Some(&self.facts.setting("authn.unauthenticatedSessions")))
@@ -697,15 +683,13 @@ impl SignIn {
             "forgot": if locked.is_empty() && self.facts.offers_password_reset() {
                 "/portal/forgot-password" } else { "" },
             "partners": if partners_offered {
-                record.get("federation").and_then(|f| f.get("partners")).cloned()
-                    .filter(|p| p.as_array().is_some_and(|a| !a.is_empty()))
-                    .map(|_| Json::Null).unwrap_or(Json::Null)
+                self.partners_offered(record)
             } else { Json::Null },
             "kerberos": if kerberos_offered { kerberos } else { Json::Null },
             "wallet": if wallet_offered { wallet } else { Json::Null },
             "verifiesCredentials": self.facts.predicate("verifiesCredentials"),
             "fingerprint": self.facts.fingerprinting(),
-            "details": details,
+            "details": partners::details_of(record),
         })
     }
 

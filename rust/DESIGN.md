@@ -1209,13 +1209,7 @@ meets one asserts Rust's answer and names this section.
 * **The wording of a parser's own error** differs. The refusal, its status and
   its code do not.
 
-### 11.4 Deliberate differences in what a register takes
-
-* **An application's certificate that is no certificate is refused**, 400 in
-  both modes, wherever one is given: at its creation, and at an add, a set or
-  an upload. In Node a creation keeps the text as it is.
-
-### 11.5 A deliberate difference in a pre-authorized code
+### 11.4 A deliberate difference in a pre-authorized code
 
 On the cutover release's list (D21) as well.
 
@@ -1226,6 +1220,12 @@ On the cutover release's list (D21) as well.
   with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
   only for whoever won it, so the holder may try again once the store answers.
   It is still redeemed once: the claim decides that, not the removal.
+
+### 11.5 Deliberate differences in what a register takes
+
+* **An application's certificate that is no certificate is refused**, 400 in
+  both modes, wherever one is given: at its creation, and at an add, a set or
+  an upload. In Node a creation keeps the text as it is.
 
 ### 11.6 Deliberate differences in WS-Federation and SCIM Bulk
 

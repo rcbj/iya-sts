@@ -119,6 +119,85 @@ pub fn is_loopback_host(host: &str) -> bool {
             .is_ok_and(|address| address.is_loopback())
 }
 
+/// `httpVerdict()`, of a realm's settings and mode.
+#[tracing::instrument(level = "debug", skip_all, fields(host))]
+pub fn plain_http(
+    settings: &Settings,
+    mode: &Mode,
+    family: &Family,
+    host: &str,
+) -> Result<(), HttpRefused> {
+    if !settings.value_of(family.allow_http).as_bool() {
+        return Err(HttpRefused {
+            code: None,
+            why: format!(
+                "it is an http:// URL and {} is off",
+                family.allow_http
+            ),
+        });
+    }
+    if mode.dials_plain_http_outbound()
+        || (family.loopback_http && is_loopback_host(host))
+    {
+        return Ok(());
+    }
+    Err(HttpRefused {
+        code: Some(family.http_refused),
+        why: format!(
+            "it is an http:// URL, and this realm is in product mode \
+             (global.mode=product), where {} goes over https{} whatever \
+             {} says",
+            family.what,
+            if family.loopback_http {
+                " unless it is to a loopback address"
+            } else {
+                " only"
+            },
+            family.allow_http
+        ),
+    })
+}
+
+/// `federation_http.urlProblem()`: why the federation door would not dial
+/// an address, '' where it would. Asked when the address is registered, so
+/// that whoever registers it is told and not the dead-letter queue.
+#[tracing::instrument(level = "debug", skip(settings, mode))]
+pub fn federation_url_problem(
+    settings: &Settings,
+    mode: &Mode,
+    url: &str,
+) -> String {
+    let text = url.trim();
+    if text.is_empty() {
+        return "there is no URL configured for it".into();
+    }
+    let parsed = match url::Url::parse(text) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            tracing::debug!("Caught in federation_url_problem(): {e}");
+            return format!("\"{text}\" is not a URL (Invalid URL)");
+        }
+    };
+    match parsed.scheme() {
+        "https" => String::new(),
+        "http" => {
+            let host = parsed.host_str().unwrap_or_default();
+            match plain_http(settings, mode, &FEDERATION, host) {
+                Ok(()) => String::new(),
+                Err(refused) => format!(
+                    "{}. A client secret and an authorization code travel on \
+                     this kind of request",
+                    refused.why
+                ),
+            }
+        }
+        other => format!(
+            "its scheme is \"{other}\", and only https (or http, with \
+             federation.outboundAllowHttp on, in development mode) is dialled"
+        ),
+    }
+}
+
 /// The policy, as the ambient realm has it.
 pub struct Policy {
     settings: Arc<Settings>,
@@ -160,35 +239,7 @@ impl Policy {
         family: &Family,
         host: &str,
     ) -> Result<(), HttpRefused> {
-        if !self.settings.value_of(family.allow_http).as_bool() {
-            return Err(HttpRefused {
-                code: None,
-                why: format!(
-                    "it is an http:// URL and {} is off",
-                    family.allow_http
-                ),
-            });
-        }
-        if self.mode.dials_plain_http_outbound()
-            || (family.loopback_http && is_loopback_host(host))
-        {
-            return Ok(());
-        }
-        Err(HttpRefused {
-            code: Some(family.http_refused),
-            why: format!(
-                "it is an http:// URL, and this realm is in product mode \
-                 (global.mode=product), where {} goes over https{} whatever \
-                 {} says",
-                family.what,
-                if family.loopback_http {
-                    " unless it is to a loopback address"
-                } else {
-                    " only"
-                },
-                family.allow_http
-            ),
-        })
+        plain_http(&self.settings, &self.mode, family, host)
     }
 
     /// `skipsVerification()`: the setting on, and the mode allowing it.
