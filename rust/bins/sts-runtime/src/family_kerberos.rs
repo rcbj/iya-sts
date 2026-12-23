@@ -12,8 +12,8 @@
 //! serves sockets does any of it.
 //!
 //! WHERE THE SERVICE HAS NOTHING TO ANSWER A PORT WITH YET, THE PORT
-//! REFUSES: no risk is assessed, conditional access is not decided, no
-//! certificate is judged for S4U and PKINIT is not offered.
+//! REFUSES: no risk is assessed, no certificate is judged for S4U and PKINIT
+//! is not offered.
 //!
 //! NODE SERVES NO KPASSWD (RFC 3244), and so neither does this.
 
@@ -1326,14 +1326,11 @@ impl OtpCodes for Codes {
     ) -> KdcFuture<'a, CodeVerdict> {
         Box::pin(async move {
             let p = &self.0.shared.deps;
-            // Several nodes spend a code through one counter, which this
-            // runtime does not have yet, so none of them accepts one.
-            if p.persistence.coordinates() {
-                return CodeVerdict::Unproved;
-            }
+            // The step is taken in the counter that every node shares.
             match p
                 .credentials
-                .verify_totp(username, &json!(code), None, None)
+                .verify_totp_counted(username, &json!(code))
+                .await
             {
                 Ok(verdict) if verdict.ok() => CodeVerdict::Accepted,
                 Ok(verdict) => match verdict.reason() {

@@ -27,7 +27,7 @@ use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
 use sts_ssf::events::{
-    generate, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
+    self, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
 };
 use sts_ssf::ports::{Clock, People as _, Random as _};
 use sts_ssf::register::{self, Payload, Reasons, StoreError};
@@ -47,6 +47,14 @@ use super::here::Here;
 use super::stores::Object;
 use super::Ssf;
 use crate::family_gnap::signals::ProtocolEvent;
+
+/// What an embedded enforcement point pulls moved.
+pub(super) struct PoliciesMoved {
+    pub application: String,
+    pub pep: String,
+    pub changed: Vec<String>,
+    pub sync_token: String,
+}
 
 /// What an event came to.
 #[derive(Clone, Copy, Default)]
@@ -906,6 +914,50 @@ impl Here {
         Ok(all)
     }
 
+    /// `pepPoliciesChanged(notice)`: to the streams the application owns
+    /// that take it, about the application.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn policies_moved(
+        &self,
+        rt: &Handle,
+        of: &PoliciesMoved,
+    ) -> Result<Emitted, StoreError> {
+        let uri = format!("{STS_PREFIX}pep-policies-changed");
+        let mut to = Vec::new();
+        for record in self.stores.records()? {
+            let owner = self.owner_of(&record).map_err(StoreError)?;
+            let own = owner
+                .app
+                .as_ref()
+                .is_some_and(|app| app.identifier == of.application);
+            if own && owner.delivered(&record).contains(&uri) {
+                to.push(record);
+            }
+        }
+        if to.is_empty() {
+            return Ok(Emitted::default());
+        }
+        let values = json!({ "pep": of.pep, "changed": of.changed,
+                             "sync_token": of.sync_token });
+        let payload = Payload {
+            body: events::generate(self.world(), &uri, &values),
+            ..Payload::default()
+        };
+        let subject = application_subject(&of.application, "");
+        let event = self.event_of(&uri, &payload, subject.as_ref());
+        let done = self.send_all(rt, &to, &event);
+        tracing::info!(
+            "ssf: pep-policies-changed ({}) for the remote PEP \"{}\" \
+             embedded in \"{}\" went to {} of {} stream(s).",
+            of.changed.join(", "),
+            of.pep,
+            of.application,
+            done.sent,
+            done.streams
+        );
+        Ok(done)
+    }
+
     // The streams that deliver a type, whomever they cover.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn takers_of(
@@ -936,7 +988,7 @@ impl Here {
             return Ok(Emitted::default());
         }
         let payload = Payload {
-            body: generate(self.world(), &uri, values),
+            body: events::generate(self.world(), &uri, values),
             ..Payload::default()
         };
         let sent = self.send_all(rt, &to, &self.event_of(&uri, &payload, None));

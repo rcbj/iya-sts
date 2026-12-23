@@ -15,8 +15,8 @@
 //! NOT CONNECTED, and what is answered meanwhile:
 //!
 //! * a client certificate (`gate.rs`): refused;
-//! * GNAP's grants, the register of devices and conditional access, which
-//!   this runtime does not have: they name nobody and nothing;
+//! * GNAP's grants and the register of devices, which this runtime does not
+//!   have: they name nobody and nothing;
 //! * a credential the person themself changed, and the claims an entry, a
 //!   group or a role gives a person: what changes them tells nobody here
 //!   yet. An application's credentials, scopes and end, a password an

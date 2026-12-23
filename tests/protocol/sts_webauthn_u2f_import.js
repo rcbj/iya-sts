@@ -23,6 +23,10 @@
 //   E. credProtect: a profile asking level 3 and enforcing it sends the
 //      client extension inputs, and refuses a key that reports none
 //      (STS-AUTHN-0559).
+//   F. ANOTHER RELYING PARTY'S SIGNATURE: a key registered here through
+//      WebAuthn answers over the permitted AppID's hash with `appid: true`
+//      and is refused (STS-AUTHN-0031); the extension counts only for a key
+//      that was imported under an AppID.
 //
 // Every key is made when the job runs; nothing here is key material.
 // ===========================================================================
@@ -201,7 +205,51 @@ async function u2f() {
     assert.ok((created.exclude || []).indexOf(key.handle) >= 0,
               JSON.stringify(created.exclude));
   });
+  await foreignAppId(realm);
   log.debug("Leaving u2f().");
+}
+
+// THE EXTENSION IS THE CLIENT'S WORD, AND A KEY'S OWN RECORD DECIDES
+// WHETHER IT COUNTS. A page elsewhere can have a U2F-style signature made
+// over an AppID this realm permits; for a key registered here, which has no
+// AppID, that is another relying party's signature.
+async function foreignAppId(realm) {
+  log.debug("Entering foreignAppId().");
+  const name = "native-person-" + k.STAMP;
+  await k.person(realm, name, PASSWORD);
+  const auth = k.authenticator({});
+  const first = await k.typed(realm, name, {});
+  assert.ok(first.step, "the passwordless sign-in reached no step: " +
+    k.said(first.answer).slice(0, 300));
+  const enrolled = await k.ceremony(first.step, function (c) {
+    return auth.register(c.challenge, c.user && c.user.id, c.rpId);
+  });
+  const t = await k.typed(realm, name, { password: PASSWORD });
+  let options = {};
+  const before = await k.codeCount(realm, "STS-AUTHN-0031");
+  const foreign = await k.ceremony(t.step, function (c) {
+    options = c.options || {};
+    return Object.assign(auth.assert(c.challenge, { rpId: APP_ID }),
+                         { clientExtensionResults: { appid: true } });
+  });
+  const rows = await k.newCodes(realm, "STS-AUTHN-0031", before);
+  const t2 = await k.typed(realm, name, { password: PASSWORD });
+  const own = await k.ceremony(t2.step, function (c) {
+    return Object.assign(auth.assert(c.challenge),
+                         { clientExtensionResults: { appid: true } });
+  });
+  check("F. a key registered here is not accepted under the permitted AppID, " +
+        "whatever the client says of the extension (STS-AUTHN-0031), and is " +
+        "under the RP ID", function () {
+    assert.strictEqual(enrolled.next, "redirect",
+                       k.said(enrolled).slice(0, 300));
+    assert.strictEqual(options.appid, undefined, JSON.stringify(options));
+    assert.notStrictEqual(foreign.next, "redirect",
+                          k.said(foreign).slice(0, 300));
+    assert.ok(rows > 0, "no STS-AUTHN-0031 row");
+    assert.strictEqual(own.next, "redirect", k.said(own).slice(0, 300));
+  });
+  log.debug("Leaving foreignAppId().");
 }
 
 async function credProtect() {
@@ -241,7 +289,7 @@ async function test() {
   log.info("Driving legacy U2F credentials and credProtect at " + k.root);
   await u2f();
   await credProtect();
-  assert.ok(k.checks() >= 6, "only " + k.checks() + " checks ran; a " +
+  assert.ok(k.checks() >= 7, "only " + k.checks() + " checks ran; a " +
             "section has stopped being called.");
   log.debug("Leaving test().");
 }

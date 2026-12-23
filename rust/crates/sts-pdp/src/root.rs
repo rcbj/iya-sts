@@ -13,8 +13,9 @@ use sts_xacml::model::{Decision, StatusCode};
 use sts_xacml::policy::PolicyNode;
 use sts_xacml::request::{Request, Response, Status};
 
+use crate::builtin::BuiltIn;
 use crate::engine::Engine;
-use crate::ports::Asked;
+use crate::ports::{Asked, Fault};
 
 /// The obligations this service's own enforcement point can discharge.
 pub const DISCHARGEABLE: [&str; 1] = ["urn:sts:xacml:obligation:log"];
@@ -24,6 +25,31 @@ pub const DISCHARGEABLE: [&str; 1] = ["urn:sts:xacml:obligation:log"];
 pub struct Decided {
     pub answer: Response,
     pub code: Option<ErrorCode>,
+}
+
+fn decided(answer: Response) -> Decided {
+    let is_broken = answer.decision == Decision::Indeterminate
+        && matches!(
+            answer.status.code,
+            StatusCode::ProcessingError | StatusCode::SyntaxError
+        );
+    Decided {
+        code: is_broken.then_some(codes::STS_XACML_0013),
+        answer,
+    }
+}
+
+impl Decided {
+    /// No decision, because what it is made from could not be read.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unread(why: &Fault) -> Decided {
+        let (said, status) =
+            (Some(why.to_string()), StatusCode::ProcessingError);
+        Decided {
+            answer: unevaluated(Decision::Indeterminate, status, said),
+            code: Some(codes::STS_XACML_0351),
+        }
+    }
 }
 
 fn unevaluated(
@@ -45,6 +71,19 @@ impl Engine {
     /// where the root does not load.
     #[tracing::instrument(level = "debug", skip(self, request))]
     pub fn decide(&self, realm: &str, request: &mut Request) -> Asked<Decided> {
+        self.decide_root(realm, request, true)
+    }
+
+    /// `decide(request, { resolve })`. Without `resolve` the PIP is not
+    /// asked, so a subject whose name happens to be a person's is not read
+    /// as that person.
+    #[tracing::instrument(level = "debug", skip(self, request))]
+    pub fn decide_root(
+        &self,
+        realm: &str,
+        request: &mut Request,
+        resolve: bool,
+    ) -> Asked<Decided> {
         let snapshot = self.snapshot(realm)?;
         let Some(root) = snapshot.root() else {
             return Ok(Decided {
@@ -73,7 +112,7 @@ impl Engine {
                 });
             }
         };
-        Ok(self.decide_policy(realm, &policy, request, &snapshot))
+        Ok(self.decide_with(realm, &policy, request, &snapshot, resolve))
     }
 
     /// `decidePolicy()` with the repository.
@@ -85,20 +124,57 @@ impl Engine {
         request: &mut Request,
         snapshot: &crate::store::Snapshot,
     ) -> Decided {
+        self.decide_with(realm, policy, request, snapshot, true)
+    }
+
+    /// `decidePolicy(policy, request, { resolve })` with the repository.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_with(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &mut Request,
+        snapshot: &crate::store::Snapshot,
+        resolve: bool,
+    ) -> Decided {
+        self.note_policy_ids(realm, request);
+        let answer = if resolve {
+            self.evaluate(realm, policy, request, snapshot)
+        } else {
+            let repository = self.store().repository(snapshot);
+            self.evaluate_in(realm, policy, request, &repository, false)
+        };
+        decided(answer)
+    }
+
+    /// The same with the repository a remote PEP is given, which has none of
+    /// the policies this service decides its own admissions with: an
+    /// application's policy may refer to the realm's and not to those.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_for_pep(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &mut Request,
+        snapshot: &crate::store::Snapshot,
+        resolve: bool,
+    ) -> Decided {
+        self.note_policy_ids(realm, request);
+        let withheld: Vec<String> = BuiltIn::ALL
+            .into_iter()
+            .map(|kind| self.policy_name(realm, kind).to_lowercase())
+            .collect();
+        let repository = self.store().repository_without(snapshot, &withheld);
+        decided(self.evaluate_in(realm, policy, request, &repository, resolve))
+    }
+
+    /// `xacml.returnPolicyIdList`.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn note_policy_ids(&self, realm: &str, request: &mut Request) {
         let listed =
             self.environment().value(realm, "xacml.returnPolicyIdList");
         if listed == Value::Bool(true) {
             request.return_policy_id_list = true;
-        }
-        let answer = self.evaluate(realm, policy, request, snapshot);
-        let is_broken = answer.decision == Decision::Indeterminate
-            && matches!(
-                answer.status.code,
-                StatusCode::ProcessingError | StatusCode::SyntaxError
-            );
-        Decided {
-            code: is_broken.then_some(codes::STS_XACML_0013),
-            answer,
         }
     }
 }

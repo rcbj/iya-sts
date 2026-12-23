@@ -25,27 +25,28 @@ use sts_registers::roles::Who;
 use tokio::runtime::Handle;
 
 use super::{with, Arrived, Refused, Speaks, Xacml};
+use crate::family::Shared;
 use crate::trust::{common_name_of, Unknown};
 
 pub(super) const XACML_USER: &str = "XACML_USER";
-pub(super) const REMOTE_PEPS: &str = "REMOTE_PEPS";
+pub(crate) const REMOTE_PEPS: &str = "REMOTE_PEPS";
 /// Where an issuing authority is trusted.
 pub(super) const ANCHOR_DOOR: &str = "POST /admin-api/tls/trust/add";
 
-const PEP_CLIENT: &str = "sts-remote-pep";
+pub(crate) const PEP_CLIENT: &str = "sts-remote-pep";
 const TOKEN_PATH: &str = "/xacml/pep";
 const TOKEN_SCOPE: &str = "xacml:pep";
 
 /// Why a certificate that verified names no entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Unmapped {
+pub(crate) enum Unmapped {
     Nowhere,
     Twice,
 }
 
 /// What a caller showed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Credential {
+pub(crate) enum Credential {
     #[default]
     None,
     Certificate,
@@ -54,11 +55,11 @@ pub(super) enum Credential {
 
 /// A credential that was not accepted at all: a 401.
 #[derive(Debug, Clone)]
-pub(super) struct NotTaken {
-    code: ErrorCode,
+pub(crate) struct NotTaken {
+    pub code: ErrorCode,
     error: &'static str,
-    description: String,
-    needs_nonce: bool,
+    pub description: String,
+    pub needs_nonce: bool,
 }
 
 impl NotTaken {
@@ -74,12 +75,12 @@ impl NotTaken {
 
 /// `CallerIdentity`.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Caller {
+pub(crate) struct Caller {
     /// A certificate was presented, or a token was accepted.
     pub is_authenticated: bool,
     verified: bool,
     /// The code a revocation refused the certificate under.
-    revoked: Option<ErrorCode>,
+    pub revoked: Option<ErrorCode>,
     pub why: String,
     pub subject: String,
     pub thumbprint: String,
@@ -91,6 +92,93 @@ pub(super) struct Caller {
 }
 
 impl Caller {
+    /// `callerIdentity()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn certified(shared: &Shared, sent: &Arrived) -> Caller {
+        match &sent.certificate {
+            Some(peer) => Caller::holding(shared, peer),
+            None => Caller {
+                why: "No client certificate was presented.".to_string(),
+                ..Caller::default()
+            },
+        }
+    }
+
+    /// Who a certificate is, by what the entries here say.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn holding(shared: &Shared, peer: &PeerCertificate) -> Caller {
+        let mut out = Caller {
+            is_authenticated: true,
+            verified: peer.verified,
+            revoked: peer.revocation_refused.as_ref().map(|r| r.0),
+            why: verified_why(peer),
+            subject: peer.subject.clone(),
+            thumbprint: peer.thumbprint(),
+            common_name: common_name_of(&peer.der),
+            credential: Credential::Certificate,
+            ..Caller::default()
+        };
+        // One that did not verify is a name somebody wrote.
+        if peer.verified {
+            out.name(shared, peer);
+        }
+        out
+    }
+
+    fn name(&mut self, shared: &Shared, peer: &PeerCertificate) {
+        let issued = peer.issued.as_ref().filter(|i| i.issued_here);
+        if let Some(issued) = issued {
+            if issued.accepted && issued.held && issued.kind == "person" {
+                self.dn = shared
+                    .door
+                    .read(|t, r| {
+                        t.existing_user_entry(r, &issued.username)
+                            .map(|e| e.dn.clone())
+                    })
+                    .flatten()
+                    .unwrap_or_default();
+            }
+            return;
+        }
+        let (unmapped, why) = match shared.deps.trust.stored_on(&peer.der) {
+            Ok(held) if held.kind == "person" => {
+                self.dn = held.dn;
+                self.common_name = held.name;
+                return;
+            }
+            Ok(held) => (
+                Unmapped::Nowhere,
+                format!(
+                    "the certificate is stored on {}, which is no \
+                         person's entry",
+                    held.dn
+                ),
+            ),
+            Err(Unknown::Twice(_)) => (
+                Unmapped::Twice,
+                "the certificate is from an outside certificate \
+                     authority and is stored on more than one entry here, so \
+                     it names nobody"
+                    .to_string(),
+            ),
+            Err(Unknown::Nowhere(why)) => {
+                tracing::debug!("xacml: a certificate names nobody: {why}");
+                (
+                    Unmapped::Nowhere,
+                    "the certificate is from an outside certificate \
+                         authority and is not stored in userCertificate on \
+                         any entry here (an outside certificate names only \
+                         the entry it is stored on; a renewed one is stored \
+                         again)"
+                        .to_string(),
+                )
+            }
+        };
+        self.unmapped = Some(unmapped);
+        self.common_name.clear();
+        self.why = why;
+    }
+
     /// Whether what it showed verified.
     // A hot path, a field: no span.
     pub fn is_verified(&self) -> bool {
@@ -193,177 +281,32 @@ fn held_as(held: &[String]) -> String {
     }
 }
 
-impl Xacml {
-    /// `callerIdentity()`.
+/// A remote point's access token, at one of the doors that take one.
+pub(crate) struct PepToken<'a> {
+    shared: &'a Shared,
+    /// The door its audience must be, and the scope it must carry.
+    path: &'static str,
+    scope: &'static str,
+}
+
+impl<'a> PepToken<'a> {
+    /// A hot path, three fields: no span.
+    pub(crate) fn of(
+        shared: &'a Shared,
+        path: &'static str,
+        scope: &'static str,
+    ) -> PepToken<'a> {
+        PepToken {
+            shared,
+            path,
+            scope,
+        }
+    }
+
+    /// `PepToken.verify()`: every rule in Node's order, the proof last but
+    /// one, so a token refused by a rule spends no proof.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn certified(&self, sent: &Arrived) -> Caller {
-        let Some(peer) = &sent.certificate else {
-            return Caller {
-                why: "No client certificate was presented.".to_string(),
-                ..Caller::default()
-            };
-        };
-        let mut out = Caller {
-            is_authenticated: true,
-            verified: peer.verified,
-            revoked: peer.revocation_refused.as_ref().map(|r| r.0),
-            why: verified_why(peer),
-            subject: peer.subject.clone(),
-            thumbprint: peer.thumbprint(),
-            common_name: common_name_of(&peer.der),
-            credential: Credential::Certificate,
-            ..Caller::default()
-        };
-        // One that did not verify is a name somebody wrote.
-        if peer.verified {
-            self.name(peer, &mut out);
-        }
-        out
-    }
-
-    fn name(&self, peer: &PeerCertificate, out: &mut Caller) {
-        let issued = peer.issued.as_ref().filter(|i| i.issued_here);
-        if let Some(issued) = issued {
-            if issued.accepted && issued.held && issued.kind == "person" {
-                out.dn = self
-                    .shared
-                    .door
-                    .read(|t, r| {
-                        t.existing_user_entry(r, &issued.username)
-                            .map(|e| e.dn.clone())
-                    })
-                    .flatten()
-                    .unwrap_or_default();
-            }
-            return;
-        }
-        let (unmapped, why) = match self.shared.deps.trust.stored_on(&peer.der)
-        {
-            Ok(held) if held.kind == "person" => {
-                out.dn = held.dn;
-                out.common_name = held.name;
-                return;
-            }
-            Ok(held) => (
-                Unmapped::Nowhere,
-                format!(
-                    "the certificate is stored on {}, which is no \
-                         person's entry",
-                    held.dn
-                ),
-            ),
-            Err(Unknown::Twice(_)) => (
-                Unmapped::Twice,
-                "the certificate is from an outside certificate \
-                     authority and is stored on more than one entry here, so \
-                     it names nobody"
-                    .to_string(),
-            ),
-            Err(Unknown::Nowhere(why)) => {
-                tracing::debug!("xacml: a certificate names nobody: {why}");
-                (
-                    Unmapped::Nowhere,
-                    "the certificate is from an outside certificate \
-                         authority and is not stored in userCertificate on \
-                         any entry here (an outside certificate names only \
-                         the entry it is stored on; a renewed one is stored \
-                         again)"
-                        .to_string(),
-                )
-            }
-        };
-        out.unmapped = Some(unmapped);
-        out.common_name.clear();
-        out.why = why;
-    }
-
-    /// `pepIdentity()`: by what `xacml.pepAuthentication` accepts.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn pep_identity(&self, rt: &Handle, sent: &Arrived) -> Caller {
-        let accepts = self.text("xacml.pepAuthentication");
-        let (takes_token, takes_certificate) = match accepts.as_str() {
-            "certificate" => (false, true),
-            "either" => (true, true),
-            _ => (true, false),
-        };
-        let has_token = {
-            let said = sent.header("authorization");
-            let scheme = said.split(char::is_whitespace).next().unwrap_or("");
-            (scheme.eq_ignore_ascii_case("bearer")
-                || scheme.eq_ignore_ascii_case("dpop"))
-                && !said[scheme.len()..].trim().is_empty()
-        };
-        if has_token && takes_token {
-            return self.token_identity(rt, sent).unwrap_or_else(|refusal| {
-                tracing::info!(
-                    "xacml: a remote PEP's access token was refused: {}",
-                    refusal.description
-                );
-                Caller {
-                    credential: Credential::Token,
-                    ..Caller::refused(refusal)
-                }
-            });
-        }
-        let mut certified = self.certified(sent);
-        if takes_certificate {
-            if has_token && !certified.is_authenticated {
-                certified.refusal = Some(NotTaken::invalid(
-                    codes::STS_XACML_0290,
-                    "This realm accepts a remote PEP only by its client \
-                     certificate (xacml.pepAuthentication is certificate), \
-                     and this request carried an access token and no \
-                     certificate.",
-                ));
-            }
-            return certified;
-        }
-        if certified.verified {
-            self.warn_of_certificates();
-        }
-        let more = if certified.verified {
-            " This PEP presented a client certificate that verifies, which \
-             the realm accepts under either: set xacml.pepAuthentication to \
-             either while it moves to its assertion key (PEP_ASSERTION_KEY, \
-             issued by issue-pep-credential)."
-        } else {
-            ""
-        };
-        Caller::refused(NotTaken {
-            error: "invalid_request",
-            ..NotTaken::invalid(
-                codes::STS_XACML_0289,
-                format!(
-                    "This realm accepts a remote PEP only on a DPoP-bound \
-                     access token from sts-remote-pep \
-                     (xacml.pepAuthentication is token, the default since \
-                     1.1.0), and this request carried none. A client \
-                     certificate alone is not accepted here.{more}"
-                ),
-            )
-        })
-    }
-
-    fn warn_of_certificates(&self) {
-        let here = realm::current_id();
-        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-        if !said.insert(here.clone()) {
-            return;
-        }
-        tracing::warn!(
-            "{}xacml: a remote PEP presented only a client certificate in \
-             realm \"{here}\", and xacml.pepAuthentication is token there \
-             (the default since 1.1.0), so it was refused. Set \
-             xacml.pepAuthentication to either while the realm's PEPs move \
-             to their assertion key (PEP_ASSERTION_KEY, issued by \
-             issue-pep-credential); docs/v1.2.x/remote-pep.md says how.",
-            tag(codes::STS_XACML_0289)
-        );
-    }
-
-    // `PepToken.verify()`: every rule in Node's order, the proof last but
-    // one, so a token refused by a rule spends no proof.
-    fn token_identity(
+    pub(crate) fn identity(
         &self,
         rt: &Handle,
         sent: &Arrived,
@@ -469,6 +412,7 @@ impl Xacml {
         sent: &Arrived,
         now: i64,
     ) -> Option<NotTaken> {
+        let (path, scope) = (self.path, self.scope);
         let invalid =
             |why: &str| Some(NotTaken::invalid(codes::STS_XACML_0291, why));
         let d = &self.shared.deps;
@@ -501,7 +445,7 @@ impl Xacml {
                 ),
             ));
         }
-        let wanted = format!("{}{TOKEN_PATH}", sent.base);
+        let wanted = format!("{}{path}", sent.base);
         let is_ours = |one: &serde_json::Value| {
             one.as_str().is_some_and(|one| {
                 one.strip_suffix('/').unwrap_or(one) == wanted
@@ -516,20 +460,20 @@ impl Xacml {
                 codes::STS_XACML_0293,
                 format!(
                     "That access token is not for this API: its audience \
-                     must be this realm's {TOKEN_PATH}."
+                     must be this realm's {path}."
                 ),
             ));
         }
         let carried = said("scope").split_whitespace();
-        if !carried.into_iter().any(|one| one == TOKEN_SCOPE)
-            || !self.shared.declares(client, TOKEN_SCOPE)
+        if !carried.into_iter().any(|one| one == scope)
+            || !self.shared.declares(client, scope)
         {
             return Some(NotTaken {
                 error: "insufficient_scope",
                 ..NotTaken::invalid(
                     codes::STS_XACML_0295,
                     format!(
-                        "That access token does not carry {TOKEN_SCOPE}, or \
+                        "That access token does not carry {scope}, or \
                          {PEP_CLIENT} no longer holds the delegated \
                          permission grant of it."
                     ),
@@ -555,6 +499,100 @@ impl Xacml {
                     .then(|| (entry.dn.clone(), name))
             })
             .flatten()
+    }
+}
+
+impl Xacml {
+    /// `callerIdentity()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn certified(&self, sent: &Arrived) -> Caller {
+        Caller::certified(&self.shared, sent)
+    }
+
+    /// `pepIdentity()`: by what `xacml.pepAuthentication` accepts.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn pep_identity(&self, rt: &Handle, sent: &Arrived) -> Caller {
+        let accepts = self.text("xacml.pepAuthentication");
+        let (takes_token, takes_certificate) = match accepts.as_str() {
+            "certificate" => (false, true),
+            "either" => (true, true),
+            _ => (true, false),
+        };
+        let has_token = {
+            let said = sent.header("authorization");
+            let scheme = said.split(char::is_whitespace).next().unwrap_or("");
+            (scheme.eq_ignore_ascii_case("bearer")
+                || scheme.eq_ignore_ascii_case("dpop"))
+                && !said[scheme.len()..].trim().is_empty()
+        };
+        if has_token && takes_token {
+            return PepToken::of(&self.shared, TOKEN_PATH, TOKEN_SCOPE)
+                .identity(rt, sent)
+                .unwrap_or_else(|refusal| {
+                    tracing::info!(
+                        "xacml: a remote PEP's access token was refused: {}",
+                        refusal.description
+                    );
+                    Caller {
+                        credential: Credential::Token,
+                        ..Caller::refused(refusal)
+                    }
+                });
+        }
+        let mut certified = self.certified(sent);
+        if takes_certificate {
+            if has_token && !certified.is_authenticated {
+                certified.refusal = Some(NotTaken::invalid(
+                    codes::STS_XACML_0290,
+                    "This realm accepts a remote PEP only by its client \
+                     certificate (xacml.pepAuthentication is certificate), \
+                     and this request carried an access token and no \
+                     certificate.",
+                ));
+            }
+            return certified;
+        }
+        if certified.verified {
+            self.warn_of_certificates();
+        }
+        let more = if certified.verified {
+            " This PEP presented a client certificate that verifies, which \
+             the realm accepts under either: set xacml.pepAuthentication to \
+             either while it moves to its assertion key (PEP_ASSERTION_KEY, \
+             issued by issue-pep-credential)."
+        } else {
+            ""
+        };
+        Caller::refused(NotTaken {
+            error: "invalid_request",
+            ..NotTaken::invalid(
+                codes::STS_XACML_0289,
+                format!(
+                    "This realm accepts a remote PEP only on a DPoP-bound \
+                     access token from sts-remote-pep \
+                     (xacml.pepAuthentication is token, the default since \
+                     1.1.0), and this request carried none. A client \
+                     certificate alone is not accepted here.{more}"
+                ),
+            )
+        })
+    }
+
+    fn warn_of_certificates(&self) {
+        let here = realm::current_id();
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        if !said.insert(here.clone()) {
+            return;
+        }
+        tracing::warn!(
+            "{}xacml: a remote PEP presented only a client certificate in \
+             realm \"{here}\", and xacml.pepAuthentication is token there \
+             (the default since 1.1.0), so it was refused. Set \
+             xacml.pepAuthentication to either while the realm's PEPs move \
+             to their assertion key (PEP_ASSERTION_KEY, issued by \
+             issue-pep-credential); docs/v1.2.x/remote-pep.md says how.",
+            tag(codes::STS_XACML_0289)
+        );
     }
 
     /// `xacmlAccess()`: a certificate whose entry holds `XACML_USER`.

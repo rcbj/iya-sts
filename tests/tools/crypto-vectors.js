@@ -6836,6 +6836,18 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./xacml-admin-vectors.js').build(ROOT);
                    } },
+                 // AuthZEN's reading of a request (#444, the `authzen`
+                 // slice): tests/tools/authzen-vectors.js.
+                 { file: 'authzen-node.json',
+                   build: function () {
+                     return require('./authzen-vectors.js').build(ROOT);
+                   } },
+                 // Fine-grained authorization's mapping (#444, the `authzen`
+                 // slice): tests/tools/fga-vectors.js.
+                 { file: 'fga-node.json',
+                   build: function () {
+                     return require('./fga-vectors.js').build(ROOT);
+                   } },
                  // Bilateral federation's register and rules (#444, the
                  // `federation` slice): tests/tools/federation-vectors.js.
                  { file: 'federation-node.json',

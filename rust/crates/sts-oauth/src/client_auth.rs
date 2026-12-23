@@ -1332,6 +1332,17 @@ impl ClientAuth {
                 ));
             }
         }
+        // FAPI 2.0 section 5.3.2.1 item 8 (#140): "as a string".
+        if claims.get("aud").is_some_and(Json::is_array)
+            && crate::fapi::Fapi::of(&self.settings).second()
+        {
+            return Err(refusal(
+                codes::STS_OAUTH_0283,
+                "the client_assertion must name this authorization server's \
+                 issuer identifier as a STRING in aud (FAPI 2.0 section \
+                 5.3.2.1 item 8), and it names an array.",
+            ));
+        }
         // Before the `jti` is spent, so a refused assertion is not used up.
         if used.jwk.is_object() {
             self.keys.registered_key(&used, client_id).await?;
@@ -1714,6 +1725,8 @@ pub fn registered_subjects(registered: &Json) -> Vec<(String, String)> {
 }
 
 /// `registeredCertificatesOf()`: the leaf of each registered key's `x5c`.
+/// RFC 7517 section 4.7 writes it in base64 with `+` and `/`, where every
+/// other member of a JWK is base64url.
 fn registered_certificates_of(registered: &Json) -> Vec<Vec<u8>> {
     let jwks_text = text(registered.get("jwks"));
     if jwks_text.is_empty() {
@@ -1725,7 +1738,8 @@ fn registered_certificates_of(registered: &Json) -> Vec<Vec<u8>> {
     keys.iter()
         .filter_map(|one| one.jwk.get("x5c")?.as_array()?.first()?.as_str())
         .filter(|b| !b.is_empty())
-        .filter_map(|b| sts_crypto::b64::decode_loose(b).ok())
+        .map(sts_crypto::b64::decode_as_node)
+        .filter(|der| !der.is_empty())
         .collect()
 }
 

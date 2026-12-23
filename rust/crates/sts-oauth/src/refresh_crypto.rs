@@ -21,7 +21,7 @@
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
 use sts_crypto::jwe::{
-    decrypt_compact, encrypt_compact, DecryptOptions, EncryptOptions,
+    decrypt_compact, encrypt_compact, DecryptOptions, EncryptOptions, JwePolicy,
 };
 
 /// The defaults.
@@ -182,6 +182,7 @@ pub fn seal(
     keys: &Json,
     alg: &str,
     enc: &str,
+    policy: JwePolicy,
 ) -> Result<String, Refused> {
     let keys = RefreshKeys(keys);
     let kind = kind_of(alg);
@@ -192,6 +193,7 @@ pub fn seal(
         enc,
         typ: Some("JWT"),
         cty: Some("JWT"),
+        policy,
         ..EncryptOptions::default()
     };
     if kind == "secret" {
@@ -220,7 +222,11 @@ pub fn seal(
 
 /// `open(token)`: the nested JWS, or why not.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
+pub fn open(
+    token: &str,
+    keys: &Json,
+    policy: JwePolicy,
+) -> Result<String, Refused> {
     let text = token.trim();
     let parts: Vec<&str> = text.split('.').collect();
     if parts.len() == 3 {
@@ -264,6 +270,7 @@ pub fn open(token: &str, keys: &Json) -> Result<String, Refused> {
     let derived;
     let mut options = DecryptOptions {
         expected_kid: Some(&expected),
+        policy,
         ..DecryptOptions::default()
     };
     if kind == "secret" {
@@ -331,12 +338,13 @@ mod tests {
         let ours = json!({ "secret": "c2VjcmV0", "secretKid": "k-one" });
         let other = json!({ "secret": "b3RoZXI=", "secretKid": "k-one" });
         for alg in ["ML-KEM-768", "ML-KEM-1024+A256KW", "HPKE-10-KE"] {
-            let sealed = seal("a.b.c", &ours, alg, "A256GCM").unwrap();
+            let mode = JwePolicy::PRODUCT;
+            let sealed = seal("a.b.c", &ours, alg, "A256GCM", mode).unwrap();
             let header = crate::js::segment_json(&sealed, 0).unwrap();
             assert_eq!(header["alg"], alg);
             assert!(header["kid"].as_str().unwrap().starts_with("k-one."));
-            assert_eq!(open(&sealed, &ours).unwrap(), "a.b.c", "{alg}");
-            let code = open(&sealed, &other).unwrap_err().code;
+            assert_eq!(open(&sealed, &ours, mode).unwrap(), "a.b.c", "{alg}");
+            let code = open(&sealed, &other, mode).unwrap_err().code;
             assert_eq!(code, codes::STS_OAUTH_0238, "{alg}");
         }
     }

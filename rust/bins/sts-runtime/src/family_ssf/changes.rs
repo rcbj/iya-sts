@@ -43,7 +43,7 @@ use tokio::runtime::Handle;
 
 use super::claims::{releases, FanOut, Members};
 use super::here::Here;
-use super::observe::{Emitted, Withdrawn, Written};
+use super::observe::{Emitted, PoliciesMoved, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
 use crate::account_events::{Change, Holder, Listener};
@@ -69,6 +69,7 @@ enum Due {
     Withdrawn(Withdrawn),
     /// What the event says of the realm's tickets.
     Tickets(Json),
+    Policies(PoliciesMoved),
     Entry(Written),
     Members(Arc<Members>),
     Claims(FanOut),
@@ -112,6 +113,7 @@ impl Due {
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Tickets(_) => "k".to_string(),
+            Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
             | Due::Assurance { username, .. } => format!("p {username}"),
@@ -279,6 +281,7 @@ impl Here {
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
             Due::Tickets(values) => self.tickets_invalidated(rt, &values),
+            Due::Policies(of) => self.policies_moved(rt, &of),
             Due::Entry(written) => {
                 let account = self.entry_written(rt, &written);
                 // The one not sent is not the other's.
@@ -508,6 +511,17 @@ impl Listener for Hearing {
                 "kerberos_realm": kerberos_realm,
                 "kvno": kvno, "reason": reason,
             })),
+            Change::PoliciesOfPoint {
+                application,
+                pep,
+                changed,
+                sync_token,
+            } => Due::Policies(PoliciesMoved {
+                application,
+                pep,
+                changed,
+                sync_token,
+            }),
         };
         here.told(due);
     }

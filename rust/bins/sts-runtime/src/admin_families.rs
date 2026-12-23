@@ -204,6 +204,18 @@ impl AdminFamilies {
         }
     }
 
+    /// The certificate authority, once it is open.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn authority(&self) -> Option<&Arc<Authority>> {
+        self.authority.get()
+    }
+
+    /// The enrollment families, once they are.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn enroll(&self) -> Option<&Arc<sts_enroll::wiring::Families>> {
+        self.enroll.get()
+    }
+
     /// The listener of what happened to somebody's credential.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_signals(&self, signals: crate::account_events::Signals) {
@@ -224,18 +236,6 @@ impl AdminFamilies {
             persistence: &self.oauth.get()?.0.persistence,
             door: self.door.get()?,
         })
-    }
-
-    /// The certificate authority, once it is open.
-    /// A hot path, so it carries no span (the logging rule's exemption).
-    pub(crate) fn authority(&self) -> Option<&Arc<Authority>> {
-        self.authority.get()
-    }
-
-    /// The enrollment families, once they are.
-    /// A hot path, so it carries no span (the logging rule's exemption).
-    pub(crate) fn enroll(&self) -> Option<&Arc<sts_enroll::wiring::Families>> {
-        self.enroll.get()
     }
 
     fn stored_certificates(

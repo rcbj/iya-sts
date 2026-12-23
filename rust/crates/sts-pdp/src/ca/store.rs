@@ -39,6 +39,10 @@ pub trait Rows: Send + Sync {
     /// Every row of one store AS OF ONE MOMENT: a set of documents that is
     /// being replaced is the old one or the new one, never a part of each.
     fn all(&self, realm: &str, store: &str) -> Asked<Vec<(String, Value)>>;
+    /// How many rows a store has, which is asked at every decision.
+    fn count(&self, realm: &str, store: &str) -> Asked<usize> {
+        Ok(self.all(realm, store)?.len())
+    }
     /// Changes one row from what it is, with nothing in between. It may be
     /// called again where another node was first.
     fn update(
@@ -329,9 +333,9 @@ impl CaStore {
         let mut row = row;
         row.insert("atMs".to_string(), json!(now));
         row.insert("expiresAtMs".to_string(), json!(expires));
-        let held = self.rows.all(realm, HISTORY)?;
         let mut changes = Vec::new();
-        if held.len() >= names::HISTORY_CAP {
+        if self.rows.count(realm, HISTORY)? >= names::HISTORY_CAP {
+            let held = self.rows.all(realm, HISTORY)?;
             changes = too_many(held, now as f64, names::HISTORY_CAP - 1);
         }
         let key = self.rows.new_key(realm)?;

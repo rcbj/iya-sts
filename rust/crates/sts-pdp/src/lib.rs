@@ -14,6 +14,7 @@ pub mod builtin;
 pub mod ca;
 pub mod eligibility;
 pub mod engine;
+pub mod fga;
 mod hashing;
 pub mod issuance;
 pub mod js;

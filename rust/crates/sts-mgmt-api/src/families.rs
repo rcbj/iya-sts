@@ -94,7 +94,8 @@ pub fn family_of(path: &str) -> &'static str {
     match under {
         "users/answer-ciba-request"
         | "users/begin-passkey-enrolment"
-        | "users/finish-passkey-enrolment" => return "person-doors",
+        | "users/finish-passkey-enrolment"
+        | "users/import-u2f-key" => return "person-doors",
         "applications/issue-software-statement"
         | "applications/revoke-registration" => return "registrations",
         "users/issue-signing-certificate"
@@ -126,6 +127,14 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        "ldap/peps" => return "xacml",
+        // The AuthZEN API's own tab, under the policies' path.
+        "xacml/authzen" => return "authzen",
+        "applications/fga-enable"
+        | "applications/fga-disable"
+        | "applications/fga-create-policy"
+        | "applications/fga-reset-policy" => return "application-fga",
+        _ if under.starts_with("xacml/authzen/") => return "authzen",
         "users/set-not-delegated"
         | "users/set-may-act"
         | "users/set-delegation-semantics" => return "delegation",
@@ -149,7 +158,6 @@ pub fn family_of(path: &str) -> &'static str {
         _ if under.starts_with("kerberos/claims/") => {
             return "kerberos-claims";
         }
-        "ldap/peps" => return "xacml",
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -166,6 +174,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "conditional-access" => "conditional-access",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",

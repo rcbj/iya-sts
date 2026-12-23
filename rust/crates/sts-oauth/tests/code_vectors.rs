@@ -765,12 +765,12 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                register: register.clone(),
                 encryption: sts_oauth::id_token_encryption::ClientEncryption {
                     mode: mode.clone(),
                     keys: Arc::new(NoAssertionKeys),
                 },
                 custom: None,
-                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -1000,8 +1000,12 @@ async fn the_code_flow() {
             ) {
                 swapped.insert(node_rt.clone(), rust_rt.clone());
                 let keys = &realm_row["blob"]["refreshTokenEncKeys"];
-                let rust_jws =
-                    sts_oauth::refresh_crypto::open(&rust_rt, keys).unwrap();
+                let rust_jws = sts_oauth::refresh_crypto::open(
+                    &rust_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 let rust_claims = decode(&rust_jws);
                 let node_claims = case["refreshClaims"].clone();
                 if steady_claims(&rust_claims) != steady_claims(&node_claims) {
@@ -1013,8 +1017,12 @@ async fn the_code_flow() {
                     ));
                 }
                 // NODE'S refresh token opens and verifies here.
-                let node_jws =
-                    sts_oauth::refresh_crypto::open(&node_rt, keys).unwrap();
+                let node_jws = sts_oauth::refresh_crypto::open(
+                    &node_rt,
+                    keys,
+                    sts_crypto::jwe::JwePolicy::DEVELOPMENT,
+                )
+                .unwrap();
                 // Node signed it as it answered, a moment after the case's
                 // instant was read.
                 let verified = signer.verify_own(
@@ -1079,8 +1087,8 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     fn check(
         &self,
         _: &sts_oauth::issuance::Question<'_>,
-    ) -> Result<(), sts_oauth::issuance::Refused> {
-        Ok(())
+    ) -> Result<sts_oauth::issuance::Caps, sts_oauth::issuance::Refused> {
+        Ok(None)
     }
     fn role_to_choose(
         &self,

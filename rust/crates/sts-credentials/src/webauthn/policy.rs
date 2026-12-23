@@ -10,26 +10,22 @@
 //! as the ceremony reads them, and the passkey question: `question()`,
 //! `refusalFor()` and the sentence each reason has always had).
 //!
-//! **THE PASSKEY QUESTION IS ANSWERED AS NODE ANSWERS IT BY DEFAULT.**
-//! `refusalFor()` asks the issuance policy (`issuance_gate.checkPasskey()`,
-//! rule 3v), whose built-in document `tests/passkey_xacml.js` holds to one
-//! truth table with `common/passkey_rules.js`'s `strictReading()`. That
-//! reading is ported here ([`strict_reading`]); a realm's own XACML rule is
-//! the XACML slice's, and until it lands the built-in rules decide, as Node
-//! decides with no XACML family loaded.
+//! **THE PASSKEY QUESTION IS THE REALM'S ISSUANCE POLICY'S TO ANSWER**
+//! (`issuance_gate.checkPasskey()`, rule 3v), through
+//! [`PolicySource::passkey_verdict`]. No rule of it is kept here.
 //!
 //! WHAT REPLACED WHAT. Node's profile selection is AMBIENT — kept per
 //! request (`byRequest`, an `AsyncLocalStorage` outside one) by `select()`
-//! and read by every question after it. Here it is a thread-local
-//! ([`clear_selection`], [`WebauthnPolicy::select`]): every door that
-//! selects asks its questions in the same synchronous run, and the door
-//! clears it as each request arrives, so one request's selection cannot be
-//! read by the next. `withRows()`'s override is held the same way for the
+//! and read by every question after it. Here it is the
+//! request's own ([`with_own_selection`], [`WebauthnPolicy::select`]), and a
+//! thread's outside one, where whoever selects asks its questions in the
+//! same synchronous run. `withRows()`'s override is a thread's, for the
 //! one synchronous call it wraps. Settings, mode predicates, the realm, the
 //! stored profiles (`sts-policy`'s passkey kind) and the directory's
 //! attribute values are [`PolicySource`]'s.
 
 use std::cell::RefCell;
+use std::future::Future;
 use std::sync::{Arc, LazyLock};
 
 use serde_json::{json, Map, Value as Json};
@@ -159,17 +155,73 @@ fn is_pq(name: &str) -> bool {
     PQC_ALGS.contains(&name)
 }
 
-/// `WebauthnPolicy.appIdProblem(appid)` is null: an https URL naming a
-/// host, with no user, password or fragment.
+/// `WebauthnPolicy.appIdProblem(appid)`: what is wrong with an AppID as a
+/// U2F AppID, `None` for an https URL naming a host, with no user, password
+/// or fragment.
+// A hot path (every AppID at every ceremony), so no span.
+pub(super) fn app_id_problem(text: &str) -> Option<String> {
+    let url = if text.encode_utf16().count() <= 2048 {
+        url::Url::parse(text).ok()
+    } else {
+        None
+    };
+    let problem = match url {
+        None => "is not an absolute URL of at most 2048 characters",
+        Some(url) if url.scheme() != "https" => "is not an https URL",
+        Some(url) if url.host_str().is_none_or(str::is_empty) => {
+            "names no host"
+        }
+        Some(url)
+            if !url.username().is_empty()
+                || url.password().is_some_and(|p| !p.is_empty()) =>
+        {
+            "carries a user name or password"
+        }
+        Some(_) if text.contains('#') => "carries a fragment",
+        Some(_) => return None,
+    };
+    let shown: String = text.chars().take(200).collect();
+    Some(format!("\"{shown}\" {problem}"))
+}
+
+/// Whether it is one.
 fn is_app_id(text: &str) -> bool {
-    text.encode_utf16().count() <= 2048
-        && !text.contains('#')
-        && url::Url::parse(text).is_ok_and(|url| {
-            url.scheme() == "https"
-                && url.host_str().is_some_and(|h| !h.is_empty())
-                && url.username().is_empty()
-                && url.password().is_none()
-        })
+    app_id_problem(text).is_none()
+}
+
+/// `WebauthnPolicy.appIdRelatesTo(appid, rpId)`: the AppID's host is the RP
+/// ID, or one of the two is a dot-separated suffix of the other.
+fn app_id_relates_to(app_id: &str, rp_id: &str) -> bool {
+    if !is_app_id(app_id) {
+        return false;
+    }
+    let host = url::Url::parse(app_id)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_lowercase))
+        .unwrap_or_default();
+    let id = js::trim(rp_id).to_lowercase();
+    !id.is_empty()
+        && (host == id
+            || host.ends_with(&format!(".{id}"))
+            || id.ends_with(&format!(".{host}")))
+}
+
+/// `WebauthnPolicy.keyAppId(key)`: the U2F AppID a key was imported under,
+/// or none for a key registered through WebAuthn.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn key_app_id(key: &Json) -> Option<&str> {
+    key["appid"].as_str().filter(|one| !one.is_empty())
+}
+
+/// What the verifier is held to for an assertion by one key
+/// ([`WebauthnPolicy::assertion_expectations`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expectations {
+    /// The AppID of an imported U2F key, or nothing.
+    pub app_id: String,
+    /// Whether the client says it used the `appid` extension.
+    pub appid_used: bool,
+    pub user_verification: bool,
 }
 
 /// `PasskeyPolicy.isPostQuantum(algorithm)`.
@@ -225,6 +277,9 @@ pub trait PolicySource: Send + Sync {
     fn selection_for(&self, username: &str, application: &str) -> String;
     /// `authnPolicy.allows(mechanism, role)`.
     fn authn_allows(&self, mechanism: &str, role: &str) -> bool;
+    /// `issuance_gate.checkPasskey(question)`: `{ verdict, code, reason }`.
+    /// Whoever cannot answer says `refuse`.
+    fn passkey_verdict(&self, question: &Json) -> Json;
     /// `directory.personAttributeValues(username, attribute)`.
     fn person_attribute_values(
         &self,
@@ -235,23 +290,40 @@ pub trait PolicySource: Send + Sync {
     }
     /// `passkeyPolicy.clientRuleFor(client, profile)`: the configured
     /// `clientRules` row matching a client, or ''.
-    fn client_rule_for(&self, _profile: &Json, _client: &str) -> String {
-        String::new()
-    }
+    fn client_rule_for(&self, profile: &Json, client: &str) -> String;
 }
 
 thread_local! {
-    /// The selected profile's name (Node's `byRequest`/`loose`).
-    static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The profile selected outside a request (Node's `loose`).
+    static LOOSE: RefCell<Option<String>> = const { RefCell::new(None) };
     /// `withRows()`'s override (`rowsOverride`).
     static ROWS: RefCell<Option<Rows>> = const { RefCell::new(None) };
 }
 
-/// Forgets the selection: called as a request arrives, so the next
-/// request selects its own.
+tokio::task_local! {
+    /// The profile the request in hand selected (Node's `byRequest`).
+    static OF_REQUEST: RefCell<Option<String>>;
+}
+
+/// Runs a request with a selection of its own, empty as it arrives. It is the
+/// request's and not the thread's: a thread takes up another request
+/// wherever one waits, and that one's selection is not this one's.
+#[tracing::instrument(level = "trace", skip_all)]
+pub async fn with_own_selection<F: Future>(work: F) -> F::Output {
+    OF_REQUEST.scope(RefCell::new(None), work).await
+}
+
+fn on_selection<T>(act: impl Fn(&RefCell<Option<String>>) -> T) -> T {
+    OF_REQUEST
+        .try_with(&act)
+        .unwrap_or_else(|_| LOOSE.with(&act))
+}
+
+/// Forgets the selection: called where an operation answered in one
+/// synchronous run begins and ends, so the next one selects its own.
 #[tracing::instrument(level = "trace")]
 pub fn clear_selection() {
-    SELECTED.with(|s| *s.borrow_mut() = None);
+    on_selection(|s| *s.borrow_mut() = None);
 }
 
 /// The WebAuthn policy and the passkey profile's ceremony questions.
@@ -306,15 +378,14 @@ impl WebauthnPolicy {
     /// `selectedName()`.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn selected_name(&self) -> String {
-        SELECTED
-            .with(|s| s.borrow().clone())
+        on_selection(|s| s.borrow().clone())
             .unwrap_or_else(|| DEFAULT_PROFILE.to_string())
     }
 
     /// `hasSelection()`.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn has_selection(&self) -> bool {
-        SELECTED.with(|s| s.borrow().is_some())
+        on_selection(|s| s.borrow().is_some())
     }
 
     /// `select(username, application)`: the profile chosen, and kept for
@@ -327,7 +398,7 @@ impl WebauthnPolicy {
         } else {
             name
         };
-        SELECTED.with(|s| *s.borrow_mut() = Some(name.clone()));
+        on_selection(|s| *s.borrow_mut() = Some(name.clone()));
         name
     }
 
@@ -1080,8 +1151,8 @@ impl WebauthnPolicy {
     ) -> Option<Json> {
         let rules = self.rules(profile);
         let asked = self.question(at, facts, Some(&rules));
-        let answer = strict_reading(&asked);
-        if answer["verdict"] != json!("refuse") {
+        let answer = self.src.passkey_verdict(&asked);
+        if answer["verdict"] == json!("allow") {
             return None;
         }
         let reason = text(answer.get("reason"));
@@ -1578,6 +1649,79 @@ impl WebauthnPolicy {
             }
         }
         out
+    }
+
+    /// `legacyAppIdPermitted()`: listed in `webauthn.u2fAppIds`, and related
+    /// to the RP ID.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn legacy_app_id_permitted(&self, app_id: &str, rp_id: &str) -> bool {
+        app_id_relates_to(app_id, rp_id)
+            && self.legacy_app_ids().iter().any(|one| one == app_id)
+    }
+
+    /// `legacyAppIdFor()`: the first permitted AppID related to the RP ID.
+    fn legacy_app_id_for(&self, rp_id: &str) -> Option<String> {
+        self.legacy_app_ids()
+            .into_iter()
+            .find(|one| app_id_relates_to(one, rp_id))
+    }
+
+    /// `assertionOptions(rpId, keys)`: the options of a ceremony that may
+    /// name these keys. With an imported U2F key among them the `appid`
+    /// extension is asked, and user verification is no more than preferred:
+    /// such a key cannot give it, and a client told to require it never
+    /// offers one. The verifier still requires it of every other key.
+    #[tracing::instrument(level = "debug", skip(self, keys))]
+    pub fn assertion_options(&self, rp_id: &str, keys: &[Json]) -> Json {
+        let mut out = self.request_options(rp_id);
+        let app_id = keys
+            .iter()
+            .filter_map(key_app_id)
+            .find(|one| self.legacy_app_id_permitted(one, rp_id));
+        if let Some(app_id) = app_id {
+            out["appid"] = json!(app_id);
+            if out["userVerification"] == json!("required") {
+                out["userVerification"] = json!("preferred");
+            }
+        }
+        out
+    }
+
+    /// `assertionExpectations()`: what an assertion by `key` is held to. An
+    /// imported U2F key is refused (STS-AUTHN-0565) as a way in on its own,
+    /// and once its AppID is not permitted here. A key registered through
+    /// WebAuthn has no AppID, so it is held to the RP ID whatever the
+    /// client says of the extension.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn assertion_expectations(
+        &self,
+        key: &Json,
+        rp_id: &str,
+        posted: &Json,
+        passwordless: bool,
+    ) -> Result<Expectations, (ErrorCode, sts_core::sentence::Sentence)> {
+        use sts_core::sentence::Sentence;
+        let appid_used =
+            posted["clientExtensionResults"]["appid"] == json!(true);
+        let Some(app_id) = key_app_id(key) else {
+            return Ok(Expectations {
+                app_id: String::new(),
+                appid_used,
+                user_verification: self.require_user_verification(),
+            });
+        };
+        let refused = if passwordless {
+            "refusals.passkey.u2fNotAlone"
+        } else if !self.legacy_app_id_permitted(app_id, rp_id) {
+            "refusals.passkey.u2fNotAccepted"
+        } else {
+            return Ok(Expectations {
+                app_id: app_id.to_string(),
+                appid_used,
+                user_verification: false,
+            });
+        };
+        Err((codes::STS_AUTHN_0565, Sentence::say(refused, &[])))
     }
 
     fn report_algorithms(&self, live: &Json) -> Vec<Json> {
@@ -2420,6 +2564,12 @@ impl WebauthnPolicy {
                             live["enforceCredProtect"] }),
             );
         }
+        // WebAuthn Level 3 section 10.1.2 (#1955 P7): an authenticator that
+        // holds one of the excluded keys under this AppID is refused too,
+        // so an imported U2F key is not registered a second time.
+        if let Some(app_id) = self.legacy_app_id_for(rp_id) {
+            out.insert("appidExclude".into(), json!(app_id));
+        }
         out.insert("hints".into(), json!(hints));
         Json::Object(out)
     }
@@ -2493,197 +2643,6 @@ impl WebauthnPolicy {
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn require_user_verification(&self) -> bool {
         self.settings()["userVerification"] == json!("required")
-    }
-}
-
-/// `common/passkey_rules.js`'s `REASONS`: the code each reason records,
-/// per stage (`register` the first, `use` the second).
-fn code_for(reason: &str, action: &str) -> Option<ErrorCode> {
-    let c = codes::STS_AUTHN_0316;
-    let (register, use_) = match reason {
-        "backup-eligible" => {
-            (Some(codes::STS_AUTHN_0312), Some(codes::STS_AUTHN_0313))
-        }
-        "pin-length" => {
-            (Some(codes::STS_AUTHN_0314), Some(codes::STS_AUTHN_0315))
-        }
-        "serial-missing" => (Some(codes::STS_AUTHN_0321), None),
-        "serial-not-held" => (Some(codes::STS_AUTHN_0320), None),
-        "attestation-unchecked" => (None, Some(codes::STS_AUTHN_0317)),
-        "attestation-compromised"
-        | "attestation-untrusted"
-        | "attestation-aaguid"
-        | "attestation-unlisted"
-        | "attestation-level"
-        | "attestation-fips" => (None, Some(c)),
-        "post-quantum" => {
-            (Some(codes::STS_AUTHN_0355), Some(codes::STS_AUTHN_0356))
-        }
-        "attestation-algorithm" => {
-            (Some(codes::STS_AUTHN_0411), Some(codes::STS_AUTHN_0412))
-        }
-        "profile-algorithm" => (Some(codes::STS_AUTHN_0432), None),
-        "cred-protect" => (Some(codes::STS_AUTHN_0559), None),
-        "recovery-self-service" => (None, Some(codes::STS_AUTHN_0380)),
-        "recovery-enrol-first" => (None, Some(codes::STS_AUTHN_0381)),
-        _ => (None, None),
-    };
-    if action == "register-passkey" {
-        register
-    } else {
-        use_
-    }
-}
-
-/// `passkey_rules.strictReading(question)`: the built-in passkey rules,
-/// read from the facts — what the issuance policy's built-in document
-/// answers, held to one truth table with it.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn strict_reading(q: &Json) -> Json {
-    let groups: Vec<String> = q["groups"]
-        .as_array()
-        .map(|l| l.iter().map(js::string).collect())
-        .unwrap_or_default();
-    let carries = |g: &str| groups.iter().any(|x| x == g);
-    let policy = &q["policy"];
-    let settings = &q["settings"];
-    let att = &q["attestation"];
-    let whole = |v: &Json| v.as_f64().is_some_and(|n| n.fract() == 0.0);
-    let serial_bound = js::truthy_opt(policy.get("enterpriseSerialAttribute"));
-    let aaguids: Vec<String> = settings["allowedAaguids"]
-        .as_array()
-        .map(|l| l.iter().map(js::string).collect())
-        .unwrap_or_default();
-    let rank = js::number_opt(settings.get("requiredRank"));
-    let required_rank = if rank > 0.0 { rank } else { 0.0 };
-    let demands = settings["attestationPolicy"] == json!("require-trusted")
-        || !aaguids.is_empty()
-        || required_rank > 0.0
-        || settings["requireFips"] == json!(true)
-        || serial_bound;
-    let attestation_held = carries("attestation")
-        && policy["enforceAttestationAtSignIn"] == json!(true)
-        && (settings["attestationPolicy"] != json!("off") || demands);
-    let action = js::string_or(q.get("action"), "");
-    let register = action == "register-passkey";
-    let mut reason = "";
-    if action == "recover-account" {
-        let r = &q["recovery"];
-        let row = js::string_or(policy.get("recoveryAssurance"), "");
-        if !carries("recovery") || r["covered"] != json!(true) {
-            reason = "";
-        } else if r["selfService"] == json!(true) && row == "operator-only" {
-            reason = "recovery-self-service";
-        } else if r["at"] == json!("session")
-            && (r["pending"] == json!(true) || js::truthy_opt(r.get("door")))
-            && js::string_or(r.get("credential"), "") != "webauthn"
-            && (row == "not-weaker" || row == "operator-only")
-        {
-            reason = "recovery-enrol-first";
-        }
-    } else if carries("backup-eligible")
-        && q["backupEligible"] == json!(true)
-        && policy["backupEligibility"] == json!("disallow")
-    {
-        reason = "backup-eligible";
-    } else if carries("pin-length")
-        && policy["enforcePinLength"] == json!(true)
-        && ((!whole(&q["minPinLength"])
-            && policy["pinLengthOnlyIfSupported"] != json!(true))
-            || (whole(&q["minPinLength"])
-                && whole(&policy["minPinLength"])
-                && js::number(&q["minPinLength"])
-                    < js::number(&policy["minPinLength"])))
-    {
-        reason = "pin-length";
-    } else if register {
-        let serial = js::string_or_empty(q.get("serial"));
-        if carries("serial") && serial_bound && serial.is_empty() {
-            reason = "serial-missing";
-        } else if carries("serial")
-            && serial_bound
-            && !serial.is_empty()
-            && !js::truthy_opt(q.get("serialHeld"))
-        {
-            reason = "serial-not-held";
-        }
-    } else if attestation_held {
-        let level =
-            required_rank > 0.0 || settings["requireFips"] == json!(true);
-        if att["unchecked"] == json!(true) {
-            reason = "attestation-unchecked";
-        } else if att["compromised"] == json!(true) {
-            reason = "attestation-compromised";
-        } else if demands && att["trusted"] != json!(true) {
-            reason = "attestation-untrusted";
-        } else if !aaguids.is_empty()
-            && !aaguids.contains(&js::string_or(att.get("aaguid"), ""))
-        {
-            reason = "attestation-aaguid";
-        } else if level && att["listed"] != json!(true) {
-            reason = "attestation-unlisted";
-        } else if required_rank > 0.0
-            && whole(&att["rank"])
-            && js::number(&att["rank"]) < required_rank
-        {
-            reason = "attestation-level";
-        } else if settings["requireFips"] == json!(true)
-            && att["listed"] == json!(true)
-            && att["fips"] != json!(true)
-        {
-            reason = "attestation-fips";
-        }
-    }
-    let required = js::string_or(policy.get("postQuantumRequired"), "off");
-    let pq_stage = if register {
-        required == "registration-and-sign-in"
-    } else {
-        required == "sign-in" || required == "registration-and-sign-in"
-    };
-    if reason.is_empty()
-        && carries("algorithm")
-        && q["postQuantum"] != json!(true)
-        && pq_stage
-    {
-        reason = "post-quantum";
-    }
-    let listed = policy["attestationAlgorithms"]
-        .as_array()
-        .is_some_and(|l| !l.is_empty());
-    if reason.is_empty()
-        && action != "recover-account"
-        && carries("attestation-algorithm")
-        && listed
-        && (register || policy["enforceAttestationAtSignIn"] == json!(true))
-        && q["attestationAlgorithmAllowed"] != json!(true)
-    {
-        reason = "attestation-algorithm";
-    }
-    if reason.is_empty()
-        && register
-        && carries("profile-algorithm")
-        && policy["registrationAlgorithmsFrom"] == json!("profile")
-        && q["profileAlgorithmOffered"] != json!(true)
-    {
-        reason = "profile-algorithm";
-    }
-    if reason.is_empty()
-        && register
-        && carries("cred-protect")
-        && policy["enforceCredProtect"] == json!(true)
-        && whole(&q["credProtect"])
-        && whole(&policy["credProtectLevel"])
-        && js::number(&q["credProtect"])
-            < js::number(&policy["credProtectLevel"])
-    {
-        reason = "cred-protect";
-    }
-    if reason.is_empty() {
-        json!({ "verdict": "allow", "code": "", "reason": "" })
-    } else {
-        json!({ "verdict": "refuse",
-                "code": code_for(reason, &action).map_or("", ErrorCode::as_str),
-                "reason": reason })
     }
 }
 
@@ -2763,6 +2722,10 @@ impl super::enrolment::PasskeyProfile for WebauthnPolicy {
 
     fn enforces_cred_protect(&self) -> bool {
         self.cred_protect_rule(None).2
+    }
+
+    fn cred_protect_level(&self) -> u8 {
+        self.cred_protect_rule(None).1
     }
 
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {

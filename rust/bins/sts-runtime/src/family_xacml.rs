@@ -15,12 +15,12 @@
 //!
 //! [`Door::act`]: crate::family::Door::act
 //!
-//! NOT HERE: `/xacml/pep/authzen-catalogue` and `/xacml/pep/authzen-callers`,
-//! which are AuthZEN's; and a PIP question sent on to another cell, there
-//! being one cell.
+//! NOT HERE: a PIP question sent on to another cell, there being one cell.
 
-mod caller;
+mod authzen;
+pub(crate) mod caller;
 mod pep;
+mod told;
 mod validation;
 
 use std::collections::{HashMap, HashSet};
@@ -58,24 +58,68 @@ const SOON_S: &str = "5";
 type Refused = Box<Response>;
 type Told = Result<Response, Refused>;
 
-/// A request as it arrived.
-struct Arrived {
-    method: String,
-    path: String,
+/// A request as it arrived, at one of these doors or at AuthZEN's.
+pub(crate) struct Arrived {
+    pub(crate) method: String,
+    pub(crate) path: String,
     /// The realm's segment, taken off before the routes are matched.
-    prefix: String,
-    query: HashMap<String, String>,
-    raw_query: String,
-    base: String,
-    headers: HeaderMap,
-    address: String,
-    body: String,
-    over_tls: bool,
-    certificate: Option<PeerCertificate>,
+    pub(crate) prefix: String,
+    pub(crate) query: HashMap<String, String>,
+    pub(crate) raw_query: String,
+    pub(crate) base: String,
+    pub(crate) headers: HeaderMap,
+    pub(crate) address: String,
+    pub(crate) body: String,
+    pub(crate) over_tls: bool,
+    pub(crate) certificate: Option<PeerCertificate>,
 }
 
 impl Arrived {
-    fn header(&self, name: &str) -> &str {
+    /// What was sent, with the client certificate already judged.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn of(
+        shared: &Shared,
+        request: &HttpRequest,
+        certificate: Option<PeerCertificate>,
+    ) -> Arrived {
+        let http = &shared.deps.http;
+        let found = request.extensions();
+        let over_tls = found.get::<sts_http::cookie_wire::OverTls>().is_some();
+        let peer = found.get::<sts_http::client_address::Peer>().copied();
+        let headers = request.headers().clone();
+        let body = found.get::<sts_http::body::ParsedBody>();
+        let raw_query = request.uri().query().unwrap_or("").to_string();
+        // One said twice is read as `String()` reads the list of them.
+        let mut query = HashMap::<String, String>::new();
+        for (name, value) in sts_oauth::js::form_decode(&raw_query) {
+            query
+                .entry(name)
+                .and_modify(|held| *held = format!("{held},{value}"))
+                .or_insert(value);
+        }
+        let prefix = http.registry().current_prefix();
+        Arrived {
+            method: request.method().to_string(),
+            path: request.uri().path().to_string(),
+            query,
+            raw_query,
+            base: sts_authn_api::router::base_of(
+                &shared.deps.settings,
+                &headers,
+                over_tls,
+                &prefix,
+            ),
+            prefix,
+            address: http.client_address_of(&headers, peer.as_ref()),
+            headers,
+            body: body.and_then(|b| b.text.clone()).unwrap_or_default(),
+            over_tls,
+            certificate,
+        }
+    }
+
+    // A hot path, one look-up: no span.
+    pub(crate) fn header(&self, name: &str) -> &str {
         self.headers
             .get(name)
             .and_then(|v| v.to_str().ok())
@@ -86,8 +130,9 @@ impl Arrived {
         self.query.get(name).map_or("", String::as_str)
     }
 
-    // `req.originalUrl`.
-    fn target(&self) -> String {
+    /// `req.originalUrl`.
+    // A hot path, two pieces of text: no span.
+    pub(crate) fn target(&self) -> String {
         let sent = format!("{}{}", self.prefix, self.path);
         match self.raw_query.as_str() {
             "" => sent,
@@ -230,6 +275,9 @@ pub struct Xacml {
     points: PepAdmin,
     /// `xacml.pepTickets`, by the digest of the ticket.
     tickets: RealmMap<Json>,
+    /// `xacml.pepTokens`: what each embedded point was last sent or told
+    /// of, by its name.
+    told: RealmMap<Json>,
     /// The realms a point's certificate alone was refused in: said once.
     said: Mutex<HashSet<String>>,
 }
@@ -246,13 +294,17 @@ impl Xacml {
             retain: Retain::Age,
             ..StoreSpec::persisted("xacml.pepTickets")
         };
-        Arc::new(Xacml {
+        let told = StoreSpec::persisted("xacml.pepTokens");
+        let xacml = Arc::new(Xacml {
             points: d.points.over(&shared.registers, &shared.engines),
             tickets: RealmMap::new(&d.lifecycle, &d.handles, tickets),
+            told: RealmMap::new(&d.lifecycle, &d.handles, told),
             said: Mutex::default(),
             saml,
             shared,
-        })
+        });
+        xacml.listens();
+        xacml
     }
 
     fn value(&self, key: &str) -> Json {
@@ -290,7 +342,7 @@ impl Xacml {
         let found = request.extensions();
         let facts = found.get::<sts_tls::ConnectionFacts>().cloned();
         let certificate = d.trust.client_of(facts).await;
-        let arrived = self.arrived(&request, certificate);
+        let arrived = Arrived::of(&self.shared, &request, certificate);
         let runtime = Handle::current();
         let me = self.clone();
         self.shared
@@ -299,47 +351,6 @@ impl Xacml {
             })
             .await
             .unwrap_or_else(|why| unanswered(&why))
-    }
-
-    fn arrived(
-        &self,
-        request: &HttpRequest,
-        certificate: Option<PeerCertificate>,
-    ) -> Arrived {
-        let http = &self.shared.deps.http;
-        let found = request.extensions();
-        let over_tls = found.get::<sts_http::cookie_wire::OverTls>().is_some();
-        let peer = found.get::<sts_http::client_address::Peer>().copied();
-        let headers = request.headers().clone();
-        let body = found.get::<sts_http::body::ParsedBody>();
-        let raw_query = request.uri().query().unwrap_or("").to_string();
-        // One said twice is read as `String()` reads the list of them.
-        let mut query = HashMap::<String, String>::new();
-        for (name, value) in sts_oauth::js::form_decode(&raw_query) {
-            query
-                .entry(name)
-                .and_modify(|held| *held = format!("{held},{value}"))
-                .or_insert(value);
-        }
-        let prefix = http.registry().current_prefix();
-        Arrived {
-            method: request.method().to_string(),
-            path: request.uri().path().to_string(),
-            query,
-            raw_query,
-            base: sts_authn_api::router::base_of(
-                &self.shared.deps.settings,
-                &headers,
-                over_tls,
-                &prefix,
-            ),
-            prefix,
-            address: http.client_address_of(&headers, peer.as_ref()),
-            headers,
-            body: body.and_then(|b| b.text.clone()).unwrap_or_default(),
-            over_tls,
-            certificate,
-        }
     }
 
     // `offCheck()`.
@@ -757,11 +768,16 @@ impl Family for Xacml {
             let me = me.clone();
             move |request: HttpRequest| me.clone().serve(request, work)
         };
-        let reads: [(&str, Work); 6] = [
+        let reads: [(&str, Work); 8] = [
             ("/xacml", Xacml::describe),
             ("/xacml/description.js", Xacml::script),
             ("/xacml/policies", Xacml::policies),
             ("/xacml/pep/policies", Xacml::pull_policies),
+            ("/xacml/pep/authzen-callers", Xacml::pull_authzen_callers),
+            (
+                "/xacml/pep/authzen-catalogue",
+                Xacml::pull_authzen_catalogue,
+            ),
             ("/xacml/pep/proxy", Xacml::pull_proxy),
             ("/xacml/pep/settings", Xacml::pull_settings),
         ];

@@ -10,8 +10,7 @@
 //! policy asked about them after it.
 //!
 //! WHAT IS NOT BUILT YET REFUSES. No risk is assessed in this runtime, so a
-//! ticket is refused wherever a risk decision would be enforced; nor is
-//! conditional access decided, so a realm that turned it on issues none.
+//! ticket is refused wherever a risk decision would be enforced.
 
 use std::sync::Arc;
 
@@ -36,8 +35,7 @@ use sts_oauth::delegation_policy::{
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
 use sts_pdp::engine::Engine;
 use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind,
-    Known, SignIn,
+    ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind, SignIn,
 };
 use sts_pdp::ports::{
     Asked, Environment, Fault, Information, Journal, OwnedObject,
@@ -299,24 +297,6 @@ impl IssuanceFacts for World {
     }
 }
 
-/// Conditional access: whether it is on is known, what it says is not.
-struct Conditional(Arc<Settings>);
-
-impl ConditionalAccess for Conditional {
-    fn enabled(&self, _realm: &str) -> Asked<bool> {
-        Ok(self.0.value_of("conditionalAccess.enabled").as_bool())
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &Json,
-        _: &sts_pdp::answer::Answer,
-        _: &Known,
-    ) -> Asked<Option<Condition>> {
-        missing("conditional access")
-    }
-}
-
 fn role_row(row: sts_registers::roles::RoleRow) -> RoleRow {
     RoleRow {
         is_dynamic: row.is_dynamic(),
@@ -380,6 +360,7 @@ impl Policies {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         world: Arc<World>,
+        conditional: Arc<dyn ConditionalAccess>,
         caches: Option<&sts_cache::CacheRegistry>,
     ) -> Policies {
         let store = Arc::new(PolicyStore::new(world.clone(), caches, None));
@@ -400,7 +381,7 @@ impl Policies {
                 world.clone(),
                 world.clone(),
                 Some(pep),
-                Some(Arc::new(Conditional(world.settings.clone()))),
+                Some(conditional),
             ),
             eligibility: RoleEligibility::new(
                 engine,
