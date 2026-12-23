@@ -91,8 +91,9 @@ pub enum Given<'a> {
     Kept,
     Cleared,
     Values(&'a Map<String, Json>),
-    /// Not an object of names and values.
-    Unusable,
+    /// Not names and values; what there is of them still says what the
+    /// query is checked with, which is refused first.
+    Unusable(Option<&'a Map<String, Json>>),
 }
 
 /// A definition posted.
@@ -278,6 +279,22 @@ impl Reports {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn jobs(&self, wanted: impl Fn(&Json) -> bool) -> Vec<Json> {
         picked(&self.jobs, wanted)
+    }
+
+    /// Every job of the realm, as little of each as a list is made of: its
+    /// id, its owner, the definition it ran and when it was submitted.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn listed(&self) -> Vec<Json> {
+        let rows = std::cell::RefCell::new(Vec::new());
+        Reports::here(&self.jobs).pick(|_, row| {
+            rows.borrow_mut().push(json!({
+                "id": row["id"], "owner": row["owner"],
+                "definitionId": row["definitionId"],
+                "submittedAt": row["submittedAt"],
+            }));
+            false
+        });
+        rows.into_inner()
     }
 
     /// `reportQuery().validate()`.
@@ -497,7 +514,8 @@ impl Reports {
         }
         let given = match ask.parameters {
             Given::Values(values) => Some(values),
-            _ => None,
+            Given::Unusable(values) => values,
+            Given::Kept | Given::Cleared => None,
         };
         let stand_ins = self.stand_ins(ask.document, given);
         let plan =
@@ -506,7 +524,7 @@ impl Reports {
                     code: codes::STS_REPORT_0030,
                     ..why
                 })?;
-        if matches!(ask.parameters, Given::Unusable) {
+        if matches!(ask.parameters, Given::Unusable(_)) {
             return Err(refused("Parameters are names and values."));
         }
         let at = now();
@@ -516,7 +534,7 @@ impl Reports {
             match ask.parameters {
                 Given::Values(values) => row["parameters"] = json!(values),
                 Given::Cleared => row["parameters"] = Json::Null,
-                Given::Kept | Given::Unusable => {}
+                Given::Kept | Given::Unusable(_) => {}
             }
             row["schedule"] = json!(ask.schedule);
             row["scheduleEnabled"] = json!(ask.schedule_enabled);

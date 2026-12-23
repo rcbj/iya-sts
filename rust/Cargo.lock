@@ -5992,8 +5992,11 @@ dependencies = [
 name = "sts-report"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.23.1",
  "chrono",
+ "futures-util",
+ "jsonschema",
  "mysql_async",
  "openssl",
  "postgres-openssl",
@@ -6002,9 +6005,14 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-guards",
+ "sts-http",
+ "sts-mgmt-api",
+ "sts-oauth",
  "sts-registers",
  "sts-store",
+ "sts-transactions",
  "sts-xacml",
  "tokio",
  "tokio-postgres",

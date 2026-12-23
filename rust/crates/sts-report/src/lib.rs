@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod api;
 pub mod artifacts;
 pub mod catalog;
 pub mod executor;
@@ -13,7 +14,10 @@ pub mod formats;
 pub mod jobs;
 pub mod js;
 pub mod limits;
+pub mod narrow;
 pub mod openapi;
+pub mod people;
+pub mod projections;
 pub mod properties;
 pub mod query;
 pub mod refusal;
