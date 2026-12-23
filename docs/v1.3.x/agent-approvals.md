@@ -66,6 +66,19 @@ Approving needs a sign-in of the last five minutes, and with `webauthn` one
 with a passkey or a security key. An approval that the agent has not used yet
 can be withdrawn on the same page.
 
+### Stopping the agent
+
+*Deny* refuses one action, and the agent goes on with the rest. **Deny and end
+the session** also stops what the agent is doing: the execution session the
+request was made in ends, and its tokens stop working the next time this
+service is asked about them. Nothing else ends. The delegation stays, and so
+do the agent's other sessions, so the agent can start again under the same
+delegation.
+
+The denial stands even when the session cannot be ended, and the page says
+when that happened. A client of the account API sends `endSession` with a
+`deny`, and reads `sessionEnded` in the answer.
+
 ### What an approval does not do
 
 Approving does not widen the delegation. An action outside it stays refused.
@@ -79,8 +92,8 @@ without reading. A **standing approval** covers one recurring activity
 instead: one agent, under one delegation, doing one operation on one resource,
 within limits.
 
-It is **off by default**. A security administrator allows it with an
-[agent approval policy](policies.md#agent-approval-policy).
+It is **off by default**. A security administrator allows it with the policy
+[`agent-approval`](#the-policy).
 
 **Only a person's own approval starts one.** When the policy allows it, the
 request on **Agent approvals** has a second choice: *Let this repeat*. The
@@ -119,13 +132,52 @@ policy is made stricter, or is switched off, that counts from the next run.
 **A run outside the limits is not refused. It asks the person** about that one
 transaction, as if there were no standing approval.
 
+### The policy
+
+`agent-approval` is an [XACML](xacml.md) policy in the realm's repository. A
+realm has none until a security administrator makes one from the template
+*Agent approval (AI agents)*, on the console or with
+`POST /admin-api/xacml/create-from-template`. Missing, disabled or damaged, it
+allows no standing approval.
+
+| The template asks | It means | Default |
+|---|---|---|
+| `personChooses` | The person chooses how long and how many runs. Off, they get exactly the limits below | no |
+| `administratorChooses` | An administrator may shorten a schedule | no |
+| `maxDays` | The longest it may last, 1 to 366 days | 90 |
+| `maxRuns` | The most runs it may cover, 1 to 1000 | 100 |
+| `endOnNewError` | It ends on the first refusal of a kind it has not met | yes |
+| `endAtRisk` | The risk level that ends it, `HIGH` or `MEDIUM` | `HIGH` |
+
+One agent can have another policy. A security administrator names it on the
+agent's page in the console, or with
+`POST /admin-api/agents/setApprovalPolicy`,
+`{"id": "…", "policy": "monthly"}`, and the agent's owner and its operators
+cannot. An agent whose named policy is gone may repeat nothing.
+
+**The realm's policy [`agent-authorization`](agents.md#the-policy) is asked as
+well, and both have to permit.** They are asked twice: with the action
+`let-repeat` when a person approves, and with `repeat` before every run. Each
+sees the attributes every agent policy sees, and these:
+
+| Attribute | What it holds |
+|---|---|
+| `urn:sts:xacml:agent:repeat-days` | For how many days, an integer |
+| `urn:sts:xacml:agent:repeat-runs` | How many runs, or the number of the run that is asked about |
+| `urn:sts:xacml:agent:repeat-chosen-by` | `policy`, `person` or `administrator`: who chose the schedule |
+| `urn:sts:xacml:agent:repeat-new-error` | Whether a new kind of error was met |
+
+A policy of your own states its limits in the advice of its Permit, as the
+template does. A Permit that states none allows nothing.
+
 ### Ending one
 
 The person revokes it on **Agent approvals**, where everything that still
 repeats is listed. Withdrawing the approval that started it ends it too. The
 next run asks again.
 
-Administrators see them at `GET /admin-api/agent-standing`, can revoke one,
+Administrators see them on **Directory → Standing approvals** of the console, or
+at `GET /admin-api/agent-standing`, can revoke one,
 and can shorten its schedule where the policy allows that. They can never
 lengthen it. After a review, one that ended on an error or on risk can be put
 back with `POST /admin-api/agent-standing/restore`, with the runs it had left.

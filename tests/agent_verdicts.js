@@ -26,10 +26,13 @@
 //   8  an agent that acts for itself needs no host; one it has that cannot be
 //      read refuses, and a hold at either of two is found
 //   9  a stored list that is too long gets no token
+//  10  an address that climbs, or hides a slash, is not beneath the one the
+//      delegation names, at the doors that read an address
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_verdicts',
@@ -72,6 +75,12 @@ function noExpiry(t, w) {
   log.debug('Leaving noExpiry().');
 }
 
+function down() {
+  log.debug('Entering down().');
+  log.debug('Leaving down().');
+  throw new Error('it is away');
+}
+
 function unreadable(t, k) {
   log.debug('Entering unreadable().');
   t.log.info('=== 3. a register that cannot be read ===');
@@ -94,6 +103,16 @@ function unreadable(t, k) {
     agents.list = real;
   }
   t.equal(got, 'refused', '3. GNAP does not take the subject for a person');
+  const w = world.ready(k);
+  t.equal(ownToken(w), '', '3. an agent whose marks are read has its token');
+  const facts = require('../risk/agent_facts');
+  const mark = facts.compromised;
+  facts.compromised = down;
+  try {
+    t.check(!!ownToken(w), '3. one whose marks cannot be read has none');
+  } finally {
+    facts.compromised = mark;
+  }
   log.debug('Leaving unreadable().');
 }
 
@@ -148,8 +167,8 @@ async function sponsor(t, k) {
   log.debug('Entering sponsor().');
   t.log.info('=== 5. a sponsor who left, and a cascade that failed ===');
   const real = k.delegations.suspend;
-  const keeper = world.person(k, 'keeper-' + Math.random().toString(36)
-    .slice(2, 8));
+  const keeper = world.person(k, 'keeper-' +
+    nodeCrypto.randomBytes(3).toString('hex'));
   const w = world.ready(k, { sponsor: keeper.dn });
   await refusedEverywhere(t, w, '', '5. a sponsor who stands');
   k.delegations.suspend = function () {
@@ -182,7 +201,7 @@ function linked(k, parent, child) {
     log.debug('Leaving linked(). One link.');
     return world.ready(k, { operations: parent });
   }
-  const run = Math.random().toString(36).slice(2, 8);
+  const run = nodeCrypto.randomBytes(3).toString('hex');
   const owner = world.person(k, 'owner-' + run);
   const first = world.agent(k, owner);
   const second = world.agent(k, owner);
@@ -272,6 +291,41 @@ async function tooLong(t, k) {
   log.debug('Leaving tooLong().');
 }
 
+// What is beneath a permitted address is covered, and what only seems so is
+// not.
+function beneath(t, k) {
+  log.debug('Entering beneath().');
+  t.log.info('=== 10. an address beneath a permitted one ===');
+  const w = world.ready(k);
+  const gnap = require('../gnap/gnap_grants');
+  const app = k.applications.get(w.agent.client);
+  // Each answers whether the address is left. A GNAP right is asked for at
+  // the audience of its session as well.
+  const doors = {
+    'AuthZEN': (address) => world.ask(k, w.agent.urn,
+      { resource: address }).permit,
+    'GNAP': function (address) {
+      const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
+        .projectDerived({ client: { identifier: w.agent.client,
+          instanceId: w.agent.client } }, app,
+        { sub: w.owner.name, username: w.owner.name,
+          jti: 'jti-' + nodeCrypto.randomUUID() },
+        [{ access: [{ type: 'api', actions: ['openid'],
+                      locations: [world.RESOURCE, address] }] }], {}, '');
+      return got.ok === true && got.kept.targets.indexOf(address) >= 0;
+    }
+  };
+  for (const name of Object.keys(doors)) {
+    t.equal(doors[name](world.RESOURCE + '/deeds'), true,
+      '10. ' + name + ': one beneath it');
+    ['/../other', '/%2e%2e/other', '/a%2fother'].forEach(function (end) {
+      t.equal(doors[name](world.RESOURCE + end), false,
+        '10. ' + name + ': ' + end);
+    });
+  }
+  log.debug('Leaving beneath().');
+}
+
 // Its own token, from its own client.
 function ownToken(w, more) {
   log.debug('Entering ownToken().');
@@ -284,11 +338,11 @@ function ownToken(w, more) {
 }
 
 // It needs no host. What cannot be read of one it has is not "none".
-function itself(t, k) {
+async function itself(t, k) {
   log.debug('Entering itself().');
   t.log.info('=== 8. an agent that acts for itself ===');
-  const owner = world.person(k, 'self-' + Math.random().toString(36)
-    .slice(2, 8));
+  const owner = world.person(k, 'self-' +
+    nodeCrypto.randomBytes(3).toString('hex'));
   t.equal(ownToken({ agent: world.agent(k, owner, { host: false }) }), '',
     '8. it needs no host');
   const w = world.ready(k);
@@ -314,7 +368,7 @@ function itself(t, k) {
   away(k.holds, 'check', down, 'holds that cannot be read');
   // As when two processes each bound the client to a host of their own.
   const other = world.agent(k, owner);
-  const hold = world.must(k.holds.place({ userId: owner.dn,
+  const hold = world.must(await k.holds.place({ userId: owner.dn,
     hostId: other.host, hosts: [{ id: other.host }] }, 'the-admin'), 'hold');
   const single = k.hosts.hostForClient;
   const both = k.hosts.hostsOfClient;
@@ -358,8 +412,9 @@ async function run(t) {
     await sponsor(t, k);
     await noOperations(t, k);
     await onlyPolicy(t, k);
-    itself(t, k);
+    await itself(t, k);
     await tooLong(t, k);
+    beneath(t, k);
   });
   log.debug('Leaving run().');
 }

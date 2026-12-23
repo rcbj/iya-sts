@@ -18,13 +18,12 @@
 // `POST /admin-api/agents/attestWorkload`.
 //
 // `common/agent_evidence_mail.ts` reads what the addressee is to the agent,
-// and refuses an address, a digest or a text on the body.
+// asks the policy whether a link may go to them, and refuses an address, a
+// digest or a text on the body.
 //
-// A presented token with admin:write is admitted. One without it is
-// admitted only when its subject is the agent's owner or an operator.
-// No Authorization header, and no scope list from the gate, is
-// development's open API. A refusal has already answered, and the
-// module is not called.
+// Who may is the access-control policy's (`agent_door.ts`), asked with
+// what the caller is to the agent. A refusal has already answered, and
+// the module is not called, so nothing is spent.
 //
 // `admin_api.ts` spreads `ROUTES` behind the management API's gate.
 // Loading this file registers nothing.
@@ -33,9 +32,8 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
-import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
-import AgentCaller = require('./agent_caller');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -43,20 +41,12 @@ interface AgentEvidenceApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
-  realms: typeof realms;
-  verifyOwnJws: typeof helpers.verifyOwnJws;
-  // The link and the register, lazily. Requiring either while this
-  // module loads would ask for them before a test had installed one.
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
+  // The link, lazily. Requiring it while this module loads would ask for
+  // it before a test had installed one.
   loadMail(): Json;
-  loadAgents(): Json;
 }
-
-interface Admitted {
-  ok: boolean;
-  caller: Json;
-}
-
-const NEEDS_WRITE = 'This operation needs admin:write.';
 
 const UNCONFIRMED = 'The workload-evidence link could not be ' +
   'confirmed unused.';
@@ -70,8 +60,8 @@ class AgentEvidenceApi {
   /**
    * Builds the module from its dependencies.
    *
-   * @param deps - the logger, body parser, error codes, realms, the
-   *   verifier, and loaders for the link and the register
+   * @param deps - the logger, body parser, error codes, the door, and the
+   *   loader of the link
    */
   constructor(private readonly deps: AgentEvidenceApiDeps) {
     deps.log.debug("Entering AgentEvidenceApi.constructor().");
@@ -90,13 +80,9 @@ class AgentEvidenceApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
-      realms: realms,
-      verifyOwnJws: helpers.verifyOwnJws,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadMail: function (): Json {
         return require('../common/agent_evidence_mail');
-      },
-      loadAgents: function (): Json {
-        return require('../common/agents');
       }
     };
   }
@@ -166,152 +152,26 @@ class AgentEvidenceApi {
   }
 
   /**
-   * Refuses a presented token that does not carry admin:write and is
-   * not the agent's owner or an operator. The code is marked and is
-   * not in the JSON.
-   *
-   * @param res - the response
-   */
-  refuseWrite(res: Json): void {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentEvidenceApi.refuseWrite().");
-    codes.mark(res, 'STS-AGENT-0071');
-    this.sendJson(res, HttpStatus.FORBIDDEN, {
-      ok: false,
-      errors: [NEEDS_WRITE]
-    });
-    log.debug("Leaving AgentEvidenceApi.refuseWrite().");
-  }
-
-  /**
-   * The access token the request presents, or empty.
-   *
-   * Bearer and DPoP are both a presented token. Anything else is no
-   * token, which is development's open management API. The token is
-   * not written to the log.
-   *
-   * @param req - the request
-   * @returns the compact token, or empty
-   */
-  presentedToken(req: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentEvidenceApi.presentedToken().");
-    const headers = (req && req.headers) || {};
-    const said = String(headers.authorization ||
-      headers.Authorization || '');
-    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
-    const token = matched ? matched[2].trim() : '';
-    log.debug("Leaving AgentEvidenceApi.presentedToken(). " +
-      (token ? 'Presented.' : 'None.'));
-    return token;
-  }
-
-  /**
-   * The claims of a token this service signed, or null.
-   *
-   * This realm's key is tried first. A service-wide token presented
-   * under a realm prefix was signed by the default realm, so that
-   * key is the second try. A token neither key verifies is refused.
-   * The token is not written to the log.
-   *
-   * @param token - the compact token
-   * @returns the claims and the realm whose key signed them, or null
-   */
-  verifiedClaims(token: string): { claims: Json, realm: string } | null {
-    const { log, verifyOwnJws, realms: realmTable } = this.deps;
-    log.debug("Entering AgentEvidenceApi.verifiedClaims().");
-    try {
-      const claims = verifyOwnJws(token);
-      log.debug("Leaving AgentEvidenceApi.verifiedClaims(). " +
-        "This realm.");
-      return { claims: claims, realm: String(realmTable.currentId()) };
-    } catch (e) {
-      // The ambient key did not verify it. The default realm's key
-      // is a different signature, not a second error to the caller.
-      log.debug("Caught in AgentEvidenceApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      const claims = realmTable.run(
-        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
-          return verifyOwnJws(token);
-        });
-      log.debug("Leaving AgentEvidenceApi.verifiedClaims(). " +
-        "The default realm.");
-      return { claims: claims, realm: realmTable.DEFAULT_ID };
-    } catch (e) {
-      // Neither key verified it. The act is refused, not retried.
-      log.debug("Caught in AgentEvidenceApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentEvidenceApi.verifiedClaims(). None.");
-    return null;
-  }
-
-  /**
-   * The caller a verified token names, in the shape the gate's is.
-   *
-   * @param claims - the claims this door verified
-   * @param realm - the realm whose key signed the token
-   * @returns `{ name, kind, realm, scopes }`
-   */
-  callerOf(claims: Json, realm: string): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentEvidenceApi.callerOf().");
-    const clientId = String(claims.client_id || '').trim();
-    const sub = String(claims.sub || '').trim();
-    const username = String(claims.username || '').trim();
-    const application = !username || sub === clientId ||
-      sub.indexOf('urn:sts:client:') === 0;
-    const caller = {
-      name: (username || clientId).slice(0, 256),
-      kind: application ? 'application' : 'person',
-      realm: realm,
-      scopes: String(claims.scope || '').split(/\s+/).filter(Boolean)
-    };
-    log.debug("Leaving AgentEvidenceApi.callerOf().");
-    return caller;
-  }
-
-  /**
-   * Whether this act on this agent's evidence may proceed, and who
-   * asks. The response is already sent when `ok` is false.
+   * Whether this act on one agent's evidence may proceed. The answer is
+   * already sent when it may not.
    *
    * @param req - the request
    * @param res - the response
+   * @param action - the act
    * @param agentId - the agent's id, as the body gave it
-   * @returns whether to proceed, and the caller when it may
+   * @returns the caller, or null
    */
-  writeAdmitted(req: Json, res: Json, agentId: Json): Admitted {
+  admitted(req: Json, res: Json, action: string,
+      agentId: Json): Json | null {
     const { log } = this.deps;
-    log.debug("Entering AgentEvidenceApi.writeAdmitted().");
-    let caller = res.locals && res.locals.apiCaller;
-    if (!caller || !Array.isArray(caller.scopes)) {
-      const token = this.presentedToken(req);
-      if (!token) {
-        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). No token.");
-        return { ok: true, caller: null };
-      }
-      const verified = this.verifiedClaims(token);
-      caller = verified ? this.callerOf(verified.claims, verified.realm)
-        : null;
-    }
-    if (caller && caller.scopes.indexOf('admin:write') >= 0) {
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Writes.");
-      return { ok: true, caller: caller };
-    }
-    const id = typeof agentId === 'string' ? agentId.trim() : '';
-    if (caller && id && id.length <= 128) {
-      const role = this.deps.loadMail().roleOf(AgentCaller.dnOf(caller,
-        this.deps.loadAgents()), id);
-      if (role === 'owner' || role === 'operator') {
-        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Holds it.");
-        return { ok: true, caller: caller };
-      }
-    }
-    this.refuseWrite(res);
-    log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Refused.");
-    return { ok: false, caller: null };
+    log.debug("Entering AgentEvidenceApi.admitted(). " + action);
+    const named = typeof agentId === 'string' ? agentId.trim() : '';
+    const id = named.length <= 128 ? named : '';
+    const caller = this.deps.door.admit(req, res, { kind: 'agent-evidence',
+      id: id, act: action, of: ['agent', id],
+      refusedAs: 'agent.administration.refused' });
+    log.debug("Leaving AgentEvidenceApi.admitted(). " + !!caller);
+    return caller;
   }
 
   /**
@@ -355,7 +215,7 @@ class AgentEvidenceApi {
   }
 
   /**
-   * Offers one link. The write check runs first. The module then
+   * Offers one link. The door asks first. The module then
    * makes every other refusal.
    *
    * @param req - the request
@@ -368,13 +228,12 @@ class AgentEvidenceApi {
     const body = this.plainBody(parseBody(req));
     let result: Json = null;
     try {
-      const admitted = this.writeAdmitted(req, res, body.agentId);
-      if (!admitted.ok) {
-        log.debug("Leaving AgentEvidenceApi.offer(). No admin:write.");
+      const caller = this.admitted(req, res, 'offer', body.agentId);
+      if (!caller) {
+        log.debug("Leaving AgentEvidenceApi.offer(). Not admitted.");
         return Promise.resolve();
       }
-      result = this.deps.loadMail().offer(body,
-        String((admitted.caller && admitted.caller.name) || ''));
+      result = this.deps.loadMail().offer(body, caller);
     } catch (e) {
       // The link module does not throw for a refusal. A throw is a
       // broken dependency, and the client is not handed a token.

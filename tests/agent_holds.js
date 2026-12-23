@@ -105,6 +105,8 @@ function fresh(realm) {
   const Store = holds.constructor;
   const store = new Store({
     holds: Store.localStore(),
+    // Any name is somebody's: these cases are the store's own.
+    person: String,
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -651,6 +653,7 @@ async function separated(t) {
     holds: Store.localStore(function () {
       return state.id;
     }),
+    person: String,
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -684,6 +687,9 @@ async function separated(t) {
     codeOf(home) === CODE_HELD,
     '6b. a hold in realm A is not a pass, or a hold, in realm B',
     JSON.stringify([abroad, gone, home]));
+  require('../ldap/ldap_server').createUser('module-user', {
+    invent: false, attributes: { cn: 'module-user', givenName: 'Module',
+      sn: 'User', mail: 'module-user@example.test' } });
   const viaModule = await holds.place({
     userId: 'module-user',
     hostId: 'Host-1',
@@ -709,6 +715,7 @@ function baseDeps(extra) {
   const deps = {
     holds: holds.constructor.localStore(),
     claims: ownClaims(),
+    person: String,
     log: log,
     errorCodes: errorCodes,
     realms: {

@@ -212,6 +212,15 @@ model PolicyPasskey {
     field: #{key: "enforceCredProtect", type: "bool", dflt: false, optional: true, label: "Refuse a key that does not apply that protection"}
   })
   stsPasskeyEnforceCredProtect?: boolean;
+  // #3168. Optional, so a save written before the row existed keeps what is
+  // stored. The `default` profile's only: `common/hardware_tokens.ts` asks
+  // for the realm, whoever registers.
+  @attr(#{
+    kind: "single",
+    what: "OFF BY DEFAULT. In product mode a security key or smart card that holds one person's credential (a passkey, a certificate, an SSH or OpenPGP key, a code token) is refused to anybody else in this realm. On, several people may register credentials on one device; one of them reporting it lost or stolen then removes the credentials of all of them. A device is recognised only where its attestation names its serial number. Devices several people already hold keep working and take no new holder while this is off. Development mode refuses nobody. Set in the default profile only, for the whole realm. Left out of a save, the stored value is kept.",
+    field: #{key: "allowSharedDevices", type: "bool", dflt: false, optional: true, label: "Allow one hardware device to be shared between people"}
+  })
+  stsPasskeyAllowSharedDevices?: boolean;
   @attr(#{
     kind: "single",
     what: "Which named passkey policy wins where several match: the lowest, from 1 to 1000.",

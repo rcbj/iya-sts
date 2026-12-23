@@ -645,6 +645,14 @@ async function aRealmTokenStaysInItsRealm() {
   });
   const modeReset = await apiAs(token, "POST", R + "/admin-api/config/reset",
                                 { key: "global.mode" });
+  // #3175: named in `reset`. Not a setting a job on a shared service sets.
+  const byReset = await apiAs(token, "POST", R + "/admin-api/config/set-many",
+                              { reset: "spiffe.maxRecordedConnections" });
+  check("a reset naming a per-process setting in `reset` is refused 403",
+        function () {
+    assert.strictEqual(byReset.status, HttpStatus.FORBIDDEN, "it answered " +
+                       byReset.status + " " + byReset.text.slice(0, 200));
+  });
   const unlisted = await apiAs(token, "POST", R + "/admin-api/config/set",
     { key: "spiffe.maxRecordedConnections", value: "10" });
   check("a reset of global.mode, and a per-process row no prefix names, " +
@@ -693,8 +701,35 @@ async function aRealmTokenStaysInItsRealm() {
     assert.strictEqual(allowed.status, HttpStatus.OK,
       "it answered " + allowed.status + " " + allowed.text.slice(0, 200));
   });
-  await apiAs(token, "POST", R + "/admin-api/config/reset",
-              { key: "groups.claim" });
+  // #3175: a reset of everything names no setting. It clears the realm's own
+  // and keeps the ones only a service administrator may change: one the
+  // service set, and one the realm was made with.
+  const pinned = await api("POST", R + "/admin-api/config/set",
+                           { key: "risk.importStallMinutes", value: "45" });
+  const everything = await apiAs(token, "POST",
+                                 R + "/admin-api/config/reset-all", {});
+  const cleared = (everything.body && everything.body.cleared) || [];
+  const settingsNow = await api("GET", R + "/admin-api/config");
+  const realmRows = [].concat.apply([],
+    ((settingsNow.body && settingsNow.body.groups) || []).map(function (one) {
+      return one.settings || [];
+    })).filter(function (row) {
+    return row.source === "realm";
+  }).map(function (row) {
+    return row.key;
+  });
+  check("a realm token's reset of everything clears the realm's settings " +
+        "and keeps the service's", function () {
+    assert.strictEqual(pinned.status, HttpStatus.OK, pinned.text);
+    assert.strictEqual(everything.status, HttpStatus.OK, everything.text);
+    assert.ok(cleared.indexOf("groups.claim") >= 0, everything.text);
+    assert.ok(cleared.indexOf("risk.importStallMinutes") < 0, everything.text);
+    assert.ok(realmRows.indexOf("risk.importStallMinutes") >= 0 &&
+              realmRows.indexOf("spiffe.workloadPort") >= 0 &&
+              realmRows.indexOf("groups.claim") < 0, realmRows.join(", "));
+  });
+  await api("POST", R + "/admin-api/config/reset",
+            { key: "risk.importStallMinutes" });
   const serviceHere = await api("GET", R + "/admin-api/persistence");
   check("the SERVICE token still reaches a service operation under the " +
         "realm's prefix", function () {

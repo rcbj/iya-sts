@@ -37,6 +37,12 @@
 //    and resources: deleting one record is shown, approved and spent once.
 //    Its approval covers no other operation, resource or detail, and an
 //    operation or a resource outside the delegation asks nobody.
+// 14. Denied with `endSession`: the execution session of that request ends,
+//    and its token with it. Another session of the same agent, under the
+//    same delegation, goes on. Somebody who was not asked ends nothing.
+// 15. More authentication is asked for: a sign-in that is too old cannot
+//    approve, the portal is told to sign in again, and that approves. Step 8
+//    is the same for one that is too weak.
 // 12. The audit log says who was asked, who answered and what was spent.
 //
 // It waits a minute, the shortest time a request can be given. `local:
@@ -76,7 +82,7 @@ const BASE = ROOT + '/realm/' + REALM;
 const TOKEN_LIFETIME_S = 300;
 const SHORTEST_S = 60;
 const AT_ONCE = 8;
-const CHECKS = 58;
+const CHECKS = 67;
 
 // What a payment is made from: under the address the delegations list, which
 // is this realm's own, so it is known once the realm is.
@@ -134,11 +140,11 @@ async function waiting(portal, id) {
   })[0] || null;
 }
 
-function answer(portal, action, id) {
+function answer(portal, action, id, extra) {
   log.debug('Entering answer(). ' + action);
   log.debug('Leaving answer().');
   return portal.api('POST', '/account-api/agent-approvals',
-                    { action: action, id: id });
+                    Object.assign({ action: action, id: id }, extra || {}));
 }
 
 async function detailTypes() {
@@ -536,6 +542,128 @@ async function notAPayment(w, alice) {
   log.debug('Leaving notAPayment().');
 }
 
+// One agent at work twice at once, archiving records. Alice stops one.
+async function endsOne(w, alice, bob) {
+  log.debug('Entering endsOne().');
+  const agent = await approvedAgent(w, 'twice', {
+    operations: ['archive_record', 'delete_record'] });
+  const work = async function (name) {
+    log.debug('Entering work(). ' + name);
+    const session = await kit.openSession(BASE, agent.urn, agent.delegation,
+      w.audience);
+    const subject = await w.signIn();
+    const act = function (id, operation) {
+      return w.exchange(agent.client, subject, Object.assign(detailsOf({
+        type: 'agent_transaction', transaction_id: name + id,
+        actions: [operation], identifier: w.audience + '/records/' + id,
+        details: { reason: 'Closed' } }), { agent_session: session.id }));
+    };
+    assert.ok(saying('authorization_pending')(
+      await act('1', 'archive_record')), name + ' does not wait');
+    const said = await answer(alice, 'approve',
+      (await waiting(alice, name + '1')).id);
+    assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+    const got = await act('1', 'archive_record');
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+    log.debug('Leaving work().');
+    return { id: session.id, act: act, token: got.json.access_token };
+  };
+  const one = await work('one-');
+  const two = await work('two-');
+  const live = [await w.introspect(one.token), await w.introspect(two.token)];
+  assert.deepStrictEqual(live.map(function (seen) {
+    return [seen.active, seen.sessionId];
+  }), [[true, one.id], [true, two.id]]);
+  shows(await one.act('2', 'delete_record'), 'authorization_pending',
+    '14. a second action in a session waits');
+  const row = await waiting(alice, 'one-2');
+  const drawn = await alice.draw('/portal/agent-approvals');
+  const stranger = await answer(bob, 'deny', row.id, { endSession: 'yes' });
+  const still = await w.introspect(one.token);
+  job.check('14. somebody who was not asked ends no session', function () {
+    assert.strictEqual(stranger.status, HttpStatus.BAD_REQUEST,
+                       stranger.text.slice(0, 300));
+    assert.strictEqual(still.active, true);
+    assert.ok(drawn.html.indexOf('data-act="deny-end"') >= 0,
+              'the choice is not drawn');
+  });
+  const both = await answer(alice, 'approve', row.id, { endSession: 'yes' });
+  job.check('14. nor does an approval', function () {
+    assert.strictEqual(both.status, HttpStatus.BAD_REQUEST,
+                       both.text.slice(0, 300));
+    assert.ok(both.text.indexOf('STS-') < 0, both.text.slice(0, 300));
+  });
+  const said = await answer(alice, 'deny', row.id, { endSession: 'yes' });
+  const dead = await w.introspect(one.token);
+  const other = await w.introspect(two.token);
+  const about = [await kit.session(BASE, one.id),
+                 await kit.session(BASE, two.id)];
+  job.check('14. denied, and its session ended: that token stops',
+    function () {
+      assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+      assert.strictEqual(said.json.sessionEnded, true, said.text);
+      assert.strictEqual(dead.active, false);
+      assert.strictEqual(about[0].session.endReason, 'terminated');
+    });
+  job.check('14. and the other session\'s does not', function () {
+    assert.strictEqual(other.active, true);
+    assert.strictEqual(about[1].session.live, true);
+  });
+  const more = await one.act('3', 'archive_record');
+  job.check('14. nothing more is asked for in the ended one', function () {
+    assert.ok(more.status === HttpStatus.BAD_REQUEST &&
+      !more.json.access_token &&
+      more.json.error !== 'authorization_pending', more.text.slice(0, 300));
+  });
+  shows(await two.act('2', 'delete_record'), 'authorization_pending',
+    '14. and the other goes on, under the same delegation');
+  const rows = await kit.call('GET', BASE + '/admin-api/audit?per=200' +
+    '&action=agent.session.terminated');
+  job.check('14. the audit log says that she ended it', function () {
+    const mine = (rows.json.rows || rows.json.events || []).filter(
+      function (each) {
+        return each.target === one.id;
+      });
+    assert.strictEqual(mine.length, 1, rows.text.slice(0, 500));
+    assert.strictEqual(mine[0].actor, w.username);
+  });
+  log.debug('Leaving endsOne().');
+}
+
+// Alice's sign-in is a minute old by now, and that is too old here.
+async function signsInAgain(w, alice) {
+  log.debug('Entering signsInAgain().');
+  const agent = await approvedAgent(w, 'again');
+  const subject = await w.signIn();
+  const go = function () {
+    return w.exchange(agent.client, subject, detailsOf(payment('again')));
+  };
+  assert.ok(saying('authorization_pending')(await go()), 'it does not wait');
+  await setting('agents.approvalAuthenticationAgeS', SHORTEST_S / 2);
+  const row = await waiting(alice, 'again');
+  const old = await kit.refusedAs(BASE, 'STS-AGENT-0503', function () {
+    return answer(alice, 'approve', row.id);
+  }, function (r) {
+    return r.status === HttpStatus.FORBIDDEN;
+  });
+  job.check('15. a sign-in that is too old is asked for another',
+    function () {
+      assert.deepStrictEqual([old.json.stepUp.prompt,
+                              old.json.stepUp.maxAge],
+        ['login', SHORTEST_S / 2], old.text.slice(0, 300));
+    });
+  const now = await portalSignin.signInToThePortal(BASE, w.username, null,
+    { password: w.password });
+  const said = await answer(now, 'approve', row.id);
+  const got = await go();
+  job.check('15. which approves it', function () {
+    assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+  });
+  await setting('agents.approvalAuthenticationAgeS', TOKEN_LIFETIME_S);
+  log.debug('Leaving signsInAgain().');
+}
+
 async function audited(w, agent) {
   log.debug('Entering audited().');
   const rows = async function (action) {
@@ -616,7 +744,9 @@ async function main() {
   await stopped(w, alice, agent);
   await notAPayment(w, alice);
   await notOffered(w);
+  await endsOne(w, alice, bob);
   await inTime(w, alice, bob, bobName);
+  await signsInAgain(w, alice);
   await withPasskey(w, alice);
   await audited(w, agent);
   assert.ok(job.checks >= CHECKS, 'only ' + job.checks + ' checks ran');
