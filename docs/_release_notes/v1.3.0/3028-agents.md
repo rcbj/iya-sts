@@ -58,6 +58,11 @@ an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
 
+**A person can let one approved action repeat**, up to a date and a number of
+runs. It is off until a Security Administrator creates the realm's
+`agent-approval` policy. Admin Write cannot create, change or delete that
+policy, and keeps every other XACML policy.
+
 **A person can let an approved action repeat**, where a Security Administrator
 allows it. The XACML policy
 [`agent-approval`](agent-approvals.md#the-policy) decides it, and a realm has
