@@ -6,8 +6,8 @@
 
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde_json::{json, Value as Json};
-use sts_core::errors::codes;
+use serde_json::{json, Map, Value as Json};
+use sts_core::errors::{codes, ErrorCode};
 use sts_core::time::now_ms_f64;
 use sts_crypto::xmldsig::Placement;
 use sts_crypto::{b64, random, secrets};
@@ -19,6 +19,7 @@ use sts_federation::relying::flow::{self, Flow, Started};
 use sts_federation::relying::{Refused, Said};
 use sts_federation::secrets::client_secret;
 use sts_federation::{providers, surface};
+use sts_oidfed::relying_party;
 
 use super::client::{unusable, Initiated};
 use super::ports::{relationship, Keys, Rules};
@@ -39,26 +40,12 @@ pub(super) fn not_served(record: &Record) -> &'static str {
     if !matches!(record.protocol(), "oidc" | "oauth2") {
         return "a partner of this protocol";
     }
-    if Profile::of(record).is_none()
-        && record.text("fedTokenAuth") == "private_key_jwt"
-    {
-        return "private_key_jwt";
-    }
     ""
 }
 
 /// The refusal of a relationship this runtime cannot use, where it cannot.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn served(record: &Record) -> Result<(), Box<Refused>> {
-    if record.is_anchored() {
-        return Err(Refused::new(
-            502,
-            codes::STS_FED_0148,
-            said("refusals.federation.what.opNotTrusted"),
-            "Its trust anchor cannot be asked: this service does not \
-             resolve an OpenID Federation trust chain yet.",
-        ));
-    }
     let what = not_served(record);
     if what.is_empty() {
         return Ok(());
@@ -234,6 +221,9 @@ impl Turn<'_> {
     // A flow of a relationship that may start one, begun.
     fn send(&mut self, mut record: Record, mut flow: Flow) -> Step<Response> {
         self.bind(&mut flow)?;
+        if record.is_anchored() && record.protocol() == "oidc" {
+            return self.send_anchored(&record, flow);
+        }
         let two = Profile::of(&record).filter(|p| p.is_two());
         if let Some(profile) = two.filter(|_| !record.discovers()) {
             return Err(no_push(
@@ -329,6 +319,70 @@ impl Turn<'_> {
         Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
     }
 
+    /// The OP of a relationship under a Trust Anchor, as its Trust Chain has
+    /// it now (`oidfedRp.effectiveRecord()`): when a sign-in starts, and
+    /// again when it is answered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn anchored(&self, record: &Record) -> Result<Record, Untrusted> {
+        let door = self.fed.shared.anchored.get().ok_or_else(|| {
+            let why = "this service is no entity of a federation".to_string();
+            (codes::STS_FED_0148, why)
+        })?;
+        let base = self.arrived.base.as_str();
+        let root = base.strip_suffix(self.arrived.prefix.as_str());
+        door.effective(self.rt, root.unwrap_or(base), record)
+    }
+
+    // The request to such an OP: signed, under this realm's own Entity
+    // Identifier, which registers it there (12.1.1.1).
+    fn send_anchored(&self, record: &Record, flow: Flow) -> Step<Response> {
+        let record = self.anchored(record).map_err(|(code, why)| {
+            let what = said("refusals.federation.what.opNotTrusted");
+            Refused::new(502, code, what, why)
+        })?;
+        let started = flow.start(true).map_err(failed)?;
+        self.fed.stores.put(&started).map_err(failed)?;
+        let Started {
+            handle,
+            flow,
+            nonce,
+        } = &started;
+        let base = &self.arrived.base;
+        let mut asked = asks::authorization(base, &record, flow, handle, nonce);
+        asks::finish_authorization(&record, &mut asked);
+        let effective = endpoints_of(&record);
+        let now = (now_ms_f64() / 1000.0).floor();
+        let claims =
+            relying_party::request_claims(&effective, asked.pairs(), now)
+                .map_err(failed)?;
+        let signed = self
+            .sign(
+                claims.into_iter().collect(),
+                relying_party::RP_ALG,
+                relying_party::REQUEST_TYP,
+            )
+            .map_err(failed)?;
+        let to = relying_party::authorization_url(
+            &effective,
+            asked.pairs(),
+            &signed,
+        );
+        Ok(sts_http::redirect_with(StatusCode::FOUND, &to))
+    }
+
+    /// `oidfedRp.clientAssertion()`: who asks a token endpoint, signed with
+    /// the key this realm publishes.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn realm_assertion(&self, record: &Record) -> Step<String> {
+        let now = (now_ms_f64() / 1000.0).floor();
+        let claims =
+            relying_party::assertion_claims(&endpoints_of(record), now)
+                .map_err(failed)?;
+        let claims = claims.into_iter().collect();
+        self.sign(claims, relying_party::RP_ALG, "JWT")
+            .map_err(failed)
+    }
+
     /// `sendSaml2AuthnRequest()`: by a form where the relationship says so,
     /// and in the address otherwise.
     fn authn_request(
@@ -378,6 +432,17 @@ impl Turn<'_> {
     }
 }
 
+/// Why the OP of a relationship under a Trust Anchor is not trusted.
+type Untrusted = (ErrorCode, String);
+
+// What `sts_oidfed::relying_party` reads of a relationship.
+fn endpoints_of(record: &Record) -> Map<String, Json> {
+    ["fedClientId", "fedOpIssuer", "fedSsoUrl", "fedTokenUrl"]
+        .into_iter()
+        .map(|name| (name.to_string(), json!(record.text(name))))
+        .collect()
+}
+
 /// The endpoints a partner's document named, over the relationship's own.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn overlay(record: &mut Record, found: &Json) {
@@ -416,13 +481,12 @@ mod tests {
         assert_eq!(of(json!({ "fedFapi": "2-security" })), Ok(()));
         assert_eq!(of(json!({ "fedFapi": "1-advanced" })), Ok(()));
         assert_eq!(of(json!({ "fedRequestObject": "request" })), Ok(()));
+        assert_eq!(of(json!({ "fedProtocol": "another" })), Err(501));
         for more in [
-            json!({ "fedProtocol": "another" }),
             json!({ "fedTokenAuth": "private_key_jwt" }),
+            json!({ "fedTrustAnchor": "https://ta.example" }),
         ] {
-            assert_eq!(of(more.clone()), Err(501), "{more}");
+            assert_eq!(of(more), Ok(()));
         }
-        let anchored = json!({ "fedTrustAnchor": "https://ta.example" });
-        assert_eq!(of(anchored), Err(502));
     }
 }

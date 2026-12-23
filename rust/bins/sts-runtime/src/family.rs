@@ -368,6 +368,8 @@ pub struct Shared {
     /// What this realm says of itself as an OpenID4VP Verifier, which its
     /// Entity Configuration carries: made by one family, asked by another.
     pub verifier: OnceLock<VerifierMetadata>,
+    /// How a relationship under a Trust Anchor finds its OP.
+    pub(crate) anchored: OnceLock<Arc<dyn Anchored>>,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
     /// The accounts a partner's Shared Signals said are not to be let in
@@ -379,6 +381,23 @@ pub struct Shared {
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
 pub type VerifierMetadata =
     Box<dyn Fn(&str) -> Option<serde_json::Value> + Send + Sync>;
+
+/// `oidfedRp.effectiveRecord()`: the ambient realm's relationship with an
+/// OP that is found through a Trust Chain, its endpoints, its keys and this
+/// realm's client_id as the chain has them now. It waits for other
+/// entities, so it is for a thread that may.
+pub(crate) trait Anchored: Send + Sync {
+    /// `root` is the base URL with no realm's segment.
+    fn effective(
+        &self,
+        rt: &tokio::runtime::Handle,
+        root: &str,
+        record: &sts_federation::record::Record,
+    ) -> Result<
+        sts_federation::record::Record,
+        (sts_core::errors::ErrorCode, String),
+    >;
+}
 
 impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -416,6 +435,7 @@ impl Shared {
             issuance,
             names: Names::default(),
             verifier: OnceLock::new(),
+            anchored: OnceLock::new(),
             wallet: OnceLock::new(),
             partner_blocks: OnceLock::new(),
         });

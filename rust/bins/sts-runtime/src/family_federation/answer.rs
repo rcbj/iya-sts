@@ -101,6 +101,14 @@ impl Turn<'_> {
             return self.assertion(&record, &params);
         }
         self.release_cookie(oauth::sent(&params, "state"));
+        let record = if record.is_anchored() && record.protocol() == "oidc" {
+            self.anchored(&record).map_err(|(code, why)| {
+                let what = "The OpenID Provider could not be trusted";
+                Refused::new(502, code, what, why)
+            })?
+        } else {
+            record
+        };
         self.oauth_answer(record, &params)
     }
 
@@ -399,14 +407,23 @@ impl Turn<'_> {
         code: &str,
     ) -> Step<Sent> {
         let secret = self.shared_secret(record)?;
-        let asked = oauth::token_request(
+        let mut asked = oauth::token_request(
             &self.arrived.base,
             record,
             flow,
             code,
             &secret,
         );
-        let answer = match Profile::of(record) {
+        let profile = Profile::of(record);
+        if profile.is_none() && record.text("fedTokenAuth") == "private_key_jwt"
+        {
+            let form = &mut asked.form;
+            asked.basic = None;
+            form.set("client_id", record.text("fedClientId"));
+            form.set("client_assertion_type", fapi::CLIENT_ASSERTION_TYPE);
+            form.set("client_assertion", self.realm_assertion(record)?);
+        }
+        let answer = match profile {
             Some(_) => self.fapi_token(record, flow, &asked.form),
             None => self.dial().token(record, &asked),
         };

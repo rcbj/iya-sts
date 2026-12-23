@@ -8,11 +8,6 @@
 //! Every request reads its realm's register once ([`host::Here`]) and
 //! answers from what it read. What dials another entity does it outside the
 //! unit of work and outside every lock, and decides afterwards.
-//!
-//! **NOT HERE**: this service as a relying party of a partner found through
-//! a federation (`oidfed_rp.ts`). `sts_oidfed::relying_party` makes what it
-//! sends; the relationships and the sign-in are `sts-federation`'s, and
-//! until that is connected no realm publishes `openid_relying_party`.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -50,6 +45,7 @@ mod host;
 mod jobs;
 mod keys;
 mod register;
+mod relying;
 
 pub(crate) use clients::FederatedClients;
 use host::Here;
@@ -176,6 +172,7 @@ impl Oidfed {
         }));
         let hooks = FederatedClients(Arc::downgrade(&family));
         d.oauth.register_through_federation(Arc::new(hooks));
+        family.offer_partners();
         family
     }
 

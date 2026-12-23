@@ -376,8 +376,9 @@ impl Host for Here {
                 shared.deps.oauth.ensure_keys().await;
                 Documents {
                     oauth: self.oauth_documents(id),
-                    // The relationships are `sts-federation`'s.
-                    relying_party: None,
+                    relying_party: self
+                        .family
+                        .relying_party(&self.base_url(id)),
                     verifier: shared
                         .verifier
                         .get()

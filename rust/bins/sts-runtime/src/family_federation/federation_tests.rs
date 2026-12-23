@@ -689,7 +689,6 @@ async fn what_is_not_served_sends_nobody_anywhere() {
     assert_eq!(index.status, 200, "{}", index.text);
     for more in [
         json!({ "fedFapi": "2-security" }),
-        json!({ "fedTokenAuth": "private_key_jwt" }),
         json!({ "fedTrustAnchor": "https://anchor.example" }),
         json!({ "fedProtocol": "saml2" }),
         json!({ "fedEnabled": "FALSE" }),
