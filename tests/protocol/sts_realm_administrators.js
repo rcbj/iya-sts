@@ -645,6 +645,14 @@ async function aRealmTokenStaysInItsRealm() {
   });
   const modeReset = await apiAs(token, "POST", R + "/admin-api/config/reset",
                                 { key: "global.mode" });
+  // #3175: named in `reset`. Not a setting a job on a shared service sets.
+  const byReset = await apiAs(token, "POST", R + "/admin-api/config/set-many",
+                              { reset: "spiffe.maxRecordedConnections" });
+  check("a reset naming a per-process setting in `reset` is refused 403",
+        function () {
+    assert.strictEqual(byReset.status, HttpStatus.FORBIDDEN, "it answered " +
+                       byReset.status + " " + byReset.text.slice(0, 200));
+  });
   const unlisted = await apiAs(token, "POST", R + "/admin-api/config/set",
     { key: "spiffe.maxRecordedConnections", value: "10" });
   check("a reset of global.mode, and a per-process row no prefix names, " +

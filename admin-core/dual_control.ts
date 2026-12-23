@@ -247,8 +247,9 @@ function readsOn(value: unknown): boolean {
 function settingWrite(body: Json): boolean {
   log.debug("Entering settingWrite().");
   const b = body || {};
-  const held = touchesControl(b.key) &&
-    (String(b.key).trim() === LIFETIME_SETTING || !readsOn(b.value));
+  // `reset` puts a setting back whatever the action says (#3175).
+  const held = touchesControl(b.reset) || (touchesControl(b.key) &&
+    (String(b.key).trim() === LIFETIME_SETTING || !readsOn(b.value)));
   log.debug("Leaving settingWrite(). " + held);
   return held;
 }
@@ -346,14 +347,15 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
       const b = body || {};
-      return Object.keys(b).some(function (key: string) {
-        return settingWrite({ key: key, value: b[key] });
-      });
+      return settingWrite({ reset: b.reset }) ||
+        Object.keys(b).some(function (key: string) {
+          return settingWrite({ key: key, value: b[key] });
+        });
     } },
   { operationId: 'resetSetting',
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
-      return touchesControl((body || {}).key);
+      return SecurityOperations.settingsNamedIn(body).some(touchesControl);
     } },
   { operationId: 'resetAllSettings',
     what: 'Reset every setting, two-person approval with them' },

@@ -294,6 +294,14 @@ function childMain() {
                   { action: 'set', key: 'oauth2.accessTokenTtlS' }) &&
          refused(realmState, '/admin/config',
                  { action: 'reset', key: 'global.mode' }) &&
+         // #3175: by the member a section's Reset button names it in, and by
+         // a `key` that is not a string, which the handler reads as one.
+         refused(realmState, '/admin/config',
+                 { action: 'reset', reset: 'global.mode' }) &&
+         refused(realmState, '/admin/config',
+                 { action: 'set', key: ['global.mode'] }) &&
+         !refused(realmState, '/admin/config',
+                  { action: 'reset', reset: 'oauth2.accessTokenTtlS' }) &&
          // A per-process row that no prefix above names: the rule reads the
          // table's own `perProcess` flag rather than a list.
          refused(realmState, '/admin/config',

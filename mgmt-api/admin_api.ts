@@ -12719,6 +12719,13 @@ class AdminApi {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      // A named realm's `reset-all` clears that realm's values only.
+      resetAllClears: function (setting) {
+        log.debug("Entering resetAllClears().");
+        log.debug("Leaving resetAllClears().");
+        return config.sourceOf(setting) ===
+          (realm === realms.DEFAULT_ID ? 'override' : 'realm');
       }
     });
     log.debug("Leaving AdminApi.securityChangeOf(). " +
