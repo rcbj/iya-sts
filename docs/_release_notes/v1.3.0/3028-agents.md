@@ -6,9 +6,10 @@ issue: 3028
 
 An agent is an entry under `ou=agents`. It is not a person, an application,
 a service account or a device. It starts pending. An administrator moves it
-with an explicit act: activate, suspend, resume, restrict, expire, revoke
-or terminate. The owner and the sponsor are a person, a group, or an
-application in the same realm. An agent cannot own or sponsor an agent.
+with an explicit act: activate, suspend, resume, restrict, unrestrict,
+expire, revoke or terminate. The owner is a person, a group, or an
+application in the same realm, and the sponsor is one enabled person in it.
+An agent cannot own or sponsor an agent.
 A disabled owner can still be replaced by an active person, a group, or
 an application, and the agent can still be revoked or terminated.
 
@@ -38,6 +39,9 @@ names that chain. A token about a person keeps the act the request already
 produced, and a SAML assertion about a person still names the RST delegates. A
 GNAP derived token's `act` still names the client that derived it, and names
 an agent's client as the agent. The chain does not grant anything.
+
+A restricted agent can be suspended or quarantined, and resuming it leaves it
+restricted. Only `unrestrict` lifts the restriction.
 
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
@@ -104,6 +108,12 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+**The governance of agents over SCIM**, off by default. With
+`scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
+state, autonomy level and validity of an individual Internet-Draft,
+`draft-kushwaha-scim-agent-governance-00`. A state written there is the same act
+as at the management API, and none lifts a restriction.
 
 **Agents over SCIM, and credentials about agents**, both off by default. With
 `scim.agents` on, `/scim/v2/Agents` manages the register under the rules of
@@ -189,6 +199,19 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**An agent has somebody who answers for it and something that stops it.** The
+sponsor is one enabled person, and when that person leaves, their manager is
+asked to take over. An owner names a deputy for the time they cannot act. The
+realm and the owner list what an agent may never do, which no approval lifts,
+and **an operation nobody classified needs a person's approval**: list the
+operations your agents may do alone in `agents.operationClasses`. An agent can
+be put in quarantine, stopped by rules of its own, reviewed at an interval and
+put through a shutdown drill. Two report sources list the agents and their live
+delegations, one named person signs the accountability record, and an agent's
+history can be exported as a signed chain, which is off unless it is switched
+on. [Governance of agents](agent-governance.md) says which of these follow a
+published source.
 
 **Four MCP gateways are tested in front of tools with a realm of this service
 behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its

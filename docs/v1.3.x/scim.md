@@ -418,6 +418,58 @@ off, `/Agents` refuses everybody with `403`.
 `agentUserName` is assigned and read-only. `externalId` is not kept, and is not
 in the published schema.
 
+#### The governance of an agent
+
+**Off by default.** With `scim.agentGovernance` on as well, an Agent carries the
+extension `urn:ietf:params:scim:schemas:extension:agent:2.0:Governance` of
+`draft-kushwaha-scim-agent-governance-00`, an individual Internet-Draft. It may
+change, and this service claims no conformance to it. While the setting is off,
+a write that carries the extension is refused with `400`.
+
+`lifecycleState` is the agent's [lifecycle](agents.md#lifecycle) in the draft's
+words. Several of the register's states share one, and `reason` tells them
+apart:
+
+| In the register | `state` | `reason` |
+|---|---|---|
+| pending | `established` | none |
+| active | `active` | the one recorded, if any |
+| restricted | `active` | `restricted` |
+| suspended | `suspended` | the one recorded, if any |
+| expired | `suspended` | `expired` |
+| quarantined | `quarantined` | the one recorded, if any |
+| revoked | `archived` | `revoked` |
+| terminated | `archived` | `terminated` |
+
+**Writing a state makes the act that reaches it**, with the checks and the audit
+rows of [the management API](agents.md#the-management-api). A state the agent
+does not reach from where it is answers `400` and stores nothing.
+
+| Written | What it does |
+|---|---|
+| `active` | Activates a pending agent, resumes a suspended one |
+| `active` with the reason `restricted` | Restricts an active agent |
+| `suspended` | Suspends an active or restricted agent, or releases a quarantined one, which only an administrator may |
+| `quarantined` | Quarantines an active, restricted or suspended agent |
+| `archived` | Revokes the agent, or terminates it with the reason `terminated` |
+
+* **Nothing written over SCIM lifts a restriction.** An agent suspended while
+  restricted is restricted again when it is resumed. `unrestrict` at the
+  management API lifts it.
+* A quarantined agent does not go straight to `active`: it is released to
+  suspended, and then resumed.
+* `active` follows the state. A request that changes both so that they
+  contradict each other answers `400`.
+* `transitionedAt` and `transitionedBy` are read-only. `transitionedBy` is the
+  id of the User or the name of an application, and not a complex value as in
+  the draft, because RFC 7643 allows none inside `lifecycleState`.
+* `validFrom` and `autonomyLevel` are the agent's
+  [start date](agent-governance.md#a-start-date) and
+  [autonomy level](agent-governance.md#the-autonomy-level). `validTo` is its
+  expiry, the same value as `expiresAt`.
+* A terminated agent is read as `archived`. One that SCIM deleted answers `404`.
+* `credentialDiscoveryUri` is not supported.
+
 ### What is not built yet, and why
 
 The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#scim).

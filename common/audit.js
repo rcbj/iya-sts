@@ -1268,6 +1268,23 @@ const ACTIONS = [
            'capabilities changed' },
   { action: 'agent.operators', category: 'admin',
     label: 'An AI agent\'s operators changed' },
+  { action: 'agent.decisions.dropped', category: 'admin',
+    label: 'Decisions about agents were removed before their time' },
+  { action: 'agent.review', category: 'admin',
+    label: 'An agent and its delegations were reviewed' },
+  { action: 'agent.review.due', category: 'admin',
+    label: 'The review of an agent is due' },
+  { action: 'agent.accountability.signed', category: 'admin',
+    label: 'The accountability record of the agents was signed' },
+  { action: 'agent.drill', category: 'admin',
+    label: 'A shutdown drill was run on an agent' },
+  { action: 'agent.paused', category: 'admin',
+    label: 'A pause rule stopped an agent' },
+  { action: 'agent.sponsor.offer', category: 'admin',
+    label: 'A person was asked to sponsor an AI agent whose sponsor left, ' +
+           'or nobody could be' },
+  { action: 'agent.sponsor.answer', category: 'admin',
+    label: 'A person accepted or declined to sponsor an AI agent' },
   { action: 'agent.credential', category: 'admin',
     label: 'An AI agent\'s credential was issued, rotated or ' +
            'changed' },
@@ -1295,6 +1312,12 @@ const ACTIONS = [
     label: 'An agent delegation was suspended' },
   { action: 'delegation.resume', category: 'admin',
     label: 'An agent delegation was resumed' },
+  { action: 'delegation.sponsor', category: 'admin',
+    label: 'Another person became the sponsor of an agent delegation' },
+  { action: 'delegation.narrow', category: 'admin',
+    label: 'A review narrowed an agent delegation' },
+  { action: 'delegation.complete', category: 'admin',
+    label: 'The operations of an agent delegation were listed' },
   { action: 'delegation.revoke', category: 'admin',
     label: 'An agent delegation was revoked' },
   { action: 'agent.session.opened', category: 'admin',
@@ -2560,6 +2583,13 @@ const nums = realms.obj(function () {
 
 let dropped = 0;
 
+// The events of each realm that the count dropped before their period ended.
+const early = realms.obj(function () {
+  return { dropped: 0 };
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // ---------------------------------------------------------------------------
 // AN INCIDENT ID IS THE seq OF THE ROW THE REQUEST WILL BE RECORDED AS
 // (#1326, rcbj, 2026-11-05). An error page prints it so that a person can
@@ -3027,6 +3057,38 @@ function storedDetail(info) {
   return out;
 }
 
+// Whether every event reaches the append-only table, which keeps what this
+// ring lets go of.
+function tableKeeps() {
+  log.debug("Entering tableKeeps().");
+  let keeps = false;
+  try {
+    keeps = require('../persistence/audit_store').active() === true;
+  } catch (e) {
+    log.debug("Caught in tableKeeps(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving tableKeeps(). " + keeps);
+  return keeps;
+}
+
+// AN EVENT THE COUNT DROPPED BEFORE ITS PERIOD ENDED (#3028, section 23),
+// where this ring is the only copy. Counted, and logged for the first: a
+// line per event would be one per request once the ring is full.
+function noteEarly(row) {
+  log.debug("Entering noteEarly().");
+  const days = Number(config.value('audit.retentionDays'));
+  if (days > 0 && Number((row || {}).at) > Date.now() - days * DAY_MS &&
+      !tableKeeps()) {
+    early.dropped++;
+    if (early.dropped === 1) {
+      log.warn(errorCodes.tag('STS-AGENT-0719') + 'audit: events are being ' +
+               'dropped before audit.retentionDays: the log is not stored ' +
+               'in a database, and holds audit.maxEvents of them.');
+    }
+  }
+  log.debug("Leaving noteEarly().");
+}
+
 // Drop as many of the oldest events as the cap now requires. A LOOP rather than
 // a single shift, because `audit.maxEvents` is a runtime setting: lowering it
 // from 5,000 to 100 has to take effect on the next event rather than one row
@@ -3035,8 +3097,9 @@ function trimToCap() {
   log.debug("Entering trimToCap().");
   const cap = Math.max(1, parseInt(maxEvents(), 10) || 1);
   while (events.length > cap) {
-    events.shift();
+    const gone = events.shift();
     dropped++;
+    noteEarly(gone);
   }
   log.debug("Leaving trimToCap().");
 }
@@ -4374,6 +4437,8 @@ function summary() {
     processes: 1 +
       replication.remoteSegmentedRows('audit.events').length,
     dropped: dropped,
+    droppedEarly: early.dropped,
+    retentionDays: Number(config.value('audit.retentionDays')),
     maxEvents: maxEvents(),
     protocolCalls: protocolCallsRecorded(),
     oldestAt: all.length ? all[0].at : 0,

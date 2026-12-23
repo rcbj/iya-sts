@@ -907,7 +907,20 @@
   "stsAgentPlatformFederation": 1794,
   "stsAgentPlatformStatus": 1795,
   "stsAgentPlatformCreatedBy": 1796,
-  "stsAgentPlatformOperation": 1797
+  "stsAgentPlatformOperation": 1797,
+  "stsAgentValidFrom": 1800,
+  "stsAgentAutonomyLevel": 1801,
+  "stsAgentDeputy": 1802,
+  "stsAgentSponsorOffer": 1803,
+  "stsDelegationBackupApproverGroup": 1804,
+  "stsAgentForbiddenOperation": 1805,
+  "stsAgentForbiddenResource": 1806,
+  "stsAgentOperationClass": 1807,
+  "stsAgentReview": 1809,
+  "stsAgentPauseCondition": 1810,
+  "stsAgentPauseRule": 1811,
+  "stsAgentDrill": 1812,
+  "stsDelegationOperationClass": 1808
  },
  "classes": {
   "spiffeAgent": 1,

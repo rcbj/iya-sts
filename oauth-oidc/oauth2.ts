@@ -9440,6 +9440,7 @@ class OAuth2Server {
       // An impersonation writes no `act`, so nobody downstream could see the
       // agent: the delegation has to allow it, as WS-Trust's OnBehalfOf.
       semantics: String(input.semantics || ''),
+      transaction: this.exchangeTransaction(input),
       scope: scopeWords.join(' '),
       resource: input.resource,
       exchangeId: String(subject.jti || ''),
@@ -9529,11 +9530,35 @@ class OAuth2Server {
     const finished = this.finishTokenExchangeProjection(
       evaluated, agentId, call);
     const out = finished.refused !== true &&
-      require('../common/agent_approvals').requiresApproval(relationship)
+      (evaluated.asks === true ||
+       require('../common/agent_approvals').requiresApproval(relationship))
       ? this.settleTokenExchangeApproval(input, relationship, finished)
       : finished;
     log.debug("Leaving OAuth2Server.projectTokenExchange().");
     return out;
+  }
+
+  /**
+   * The one action an exchange names for a person to approve. One token, one
+   * transaction: another detail beside it would be granted on an approval
+   * that never showed it. A ticket, a WAG and an ID-JAG carry no
+   * authorization_details, so what was approved would be lost.
+   *
+   * @param input - `projectTokenExchange()`'s input
+   * @returns the operation and the resource, or null
+   */
+  private exchangeTransaction(input: Json):
+      { operation: string, resource: string } | null {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.exchangeTransaction().");
+    const details = Array.isArray(input.details) ? input.details : [];
+    const named = details.length === 1 &&
+      (!input.tokenType || input.tokenType ===
+        'urn:ietf:params:oauth:token-type:access_token')
+      ? require('../common/agent_approvals').readTransaction(details[0]) : {};
+    log.debug("Leaving OAuth2Server.exchangeTransaction().");
+    return named.transaction ? { operation: named.transaction.actions[0],
+      resource: named.transaction.identifier } : null;
   }
 
   /**
@@ -9644,8 +9669,8 @@ class OAuth2Server {
       });
     log.debug("Leaving OAuth2Server.withoutStrayTransaction(). " + stray);
     return stray ? { skip: false, refused: true, code: 'STS-AGENT-0490',
-      sentence: 'An ' + type + ' detail is only for an agent whose ' +
-        'delegation requires an approval.' } : projected;
+      sentence: 'An ' + type + ' detail is only for an action ' +
+        'that needs an approval.' } : projected;
   }
 
   /**
@@ -19928,7 +19953,8 @@ class OAuth2Server {
         ? require('./agent_renewal').refusal(Object.assign({}, agentBinding,
             { renews: {
               scopes: String(body.scope || claims.scope || '').split(/\s+/),
-              targets: refreshResources } }),
+              targets: refreshResources,
+              operations: agentBinding.operations || [] } }),
             [String(client.client_id || '')])
         : (self.exchangeClientAgent(String(client.client_id || ''))
           .agentId ? { code: 'STS-AGENT-0398',
@@ -23798,6 +23824,10 @@ class OAuth2Server {
       out = null;
     } else if (now.scope !== String(claims.scope || '')) {
       out = Object.assign({}, claims, { scope: now.scope });
+    }
+    if (out && Array.isArray(out.operations) &&
+        now.operations.length < out.operations.length) {
+      out = Object.assign({}, out, { operations: now.operations });
     }
     log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!out);
     return out;

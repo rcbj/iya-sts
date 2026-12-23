@@ -30,6 +30,9 @@
 // process that answered from something it kept.
 // ===========================================================================
 
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+
 const childProcess = require('child_process');
 const fs = require('fs');
 const nodeCrypto = require('crypto');
@@ -591,7 +594,8 @@ module.exports = {
   name: 'agent_introspection_nodes',
   describe: 'An agent\'s token ended in one process is inactive in every ' +
             'other, whatever that one had read (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };
 
 if (require.main === module && process.env[ROLE]) {

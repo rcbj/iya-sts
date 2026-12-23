@@ -117,7 +117,18 @@ const FACT = Object.freeze({
   // "<operation or resource> <value>": of the approval, and of everything
   // that is asked at once, whichever value one question is about.
   APPROVED_FOR: NS + 'approved-for',
-  ACTING: NS + 'acting'
+  ACTING: NS + 'acting',
+  // "<operation or resource> <value>" with an end mark, and for a resource
+  // what is beneath it: the never lists, and what this question is about.
+  FORBIDDEN: NS + 'forbidden',
+  WANTED: NS + 'wanted',
+  // The pause rules of the agent and where each condition stands. A
+  // condition with no rule sends nothing.
+  PAUSE_RISK: NS + 'pause-risk',
+  REFUSALS: NS + 'refusals',
+  REFUSAL_LIMIT: NS + 'refusal-limit',
+  REVIEW_DUE: NS + 'review-due',
+  DRILL_DUE: NS + 'drill-due'
 });
 
 /** What a question is about. */
@@ -136,6 +147,8 @@ const ACTION = Object.freeze({
   RENEW: 'renew',
   USE: 'use',
   ACT: 'act',
+  // The scheduler's: may a running agent go on (`common/agent_watch.ts`).
+  CONTINUE: 'continue',
   // A standing approval's: may a person let this agent repeat an action, on
   // this schedule, and may it repeat it now.
   LET_REPEAT: 'let-repeat',
@@ -156,6 +169,10 @@ const REASON = NS + 'reason';
 // that says which. Any other rule refuses whatever was asked.
 const BY_VALUE: string[] = ['not-held', 'uncovered'];
 const OUTSIDE = NS + 'outside';
+
+// The never rule says it the other way about: the values that are on no never
+// list, since a policy can only name what begins with none of a list.
+const CLEAR = NS + 'clear';
 
 /** The approvals a delegation may ask for, weakest first. */
 const APPROVALS = Object.freeze(['none', 'ciba', 'webauthn']);
@@ -263,7 +280,24 @@ class AgentBoundary {
         A.one(id, TYPE.INTEGER, 'integer'), B.value(TYPE.INTEGER, bound)]);
     };
     const parties = A.env(FACT.PARTY);
+    const paused = function (one: Json): Json {
+      return A.both([A.doing([ACTION.CONTINUE]), one]);
+    };
     return [
+      // The one question with nobody asking. Each names its rule.
+      ['pause-risk', 'The risk of the agent is not one its own rule stops ' +
+        'it for.', paused(B.apply(F3 + 'any-of-any', [
+        A.fn(F1 + 'string-equal'), A.bag(FACT.PAUSE_RISK),
+        A.bag(AGENT.RISK)]))],
+      ['pause-refusals', 'Fewer decisions about the agent were refusals ' +
+        'than its own rule allows.', paused(B.apply(F3 + 'any-of-any', [
+        A.fn(F1 + 'integer-greater-than-or-equal'),
+        A.bag(FACT.REFUSALS, TYPE.INTEGER),
+        A.bag(FACT.REFUSAL_LIMIT, TYPE.INTEGER)]))],
+      ['pause-review', 'The review of the agent is not later than its own ' +
+        'rule allows.', paused(A.past(FACT.REVIEW_DUE))],
+      ['pause-drill', 'The last shutdown drill of the agent is not longer ' +
+        'ago than its own rule allows.', paused(A.past(FACT.DRILL_DUE))],
       ['undelegated', 'An agent that acts for nobody acts for itself only: ' +
         'with client credentials, or for a credential about itself, on no ' +
         'delegation.', A.both([
@@ -338,6 +372,13 @@ class AgentBoundary {
           [A.bag(FACT.STILL_HELD), A.words(['scope', 'operation'])]))))],
       ['not-held', 'A delegator grants only what it holds.', when(GRANTS,
         A.not(A.covered(FACT.ASKED, FACT.PASSED)))],
+      // Before everything a delegation or an approval could say, and on the
+      // lists of every agent above this one.
+      ['never', 'Nothing asked for is on the never list of the realm or of ' +
+        'an agent of the chain.', when(
+        HOSTED.concat([ACTION.USE]), B.apply(F3 + 'any-of-any', [
+          A.fn(F3 + 'string-starts-with'), A.bag(FACT.FORBIDDEN),
+          A.bag(FACT.WANTED)]))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],
@@ -428,7 +469,11 @@ class AgentBoundary {
                    BY_VALUE.indexOf(one[0]) < 0 ? [] : [{
                      attributeId: OUTSIDE, category: null, issuer: null,
                      expression: AgentBoundary.outside(FACT.ASKED,
-                                                       FACT.PASSED) }]) }],
+                                                       FACT.PASSED) }]).concat(
+                   one[0] !== 'never' ? [] : [{
+                     attributeId: CLEAR, category: null, issuer: null,
+                     expression: AgentBoundary.outside(FACT.WANTED,
+                       FACT.FORBIDDEN) }]) }],
                advice: [] };
     });
     rules.push({ id: id + ':rule:delegated', effect: model.EFFECT.PERMIT,
@@ -460,5 +505,6 @@ export = {
   OBLIGATION: OBLIGATION,
   REASON: REASON,
   OUTSIDE: OUTSIDE,
+  CLEAR: CLEAR,
   build: (): Json => AgentBoundary.build()
 };

@@ -82,7 +82,7 @@ function delegationOf(from, agent, sponsor) {
   const made = delegations.grant({ delegator: from.dn, delegate: agent.urn,
     sponsor: sponsor.dn, scopes: ['faults.read'],
     heldScopes: ['faults.read'], audiences: ['https://faults.example'],
-    expiresAt: FUTURE });
+    expiresAt: FUTURE, operations: ['read'] });
   grantRefusal = JSON.stringify(made);
   log.debug('Leaving delegationOf().');
   return made.ok ? made.relationship.id : '';
@@ -339,6 +339,17 @@ async function directory(t, mode) {
     [agent.dn, 'stsAgentExpiresAt', FUTURE],
     [agent.dn, 'stsAgentCredential', '{}'],
     [agent.dn, 'stsAgentApprovalPolicy', 'open'],
+    [agent.dn, 'stsAgentDeputy', thief.dn],
+    [agent.dn, 'stsAgentValidFrom', FUTURE],
+    [agent.dn, 'stsAgentForbiddenOperation', 'read'],
+    [agent.dn, 'stsAgentForbiddenResource', 'https://a.example'],
+    [agent.dn, 'stsAgentOperationClass', 'read=read'],
+    [agent.dn, 'stsAgentReview', '{"everyDays":0}'],
+    [agent.dn, 'stsAgentPauseRule', 'suspend:risk'],
+    [agent.dn, 'stsAgentPauseCondition', 'never'],
+    [agent.dn, 'stsAgentDrill', '{"id":"x"}'],
+    [relation, 'stsDelegationOperation', 'faults.write'],
+    [relation, 'stsDelegationBackupApproverGroup', thief.dn],
     [relation, 'stsDelegationScope', 'faults.write'],
     [relation, 'stsDelegationStatus', 'suspended'],
     [relation, 'stsDelegationExpiresAt', '2099-06-01T00:00:00Z'],

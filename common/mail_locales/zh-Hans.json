@@ -179,6 +179,26 @@
       "subject": "已在 {{service}} 上解除限制保留",
       "text": "{{actor}} 为 {{user}} 解除了代理主机 {{host}} 上的限制保留。\n\n长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。\n",
       "html": "<p><strong>{{actor}}</strong> 为 <strong>{{user}}</strong> 解除了代理主机 <strong>{{host}}</strong> 上的限制保留。</p><p>长期批准予以保留。如果您未预期此消息，请联系管理您账户的人。</p>"
+    },
+    "agent-state": {
+      "subject": "{{service}} 上的一个代理状态已更改",
+      "text": "代理 {{agent}} 现在的状态为 {{state}}。原因：{{reason}}。\n",
+      "html": "<p>代理 <strong>{{agent}}</strong> 现在的状态为 <strong>{{state}}</strong>。原因：{{reason}}。</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "请您在 {{service}} 上担任一个代理的发起人",
+      "text": "代理 {{agent}} 的发起人已离开，现请您接任。请登录用户门户并打开“代理发起人”以接受或拒绝。在您接受之前，不会有任何更改。\n",
+      "html": "<p>代理 <strong>{{agent}}</strong> 的发起人已离开，现请您接任。请登录用户门户并打开“代理发起人”以接受或拒绝。在您接受之前，不会有任何更改。</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "{{service}} 上的一个代理没有发起人",
+      "text": "代理 {{agent}} 的发起人已离开，且尚未请任何人接任。请在该代理的页面上指定其他人。\n",
+      "html": "<p>代理 <strong>{{agent}}</strong> 的发起人已离开，且尚未请任何人接任。请在该代理的页面上指定其他人。</p>"
+    },
+    "agent-review-due": {
+      "subject": "{{service}} 上的一个代理需要审查",
+      "text": "代理 {{agent}} 及其委托需要审查。审查的到期日为 {{due}}。\n",
+      "html": "<p>代理 <strong>{{agent}}</strong> 及其委托需要审查。审查的到期日为 {{due}}。</p>"
     }
   },
   "layout": {

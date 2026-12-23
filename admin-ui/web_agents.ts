@@ -18,12 +18,14 @@
 // nothing, and is bundled for a browser because `web_pages.ts` imports it.
 // ---------------------------------------------------------------------------
 import WebKit = require('./web_kit');
+import GovernancePage = require('./web_agent_governance');
 
 type Json = any;
 
 const PAGE = '/admin/agents';
 
 const LIFECYCLES = ['pending', 'active', 'suspended', 'restricted',
+  'quarantined',
   'expired', 'revoked', 'terminated'];
 
 /**
@@ -183,7 +185,9 @@ class AgentsPage {
       (rows || '<tr><td colspan="8">' +
         t.html('consoleAgents.empty') + '</td></tr>') +
       '</tbody></table>';
-    return WebKit.frame(form + nav.head + table + nav.foot) +
+    return '<p><a href="/admin/agent-accountability">' +
+      t.html('consoleAgents.governance.recordHeading') + '</a></p>' +
+      WebKit.frame(form + nav.head + table + nav.foot) +
       (c.write ? AgentsPage.createForm(t) : '');
   }
 
@@ -216,9 +220,10 @@ class AgentsPage {
    * @param t - the translator
    * @param agent - the agent
    * @param c - the render context
+   * @param live - its live delegations
    * @returns the HTML
    */
-  static detail(t: Json, agent: Json, c: Json): string {
+  static detail(t: Json, agent: Json, c: Json, live: Json[] = []): string {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
@@ -257,11 +262,14 @@ class AgentsPage {
       '</tbody></table>';
     const back = '<p><a href="' + PAGE + '">' +
       t.html('console.nav.agents') + '</a></p>';
-    const records = AgentsPage.credentialTable(t, agent) +
+    const records = GovernancePage.table(t, agent) +
+      GovernancePage.trail(t, String(agent.id || '')) +
+      AgentsPage.credentialTable(t, agent) +
       AgentsPage.attestationTable(t, agent);
     return WebKit.frame(back + table + records) +
       (c.write ? AgentsPage.updateForm(t, agent) +
         AgentsPage.acts(t, agent) +
+        GovernancePage.forms(t, agent, live) +
         AgentsPage.credentialForms(t, agent) : '') +
       (c.security ? AgentsPage.policyForm(t, agent) : '');
   }
@@ -325,10 +333,14 @@ class AgentsPage {
         t.html('consoleAgents.activate')) +
       AgentsPage.form(id, 'suspend', reason,
         t.html('consoleAgents.suspend')) +
-      AgentsPage.form(id, 'resume', reason,
-        t.html('consoleAgents.resume')) +
-      AgentsPage.form(id, 'restrict', reason,
-        t.html('consoleAgents.restrict')) +
+      // Lifting a restriction is an act of its own, never a resume.
+      (agent.lifecycle === 'restricted' ?
+        AgentsPage.form(id, 'unrestrict', reason,
+          t.html('consoleAgents.unrestrict')) :
+        AgentsPage.form(id, 'resume', reason,
+          t.html('consoleAgents.resume')) +
+        AgentsPage.form(id, 'restrict', reason,
+          t.html('consoleAgents.restrict'))) +
       AgentsPage.form(id, 'expire', reason,
         t.html('consoleAgents.expire')) +
       AgentsPage.form(id, 'revoke', reason,
@@ -493,7 +505,7 @@ class AgentsPage {
     const v = view || {};
     const lead = WebKit.note(t.html('consoleAgents.lead'));
     if (v.agent) {
-      return lead + AgentsPage.detail(t, v.agent, c);
+      return lead + AgentsPage.detail(t, v.agent, c, v.liveDelegations || []);
     }
     if (v.found === false) {
       return lead + WebKit.note(t.html('consoleAgents.notFound'));

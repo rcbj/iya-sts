@@ -498,8 +498,8 @@ const GENERATORS = {
   // WHAT HAPPENS TO AN AI AGENT AND IS NO CAEP EVENT (#3028). Each says what
   // moved and never who moved it, or whose words the reason was.
   [STS_PREFIX + 'agent-status-changed']: agentEvent(function (v) {
-    const all = ['active', 'suspended', 'restricted', 'expired', 'revoked',
-                 'terminated'];
+    const all = ['active', 'suspended', 'restricted', 'quarantined',
+                 'expired', 'revoked', 'terminated'];
     const was = ['inactive'].concat(all).indexOf(v.previous_status) >= 0;
     return Object.assign({ current_status: oneOf(v.current_status, all) },
                          was ? { previous_status: v.previous_status } : {});

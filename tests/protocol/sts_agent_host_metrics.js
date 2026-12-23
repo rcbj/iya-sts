@@ -763,6 +763,7 @@ async function main() {
     overrides: { 'mail.transport': 'off',
       'oauth2.deviceAuthorization': true,
       'authzen.callerAuthentication': 'bearer' } });
+  await kit.classify(BASE);
   for (const who of [ALICE, BOB, CARA, DANA]) {
     await registry.ensurePerson(BASE, who, PASSWORD);
   }

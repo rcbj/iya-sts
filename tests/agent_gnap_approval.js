@@ -176,7 +176,8 @@ function surround() {
   // The files after this one in the process have the real ones back.
   const before = { deps: Object.assign({}, approvals.deps),
     standing: Object.assign({}, standing.deps), root: renewal.root,
-    ended: renewal.ended, mayIssue: issuance.mayIssue };
+    ended: renewal.ended, mayIssue: issuance.mayIssue,
+    mayAsk: issuance.mayAsk };
   state.rel = 'rel-gnap-' + Date.now();
   Object.assign(approvals.deps, {
     covers: function () {
@@ -210,6 +211,9 @@ function surround() {
   issuance.mayIssue = function () {
     return null;
   };
+  issuance.mayAsk = function () {
+    return null;
+  };
   log.debug('Leaving surround().');
   return function () {
     Object.assign(approvals.deps, before.deps);
@@ -217,6 +221,7 @@ function surround() {
     delete standing.noteError;
     Object.assign(renewal, { root: before.root, ended: before.ended });
     issuance.mayIssue = before.mayIssue;
+    issuance.mayAsk = before.mayAsk;
   };
 }
 
