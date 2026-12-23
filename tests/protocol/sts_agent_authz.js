@@ -323,8 +323,10 @@ async function uncovered() {
   }, function (r) {
     return r.json.decision === false;
   });
-  answered(await evaluate(world.a, { resource: API + '/x' }), false,
-    '2. a resource under the one it names');
+  answered(await evaluate(world.a, { resource: API + '/x' }), true,
+    '2. a resource beneath the one it names is covered');
+  answered(await evaluate(world.a, { resource: API + 'x' }), false,
+    '2. one that only begins with the same letters is not');
   answered(await evaluate(world.a, { operation: 'pay',
     named: { delegation: world.a.delegation.id } }), false,
   '2. naming the delegation does not widen it');

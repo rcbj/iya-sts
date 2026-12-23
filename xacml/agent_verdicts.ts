@@ -110,21 +110,33 @@ const UNKNOWN = 'STS-AGENT-0123';
  */
 const CODES: Record<string, Record<string, string>> = Object.freeze({
   'undelegated': { default: 'STS-AGENT-0398' },
-  'direction': { default: 'STS-AGENT-0072' },
-  'cycle': { default: 'STS-AGENT-0075' },
-  'expired': { default: 'STS-AGENT-0077' },
-  'no-expiry': { default: 'STS-AGENT-0078' },
-  'not-live': { default: 'STS-AGENT-0072' },
-  'depth': { default: 'STS-AGENT-0074' },
-  'named': { default: 'STS-AGENT-0076' },
+  'direction': { default: 'STS-AGENT-0072',
+    act: 'STS-AGENT-0439' },
+  'cycle': { default: 'STS-AGENT-0075',
+    act: 'STS-AGENT-0439' },
+  'expired': { default: 'STS-AGENT-0077',
+    act: 'STS-AGENT-0439' },
+  'no-expiry': { default: 'STS-AGENT-0078',
+    act: 'STS-AGENT-0439' },
+  'not-live': { default: 'STS-AGENT-0072',
+    act: 'STS-AGENT-0439' },
+  'depth': { default: 'STS-AGENT-0074',
+    act: 'STS-AGENT-0439' },
+  'named': { default: 'STS-AGENT-0076',
+    act: 'STS-AGENT-0439' },
   'approval-unknown': { default: 'STS-AGENT-0073' },
-  'widened': { default: 'STS-AGENT-0073' },
-  'standing': { default: 'STS-AGENT-0331' },
-  'scope-lost': { default: 'STS-AGENT-0079' },
-  'target-lost': { default: 'STS-AGENT-0416' },
+  'widened': { default: 'STS-AGENT-0073',
+    act: 'STS-AGENT-0439' },
+  'standing': { default: 'STS-AGENT-0331',
+    act: 'STS-AGENT-0439' },
+  'scope-lost': { default: 'STS-AGENT-0079',
+    act: 'STS-AGENT-0439' },
+  'target-lost': { default: 'STS-AGENT-0416',
+    act: 'STS-AGENT-0439' },
   'not-held': { default: 'STS-AGENT-0079', audience: 'STS-AGENT-0416',
                 resource: 'STS-AGENT-0416' },
-  'not-delegate': { default: 'STS-AGENT-0107', renew: 'STS-AGENT-0352' },
+  'not-delegate': { default: 'STS-AGENT-0107', renew: 'STS-AGENT-0352',
+                    act: 'STS-AGENT-0439' },
   'other-client': { default: 'STS-AGENT-0352' },
   'uncovered': { default: 'STS-AGENT-0106', act: 'STS-AGENT-0121',
                  renew: 'STS-AGENT-0352' },
@@ -140,6 +152,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
                      renew: 'STS-AGENT-0352' },
   'no-session': { default: 'STS-AGENT-0441' },
   'compromised': { default: 'STS-AGENT-0417', use: 'STS-AGENT-0417' },
+  'answerable': { default: UNKNOWN },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
                 renew: 'STS-AGENT-0352' },
   'risk-unknown': { default: 'STS-AGENT-0436' },
@@ -247,16 +260,30 @@ class AgentVerdicts {
     });
   }
 
+  // The operations and the resources of some questions.
+  private static acting(questions: Question[]): string[] {
+    const out: string[] = [];
+    questions.forEach(function (question) {
+      AgentVerdicts.values(question).forEach(function (one) {
+        if (one[0] === 'operation' || one[0] === 'resource') {
+          out.push(one[0] + ' ' + one[1]);
+        }
+      });
+    });
+    return out;
+  }
+
   /**
    * The boundary's request about some questions at once.
    *
    * @param action - what is asked
    * @param facts - what the registers say
    * @param questions - what it is asked about
+   * @param acting - the operations and resources of the whole ask
    * @returns the request
    */
-  private request(action: string, facts: Facts, questions: Question[]):
-      Json {
+  private request(action: string, facts: Facts, questions: Question[],
+      acting: string[]): Json {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.request(). " + action);
     const r = new AuthorizationRequest({ includeInResult: false });
@@ -278,6 +305,8 @@ class AgentVerdicts {
     env(FACT.BASIS, one(facts.basis));
     env(FACT.NOW, [new Date().toISOString()], TYPE.DATETIME);
     env(AGENT.GRANT, one(facts.grant));
+    env(AGENT.OWNER, one(facts.owner || undefined));
+    env(AGENT.SPONSOR, one(facts.sponsor || undefined));
     env(AGENT.PRINCIPAL, one(facts.principal));
     env(AGENT.PRINCIPAL_KIND, one(facts.principalKind));
     const chain = facts.chain;
@@ -300,6 +329,10 @@ class AgentVerdicts {
     env(FACT.COMPROMISED, one(facts.compromised), TYPE.BOOLEAN);
     env(AGENT.APPROVAL, one(facts.approval));
     env(AGENT.APPROVAL_KIND, one(facts.approvalKind));
+    env(FACT.APPROVED_FOR, facts.approvedFor ? AgentVerdicts.acting(
+      [{ operation: facts.approvedFor.operation,
+         resource: facts.approvedFor.resource }]) : []);
+    env(FACT.ACTING, acting);
     const session = facts.session;
     if (session) {
       const named = function (kind: string, value: string): string {
@@ -430,17 +463,18 @@ class AgentVerdicts {
    * @param action - what is asked
    * @param facts - what the registers say
    * @param questions - what it is asked about
+   * @param acting - the operations and resources of the whole ask
    * @returns the refusal, or null for a Permit
    */
-  private bounded(action: string, facts: Facts, questions: Question[]):
-      Refused | null {
+  private bounded(action: string, facts: Facts, questions: Question[],
+      acting: string[]): Refused | null {
     const { log } = this.deps;
     log.debug("Entering AgentVerdicts.bounded().");
     let answer: Json = null;
     try {
       this.built = this.built || boundary.build();
       answer = this.deps.pdp().evaluate(this.built,
-        this.request(action, facts, questions), {});
+        this.request(action, facts, questions, acting), {});
     } catch (e) {
       log.debug("Caught in AgentVerdicts.bounded(): " +
         ((e && (e as Error).message) || e));
@@ -509,12 +543,14 @@ class AgentVerdicts {
       }
       return sound;
     });
+    const acting = AgentVerdicts.acting(questions);
     const all = kept.length
-      ? this.bounded(asked.action, about.facts, kept) : null;
+      ? this.bounded(asked.action, about.facts, kept, acting) : null;
     if (all) {
       const only = kept.length === 1 ? all : null;
       kept = kept.filter((one) => {
-        const why = only || this.bounded(asked.action, about.facts, [one]);
+        const why = only || this.bounded(asked.action, about.facts, [one],
+          acting);
         if (why) {
           drop(one, why);
         }
@@ -525,10 +561,14 @@ class AgentVerdicts {
       kept = this.byRealm(asked.action, about.facts, kept, out,
         asked.policies || []);
     }
+    // What was approved is one thing: without it nothing else is issued.
+    const lost = about.facts.approvedFor ? out.dropped.filter(
+      (one) => one.question.operation !== undefined) : [];
+    kept = lost.length ? [] : kept;
     out.kept = kept;
     out.ok = kept.length > 0;
     if (!out.ok) {
-      const { reason, code, why } = out.dropped[0];
+      const { reason, code, why } = lost[0] || out.dropped[0];
       out.refused = { reason: reason, code: code, why: why };
     }
     log.debug("Leaving AgentVerdicts.ask(). " + out.kept.length + " kept.");
