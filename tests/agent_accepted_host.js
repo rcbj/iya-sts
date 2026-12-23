@@ -67,7 +67,8 @@ function admin() {
 
 function fresh() {
   log.debug('Entering fresh().');
-  const store = new hosts.constructor();
+  const store = new hosts.constructor(
+    hosts.constructor.localStores());
   log.debug('Leaving fresh().');
   return store;
 }

@@ -128,7 +128,7 @@ function person(username) {
   const caller = {
     username: username,
     sub: username,
-    realm: 'example',
+    realm: 'default',
     clientId: 'sts-user-portal',
     scopes: ['account:manage']
   };
@@ -208,7 +208,7 @@ function adminCaller() {
     name: 'admin',
     administrator: true,
     groups: [],
-    realm: 'example'
+    realm: 'default'
   };
   log.debug('Leaving adminCaller().');
   return caller;
@@ -228,7 +228,8 @@ function makeHost(store, name, owners, operators) {
 
 function freshStore() {
   log.debug('Entering freshStore().');
-  const store = new hosts.constructor();
+  const store = new hosts.constructor(
+    hosts.constructor.localStores());
   log.debug('Leaving freshStore().');
   return store;
 }
@@ -521,7 +522,7 @@ function rules(t) {
     '3j. an email is not authority, and a role name change is',
     JSON.stringify(mailed));
   const unnamed = call(post, opened.bag,
-    { username: '', sub: '', realm: 'example' },
+    { username: '', sub: '', realm: 'default' },
     { query: {}, body: { id: id, roles: ['reader'] } });
   t.check(opened.bag.status === 400 && opened.bag.code ===
     'STS-AGENT-0203' && unnamed && unnamed.errors &&

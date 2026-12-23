@@ -9,6 +9,8 @@
 // `/admin-api/agent-holds` (#3028, section 14). The part that does not
 // sit on the token endpoint.
 //
+//   * `GET /admin-api/agent-holds` — the realm's holds, held ones
+//     first. `?host=<id>` is one host's.
 //   * `POST /admin-api/agent-holds/place` — hold every agent acting
 //     for one user on one agent host.
 //   * `POST /admin-api/agent-holds/restore` — clear that hold after
@@ -18,9 +20,15 @@
 //   * `POST /admin-api/agent-holds/check` — whether this agent may
 //     proceed. A missing host is a refusal, not a pass.
 //
-// THE ACTOR is the administrator or operator who acted. Place and
-// restore pass that caller into the store. A name on the body,
-// including `actor`, is not recorded and is not the audit actor.
+// THE ACTOR is the administrator who acted. Place and restore pass
+// that caller into the store. A name on the body, including `actor`,
+// is not recorded and is not the audit actor.
+//
+// THE HOST AND THE USER ARE READ FROM THE SERVER. The host has to be
+// in this realm's register, and `hosts` on the body is not read: a
+// caller who supplied the list could name any host. The user has to be
+// a person in this realm's directory, because a hold on a name nobody
+// has holds nobody, and would answer that it did.
 //
 // A presented token without admin:write is refused here, in every
 // mode, with the sentence the agent register uses. The gate's scope
@@ -28,13 +36,10 @@
 // list, stays development's open API. It is not a 403. The store
 // still refuses the act when that request names no caller.
 //
-// This module registers nothing at load. `registerRoutes(app)` is
-// what a later composition-root change calls, after the management
-// API's gate. The paths are not in `models/api/management.tsp` yet,
-// so this slice does not mount them: a 200 on a path the response
-// model does not list is replaced with 500 once the gate is in front.
-// The notify hook is passed into the store. This module does not
-// require `ssf.ts` and it does not send mail.
+// The store is `common/agent_holds.ts`'s own instance, the one the
+// token endpoints check, and it mails the notice. `admin_api.ts`
+// spreads `ROUTES` behind the management API's gate. Loading this
+// module registers nothing.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -53,8 +58,10 @@ interface AgentHoldsApiDeps {
   audit: { audit(event: Json): unknown };
   realms: typeof realms;
   verifyOwnJws: typeof helpers.verifyOwnJws;
-  notify(notice: Json): void;
-  loadHolds(extra: Json): Json;
+  // The two registers and the directory, when a handler runs.
+  loadHolds(): Json;
+  loadHosts(): Json;
+  loadAgents(): Json;
 }
 
 interface Admitted {
@@ -68,6 +75,10 @@ const WRITE_CODE = 'STS-AGENT-0071';
 
 const NAME_HOST = 'Name the agent host.';
 
+const NO_USER = 'No such user.';
+
+const LIST_PATH = '/admin-api/agent-holds';
+
 const PLACE_PATH = '/admin-api/agent-holds/place';
 
 const RESTORE_PATH = '/admin-api/agent-holds/restore';
@@ -78,26 +89,29 @@ const CHECK_PATH = '/admin-api/agent-holds/check';
  * Place, restore and check for a restriction hold (#3028).
  */
 class AgentHoldsApi {
-  private readonly holds: Json;
-
   /**
-   * Builds the module from its dependencies. The notify hook is
-   * handed to the store, which calls it after a successful place or
-   * restore.
+   * Builds the module from its dependencies.
    *
-   * @param deps - the logger, the parsers, audit, and the store
+   * @param deps - the logger, the parsers, audit, and the loaders
    */
   constructor(private readonly deps: AgentHoldsApiDeps) {
     deps.log.debug("Entering AgentHoldsApi.constructor().");
-    this.holds = deps.loadHolds({ notify: deps.notify });
     deps.log.debug("Leaving AgentHoldsApi.constructor().");
   }
 
   /**
-   * Returns the dependencies built from this module's own imports.
+   * Builds the route table for the installed instance.
    *
-   * The hold store is required when the instance is built, not at
-   * load. The hook logs. It does not send mail and it does not throw.
+   * @param instance - the instance installed
+   */
+  static wire(instance: AgentHoldsApi): void {
+    helpers.log.debug("Entering AgentHoldsApi.wire().");
+    routes = instance.buildRoutes();
+    helpers.log.debug("Leaving AgentHoldsApi.wire().");
+  }
+
+  /**
+   * Returns the dependencies built from this module's own imports.
    *
    * @returns the default dependency set
    */
@@ -111,26 +125,14 @@ class AgentHoldsApi {
       audit: audit,
       realms: realms,
       verifyOwnJws: helpers.verifyOwnJws,
-      notify: function (notice: Json): void {
-        try {
-          const hold = notice && notice.hold;
-          const user = hold && hold.userId ? String(hold.userId) : '';
-          const actor = notice && notice.actor ?
-            String(notice.actor) : '';
-          const kind = notice && notice.kind ? String(notice.kind) : '';
-          helpers.log.info('Notifying the user ' + user +
-            ' and an administrator of ' + kind + ' by ' + actor + '.');
-        } catch (e) {
-          // The hold is already stored. This hook sends no mail.
-          helpers.log.debug("Caught in agent hold notify(): " +
-            ((e && (e as Error).message) || e));
-        }
+      loadHolds: function (): Json {
+        return require('../common/agent_holds');
       },
-      loadHolds: function (extra: Json): Json {
-        const mod = require('../common/agent_holds');
-        const Store = mod.constructor;
-        const given = extra || {};
-        return new Store({ notify: given.notify });
+      loadHosts: function (): Json {
+        return require('../common/agent_hosts');
+      },
+      loadAgents: function (): Json {
+        return require('../common/agents');
       }
     };
   }
@@ -420,6 +422,60 @@ class AgentHoldsApi {
   }
 
   /**
+   * The host a body or a hold names, as the store's list: that host
+   * when this realm's register holds it, and nothing otherwise.
+   *
+   * @param hostId - the id
+   * @returns the list the store matches the id against
+   */
+  hostList(hostId: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.hostList().");
+    const id = typeof hostId === 'string' ? hostId.trim().toLowerCase()
+      : '';
+    const got = id ? this.deps.loadHosts().get(id) : null;
+    const out = got && got.ok === true ? [{ id: got.host.id }] : [];
+    log.debug("Leaving AgentHoldsApi.hostList(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Places a hold on a person this realm's directory holds. A body
+   * that names no user is the store's refusal.
+   *
+   * @param body - the parsed body
+   * @param actor - the caller, or empty
+   * @returns the store's answer, or the refusal
+   */
+  askPlace(body: Json, actor: string): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentHoldsApi.askPlace().");
+    const asked = typeof body.userId === 'string' ? body.userId.trim()
+      : '';
+    let userId = '';
+    if (asked) {
+      const found = this.deps.loadAgents().person(asked);
+      userId = found && found.kind === 'person' ? String(found.dn) : '';
+      if (!userId) {
+        const refused = { ok: false, errors: [NO_USER] };
+        codes.mark(refused, 'STS-AGENT-0312');
+        log.debug("Leaving AgentHoldsApi.askPlace(). Nobody.");
+        return refused;
+      }
+    }
+    const result = this.deps.loadHolds().place({
+      userId: userId,
+      hostId: body.hostId,
+      hosts: this.hostList(body.hostId),
+      agentId: body.agentId,
+      agentIds: body.agentIds,
+      standingApprovalIds: body.standingApprovalIds
+    }, actor);
+    log.debug("Leaving AgentHoldsApi.askPlace().");
+    return result;
+  }
+
+  /**
    * Runs place, restore or check. The caller argument is the actor
    * for the two writes. Check does not take one.
    *
@@ -431,16 +487,50 @@ class AgentHoldsApi {
   ask(action: string, body: Json, actor: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.ask().");
+    const holds = this.deps.loadHolds();
     let result: Json = null;
     if (action === 'place') {
-      result = this.holds.place(body, actor);
+      result = this.askPlace(body, actor);
     } else if (action === 'restore') {
-      result = this.holds.restore(body, actor);
+      const held = holds.get(body.holdId);
+      result = held && held.ok !== true ? held : holds.restore({
+        holdId: body.holdId,
+        hosts: this.hostList(held && held.hold.hostId)
+      }, actor);
     } else {
-      result = this.holds.check(body);
+      result = holds.check({
+        agentId: body.agentId,
+        userId: body.userId,
+        holdId: body.holdId,
+        hostId: body.hostId,
+        hosts: this.hostList(body.hostId)
+      });
     }
     log.debug("Leaving AgentHoldsApi.ask().");
     return result;
+  }
+
+  /**
+   * Lists the realm's holds, or one host's with `?host=`.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param next - the fault boundary
+   */
+  list(req: Json, res: Json, next: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.list().");
+    try {
+      const host = (req.query || {}).host;
+      this.sendJson(res, HttpStatus.OK, this.deps.loadHolds()
+        .list(typeof host === 'string' ? host : ''));
+      log.debug("Leaving AgentHoldsApi.list().");
+    } catch (e) {
+      // A throw is the fault boundary's failure, not a hold refusal.
+      log.debug("Caught in AgentHoldsApi.list(): " +
+        ((e && (e as Error).message) || e));
+      next(e);
+    }
   }
 
   /**
@@ -461,7 +551,8 @@ class AgentHoldsApi {
         log.debug("Leaving AgentHoldsApi.perform(). No admin:write.");
         return;
       }
-      const body = this.deps.parseBody(req) || {};
+      const parsed = this.deps.parseBody(req);
+      const body = parsed && typeof parsed === 'object' ? parsed : {};
       const result = this.ask(action, body, admitted.actor);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
@@ -526,30 +617,55 @@ class AgentHoldsApi {
   }
 
   /**
-   * Mounts the three routes. The caller has to do this after the
-   * management API's gate. Loading this module does not.
+   * Builds the operations' route table.
    *
-   * @param app - the express application
+   * @returns the route rows
    */
-  registerRoutes(app: Json): void {
+  buildRoutes(): Json[] {
     const { log } = this.deps;
     const self = this;
-    log.debug("Entering AgentHoldsApi.registerRoutes().");
-    app.post(PLACE_PATH, function (req: Json, res: Json,
-        next: Json): void {
-      self.place(req, res, next);
-    });
-    app.post(RESTORE_PATH, function (req: Json, res: Json,
-        next: Json): void {
-      self.restore(req, res, next);
-    });
-    app.post(CHECK_PATH, function (req: Json, res: Json,
-        next: Json): void {
-      self.check(req, res, next);
-    });
-    log.debug("Leaving AgentHoldsApi.registerRoutes().");
+    log.debug("Entering AgentHoldsApi.buildRoutes().");
+    const table: Json[] = [
+      { method: 'GET', path: LIST_PATH,
+        tag: 'Directory', operationId: 'getAgentHolds',
+        mirrors: 'GET /admin/agent-holds',
+        parameters: [
+          { name: 'host', in: 'query', required: false,
+            schema: { type: 'string', maxLength: 128 },
+            description: 'One agent host\'s holds. Empty is every ' +
+              'host\'s.' }
+        ],
+        handler: function (req: Json, res: Json, next: Json): void {
+          self.list(req, res, next);
+        } },
+      { method: 'POST', path: PLACE_PATH,
+        tag: 'Directory', operationId: 'placeAgentHold',
+        mirrors: 'POST /admin/agent-holds/place',
+        handlerOwnsBody: true,
+        handler: function (req: Json, res: Json, next: Json): void {
+          self.place(req, res, next);
+        } },
+      { method: 'POST', path: RESTORE_PATH,
+        tag: 'Directory', operationId: 'restoreAgentHold',
+        mirrors: 'POST /admin/agent-holds/restore',
+        handlerOwnsBody: true,
+        handler: function (req: Json, res: Json, next: Json): void {
+          self.restore(req, res, next);
+        } },
+      { method: 'POST', path: CHECK_PATH,
+        tag: 'Directory', operationId: 'checkAgentHold',
+        mirrors: 'POST /admin/agent-holds/check',
+        handlerOwnsBody: true,
+        handler: function (req: Json, res: Json, next: Json): void {
+          self.check(req, res, next);
+        } }
+    ];
+    log.debug("Leaving AgentHoldsApi.buildRoutes().");
+    return table;
   }
 }
+
+let routes: Json[] = [];
 
 const slot = new InstanceSlot<AgentHoldsApi>(
   'mgmt-api/agent_holds_api',
@@ -559,7 +675,7 @@ const slot = new InstanceSlot<AgentHoldsApi>(
     helpers.log.debug("Leaving AgentHoldsApi.build().");
     return instance;
   },
-  null,
+  AgentHoldsApi.wire,
   helpers.log);
 
 slot.buildNowUnlessDeferred();
@@ -567,7 +683,7 @@ slot.buildNowUnlessDeferred();
 /**
  * Restriction holds on `/admin-api` (#3028, section 14).
  *
- * `registerRoutes` is not called from `common/protocol_stack.ts`.
+ * `admin_api.ts` spreads `ROUTES` behind its gate.
  *
  * @namespace
  */
@@ -584,9 +700,10 @@ export = {
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
   },
-  registerRoutes: function (app: Json): void {
-    helpers.log.debug("Entering registerRoutes().");
-    slot.get().registerRoutes(app);
-    helpers.log.debug("Leaving registerRoutes().");
+  get ROUTES(): Json[] {
+    helpers.log.debug("Entering ROUTES().");
+    slot.get();
+    helpers.log.debug("Leaving ROUTES().");
+    return routes;
   }
 };

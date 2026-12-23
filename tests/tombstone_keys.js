@@ -50,6 +50,8 @@ const QUIET = { debug: function () {}, info: function () {},
 // something (a person, a client, a certificate) is not one, whatever else is
 // in it: the thing can be removed and made again.
 const KEYS = {
+  'agents.evidence': 'a random id per offer',
+  'agents.hosts': 'a random UUID per host',
   'authn.accountSets': 'a random id per browser',
   'authn.sessions': 'a random session id',
   'cells.deliveries': 'a random id per delivery',

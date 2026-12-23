@@ -88,6 +88,7 @@ more than one family needs it, not because it felt general.
 | `own_members.ts` | **A NAME A CALLER CHOSE READS AN OWN MEMBER, NEVER AN INHERITED ONE (2026-11-12).** `has(node, key)` (an own member, or digits below an array's length — #1664's `ownStep()`, moved here), `read(node, key)` (that member or `undefined`) and `put(node, key, value)` (an own data member, `__proto__` included, never the prototype). Every lookup of a name from a request, an RFC 9396 detail, an AuthZEN request, a policy or a stored row in a plain-object table in `xacml/`, `authzen/` and `oauth-oidc/authorization_details.ts` goes through it; `xacml/CLAUDE.md` lists them. A leaf over `helpers`. `tests/own_members.js`. |
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. |
+| `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
 
 **`config_file.js` is new with the 2026-08-23 reorganisation and it exists
@@ -20020,3 +20021,44 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## `agent_store.ts`: THE AGENT REGISTERS' ROWS, SHARED (#3028, 2026-12-23)
+
+**Hosts, holds and evidence links were a Map in one process each.** A host
+made in one request worker did not exist in the next, and a hold stopped an
+agent in one of them. `AgentStore.shared()` is `realms.map()` with
+`mergeOnApply`: per realm, sealed, persisted, held whole in every process and
+covered by the cluster's barriers. An `ou=` container was the other choice
+(`ou=agents`, `ou=delegations`); it costs schema and a directory search, and
+none of these is an identity.
+
+**To move a register onto it:**
+
+1. Declare the store ONCE, at module load, with its options in a constant:
+   `persist`, `indexBy`, `mergeRow`, and `tombstone` for a random key or
+   `expiresAt` for a row that dies.
+2. **Require the module in `protocol_stack.ts`, beside the agent register.**
+   A store first declared by a request is declared after persistence has
+   restored, so its rows are not there after a restart, and nothing says so.
+   `tests/agent_hosts_nodes.js` G holds it.
+3. Write through `put()` and `change()` only. A row edited in place is not
+   journalled.
+4. Give every lookup a request makes an index key, and use `keys()`. `all()`
+   is for a list an administrator asks for and for making room.
+5. Write `mergeRow` as a rule about the row: per-field revisions (a host),
+   the marks a restore saw (a hold), a one-way flag (a link). It is the same
+   from either side and settles after one; `settles()` in
+   `tests/agent_hosts_nodes.js` checks that.
+6. A value that may be used once is claimed with
+   `cluster_claims.claim()`. A flag on the row is not a claim: two nodes
+   can both read it unset.
+7. Classify the handle in `persistence/tiers.js`, and a tombstoned one in
+   `tests/tombstone_keys.js`.
+8. Take the store as a dependency that defaults to the shared one, and give
+   tests `localStore()`. Two instances over one local store are two
+   processes.
+
+**A hold is a set of marks and not a flag.** Each place adds a random mark
+and a restore lifts the marks it saw, so a restore on one node cannot lift a
+hold another node was placing. **At its cap a realm refuses a hold rather
+than lift one**; only cleared holds make room.

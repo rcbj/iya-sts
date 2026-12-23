@@ -29,29 +29,38 @@
 // object while authenticated is not true is refused and not counted.
 // Authenticating the host registers no agent and issues no token.
 //
+// EVERY PROCESS SEES THE SAME HOSTS. The hosts and their sessions are
+// two `AgentStore`s (`common/agent_store.ts`): one row a host, one row
+// a session, in the ambient realm, kept across a restart. A session is
+// a row of its own because two nodes open them at once, and because an
+// open must not rewrite the host an owner is changing. The realm is
+// never the caller's to name.
+//
 // THE CLIENT ID IS AN INDEX. hostForClient returns the host id only
 // when exactly one host stores that exact client id. None, or two,
-// is ''. An empty client id is ''. create, update and delete keep
-// the index. The lookup does not walk the hosts, does not open a
-// session and does not resolve the client id under ou=agents.
+// is ''. An empty client id is ''. The lookup does not walk the hosts,
+// does not open a session and does not resolve the client id under
+// ou=agents.
 //
-// COUNTERS LIVE ON THE HOST RECORD. live is the sessions still open.
+// COUNTERS ARE THE SESSION ROWS. live is the sessions still open.
 // unique is every session id this host has counted, including one
 // whose session has ended. A repeat of an id does not increase
 // unique. A second id increases live. Ending a session decreases
 // live and leaves unique. A client id is not a session and is not
 // counted. At 1000 live sessions a new open is refused; ending one
-// frees the slot, and an open after the ended ids have left the live
-// set succeeds. Ended ids stay in the unique set until that set
+// frees the slot, and so does a session opened more than a day ago: the
+// oldest such one is ended, so a gateway that never says a session is
+// over does not close its own host. Ended ids stay in the unique set until that set
 // exceeds 5000, and then the oldest ended id is dropped. A live id
-// is not dropped to make room. Nothing at module scope is a map.
-// STS-AGENT-0245 through STS-AGENT-0259 are marked here and are not
-// in the error-code table yet.
+// is not dropped to make room. A realm holds at most 1000 hosts, and an
+// administrator deletes one to make room.
 // ---------------------------------------------------------------------------
 
 import nodeCrypto = require('crypto');
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
+import realms = require('./realms');
+import AgentStore = require('./agent_store');
 
 const NAME_HOST = 'Name the host.';
 
@@ -104,6 +113,14 @@ const LIVE_CAP = 1000;
 
 const UNIQUE_CAP = 5000;
 
+const HOST_CAP = 1000;
+
+/** A live session older than this gives up its slot at the cap. */
+const STALE_MS = 24 * 60 * 60 * 1000;
+
+const HOSTS_FULL = 'This realm already has ' + HOST_CAP +
+  ' agent hosts.';
+
 const TOO_MANY_OWNERS = 'Name at most ' + LIST_CAP + ' owners.';
 
 const TOO_MANY_OPERATORS = 'Name at most ' + LIST_CAP + ' operators.';
@@ -132,6 +149,11 @@ interface HostCodes {
 interface HostDeps {
   log: HostLog;
   errorCodes: HostCodes;
+  /** The ambient realm, which the caller cannot name. */
+  realm(): string;
+  now(): number;
+  hosts: AgentStore<HostRow>;
+  sessions: AgentStore<SessionRow>;
 }
 
 interface Caller {
@@ -152,9 +174,16 @@ interface HostRow {
   clientId: string;
   spiffeIds: string[];
   realm: string;
-  liveIds: string[];
-  endedIds: string[];
-  uniqueIds: string[];
+  /** How many times each field was written, which is what merges. */
+  revs: Record<string, number>;
+}
+
+interface SessionRow {
+  host: string;
+  id: string;
+  live: boolean;
+  opened: number;
+  rev: number;
 }
 
 interface HostView {
@@ -241,10 +270,77 @@ interface Role {
   operator: boolean;
 }
 
+/** The fields an update changes, each merged by its own write count. */
+const FIELDS = ['displayName', 'owners', 'operators', 'roles',
+  'spiffeIds', 'clientId'];
+
 /**
- * The agent hosts of one process (#3028).
+ * What two processes' copies of one host become: field by field, the
+ * one written more often. An owner list is never empty, so no merge
+ * leaves a host with no owner.
  *
- * Each instance has its own records. A session id is counted on the
+ * @param mine - this process's copy
+ * @param theirs - the other's
+ * @returns the host
+ */
+function mergeHost(mine: HostRow, theirs: HostRow): HostRow {
+  helpers.log.debug("Entering mergeHost().");
+  const out = Object.assign({}, mine, { revs: {} }) as HostRow;
+  const target = out as unknown as Record<string, unknown>;
+  FIELDS.forEach(function (name) {
+    const one = AgentStore.later(
+      { rev: mine.revs[name],
+        value: (mine as unknown as Record<string, unknown>)[name] },
+      { rev: theirs.revs[name],
+        value: (theirs as unknown as Record<string, unknown>)[name] });
+    target[name] = one.value;
+    out.revs[name] = one.rev;
+  });
+  helpers.log.debug("Leaving mergeHost().");
+  return out;
+}
+
+const HOST_ROWS = {
+  persist: 'agents.hosts',
+  // The id is random and never reused, so a deleted host stays deleted
+  // when another node was changing it.
+  tombstone: true,
+  indexBy: function (row: HostRow): string[] {
+    return row.clientId ? ['client:' + row.clientId] : [];
+  },
+  mergeRow: mergeHost
+};
+
+const SESSION_ROWS = {
+  persist: 'agents.hostSessions',
+  indexBy: function (row: SessionRow): string[] {
+    return [(row.live ? 'live:' : 'ended:') + row.host];
+  },
+  // The later write; at a tie, the one that ended it.
+  mergeRow: function (mine: SessionRow, theirs: SessionRow): SessionRow {
+    helpers.log.debug("Entering mergeSession().");
+    let out = mine;
+    if (mine.rev !== theirs.rev) {
+      out = mine.rev > theirs.rev ? mine : theirs;
+    } else if (mine.live !== theirs.live) {
+      out = mine.live ? theirs : mine;
+    } else {
+      out = mine.opened >= theirs.opened ? mine : theirs;
+    }
+    helpers.log.debug("Leaving mergeSession().");
+    return out;
+  }
+};
+
+const sharedHosts = AgentStore.shared<HostRow>(HOST_ROWS);
+
+const sharedSessions = AgentStore.shared<SessionRow>(SESSION_ROWS);
+
+/**
+ * The agent hosts of a trust realm (#3028).
+ *
+ * Every instance reads the rows all processes share, unless a test
+ * gives it stores of its own. A session id is counted on the
  * host it was opened against and on no other.
  */
 class AgentHosts {
@@ -257,28 +353,31 @@ class AgentHosts {
   /** Owners, operators, roles or SPIFFE IDs on one host. */
   static readonly LIST_CAP = LIST_CAP;
 
-  private readonly rows = new Map<string, HostRow>();
+  /** Hosts in one realm. An administrator deletes one to make room. */
+  static readonly HOST_CAP = HOST_CAP;
 
-  /** Client id to the host ids that store it. Not a walk. */
-  private readonly byClient = new Map<string, string[]>();
+  /** The two stores' options, for a test that builds local ones. */
+  static readonly HOST_ROWS = HOST_ROWS;
+
+  static readonly SESSION_ROWS = SESSION_ROWS;
 
   private readonly deps: HostDeps;
 
   /**
-   * Builds a store. Each instance has its own hosts.
+   * Builds a register over the shared rows, or over the stores given.
    *
-   * @param deps - the logger and the error-code table; omitted uses
-   *   this module's own
+   * @param deps - any of the dependencies; an omitted one is this
+   *   module's own
    */
-  constructor(deps?: HostDeps) {
-    const resolved = deps || AgentHosts.defaultDeps();
+  constructor(deps?: Partial<HostDeps>) {
+    const resolved = Object.assign(AgentHosts.defaultDeps(), deps || {});
     this.deps = resolved;
     resolved.log.debug("Entering AgentHosts.constructor().");
     resolved.log.debug("Leaving AgentHosts.constructor().");
   }
 
   /**
-   * The logger and the error-code table this module was written with.
+   * The logger, the codes, the ambient realm and the shared rows.
    *
    * @returns the default dependencies
    */
@@ -287,8 +386,65 @@ class AgentHosts {
     helpers.log.debug("Leaving AgentHosts.defaultDeps().");
     return {
       log: helpers.log,
-      errorCodes: errorCodes
+      errorCodes: errorCodes,
+      realm: function (): string {
+        return String(realms.currentId());
+      },
+      now: function (): number {
+        return Date.now();
+      },
+      hosts: sharedHosts,
+      sessions: sharedSessions
     };
+  }
+
+  /**
+   * One deps set whose rows are its own, for a test.
+   *
+   * @returns stores no other instance sees
+   */
+  static localStores(): Pick<HostDeps, 'hosts' | 'sessions'> {
+    helpers.log.debug("Entering AgentHosts.localStores().");
+    helpers.log.debug("Leaving AgentHosts.localStores().");
+    return {
+      hosts: AgentStore.local<HostRow>(HOST_ROWS),
+      sessions: AgentStore.local<SessionRow>(SESSION_ROWS)
+    };
+  }
+
+  /**
+   * The key of one session's row.
+   *
+   * @param hostId - the host
+   * @param sessionId - the session
+   * @returns the key
+   */
+  private sessionKey(hostId: string, sessionId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.sessionKey().");
+    log.debug("Leaving AgentHosts.sessionKey().");
+    return hostId + ' ' + sessionId;
+  }
+
+  /**
+   * How many of a host's sessions are live, and how many have ended.
+   *
+   * @param hostId - the host
+   * @returns the two counts, and the oldest ended id
+   */
+  private countsOf(hostId: string):
+      { live: number, ended: number, oldest: string } {
+    const { log, sessions } = this.deps;
+    log.debug("Entering AgentHosts.countsOf().");
+    const ended = sessions.keys('ended:' + hostId);
+    const first = ended.length ? sessions.get(ended[0]) : null;
+    const out = {
+      live: sessions.keys('live:' + hostId).length,
+      ended: ended.length,
+      oldest: first ? first.id : ''
+    };
+    log.debug("Leaving AgentHosts.countsOf().");
+    return out;
   }
 
   /**
@@ -564,8 +720,8 @@ class AgentHosts {
   }
 
   /**
-   * The host a caller is allowed to see. The session lists stay on
-   * the record. The counters are the lengths of those lists.
+   * The host a caller is allowed to see, with its counters. The
+   * session ids are not in it.
    *
    * @param row - the stored host
    * @returns a copy
@@ -573,6 +729,7 @@ class AgentHosts {
   private view(row: HostRow): HostView {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.view().");
+    const counts = this.countsOf(row.id);
     const out = {
       id: row.id,
       displayName: row.displayName,
@@ -582,8 +739,8 @@ class AgentHosts {
       clientId: row.clientId,
       spiffeIds: row.spiffeIds.slice(),
       realm: row.realm,
-      live: row.liveIds.length,
-      unique: row.uniqueIds.length
+      live: counts.live,
+      unique: counts.live + counts.ended
     };
     log.debug("Leaving AgentHosts.view().");
     return out;
@@ -598,14 +755,14 @@ class AgentHosts {
   private reportOf(row: HostRow): HostReport {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.reportOf().");
-    const oldest = row.endedIds.length ? row.endedIds[0] : '';
+    const counts = this.countsOf(row.id);
     const out = {
       id: row.id,
       displayName: row.displayName,
-      live: row.liveIds.length,
-      unique: row.uniqueIds.length,
-      ended: row.endedIds.length,
-      oldestEnded: oldest,
+      live: counts.live,
+      unique: counts.live + counts.ended,
+      ended: counts.ended,
+      oldestEnded: counts.oldest,
       clientId: row.clientId,
       realm: row.realm
     };
@@ -721,26 +878,53 @@ class AgentHosts {
   }
 
   /**
-   * Drops the oldest ended session id from the unique set. A live id
-   * is not in the ended list, so it is not dropped.
+   * Ends the live session opened longest ago, when that was more than
+   * a day ago, so a full host is not full forever.
    *
    * @param row - the host
-   * @returns whether an ended id was dropped
+   * @returns whether a slot was freed
    */
-  private dropOldestEnded(row: HostRow): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.dropOldestEnded().");
-    const oldest = row.endedIds.shift();
-    if (!oldest) {
-      log.debug("Leaving AgentHosts.dropOldestEnded(). None.");
+  private endStale(row: HostRow): boolean {
+    const { log, sessions, now } = this.deps;
+    log.debug("Entering AgentHosts.endStale().");
+    let oldest: SessionRow | null = null;
+    sessions.keys('live:' + row.id).forEach(function (key) {
+      const one = sessions.get(key);
+      if (one && (!oldest || one.opened < oldest.opened)) {
+        oldest = one;
+      }
+    });
+    const found = oldest as SessionRow | null;
+    if (!found || found.opened > now() - STALE_MS) {
+      log.debug("Leaving AgentHosts.endStale(). None.");
       return false;
     }
-    const at = row.uniqueIds.indexOf(oldest);
-    if (at >= 0) {
-      row.uniqueIds.splice(at, 1);
-    }
-    log.debug("Leaving AgentHosts.dropOldestEnded(). Dropped.");
+    this.markSession(row.id, found.id, false);
+    log.debug("Leaving AgentHosts.endStale(). Ended one.");
     return true;
+  }
+
+  /**
+   * Writes one session as live or ended.
+   *
+   * @param hostId - the host
+   * @param sessionId - the session
+   * @param live - whether it is open
+   */
+  private markSession(hostId: string, sessionId: string,
+      live: boolean): void {
+    const { log, sessions, now } = this.deps;
+    log.debug("Entering AgentHosts.markSession().");
+    const key = this.sessionKey(hostId, sessionId);
+    const held = sessions.get(key);
+    sessions.put(key, {
+      host: hostId,
+      id: sessionId,
+      live: live,
+      opened: live || !held ? now() : held.opened,
+      rev: (held ? held.rev : 0) + 1
+    });
+    log.debug("Leaving AgentHosts.markSession().");
   }
 
   /**
@@ -755,51 +939,37 @@ class AgentHosts {
    * @returns the open result, or a refusal
    */
   private admit(row: HostRow, sessionId: string): OpenOk | Refused {
-    const { log } = this.deps;
+    const { log, sessions } = this.deps;
     log.debug("Entering AgentHosts.admit().");
-    const liveAt = row.liveIds.indexOf(sessionId);
-    if (liveAt >= 0) {
-      const again: OpenOk = {
-        ok: true,
-        host: this.view(row),
-        session: { id: sessionId, live: true }
-      };
-      log.debug("Leaving AgentHosts.admit(). Repeat.");
-      return again;
-    }
-    if (row.liveIds.length >= LIVE_CAP) {
-      const refused = this.refuse('STS-AGENT-0259', LIVE_FULL);
-      log.debug("Leaving AgentHosts.admit(). Live cap.");
-      return refused;
-    }
-    const known = row.uniqueIds.indexOf(sessionId) >= 0;
-    if (!known) {
-      row.uniqueIds.push(sessionId);
-      while (row.uniqueIds.length > UNIQUE_CAP) {
-        if (!this.dropOldestEnded(row)) {
-          break;
-        }
+    const held = sessions.get(this.sessionKey(row.id, sessionId));
+    if (!held || !held.live) {
+      if (sessions.keys('live:' + row.id).length >= LIVE_CAP &&
+          !this.endStale(row)) {
+        const refused = this.refuse('STS-AGENT-0259', LIVE_FULL);
+        log.debug("Leaving AgentHosts.admit(). Live cap.");
+        return refused;
       }
-    } else {
-      const endedAt = row.endedIds.indexOf(sessionId);
-      if (endedAt >= 0) {
-        row.endedIds.splice(endedAt, 1);
-      }
+      this.markSession(row.id, sessionId, true);
+      const ended = sessions.keys('ended:' + row.id);
+      const over = sessions.keys('live:' + row.id).length +
+        ended.length - UNIQUE_CAP;
+      ended.slice(0, over > 0 ? over : 0).forEach(function (key) {
+        sessions.remove(key);
+      });
     }
-    row.liveIds.push(sessionId);
     const opened: OpenOk = {
       ok: true,
       host: this.view(row),
       session: { id: sessionId, live: true }
     };
-    log.debug("Leaving AgentHosts.admit(). Opened.");
+    log.debug("Leaving AgentHosts.admit().");
     return opened;
   }
 
   /**
    * Creates a host. The id is chosen here. The body does not choose
    * it, and a session id on the body does not open a session. The
-   * realm is the caller's, not the body's.
+   * realm is the ambient one, not the caller's and not the body's.
    *
    * @param callerIn - the server's subject
    * @param bodyIn - displayName, owners, and the optional
@@ -885,6 +1055,15 @@ class AgentHosts {
         return refused;
       }
     }
+    if (this.deps.hosts.size() >= HOST_CAP) {
+      const refused = this.refuse('STS-AGENT-0310', HOSTS_FULL);
+      log.debug("Leaving AgentHosts.create(). Full.");
+      return refused;
+    }
+    const revs: Record<string, number> = {};
+    FIELDS.forEach(function (name) {
+      revs[name] = 1;
+    });
     const row: HostRow = {
       id: nodeCrypto.randomUUID(),
       displayName: displayName,
@@ -893,13 +1072,10 @@ class AgentHosts {
       roles: roles,
       clientId: clientId,
       spiffeIds: spiffeIds,
-      realm: caller.realm,
-      liveIds: [],
-      endedIds: [],
-      uniqueIds: []
+      realm: this.deps.realm(),
+      revs: revs
     };
-    this.rows.set(row.id, row);
-    this.rememberClient(row.clientId, row.id);
+    this.deps.hosts.put(row.id, row);
     const out = { ok: true as const, host: this.view(row) };
     log.debug("Leaving AgentHosts.create().");
     return out;
@@ -928,14 +1104,18 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.delete(). Not an administrator.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.delete(). Missing.");
       return refused;
     }
-    this.forgetClient(row.clientId, id);
-    this.rows.delete(id);
+    const { hosts, sessions } = this.deps;
+    hosts.remove(id);
+    sessions.keys('live:' + id).concat(sessions.keys('ended:' + id))
+      .forEach(function (key) {
+        sessions.remove(key);
+      });
     log.debug("Leaving AgentHosts.delete().");
     return { ok: true, id: id };
   }
@@ -955,7 +1135,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.get(). No id.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.get(). Missing.");
@@ -983,9 +1163,9 @@ class AgentHosts {
     const key = this.text(clientId);
     let found = '';
     if (key) {
-      const hits = this.byClient.get(key);
-      if (hits && hits.length === 1) {
-        const row = this.rows.get(hits[0]);
+      const hits = this.deps.hosts.keys('client:' + key);
+      if (hits.length === 1) {
+        const row = this.deps.hosts.get(hits[0]);
         if (row && row.clientId === key) {
           found = row.id;
         }
@@ -993,54 +1173,6 @@ class AgentHosts {
     }
     log.debug("Leaving AgentHosts.hostForClient().");
     return found;
-  }
-
-  /**
-   * Records one host under its client id. An empty client id is
-   * not a key. The same host is not recorded twice.
-   *
-   * @param clientId - the stored client id, already trimmed
-   * @param hostId - the host
-   */
-  private rememberClient(clientId: string, hostId: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.rememberClient().");
-    if (clientId) {
-      let ids = this.byClient.get(clientId);
-      if (!ids) {
-        ids = [];
-        this.byClient.set(clientId, ids);
-      }
-      if (ids.indexOf(hostId) < 0) {
-        ids.push(hostId);
-      }
-    }
-    log.debug("Leaving AgentHosts.rememberClient().");
-  }
-
-  /**
-   * Drops one host from its client id. The key goes when no host
-   * remains. An empty client id is not a key.
-   *
-   * @param clientId - the client id the host stored
-   * @param hostId - the host
-   */
-  private forgetClient(clientId: string, hostId: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.forgetClient().");
-    if (clientId) {
-      const ids = this.byClient.get(clientId);
-      if (ids) {
-        const at = ids.indexOf(hostId);
-        if (at >= 0) {
-          ids.splice(at, 1);
-        }
-        if (!ids.length) {
-          this.byClient.delete(clientId);
-        }
-      }
-    }
-    log.debug("Leaving AgentHosts.forgetClient().");
   }
 
   /**
@@ -1064,7 +1196,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.update(). No id.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.update(). Missing.");
@@ -1166,26 +1298,34 @@ class AgentHosts {
         log.debug("Leaving AgentHosts.update(). Bad client id.");
         return refused;
       }
-      const next = body.clientId.trim();
-      if (next.length > TEXT_MAX) {
+      const named = body.clientId.trim();
+      if (named.length > TEXT_MAX) {
         const refused = this.refuse('STS-AGENT-0245', NAME_CLIENT);
         log.debug("Leaving AgentHosts.update(). Long client id.");
         return refused;
       }
-      clientId = next;
+      clientId = named;
     }
-    const previousClient = row.clientId;
-    row.displayName = displayName;
-    row.owners = owners;
-    row.operators = operators;
-    row.roles = roles;
-    row.spiffeIds = spiffeIds;
-    row.clientId = clientId;
-    if (previousClient !== clientId) {
-      this.forgetClient(previousClient, row.id);
-      this.rememberClient(clientId, row.id);
-    }
-    const out = { ok: true as const, host: this.view(row) };
+    const next: Record<string, unknown> = {
+      displayName: displayName,
+      owners: owners,
+      operators: operators,
+      roles: roles,
+      spiffeIds: spiffeIds,
+      clientId: clientId
+    };
+    // Only a field that changed counts as written, so a rename here and
+    // an owner removed on another node are both kept.
+    const written = this.deps.hosts.change(id, function (copy) {
+      const target = copy as unknown as Record<string, unknown>;
+      FIELDS.forEach(function (name) {
+        if (JSON.stringify(target[name]) !== JSON.stringify(next[name])) {
+          target[name] = next[name];
+          copy.revs[name] += 1;
+        }
+      });
+    });
+    const out = { ok: true as const, host: this.view(written || row) };
     log.debug("Leaving AgentHosts.update().");
     return out;
   }
@@ -1220,7 +1360,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.openSession(). No host.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.openSession(). Missing.");
@@ -1283,7 +1423,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.endSession(). No host.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.endSession(). Missing host.");
@@ -1295,16 +1435,14 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.endSession(). No session.");
       return refused;
     }
-    const at = row.liveIds.indexOf(key);
-    if (at < 0) {
-      const known = row.uniqueIds.indexOf(key) >= 0;
-      const sentence = known ? NOT_LIVE : NO_SESSION;
+    const held = this.deps.sessions.get(this.sessionKey(id, key));
+    if (!held || !held.live) {
+      const sentence = held ? NOT_LIVE : NO_SESSION;
       const refused = this.refuse('STS-AGENT-0248', sentence);
       log.debug("Leaving AgentHosts.endSession(). Not live.");
       return refused;
     }
-    row.liveIds.splice(at, 1);
-    row.endedIds.push(key);
+    this.markSession(id, key, false);
     const out: EndOk = {
       ok: true,
       host: this.view(row),
@@ -1329,7 +1467,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.report(). No id.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.report(). Missing.");
@@ -1358,7 +1496,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.reportSession(). No host.");
       return refused;
     }
-    const row = this.rows.get(id);
+    const row = this.deps.hosts.get(id);
     if (!row) {
       const refused = this.refuse('STS-AGENT-0248', NO_HOST);
       log.debug("Leaving AgentHosts.reportSession(). Missing host.");
@@ -1370,18 +1508,17 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.reportSession(). No session.");
       return refused;
     }
-    const counted = row.uniqueIds.indexOf(key) >= 0;
-    if (!counted) {
+    const held = this.deps.sessions.get(this.sessionKey(id, key));
+    if (!held) {
       const refused = this.refuse('STS-AGENT-0248', NO_SESSION);
       log.debug("Leaving AgentHosts.reportSession(). Unknown.");
       return refused;
     }
-    const live = row.liveIds.indexOf(key) >= 0;
     const out = {
       ok: true as const,
       id: key,
-      counted: counted,
-      live: live
+      counted: true,
+      live: held.live
     };
     log.debug("Leaving AgentHosts.reportSession().");
     return out;
@@ -1398,7 +1535,7 @@ class AgentHosts {
     log.debug("Entering AgentHosts.reports().");
     const hosts: HostReport[] = [];
     const self = this;
-    this.rows.forEach(function (row: HostRow): void {
+    this.deps.hosts.all().forEach(function (row: HostRow): void {
       hosts.push(self.reportOf(row));
     });
     const out = { ok: true as const, hosts: hosts };

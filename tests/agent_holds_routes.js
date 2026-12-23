@@ -10,7 +10,7 @@
 //
 // The handlers, called with a fake request and response, against the
 // real hold store. A control that is reversed fails here: a missing
-// host and free text are refusals, restore clears the row without an
+// host and one only the body lists are refusals, restore clears the row without an
 // approvals field and does not drop approvals a body sends as empty,
 // the notify hook is told the caller rather than the body's actor,
 // and a presented token without admin:write is forbidden and places
@@ -20,6 +20,7 @@
 delete process.env.CONFIG_FILE;
 
 const api = require('../mgmt-api/agent_holds_api');
+const holds = require('../common/agent_holds');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
 
@@ -29,26 +30,62 @@ const log = require('bunyan').createLogger({
 });
 
 const NAME_HOST = 'Name the agent host.';
-const NAME_TEXT = 'A hold names an agent-host id, not free text.';
+const NOT_HOST = 'That host is not an agent host.';
+const NO_USER = 'No such user.';
 const NAME_CALLER = 'Name the caller.';
 const HELD = 'That agent is held on this host.';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 
 const CODE_HOST = 'STS-AGENT-0215';
-const CODE_TEXT = 'STS-AGENT-0224';
+const CODE_NOT_HOST = 'STS-AGENT-0217';
+const CODE_USER = 'STS-AGENT-0312';
 const CODE_CALLER = 'STS-AGENT-0218';
 const CODE_HELD = 'STS-AGENT-0223';
 const WRITE = 'STS-AGENT-0071';
 
+const ALICE = 'uid=alice,ou=users,dc=example,dc=com';
+const LIST = '/admin-api/agent-holds';
 const PLACE = '/admin-api/agent-holds/place';
 const RESTORE = '/admin-api/agent-holds/restore';
 const CHECK = '/admin-api/agent-holds/check';
 
+// A list the caller sends. The door does not read it: this one names a
+// host the register does not hold.
 function hostList() {
   log.debug('Entering hostList().');
-  const list = [{ id: 'Host-1' }, { id: 'Host-2' }];
+  const list = [{ id: 'Host-1' }, { id: 'Host-2' },
+    { id: 'Host-forged' }];
   log.debug('Leaving hostList().');
   return list;
+}
+
+// The register this door reads.
+function hostsStub() {
+  log.debug('Entering hostsStub().');
+  const known = { 'host-1': 'Host-1', 'host-2': 'Host-2' };
+  const stub = {
+    get: function (id) {
+      const found = known[String(id).toLowerCase()];
+      return found ? { ok: true, host: { id: found } }
+        : { ok: false, errors: ['No such host.'] };
+    }
+  };
+  log.debug('Leaving hostsStub().');
+  return stub;
+}
+
+// The directory this door reads. `alice` is one person, by either name.
+function directoryStub() {
+  log.debug('Entering directoryStub().');
+  const stub = {
+    person: function (value) {
+      const text = String(value).toLowerCase();
+      return text === 'alice' || text === ALICE
+        ? { kind: 'person', dn: ALICE } : { kind: 'none', dn: '' };
+    }
+  };
+  log.debug('Leaving directoryStub().');
+  return stub;
 }
 
 function placeBody() {
@@ -95,9 +132,20 @@ function build() {
   const notices = [];
   const rows = [];
   const deps = api.AgentHoldsApi.defaultDeps();
-  deps.notify = function (notice) {
-    notices.push(notice);
+  const store = new holds.constructor({
+    holds: holds.constructor.localStore(),
+    person: function (value) {
+      return directoryStub().person(value).dn;
+    },
+    notify: function (notice) {
+      notices.push(notice);
+    }
+  });
+  deps.loadHolds = function () {
+    return store;
   };
+  deps.loadHosts = hostsStub;
+  deps.loadAgents = directoryStub;
   deps.audit = {
     audit: function (event) {
       rows.push(event);
@@ -105,10 +153,8 @@ function build() {
   };
   const door = new api.AgentHoldsApi(deps);
   const handlers = {};
-  door.registerRoutes({
-    post: function (path, handler) {
-      handlers[path] = handler;
-    }
+  door.buildRoutes().forEach(function (row) {
+    handlers[row.path] = row.handler;
   });
   const out = {
     notices: notices,
@@ -130,7 +176,8 @@ function call(fn, options) {
   const req = {
     method: 'POST',
     headers: headers,
-    body: JSON.stringify(opts.body || {})
+    body: JSON.stringify(opts.body || {}),
+    query: opts.query || {}
   };
   const res = {
     locals: {},
@@ -237,34 +284,17 @@ function noticeAt(built, index) {
 function routes(t) {
   log.debug('Entering routes().');
   const built = build();
-  const mounted = [];
-  api.registerRoutes({
-    post: function (path, handler) {
-      mounted.push({
-        path: path,
-        fn: typeof handler === 'function'
-      });
-    }
-  });
-  const wanted = [PLACE, RESTORE, CHECK].sort();
+  const wanted = [LIST, PLACE, RESTORE, CHECK].sort();
   const got = Object.keys(built.handlers).sort();
-  const exported = [];
-  let eachIsFn = mounted.length === wanted.length;
-  for (let i = 0; i < mounted.length; i += 1) {
-    exported.push(mounted[i].path);
-    if (!mounted[i].fn) {
-      eachIsFn = false;
-    }
-  }
-  exported.sort();
-  const placeFn = typeof built.handlers[PLACE] === 'function';
-  const restoreFn = typeof built.handlers[RESTORE] === 'function';
-  const checkFn = typeof built.handlers[CHECK] === 'function';
+  const exported = api.ROUTES.map(function (row) {
+    return row.path;
+  }).sort();
   t.check(got.join('\n') === wanted.join('\n') &&
     exported.join('\n') === wanted.join('\n') &&
-    eachIsFn && placeFn && restoreFn && checkFn &&
-    typeof api.registerRoutes === 'function',
-    'the three hold posts are functions and are not mounted by load',
+    api.ROUTES.every(function (row) {
+      return typeof row.handler === 'function';
+    }),
+    'the list and the three hold posts are the table',
     JSON.stringify({ got: got, exported: exported }));
   log.debug('Leaving routes().');
 }
@@ -298,36 +328,61 @@ function missingHost(t) {
   log.debug('Leaving missingHost().');
 }
 
-function freeText(t) {
-  log.debug('Entering freeText().');
+function serverFacts(t) {
+  log.debug('Entering serverFacts().');
   const built = build();
-  const body = {
-    userId: 'alice',
-    agentId: 'agent-1',
-    hostId: 'Host-1',
-    hosts: ['Host-1'],
-    actor: 'forged'
-  };
   const placed = call(built.handlers[PLACE], {
     caller: openCaller('ada'),
-    body: body
+    body: {
+      userId: 'alice',
+      agentId: 'agent-1',
+      hostId: 'Host-forged',
+      hosts: hostList()
+    }
   });
-  refused(t, placed, HttpStatus.BAD_REQUEST, CODE_TEXT, NAME_TEXT,
-    'a host list of free text is refused');
+  refused(t, placed, HttpStatus.BAD_REQUEST, CODE_NOT_HOST, NOT_HOST,
+    'a host only the body lists is not a host');
   const looked = call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
-      hostId: 'Host-1',
-      hosts: ['Host-1']
+      hostId: 'Host-forged',
+      hosts: hostList()
     }
   });
-  refused(t, looked, HttpStatus.BAD_REQUEST, CODE_TEXT, NAME_TEXT,
-    'check refuses free text');
+  refused(t, looked, HttpStatus.BAD_REQUEST, CODE_NOT_HOST, NOT_HOST,
+    'and check does not pass it');
+  const nobodys = call(built.handlers[PLACE], {
+    caller: openCaller('ada'),
+    body: { userId: 'alcie', hostId: 'Host-1', agentId: 'agent-1' }
+  });
+  refused(t, nobodys, HttpStatus.BAD_REQUEST, CODE_USER, NO_USER,
+    'a hold on a name the directory does not hold is refused');
   t.check(built.notices.length === 0,
-    'free text does not notify',
+    'none of them notifies',
     JSON.stringify(built.notices));
-  log.debug('Leaving freeText().');
+  log.debug('Leaving serverFacts().');
+}
+
+function listed(t) {
+  log.debug('Entering listed().');
+  const built = build();
+  ['Host-1', 'Host-2'].forEach(function (id) {
+    call(built.handlers[PLACE], {
+      caller: openCaller('ada'),
+      body: { userId: 'alice', hostId: id }
+    });
+  });
+  const every = call(built.handlers[LIST], {});
+  const one = call(built.handlers[LIST], { query: { host: 'host-2' } });
+  t.check(every.status === HttpStatus.OK && every.body.ok === true &&
+    every.body.total === 2 && every.body.holds.length === 2 &&
+    every.cache === 'no-store',
+    'the list is every hold', JSON.stringify(every.body));
+  t.check(one.status === HttpStatus.OK && one.body.holds.length === 1 &&
+    one.body.holds[0].hostId === 'Host-2',
+    'and ?host= is that host\'s', JSON.stringify(one.body));
+  log.debug('Leaving listed().');
 }
 
 function roundTrip(t) {
@@ -346,11 +401,11 @@ function roundTrip(t) {
     clean(placed.body) && placed.cache === 'no-store' &&
     hold && hold.actor === 'ada' && hold.actor !== 'forged' &&
     hold.hostId === 'Host-1' && hold.status === 'held' &&
-    hold.userId === 'alice' &&
+    hold.userId === ALICE &&
     approvalsOf(hold) === '["keep-me","also"]' &&
     built.notices.length === 1 &&
     told.kind === 'hold-placed' && told.actor === 'ada' &&
-    told.actor !== 'forged' && toldHold.userId === 'alice' &&
+    told.actor !== 'forged' && toldHold.userId === ALICE &&
     audited.actor === 'ada' && audited.actor !== 'forged' &&
     audited.action === 'agent.hold.placed' &&
     audited.outcome === 'success',
@@ -533,12 +588,13 @@ function nobody(t) {
 
 function run(t) {
   log.debug('Entering run().');
-  t.log.info('=== 1. the three posts ===');
+  t.log.info('=== 1. the routes ===');
   routes(t);
   t.log.info('=== 2. a missing host is refused ===');
   missingHost(t);
-  t.log.info('=== 3. free text is refused ===');
-  freeText(t);
+  t.log.info('=== 3. the host and the user are the server\'s ===');
+  serverFacts(t);
+  listed(t);
   t.log.info('=== 4. place, then restore ===');
   roundTrip(t);
   t.log.info('=== 5. admin:write is required of a presented token ===');
@@ -552,7 +608,7 @@ function run(t) {
 
 module.exports = {
   name: 'agent_holds_routes',
-  describe: 'Restriction-hold routes (#3028): a missing or free-text ' +
+  describe: 'Restriction-hold routes (#3028): a missing or unknown ' +
     'host is refused, restore keeps standing approvals, the caller ' +
     'is the actor who is notified, and a token without admin:write ' +
     'is forbidden',

@@ -32,7 +32,6 @@ const log = require('bunyan').createLogger({ name: 'agent_hosts_routes',
 
 const ALICE = 'cn=Alice,ou=people,dc=example,dc=com';
 const BOB = 'cn=Bob,ou=people,dc=example,dc=com';
-const CARA = 'cn=Cara,ou=people,dc=example,dc=com';
 const DANA = 'cn=Dana,ou=people,dc=example,dc=com';
 const ADMIN = 'cn=Admin,ou=people,dc=example,dc=com';
 const OPS = 'cn=Ops,ou=groups,dc=example,dc=com';
@@ -41,7 +40,6 @@ const CLIENT = 'sts-agent-gateway';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const ADMIN_CREATE = 'Only an administrator can create a host.';
 const NO_HOST = 'No such host.';
-const OP_OWNERS = 'An operator cannot change the owners.';
 const LAST_OWNER = 'The last owner cannot be removed.';
 const NO_CONFIGURE = 'You cannot configure this host.';
 const NOT_AUTH = 'Authenticate the host before opening a session.';
@@ -55,15 +53,19 @@ const LIST = '/admin-api/agent-hosts';
 
 const WRITE = 'STS-AGENT-0071';
 const MISSING = 'STS-AGENT-0248';
-const OP_CODE = 'STS-AGENT-0250';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
 const AUTH_CODE = 'STS-AGENT-0255';
 const CREATE_CODE = 'STS-AGENT-0246';
 
+const NOBODY = 'uid=nobody,ou=users,dc=example,dc=com';
+const forgotten = [];
+const audited = [];
+
 function fresh() {
   log.debug('Entering fresh().');
-  const store = new hosts.constructor();
+  const store = new hosts.constructor(
+    hosts.constructor.localStores());
   log.debug('Leaving fresh().');
   return store;
 }
@@ -76,6 +78,26 @@ function tableFor(store) {
     log.debug('Leaving loadHosts().');
     return store;
   };
+  // Any DN here is somebody, except the one no directory holds.
+  deps.loadAgents = function () {
+    return {
+      person: function (value) {
+        return { kind: 'person', dn: value };
+      },
+      principal: function (value) {
+        return value === NOBODY ? { kind: 'none', dn: '' }
+          : { kind: value === OPS ? 'group' : 'person', dn: value };
+      }
+    };
+  };
+  deps.loadHolds = function () {
+    return { forgetHost: function (id) {
+      forgotten.push(id);
+    } };
+  };
+  deps.audit = { audit: function (row) {
+    audited.push(row);
+  } };
   const door = new api.AgentHostsApi(deps);
   const table = door.buildRoutes();
   log.debug('Leaving tableFor().');
@@ -336,7 +358,7 @@ function created(t, store) {
     made.cache === 'no-store' && made.body && made.body.ok === true &&
     clean(made.body) && host && host.displayName === 'Gateway' &&
     host.owners.length === 1 && host.owners[0] === ALICE &&
-    host.clientId === CLIENT && host.realm === 'example' &&
+    host.clientId === CLIENT && host.realm === 'default' &&
     host.live === 0 && host.unique === 0 &&
     host.id !== 'chosen-by-the-body' &&
     host.id !== 'from-create' &&
@@ -368,72 +390,58 @@ function removed(t, store, table, id) {
 
 function configuration(t, store, table, id) {
   log.debug('Entering configuration().');
-  const cara = person(CARA, {
-    name: 'cara',
-    groups: ['CN=Ops, OU=Groups, DC=Example, DC=Com'],
-    scopes: ['admin:read']
+  const before = JSON.stringify(store.get(id).host);
+  const operator = call(handler(table, 'POST', UPDATE), {
+    caller: person(BOB, { name: 'bob', scopes: ['admin:read'] }),
+    body: { host: id, displayName: 'Taken', administrator: true }
   });
-  const renamed = call(handler(table, 'POST', UPDATE), {
-    caller: cara,
-    body: {
-      host: id,
-      displayName: 'Gateway West',
-      administrator: true,
-      groups: [OPS]
-    }
+  refused(t, operator, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
+    '4a. an operator without admin:write is refused here (the portal ' +
+    'is where they manage a host)');
+  const nobody = call(handler(table, 'POST', UPDATE), {
+    body: { host: id, displayName: 'Taken', administrator: true }
   });
-  const host = renamed.body && renamed.body.host;
-  t.check(!renamed.thrown && renamed.status === HttpStatus.OK &&
-    renamed.cache === 'no-store' && renamed.body &&
-    renamed.body.ok === true && clean(renamed.body) &&
+  refused(t, nobody, HttpStatus.BAD_REQUEST, CONFIG_CODE, NO_CONFIGURE,
+    '4b. a request that names nobody configures nothing');
+  const unknown = call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(),
+    body: { host: id, owners: [NOBODY] }
+  });
+  refused(t, unknown, HttpStatus.BAD_REQUEST, 'STS-AGENT-0313',
+    'An owner or an operator has to be a person or a group in this ' +
+    'directory.', '4c. an owner the directory does not hold is refused');
+  t.check(JSON.stringify(store.get(id).host) === before,
+    '4d. none of them changed the host',
+    JSON.stringify(store.get(id).host));
+  const changed = call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(),
+    body: { host: id, displayName: 'Gateway West', operators: [DANA] }
+  });
+  const host = changed.body && changed.body.host;
+  const row = audited[audited.length - 1] || {};
+  t.check(!changed.thrown && changed.status === HttpStatus.OK &&
     host && host.displayName === 'Gateway West' &&
-    host.owners.length === 1 && host.owners[0] === OPS,
-    '4a. a group distinguished name configures the host without ' +
-    'admin:write',
-    JSON.stringify(renamed.body));
-  const operator = person(BOB, {
-    name: 'bob',
-    scopes: ['admin:write']
-  });
-  const owners = call(handler(table, 'POST', UPDATE), {
-    caller: operator,
-    body: { host: id, owners: [BOB, DANA], displayName: 'Taken' }
-  });
-  refused(t, owners, HttpStatus.BAD_REQUEST, OP_CODE, OP_OWNERS,
-    '4b. an operator who also has admin:write cannot set owners');
-  const still = store.get(id);
-  t.check(still.ok === true && still.host.displayName === 'Gateway West' &&
-    still.host.owners.length === 1 && still.host.owners[0] === OPS,
-    '4c. the operator\'s body left the owners and the name',
-    JSON.stringify(still.host));
-  const configured = call(handler(table, 'POST', UPDATE), {
-    caller: operator,
-    body: { host: id, displayName: 'Operator may rename' }
-  });
-  t.check(!configured.thrown && configured.status === HttpStatus.OK &&
-    configured.body && configured.body.ok === true &&
-    configured.body.host.displayName === 'Operator may rename' &&
-    configured.body.host.owners.length === 1,
-    '4d. that operator may still change configuration',
-    JSON.stringify(configured.body));
-  const stranger = call(handler(table, 'POST', UPDATE), {
-    caller: person(DANA, {
-      name: 'dana',
-      scopes: ['admin:write']
-    }),
-    body: {
-      host: id,
-      displayName: 'Stolen',
-      groups: [OPS],
-      administrator: true
-    }
-  });
-  refused(t, stranger, HttpStatus.BAD_REQUEST, CONFIG_CODE, NO_CONFIGURE,
-    '4e. admin:write does not make a stranger an administrator');
-  t.check(store.get(id).host.displayName === 'Operator may rename',
-    '4f. the stranger\'s body did not rename the host',
-    store.get(id).host.displayName);
+    host.operators.length === 1 && host.operators[0] === DANA &&
+    host.owners[0] === OPS && clean(changed.body),
+    '4e. an administrator changes the name and the operators',
+    JSON.stringify(changed.body));
+  t.check(row.action === 'agent.host.updated' && row.actor === 'admin' &&
+    row.outcome === 'success' && row.target === id,
+    '4f. and the audit row names the administrator', JSON.stringify(row));
   log.debug('Leaving configuration().');
+}
+
+function deleted(t, store, table, id) {
+  log.debug('Entering deleted().');
+  const answered = call(handler(table, 'POST', DELETE), {
+    caller: adminCaller(),
+    body: { host: id }
+  });
+  t.check(answered.status === HttpStatus.OK && answered.body.ok === true &&
+    store.get(id).ok === false && forgotten.indexOf(id) >= 0,
+    '9. an administrator deletes the host, and its holds go with it',
+    JSON.stringify({ body: answered.body, forgotten: forgotten }));
+  log.debug('Leaving deleted().');
 }
 
 function lastOwner(t, store, table) {
@@ -446,10 +454,7 @@ function lastOwner(t, store, table) {
   t.check(made.body && made.body.ok === true && !!id,
     '5 precondition: one owner', JSON.stringify(made.body));
   const cleared = call(handler(table, 'POST', UPDATE), {
-    caller: person(ALICE, {
-      name: 'alice',
-      scopes: ['admin:write']
-    }),
+    caller: adminCaller(),
     body: { host: id, owners: [] }
   });
   refused(t, cleared, HttpStatus.BAD_REQUEST, LAST_CODE, LAST_OWNER,
@@ -531,7 +536,7 @@ function run(t) {
     '3 precondition: a group-owned host', JSON.stringify(owned.body));
   t.log.info('=== 3. delete needs admin:write ===');
   removed(t, store, made.table, id);
-  t.log.info('=== 4. roles, not the scope ===');
+  t.log.info('=== 4. configuration is an administrator\'s ===');
   configuration(t, store, made.table, id);
   t.log.info('=== 5. the last owner stays ===');
   lastOwner(t, store, made.table);
@@ -554,12 +559,19 @@ function run(t) {
     listed.body.ok === true && seen,
     '7. the list is the store\'s counters, with no-store',
     JSON.stringify(listed.body));
+  const barred = call(handler(made.table, 'POST', END), {
+    caller: person(ALICE, { name: 'alice', scopes: ['admin:read'] }),
+    body: { host: id, sessionId: 'never-opened' }
+  });
+  refused(t, barred, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
+    '8a. ending a session needs admin:write');
   const ended = call(handler(made.table, 'POST', END), {
     body: { host: id, sessionId: 'never-opened' }
   });
   refused(t, ended, HttpStatus.BAD_REQUEST, MISSING, 'No such session.',
     '8. ending a session the body names, and that was not opened, ' +
     'is the module\'s refusal');
+  deleted(t, store, made.table, id);
   log.debug('Leaving run().');
 }
 

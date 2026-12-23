@@ -37,3 +37,11 @@ Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
 as its own OAuth client needs a live delegation whatever `actor_token` it
 sends.
+
+An agent runs on an agent host, and one whose host is not known is refused,
+at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
+agents of one person on one host, restore them, and offer a workload-evidence
+link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
+`/admin-api/agent-evidence`. A hold takes effect in every process and on
+every node as soon as it is answered, and is kept across a restart in
+product mode.

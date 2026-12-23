@@ -916,10 +916,10 @@ class AuthzenSurface {
     }
     let result: any = null;
     try {
-      // The hold is checked only when this caller already carries a
-      // client id that one agent host stores. A missing host is not
-      // a denial, so the agent PDP is still asked. A check refusal
-      // is a denial and the PDP is not asked.
+      // The hold is checked for every agent, and a caller whose client
+      // id is not one agent host's is refused there: which host an
+      // agent runs on cannot be known, so neither can its hold. A
+      // refusal is a denial and the PDP is not asked.
       const held = this.agentHold(subjectId, caller);
       if (held) {
         log.debug("Leaving AuthzenSurface.decideAgent(). Held.");
@@ -977,11 +977,10 @@ class AuthzenSurface {
    *
    * A hold is per user per host. The host id is the one
    * `hostForClient` already bound to the caller's client id. None,
-   * or two, is not a host: `check` is not called, and a missing host
-   * is not a denial. When one host is known, the list is the
-   * register's rows, so that id can be recognised. It is not a
-   * one-element list, and it is not a search for a different host.
-   * The evaluation body is not a host. A check refusal is a denial
+   * or two, is no host, and the check refuses it: an agent with no
+   * known host is never let past its hold. When one host is known,
+   * the list is that host as the register holds it now. The
+   * evaluation body is not a host. A check refusal is a denial
    * carrying the check's sentence and code. It does not call the
    * agent PDP. A check that passes returns null, and the PDP is
    * still asked.
@@ -994,27 +993,23 @@ class AuthzenSurface {
     const { log, errorCodes } = this.deps;
     log.debug("Entering AuthzenSurface.agentHold().");
     const hostId = this.agentHostId(caller);
-    let refused: any = null;
+    const holds = require('../common/agent_holds');
+    const question: any = { agentId: agentId };
     if (hostId) {
-      const holds = require('../common/agent_holds');
-      const hosts = require('../common/agent_hosts');
-      const listed = hosts.reports();
-      const rows = listed && listed.ok === true &&
-        Array.isArray(listed.hosts) ? listed.hosts : [];
-      const checked = holds.check({
-        agentId: agentId,
-        hostId: hostId,
-        hosts: rows
-      });
-      if (!checked || checked.ok !== true) {
-        const errors = checked && Array.isArray(checked.errors)
-          ? checked.errors.slice() : [];
-        refused = { ok: false, decision: 'deny', errors: errors };
-        const marked = String((checked &&
-          errorCodes.codeOf(checked)) || '');
-        if (marked) {
-          errorCodes.mark(refused, marked);
-        }
+      const got = require('../common/agent_hosts').get(hostId);
+      question.hostId = hostId;
+      question.hosts = got && got.ok === true ? [got.host] : [];
+    }
+    const checked = holds.check(question);
+    let refused: any = null;
+    if (!checked || checked.ok !== true) {
+      const errors = checked && Array.isArray(checked.errors)
+        ? checked.errors.slice() : [];
+      refused = { ok: false, decision: 'deny', errors: errors };
+      const marked = String((checked &&
+        errorCodes.codeOf(checked)) || '');
+      if (marked) {
+        errorCodes.mark(refused, marked);
       }
     }
     log.debug("Leaving AuthzenSurface.agentHold().");

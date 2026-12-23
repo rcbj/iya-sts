@@ -1,0 +1,297 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_store.ts
+//
+// ---------------------------------------------------------------------------
+// WHERE THE AGENT REGISTERS KEEP THEIR ROWS (#3028).
+//
+// Agent hosts, their sessions, restriction holds and workload-evidence
+// links were each a Map in one process. Another request worker or
+// another cluster node never saw a row, and a restart lost it. This is
+// the one shape they share, and `common/CLAUDE.md` (*agent_store.ts*)
+// says how to move another register onto it.
+//
+// `shared()` is `realms.map()` with the options those rows need. The
+// ambient realm chooses the partition. The rows are held whole in every
+// process, so a `lookup()` is a Map read and not a query; they are
+// sealed and written behind the request, and the cluster's barriers
+// answer a write only after its commit and serve a later request only
+// after applying it. A realm's removal purges them.
+//
+// `local()` is the same interface over a Map, for a test. Production
+// code never builds one: a register that is given no store uses the
+// shared one, so a forgotten argument cannot make a private copy.
+//
+// THREE RULES A ROW FOLLOWS.
+//   1. It is never edited in place. An edit nobody `set()` is not
+//      journalled, so no other process hears of it. `change()` copies
+//      the row, edits the copy and sets it.
+//   2. Two processes may write one key. `mergeRow` says what the two
+//      become. It is pure, gives the same row from either side, and
+//      gives it again when merged with either side again.
+//   3. A lookup on a request goes through `indexBy`, never `all()`.
+// ---------------------------------------------------------------------------
+
+import helpers = require('./helpers');
+import realms = require('./realms');
+
+/** What the three registers' rows are: JSON, and nothing else. */
+type Row = object;
+
+interface StoreOptions<T extends Row> {
+  /** The handle the rows are stored under. */
+  persist: string;
+  /** The index keys one row is filed under. */
+  indexBy?(row: T, key: string): string[];
+  /** What two processes' copies of one row become. */
+  mergeRow?(mine: T, theirs: T): T;
+  /** A deleted key is never written again. Random keys only. */
+  tombstone?: boolean;
+  /** When the row is dead, in epoch milliseconds. */
+  expiresAt?(row: T, key: string): number | null;
+}
+
+interface Rows<T extends Row> {
+  readonly size: number;
+  get(key: string): T | undefined;
+  set(key: string, row: T): unknown;
+  delete(key: string): boolean;
+  values(): Iterable<T>;
+  lookup(indexKey: string): string[];
+}
+
+/**
+ * The rows of one agent register, per trust realm (#3028).
+ */
+class AgentStore<T extends Row> {
+  /**
+   * Wraps one set of rows. Use `shared()` or `local()`.
+   *
+   * @param rows - answers the ambient realm's rows
+   */
+  private constructor(private readonly rows: () => Rows<T>) {
+    helpers.log.debug("Entering AgentStore.constructor().");
+    helpers.log.debug("Leaving AgentStore.constructor().");
+  }
+
+  /**
+   * The rows every process shares. Called once per handle, when the
+   * register's module loads.
+   *
+   * @param options - the handle, the index, the merge and the expiry
+   * @returns the store
+   */
+  static shared<R extends Row>(options: StoreOptions<R>): AgentStore<R> {
+    helpers.log.debug("Entering AgentStore.shared().");
+    const map = realms.map(Object.assign({ mergeOnApply: true },
+      options)) as unknown as Rows<R>;
+    helpers.log.debug("Leaving AgentStore.shared().");
+    return new AgentStore<R>(function (): Rows<R> {
+      return map;
+    });
+  }
+
+  /**
+   * Rows of this object alone, for a test. Two registers given the
+   * same one see the same rows, as two processes do.
+   *
+   * @param options - the shared store's options; the handle is unused
+   * @param realm - names the partition; omitted is the ambient realm
+   * @returns the store
+   */
+  static local<R extends Row>(options: StoreOptions<R>,
+      realm?: () => string): AgentStore<R> {
+    helpers.log.debug("Entering AgentStore.local().");
+    const parts = new Map<string, Rows<R>>();
+    const current = realm || function (): string {
+      return String(realms.currentId());
+    };
+    helpers.log.debug("Leaving AgentStore.local().");
+    return new AgentStore<R>(function (): Rows<R> {
+      const id = current();
+      let part = parts.get(id);
+      if (!part) {
+        part = AgentStore.partition(options);
+        parts.set(id, part);
+      }
+      return part;
+    });
+  }
+
+  /**
+   * One realm's rows of a local store, indexed.
+   *
+   * @param options - the store's options
+   * @returns the rows
+   */
+  private static partition<R extends Row>(options: StoreOptions<R>):
+      Rows<R> {
+    helpers.log.debug("Entering AgentStore.partition().");
+    const held = new Map<string, R>();
+    const index = new Map<string, Set<string>>();
+    // Hot path in a test that fills a store: no Entering/Leaving pairs.
+    const file = function (key: string, row: R, add: boolean): void {
+      (options.indexBy ? options.indexBy(row, key) : [])
+        .forEach(function (one) {
+          const keys = index.get(one) || new Set<string>();
+          index.set(one, keys);
+          if (add) {
+            keys.add(key);
+          } else {
+            keys.delete(key);
+          }
+        });
+    };
+    const drop = function (key: string): boolean {
+      const old = held.get(key);
+      if (old) {
+        file(key, old, false);
+      }
+      return held.delete(key);
+    };
+    helpers.log.debug("Leaving AgentStore.partition().");
+    return {
+      get size(): number {
+        return held.size;
+      },
+      get: function (key: string): R | undefined {
+        return held.get(key);
+      },
+      set: function (key: string, row: R): void {
+        const old = held.get(key);
+        if (old) {
+          file(key, old, false);
+        }
+        held.set(key, row);
+        file(key, row, true);
+      },
+      delete: drop,
+      values: function (): Iterable<R> {
+        return held.values();
+      },
+      lookup: function (indexKey: string): string[] {
+        return Array.from(index.get(indexKey) || []);
+      }
+    };
+  }
+
+  // The methods below run on every agent token, some of them several
+  // times: no Entering/Leaving pair, which would drown the log.
+
+  /**
+   * One row, as stored. The caller reads it and never edits it.
+   *
+   * @param key - the row's key
+   * @returns the row, or null
+   */
+  get(key: string): T | null {
+    return this.rows().get(key) || null;
+  }
+
+  /**
+   * Writes one row.
+   *
+   * @param key - the row's key
+   * @param row - the whole row, which the store now owns
+   */
+  put(key: string, row: T): void {
+    this.rows().set(key, row);
+  }
+
+  /**
+   * Copies a row, edits the copy and writes it.
+   *
+   * @param key - the row's key
+   * @param edit - changes the copy
+   * @returns the row written, or null when there is none
+   */
+  change(key: string, edit: (row: T) => void): T | null {
+    const held = this.get(key);
+    if (!held) {
+      return null;
+    }
+    const copy = JSON.parse(JSON.stringify(held)) as T;
+    edit(copy);
+    this.put(key, copy);
+    return copy;
+  }
+
+  /**
+   * Removes one row.
+   *
+   * @param key - the row's key
+   */
+  remove(key: string): void {
+    this.rows().delete(key);
+  }
+
+  /**
+   * The keys filed under one index key, oldest filing first.
+   *
+   * @param indexKey - a key `indexBy` answers
+   * @returns the row keys
+   */
+  keys(indexKey: string): string[] {
+    return this.rows().lookup(indexKey);
+  }
+
+  /**
+   * How many rows the ambient realm holds.
+   *
+   * @returns the count
+   */
+  size(): number {
+    return this.rows().size;
+  }
+
+  /**
+   * Every row of the ambient realm, for a console list or a full
+   * store's clean-up. Never for a decision on a request.
+   *
+   * @returns the rows, as stored
+   */
+  all(): T[] {
+    return Array.from(this.rows().values());
+  }
+
+  /**
+   * The later of two values that each carry a write count, for a
+   * `mergeRow`. A tie is settled by the text, so both processes
+   * choose the same one.
+   *
+   * @param mine - this process's value and its count
+   * @param theirs - the other's
+   * @returns one of the two
+   */
+  static later<V>(mine: { rev: number, value: V },
+      theirs: { rev: number, value: V }): { rev: number, value: V } {
+    if (mine.rev !== theirs.rev) {
+      return mine.rev > theirs.rev ? mine : theirs;
+    }
+    return JSON.stringify(mine.value) >= JSON.stringify(theirs.value)
+      ? mine : theirs;
+  }
+
+  /**
+   * Two lists as one, without repeats, in one order whichever side
+   * asks.
+   *
+   * @param mine - this process's list
+   * @param theirs - the other's
+   * @returns the union
+   */
+  static union(mine: string[], theirs: string[]): string[] {
+    const first = JSON.stringify(mine) >= JSON.stringify(theirs);
+    const a = first ? mine : theirs;
+    const b = first ? theirs : mine;
+    // The longer list first when it holds the shorter, so the order a
+    // row was built in survives a merge with its own earlier copy.
+    const whole = a.length >= b.length ? a.concat(b) : b.concat(a);
+    return Array.from(new Set(whole));
+  }
+}
+
+export = AgentStore;

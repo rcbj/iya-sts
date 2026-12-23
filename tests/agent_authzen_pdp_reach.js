@@ -6,7 +6,8 @@
 // File: agent_authzen_pdp_reach.js
 //
 // ===========================================================================
-// THE AGENT PDP IS ASKED WHEN NO HOST IS KNOWN (#3028, section 10).
+// THE AGENT PDP IS ASKED ONLY WHEN THE AGENT'S HOST IS KNOWN (#3028,
+// sections 10 and 14).
 //
 // decideAgent is called on the instance, the same way
 // tests/agent_authzen_approval.js calls it. evaluateOne reads the
@@ -20,9 +21,9 @@
 //
 // 1. An agent subject urn:uuid, a live delegation, a live session,
 //    and a caller whose client id hostForClient does not bind. The
-//    answer is not "Name the agent host." The PDP may deny for a
-//    missing risk or a missing policy. Those sentences are not the
-//    host sentence.
+//    answer is "Name the agent host.": which host the agent runs on is
+//    not known, so neither is whether it is held there. The same caller
+//    on a host is answered by the PDP.
 // 2. One host bound to the caller's client id, and a hold for that
 //    user on that host. The answer is the refusal check() already
 //    returned for that pair, and it is not a permit. The sentence is
@@ -242,15 +243,22 @@ function spoken(result) {
   return yes;
 }
 
-function unbound(t, surface, urn) {
+function unbound(t, surface, urn, clientId, owner) {
   log.debug('Entering unbound().');
-  const caller = callerOf('');
+  const caller = callerOf(clientId);
   const got = ask(surface, urn, caller, '');
-  t.check(!got.failed && spoken(got.result) &&
-    hosts.hostForClient(caller.clientId) === '' &&
-    hosts.hostForClient('') === '',
-    '1. a caller with no bound client id is not the host refusal',
+  t.check(!got.failed && got.result && got.result.decision === 'deny' &&
+    sentence(got.result) === NAME_HOST &&
+    codeOf(got.result) === 'STS-AGENT-0215' &&
+    hosts.hostForClient(clientId) === '',
+    '1. a caller on no host is refused for want of one',
     JSON.stringify(got));
+  const made = hosts.create({ administrator: true, name: 'hold-admin' },
+    { displayName: 'Free host', owners: [owner], clientId: clientId });
+  const known = ask(surface, urn, caller, '');
+  t.check(made.ok === true && !known.failed && spoken(known.result),
+    '1a. on a host with no hold, the same caller is answered by the PDP',
+    JSON.stringify(known));
   log.debug('Leaving unbound().');
   return got;
 }
@@ -263,7 +271,8 @@ function bodyHost(t, surface, urn, hostId, prior) {
     got.result && prior.result &&
     got.result.decision === prior.result.decision;
   t.check(known && known.ok !== true && !got.failed &&
-    spoken(got.result) && !mentions(got.result, hostId) && same,
+    sentence(got.result) === NAME_HOST &&
+    !mentions(got.result, hostId) && same,
     '3. a host id on the question is not consulted',
     JSON.stringify({ known: known, got: got, prior: prior }));
   log.debug('Leaving bodyHost().');
@@ -349,7 +358,8 @@ function run(t) {
     return;
   }
   const surface = surfaceOf();
-  const prior = unbound(t, surface, built.urn);
+  const prior = unbound(t, surface, built.urn, 'pdp-free-' + stamp,
+    built.owner.dn);
   const decoy = 'body-host-' + stamp;
   bodyHost(t, surface, built.urn, decoy, prior);
   held(t, surface, built.urn, built.owner.dn,
@@ -359,7 +369,7 @@ function run(t) {
 
 module.exports = {
   name: 'agent_authzen_pdp_reach',
-  describe: 'AuthZEN asks the agent PDP when no host is known, and ' +
-    'a hold only when the caller\'s client already names one (#3028)',
+  describe: 'AuthZEN refuses an agent whose host is not known, and asks ' +
+    'the hold and then the agent PDP when it is (#3028)',
   run: run
 };

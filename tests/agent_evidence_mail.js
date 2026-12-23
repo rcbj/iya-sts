@@ -109,6 +109,7 @@ function open(box, cap, patch) {
   log.debug('Entering open().');
   const Type = links.constructor;
   const deps = Type.defaultDeps();
+  deps.links = Type.localStore();
   deps.now = function () {
     return box.at;
   };
@@ -153,7 +154,7 @@ function contains(value, needle) {
   return found;
 }
 
-function prepare(t, what) {
+async function prepare(t, what) {
   log.debug('Entering prepare().');
   const box = { at: START };
   const mail = open(box);
@@ -163,7 +164,7 @@ function prepare(t, what) {
     log.debug('Leaving prepare(). Not offered.');
     return null;
   }
-  const revealed = mail.reveal({ offerId: offered.offerId });
+  const revealed = await mail.reveal({ offerId: offered.offerId });
   if (!revealed || revealed.ok !== true) {
     t.check(false, what, JSON.stringify(revealed));
     log.debug('Leaving prepare(). Not revealed.');
@@ -190,7 +191,7 @@ function submit(mail, token, text, actorDn) {
   return pending;
 }
 
-function happy(t) {
+async function happy(t) {
   log.debug('Entering happy().');
   const box = { at: START };
   const mail = open(box);
@@ -216,7 +217,7 @@ function happy(t) {
     !Object.prototype.hasOwnProperty.call(held.link, 'address'),
     '1. the row keeps the digest and not the offer text',
     JSON.stringify(held));
-  const revealed = mail.reveal({ offerId: offered.offerId });
+  const revealed = await mail.reveal({ offerId: offered.offerId });
   t.check(revealed && revealed.ok === true && revealed.token &&
     !contains(offered, revealed.token) && !contains(held, revealed.token),
     '1. reveal returns the token, which was not stored',
@@ -225,13 +226,17 @@ function happy(t) {
     log.debug('Leaving happy(). Not revealed.');
     return Promise.resolve();
   }
-  const again = mail.reveal({ offerId: offered.offerId });
+  const again = await mail.reveal({ offerId: offered.offerId });
   expect(t, again, REVEAL, NO_TOKEN,
     '1. a second reveal has no token');
   const after = mail.stored({ offerId: offered.offerId });
-  t.equal(after && after.link && after.link.tokenHash,
+  t.equal(after && after.link && after.link.revealedHash,
     sha256(revealed.token),
-    '1. the row keeps the hash of the token');
+    '1. the row keeps the hash of the revealed token');
+  t.check(after && held.link.tokenHash === after.link.tokenHash &&
+    after.link.tokenHash !== after.link.revealedHash,
+    '1. and the mailed token\'s hash beside it',
+    JSON.stringify(after));
   t.check(after && !contains(after, revealed.token),
     '1. reveal did not write the token onto the row',
     JSON.stringify(after));
@@ -256,7 +261,7 @@ function happy(t) {
         '1. a second submit is refused');
       return claims.claim({
         scope: 'agent-evidence',
-        value: sha256(revealed.token),
+        value: after.link.tokenHash,
         ttlMs: 60000,
         realm: REALM
       });
@@ -281,9 +286,9 @@ function happy(t) {
   return work;
 }
 
-function actor(t) {
+async function actor(t) {
   log.debug('Entering actor().');
-  const made = prepare(t, '2. the link for the actor is stored');
+  const made = await prepare(t, '2. the link for the actor is stored');
   if (!made) {
     log.debug('Leaving actor().');
     return Promise.resolve();
@@ -308,9 +313,9 @@ function actor(t) {
   return work;
 }
 
-function expiry(t) {
+async function expiry(t) {
   log.debug('Entering expiry().');
-  const made = prepare(t, '3. the link that will expire is stored');
+  const made = await prepare(t, '3. the link that will expire is stored');
   if (!made) {
     log.debug('Leaving expiry().');
     return Promise.resolve();
@@ -332,9 +337,9 @@ function expiry(t) {
   return work;
 }
 
-function parallel(t) {
+async function parallel(t) {
   log.debug('Entering parallel().');
-  const made = prepare(t, '4. the link for two submits is stored');
+  const made = await prepare(t, '4. the link for two submits is stored');
   if (!made) {
     log.debug('Leaving parallel().');
     return Promise.resolve();
@@ -455,7 +460,7 @@ function roles(t) {
   const allowed = ['owner', 'operator', 'administrator'];
   let chain = Promise.resolve();
   allowed.forEach(function (role) {
-    chain = chain.then(function () {
+    chain = chain.then(async function () {
       const box = { at: START };
       const mail = open(box);
       const offered = mail.offer(body({ addresseeRole: role }));
@@ -465,7 +470,7 @@ function roles(t) {
       if (!offered || offered.ok !== true) {
         return null;
       }
-      const revealed = mail.reveal({ offerId: offered.offerId });
+      const revealed = await mail.reveal({ offerId: offered.offerId });
       if (!revealed || revealed.ok !== true) {
         t.check(false, '10. ' + role + ' token',
           JSON.stringify(revealed));
@@ -485,9 +490,9 @@ function roles(t) {
   return chain;
 }
 
-function textAndToken(t) {
+async function textAndToken(t) {
   log.debug('Entering textAndToken().');
-  const made = prepare(t, '11. the link for a bad submit is stored');
+  const made = await prepare(t, '11. the link for a bad submit is stored');
   if (!made) {
     log.debug('Leaving textAndToken().');
     return Promise.resolve();
@@ -529,7 +534,7 @@ function textAndToken(t) {
   return work;
 }
 
-function mailed(t) {
+async function mailed(t) {
   log.debug('Entering mailed().');
   const Type = links.constructor;
   const box = { at: START };
@@ -538,6 +543,7 @@ function mailed(t) {
   const planned = ['raw-token-once', 'offer-id-once'];
   let accept = false;
   const deps = Type.defaultDeps();
+  deps.links = Type.localStore();
   const real = deps.crypto;
   deps.now = function () {
     return box.at;
@@ -575,7 +581,7 @@ function mailed(t) {
   const refused = mail.offer(body());
   expect(t, refused, MAILED, NOT_MAILED,
     '12. a refused send refuses the offer');
-  const revealed = mail.reveal({ offerId: 'offer-id-once' });
+  const revealed = await mail.reveal({ offerId: 'offer-id-once' });
   expect(t, revealed, REVEAL, NO_TOKEN,
     '12. a refused send leaves no token to reveal');
   const gone = mail.stored({ offerId: 'offer-id-once' });
@@ -607,6 +613,7 @@ function mailed(t) {
   const throwLines = [];
   const throwPlan = ['raw-token-throw', 'offer-throw'];
   const throwing = Type.defaultDeps();
+  throwing.links = Type.localStore();
   const throwCrypto = throwing.crypto;
   throwing.now = function () {
     return START;
@@ -639,7 +646,7 @@ function mailed(t) {
   const threw = boom.offer(body());
   expect(t, threw, MAILED, NOT_MAILED,
     '12. a throw from send refuses the offer');
-  const hidden = boom.reveal({ offerId: 'offer-throw' });
+  const hidden = await boom.reveal({ offerId: 'offer-throw' });
   expect(t, hidden, REVEAL, NO_TOKEN,
     '12. a throw from send leaves no token to reveal');
   const joined = throwLines.join('\n');
@@ -692,6 +699,44 @@ function mailed(t) {
   log.debug('Leaving mailed().');
 }
 
+// Two processes: two instances over one set of rows. The claim is the
+// real one, which every process shares.
+async function nodes(t) {
+  log.debug('Entering nodes().');
+  const shared = links.constructor.localStore();
+  const box = { at: START };
+  const sent = [];
+  const patch = { links: shared, mail: { send: function (req) {
+    sent.push(req);
+    return { ok: true, queued: [{}], refused: [] };
+  } } };
+  const one = open(box, null, patch);
+  const two = open(box, null, patch);
+  const offered = one.offer(body());
+  const url = (sent[0] && sent[0].links && sent[0].links.link) || '';
+  const token = decodeURIComponent(url.slice(url.lastIndexOf('=') + 1));
+  t.check(offered.ok === true && token.length > 20 &&
+    two.agentOfToken(token) === AGENT_ID,
+    '13. the mailed token opens the link in the other process',
+    'length=' + token.length);
+  const both = await Promise.all([
+    one.reveal({ offerId: offered.offerId }),
+    two.reveal({ offerId: offered.offerId })]);
+  const won = both.filter(function (answer) {
+    return answer.ok === true;
+  });
+  t.check(won.length === 1, '13. two processes reveal one token',
+    'revealed=' + won.length);
+  const first = await submit(two, token, SUBMIT_TEXT, DN);
+  t.check(first.ok === true, '13. the other process takes the submit',
+    JSON.stringify(first));
+  const second = await submit(one, won.length ? won[0].token : token,
+    SUBMIT_TEXT, DN);
+  expect(t, second, SPENT, SPENT_TEXT,
+    '13. the revealed token is the same link, already spent');
+  log.debug('Leaving nodes().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const done = happy(t).then(function () {
@@ -703,7 +748,10 @@ function run(t) {
   }).then(function () {
     capacity(t);
     inputs(t);
-    mailed(t);
+    return mailed(t);
+  }).then(function () {
+    return nodes(t);
+  }).then(function () {
     return roles(t);
   }).then(function () {
     return textAndToken(t);

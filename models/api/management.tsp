@@ -53871,12 +53871,7 @@ op `revokeAgentStanding`(
 // #3028: RESTRICTION HOLDS (`mgmt-api/agent_holds_api.ts`). One hold
 // is every agent acting for one user on one agent host. A missing
 // host is a refusal, not a pass. The actor is the caller. Standing
-// approvals are not deleted. Not mounted. The handler does not name
-// operation ids; these follow the other doors.
-@hoisted model AgentHoldHostRef {
-  @js(#{`description`:"One agent-host id, as the register spells it. Free text is not a host."})
-  `id`?: string
-}
+// approvals are not deleted. The host and the user are looked up here.
 
 @hoisted model AgentHoldEvent {
   `action`: string;
@@ -53902,6 +53897,12 @@ op `revokeAgentStanding`(
   `hold`: AgentHoldView
 }
 
+@hoisted model AgentHoldList {
+  `ok`: boolean;
+  `holds`: AgentHoldView[];
+  `total`: integer
+}
+
 @hoisted model AgentHoldCheckOk {
   `ok`: boolean;
   `held`: boolean;
@@ -53912,12 +53913,10 @@ op `revokeAgentStanding`(
 }
 
 @hoisted model AgentHoldPlaceBody {
-  @js(#{`description`:"The user this hold covers. The actor is not this field."})
+  @js(#{`description`:"The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field."})
   `userId`?: string;
-  @js(#{`description`:"The agent-host id to hold. It has to be an id in `hosts`. A missing host is a refusal, not a pass."})
+  @js(#{`description`:"The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
   `hostId`?: string;
-  @js(#{`description`:"The server's agent hosts, each `{ id }`. A missing list is a refusal. Free text is not a host."})
-  `hosts`?: AgentHoldHostRef[];
   @js(#{`description`:"One agent this hold names. Omitted, with no `agentIds`, holds every agent acting for the user on the host."})
   `agentId`?: string;
   @js(#{`description`:"Agents this hold names. Omitted does not narrow a hold that already covers every agent, and does not widen one that listed agents."})
@@ -53928,30 +53927,48 @@ op `revokeAgentStanding`(
 
 @hoisted model AgentHoldRestoreBody {
   @js(#{`description`:"The hold id. A status on the body is not this id and is not applied."})
-  `holdId`?: string;
-  @js(#{`description`:"The server's agent hosts, each `{ id }`. The row's host has to be in this list."})
-  `hosts`?: AgentHoldHostRef[]
+  `holdId`?: string
 }
 
 @hoisted model AgentHoldCheckBody {
   @js(#{`description`:"The agent that wants to proceed. A client id is not this id."})
   `agentId`?: string;
-  @js(#{`description`:"The agent-host id. It has to be an id in `hosts`. A missing host is a refusal, not a pass."})
+  @js(#{`description`:"The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass."})
   `hostId`?: string;
-  @js(#{`description`:"The server's agent hosts, each `{ id }`. A missing list is a refusal."})
-  `hosts`?: AgentHoldHostRef[];
-  @js(#{`description`:"The user, when the check names one. Omitted does not by itself pass a held agent."})
+  @js(#{`description`:"The user, when the check names one. Omitted asks about the holds that name this agent and the ones that cover every agent on the host."})
   `userId`?: string;
   @js(#{`description`:"A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host."})
   `holdId`?: string
 }
+
+@endpoint("/admin-api/agent-holds",
+  "get",
+  #{
+    `operationId`:"getAgentHolds",
+    `summary`:"Restriction holds (#3028)",
+    `description`:"The restriction holds on this realm's agent hosts, held ones first. `host` is one host's, by its id. At most 200 are returned, and `total` says how many there are.\n\n**Mirrors** `GET /admin/agent-holds` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The holds.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `parameters`:#[
+      #{`name`:"host",`in`:"query",`required`:false,`schema`:null,`description`:"One agent host's holds. Empty is every host's."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-holds"
+  })
+op `getAgentHolds`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentHoldList,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 @endpoint("/admin-api/agent-holds/place",
   "post",
   #{
     `operationId`:"placeAgentHold",
     `summary`:"Hold agents for one user on one host (#3028)",
-    `description`:"Holds every agent acting for `userId` on one agent host, or the agents named by `agentId` and `agentIds` when those are set. `hostId` has to be an id in `hosts`. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. Standing-approval ids already stored stay. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.\n\n**Mirrors** `POST /admin/agent-holds/place` on the admin console.",
+    `description`:"Holds every agent acting for `userId` on one agent host, or the agents named by `agentId` and `agentIds` when those are set. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. Standing-approval ids already stored stay. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.\n\n**Mirrors** `POST /admin/agent-holds/place` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The hold is stored. `actor` is the caller.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53975,7 +53992,7 @@ op `placeAgentHold`(
   #{
     `operationId`:"restoreAgentHold",
     `summary`:"Clear a restriction hold after review (#3028)",
-    `description`:"Clears the hold named by `holdId`. The status read is the row's. A status on the body is not applied, and no field is an instruction to delete standing approvals. The answer returns the ids the row still holds. `hosts` is the server's host list, and the row's host has to be in it. A cleared hold stays cleared. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds/restore` on the admin console.",
+    `description`:"Clears the hold named by `holdId`. The status read is the row's. A status on the body is not applied, and no field is an instruction to delete standing approvals. The answer returns the ids the row still holds. The hold's host has to be in this realm's register still. A cleared hold stays cleared. The actor is the caller.\n\n**Mirrors** `POST /admin/agent-holds/restore` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The hold is cleared, or was already cleared. Standing-approval ids are unchanged.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53999,7 +54016,7 @@ op `restoreAgentHold`(
   #{
     `operationId`:"checkAgentHold",
     `summary`:"Whether an agent may proceed on a host (#3028)",
-    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in `hosts`, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `POST /admin/agent-holds/check` on the admin console.",
+    `description`:"Whether `agentId` may proceed on `hostId`. A missing host, a host that is not in this realm's register, a held agent and an unknown `holdId` are refusals, not a pass. A success is not held: `held` is false, and `status` is `cleared` or `none`. `at` on the body is not read. The answer's `at` is the server clock, in milliseconds since the epoch.\n\n**Mirrors** `POST /admin/agent-holds/check` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is not held. A held agent is not this answer.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54022,7 +54039,7 @@ op `checkAgentHold`(
 // every host's counters. `?host=` is one host, and that answer is
 // the host rather than the counters. open-session does not
 // authenticate the host: the body is not evidence, and the answer
-// is the refusal. Not mounted.
+// is the refusal.
 @hoisted model AgentHostView {
   `id`: string;
   `displayName`: string;
@@ -54074,9 +54091,9 @@ op `checkAgentHold`(
 @hoisted model AgentHostCreateBody {
   @js(#{`description`:"The name an administrator sees. Empty is refused. The body does not choose the host id."})
   `displayName`?: string;
-  @js(#{`description`:"The owners, distinguished names. A string is one name. Omitted is refused."})
+  @js(#{`description`:"The owners: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is refused."})
   `owners`?: StringOrString;
-  @js(#{`description`:"The operators, distinguished names. A string is one name. Omitted is none."})
+  @js(#{`description`:"The operators: usernames, group names or distinguished names in this realm's directory. A string is one name. Omitted is none."})
   `operators`?: StringOrString;
   @js(#{`description`:"Role names. A list. Omitted is none."})
   `roles`?: string[];
@@ -54093,9 +54110,9 @@ op `checkAgentHold`(
   `id`?: string;
   @js(#{`description`:"The name an administrator sees. Omitted keeps the stored name. Empty is refused."})
   `displayName`?: string;
-  @js(#{`description`:"Replacement owners, distinguished names. A string is one name. Omitted keeps the stored owners. Empty is refused. An operator cannot send this."})
+  @js(#{`description`:"Replacement owners: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored owners. Empty is refused."})
   `owners`?: StringOrString;
-  @js(#{`description`:"Replacement operators, distinguished names. A string is one name. Omitted keeps the stored operators. An operator cannot send this."})
+  @js(#{`description`:"Replacement operators: usernames, group names or distinguished names. A string is one name. Omitted keeps the stored operators."})
   `operators`?: StringOrString;
   @js(#{`description`:"Replacement role names. A list. Omitted keeps the stored list. Empty clears it."})
   `roles`?: string[];
@@ -54164,7 +54181,7 @@ op `getAgentHosts`(
   #{
     `operationId`:"createAgentHost",
     `summary`:"Create an agent host (#3028)",
-    `description`:"Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/create` on the admin console.",
+    `description`:"Creates one agent host. The id is assigned here. The body does not choose it, and a session id on the body does not open a session. The realm is the caller's. `owners` omitted is refused and nothing is created, and each owner and operator has to be a person or a group in this realm's directory. A presented token without admin:write is refused before the body is read. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/create` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was created. No session was opened.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54188,11 +54205,12 @@ op `createAgentHost`(
   #{
     `operationId`:"updateAgentHost",
     `summary`:"Change an agent host's configuration (#3028)",
-    `description`:"Changes the host named by `host`, or by `id` when `host` is absent. This door does not read the caller's scope, and admin:write does not make the caller an administrator. An operator stays an operator and cannot change owners or operators. A group is the caller's, not a group named in the body. Counters on the body are not applied. An unknown host is refused.\n\n**Mirrors** `POST /admin/agent-hosts/update` on the admin console.",
+    `description`:"Changes the host named by `host`, or by `id` when `host` is absent. The caller is an administrator. An owner or an operator who is not one changes the host in the user portal. The last owner cannot be removed. Counters on the body are not applied. An unknown host is refused.\n\n**Mirrors** `POST /admin/agent-hosts/update` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
@@ -54204,6 +54222,7 @@ op `updateAgentHost`(
   `requestBody/content/application~1json/schema`: AgentHostUpdateBody,
   `responses/200/content/application~1json/schema`: AgentHostOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -54212,7 +54231,7 @@ op `updateAgentHost`(
   #{
     `operationId`:"deleteAgentHost",
     `summary`:"Delete an agent host (#3028)",
-    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. An owner who is not an administrator is the store's refusal when no token was presented. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.",
+    `description`:"Deletes the host named by `host`, or by `id` when `host` is absent, including its counters. Ending a session does not do this. A presented token without admin:write is refused before the body is read. The host's sessions go with it, and its holds are deleted. A field of the body is not what makes the caller an administrator.\n\n**Mirrors** `POST /admin/agent-hosts/delete` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The host was deleted.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54242,6 +54261,7 @@ op `deleteAgentHost`(
     `tags`:#["Directory"],
     `responses`:#{
       `400`:#{`description`:"The host was not authenticated, or the host id was refused. Nothing was opened.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
@@ -54252,6 +54272,7 @@ op `deleteAgentHost`(
 op `openAgentHostSession`(
   `requestBody/content/application~1json/schema`: AgentHostIdBody,
   `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
@@ -54265,6 +54286,7 @@ op `openAgentHostSession`(
     `responses`:#{
       `200`:#{`description`:"The session is ended. `live` on it is false.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and the session stays as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such host.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
@@ -54276,13 +54298,14 @@ op `endAgentHostSession`(
   `requestBody/content/application~1json/schema`: AgentHostEndBody,
   `responses/200/content/application~1json/schema`: AgentHostEndOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 // #3028: WORKLOAD-EVIDENCE LINKS
 // (`mgmt-api/agent_evidence_api.ts`). The raw token is not in the
 // offer answer and not in the submit answer. Reveal returns it
-// once. The link is spent once. Not mounted.
+// once. The link is spent once.
 @hoisted model AgentEvidenceOfferOk {
   `ok`: boolean;
   `offerId`: string;
@@ -54305,46 +54328,24 @@ op `endAgentHostSession`(
 }
 
 @hoisted model AgentEvidenceOfferBody {
-  @js(#{`description`:"The agent the link is stored against. The id this service assigned, not a client id."})
+  @js(#{`description`:"The agent the link is about. The id this service assigned, not a client id."})
   `agentId`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator. The link is not stored against this."})
-  `id`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator, when `agentId` and `id` are empty. The link is not stored against this."})
-  `agent`?: string;
   @js(#{`description`:"The SHA-256 digest of the evidence text, 64 hex digits. The text itself is not stored on the offer."})
   `digest`?: string;
-  @js(#{`description`:"The addressee, a distinguished name. Mail goes to that directory entry, not to an address on the body."})
-  `addresseeDn`?: string;
-  @js(#{`description`:"Who the link is for: owner, operator or administrator. A sponsor is not one of them."})
-  `addresseeRole`?: string;
-  @js(#{`description`:"The realm the link is stored in."})
-  `realm`?: string
+  @js(#{`description`:"The addressee, a username or a distinguished name. They have to be the agent's owner, one of its operators or an administrator of this realm. Mail goes to the address their directory entry holds, not to an address on the body."})
+  `addresseeDn`?: string
 }
 
 @hoisted model AgentEvidenceRevealBody {
-  @js(#{`description`:"The offer whose raw token is returned once. A second call is refused, and the token is not listed."})
-  `offerId`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator. It does not select the offer."})
-  `agentId`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator, when `agentId` is empty."})
-  `id`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator, when `agentId` and `id` are empty."})
-  `agent`?: string
+  @js(#{`description`:"The offer a token is returned for, once. A second call is refused, and the token is not listed."})
+  `offerId`?: string
 }
 
 @hoisted model AgentEvidenceSubmitBody {
-  @js(#{`description`:"The raw token from reveal. It is spent once. A digest stored on the offer is not copied into this field."})
+  @js(#{`description`:"The token from the mailed link or from reveal. Either one spends the link. A digest stored on the offer is not copied into this field."})
   `token`?: string;
   @js(#{`description`:"The evidence text the person submits. Only this field is that text."})
-  `text`?: string;
-  @js(#{`description`:"The addressee's distinguished name. It has to be the one the offer stored."})
-  `actorDn`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator. It is not copied into the text."})
-  `agentId`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator, when `agentId` is empty."})
-  `id`?: string;
-  @js(#{`description`:"Read only to admit an owner or an operator, when `agentId` and `id` are empty."})
-  `agent`?: string
+  `text`?: string
 }
 
 @endpoint("/admin-api/agent-evidence/offer",
@@ -54352,7 +54353,7 @@ op `endAgentHostSession`(
   #{
     `operationId`:"offerAgentEvidence",
     `summary`:"Offer a workload-evidence link (#3028)",
-    `description`:"Offers one workload-evidence link. The answer is the offer id and when it expires, in milliseconds since the epoch. The raw token is not in the answer. An address on the body is refused and is not the recipient: mail goes to a directory address. The caller stored with the offer is the subject this door resolved, not a field of the body. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator. The link is spent once.\n\n**Mirrors** `POST /admin/agent-evidence/offer` on the admin console.",
+    `description`:"Offers one workload-evidence link. The answer is the offer id and when it expires, in milliseconds since the epoch. The raw token is not in the answer. An address on the body is refused and is not the recipient: mail goes to a directory address. What the addressee is to the agent is read from the agent's register entry and the realm's administrators, not from the body. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator. The link is spent once.\n\n**Mirrors** `POST /admin/agent-evidence/offer` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The link was offered. The raw token is not here.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54378,7 +54379,7 @@ op `offerAgentEvidence`(
   #{
     `operationId`:"revealAgentEvidence",
     `summary`:"Reveal a workload-evidence token once (#3028)",
-    `description`:"Returns the raw token of `offerId`, once. The second call is refused, and the token is not put in a list. The write check runs first. A refusal does not ask for the token, so it stays for a caller who is admitted. `agentId`, `id` and `agent` are read only for that check.\n\n**Mirrors** `POST /admin/agent-evidence/reveal` on the admin console.",
+    `description`:"Returns a token for the link `offerId`, once. It is a second token for the same link: the mailed one is stored as its hash and cannot be repeated. The second call is refused, and the token is not put in a list. The write check runs first, against the agent the link is about, and a refusal leaves the token for a caller who is admitted.\n\n**Mirrors** `POST /admin/agent-evidence/reveal` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The raw token, once. It is not logged.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -54404,7 +54405,7 @@ op `revealAgentEvidence`(
   #{
     `operationId`:"submitAgentEvidence",
     `summary`:"Submit workload evidence and spend the link (#3028)",
-    `description`:"Submits `text` and spends the link once. The write check runs first. A refusal does not spend the claim. `text` is only the field that was sent. A digest the offer stored is not copied into it. A second submit is refused. The answer carries the digest and the text, not the raw token.\n\n**Mirrors** `POST /admin/agent-evidence/submit` on the admin console.",
+    `description`:"Submits `text` and spends the link once. The person submitting is the subject of the access token, and has to be the person the link was sent to. The write check runs first, against the agent the link is about. A refusal does not spend the claim. `text` is only the field that was sent. A digest the offer stored is not copied into it. A second submit is refused. The answer carries the digest and the text, not the raw token.\n\n**Mirrors** `POST /admin/agent-evidence/submit` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The text was submitted and the link was spent. The raw token is not here.",`content`:#{`application/json`:#{`schema`:null}}},

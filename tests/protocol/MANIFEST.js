@@ -284,6 +284,12 @@ const JOBS = [
   // changes those credentials. Nothing confers authority, and no token
   // changes. `local: true`: the register is ours. The realm is removed.
   { file: 'sts_agent_credentials.js',    browser: false, local: true },
+  // AN AGENT HOST AND A HOLD (#3028). An agent's token exchange is
+  // refused with no host, issued on one, refused while the person is
+  // held there and issued again once restored. The body supplies no
+  // host list, no session and no addressee's role. `local: true`: the
+  // routes are ours. The realm is removed.
+  { file: 'sts_agent_host.js',           browser: false, local: true },
   // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
   // The same digest is refused on every agent. `local: true`: the
   // register is ours. The realm is removed.

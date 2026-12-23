@@ -7905,6 +7905,79 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'revokes one standing approval',
     what: 'NON-SPEC (#3028). The next matching run is refused. ' +
           'Mirrors POST /admin/agent-standing/revoke.' },
+  { path: '/admin-api/agent-hosts', group: 'Management API',
+    name: 'Agent hosts', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The hosts this realm\'s agents run on ' +
+          'and their session counters. ?host= is one host. Mirrors ' +
+          'GET /admin/agent-hosts.' },
+  { path: '/admin-api/agent-hosts/create', group: 'Management API',
+    name: 'Create an agent host', specs: ['openapi'],
+    effect: 'creates an agent host',
+    what: 'NON-SPEC (#3028). An administrator names the owners and ' +
+          'operators, each a person or a group in the directory. ' +
+          'Mirrors POST /admin/agent-hosts/create.' },
+  { path: '/admin-api/agent-hosts/update', group: 'Management API',
+    name: 'Change an agent host', specs: ['openapi'],
+    effect: 'changes an agent host',
+    what: 'NON-SPEC (#3028). The last owner cannot be removed. ' +
+          'Mirrors POST /admin/agent-hosts/update.' },
+  { path: '/admin-api/agent-hosts/delete', group: 'Management API',
+    name: 'Delete an agent host', specs: ['openapi'],
+    effect: 'deletes an agent host',
+    what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
+          'and its agents are refused for want of a host. Mirrors ' +
+          'POST /admin/agent-hosts/delete.' },
+  { path: '/admin-api/agent-hosts/open-session', group: 'Management API',
+    name: 'Open an agent-host session', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). Always refused: a host session is ' +
+          'opened by the host\'s own authentication, never by a ' +
+          'request body. Mirrors POST ' +
+          '/admin/agent-hosts/open-session.' },
+  { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
+    name: 'End an agent-host session', specs: ['openapi'],
+    effect: 'ends one agent-host session',
+    what: 'NON-SPEC (#3028). The ended id stays in the unique ' +
+          'count. Mirrors POST /admin/agent-hosts/end-session.' },
+  { path: '/admin-api/agent-holds', group: 'Management API',
+    name: 'Agent holds', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). The restriction holds on this ' +
+          'realm\'s agent hosts, held ones first. ?host= is one ' +
+          'host. Mirrors GET /admin/agent-holds.' },
+  { path: '/admin-api/agent-holds/place', group: 'Management API',
+    name: 'Hold agents on a host', specs: ['openapi'],
+    effect: 'places a restriction hold',
+    what: 'NON-SPEC (#3028). Stops the agents acting for one ' +
+          'person on one agent host, in every process, and ' +
+          'notifies the person and an administrator. Mirrors POST ' +
+          '/admin/agent-holds/place.' },
+  { path: '/admin-api/agent-holds/restore', group: 'Management API',
+    name: 'Restore held agents', specs: ['openapi'],
+    effect: 'clears a restriction hold',
+    what: 'NON-SPEC (#3028). Clears a hold and keeps its standing ' +
+          'approvals. Mirrors POST /admin/agent-holds/restore.' },
+  { path: '/admin-api/agent-holds/check', group: 'Management API',
+    name: 'Check a hold', specs: ['openapi'],
+    what: 'NON-SPEC (#3028). Whether an agent may proceed on a ' +
+          'host. No host is a refusal. Mirrors POST ' +
+          '/admin/agent-holds/check.' },
+  { path: '/admin-api/agent-evidence/offer', group: 'Management API',
+    name: 'Offer a workload-evidence link', specs: ['openapi'],
+    effect: 'mails a workload-evidence link',
+    what: 'NON-SPEC (#3028). Mails a single-use link to the ' +
+          'agent\'s owner, an operator or an administrator, at the ' +
+          'address the directory holds. Mirrors POST ' +
+          '/admin/agent-evidence/offer.' },
+  { path: '/admin-api/agent-evidence/reveal', group: 'Management API',
+    name: 'Reveal a workload-evidence token', specs: ['openapi'],
+    effect: 'mints a token for an offered link',
+    what: 'NON-SPEC (#3028). Returns a token for the link, once. ' +
+          'Mirrors POST /admin/agent-evidence/reveal.' },
+  { path: '/admin-api/agent-evidence/submit', group: 'Management API',
+    name: 'Submit workload evidence', specs: ['openapi'],
+    effect: 'spends a workload-evidence link',
+    what: 'NON-SPEC (#3028). Only the person the link was sent to, ' +
+          'as their token names them, can submit. Mirrors POST ' +
+          '/admin/agent-evidence/submit.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +

@@ -8,9 +8,12 @@
 // ---------------------------------------------------------------------------
 // THE WORKLOAD-EVIDENCE LINK (#3028, section 18).
 //
-// offer() mints a random token and stores only its SHA-256. The raw
-// token sits in `secrets` until reveal() hands it over, once. The row
-// keeps the hash, the agent, the digest, the addressee's DN and role,
+// offer() mints a random token, mails it and keeps only its SHA-256.
+// The raw token is never stored, so reveal() cannot repeat the mailed
+// one: it mints a second token for the same link, once, and keeps that
+// one's hash beside the first. Either token spends the one link. The
+// row, which every process shares (`common/agent_store.ts`), keeps the
+// hashes, the agent, the digest, the addressee's DN and role,
 // the realm, and an expiry this module sets: fifteen minutes from its
 // own clock. A caller cannot name the expiry, and the body is not an
 // address. `address`, `email`, `to`, `mail`, `recipient` and `mailto`
@@ -23,7 +26,7 @@
 // written on the row. The actor must be the addressee. The spend is
 // cluster_claims.claim() with scope `agent-evidence` and the hash as
 // the value, so a second submit is refused even from another
-// process. An expired link is refused before that claim, and a
+// process. reveal() spends a claim of its own the same way. An expired link is refused before that claim, and a
 // missing digest is refused at offer.
 //
 // The role is owner, operator, or administrator. Anyone else is
@@ -33,7 +36,7 @@
 // After the row is stored, the link is mailed. The path is this
 // service's own (`/agent-evidence/submit`); mail puts the pinned
 // origin in front of it. The token is in that path and is not logged.
-// If `send` refuses or throws, the offer is refused and the token is
+// If `send` refuses or throws, the offer is refused and the row is
 // dropped, so reveal has nothing. A second submit still spends once.
 // A library. It registers no route. The list holds at most CAP rows.
 // An offer that finds it full drops expired rows first, so a full
@@ -44,6 +47,7 @@ import bunyan = require('bunyan');
 import config = require('./config');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
+import AgentStore = require('./agent_store');
 import claims = require('../cluster/cluster_claims');
 
 const log = bunyan.createLogger({ name: 'sts-agent-evidence-mail' });
@@ -113,6 +117,8 @@ interface StoredLink {
 interface EvidenceLink {
   offerId: string;
   tokenHash: string;
+  /** The hash of the token reveal() minted, or ''. */
+  revealedHash: string;
   agentId: string;
   digest: string;
   addresseeDn: string;
@@ -165,6 +171,7 @@ interface EvidenceDeps {
   };
   now(): number;
   cap: number;
+  links: AgentStore<EvidenceLink>;
   mail: {
     send(req: {
       username: string;
@@ -177,11 +184,39 @@ interface EvidenceDeps {
   };
 }
 
+const LINK_ROWS = {
+  persist: 'agents.evidence',
+  // The offer id is random and never reused.
+  tombstone: true,
+  indexBy: function (row: EvidenceLink): string[] {
+    return [row.tokenHash, row.revealedHash].filter(Boolean)
+      .map(function (hash) {
+        return 'token:' + hash;
+      });
+  },
+  // A link only moves forward: revealed, then spent.
+  mergeRow: function (mine: EvidenceLink, theirs: EvidenceLink):
+      EvidenceLink {
+    log.debug("Entering mergeLink().");
+    log.debug("Leaving mergeLink().");
+    return Object.assign({}, mine, {
+      revealedHash: mine.revealedHash > theirs.revealedHash
+        ? mine.revealedHash : theirs.revealedHash,
+      spent: mine.spent || theirs.spent
+    });
+  },
+  expiresAt: function (row: EvidenceLink): number {
+    return row.expiresAt;
+  }
+};
+
+const sharedLinks = AgentStore.shared<EvidenceLink>(LINK_ROWS);
+
 /**
  * The emailed workload-evidence link (#3028).
  *
- * The instance the module exports is the one the process uses. A
- * second instance has a list of its own and the same claim store.
+ * Every instance reads the links all processes share, unless a test
+ * gives it a store of its own.
  * `offer` mails the link. It does not issue a second token.
  */
 class AgentEvidenceMail {
@@ -193,6 +228,12 @@ class AgentEvidenceMail {
 
   /** The claim scope. The value is the hash of the token. */
   static readonly CLAIM_SCOPE = 'agent-evidence';
+
+  /** The store's options, for a test that merges two rows. */
+  static readonly LINK_ROWS = LINK_ROWS;
+
+  /** The claim that lets one caller reveal a link. */
+  static readonly REVEAL_SCOPE = 'agent-evidence-reveal';
 
   /** The message. The subject does not carry the token. */
   static readonly LINK_TEMPLATE = 'agent-evidence-link';
@@ -234,21 +275,15 @@ class AgentEvidenceMail {
   /** The relay refused the message, or send() threw. */
   static readonly CODE_MAIL = 'STS-AGENT-0300';
 
-  private readonly byOffer = new Map<string, EvidenceLink>();
-
-  private readonly byHash = new Map<string, EvidenceLink>();
-
-  /** The raw token, dropped on the first reveal. Not part of the row. */
-  private readonly secrets = new Map<string, string>();
-
   private readonly deps: EvidenceDeps;
 
   /**
    * @param deps - the clock, the claim store, and the hash; omitted
    *   uses this module's own
    */
-  constructor(deps?: EvidenceDeps) {
-    const resolved = deps || AgentEvidenceMail.defaultDeps();
+  constructor(deps?: Partial<EvidenceDeps>) {
+    const resolved = Object.assign(AgentEvidenceMail.defaultDeps(),
+      deps || {});
     this.deps = resolved;
     resolved.log.debug("Entering AgentEvidenceMail.constructor().");
     resolved.log.debug("Leaving AgentEvidenceMail.constructor().");
@@ -270,10 +305,22 @@ class AgentEvidenceMail {
         return Date.now();
       },
       cap: AgentEvidenceMail.CAP,
+      links: sharedLinks,
       mail: { send: AgentEvidenceMail.sendLink }
     };
     log.debug("Leaving AgentEvidenceMail.defaultDeps().");
     return deps;
+  }
+
+  /**
+   * Links no other instance sees, for a test.
+   *
+   * @returns the store
+   */
+  static localStore(): AgentStore<EvidenceLink> {
+    log.debug("Entering AgentEvidenceMail.localStore().");
+    log.debug("Leaving AgentEvidenceMail.localStore().");
+    return AgentStore.local<EvidenceLink>(LINK_ROWS);
   }
 
   /**
@@ -349,6 +396,7 @@ class AgentEvidenceMail {
     const row: EvidenceLink = {
       offerId: offerId,
       tokenHash: tokenHash,
+      revealedHash: '',
       agentId: agentId,
       digest: digest,
       addresseeDn: addresseeDn,
@@ -357,15 +405,13 @@ class AgentEvidenceMail {
       expiresAt: expiresAt,
       spent: false
     };
-    this.byOffer.set(offerId, row);
-    this.byHash.set(tokenHash, row);
-    this.secrets.set(offerId, token);
+    this.deps.links.put(offerId, row);
     // The row is stored. Mail reads the directory address from the
-    // username. A refusal or a throw drops the token, so reveal cannot
-    // hand it out and the offer does not succeed.
+    // username. A refusal or a throw drops the row, so reveal has
+    // nothing and the offer does not succeed.
     const mailed = this.deliver(row, token);
     if (mailed) {
-      this.forget(offerId);
+      this.deps.links.remove(offerId);
       logger.debug("Leaving AgentEvidenceMail.offer(). Not mailed.");
       return mailed;
     }
@@ -379,29 +425,55 @@ class AgentEvidenceMail {
   }
 
   /**
-   * The raw token, once. The second call has nothing left to return.
-   * The row still holds only the hash.
+   * A token for the link, once: a new one, because the mailed token is
+   * stored as its hash alone. A second call, in this process or in any
+   * other, has nothing left to return.
    *
    * @param input - `{ offerId }` from offer()
    * @returns the token, or one sentence
    */
-  reveal(input: unknown): Revealed | Refusal {
-    const { log: logger } = this.deps;
+  async reveal(input: unknown): Promise<Revealed | Refusal> {
+    const { log: logger, links, claims: store } = this.deps;
     logger.debug("Entering AgentEvidenceMail.reveal().");
     const record = this.recordOf(input);
     const offerId = record ?
       this.trimmed(record.offerId, AgentEvidenceMail.TOKEN_MAX) : null;
-    const token = offerId ? this.secrets.get(offerId) : undefined;
-    if (!offerId || !token) {
+    const row = offerId ? links.get(offerId) : null;
+    if (!offerId || !row || row.revealedHash || row.spent ||
+        row.expiresAt <= this.deps.now()) {
       const refusal = this.refuse(AgentEvidenceMail.CODE_REVEAL,
         NO_TOKEN);
       logger.debug("Leaving AgentEvidenceMail.reveal(). None.");
       return refusal;
     }
-    this.secrets.delete(offerId);
-    const out: Revealed = { ok: true, token: token };
+    let claimed: ClaimAnswer | null = null;
+    try {
+      claimed = await store.claim({
+        scope: AgentEvidenceMail.REVEAL_SCOPE,
+        value: row.tokenHash,
+        ttlMs: this.ttlOf(row),
+        realm: row.realm
+      });
+    } catch (e) {
+      // Not known to be the first call, so no token is minted.
+      logger.debug("Caught in AgentEvidenceMail.reveal(): " +
+        ((e && (e as Error).message) || e));
+    }
+    if (!claimed || claimed.ok !== true) {
+      const used = !!claimed && claimed.reason === 'used';
+      const refusal = used
+        ? this.refuse(AgentEvidenceMail.CODE_REVEAL, NO_TOKEN)
+        : this.refuse(AgentEvidenceMail.CODE_UNCONFIRMED, UNCONFIRMED);
+      logger.debug("Leaving AgentEvidenceMail.reveal(). Not claimed.");
+      return refusal;
+    }
+    const token = this.deps.crypto.randomToken(256);
+    const hash = this.hashToken(token);
+    links.change(offerId, function (copy) {
+      copy.revealedHash = hash;
+    });
     logger.debug("Leaving AgentEvidenceMail.reveal().");
-    return out;
+    return { ok: true, token: token };
   }
 
   /**
@@ -409,7 +481,7 @@ class AgentEvidenceMail {
    * when the link was offered. The actor must be the addressee. The
    * claim value is the hash.
    *
-   * @param input - token, text, and actorDn
+   * @param input - token, text, and the actorDn the server resolved
    * @returns the digest and the submitted text, or one sentence
    */
   submit(input: unknown): Promise<Submitted | Refusal> {
@@ -429,7 +501,7 @@ class AgentEvidenceMail {
       logger.debug("Leaving AgentEvidenceMail.submit(). Long token.");
       return Promise.resolve(refusal);
     }
-    const row = this.byHash.get(this.hashToken(token.value));
+    const row = this.byToken(token.value);
     if (!row) {
       const refusal = this.refuse(AgentEvidenceMail.CODE_UNKNOWN,
         UNKNOWN);
@@ -511,7 +583,7 @@ class AgentEvidenceMail {
     const record = this.recordOf(input);
     const offerId = record ?
       this.trimmed(record.offerId, AgentEvidenceMail.TOKEN_MAX) : null;
-    const row = offerId ? this.byOffer.get(offerId) : undefined;
+    const row = offerId ? this.deps.links.get(offerId) : null;
     if (!row) {
       const refusal = this.refuse(AgentEvidenceMail.CODE_UNKNOWN,
         UNKNOWN);
@@ -605,21 +677,48 @@ class AgentEvidenceMail {
   }
 
   /**
-   * Drops a link that was stored and then not mailed, token included,
-   * so reveal has nothing to return.
+   * The link a token opens, whether the token was mailed or revealed.
    *
-   * @param offerId - the offer that was not mailed
+   * @param token - the raw token
+   * @returns the link, or null
    */
-  private forget(offerId: string): void {
+  private byToken(token: string): EvidenceLink | null {
+    const { log: logger, links } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.byToken().");
+    const keys = links.keys('token:' + this.hashToken(token));
+    const row = keys.length === 1 ? links.get(keys[0]) : null;
+    logger.debug("Leaving AgentEvidenceMail.byToken().");
+    return row;
+  }
+
+  /**
+   * The agent a token's link is about, for the door's admission. The
+   * link is not spent and nothing else about it is told.
+   *
+   * @param token - the presented token
+   * @returns the agent id, or ''
+   */
+  agentOfToken(token: unknown): string {
     const { log: logger } = this.deps;
-    logger.debug("Entering AgentEvidenceMail.forget().");
-    const row = this.byOffer.get(offerId);
-    this.byOffer.delete(offerId);
-    this.secrets.delete(offerId);
-    if (row) {
-      this.byHash.delete(row.tokenHash);
-    }
-    logger.debug("Leaving AgentEvidenceMail.forget().");
+    logger.debug("Entering AgentEvidenceMail.agentOfToken().");
+    const read = this.tokenOf(token);
+    const row = read.kind === 'ok' ? this.byToken(read.value) : null;
+    logger.debug("Leaving AgentEvidenceMail.agentOfToken().");
+    return row ? row.agentId : '';
+  }
+
+  /**
+   * Records that a link was used.
+   *
+   * @param row - the link
+   */
+  private spend(row: EvidenceLink): void {
+    const { log: logger, links } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.spend().");
+    links.change(row.offerId, function (copy) {
+      copy.spent = true;
+    });
+    logger.debug("Leaving AgentEvidenceMail.spend().");
   }
 
   /**
@@ -684,7 +783,7 @@ class AgentEvidenceMail {
       return refusal;
     }
     if (claimed && claimed.ok === true) {
-      row.spent = true;
+      this.spend(row);
       const out: Submitted = {
         ok: true,
         agentId: row.agentId,
@@ -698,7 +797,7 @@ class AgentEvidenceMail {
       return out;
     }
     if (claimed && claimed.reason === 'used') {
-      row.spent = true;
+      this.spend(row);
       const refusal = this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
       logger.debug("Leaving AgentEvidenceMail.afterClaim(). Used.");
       return refusal;
@@ -737,20 +836,20 @@ class AgentEvidenceMail {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.roomForAnother().");
     const cap = this.deps.cap;
-    if (this.byOffer.size < cap) {
+    if (this.deps.links.size() < cap) {
       logger.debug("Leaving AgentEvidenceMail.roomForAnother().");
       return true;
     }
     this.evictExpired(this.deps.now());
-    const open = this.byOffer.size < cap;
+    const open = this.deps.links.size() < cap;
     logger.debug("Leaving AgentEvidenceMail.roomForAnother(). " +
       open);
     return open;
   }
 
   /**
-   * Drops links whose server expiry has passed, spent or not, and
-   * drops the one-shot token with them.
+   * Drops links whose server expiry has passed, spent or not. Asked
+   * only when the list is full.
    *
    * @param now - the clock, in milliseconds
    * @returns how many rows were dropped
@@ -758,20 +857,12 @@ class AgentEvidenceMail {
   private evictExpired(now: number): number {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.evictExpired().");
-    const dead: string[] = [];
-    for (const row of this.byOffer.values()) {
-      if (row.expiresAt <= now) {
-        dead.push(row.offerId);
-      }
-    }
-    const self = this;
-    dead.forEach(function (offerId) {
-      const row = self.byOffer.get(offerId);
-      self.byOffer.delete(offerId);
-      self.secrets.delete(offerId);
-      if (row) {
-        self.byHash.delete(row.tokenHash);
-      }
+    const { links } = this.deps;
+    const dead = links.all().filter(function (row) {
+      return row.expiresAt <= now;
+    });
+    dead.forEach(function (row) {
+      links.remove(row.offerId);
     });
     logger.debug("Leaving AgentEvidenceMail.evictExpired(). " +
       dead.length);
@@ -944,8 +1035,7 @@ class AgentEvidenceMail {
 
   /**
    * A copy of every field on the row. Extra fields are kept, so a
-   * text or a raw token written onto the row is visible. The
-   * one-shot map is not read here.
+   * text or a raw token written onto the row is visible.
    *
    * @param row - the stored link
    * @returns the same fields
