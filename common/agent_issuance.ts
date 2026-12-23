@@ -1,0 +1,371 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_issuance.ts
+//
+// ---------------------------------------------------------------------------
+// WHAT AN AGENT IS ISSUED, FOR EVERY DOOR THAT ISSUES (#3028).
+//
+// A door has checked that the request is valid and knows which agent asks, on
+// which delegation and for what. `issue()` reads the registers once
+// (`agent_question.ts`), asks the two policies (`xacml/agent_verdicts.ts`)
+// about each scope, audience, resource and operation, opens the execution
+// session, and answers what the token may carry. It decides nothing itself:
+// a value is on the token because the policies kept it.
+//
+// THE ONE-TIME THINGS COME AFTER THE ANSWER. A session is opened once
+// everything is permitted. Where the delegation asks for an approval, the
+// first question is `open-session`, the door settles the approval, and
+// `mayIssue()` asks `issue` again at the moment before it is spent, because a
+// person can take an hour to answer.
+//
+// THE OPERATIONS OF A TOKEN are those of the delegation the policies keep: no
+// protocol here has a parameter that asks for one. An approval is of one, and
+// then that is the only one.
+//
+// `mayUse()` asks about a token somebody presents, and `mayRenew()` about one
+// that is renewed. A library (rule 3): it registers no route.
+// ---------------------------------------------------------------------------
+
+import helpers = require('./helpers');
+import errorCodes = require('./error_codes');
+import agentQuestion = require('./agent_question');
+import verdicts = require('../xacml/agent_verdicts');
+
+type Json = any;
+type Asking = Parameters<typeof agentQuestion.gather>[0];
+type Gathered = ReturnType<typeof agentQuestion.gather>;
+type Asked = Parameters<typeof verdicts.ask>[0];
+type Verdict = ReturnType<typeof verdicts.ask>;
+type Question = Verdict['kept'][number];
+
+/** What a door wants to issue. */
+interface Wanted extends Asking {
+  scopes?: string[];
+  audiences?: string[];
+  resources?: string[];
+  operations?: string[];
+  // A session the presented token was issued in, used when none is named.
+  priorSessionId?: string;
+  // The door settles an approval next, where the delegation asks for one.
+  settles?: boolean;
+}
+
+interface IssuanceDeps {
+  log: typeof helpers.log;
+  errorCodes: { mark(target: object, code: string): object };
+  question: { gather(asking: Asking): Gathered };
+  verdicts: { ask(asked: Asked): Verdict;
+              refusal(verdict: Verdict, sentence?: string): Json };
+  sessions(): Json;
+  correlation(): Json;
+  explanations(): Json;
+}
+
+const EMPTY = 'The intersection of the request and the relationship ' +
+  'is empty.';
+
+const NO_RELATIONSHIP = 'Name the relationship.';
+
+const { ACTION } = verdicts;
+
+const LISTS: ReadonlyArray<[keyof Question, string]> = Object.freeze([
+  ['scope', 'scopes'], ['audience', 'audiences'], ['resource', 'resources'],
+  ['operation', 'operations']] as Array<[keyof Question, string]>);
+
+/**
+ * Asks the policies on behalf of the doors that issue to an agent.
+ */
+class AgentIssuance {
+  /**
+   * @param deps - the logger, the gatherer, the policies and the registers
+   */
+  constructor(private readonly deps: IssuanceDeps) {
+  }
+
+  /**
+   * The real ones.
+   *
+   * @returns the default dependency set
+   */
+  static defaultDeps(): IssuanceDeps {
+    helpers.log.debug("Entering AgentIssuance.defaultDeps().");
+    helpers.log.debug("Leaving AgentIssuance.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      question: agentQuestion,
+      verdicts: verdicts,
+      sessions: function (): Json {
+        return require('./agent_sessions');
+      },
+      correlation: function (): Json {
+        return require('./agent_correlation');
+      },
+      explanations: function (): Json {
+        return require('../xacml/agent_explanations');
+      }
+    };
+  }
+
+  // One question for each value of each list. An address asked for as an
+  // audience and as a resource is one question, which needs both.
+  private static questions(wanted: Json): Question[] {
+    helpers.log.debug("Entering AgentIssuance.questions().");
+    const out: Question[] = [];
+    const both = (wanted.audiences || []).filter((one: string) =>
+      (wanted.resources || []).indexOf(one) >= 0);
+    LISTS.forEach(function (one) {
+      new Set<string>((wanted[one[1]] || []).map(String))
+        .forEach(function (value) {
+          if (both.indexOf(value) < 0) {
+            out.push({ [one[0]]: value });
+          } else if (one[0] === 'audience') {
+            out.push({ audience: value, resource: value });
+          }
+        });
+    });
+    helpers.log.debug("Leaving AgentIssuance.questions(). " + out.length);
+    return out;
+  }
+
+  // The values of one kind among some questions.
+  private static values(some: Question[], kind: keyof Question): string[] {
+    helpers.log.debug("Entering AgentIssuance.values(). " + kind);
+    const out = some.filter((one) => one[kind] !== undefined).map((one) =>
+      String(one[kind]));
+    helpers.log.debug("Leaving AgentIssuance.values(). " + out.length);
+    return out;
+  }
+
+  private refuse(code: string, sentence: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.refuse(). " + code);
+    const out = this.deps.errorCodes.mark({ ok: false, errors: [sentence] },
+                                          code);
+    log.debug("Leaving AgentIssuance.refuse().");
+    return out;
+  }
+
+  // Writes the answer down, for `GET /admin-api/agent-decisions`.
+  private record(about: Gathered, verdict: Verdict, action: string,
+      sessionId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.record().");
+    const store = this.deps.explanations();
+    const facts = about.facts as Json;
+    const why = verdict.refused || { why: 'the policies permitted it' };
+    store.record(store.newId(), Object.assign({}, facts, {
+      operation: action, resource: facts.audience,
+      sessionId: sessionId || facts.sessionId }),
+    { permit: verdict.ok, why: why.why, policy: verdict.policy },
+    verdict.ok ? 'permit' : 'deny', '');
+    log.debug("Leaving AgentIssuance.record().");
+  }
+
+  /**
+   * Whether what is left is a token: something of every list that was asked
+   * for, and the audience the token is for. What the policies dropped is not
+   * put back, and a list emptied is not issued as no limit.
+   *
+   * @param verdict - the policies' answer
+   * @param audience - the audience the token is for
+   * @returns the refusal of what is missing, or null
+   */
+  private static missing(verdict: Verdict, audience: string): Json {
+    helpers.log.debug("Entering AgentIssuance.missing().");
+    const out = verdict.dropped.filter(function (one) {
+      return LISTS.some(function (list) {
+        const kind = list[0];
+        return kind !== 'operation' && one.question[kind] !== undefined &&
+          (!AgentIssuance.values(verdict.kept, kind).length ||
+           (kind === 'audience' && one.question[kind] === audience));
+      });
+    })[0] || null;
+    helpers.log.debug("Leaving AgentIssuance.missing(). " + !!out);
+    return out;
+  }
+
+  /**
+   * Decides one issuance, and opens its session.
+   *
+   * @param wanted - the agent, the delegation and what is asked for
+   * @returns `{ ok: true }` with the four lists, `sessionId`, `risk` and
+   *   `approvalKind`, or a refusal marked with its code
+   */
+  issue(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.issue(). " + wanted.door);
+    if (!wanted.relationshipId) {
+      log.debug("Leaving AgentIssuance.issue(). No relationship.");
+      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
+    }
+    const about = this.deps.question.gather(Object.assign({}, wanted, {
+      sessionId: wanted.sessionId || wanted.priorSessionId || '' }));
+    const facts = about.facts;
+    const asks = !!wanted.settles && about.ok === true &&
+      facts.approvalKind !== 'none';
+    const action = asks ? ACTION.OPEN_SESSION : ACTION.ISSUE;
+    const questions = AgentIssuance.questions(Object.assign({}, wanted, {
+      operations: wanted.operations || (facts.chain && facts.chain[0] &&
+        facts.chain[0].operations) || [] }));
+    const verdict = this.deps.verdicts.ask({ action: action, about: about,
+                                             questions: questions });
+    const left = verdict.ok
+      ? AgentIssuance.missing(verdict, String(wanted.audience || '')) : null;
+    if (left) {
+      verdict.ok = false;
+      verdict.refused = left;
+    }
+    if (!verdict.ok) {
+      this.record(about, verdict, action, '');
+      log.debug("Leaving AgentIssuance.issue(). Refused.");
+      return this.deps.verdicts.refusal(verdict,
+        (verdict.refused as Json).reason === 'uncovered' ? EMPTY : undefined);
+    }
+    const audience = String(wanted.audience ||
+      AgentIssuance.values(verdict.kept, 'audience')[0] || '');
+    const session = this.deps.sessions().resolve({ agentId: wanted.agentId,
+      delegationId: wanted.relationshipId, audience: audience,
+      named: wanted.sessionId, prior: wanted.priorSessionId });
+    if (!session || session.ok !== true) {
+      log.debug("Leaving AgentIssuance.issue(). No session.");
+      return session;
+    }
+    const sessionId = String(session.session.id);
+    this.record(about, verdict, action, sessionId);
+    this.deps.correlation().append(sessionId, 'risk', facts.risk);
+    const out: Json = { ok: true, sessionId: sessionId, risk: facts.risk,
+                        approvalKind: facts.approvalKind };
+    LISTS.forEach(function (one) {
+      out[one[1]] = AgentIssuance.values(verdict.kept, one[0]);
+    });
+    log.debug("Leaving AgentIssuance.issue(). Issued.");
+    return out;
+  }
+
+  /**
+   * Decides a token an agent asks for as itself. It acts for nobody, so no
+   * delegation limits it and it runs in no session. Its lifecycle, evidence,
+   * holds, sponsor and risk do, and the realm's policy.
+   *
+   * @param wanted - the agent, its client, the grant and what is asked for
+   * @returns `{ ok: true }` with `scopes` and `audiences`, or a refusal
+   */
+  issueItself(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.issueItself().");
+    const about = this.deps.question.gather(wanted);
+    const verdict = this.deps.verdicts.ask({ action: ACTION.ISSUE,
+      about: about, questions: AgentIssuance.questions(wanted) });
+    const left = verdict.ok ? AgentIssuance.missing(verdict, '') : null;
+    if (left) {
+      verdict.ok = false;
+      verdict.refused = left;
+    }
+    this.record(about, verdict, ACTION.ISSUE, '');
+    const out = verdict.ok ? { ok: true,
+      scopes: AgentIssuance.values(verdict.kept, 'scope'),
+      audiences: AgentIssuance.values(verdict.kept, 'audience') }
+      : this.deps.verdicts.refusal(verdict);
+    log.debug("Leaving AgentIssuance.issueItself(). " + verdict.ok);
+    return out;
+  }
+
+  /**
+   * The last question before an approval is spent: the same agent, on the
+   * same delegation, in the session that was opened, for exactly what the
+   * token will carry and what was approved.
+   *
+   * @param wanted - as `issue()`'s, with `approval`
+   * @returns null when it may be issued, or the refusal
+   */
+  mayIssue(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.mayIssue().");
+    const about = this.deps.question.gather(wanted);
+    const approved = wanted.approval;
+    const questions = AgentIssuance.questions({ scopes: wanted.scopes,
+      audiences: wanted.audiences, resources: [], operations: [] });
+    if (approved) {
+      questions.push({ operation: approved.operation,
+                       resource: approved.resource });
+    }
+    const verdict = this.whole(this.deps.verdicts.ask({
+      action: ACTION.ISSUE, about: about, questions: questions }));
+    this.record(about, verdict, ACTION.ISSUE, '');
+    const out = verdict.ok ? null : this.deps.verdicts.refusal(verdict);
+    log.debug("Leaving AgentIssuance.mayIssue(). " + (out ? 'No.' : 'Yes.'));
+    return out;
+  }
+
+  // A verdict on something that cannot be narrowed any more.
+  private whole(verdict: Verdict): Verdict {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.whole().");
+    const out = verdict.ok && verdict.dropped.length
+      ? Object.assign({}, verdict, { ok: false, kept: [],
+                                     refused: verdict.dropped[0] }) : verdict;
+    log.debug("Leaving AgentIssuance.whole(). " + out.ok);
+    return out;
+  }
+
+  /**
+   * Whether a credential may be renewed with all it would carry.
+   *
+   * @param wanted - as `issue()`'s; `settles` where an approval is settled
+   *   next, which then decides
+   * @param questions - what the renewal would carry
+   * @returns null when it may, or the refusal
+   */
+  mayRenew(wanted: Wanted, questions: Question[]): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.mayRenew().");
+    const action = wanted.settles ? ACTION.OPEN_SESSION : ACTION.RENEW;
+    const about = this.deps.question.gather(wanted);
+    const verdict = this.whole(this.deps.verdicts.ask({
+      action: action, about: about, questions: questions }));
+    this.record(about, verdict, action, '');
+    const out = verdict.ok ? null : this.deps.verdicts.refusal(verdict);
+    log.debug("Leaving AgentIssuance.mayRenew(). " + (out ? 'No.' : 'Yes.'));
+    return out;
+  }
+
+  /**
+   * What is left of a token somebody presents. A permitted use is not
+   * recorded: it is asked at every request.
+   *
+   * @param token - `agentId`, `relationshipId` or none for an agent that
+   *   acts for itself, `sessionId` and `grant`
+   * @param questions - what the token carries
+   * @returns the verdict
+   */
+  mayUse(token: Asking, questions: Question[]): Verdict {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.mayUse().");
+    const out = this.deps.verdicts.ask({ action: ACTION.USE,
+      about: this.deps.question.gather(token), questions: questions });
+    log.debug("Leaving AgentIssuance.mayUse(). " + out.ok);
+    return out;
+  }
+}
+
+const shared = new AgentIssuance(AgentIssuance.defaultDeps());
+
+/**
+ * What an agent is issued, renews and uses (#3028).
+ *
+ * @namespace
+ */
+export = {
+  AgentIssuance: AgentIssuance,
+  issue: (wanted: Wanted): Json => shared.issue(wanted),
+  issueItself: (wanted: Wanted): Json => shared.issueItself(wanted),
+  mayIssue: (wanted: Wanted): Json => shared.mayIssue(wanted),
+  mayRenew: (wanted: Wanted, questions: Question[]): Json =>
+    shared.mayRenew(wanted, questions),
+  mayUse: (token: Asking, questions: Question[]): Verdict =>
+    shared.mayUse(token, questions)
+};
