@@ -380,6 +380,15 @@ function plainClient(t, engine, world) {
     unchanged(got.projected),
     '3. a client no agent stores is not a refusal',
     detail({ app: app, failed: got.failed, answer: got.projected }));
+  // A person has a urn of the same form; only the register tells them apart.
+  const entry = ldap.existingUserEntry(world.person.username);
+  const uuid = String(((entry && entry.attributes.entryuuid) || [])[0] || '');
+  const named = project(engine, urnOf(uuid), PLAIN, '', 'rst-wst-own-3b');
+  const agent = project(engine, world.urn, PLAIN, '', 'rst-wst-own-3c');
+  t.check(uuid !== '' && !named.failed && unchanged(named.projected) &&
+    !agent.failed && !unchanged(agent.projected),
+    '3. a person named by urn is not an agent, and an agent is',
+    detail({ uuid: uuid, person: named, agent: agent }));
   log.debug('Leaving plainClient().');
 }
 

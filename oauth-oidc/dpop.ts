@@ -1566,6 +1566,10 @@ class Dpop {
                'The access token is no longer active.');
       return null;
     }
+    if (verified && claims.relationshipId && claims.scope) {
+      claims = Object.assign({}, claims, {
+        scope: require('./agent_renewal').scopeNow(claims) });
+    }
 
     // RFC 8705 section 3.1 — the OTHER sender constraint, checked here for
     // the same reason the DPoP one is: this function is the single check the

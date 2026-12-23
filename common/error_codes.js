@@ -26426,8 +26426,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0395',
     summary: 'A token issued to an agent was answered as inactive, because ' +
-      'its delegation, its agent or its execution session has ended ' +
-      '(#3028).',
+      'its delegation, its agent or its execution session has ended, or ' +
+      'the delegator has lost every scope or API it is for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0396',
     summary: 'A request named an execution session that is not a string, or ' +

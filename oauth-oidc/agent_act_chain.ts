@@ -76,9 +76,10 @@
 // read it. A null `act`, or a throw, leaves the exchange's own act
 // in place. A stored chain is that object alone. `ok` and
 // `authority` are not copied onto it. Kerberos is not this call.
-// GNAP's `act` names the deriving resource server and is not this
-// claim. A SAML assertion about an agent names that chain, least
-// to most recent. One about a person still names the RST delegates.
+// GNAP's `act` names each deriving client, an agent's own as the agent,
+// and is not this claim. A SAML assertion about an agent names that
+// chain, least to most recent. One about a person still names the RST
+// delegates.
 //
 //   const agentActChain = require('./agent_act_chain');
 //   tokenAct = agentActChain.issuedAct(act, issuedSub,

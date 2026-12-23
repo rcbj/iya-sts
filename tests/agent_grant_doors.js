@@ -783,6 +783,50 @@ function childMain() {
         name, was + ' ' + is + ' ' + brief(made.got));
       delegations.revoke(row);
     }
+    // What the person has lost since is off the token, and a token with
+    // nothing left is not active.
+    const keeper = agentOf('keeper');
+    delegate(keeper, { scopes: [READ, WRITE] });
+    alice = await personToken();
+    const wide = await exchange(keeper.client, 'refresh_token');
+    const one = await exchange(keeper.client, 'access_token',
+      { scope: WRITE });
+    const real6 = delegations.liveById;
+    const seen6 = async function (lost) {
+      delegations.liveById = function (id) {
+        const held = real6(id);
+        const row = held.ok === true ? Object.assign({}, held.relationship)
+          : null;
+        Object.keys(row ? lost : {}).forEach(function (list) {
+          row[list] = row[list].filter(function (value) {
+            return lost[list].indexOf(value) < 0;
+          });
+        });
+        return row ? Object.assign({}, held, { relationship: row }) : held;
+      };
+      const out = [];
+      for (const value of [wide.json.access_token, wide.json.refresh_token,
+        one.json.access_token]) {
+        const got = await send('POST', '/oauth2/introspect',
+          { token: value });
+        out.push(got.json.active === true ? got.json.scope : got.text);
+      }
+      delegations.liveById = real6;
+      return out.map(function (text) {
+        return text.replace(/\s/g, '+');
+      }).join(' ');
+    };
+    const OFF = '{"active":false}';
+    const whole = await seen6({});
+    note(whole === [READ + '+' + WRITE, READ + '+' + WRITE, WRITE].join(' '),
+      '6. a token has the scopes it was issued with', whole);
+    const part = await seen6({ scopes: [WRITE] });
+    note(part === [READ, READ, OFF].join(' '), '6. without the one the ' +
+      'person has lost, and not active with none', part);
+    const shutApi = await seen6({ audiences: [AUDIENCE],
+                                  resources: [AUDIENCE] });
+    note(shutApi === [OFF, OFF, OFF].join(' '), '6. nor for an API the ' +
+      'person may no longer use', shutApi);
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
@@ -817,7 +861,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 100,
+  if (t.check(Array.isArray(findings) && findings.length >= 103,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {
