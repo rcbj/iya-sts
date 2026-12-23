@@ -1949,6 +1949,18 @@ const JOBS = [
     samlPeer: 'simplesamlphp', timeoutMs: 900000 },
   { file: 'sts_saml_interop_keycloak.js', browser: false,
     samlPeer: 'keycloak', timeoutMs: 1200000 },
+  // THE MCP GATEWAYS (#3028, section 19): four gateways nobody here wrote,
+  // unmodified, in front of tools, with this service issuing every token and
+  // making every decision. `agentGateway` is the exclusion `samlPeer` is,
+  // for the modes STS_TEST_AGENT_GATEWAYS_MODES names (none by default).
+  { file: 'sts_agent_gateway_agentgateway.js', browser: false, local: true,
+    agentGateway: 'agentgateway', timeoutMs: 600000 },
+  { file: 'sts_agent_gateway_contextforge.js', browser: false, local: true,
+    agentGateway: 'contextforge', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_bifrost.js', browser: false, local: true,
+    agentGateway: 'bifrost', timeoutMs: 900000 },
+  { file: 'sts_agent_gateway_obot.js', browser: false, local: true,
+    agentGateway: 'obot', timeoutMs: 900000 },
   // OPENID FEDERATION 1.1 (#132, 2026-09-23): the default realm a Trust
   // Anchor and a throwaway realm its subordinate — Entity Configurations,
   // fetch, list, resolve, Trust Marks, a registered subordinate and the
@@ -3786,6 +3798,10 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // #3028, section 19: a realm set up for one real MCP gateway, and the tool
+  // servers behind it.
+  'agent_gateway_kit.js',
+  'agent_gateway_tools.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

@@ -127,3 +127,8 @@ an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The
 person and every administrator of the realm are told, by mail and on the
 portal.
+
+**Four MCP gateways are tested in front of tools with a realm of this service
+behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
+project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the
+configuration of each and what each one cannot do.
