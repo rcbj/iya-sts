@@ -289,7 +289,8 @@ async function test() {
 
   const relationship = await kit.delegate(G.base, person, agent.urn,
     person, { scopes: ['read'], heldScopes: ['read'],
-      audiences: [cast.esb.uri] });
+      // Two, so that losing one leaves the delegation live.
+      audiences: [cast.esb.uri, cast.gateway.uri] });
   const derived = await chain.derive(G, cast, tier, held);
   const seen = await introspected(G, cast, derived.value);
   log.info('introspected: ' + seen.status + ' ' + seen.text);
