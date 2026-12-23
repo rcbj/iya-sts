@@ -54,6 +54,7 @@ impl Committer for Failing {
     }
 }
 
+#[tracing::instrument(level = "debug")]
 pub(crate) async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
     stack_with(atomic, json!({})).await
 }

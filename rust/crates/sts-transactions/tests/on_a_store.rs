@@ -259,7 +259,7 @@ async fn against(engine: Engine) {
     let _turn = TURN.lock().await;
     let one = Arc::new(Node::start(engine, &url).await);
     let two = Arc::new(Node::start(engine, &url).await);
-    let realm = format!("txn-{}", &hash(&secret())[..8].to_lowercase());
+    let realm = format!("txn-{}", hash(&secret())[..8].to_lowercase());
 
     // ONE OF SIXTEEN, at one node and at two.
     for round in 0..25 {

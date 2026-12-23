@@ -25,6 +25,8 @@ use super::unit_tests::stack;
 use crate::stack::Stack;
 
 const PROBE: &str = "postAuthnTransactionsProbe";
+/// For an outcome to be written.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A runtime's main port, on loopback, until the test ends.
 async fn listening(stack: &Stack) -> String {
@@ -104,15 +106,16 @@ impl Browser {
 
     /// The status, once the outcome is written.
     async fn came_to(&self, handle: &str) -> Json {
-        for _ in 0..200 {
-            let ask = json!({ "statusHandle": handle });
-            let (_, now) = self.post("transactions/status", ask, "").await;
-            if now["outcome"] != "PENDING" {
-                return now;
+        let asking = async {
+            loop {
+                let ask = json!({ "statusHandle": handle });
+                let (_, now) = self.post("transactions/status", ask, "").await;
+                if now["outcome"] != "PENDING" {
+                    return now;
+                }
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        panic!("no outcome was written");
+        };
+        tokio::time::timeout(PATIENCE, asking).await.unwrap()
     }
 }
 
@@ -278,18 +281,18 @@ async fn a_redemption_outlives_an_act_that_was_undone() {
         let again = send().await.unwrap();
         assert_eq!(again.status().as_u16(), 409, "{told}");
         let asked = json!({ "statusHandle": made["statusHandle"] });
-        let mut now = Json::Null;
-        for _ in 0..200 {
-            now = stack
-                .transactions
-                .status(Some(&caller), &asked)
-                .await
-                .unwrap();
-            if now["outcome"] != "PENDING" {
-                break;
+        let asking = async {
+            loop {
+                let registry = &stack.transactions;
+                let now = registry.status(Some(&caller), &asked).await;
+                let now = now.unwrap();
+                if now["outcome"] != "PENDING" {
+                    return now;
+                }
+                tokio::task::yield_now().await;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        };
+        let now = tokio::time::timeout(PATIENCE, asking).await.unwrap();
         let want = if answered == 200 {
             "COMPLETED"
         } else {
