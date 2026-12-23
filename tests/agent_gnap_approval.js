@@ -420,10 +420,14 @@ async function stops(t, grants, standingId) {
   const grant = made(next(), {}, other);
   await grants.settle(REQ, grant);
   t.equal(grant.state, 'pending', 'F. it waits');
+  // What the policies say of a delegation that is held: that, and not that
+  // it is over.
   state.stopped = HELD;
+  state.alive = HELD;
   t.check(kept(await grants.settle(REQ, grant), HELD) &&
     grant.state === 'approved', 'F. a hold leaves the grant');
   state.stopped = '';
+  state.alive = null;
   t.check((await asks(grants, grant, next(), other)).ok === true,
     'F. which goes on when it is lifted');
   t.equal(standing.get(standingId).state, 'active',
