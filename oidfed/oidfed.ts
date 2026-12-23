@@ -70,6 +70,7 @@ import errorCodes = require('../common/error_codes');
 import cacheRegistry = require('../common/cache_registry');
 import InstanceSlot = require('../common/instance_slot');
 import EntityStatement = require('./entity_statement');
+import OidfedProperties = require('./properties');
 import MetadataPolicy = require('./metadata_policy');
 import TrustChain = require('./trust_chain');
 import OidfedStore = require('./oidfed_store');
@@ -1244,17 +1245,22 @@ class Oidfed {
       log.debug("Leaving Oidfed.verifiedMarks(). None presented.");
       return [];
     }
+    // ONE WALK FOR ALL OF THEM: a subject presents as many marks as it likes,
+    // each naming an issuer to resolve, so what they may fetch is one
+    // resolution's budget between them and not one each.
+    const walk = TrustChain.newWalk();
+    const issuers = new Map<string, Json>();
     const last = resolved.chain[resolved.chain.length - 1];
     let anchorClaims = last.iss === last.sub ? last : null;
     if (!anchorClaims) {
-      const ec = await tc.configurationOf(anchor.entityId,
-        { seen: {}, fetches: 0, exhausted: false, problems: [] });
+      const ec = await tc.configurationOf(anchor.entityId, walk);
       anchorClaims = ec.ok ? ec.claims : {};
     }
     const out: Json[] = [];
     const selfId = this.entityId(req);
-    for (let i = 0; i < marks.length; i++) {
-      const read = EntityStatement.decode(marks[i].trust_mark);
+    const looked = Math.min(marks.length, OidfedProperties.MAX_MARKS);
+    for (let i = 0; i < looked; i++) {
+      const read = EntityStatement.decode(marks[i] && marks[i].trust_mark);
       if (!read.ok) {
         continue;
       }
@@ -1262,11 +1268,14 @@ class Oidfed {
       let issuerJwks: Json = null;
       if (issuer === anchor.entityId) {
         issuerJwks = anchor.jwks;
+      } else if (issuers.has(issuer)) {
+        issuerJwks = issuers.get(issuer);
       } else {
-        const chain = await tc.resolve(issuer, [anchor]);
+        const chain = await tc.resolve(issuer, [anchor], { walk: walk });
         if (chain.ok && chain.chain!.length > 1) {
           issuerJwks = chain.chain![1].jwks;
         }
+        issuers.set(issuer, issuerJwks);
       }
       if (!issuerJwks) {
         continue;
