@@ -3039,6 +3039,12 @@ is a 400 naming the actions there are, never Express's 404.
 every row, so a new resource needs nothing. It is middleware and not a route,
 or the metadata page would ask for a description of it.
 
+**`agent_accountability_api.ts` is the exception that asks nothing more**: both
+of its operations read the whole realm, so `admin:read` is the gate's to
+check. The record is signed on the portal, by the person a setting names, and
+no operation here signs it. The audit trail is answered as
+`application/jsonl`, a file, and 403 while its setting is off.
+
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 
 rcbj: a person may update the roles, groups, service accounts and

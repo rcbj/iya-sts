@@ -69,6 +69,10 @@ async function inRealm(k, name, body) {
   try {
     log.debug('Leaving inRealm().');
     return await k.realms.run(made.realm, function () {
+      // An operation with no class needs an approval.
+      must(require('../../common/config').setOverride(
+        'agents.operationClasses',
+        'read=read,list=read,openid=read'), 'classes');
       return body(made.realm);
     });
   } finally {

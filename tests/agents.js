@@ -45,7 +45,8 @@
 //  11. an agent does not administer the register. An unbound client
 //      does, until that client id is stored on an agent. A disabled
 //      owner can be replaced, and the agent can still be revoked.
-//  12. a group can own an agent and an application can sponsor one.
+//  12. a group can own an agent, and neither a group nor an application
+//      can sponsor one.
 //      Realm B does not return realm A's agent.
 //  13. history and audit, reassignment, operators, a disabled or
 //      deleted owner, delegations and sessions, a sponsor's
@@ -59,6 +60,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -75,11 +78,11 @@ const log = require('bunyan').createLogger({ name: 'agents',
   level: process.env.LOG_LEVEL || 'info' });
 
 const NAME_OWNER = 'Name an owner. The owner is a person.';
-const NAME_SPONSOR = 'Name a sponsor. The sponsor is a person.';
+const NAME_SPONSOR = 'Name a sponsor. The sponsor is one person.';
 const NOT_OWNER = 'The owner is not a person, a group, or an ' +
   'application in this realm.';
-const NOT_SPONSOR = 'The sponsor is not a person, a group, or an ' +
-  'application in this realm.';
+const NOT_SPONSOR = 'The sponsor is one enabled person in this realm.';
+const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const SELF = 'An agent cannot own or sponsor an agent, including itself.';
 const NOT_ADMIN = 'An agent does not administer the register.';
@@ -116,8 +119,9 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
 const NOT_ACTIVE_CRED = 'That credential cannot be activated while ' +
   'the agent is not active.';
-const OPERATOR = 'An operator cannot change the owner, the sponsor, ' +
-  'or the operators.';
+const OPERATOR = 'An operator cannot change the owner, the deputy, the ' +
+  'sponsor, the operators, or what the agent may never do, needs an ' +
+  'approval for or is stopped for.';
 const CANNOT_DELEGATE = 'A restricted agent cannot delegate further.';
 const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
   'revoked.';
@@ -303,10 +307,16 @@ function body(t) {
   t.check(restricted.ok === true &&
     restricted.agent.lifecycle === 'restricted',
     '3d. restrict stores restricted', JSON.stringify(restricted));
-  const resumedAgain = move(id, 'resume');
+  const notStopped = move(id, 'resume');
+  t.check(notStopped.ok === false &&
+    /use unrestrict/.test(JSON.stringify(notStopped)) &&
+    agents.one(id).lifecycle === 'restricted',
+    '3e. resume does not lift a restriction, and says what does',
+    JSON.stringify(notStopped));
+  const resumedAgain = move(id, 'unrestrict');
   t.check(resumedAgain.ok === true &&
     resumedAgain.agent.lifecycle === 'active',
-    '3e. resume from restricted stores active',
+    '3e. unrestrict stores active',
     JSON.stringify(resumedAgain));
   const expired = move(id, 'expire');
   t.check(expired.ok === true && expired.agent.lifecycle === 'expired' &&
@@ -413,6 +423,8 @@ function body(t) {
     JSON.stringify(boxedPast));
   expect(t, move(boxedId, 'resume'), 'STS-AGENT-0008', TERMINAL,
     '4k. that agent cannot be resumed');
+  expect(t, move(boxedId, 'unrestrict'), 'STS-AGENT-0008', TERMINAL,
+    '4k. nor its restriction lifted');
 
   t.log.info('=== 5. update ===');
   const edited = make(alice, bob, { displayName: 'Keep',
@@ -1428,11 +1440,12 @@ async function sections(t, alice, bob, stamp) {
 
     const lockName = 'agt-lock-' + stamp;
     const madeLock = userOf(lockName);
-    const locked = make(lockName, lockName, {
+    // Another sponsor: one who leaves suspends the agent.
+    const locked = make(lockName, alice, {
       purpose: 'lock ' + stamp });
     const lockedId = locked.agent.id;
     move(lockedId, 'activate');
-    const otherLocked = make(lockName, lockName, {
+    const otherLocked = make(lockName, alice, {
       purpose: 'lock-revoke ' + stamp });
     const accounts = require('../common/account_state');
     const off = accounts.setDisabled(lockName, true, {
@@ -1639,73 +1652,26 @@ async function sections(t, alice, bob, stamp) {
         delegator: delegatorStayed && delegatorStayed.status,
         after: namedStill && namedStill.status }));
 
-    // A group has no disable attribute and no re-enable. Deleting the
-    // entry is the write that takes a group sponsor away. Creating
-    // the same name again brings the entry back and must not resume.
+    // One person is the sponsor (section 23), so a group and an application
+    // are refused where a person would have been taken.
     const sponsorGroup = 'agt-gspon-' + stamp;
     const madeSponsorGroup = ldap.createGroup(sponsorGroup,
       { members: [] });
-    const sponsorGroupDn = madeSponsorGroup && madeSponsorGroup.dn;
-    const groupSponsored = make(alice, alice, {
-      purpose: 'gspon ' + stamp });
-    const groupDelegated = make(alice, alice, {
-      purpose: 'gdel ' + stamp });
-    move(groupSponsored.agent.id, 'activate');
-    move(groupDelegated.agent.id, 'activate');
-    const groupNamed = agents.delegate(grantBody(aliceDn,
-      urnOf(groupSponsored.agent.id), sponsorGroupDn, { depth: 1 }));
-    const groupOnly = agents.delegate(grantBody(sponsorGroupDn,
-      urnOf(groupDelegated.agent.id), aliceDn,
-      // A group holds no scope and may use no audience or resource, so it
-      // has none to delegate.
-      { depth: 1, scopes: [], heldScopes: [], audiences: [],
-        resources: [] }));
-    const groupNamedId = groupNamed.relationship &&
-      groupNamed.relationship.id;
-    const groupOnlyId = groupOnly.relationship &&
-      groupOnly.relationship.id;
-    const groupDeleted = ldap.deleteGroupEntry(sponsorGroupDn);
-    const groupNamedOff = relationshipOf(groupNamedId);
-    const groupOnlyStayed = relationshipOf(groupOnlyId);
-    const groupBack = ldap.createGroup(sponsorGroup, { members: [] });
-    const groupNamedStill = relationshipOf(groupNamedId);
-    t.check(madeSponsorGroup && madeSponsorGroup.ok === true &&
-      groupNamed.ok === true && groupOnly.ok === true &&
-      groupDeleted && groupDeleted.ok === true &&
-      groupNamedOff && groupNamedOff.status === 'suspended' &&
-      groupOnlyStayed && groupOnlyStayed.status === 'active' &&
-      groupBack && groupBack.ok === true &&
-      groupNamedStill && groupNamedStill.status === 'suspended',
-      '13l2. deleting a group sponsor suspends that delegation, ' +
-        'a delegator-only group stays active, and creating the ' +
-        'group again resumes nothing',
-      JSON.stringify({ named: groupNamedOff && groupNamedOff.status,
-        delegator: groupOnlyStayed && groupOnlyStayed.status,
-        after: groupNamedStill && groupNamedStill.status,
-        deleted: groupDeleted && groupDeleted.ok,
-        back: groupBack && groupBack.ok }));
-
     const sponsorApp = 'agt-aspon-' + stamp;
     const madeSponsorApp = applications.createApplication({
       identifier: sponsorApp });
-    const sponsorAppDn = madeSponsorApp.application &&
-      madeSponsorApp.application.dn;
-    const appSponsored = make(alice, alice, {
-      purpose: 'aspon ' + stamp });
-    move(appSponsored.agent.id, 'activate');
-    const appNamed = agents.delegate(grantBody(aliceDn,
-      urnOf(appSponsored.agent.id), sponsorAppDn, { depth: 1 }));
-    const appNamedId = appNamed.relationship &&
-      appNamed.relationship.id;
-    const appDeleted = applications.deleteApplication(sponsorApp, {
-      actor: 'the-admin' });
-    const appNamedOff = relationshipOf(appNamedId);
-    t.check(madeSponsorApp.ok === true && sponsorAppDn &&
-      appNamed.ok === true && appDeleted && appDeleted.ok === true &&
-      appNamedOff && appNamedOff.status === 'suspended',
-      '13l3. deleting an application sponsor suspends the delegation',
-      JSON.stringify({ deleted: appDeleted && appDeleted.ok,
-        status: appNamedOff && appNamedOff.status }));
+    const unsponsored = make(alice, alice, { purpose: 'gspon ' + stamp });
+    move(unsponsored.agent.id, 'activate');
+    t.check(madeSponsorGroup.ok === true && madeSponsorApp.ok === true,
+      'precondition: a group and an application', '');
+    [['13l2. a group', madeSponsorGroup.dn],
+      ['13l3. an application', madeSponsorApp.application.dn]]
+      .forEach(function (one) {
+        expect(t, agents.delegate(grantBody(aliceDn,
+          urnOf(unsponsored.agent.id), one[1], { depth: 1 })),
+        'STS-AGENT-0702', NOT_SPONSORED,
+        one[0] + ' does not sponsor a delegation');
+      });
 
     const deletedName = 'agt-sdone-' + stamp;
     const madeDeleted = userOf(deletedName);
@@ -2265,14 +2231,11 @@ function principals(t, alice, bob, stamp) {
     JSON.stringify({ group: madeGroup, agent: owned.agent }));
   const app = 'agt-app-' + stamp;
   const madeApp = applications.createApplication({ identifier: app });
-  const sponsored = make(alice, app, { purpose: 'app ' + stamp });
-  t.check(madeApp.ok === true && sponsored.ok === true &&
-    sponsored.agent &&
-    String(sponsored.agent.sponsor).indexOf(app) >= 0 &&
-    String(sponsored.agent.owner).indexOf(alice) >= 0 &&
-    clean(sponsored),
-    '12b. an application can sponsor an agent',
-    JSON.stringify(sponsored.agent));
+  t.check(madeApp.ok === true, 'precondition: an application', '');
+  expect(t, make(alice, app), 'STS-AGENT-0002', NOT_SPONSOR,
+    '12b. an application cannot sponsor an agent');
+  expect(t, make(alice, group), 'STS-AGENT-0002', NOT_SPONSOR,
+    '12b. nor can a group');
   const agentDn = 'cn=00000000-0000-4000-8000-000000000099,ou=agents,' +
     ldap.baseDn();
   expect(t, make(agentDn, group), 'STS-AGENT-0004', SELF,
@@ -2665,6 +2628,12 @@ function drawn(t) {
     notFound,
     '8. the page escapes an id and posts its acts',
     html.slice(0, 200) + ' | ' + missing.slice(0, 200));
+  const offers = (lifecycle, action) => AgentsPage.acts(ctx.t || ctx,
+    { id: 'x', lifecycle: lifecycle }).indexOf('value="' + action + '"') >= 0;
+  t.check(offers('restricted', 'unrestrict') &&
+    !offers('restricted', 'resume') && offers('suspended', 'resume') &&
+    !offers('suspended', 'unrestrict'),
+  '8. a restriction is lifted by a button of its own');
   log.debug('Leaving drawn().');
 }
 
@@ -2674,5 +2643,6 @@ module.exports = {
     'sponsor, the lifecycle, credential references, workload ' +
     'attestation digests, the management API door, and the signals ' +
     'a stored act queues',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

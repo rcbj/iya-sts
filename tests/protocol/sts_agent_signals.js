@@ -340,6 +340,13 @@ async function everyType(world, concerned, stranger) {
     { reason: "quarterly review" }, id),
   ["agent-delegation-changed suspended", "agent-status-changed suspended"]);
   await caused("/agents/resume", id, ["agent-status-changed active"]);
+  // Section 23's state is told by its own name.
+  await caused("/agents/quarantine", Object.assign(
+    { reason: "an unexplained export" }, id),
+  ["agent-status-changed quarantined"]);
+  await caused("/agents/releaseQuarantine", id,
+               ["agent-status-changed suspended"]);
+  await caused("/agents/resume", id, ["agent-status-changed active"]);
   const sub = (await world.signIn()).split(".")[1];
   const about = { format: "complex", user: { format: "iss_sub",
     iss: JSON.parse(Buffer.from(sub, "base64url")).iss,

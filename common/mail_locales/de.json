@@ -179,6 +179,26 @@
       "subject": "Eine Einschränkungssperre wurde auf {{service}} aufgehoben",
       "text": "{{actor}} hat die Einschränkungssperre für {{user}} auf dem Agenten-Host {{host}} aufgehoben.\n\nBestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.\n",
       "html": "<p><strong>{{actor}}</strong> hat die Einschränkungssperre für <strong>{{user}}</strong> auf dem Agenten-Host <strong>{{host}}</strong> aufgehoben.</p><p>Bestehende Genehmigungen bleiben erhalten. Wenn Sie dies nicht erwartet haben, wenden Sie sich an die Person, die Ihr Konto verwaltet.</p>"
+    },
+    "agent-state": {
+      "subject": "Ein Agent hat auf {{service}} seinen Zustand geändert",
+      "text": "Der Agent {{agent}} ist jetzt im Zustand {{state}}. Grund: {{reason}}.\n",
+      "html": "<p>Der Agent <strong>{{agent}}</strong> ist jetzt im Zustand <strong>{{state}}</strong>. Grund: {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "Sie werden gebeten, auf {{service}} einen Agenten zu verantworten",
+      "text": "Der Sponsor des Agenten {{agent}} ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.\n",
+      "html": "<p>Der Sponsor des Agenten <strong>{{agent}}</strong> ist ausgeschieden, und Sie werden gebeten, die Aufgabe zu übernehmen. Melden Sie sich im Benutzerportal an und öffnen Sie Agenten-Sponsoring, um anzunehmen oder abzulehnen. Solange Sie nicht annehmen, ändert sich nichts.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "Ein Agent auf {{service}} hat keinen Sponsor",
+      "text": "Der Sponsor des Agenten {{agent}} ist ausgeschieden, und niemand ist gebeten, die Aufgabe zu übernehmen. Benennen Sie auf der Seite des Agenten eine andere Person.\n",
+      "html": "<p>Der Sponsor des Agenten <strong>{{agent}}</strong> ist ausgeschieden, und niemand ist gebeten, die Aufgabe zu übernehmen. Benennen Sie auf der Seite des Agenten eine andere Person.</p>"
+    },
+    "agent-review-due": {
+      "subject": "Ein Agent auf {{service}} muss überprüft werden",
+      "text": "Der Agent {{agent}} und seine Delegierungen müssen überprüft werden. Fälligkeitsdatum der Überprüfung: {{due}}.\n",
+      "html": "<p>Der Agent <strong>{{agent}}</strong> und seine Delegierungen müssen überprüft werden. Fälligkeitsdatum der Überprüfung: {{due}}.</p>"
     }
   },
   "layout": {

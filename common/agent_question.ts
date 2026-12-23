@@ -31,6 +31,8 @@
 
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
+import operations = require('./agent_operations');
+import pauseRules = require('./agent_pause_rules');
 
 type Json = any;
 
@@ -51,6 +53,8 @@ interface Link {
   operations: string[];
   // Whether it lists any operation.
   operationsListed: boolean;
+  // `operation=class`, as stored.
+  operationClasses: string[];
 }
 
 /** What somebody passes on. A list left out is not a limit of theirs. */
@@ -104,12 +108,28 @@ interface AgentFacts {
   approvalKind: string;
   // The one operation on the one resource the approval is of, or null.
   approvedFor: Approved | null;
+  // The never lists of the realm and of every agent of the chain.
+  forbidden: ReturnType<typeof operations.forbiddenOf>;
+  // Every class the realm, those agents and the links give an operation.
+  classes: ReturnType<typeof operations.classesOf>;
+  // What the scheduler job asks about, `agent_watch.ts`'s alone.
+  pause?: PauseFacts;
   // The schedule or the run of a standing approval, or null.
   repeat: Repeat | null;
   // The status of the credential the agent is known by at this door, where
   // the door named one, and whether a platform may have an agent made.
   credential?: string;
   firstUse?: boolean;
+}
+
+/** The conditions of an agent's pause rules, and where each stands. */
+interface PauseFacts {
+  pauseRisk?: string[];
+  risk?: string;
+  refusalLimit?: number;
+  refusals?: number;
+  reviewDue?: string;
+  drillDue?: string;
 }
 
 /** What is asked of a standing approval (`AGENT_ATTRIBUTE.REPEAT_*`). */
@@ -184,6 +204,8 @@ interface QuestionDeps {
   hosts(): Json;
   holds(): Json;
   risk(): Json;
+  // The realm's never list and classes.
+  limits(): ReturnType<typeof operations.ofRealm>;
 }
 
 /** A refusal on its way out of a lookup. */
@@ -243,7 +265,8 @@ class AgentQuestion {
       },
       risk: function (): Json {
         return require('../risk/agent_facts');
-      }
+      },
+      limits: operations.ofRealm
     };
   }
 
@@ -302,7 +325,8 @@ class AgentQuestion {
         resources: [].concat(row.resources || []).map(String),
         operations: [].concat(row.operations || []).map(String),
         operationsListed: Array.isArray(row.operations) &&
-          row.operations.some((one: unknown) => !!String(one || '').trim())
+          row.operations.some((one: unknown) => !!String(one || '').trim()),
+        operationClasses: row.operationClasses || []
       };
     });
     Object.assign(facts, { basis: 'delegation', chain: links,
@@ -336,6 +360,44 @@ class AgentQuestion {
       resources: (held && held.resources) || [],
       operations: (held && held.operations) || [] }]);
     log.debug("Leaving AgentQuestion.chain().");
+  }
+
+  /**
+   * The never lists and the classes that count: the realm's, those of every
+   * agent of the chain, and the classes of every link. A list that is not
+   * understood refuses.
+   *
+   * @param facts - `actor`, `parties` and `chain` are read
+   */
+  private limits(facts: Partial<AgentFacts>): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.limits().");
+    const agents = this.deps.agents();
+    const all = this.deps.limits();
+    const forbidden = { operations: all.forbidden.operations.slice(),
+                        resources: all.forbidden.resources.slice() };
+    const classes = all.classes.slice();
+    [facts.actor as string].concat(facts.parties || []).filter(
+      (one, i, some) => some.indexOf(one) === i).forEach(function (party) {
+      const held = agents.one(party.replace(/^agent:/, ''));
+      // One that is not there is refused for its lifecycle.
+      const said = held && held.governance;
+      if (said) {
+        // One nobody can read would never stop the agent.
+        pauseRules.read(said.pauseRules);
+        const more = operations.forbiddenOf(said.forbiddenOperations,
+                                            said.forbiddenResources);
+        forbidden.operations.push(...more.operations);
+        forbidden.resources.push(...more.resources);
+        classes.push(...operations.classesOf(party, said.operationClasses));
+      }
+    });
+    (facts.chain || []).forEach(function (link) {
+      classes.push(...operations.classesOf(link.id, link.operationClasses));
+    });
+    facts.forbidden = forbidden;
+    facts.classes = classes;
+    log.debug("Leaving AgentQuestion.limits(). " + classes.length);
   }
 
   // How each of these sponsors stands. One sponsor is read once.
@@ -531,6 +593,22 @@ class AgentQuestion {
     log.debug("Leaving AgentQuestion.riskOf(). " + facts.risk);
   }
 
+  /**
+   * An agent's risk, as its decisions are given it.
+   *
+   * @param agentUrn - the agent
+   * @returns the level; it throws when it cannot be read
+   */
+  risk(agentUrn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.risk().");
+    const facts: Partial<AgentFacts> = { agentId: agentUrn,
+                                         basis: 'itself' };
+    this.riskOf(facts);
+    log.debug("Leaving AgentQuestion.risk().");
+    return String(facts.risk);
+  }
+
   // The execution session as it is stored.
   private sessionOf(id: string, rows: Json[],
       facts: Partial<AgentFacts>): void {
@@ -580,6 +658,7 @@ class AgentQuestion {
       log.debug("Leaving AgentQuestion.read(). The agent.");
       return;
     }
+    this.limits(facts);
     this.sessionOf(String(asking.sessionId || ''), rows, facts);
     this.clients(asking, facts);
     this.hosts(evidence.credentials, asking, facts);
@@ -606,7 +685,8 @@ class AgentQuestion {
       semantics: asking.semantics || [],
       allowedSemantics: [], repeat: asking.repeat || null,
       credential: asking.credential, firstUse: asking.firstUse,
-      chain: [], holders: [], parties: [], standing: [] };
+      chain: [], holders: [], parties: [], standing: [],
+      forbidden: { operations: [], resources: [] }, classes: [] };
     let out: Gathered;
     try {
       this.read(asking, facts);
@@ -635,7 +715,8 @@ const shared = new AgentQuestion(AgentQuestion.defaultDeps());
  */
 const api = {
   AgentQuestion: AgentQuestion,
-  gather: (asking: Asking): Gathered => shared.gather(asking)
+  gather: (asking: Asking): Gathered => shared.gather(asking),
+  riskOf: (agentUrn: string): string => shared.risk(agentUrn)
 };
 
 export = api;

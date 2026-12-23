@@ -24,6 +24,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const nodeCrypto = require('crypto');
 const config = require('../common/config');
@@ -441,5 +443,6 @@ module.exports = {
   name: 'oid4vc_agent_credential',
   describe: 'the agent and delegation credentials (#3028): who is issued ' +
     'one, what it says, and a status that follows the register',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

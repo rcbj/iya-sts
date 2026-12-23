@@ -364,6 +364,8 @@
   "endpoints.route./admin-api/agent-sessions/open.name": "Open an agent session",
   "endpoints.route./admin-api/agent-sessions/terminate.name": "Terminate an agent session",
   "endpoints.route./admin-api/agent-decisions.name": "Agent decisions",
+  "endpoints.route./admin-api/agent-accountability.name": "Agent accountability record",
+  "endpoints.route./admin-api/agent-audit-trail.name": "Agent audit trail",
   "endpoints.route./admin-api/agent-standing.name": "Standing approvals",
   "endpoints.route./admin-api/agent-standing/revoke.name": "Revoke a standing approval",
   "endpoints.route./admin-api/agent-standing/restore.name": "Restore a standing approval",

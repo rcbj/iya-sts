@@ -2853,6 +2853,18 @@ at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
 
+## `portal_agent_sponsorships.ts` and `portal_agent_accountability.ts` (#3028, section 23, 2026-12-23)
+
+The first lists who asked the person to sponsor an agent, takes the answer,
+and lists the agents they are the deputy of. **Somebody else's request is
+answered as one that does not exist.** Accepting resumes nothing
+(`common/agent_handover.ts`). The second is the realm's accountability record,
+for the one person `agents.accountablePerson` names: the page has no line in
+the column, and the first one links to it for that person only. **What is
+signed is the digest the page drew**, sent back with the form, so a record that
+changed in between is a 409. An old or a weak sign-in answers 403 with
+`stepUp`, as an approval does.
+
 ## `portal_agent_delegations.ts`: a person's own delegations (#3028, 2026-12-23)
 
 **None of the three agent pages decides who may.** `portal_agent_door.ts`

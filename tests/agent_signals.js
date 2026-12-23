@@ -129,6 +129,11 @@ async function mapped(t) {
   await lib.announce(eventOf('credential-revoked'));
   await lib.announce(eventOf('session-ended'));
   await lib.announce(eventOf('hold-placed'));
+  const stopped = events.EVENT_BY_URI[events.STS_PREFIX +
+    'agent-status-changed'].generate({ current_status: 'quarantined',
+    previous_status: 'active' });
+  t.equal(stopped.current_status, 'quarantined',
+    '1. a quarantined agent is told as quarantined');
   t.equal(JSON.stringify([sent[0].values, sent[1].values.change_type,
     sent[2].subject, sent[3].subject]), JSON.stringify([
     { change_type: 'create', credential_type: 'x509' }, 'revoke',

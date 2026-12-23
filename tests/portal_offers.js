@@ -388,7 +388,7 @@ async function run(t) {
           extra.push('pages.' + key);
         }
       });
-      t.check(column.length === 38 && missing.length === 0 &&
+      t.check(column.length === 39 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override (the ' +

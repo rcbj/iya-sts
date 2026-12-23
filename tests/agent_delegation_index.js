@@ -153,6 +153,8 @@ function opened() {
   const store = memory();
   const eng = new delegations.AgentDelegations({
     log: log,
+    // This file's agents are names only.
+    registered: () => true,
     store: store
   });
   log.debug('Leaving opened().');
@@ -205,12 +207,12 @@ function delegateOnly(t, created, state) {
   const mine = grant({
     delegator: person('del'),
     delegate: urn(agentA),
-    sponsor: person('sp')
+    sponsor: person('sp'), operations: ['read']
   });
   const theirs = grant({
     delegator: person('other'),
     delegate: urn(agentC),
-    sponsor: person('spb')
+    sponsor: person('spb'), operations: ['read']
   });
   const mineId = keep(created, mine);
   const theirId = keep(created, theirs);
@@ -262,7 +264,7 @@ function delegatorOnly(t, created, state) {
     delegate: urn(agentA),
     sponsor: person('sp2'),
     depth: 2,
-    delegates: [urn(agentB)]
+    delegates: [urn(agentB)], operations: ['read']
   });
   const parentId = keep(created, parent);
   let child = { ok: false };
@@ -272,7 +274,7 @@ function delegatorOnly(t, created, state) {
       delegate: urn(agentB),
       sponsor: person('sp2b'),
       parent: parentId,
-      delegates: []
+      delegates: [], operations: ['read']
     });
   }
   const childId = keep(created, child);
@@ -323,7 +325,7 @@ function bothWays(t, created, state) {
   const already = grant({
     delegator: person('rev'),
     delegate: urn(agentA),
-    sponsor: person('sp3')
+    sponsor: person('sp3'), operations: ['read']
   });
   const alreadyId = keep(created, already);
   if (alreadyId) {
@@ -334,7 +336,7 @@ function bothWays(t, created, state) {
     delegate: urn(agentA),
     sponsor: person('sp3b'),
     depth: 2,
-    delegates: [urn(agentB)]
+    delegates: [urn(agentB)], operations: ['read']
   });
   const liveId = keep(created, live);
   let child = { ok: false };
@@ -344,7 +346,7 @@ function bothWays(t, created, state) {
       delegate: urn(agentB),
       sponsor: person('sp3c'),
       parent: liveId,
-      delegates: []
+      delegates: [], operations: ['read']
     });
   }
   const childId = keep(created, child);
@@ -406,12 +408,12 @@ function sponsorOnly(t, created, state) {
   const named = grant({
     delegator: person('s4'),
     delegate: urn(agent()),
-    sponsor: sponsorMixed
+    sponsor: sponsorMixed, operations: ['read']
   });
   const onlyDelegator = grant({
     delegator: sponsorAsked,
     delegate: urn(agent()),
-    sponsor: person('s4b')
+    sponsor: person('s4b'), operations: ['read']
   });
   const namedId = keep(created, named);
   const delegatorId = keep(created, onlyDelegator);
@@ -464,7 +466,7 @@ function moved(t) {
   const granted = plant(eng, {
     delegator: first,
     delegate: delegate,
-    sponsor: sponsorA
+    sponsor: sponsorA, operations: ['read']
   });
   const id = granted.relationship && granted.relationship.id;
   let failed = '';
@@ -567,7 +569,7 @@ function separate(t) {
   const granted = plant(one.eng, {
     delegator: who,
     delegate: delegate,
-    sponsor: sponsor
+    sponsor: sponsor, operations: ['read']
   });
   const id = granted.relationship && granted.relationship.id;
   const first = one.eng.delegatesOf(who);
@@ -641,5 +643,6 @@ module.exports = {
   name: 'agent_delegation_index',
   describe: 'Delegation suspend, revoke, and sponsor departure read ' +
     'one side\'s index, not every relationship (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/delegators_hold_all').during(
+    require('./tools/agents_all_registered').during(run))
 };

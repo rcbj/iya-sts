@@ -437,6 +437,7 @@ class PortalOffers {
       agentNotifications: PortalOffers.pageOn('agentNotifications', true),
       agentHosts: PortalOffers.pageOn('agentHosts', true),
       agentDelegations: PortalOffers.pageOn('agentDelegations', true),
+      agentSponsorships: PortalOffers.pageOn('agentSponsorships', true),
       device: PortalOffers.pageOn('device',
         PortalOffers.truthy('oauth2.deviceAuthorization')),
       claimSources: PortalOffers.pageOn('claimSources',

@@ -474,6 +474,10 @@ async function realm(root, w, options) {
     agents.gateway.delegation = child.id;
     log.debug('Leaving delegate().');
   }
+  // `publish` and `purge` have a class too, so that what refuses them is the
+  // delegation.
+  await kit.classify(base, SEEING + '=read,read=read,book=reversible,' +
+    'publish=reversible,purge=reversible');
   await delegate();
 
   // The person, in a browser, at an authorization address a gateway made for

@@ -1221,6 +1221,19 @@ async function everyReadAnswersAboutThisRealm(doc) {
         String(unnamed.raw).slice(0, 200));
       continue;
     }
+    // GET /agent-audit-trail is a JSON Lines file about one agent or one
+    // session (#3028), and its setting ships off: the documented refusal is
+    // a JSON 403. sts_agent_governance.js reads the file itself.
+    if (path === "/agent-audit-trail") {
+      const off = await get(path);
+      assert.strictEqual(off.status, HttpStatus.FORBIDDEN,
+        "GET " + api + path + " with its setting off should answer 403; it " +
+        "answered " + off.status + " " + String(off.raw).slice(0, 200));
+      assert.strictEqual(typeof off.body, "object",
+        "GET " + api + path + "'s 403 should be a JSON object; it was " +
+        String(off.raw).slice(0, 200));
+      continue;
+    }
     const reply = await get(path);
     assert.strictEqual(reply.status, HttpStatus.OK,
       "GET " + api + path + " should answer 200; it answered " + reply.status +
@@ -5531,7 +5544,10 @@ function agentRows() {
     "sts_agent_host.js": ["agent-hosts/create", "agent-hosts/update",
       "agent-holds/place", "agent-holds/restore", "agent-holds/check"],
     "sts_agent_host_metrics.js": ["agent-hosts/delete",
-      "agent-hosts/end-session"]
+      "agent-hosts/end-session"],
+    "sts_agent_governance.js": ["agents/unrestrict", "agents/quarantine",
+      "agents/releaseQuarantine", "agents/askSponsor", "agents/review",
+      "agents/runDrill", "agent-delegations/complete"]
   };
   const out = {};
   Object.keys(jobs).forEach(function (job) {

@@ -686,6 +686,11 @@ const NAV = [
       // token. Drawn by `web_agent_delegations.ts`.
       { path: BASE + '/agent-delegations', label: 'Agent delegations',
         heading: 'What agents may do for you' },
+      // AGENT SPONSORSHIPS (#3028, section 23): the agents this person is
+      // asked to answer for, and those whose owner they stand in for.
+      // Drawn by `web_agent_sponsorships.ts`.
+      { path: BASE + '/agent-sponsorships', label: 'Agent sponsorships',
+        heading: 'Agents you are asked to sponsor' },
       // SIGN IN A DEVICE (#150, 2026-09-26), for CIBA's reason: the code a
       // television or a command line shows is typed here, and an approval
       // signs this person in on it (RFC 8628). Drawn by `portal_device.ts`.
