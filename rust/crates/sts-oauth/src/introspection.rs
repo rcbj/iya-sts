@@ -32,16 +32,16 @@
 //! NOT PORTED, and how this answers meanwhile: UMA's gate (`uma_gate.ts`:
 //! a PCT, a permission ticket's `permissions`), opaque access tokens (#501,
 //! off by default: a handle is inactive), the per-client view of RFC 9396
-//! `authorization_details`, a named server's advertised authentication
-//! methods (the default advertises every method), and an x5c in a JWT
-//! answer's header (`certificateHeader: 'introspection'`).
+//! `authorization_details`, and an x5c in a JWT answer's header (`certificateHeader: 'introspection'`).
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 
 use crate::answer::{Answer, Body};
 use crate::bcp::{self, Question};
-use crate::client_auth::{MethodHints, PeerCertificate, Presented, Verified};
+use crate::client_auth::{
+    ClientAuth, MethodHints, PeerCertificate, Presented, Verified,
+};
 use crate::grant_signals::Act;
 use crate::token_endpoint::{client_from, TokenEndpoint};
 
@@ -198,6 +198,33 @@ impl TokenEndpoint {
             certificate_self_issued: ask.peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        let (member, code) = match path {
+            "/oauth2/introspect" => (
+                "introspection_endpoint_auth_methods_supported",
+                codes::STS_OAUTH_0295,
+            ),
+            "/oauth2/revoke" => (
+                "revocation_endpoint_auth_methods_supported",
+                codes::STS_OAUTH_0613,
+            ),
+            "/oauth2/bc-authorize" => (
+                "token_endpoint_auth_methods_supported",
+                codes::STS_OAUTH_0640,
+            ),
+            _ => (
+                "token_endpoint_auth_methods_supported",
+                codes::STS_OAUTH_0691,
+            ),
+        };
+        let method = ClientAuth::method_for(&registered, &hints);
+        if let Some(why) = self.method_not_offered(&ask.base, member, &method) {
+            // Introspection's own status: 400 where a JWT is asked for.
+            let status = match path {
+                "/oauth2/introspect" => refuse(None, "").1,
+                _ => 401,
+            };
+            return Err(self.refusal(code, status, "invalid_client", &why));
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
