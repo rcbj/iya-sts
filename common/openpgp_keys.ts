@@ -434,11 +434,12 @@ class OpenPgpKeys {
       info = null;
     }
     // The key and its information are two attributes, so two nodes writing at
-    // once can leave one key with what a device attested of the other.
+    // once can leave one key with what a device attested of the other, and a
+    // key written by a door other than `register()` was proved by nobody.
     const fingerprint = String(credential.openPgpFingerprint || '')
       .toLowerCase();
-    if (info && info.fingerprint &&
-        String(info.fingerprint).toLowerCase() !== fingerprint) {
+    if (info && String(info.fingerprint || '').toLowerCase() !==
+        fingerprint) {
       info = Object.assign({}, info, { hardware: false, attestation: null,
                                        provenBy: '' });
     }
@@ -1469,7 +1470,9 @@ class OpenPgpKeys {
     // WHICH KEY PROVED IT. A key registered before that was kept: the only
     // one that could sign when it was registered, where there was only one.
     let provenBy = String(p.info.provenBy || '');
-    if (!provenBy && Date.parse(p.info.registeredAt || '') > 0) {
+    if (!provenBy && Date.parse(p.info.registeredAt || '') > 0 &&
+        // Only of the key that was registered then (`person()`).
+        String(p.info.fingerprint || '').toLowerCase() === p.fingerprint) {
       const then: Json = await c.openpgpReadKey(p.key, {
         at: new Date(p.info.registeredAt), minRsaBits: minRsaBits,
         accept: algorithms });

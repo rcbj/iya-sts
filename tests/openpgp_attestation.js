@@ -269,6 +269,15 @@ async function checkProof(t, dev) {
           'STS-OPENPGP-0053 1 false',
           '5a. ANOTHER PERSON\'S PUBLIC KEY BOUND AS A SUBKEY, sent with ' +
           'that person\'s statement, records nothing');
+  for (const c of [['SIG', 'signing'], ['AUT', 'authentication']]) {
+    const bound = await kit.withForeignSubkey(await keyFor(BEN),
+                                              hers.publicKey, c[1]);
+    t.equal(code(await register(BEN, bound, await kit.statement(dev,
+      hers.publicKey, { serial: serial, slot: c[0] }) + dev.attPem)) + ' ' +
+            openPgpOn(serial).length + ' ' + !!(await keyOf(BEN)),
+            'STS-OPENPGP-0053 1 false', '5a-ii. nor one of the ' + c[0] +
+            ' slot, bound for ' + c[1]);
+  }
   t.check((await register(BEN, mine, '')).ok, '5b. (without it the key ' +
           'registers)');
   t.equal(code(await keys.attest(BEN, stolen, { actor: BEN })) + ' ' +
@@ -316,6 +325,20 @@ async function checkProof(t, dev) {
     { serial: kit.serial() }) + dev.attPem, { actor: BEN })),
           'STS-OPENPGP-0054', '5g. and where two could, it has to be ' +
           'registered again');
+  // A key written onto the entry by another door, over one registered before
+  // the signer was kept: nobody proved this one.
+  await register(BEN, await keyFor(BEN), '');
+  old(BEN);
+  const planted = (await keyFor(CAROL)).publicKey;
+  const door = new keys.OpenPgpKeys(keys.OpenPgpKeys.defaultDeps());
+  door.write(keys.person(BEN), 'stsOpenPgpKey', [planted.armor()]);
+  door.write(keys.person(BEN), 'stsOpenPgpFingerprint',
+             [planted.getFingerprint()]);
+  const claimed = kit.serial();
+  t.equal(code(await keys.attest(BEN, await kit.bundle(dev, planted,
+    { serial: claimed }), { actor: BEN })) + ' ' + openPgpOn(claimed).length,
+          'STS-OPENPGP-0054 0', '5g-ii. A KEY WRITTEN THERE BY ANOTHER DOOR ' +
+          'was proved by nobody, and records nothing');
   // Two nodes writing the entry at once: one key, the other's information.
   const p = keys.person(CAROL);
   new keys.OpenPgpKeys(keys.OpenPgpKeys.defaultDeps()).write(p,

@@ -166,14 +166,16 @@ async function bundle(dev, key, o) {
 }
 
 /**
- * A person's key with somebody else's PUBLIC subkey bound to it: the binding
- * signature is the primary's alone, for a subkey that does not sign.
+ * A person's key with somebody else's PUBLIC key bound to it as a subkey, by
+ * the primary's signature alone: a signing one without the back-signature it
+ * should carry.
  *
  * @param made - the person's generated key
- * @param foreign - the other person's public subkey
+ * @param foreign - the other person's public key or subkey
+ * @param use - `encryption` (the default), `signing` or `authentication`
  * @returns `{ publicKey, privateKey }`
  */
-async function withForeignSubkey(made, foreign) {
+async function withForeignSubkey(made, foreign, use) {
   log.debug("Entering withForeignSubkey().");
   const flags = openpgp.enums.keyFlags;
   const mine = made.privateKey.keyPacket;
@@ -181,11 +183,15 @@ async function withForeignSubkey(made, foreign) {
   binding.signatureType = openpgp.enums.signature.subkeyBinding;
   binding.publicKeyAlgorithm = mine.algorithm;
   binding.hashAlgorithm = openpgp.enums.hash.sha256;
-  binding.keyFlags = [flags.encryptCommunication | flags.encryptStorage];
-  await binding.sign(mine, { key: mine, bind: foreign.keyPacket }, new Date(),
-                     false, openpgp.config);
+  binding.keyFlags = [{ signing: flags.signData,
+                        authentication: flags.authentication }[use] ||
+                      flags.encryptCommunication | flags.encryptStorage];
+  const subkey = new openpgp.PublicSubkeyPacket();
+  await subkey.read(foreign.keyPacket.write());
+  await binding.sign(mine, { key: mine, bind: subkey }, new Date(), false,
+                     openpgp.config);
   const list = made.publicKey.toPacketList();
-  list.push(foreign.keyPacket, binding);
+  list.push(subkey, binding);
   const publicKey = await openpgp.readKey({ armoredKey: openpgp.armor(
     openpgp.enums.armor.publicKey, list.write()) });
   log.debug("Leaving withForeignSubkey().");
