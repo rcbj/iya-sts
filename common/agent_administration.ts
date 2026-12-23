@@ -121,6 +121,9 @@ const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
  * What each reason is recorded and answered as: by the object's kind, then
  * by the reason; `*` is any kind.
  */
+const ANSWERS_FOR: [string, string] = ['STS-AGENT-0680',
+  'An agent does not change who answers for it.'];
+
 const REFUSALS: Record<string, Record<string, [string, string]>> = {
   '*': {
     'unreadable-caller': UNREADABLE,
@@ -145,6 +148,9 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
       'Only an administrator may bind that credential, except an OAuth ' +
       'client whose application you own.']
   },
+  // `common/agent_stewards.ts` asks about these two.
+  'directory-person': { 'answers-for-caller': ANSWERS_FOR },
+  'directory-group': { 'answers-for-caller': ANSWERS_FOR },
   'agent-host': {
     'agent': REGISTER,
     'nobody': ['STS-AGENT-0248', 'No such host.'],

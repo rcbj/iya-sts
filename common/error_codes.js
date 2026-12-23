@@ -26875,6 +26875,12 @@ const CODES = [
       'delegation could have. One that names a record is refused under the ' +
       'agent policies\' own code (#3028).',
     spec: 'OpenID4VP 1.0 section 8.6' },
+  { code: 'STS-AGENT-0680',
+    summary: 'An agent, by some party of its token, asked over SCIM or the ' +
+      'management API to create, change or delete a person or a group that ' +
+      'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
+      'is in a group that is one. Nothing was written (#3028).',
+    spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

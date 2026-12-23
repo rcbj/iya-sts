@@ -5624,6 +5624,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0676` | An agent or delegation credential was not issued: the Credential Request names no agent or delegation this realm holds. The caller is told what it is told for STS-AGENT-0675 (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0678` | An agent or delegation credential was not issued: the agent register could not be read (#3028). | OpenID4VCI 1.0 section 8.3.1.2 |
 | `STS-AGENT-0679` | A presented agent or delegation credential was refused: its issuer signature verified, and it carries no id an agent or a delegation could have. One that names a record is refused under the agent policies' own code (#3028). | OpenID4VP 1.0 section 8.6 |
+| `STS-AGENT-0680` | An agent, by some party of its token, asked over SCIM or the management API to create, change or delete a person or a group that is its owner, its owner's deputy, its sponsor or its operator, or is in a group that is one. Nothing was written (#3028). | HTTP 403 |
 
 ## STS-HWTOKEN
 

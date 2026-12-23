@@ -408,6 +408,12 @@ claims `Agents.partiesOf()` reads (`iss`, `act`, `sts_agent`) beside the
 principal, so a token whose subject is a person is still an agent's.
 `tests/agent_scim.js`, `tests/protocol/sts_agent_scim.js`.
 
+**An agent does write people and groups, and none that answer for it** (rcbj,
+2026-12-23). `stewardRefusal()` is asked in the four User and Group handlers,
+before the first thing they write, so a Bulk and a create are covered. It is
+`common/agent_stewards.ts` that gathers the facts and the access-control
+policy that answers. `tests/agent_answers_for.js`.
+
 ---
 
 ## THE AGENT RESOURCE (#3028, section 20): `scim_agents.ts`

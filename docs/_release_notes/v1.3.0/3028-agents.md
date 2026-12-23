@@ -152,6 +152,10 @@ host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
 
+**An agent does not change who answers for it.** With a right to write people
+and groups, over SCIM or in the management API, it is refused the people and
+groups that are its owner, deputy, sponsor or operator, nested groups included.
+
 **Four MCP gateways are tested in front of tools with a realm of this service
 behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its
 project ships it. [Agent gateways](agent-gateways.md#tested-gateways) has the

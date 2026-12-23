@@ -12782,6 +12782,68 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // AN AGENT AND THE PEOPLE AND GROUPS THAT ANSWER FOR IT (#3028, rcbj
+  // 2026-12-23). The four resources whose acts write a person or a group:
+  // `/users`, `/mfa` (a person's factors), `/groups`, and `/rbac`, whose
+  // grant writes the members of a role's group.
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks the access-control policy whether an agent may write the person or
+   * the group a request names.
+   *
+   * @param req - the request, inside the gate
+   * @param path - its path under the API's base
+   * @param caller - the caller the gate verified
+   * @param claims - the verified claims
+   * @returns the refusal, or null; a caller that is no agent is not refused
+   */
+  stewardRefusalOf(req: any, path: string, caller: any, claims: any): any {
+    const { log, parseBody, rbac, config } = this.deps;
+    log.debug("Entering AdminApi.stewardRefusalOf().");
+    const asked = /^\/(users|mfa|groups|rbac)\/([^/]+)$/.exec(path);
+    if (!asked) {
+      log.debug("Leaving AdminApi.stewardRefusalOf(). Not one of the four.");
+      return null;
+    }
+    const ldap = require('../ldap/ldap_server');
+    const body: any = parseBody(req) || {};
+    const text = function (value: unknown): string {
+      log.debug("Entering text().");
+      log.debug("Leaving text().");
+      return String(value == null ? '' : value).trim();
+    };
+    const group = asked[1] === 'groups' || asked[1] === 'rbac';
+    let names: string[] = [];
+    if (asked[1] === 'rbac') {
+      const role = rbac.roleFor(body.role);
+      names = [role ? text(config.value(role.setting)) : ''];
+    } else if (group) {
+      names = [text(body.group), text(body.displayName)];
+    } else {
+      names = [text(body.user), text(body.username)];
+      if (asked[2] === 'import-ldif') {
+        names.push(text(personLdif.usernameOf(text(body.ldif) ? body.ldif
+          : ((body.file || {}).text || ''))));
+      }
+    }
+    const act = asked[2] === 'create' || asked[2] === 'import-ldif' ?
+      'create' : (asked[2] === 'delete' ? 'delete' : 'update');
+    const { AgentAdministration } = require('../common/agent_administration');
+    let refused: any = null;
+    names.filter(Boolean).forEach(function (name) {
+      refused = refused || require('../common/agent_stewards').refusal({
+        actor: { name: caller.name, kind: caller.kind, sub: caller.sub,
+          clientId: caller.clientId,
+          parties: AgentAdministration.partiesOf(claims) },
+        kind: group ? 'directory-group' : 'directory-person', act: act,
+        dn: group ? (/=/.test(name) ? name : ldap.groupDnFor(name))
+          : String(ldap.groupsOfUser(name).dn || name), door: 'admin-api' });
+    });
+    log.debug("Leaving AdminApi.stewardRefusalOf(). " + !!refused);
+    return refused;
+  }
+
+  // ---------------------------------------------------------------------------
   // A WRITE ONLY A SECURITY ADMINISTRATOR MAY MAKE (#645): asked of
   // `common/security_operations.ts` with the console operation this request
   // mirrors and what it reads of the realm the request is about. Null for a
@@ -14430,6 +14492,18 @@ class AdminApi {
         // its token is the session, so the caller this gate verified is
         // who they are asked about.
         req.adminApiCaller = res.locals.apiCaller;
+        // AN AGENT DOES NOT CHANGE WHO ANSWERS FOR IT (#3028), here as over
+        // SCIM: see stewardRefusalOf().
+        const steward = req.method === 'GET' || readingPost ? null
+          : self.stewardRefusalOf(req, path, res.locals.apiCaller, claims);
+        if (steward) {
+          log.info('admin-api: refusing an agent ' + path + ': it is ' +
+                   'somebody who answers for it.');
+          errorCodes.mark(res, errorCodes.codeOf(steward));
+          // error-code: none — the policy's code, marked above
+          return self.sendJson(res, 403, { error: 'forbidden',
+                                           errors: steward.errors });
+        }
         // THE CLAIMS THE DECISION WAS MADE ON, for `GET /admin-api/me`'s
         // `holds` (#2168): asked there only, never on every request.
         res.locals.apiTokenClaims = claims;

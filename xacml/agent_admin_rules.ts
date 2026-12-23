@@ -238,6 +238,13 @@ class AgentAdminRules {
     const itself = and(credential, caller('agent'), or(never,
       ...receives('self', relation('self'))));
 
+    // AN AGENT WRITES PEOPLE AND GROUPS with a right it was given at a
+    // door, and none that answer for it (`common/agent_stewards.ts`). It is
+    // not a parameter: an agent that could would choose its own owner.
+    const entry = kind('directory-person', 'directory-group');
+    const writesEntry = and(entry, caller('agent'),
+      act('create', 'update', 'delete'));
+
     // WHAT ONE NAMED PERSON DOES, and nobody does for them.
     const personal = kind('agent-accountability', 'agent-sponsorship',
       'agent-approval');
@@ -263,6 +270,7 @@ class AgentAdminRules {
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       itself,
+      writesEntry,
       and(credential, caller('person'), owners('owner-read'), or(never,
         ...receives('owner', owner),
         ...receives('operator', relation('operator')))),
@@ -321,7 +329,11 @@ class AgentAdminRules {
             empty(S, ATTRIBUTE.IDENTITY)))],
       ['agent', 'An agent, or a token somebody acts with for another ' +
         'person, administers nothing and approves nothing.',
-        and(caller('agent', 'delegated'), not(itself))],
+        and(caller('agent', 'delegated'), not(itself), not(writesEntry))],
+      ['answers-for-caller', 'An agent does not change the people and ' +
+        'groups that are its owner, deputy, sponsor or operator.',
+        and(entry, state('owner-of-caller', 'deputy-of-caller',
+          'sponsor-of-caller', 'operator-of-caller'))],
       ['nobody', 'The signed-in name is no enabled person of this realm.',
         and(portal, caller('nobody'))],
       ['security-setting', 'The user portal does not change what a ' +

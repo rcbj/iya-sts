@@ -32,6 +32,7 @@ const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const facts = require('./service_facts.js');
+const registry = require('./sts_applications.js');
 const { declineToRun } = require('./expectation.js');
 
 const log = require('bunyan').createLogger({ name: 'sts_agent_scim',
@@ -42,6 +43,7 @@ const STAMP = kit.stamp();
 const REALM = 'ags' + STAMP;
 const SITE = BASE + '/realm/' + REALM;
 const NOT_ADMIN = 'An agent does not administer the register.';
+const NOT_STEWARD = 'An agent does not change who answers for it.';
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 // The realm's SCIM scope is a permission of an application, held through a
 // role: a person can delegate that, and cannot delegate `scim:write`.
@@ -192,7 +194,106 @@ async function walk() {
     assert.strictEqual(gone.status, HttpStatus.NO_CONTENT,
       gone.text.slice(0, 400));
   });
+  await stewards(world, agent, token, own);
   log.debug('Leaving walk().');
+}
+
+// WHO ANSWERS FOR THE AGENT: its owner, and a group that sponsors it. The
+// agent writes neither, over SCIM or the management API, and writes anybody
+// else.
+async function stewards(world, agent, token, own) {
+  log.debug('Entering stewards().');
+  const spare = 'ags-spare-' + STAMP;
+  await registry.ensurePerson(SITE, spare, 'Agent-' + kit.stamp() + '-9a!B');
+  const spareDn = await kit.personDn(SITE, spare);
+  const names = ['inner', 'team', 'others'].map(function (one) {
+    return 'ags-' + one + '-' + STAMP;
+  });
+  await kit.admin(SITE, '/groups/create', { group: names[0],
+    members: [spareDn] });
+  const groupOf = async function (name) {
+    const r = await scim('GET', '/Groups?filter=' + encodeURIComponent(
+      'displayName eq "' + name + '"'), own);
+    assert.strictEqual(r.json.totalResults, 1, r.text.slice(0, 400));
+    return r.json.Resources[0].id;
+  };
+  const userOf = async function (name) {
+    const r = await scim('GET', '/Users?filter=' + encodeURIComponent(
+      'userName eq "' + name + '"'), own);
+    assert.strictEqual(r.json.totalResults, 1, r.text.slice(0, 400));
+    return r.json.Resources[0].id;
+  };
+  const suffix = spareDn.split(',').slice(2).join(',');
+  const dnOf = function (name) {
+    return 'cn=' + name + ',ou=groups,' + suffix;
+  };
+  await kit.admin(SITE, '/groups/create', { group: names[1],
+    members: [dnOf(names[0])] });
+  await kit.admin(SITE, '/groups/create', { group: names[2],
+    members: [world.dn] });
+  const ownerAt = '/Users/' + await userOf(world.username);
+  const spareAt = '/Users/' + await userOf(spare);
+  const refusedAll = async function (writes) {
+    for (const one of writes) {
+      await kit.refusedAs(SITE, 'STS-AGENT-0680', function () {
+        return scim(one[0], one[1], token, one[2]);
+      }, function (r) {
+        return r.status === HttpStatus.FORBIDDEN &&
+          r.json.detail === NOT_STEWARD;
+      });
+    }
+  };
+  const set = function (path, value) {
+    return { schemas: [PATCH], Operations: [{ op: 'replace', path: path,
+      value: value }] };
+  };
+  await refusedAll([['PATCH', ownerAt, set('title', 'Mine')],
+    ['PATCH', ownerAt, set('active', false)],
+    ['PUT', ownerAt, { schemas:
+      ['urn:ietf:params:scim:schemas:core:2.0:User'],
+    userName: world.username, title: 'Mine' }],
+    ['DELETE', ownerAt]]);
+  const kept = await scim('GET', ownerAt, own);
+  job.check('6. the agent does not write its owner', function () {
+    assert.strictEqual(kept.status, HttpStatus.OK, kept.text.slice(0, 400));
+    assert.notStrictEqual(kept.json.title, 'Mine');
+    assert.notStrictEqual(kept.json.active, false);
+  });
+  const free = await scim('PATCH', spareAt, token, set('title', 'Theirs'));
+  job.check('7. and writes another person', function () {
+    assert.strictEqual(free.status, HttpStatus.OK, free.text.slice(0, 400));
+  });
+
+  // The group sponsors it from here on, and the person in the group nested
+  // in it is one of those who do.
+  await kit.admin(SITE, '/agents/update', { id: agent.id,
+    sponsor: dnOf(names[1]) });
+  const join = { schemas: [PATCH], Operations: [{ op: 'add',
+    path: 'members', value: [{ value: spareAt.split('/').pop() }] }] };
+  await refusedAll([
+    ['PATCH', '/Groups/' + await groupOf(names[1]), join],
+    ['PATCH', '/Groups/' + await groupOf(names[0]), join],
+    ['DELETE', '/Groups/' + await groupOf(names[1])],
+    ['PATCH', spareAt, set('title', 'Again')]]);
+  // Who is in a group is an administrator's to change: that both ways round
+  // is `sts_agent_scim_resource.js`'s, whose agent holds ADMIN_WRITE.
+  const other = await scim('PATCH', '/Groups/' + await groupOf(names[2]),
+    token, set('externalId', 'agent-' + STAMP));
+  job.check('8. nor the group that sponsors it, one nested in that, or ' +
+    'its people; another group it does', function () {
+    assert.ok(other.status === HttpStatus.OK ||
+      other.status === HttpStatus.NO_CONTENT, other.text.slice(0, 400));
+  });
+  const person = await scim('PATCH', ownerAt, own, set('title', 'Person'));
+  const team = await scim('PATCH', '/Groups/' + await groupOf(names[1]),
+    own, set('externalId', 'own-' + STAMP));
+  job.check('9. the person\'s own token writes both', function () {
+    assert.strictEqual(person.status, HttpStatus.OK,
+      person.text.slice(0, 400));
+    assert.ok(team.status === HttpStatus.OK ||
+      team.status === HttpStatus.NO_CONTENT, team.text.slice(0, 400));
+  });
+  log.debug('Leaving stewards().');
 }
 
 async function main() {
@@ -208,7 +309,7 @@ async function main() {
     overrides: { 'mail.transport': 'off', 'scim.scopeRead': SCIM,
       'scim.scopeWrite': SCIM } });
   await walk();
-  assert.strictEqual(job.checks, 7);
+  assert.strictEqual(job.checks, 11);
   // Kept when a check failed, to be looked at.
   await kit.admin(BASE, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');

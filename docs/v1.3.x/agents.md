@@ -247,6 +247,16 @@ answers:
 
 An agent, and a token an agent acts with, administers nothing.
 
+**An agent does not change who answers for it.** An agent that was given a
+right to write people and groups, over [SCIM](scim.md) or in the management
+API, writes all of them but the ones that are its own owner, the owner's
+deputy, its sponsor or an operator. A group that is one counts with each of its
+members and each group nested in it. Creating, changing, disabling, and
+deleting such an entry, and changing its members, are refused with `403`. This
+is asked for every agent the token names. No parameter changes it. While no
+policy decides, or with `permitAgentAdministration` set to `no`, an agent
+writes no person and no group.
+
 **An access-control policy stored before this release** does not hold these
 rules. The built-in ones are then asked beside it, and both have to permit, so
 nothing has to be rebuilt. Store it from the template again to change the
