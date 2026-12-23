@@ -863,6 +863,33 @@ class AgentSessions {
   }
 
   /**
+   * A session as it is stored, for the policy (`agent_question.ts`): it says
+   * what happened to it and not whether it is live.
+   *
+   * @param id - the session id
+   * @param rows - its delegation's chain, the leaf first
+   * @returns whose it is, when it expires, and `open`, `ended`, or
+   *   `suspended` where its delegation was suspended since; or null
+   */
+  stored(id: string, rows: Json[]): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.stored().");
+    const row = store.get(this.text(id));
+    const mark = row ? rows.map(function (one): string {
+      const suspended = (one.history || []).filter((act: Json) =>
+        act.act === 'suspend').pop();
+      return suspended ? String(suspended.at) : '';
+    }).join(' ') : '';
+    const out = row ? { agent: 'agent:' + row.agentId,
+      delegationId: row.delegationId, audience: row.audience,
+      expiresAt: new Date(row.expiresAt).toISOString(),
+      state: row.endedAt ? 'ended'
+        : (row.mark === mark ? 'open' : 'suspended') } : null;
+    log.debug("Leaving AgentSessions.stored(). " + (out && out.state));
+    return out;
+  }
+
+  /**
    * This agent's sessions, oldest first, ended ones included.
    *
    * Not a refusal when the text is not an agent: a client id, a bare

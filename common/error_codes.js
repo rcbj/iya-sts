@@ -26491,6 +26491,15 @@ const CODES = [
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0417',
+    summary: 'An agent marked as compromised asked for a token, or used one ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0418',
+    summary: 'A request for an agent named a value no delegation can list: ' +
+      'an address with a dot segment or an escaped slash, or a value with a ' +
+      'control character (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
       'authorization policy (#3028).',

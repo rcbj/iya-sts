@@ -11,8 +11,8 @@
 // `authzen.ts` asks this of every evaluation before anything else decides
 // it. It says whether the subject is an agent, finds the delegation and the
 // execution session the question is about, reads what every register knows,
-// and asks `xacml/agent_authorization.ts`. It decides nothing by a rule of
-// its own and opens, spends and changes nothing.
+// and asks `xacml/agent_verdicts.ts`. It decides nothing by a rule of its
+// own and opens, spends and changes nothing.
 //
 // WHO IS AN AGENT. `subject.type` "agent" with a UUID, the `urn:uuid:` of a
 // registered agent, a DN directly under `ou=agents`, or the client id of an
@@ -34,7 +34,8 @@
 //
 // WHAT THE REQUEST MAY SAY. Which delegation, which session, and which
 // transaction an approval is claimed for. Each is looked up, so a wrong one
-// finds nothing. Owner, lifecycle, depth, risk, host and approval in a
+// finds nothing, and an approval counts only for the operation and the
+// resource it was given for. Owner, lifecycle, depth, risk, host and approval in a
 // request are not read.
 //
 // THE RESTRICTION HOLD is asked for every host the agent's own OAuth clients
@@ -45,12 +46,21 @@
 
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
-import realms = require('../common/realms');
-import authorization = require('../xacml/agent_authorization');
+import agentQuestion = require('../common/agent_question');
+import verdicts = require('../xacml/agent_verdicts');
 
 type Json = any;
-type Facts = Parameters<typeof authorization.decide>[1];
-type Verdict = ReturnType<typeof authorization.decide>;
+
+/** What was known, and what was asked. */
+type Facts = Extract<ReturnType<typeof agentQuestion.gather>,
+  { ok: true }>['facts'] & { operation: string, resource: string };
+
+interface Verdict {
+  permit: boolean;
+  code: string;
+  why: string;
+  policy: ReturnType<typeof verdicts.ask>['policy'];
+}
 
 const URN = 'urn:uuid:';
 
@@ -72,20 +82,13 @@ interface AgentAnswer {
 interface DecisionDeps {
   log: typeof helpers.log;
   errorCodes: { codeOf(target: unknown): string };
-  authorization: {
-    refused(code: string, why: string): Verdict;
-    covers(relationship: Json, operation: string, resource: string):
-      Verdict | null;
-    decide(relationship: Json, facts: Facts): Verdict;
-  };
-  realm(): string;
+  verdicts: { ask(asked: Json): Json; ACTION: Json };
+  question: { gather(asking: Json): Json };
   agents(): Json;
   delegations(): Json;
   sessions(): Json;
   hosts(): Json;
-  renewal(): Json;
   approvals(): Json;
-  risk(): Json;
   // Whether the realm has an agent at all.
   hasAgents(): boolean;
 }
@@ -126,10 +129,8 @@ class AgentDecision {
     return {
       log: helpers.log,
       errorCodes: errorCodes,
-      authorization: authorization,
-      realm: function (): string {
-        return String(realms.currentId() || '');
-      },
+      verdicts: verdicts,
+      question: agentQuestion,
       agents: function (): Json {
         return require('../common/agents');
       },
@@ -142,36 +143,14 @@ class AgentDecision {
       hosts: function (): Json {
         return require('../common/agent_hosts');
       },
-      renewal: function (): Json {
-        return require('../oauth-oidc/agent_renewal');
-      },
       approvals: function (): Json {
         return require('../common/agent_approvals');
-      },
-      risk: function (): Json {
-        return require('../risk/agent_facts');
       },
       hasAgents: function (): boolean {
         return require('../common/credentials')
           .agentStore('hasAgentEntries', []) === true;
       }
     };
-  }
-
-  /**
-   * THE RISK LEVEL OF AN AGENT, AND THE ONE PLACE ITS DEFAULT IS DECIDED:
-   * an agent nobody has reported a risk for is LOW. A store that answers
-   * with a refusal, or with no level, is not that case, and has none.
-   *
-   * @param answer - what the risk store said
-   * @returns `LOW`, `HIGH`, or '' when it is not known
-   */
-  static riskLevel(answer: Json): string {
-    helpers.log.debug("Entering AgentDecision.riskLevel().");
-    const level = !answer || answer.ok !== true ? ''
-      : (answer.sequence === null ? 'LOW' : String(answer.level || ''));
-    helpers.log.debug("Leaving AgentDecision.riskLevel(). " + level);
-    return level;
   }
 
   /**
@@ -253,123 +232,67 @@ class AgentDecision {
   }
 
   /**
-   * A relationship by its id, as it may be used now, when it is this
-   * agent's.
+   * The delegation the question names, by itself or by its session. Whether
+   * either is live, or this agent's, is for the policy to say.
    *
-   * @param id - the relationship id
-   * @param uuid - the agent
-   * @returns the relationship, or null
-   */
-  private liveRow(id: string, uuid: string): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentDecision.liveRow().");
-    const live = id ? this.deps.delegations().liveById(id) : null;
-    const row = live && live.ok === true ? live.relationship : null;
-    const out = row && this.uuidOf(String(row.delegate)) === uuid ? row
-      : null;
-    log.debug("Leaving AgentDecision.liveRow(). " + !!out);
-    return out;
-  }
-
-  /**
-   * The delegation the question is about, and the session it names.
-   *
-   * @param uuid - the agent
    * @param named - `context.sts_agent`
-   * @param facts - the question
-   * @returns the relationship, and the named session or null
+   * @returns the relationship id, or '' when neither is named
    */
-  private standing(uuid: string, named: Json, facts: Partial<Facts>):
-      { relationship: Json, session: Json } {
+  private namedIn(named: Json): string {
     const { log } = this.deps;
-    log.debug("Entering AgentDecision.standing().");
-    let session: Json = null;
+    log.debug("Entering AgentDecision.namedIn().");
     let id = String(named.delegation || '');
     if (named.session) {
-      const held = this.deps.sessions().get(String(named.session));
-      session = held && held.ok === true ? held.session : null;
-      if (!session || session.live !== true ||
-          this.uuidOf(String(session.agentId)) !== uuid ||
-          (id && session.delegationId !== id)) {
+      const held = this.deps.sessions().stored(String(named.session), []);
+      if (!held || (id && held.delegationId !== id)) {
         throw new Refusal('STS-AGENT-0440', 'the session named is not a ' +
-          'live session of this agent on this delegation');
+          'session of this agent on this delegation');
       }
-      id = String(session.delegationId);
+      id = String(held.delegationId);
     }
-    const relationship = id ? this.liveRow(id, uuid)
-      : this.onlyCovering(uuid, facts);
-    if (!relationship) {
-      throw id ? new Refusal('STS-AGENT-0439', 'the delegation named is ' +
-          'not a live delegation to this agent')
-        : new Refusal('STS-AGENT-0124', 'no live delegation to the agent ' +
-          'covers the request');
-    }
-    log.debug("Leaving AgentDecision.standing().");
-    return { relationship: relationship, session: session };
+    log.debug("Leaving AgentDecision.namedIn(). " + !!id);
+    return id;
   }
 
   /**
-   * The one live delegation that covers the question. It reads the agent's
-   * own rows through the register's index, and stops at the second.
+   * The one delegation that covers the question. It reads the agent's own
+   * rows through the register's index, asks the policy about each, and stops
+   * at the second.
    *
    * @param uuid - the agent
    * @param facts - the question
-   * @returns the relationship, or null when none covers it
+   * @returns the relationship's id
    */
-  private onlyCovering(uuid: string, facts: Partial<Facts>): Json {
-    const { log, authorization } = this.deps;
+  private onlyCovering(uuid: string, facts: Partial<Facts>): string {
+    const { log, question } = this.deps;
     log.debug("Entering AgentDecision.onlyCovering().");
     const listed = this.deps.delegations().delegatorsOf(URN + uuid);
     if (!listed || listed.ok !== true) {
       throw new Refusal('STS-AGENT-0442',
         'the delegations of the agent could not be read');
     }
-    const self = this;
-    const covers = function (row: Json): boolean {
-      return !authorization.covers(row, String(facts.operation),
-                                   String(facts.resource));
-    };
-    let found: Json = null;
+    const asks = this.deps.verdicts;
+    let found = '';
     (listed.relationships || []).forEach(function (row: Json): void {
-      if (row.status !== 'active' || !covers(row)) {
-        return;
-      }
-      const live = self.liveRow(String(row.id), uuid);
-      if (!live || !covers(live)) {
+      const id = String(row.id);
+      if (row.status !== 'active' || asks.ask({ action: asks.ACTION.STAND,
+        about: question.gather({ relationshipId: id, only: 'chain' }),
+        questions: [{ operation: facts.operation,
+                      resource: facts.resource }] }).ok !== true) {
         return;
       }
       if (found) {
         throw new Refusal('STS-AGENT-0438', 'more than one delegation ' +
           'covers the request and it names neither');
       }
-      found = live;
+      found = id;
     });
-    log.debug("Leaving AgentDecision.onlyCovering(). " + !!found);
-    return found;
-  }
-
-  /**
-   * How many delegations a chain has, and who granted the first.
-   *
-   * @param relationship - the last link
-   * @returns the count and the first delegator; '' when a link is missing
-   */
-  private chain(relationship: Json): { depth: number, principal: string } {
-    const { log } = this.deps;
-    log.debug("Entering AgentDecision.chain().");
-    const delegations = this.deps.delegations();
-    const most = delegations.AgentDelegations.DEPTH_MAX;
-    let row = relationship;
-    let depth = 1;
-    while (row && row.parent && depth <= most) {
-      const above = delegations.read(String(row.parent));
-      row = above && above.ok === true ? above.relationship : null;
-      depth += 1;
+    if (!found) {
+      throw new Refusal('STS-AGENT-0124', 'no live delegation to the agent ' +
+        'covers the request');
     }
-    const out = { depth: depth, principal: row && !row.parent
-      ? String(row.delegator || '') : '' };
-    log.debug("Leaving AgentDecision.chain(). " + depth);
-    return out;
+    log.debug("Leaving AgentDecision.onlyCovering().");
+    return found;
   }
 
   /**
@@ -377,9 +300,9 @@ class AgentDecision {
    *
    * @param uuid - the agent
    * @param relationshipId - the delegation
-   * @returns the session
+   * @returns the session's id, or '' when it has none
    */
-  private sessionOf(uuid: string, relationshipId: string): Json {
+  private sessionOf(uuid: string, relationshipId: string): string {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.sessionOf().");
     const listed = this.deps.sessions().forAgent(URN + uuid);
@@ -387,70 +310,8 @@ class AgentDecision {
       function (one: Json): boolean {
         return one.live === true && one.delegationId === relationshipId;
       });
-    if (!live.length) {
-      throw new Refusal('STS-AGENT-0441',
-        'the agent has no live session on the delegation');
-    }
-    log.debug("Leaving AgentDecision.sessionOf().");
-    return live[live.length - 1];
-  }
-
-  /**
-   * The hosts whose holds this question is under.
-   *
-   * @param credentials - the agent's credentials
-   * @param caller - the authenticated enforcement point
-   * @returns the host ids
-   */
-  private hostsOf(credentials: Json[], caller: Json): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentDecision.hostsOf().");
-    const hosts = this.deps.hosts();
-    const clients = credentials.filter(function (one): boolean {
-      return one.kind === 'oauth-client' && one.status === 'active';
-    }).map(function (one): string {
-      return String(one.ref);
-    });
-    if (caller && caller.clientId) {
-      clients.push(String(caller.clientId));
-    }
-    const out: string[] = [];
-    clients.forEach(function (client): void {
-      const id = String(hosts.hostForClient(client) || '');
-      if (id && out.indexOf(id) < 0) {
-        out.push(id);
-      }
-    });
-    log.debug("Leaving AgentDecision.hostsOf(). " + out.length);
-    return out;
-  }
-
-  /**
-   * Whether a register refuses the agent on this delegation: its lifecycle
-   * and its chain's, its workload evidence, and a restriction hold.
-   *
-   * @param relationship - the delegation
-   * @param facts - the agent and its hosts
-   */
-  private refuseStopped(relationship: Json, facts: Partial<Facts>): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDecision.refuseStopped().");
-    const agent = String(facts.agentId);
-    const id = String(relationship.id);
-    const renewal = this.deps.renewal();
-    let refused = this.deps.agents().issuanceRefusal(agent, relationship);
-    const hosts = (facts.hostIds as string[]).length ? facts.hostIds as
-      string[] : [''];
-    hosts.forEach(function (host): void {
-      refused = refused || renewal.hold(agent, id, host);
-    });
-    if (refused) {
-      throw new Refusal(
-        String(this.deps.errorCodes.codeOf(refused) || 'STS-AGENT-0442'),
-        String((refused.errors && refused.errors[0]) ||
-          'the agent may not act now'));
-    }
-    log.debug("Leaving AgentDecision.refuseStopped().");
+    log.debug("Leaving AgentDecision.sessionOf(). " + live.length);
+    return live.length ? String(live[live.length - 1].id) : '';
   }
 
   /**
@@ -461,30 +322,29 @@ class AgentDecision {
    * @param sessionId - the execution session
    * @param named - `context.sts_agent`
    * @param agentId - the agent
-   * @returns `not-required` or `approved`
+   * @returns the operation and the resource that were approved, or null
    */
   private approvalOf(relationship: Json, sessionId: string, named: Json,
-      agentId: string): string {
+      agentId: string): { operation: string, resource: string } | null {
     const { log } = this.deps;
     log.debug("Entering AgentDecision.approvalOf().");
     const approvals = this.deps.approvals();
     if (!approvals.requiresApproval(relationship)) {
       log.debug("Leaving AgentDecision.approvalOf(). Not required.");
-      return 'not-required';
+      return null;
     }
     const read = approvals.readTransaction(named.transaction);
     const hash = read && read.transaction ? approvals.transactionHash({
       agentId: agentId, relationshipId: String(relationship.id),
       sessionId: sessionId, scopes: named.scopes || [],
       audiences: named.audiences || [], transaction: read.transaction }) : '';
-    if (!hash || approvals.isApproved({ agentId: agentId,
-        relationshipId: String(relationship.id),
-        transactionHash: hash }) !== true) {
-      throw new Refusal('STS-AGENT-0443', 'the delegation asks for an ' +
-        'approval and this transaction has none');
-    }
-    log.debug("Leaving AgentDecision.approvalOf(). Approved.");
-    return 'approved';
+    const out = !!hash && approvals.isApproved({ agentId: agentId,
+      relationshipId: String(relationship.id),
+      transactionHash: hash }) === true ? {
+        operation: String(read.transaction.actions[0]),
+        resource: String(read.transaction.identifier) } : null;
+    log.debug("Leaving AgentDecision.approvalOf(). " + !!out);
+    return out;
   }
 
   /**
@@ -499,48 +359,41 @@ class AgentDecision {
    */
   private ask(held: Json, named: Json, caller: Json,
       facts: Partial<Facts>): Verdict {
-    const { log, authorization } = this.deps;
+    const { log, question } = this.deps;
     log.debug("Entering AgentDecision.ask().");
-    const agents = this.deps.agents();
     const uuid = String(held.identifier).toLowerCase();
-    const bundle = agents.Agents.bundle(held.records);
-    if (!bundle) {
-      throw new Refusal('STS-AGENT-0442',
-        'the credentials of the agent could not be read');
+    const id = this.namedIn(named) || this.onlyCovering(uuid, facts);
+    const read = this.deps.delegations().read(id);
+    if (!read || read.ok !== true) {
+      throw new Refusal('STS-AGENT-0439', 'the delegation named is not a ' +
+        'live delegation to this agent');
     }
-    Object.assign(facts, {
-      owner: String(held.owner || ''), sponsor: String(held.sponsor || ''),
-      lifecycle: String(agents.lifecycleOf(facts.agentId) || ''),
-      capabilities: held.capabilities || [],
-      workloads: bundle.credentials.filter(function (one: Json): boolean {
-        return one.kind === 'spiffe' && one.status === 'active';
-      }).map(function (one: Json): string {
-        return String(one.ref);
-      }),
-      hostIds: this.hostsOf(bundle.credentials, caller)
-    });
-    const standing = this.standing(uuid, named, facts);
-    const relationship = standing.relationship;
-    const chain = this.chain(relationship);
-    Object.assign(facts, { relationshipId: String(relationship.id),
-      delegator: String(relationship.delegator),
-      principal: chain.principal, depth: chain.depth });
-    this.refuseStopped(relationship, facts);
-    const session = standing.session ||
-      this.sessionOf(uuid, String(relationship.id));
-    facts.sessionId = String(session.id);
-    facts.risk = AgentDecision.riskLevel(this.deps.risk().evaluate({
-      subject: facts.agentId, relationshipId: facts.relationshipId,
-      sessionId: facts.sessionId, realm: this.deps.realm() }));
-    if (!facts.risk) {
-      throw new Refusal('STS-AGENT-0436',
-        'the risk of the agent could not be read');
-    }
-    facts.approval = this.approvalOf(relationship, facts.sessionId, named,
-                                     String(facts.agentId));
-    const out = authorization.decide(relationship, facts as Facts);
+    const sessionId = String(named.session || this.sessionOf(uuid, id));
+    // The enforcement point's own host as well, where it is on one.
+    const host = caller && caller.clientId ? String(
+      this.deps.hosts().hostForClient(String(caller.clientId)) || '') : '';
+    const about = question.gather({ agentId: facts.agentId,
+      relationshipId: id, sessionId: sessionId, door: 'authzen',
+      hostIds: host ? [host] : undefined,
+      approval: this.approvalOf(read.relationship, sessionId, named,
+                                String(facts.agentId)) });
+    const asked = { operation: facts.operation, resource: facts.resource };
+    Object.assign(facts, about.facts, asked);
+    const verdict = this.deps.verdicts.ask({ about: about,
+      action: this.deps.verdicts.ACTION.ACT, questions: [asked] });
+    const out = verdict.ok
+      ? { permit: true, code: '', why: 'the policy permitted it',
+          policy: verdict.policy }
+      : { permit: false, code: verdict.refused.code,
+          why: verdict.refused.why, policy: verdict.policy };
     log.debug("Leaving AgentDecision.ask(). " + out.permit);
     return out;
+  }
+
+  // A refusal made before a policy was asked.
+  private static refused(code: string, why: string): Verdict {
+    return { permit: false, code: code, why: why,
+             policy: { name: '', id: '', revision: 0, digest: '' } };
   }
 
   /**
@@ -551,7 +404,7 @@ class AgentDecision {
    * @returns the answer, or null when the subject is not an agent
    */
   decide(evaluation: Json, caller: Json): AgentAnswer | null {
-    const { log, authorization } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AgentDecision.decide().");
     const facts: Partial<Facts> = {
       agentId: String(evaluation.subject.id),
@@ -573,8 +426,8 @@ class AgentDecision {
       // A register that threw is a refusal, whichever it was: what it
       // would have said is not known.
       verdict = e instanceof Refusal
-        ? authorization.refused(e.code, e.message)
-        : authorization.refused('STS-AGENT-0442', 'a register could not ' +
+        ? AgentDecision.refused(e.code, e.message)
+        : AgentDecision.refused('STS-AGENT-0442', 'a register could not ' +
           'be read: ' + String((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentDecision.decide(). " + verdict.permit);
@@ -591,7 +444,6 @@ const shared = new AgentDecision(AgentDecision.defaultDeps());
  */
 export = {
   AgentDecision: AgentDecision,
-  riskLevel: AgentDecision.riskLevel,
   names: (subject: Json): boolean => shared.names(subject),
   decide: (evaluation: Json, caller: Json): AgentAnswer | null =>
     shared.decide(evaluation, caller)
