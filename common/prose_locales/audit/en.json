@@ -336,6 +336,8 @@
   "audit.actions.agent.standing.revoked.label": "A standing approval was revoked",
   "audit.actions.agent.standing.restored.label": "A standing approval was restored after a review",
   "audit.actions.agent.standing.shortened.label": "The schedule of a standing approval was shortened",
+  "audit.actions.agent.transaction-token.issued.label": "A Transaction Token was issued",
+  "audit.actions.agent.transaction-token.replaced.label": "A Transaction Token was replaced",
   "audit.actions.agent.session.administration.refused.label": "A write to an agent session was refused",
   "audit.actions.agent.host.administration.refused.label": "A write to an agent host was refused",
   "audit.actions.agent.hold.administration.refused.label": "A write to an agent hold was refused",
