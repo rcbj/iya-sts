@@ -63,6 +63,7 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
+const HttpStatus = require('../common/http_status');
 const applications = require('../common/applications');
 const agents = require('../common/agents');
 const errorCodes = require('../common/error_codes');
@@ -1972,16 +1973,17 @@ async function sections(t, alice, bob, stamp) {
       id: heldId, sponsor: bob
     }, writeRes);
     const writeJson = JSON.parse(writeRes.body);
-    t.check(ownerRes.statusCode === 200 && ownerJson.ok === true &&
+    t.check(ownerRes.statusCode === HttpStatus.OK && ownerJson.ok === true &&
       String(ownerJson.agent.sponsor).indexOf(bob) >= 0 &&
       ownerRes.body.indexOf('STS-') < 0 &&
-      opRes.statusCode === 400 && codeOf(opRes) === 'STS-AGENT-0064' &&
+      opRes.statusCode === HttpStatus.BAD_REQUEST &&
+        codeOf(opRes) === 'STS-AGENT-0064' &&
       opJson.errors[0] === OPERATOR && opRes.body.indexOf('STS-') < 0 &&
-      stranger.statusCode === 403 &&
+      stranger.statusCode === HttpStatus.FORBIDDEN &&
       codeOf(stranger) === 'STS-AGENT-0071' &&
-      createRes.statusCode === 403 &&
+      createRes.statusCode === HttpStatus.FORBIDDEN &&
       codeOf(createRes) === 'STS-AGENT-0071' &&
-      writeRes.statusCode === 200 && writeJson.ok === true &&
+      writeRes.statusCode === HttpStatus.OK && writeJson.ok === true &&
       String(writeJson.agent.sponsor).indexOf(bob) >= 0,
       '13s. the owner door admits the owner and refuses the operator',
       JSON.stringify({ owner: ownerRes.statusCode, op: opRes.body,
@@ -2498,7 +2500,8 @@ function scopeDoor(t, post) {
     const rows = auditLog.list().filter(function (row) {
       return row.errorCode === 'STS-AGENT-0071';
     });
-    t.check(weak.statusCode === 403 && codeOf(weak) === 'STS-AGENT-0071' &&
+    t.check(weak.statusCode === HttpStatus.FORBIDDEN &&
+      codeOf(weak) === 'STS-AGENT-0071' &&
       json.ok === false && json.errors && json.errors[0] === NEEDS_WRITE &&
       weak.body.indexOf('STS-') < 0 && rows.length >= 1 &&
       rows[0].outcome === 'refused' &&
@@ -2510,14 +2513,15 @@ function scopeDoor(t, post) {
       update);
   }).then(function () {
     const json = JSON.parse(update.body);
-    t.check(update.statusCode === 403 &&
+    t.check(update.statusCode === HttpStatus.FORBIDDEN &&
       codeOf(update) === 'STS-AGENT-0071' &&
       json.errors[0] === NEEDS_WRITE && update.body.indexOf('STS-') < 0,
       '7g. an update without admin:write is refused', update.body);
     return posted(post, 'suspend', { id: 'missing-scope' }, life);
   }).then(function () {
     const json = JSON.parse(life.body);
-    t.check(life.statusCode === 403 && codeOf(life) === 'STS-AGENT-0071' &&
+    t.check(life.statusCode === HttpStatus.FORBIDDEN &&
+      codeOf(life) === 'STS-AGENT-0071' &&
       json.errors[0] === NEEDS_WRITE && life.body.indexOf('STS-') < 0,
       '7h. a lifecycle act without admin:write is refused', life.body);
     return posted(post, 'create', { owner: who, sponsor: who,
@@ -2526,7 +2530,7 @@ function scopeDoor(t, post) {
     });
   }).then(function () {
     const json = JSON.parse(garbage.body);
-    t.check(garbage.statusCode === 403 &&
+    t.check(garbage.statusCode === HttpStatus.FORBIDDEN &&
       codeOf(garbage) === 'STS-AGENT-0071' &&
       json.errors[0] === NEEDS_WRITE && garbage.body.indexOf('STS-') < 0,
       '7i. a token that does not verify is refused', garbage.body);
@@ -2537,7 +2541,7 @@ function scopeDoor(t, post) {
     });
   }).then(function () {
     const json = JSON.parse(readRes.body);
-    t.check(readRes.statusCode === 403 &&
+    t.check(readRes.statusCode === HttpStatus.FORBIDDEN &&
       codeOf(readRes) === 'STS-AGENT-0071' &&
       json.errors[0] === NEEDS_WRITE && readRes.body.indexOf('STS-') < 0,
       '7j. a verified token without admin:write is refused', readRes.body);
@@ -2548,7 +2552,7 @@ function scopeDoor(t, post) {
     });
   }).then(function () {
     const json = JSON.parse(writeRes.body);
-    t.check(writeRes.statusCode === 200 && json.ok === true &&
+    t.check(writeRes.statusCode === HttpStatus.OK && json.ok === true &&
       json.agent && json.agent.lifecycle === 'pending' &&
       writeRes.body.indexOf('STS-') < 0,
       '7k. a verified token with admin:write registers', writeRes.body);
@@ -2559,7 +2563,7 @@ function scopeDoor(t, post) {
       purpose: 'client ' + stamp }, clientRes);
   }).then(function () {
     const json = JSON.parse(clientRes.body);
-    t.check(clientRes.statusCode === 200 && json.ok === true &&
+    t.check(clientRes.statusCode === HttpStatus.OK && json.ok === true &&
       json.agent && json.agent.id,
       '7l. an unbound client id is not refused at the door',
       clientRes.body);
@@ -2573,7 +2577,7 @@ function scopeDoor(t, post) {
       purpose: 'bound ' + stamp }, boundRes);
   }).then(function () {
     const json = JSON.parse(boundRes.body);
-    t.check(boundRes.statusCode === 400 &&
+    t.check(boundRes.statusCode === HttpStatus.BAD_REQUEST &&
       codeOf(boundRes) === 'STS-AGENT-0004' &&
       json.errors[0] === NOT_ADMIN && boundRes.body.indexOf('STS-') < 0,
       '7l. the stored client id does not administer the register',
@@ -2606,7 +2610,8 @@ function crossRealmToken(t, post, realms, who) {
   });
   return Promise.resolve(ran).then(function () {
     const json = JSON.parse(res.body);
-    t.check(res.statusCode === 400 && codeOf(res) === 'STS-AGENT-0001' &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
+      codeOf(res) === 'STS-AGENT-0001' &&
       json.errors[0] === NOT_OWNER && res.body.indexOf('STS-') < 0,
       '7m. a default-realm token with admin:write is accepted in ' +
         'another realm', res.body);
@@ -2641,7 +2646,7 @@ function bodyThen(t) {
   }, unknown).then(function () {
     const json = JSON.parse(unknown.body);
     const names = agents.ACTIONS.join(', ');
-    t.check(unknown.statusCode === 400 && codeOf(unknown) ===
+    t.check(unknown.statusCode === HttpStatus.BAD_REQUEST && codeOf(unknown) ===
       'STS-AGENT-0003' && json.ok === false &&
       json.errors[0] === 'Unknown action "nope". The actions are: ' +
         names + '.' && unknown.body.indexOf('STS-') < 0,
@@ -2654,7 +2659,7 @@ function bodyThen(t) {
     }, missingOwner);
   }).then(function () {
     const json = JSON.parse(missingOwner.body);
-    t.check(missingOwner.statusCode === 400 &&
+    t.check(missingOwner.statusCode === HttpStatus.BAD_REQUEST &&
       codeOf(missingOwner) === 'STS-AGENT-0001' &&
       json.errors[0] === NAME_OWNER &&
       missingOwner.body.indexOf('STS-') < 0,
@@ -2673,7 +2678,7 @@ function bodyThen(t) {
     }, created);
   }).then(function () {
     const json = JSON.parse(created.body);
-    t.check(created.statusCode === 200 && json.ok === true &&
+    t.check(created.statusCode === HttpStatus.OK && json.ok === true &&
       json.agent && json.agent.lifecycle === 'pending' &&
       Array.isArray(json.agent.capabilities) &&
       json.agent.capabilities.length === 0 &&
@@ -2683,14 +2688,15 @@ function bodyThen(t) {
       headers: {} }, gone);
   }).then(function () {
     const json = JSON.parse(gone.body);
-    t.check(gone.statusCode === 404 && codeOf(gone) === 'STS-AGENT-0005' &&
+    t.check(gone.statusCode === HttpStatus.NOT_FOUND &&
+      codeOf(gone) === 'STS-AGENT-0005' &&
       json.found === false && json.agent === null &&
       gone.body.indexOf('STS-') < 0 && json.kind === undefined,
       '7d. one missing agent is 404 and carries no code', gone.body);
     return get.handler({ query: {}, headers: {} }, list);
   }).then(function () {
     const json = JSON.parse(list.body);
-    t.check(list.statusCode === 200 && Array.isArray(json.agents) &&
+    t.check(list.statusCode === HttpStatus.OK && Array.isArray(json.agents) &&
       json.kind === undefined && list.body.indexOf('STS-') < 0,
       '7e. the list is 200 and does not send its internal kind',
       list.body.slice(0, 400));

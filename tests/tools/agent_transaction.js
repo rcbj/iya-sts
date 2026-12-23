@@ -16,26 +16,28 @@ const log = require('bunyan').createLogger({ name: 'agent_transaction',
 
 const TYPE = 'agent_transaction';
 
-// A whole one, as an `authorization_details` entry.
+// A whole one, as an `authorization_details` entry, for the operation and the
+// resource the tests' delegation covers.
 function whole(id) {
   log.debug('Entering whole(). ' + id);
   log.debug('Leaving whole().');
-  return { type: TYPE, payment_id: id, payee: 'Acme Ltd',
-           amount: '125.00', currency: 'EUR' };
+  return { type: TYPE, transaction_id: id, actions: ['read'],
+           identifier: 'https://payroll.example/api',
+           details: { month: '2026-11' } };
 }
 
 // The one of the same id that says something else.
 function other(id) {
   log.debug('Entering other(). ' + id);
   log.debug('Leaving other().');
-  return Object.assign(whole(id), { amount: '125.01' });
+  return Object.assign(whole(id), { details: { month: '2026-12' } });
 }
 
 // One with a member missing.
 function partial(id) {
   log.debug('Entering partial(). ' + id);
   const out = whole(id);
-  delete out.payee;
+  delete out.identifier;
   log.debug('Leaving partial().');
   return out;
 }
@@ -44,7 +46,7 @@ function partial(id) {
 function idOf(row) {
   log.debug('Entering idOf().');
   log.debug('Leaving idOf().');
-  return row.paymentId;
+  return row.transactionId;
 }
 
 module.exports = { whole: whole, other: other, partial: partial, idOf: idOf };

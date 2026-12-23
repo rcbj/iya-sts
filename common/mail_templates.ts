@@ -762,8 +762,9 @@ const BUILT_IN: TemplateSpec[] = [
           'kept. If you did not expect this, contact whoever manages ' +
           'your account.</p>' },
   // Something an agent wants to do waits for this person (#3028). It says
-  // only that: the operation, the resource and the details are shown to somebody who signed in, and there is
-  // no link, so a copy of this message leads nowhere.
+  // only that: the operation, the resource and the details are shown to
+  // somebody who signed in, and there is no link, so a copy of this message
+  // leads nowhere.
   { id: 'agent-approval-waiting', category: 'security',
     title: 'An agent\'s request waits for approval',
     values: ['user'],

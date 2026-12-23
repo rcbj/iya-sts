@@ -74,7 +74,7 @@
 // entry's createTimestamp is DirectoryEntry's field.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import spiffeId = require('../spiffe/spiffe_id');
 import errorCodes = require('./error_codes');
@@ -2143,14 +2143,15 @@ class Agents {
   /**
    * The approval policy an agent names.
    *
-   * @param id - the agent
+   * @param id - the agent, by its id or as an approval names it,
+   *   `urn:uuid:` and the id
    * @returns the name, or '' for the realm's default
    * @throws where there is no such agent, or it cannot be read
    */
   approvalPolicyOf(id: string): string {
     const { log } = this.deps;
     log.debug("Entering Agents.approvalPolicyOf().");
-    const held = this.one(id);
+    const held = this.one(String(id).replace(/^urn:uuid:/i, ''));
     if (!held) {
       log.debug("Leaving Agents.approvalPolicyOf(). No agent.");
       throw new Error('agents: no such agent.');
@@ -2238,7 +2239,7 @@ class Agents {
       log.debug("Leaving Agents.create(). Owner inactive.");
       return refused;
     }
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const held: Held = {
       identifier: id,
       dn: '',
@@ -3349,7 +3350,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     bundle.credentials.push({
       id: id,
       kind: kind,
@@ -3429,7 +3430,7 @@ class Agents {
       return refused;
     }
     const status = this.born(held);
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     Agents.shift(current, 'revoked', 'rotate', actor,
       properties.AGENT_HISTORY_MAX);
     bundle.credentials.push({
@@ -3598,8 +3599,7 @@ class Agents {
       return refused;
     }
     const expiresAt = expiry.value;
-    const digest = nodeCrypto.createHash('sha256')
-      .update(material, 'utf8').digest('hex');
+    const digest = stsCrypto.sha256Hex(material);
     const done = this.storeDigest(held, current.id, digest, expiresAt,
       actor);
     log.debug("Leaving Agents.attest().");
@@ -3731,7 +3731,7 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Full after.");
         return refused;
       }
-      const id = nodeCrypto.randomUUID();
+      const id = stsCrypto.randomUuid();
       again.attestations.push({
         id: id,
         credentialId: current.id,
