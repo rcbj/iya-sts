@@ -1,0 +1,452 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The first administrator's sign-in to the console, over HTTP: it claims
+//! the console once, and what is taken from them afterwards stays taken.
+
+use std::time::Duration;
+
+use sts_core::realm;
+use sts_crypto::jws::{generate_key, sign_jws, SignOptions};
+use sts_oauth::authorize::GatedScopes;
+
+use super::role_tests::PATIENCE;
+use super::*;
+
+const VERIFIER: &str = "a-verifier-of-this-test-which-is-long-enough";
+const CLAIMED: &str = "stsconsoleclaimedat";
+
+/// A browser: its cookies, and where a redirect took it.
+struct Browser<'a> {
+    on: &'a Service,
+    realm: String,
+    cookies: HashMap<String, String>,
+}
+
+/// The value of a query's parameter.
+fn parameter(url: &str, name: &str) -> String {
+    let (_, query) = url.split_once('?').unwrap_or_default();
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default()
+}
+
+/// A DPoP proof (RFC 9449), of a key of its own.
+fn proof(method: &str, url: &str) -> String {
+    let key = generate_key("ES256").unwrap();
+    let jwk = key.public_jwk().unwrap().unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let jti = sts_crypto::random::random_uuid().unwrap();
+    let claims = json!({ "jti": jti, "htm": method, "htu": url, "iat": now });
+    let header = json!({ "typ": "dpop+jwt", "jwk": jwk });
+    let options = SignOptions {
+        algorithm: Some("ES256".into()),
+        header: header.as_object().unwrap().clone(),
+        now: Some(now),
+        ..SignOptions::default()
+    };
+    sign_jws(claims.as_object().unwrap(), &key, &options).unwrap()
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    let mut out = url::form_urlencoded::Serializer::new(String::new());
+    out.extend_pairs(pairs);
+    out.finish()
+}
+
+impl<'a> Browser<'a> {
+    fn new(on: &'a Service, realm: &str) -> Browser<'a> {
+        Browser {
+            on,
+            realm: realm.to_string(),
+            cookies: HashMap::new(),
+        }
+    }
+
+    /// Sends a request to a path in the realm. The head keeps its case.
+    async fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        more: &[(&str, &str)],
+        body: &str,
+    ) -> Answer {
+        let path = format!("/realm/{}{path}", self.realm);
+        let held: Vec<String> = self
+            .cookies
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        let cookie = held.join("; ");
+        let mut headers = vec![("Cookie", cookie.as_str())];
+        headers.extend(more);
+        let got = self.on.send(method, &path, &headers, body).await;
+        for line in got.raw_head.lines() {
+            let Some((name, value)) = line.split_once(": ") else {
+                continue;
+            };
+            if name.eq_ignore_ascii_case("set-cookie") {
+                let pair = value.split(';').next().unwrap();
+                let (name, value) = pair.split_once('=').unwrap();
+                self.cookies.insert(name.into(), value.into());
+            }
+        }
+        got
+    }
+
+    /// Asks the authorization endpoint as the console does.
+    async fn authorize(&mut self) -> String {
+        let back = self.console();
+        let challenge = sts_crypto::b64::encode(
+            &sts_crypto::jws_alg::Hash::Sha256.digest(VERIFIER.as_bytes()),
+        );
+        let query = form(&[
+            ("client_id", "sts-admin-console"),
+            ("response_type", "code"),
+            ("redirect_uri", &back),
+            ("scope", "openid admin:read admin:write"),
+            ("resource", &format!("{}/admin-api", self.base())),
+            ("state", "s"),
+            ("nonce", "n"),
+            ("code_challenge", &challenge),
+            ("code_challenge_method", "S256"),
+        ]);
+        let path = format!("/oauth2/authorize?{query}");
+        let got = self.send("GET", &path, &[], "").await;
+        assert!(got.status / 100 == 3, "{} {}", got.status, got.text);
+        got.header("location")
+    }
+
+    fn base(&self) -> String {
+        format!("http://sts.example/realm/{}", self.realm)
+    }
+
+    fn console(&self) -> String {
+        format!("{}/admin/callback", self.base())
+    }
+
+    /// The password at the sign-in screen, which leaves a session and has
+    /// not been back to the authorization endpoint.
+    async fn password(&mut self, who: &str) {
+        let screen = self.authorize().await;
+        let id = parameter(&screen, "authn");
+        assert!(!id.is_empty(), "{screen}");
+        let path = format!("/authn-api/pending/{id}");
+        let shown = self.send("GET", &path, &[], "").await;
+        assert_eq!(shown.status, 200, "{}", shown.text);
+        let token = shown.json()["csrf"].as_str().unwrap().to_string();
+        let headers = [
+            ("Content-Type", "application/json"),
+            ("X-CSRF-Token", token.as_str()),
+            ("Origin", "http://sts.example"),
+        ];
+        let body = json!({ "username": who, "password": "any" }).to_string();
+        let path = format!("{path}/password");
+        let done = self.send("POST", &path, &headers, &body).await;
+        assert_eq!(done.status, 200, "{}", done.text);
+    }
+
+    /// The scopes of the token a signed-in person's console gets.
+    async fn token(&mut self) -> Result<Vec<String>, String> {
+        let back = self.authorize().await;
+        let code = parameter(&back, "code");
+        if code.is_empty() {
+            return Err(parameter(&back, "error"));
+        }
+        let body = form(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", "sts-admin-console"),
+            ("code", &code),
+            ("redirect_uri", &self.console()),
+            ("code_verifier", VERIFIER),
+        ]);
+        let kind = "application/x-www-form-urlencoded";
+        let url = format!("{}/oauth2/token", self.base());
+        let proof = proof("POST", &url);
+        let headers = [("Content-Type", kind), ("DPoP", proof.as_str())];
+        let got = self.send("POST", "/oauth2/token", &headers, &body).await;
+        assert_eq!(got.status, 200, "{}", got.text);
+        // Not there at all where nothing is left of what was asked for.
+        let said = got.json();
+        let scope = said["scope"].as_str().unwrap_or_default();
+        Ok(scope.split_whitespace().map(str::to_string).collect())
+    }
+}
+
+impl Service {
+    /// A realm of this test's own, with its administrator.
+    async fn administered(&self, id: &str) {
+        let body = json!({ "id": id, "name": id });
+        let path = "/admin-api/realms/create".to_string();
+        let (code, said) = self.admin_act(path, body).await;
+        assert_eq!(code, 200, "{said}");
+        // A development realm checks no password, so there is none to
+        // change either.
+        self.change(id, "uid=admin,ou=users", "pwdreset", Vec::new());
+    }
+
+    fn key_in(&self, id: &str, name: &str) -> Option<String> {
+        let realm = self.stack.registry.get(id)?;
+        let base = self.stack.registry.base_dn_of(&realm);
+        Some(format!("{name},{base}").to_lowercase())
+    }
+
+    /// Sets an attribute of an entry that is there.
+    fn change(&self, id: &str, name: &str, attribute: &str, to: Vec<String>) {
+        let key = self.key_in(id, name).unwrap();
+        self.stack.directory.update_entry(id, &key, &mut |held| {
+            let mut entry = held.unwrap().clone();
+            entry.attributes.insert(attribute.into(), to.clone());
+            Some(Some(entry))
+        });
+        self.stack.persistence.directory_changed(Some(&key));
+    }
+
+    fn values(&self, id: &str, name: &str, attribute: &str) -> Vec<String> {
+        let entry = self
+            .key_in(id, name)
+            .and_then(|key| self.stack.directory.row(id, &key));
+        entry
+            .and_then(|e| e.attributes.get(attribute).cloned())
+            .unwrap_or_default()
+    }
+
+    fn claimed(&self, id: &str) -> Vec<String> {
+        self.values(id, "uid=admin,ou=users", CLAIMED)
+    }
+
+    /// Takes both console roles from the administrator.
+    fn dismiss(&self, id: &str) {
+        for group in ["admin-read", "admin-write"] {
+            let name = format!("cn={group},ou=groups");
+            let members = self.values(id, &name, "member");
+            assert!(!members.is_empty(), "{group}");
+            // Somebody else keeps it: the roster is not empty.
+            let other = members[0].replace("uid=admin,", "uid=ida,");
+            self.change(id, &name, "member", vec![other]);
+        }
+    }
+
+    fn dismissed(&self, id: &str) -> bool {
+        ["admin-read", "admin-write"].iter().all(|group| {
+            let name = format!("cn={group},ou=groups");
+            let members = self.values(id, &name, "member");
+            !members.is_empty()
+                && !members.iter().any(|one| one.starts_with("uid=admin,"))
+        })
+    }
+}
+
+async fn until(what: &str, so: impl Fn() -> bool) {
+    let wait = async {
+        while !so() {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(PATIENCE, wait).await.is_ok(), "{what}");
+}
+
+fn administers(scopes: &Result<Vec<String>, String>) -> bool {
+    let scopes = scopes.as_ref().unwrap();
+    ["admin:read", "admin:write"]
+        .iter()
+        .all(|one| scopes.iter().any(|held| held == one))
+}
+
+/// Nothing of the console's: refused, or without its permissions.
+fn administers_nothing(scopes: &Result<Vec<String>, String>) -> bool {
+    match scopes {
+        Ok(all) => !all.iter().any(|one| one.starts_with("admin:")),
+        Err(why) => why == "invalid_scope",
+    }
+}
+
+fn a_realm() -> String {
+    let id = sts_crypto::random::random_uuid().unwrap();
+    format!("c{}", &id[..8])
+}
+
+/// Longer than the second a claim's time is written to.
+const A_WHILE: Duration = Duration::from_millis(1100);
+
+async fn claimed_once(units: bool) {
+    let more = json!({
+        "adminApi": { "authRequired": false },
+        "global": { "publicBaseUrl": "http://sts.example" },
+    });
+    let on = Service::start(in_units(units, more)).await;
+    let id = a_realm();
+    on.administered(&id).await;
+    assert_eq!(on.claimed(&id), Vec::<String>::new());
+    // Two of them at once, each with a session of its own.
+    let mut one = Browser::new(&on, &id);
+    let mut two = Browser::new(&on, &id);
+    one.password("admin").await;
+    two.password("admin").await;
+    let (first, second) = tokio::join!(one.token(), two.token());
+    assert!(administers(&first), "{first:?}");
+    assert!(administers(&second), "{second:?}");
+    let claimed = on.claimed(&id);
+    assert_eq!(claimed.len(), 1, "{claimed:?}");
+    // A later sign-in claims nothing again.
+    tokio::time::sleep(A_WHILE).await;
+    let mut three = Browser::new(&on, &id);
+    three.password("admin").await;
+    assert!(administers(&three.token().await));
+    assert_eq!(on.claimed(&id), claimed);
+    // Nor does it give back what was taken away since.
+    on.dismiss(&id);
+    let mut four = Browser::new(&on, &id);
+    four.password("admin").await;
+    for browser in [&mut one, &mut four] {
+        let now = browser.token().await;
+        assert!(administers_nothing(&now), "{now:?}");
+    }
+    assert!(on.dismissed(&id));
+    assert_eq!(on.claimed(&id), claimed);
+    on.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_console_is_claimed_by_the_first_sign_in_alone() {
+    claimed_once(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_console_is_claimed_by_the_first_sign_in_alone_in_units() {
+    claimed_once(true).await;
+}
+
+/// Many sign-ins at once, asked where the endpoints ask: one of them writes
+/// the claim, and the others find it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn of_many_sign_ins_at_once_one_writes_the_claim() {
+    const MANY: usize = 16;
+    let on = Service::start(without_a_token()).await;
+    let id = a_realm();
+    on.administered(&id).await;
+    let realm = on.stack.registry.get(&id).unwrap();
+    let key = on.key_in(&id, "uid=admin,ou=users").unwrap();
+    let gate = on.stack.oauth.console_claim.clone();
+    let start = std::sync::Barrier::new(MANY);
+    let sign_in = || {
+        start.wait();
+        realm::run_sync(realm.clone(), || {
+            let amr = ["pwd".to_string()];
+            let console = "sts-admin-console";
+            gate.note_console_sign_in("admin", true, console, &amr, "local");
+        });
+    };
+    let before = on.stack.directory.changes();
+    std::thread::scope(|all| {
+        for _ in 0..MANY {
+            all.spawn(sign_in);
+        }
+    });
+    let written = on.stack.directory.changed_since(before).unwrap();
+    assert_eq!(written, [(id.clone(), key)]);
+    assert_eq!(on.claimed(&id).len(), 1);
+    on.stop().await;
+}
+
+/// Two nodes of one cluster, on the store `STS_TEST_SSF_DATABASE_URL` names
+/// (unset: this says so and passes).
+async fn claimed_at_two_nodes(units: bool, at_once: bool) {
+    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
+        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+        return;
+    };
+    let id = a_realm();
+    let kek = std::env::temp_dir().join(format!("sts-claim-kek-{id}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let more = |name: &str| {
+        json!({
+            "persistence": {
+                "mode": "postgres", "atomicUnits": units, "databaseUrl": url,
+                "databaseTlsRejectUnauthorized": false,
+            },
+            "cluster": { "mode": "active-active", "nodeName": name },
+            "keys": { "source": "persisted", "kekProvider": "file",
+                      "kekFile": kek.to_str().unwrap() },
+            "global": { "publicBaseUrl": "http://sts.example" },
+            "adminApi": { "authRequired": false },
+            // The store keeps the realms of every run before this one.
+            "realms": { "maxCount": 100_000 },
+        })
+    };
+    let here = Service::start(more("one")).await;
+    let there = Service::start(more("two")).await;
+    here.administered(&id).await;
+    let admin = "uid=admin,ou=users";
+    until("the other node has the realm", || {
+        there.values(&id, admin, "uid").len() == 1
+            && there.values(&id, admin, "pwdreset").is_empty()
+            && !there
+                .values(&id, "cn=admin-write,ou=groups", "member")
+                .is_empty()
+    })
+    .await;
+    let mut one = Browser::new(&here, &id);
+    let mut two = Browser::new(&there, &id);
+    one.password("admin").await;
+    two.password("admin").await;
+    if at_once {
+        let (first, second) = tokio::join!(one.token(), two.token());
+        assert!(administers(&first), "{first:?}");
+        assert!(administers(&second), "{second:?}");
+    } else {
+        assert!(administers(&one.token().await));
+        let claimed = here.claimed(&id);
+        until("the claim is at both", || there.claimed(&id) == claimed).await;
+        tokio::time::sleep(A_WHILE).await;
+        assert!(administers(&two.token().await));
+        assert_eq!(there.claimed(&id), claimed);
+    }
+    until("one claim, the same at both", || {
+        let claimed = here.claimed(&id);
+        claimed.len() == 1 && there.claimed(&id) == claimed
+    })
+    .await;
+    tokio::time::sleep(A_WHILE).await;
+    let claimed = here.claimed(&id);
+    assert_eq!(there.claimed(&id), claimed);
+    // Taken away at one, a sign-in at the other gives nothing back.
+    here.dismiss(&id);
+    until("the other node has it", || there.dismissed(&id)).await;
+    let mut three = Browser::new(&there, &id);
+    three.password("admin").await;
+    for browser in [&mut one, &mut two, &mut three] {
+        let now = browser.token().await;
+        assert!(administers_nothing(&now), "{now:?}");
+    }
+    // Nor does a node that starts afterwards.
+    let third = Service::start(more("three")).await;
+    let mut four = Browser::new(&third, &id);
+    four.password("admin").await;
+    let now = four.token().await;
+    assert!(administers_nothing(&now), "{now:?}");
+    tokio::time::sleep(A_WHILE).await;
+    for on in [&here, &there, &third] {
+        assert!(on.dismissed(&id));
+        assert_eq!(on.claimed(&id), claimed);
+    }
+    for on in [here, there, third] {
+        on.stop().await;
+    }
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_console_is_claimed_once_at_two_nodes() {
+    for units in [false, true] {
+        claimed_at_two_nodes(units, false).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_console_is_claimed_once_at_two_nodes_at_once() {
+    for units in [false, true] {
+        claimed_at_two_nodes(units, true).await;
+    }
+}

@@ -29,6 +29,8 @@ const SET: &str = "application/secevent+jwt";
 struct Answer {
     status: u16,
     head: String,
+    /// As it was sent.
+    raw_head: String,
     text: String,
 }
 
@@ -36,6 +38,15 @@ impl Answer {
     fn json(&self) -> Json {
         serde_json::from_str(&self.text)
             .unwrap_or_else(|e| panic!("{e}: {} {}", self.status, self.text))
+    }
+    /// A header's value, or ''.
+    fn header(&self, name: &str) -> String {
+        self.raw_head
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .find(|(held, _)| held.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_string())
+            .unwrap_or_default()
     }
     fn err(&self) -> String {
         self.json()["err"].as_str().unwrap().to_string()
@@ -120,6 +131,7 @@ impl Service {
                 text.to_string()
             },
             head: head.to_lowercase(),
+            raw_head: head.to_string(),
         }
     }
 
@@ -666,5 +678,6 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
 }
 
 mod change_tests;
+mod claim_tests;
 mod door_tests;
 mod role_tests;

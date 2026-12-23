@@ -12,7 +12,7 @@ use sts_oauth::authorize::{GatedScopes, IssuanceSubject};
 use super::*;
 
 const PATCH: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(super) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// The names one test uses, its own in a store several runs share.
 struct Names {
