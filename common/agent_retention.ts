@@ -139,6 +139,9 @@ const slot = new InstanceSlot<AgentRetention>(
   () => new AgentRetention(AgentRetention.defaultDeps()),
   function (instance: AgentRetention): void {
     instance.registerJobs();
+    // The approval requests have a job of their own: an unanswered one goes
+    // to a group within a minute of its time, not within the hour.
+    require('./agent_approvals').registerJobs();
   },
   helpers.log);
 

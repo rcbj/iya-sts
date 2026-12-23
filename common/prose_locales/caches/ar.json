@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "توقيع رُئي بالفعل، لذا رُفض الطلب"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "الأجهزة والمفاتيح المحظورة"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "الرموز المادية المُبلَّغ عن فقدانها أو سرقتها في هذا النطاق والمفاتيح التي كانت عليها، وتُرفض عند كل تسجيل وكل تسجيل دخول. لا يذكر الصف اسم أي شخص ولا يحتوي سرًّا."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "مُطبَّق: الصفوف التي تحتفظ بها العملية ذاكرة تخزين مؤقت من 5000 لكل نطاق ثقة، يُسقط أقدمها ويُقرأ من المخزن مجدداً عند طلبه في المرة التالية."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "يُحتفظ بها: الجهاز حتى يلغي مسؤول حظره، والمفتاح نهائيًا."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "سجل الرموز المادية"

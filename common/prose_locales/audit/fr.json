@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "Un jeton matériel a été déclaré perdu et ses identifiants retirés"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "Un jeton matériel perdu ou volé a été débloqué par un administrateur"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Un jeton matériel a été retiré de l’entrée d’une personne, et ses identifiants sur ce jeton ont quitté le registre"

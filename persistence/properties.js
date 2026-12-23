@@ -210,6 +210,8 @@ class PersistenceProperties {
   static MAX_IDS = 100000;
   // persistence/write_scope.js
   static MAX_FRAMES = 100000;
+  // persistence/persistence_replication.js
+  static BEHIND_MS = 60000;
   // persistence/write_scope.js
   static MAX_OWNERS = 200000;
   // persistence/write_scope.js

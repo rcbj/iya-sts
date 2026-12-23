@@ -1638,7 +1638,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0065` | Reading a person's security keys from the credential store threw; they were reported as holding none. | — |
 | `STS-AUTHN-0066` *(retired)* | A security key was to be recorded or enrolled in a role that is neither 'primary' nor 'mfa'. Retired by #1135: a key carries no role. | action result with the reason |
 | `STS-AUTHN-0067` | A security key was not enrolled because the person already holds webauthn.maxKeysPerPerson keys. | action result with the reason |
-| `STS-AUTHN-0068` | Writing a security key to the credential store threw, or the store refused to record a verified key. | action result with the reason |
+| `STS-AUTHN-0068` | Writing a security key to the credential store threw, or the store refused to record a verified key; or a passkey being upgraded could not be put back after its replacement was refused, so its holder has neither and registers one again. | action result with the reason |
 | `STS-AUTHN-0069` | Removing a security key named a credential id that is not enrolled for that person. | action result with the reason |
 | `STS-AUTHN-0070` | Removing a security key was refused because it is the person's last way in (no password and no other passkey). | action result with the reason |
 | `STS-AUTHN-0071` | Reading a person's authenticator-app enrolment from the credential store threw; it was reported as none. | — |
@@ -5523,6 +5523,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0373` | An agent was suspended, expired, revoked or terminated, or a sponsor was disabled or deleted, and the delegations or sessions that go with it could not all be read or stored. The agent's own state is stored; a delegation may still be stored active. The act is not answered as a success, and doing it again finishes it (#3028). | — |
 | `STS-AGENT-0374` | An agent's token exchange presented a JWT-SVID that did not verify: its signature, its expiry, its audience or its trust domain (#3028). | — |
 | `STS-AGENT-0375` | An agent's token exchange presented the JWT-SVID of a workload that is not an active credential of that agent: bound to another agent or to none, or suspended, revoked or not activated (#3028). | — |
+| `STS-AGENT-0390` | An agent session was refused because the delegation it names is not live (#3028). | — |
+| `STS-AGENT-0391` | An agent session was refused because the delegation it names was made to another agent (#3028). | — |
+| `STS-AGENT-0392` | An agent session was refused because its delegation does not name the audience (#3028). | — |
+| `STS-AGENT-0393` | An agent session was refused because its agent is not active or restricted, or an agent above it is not (#3028). | — |
+| `STS-AGENT-0394` | An issuance was refused because the execution session it named belongs to another agent, delegation or audience (#3028). | — |
+| `STS-AGENT-0395` | A token issued to an agent was answered as inactive, because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0396` | A request named an execution session that is not a string, or named one where no agent is a party to what it asks for (#3028). | — |
+| `STS-AGENT-0397` | An agent was issued nothing because the person at the root of its delegation chain could not be read, so no restriction hold could be asked for that person (#3028). | — |
+| `STS-AGENT-0398` | A person signed in to, or was asked to approve, an agent's own OAuth client, or it asked for that person's token, with no live delegation from that person to the agent, or with a register that could not be read (#3028). | — |
+| `STS-AGENT-0399` | An agent's own OAuth client asked the authorization endpoint for a token or an ID Token in the response itself (#3028). | — |
 | `STS-AGENT-0410` | A portal agent delegation was refused: the signed-in caller is not a person entry of this realm, or the directory could not say (#3028). | — |
 | `STS-AGENT-0411` | A person named an agent delegation on the portal that does not exist or is somebody else's (#3028). | — |
 | `STS-AGENT-0412` | A person's agent delegation named no scope or no audience (#3028). | — |
@@ -5543,19 +5553,27 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0002` | An attestation named no vendor and serial the hardware token register can key a token by; nothing was recorded (#1955). | — |
 | `STS-HWTOKEN-0003` | A credential of an unknown kind, or with an empty reference, was offered to the hardware token register (#1955). | — |
 | `STS-HWTOKEN-0004` | A hardware token's credential named a person with no directory entry to hold it (#1955). | — |
-| `STS-HWTOKEN-0005` | The lost-key act named a hardware token that is not in the realm's register, or (at the portal) not held by the caller (#1955). | HTTP 404 (the page with the sentence) |
+| `STS-HWTOKEN-0005` | The lost-key act named a hardware token that is not in the realm's register, or (at the portal) not held by the caller (#1955); or a report or an unblock named a passkey or a token nobody there holds (#3147). | HTTP 404 (the page with the sentence) |
 | `STS-HWTOKEN-0006` | The lost-key act named a hardware token already reported lost (#1955). | HTTP 409 (the page with the sentence) |
 | `STS-HWTOKEN-0007` | A credential on a hardware token reported lost could not be retired: its kind's retire action refused or threw. The token is marked lost; the credential named on the audit row is still live and must be removed by hand (#1955). | — |
 | `STS-HWTOKEN-0008` | A retire action for a hardware token credential kind was refused at installation: it named an unknown kind, no label or no retire function (#1955, rule 3e). | — |
 | `STS-HWTOKEN-0009` | A credential on a hardware token reported lost is of a kind no retire action is installed for, so it was not retired and is still live (#1955). | — |
-| `STS-HWTOKEN-0010` | At the portal's lost-key act a credential on the token was registered by another person, so it was left for an administrator to retire (#1955). | — |
+| `STS-HWTOKEN-0010` *(retired)* | At the portal's lost-key act a credential on the token was registered by another person, so it was left for an administrator to retire (#1955). Retired by #3147: a report retires every credential on the device. | — |
 | `STS-HWTOKEN-0011` | A passkey was written and the hardware token register could not record the token its attestation named; the key stands, and the token is recorded when it is next registered (#1955). | — |
 | `STS-HWTOKEN-0012` | A hardware token act named an action that is not one of the page's (#1955). | HTTP 400 (the page with the sentence) |
-| `STS-HWTOKEN-0013` | The hardware token list or the lost-key act failed with an unexpected error at /admin-api; the log line has the stack (#1955). | HTTP 500 |
+| `STS-HWTOKEN-0013` | The hardware token list, a report or an unblock failed with an unexpected error at /admin-api; the log line has the stack (#1955). | HTTP 500 |
 | `STS-HWTOKEN-0014` | The directory offered the token entries library no locate(), locateAsync(), write() or holdersAsync(), so nothing was installed: no hardware, OATH or YubiKey OTP token is written onto its holder's entry until one is, and every index write is marked pending (#2051). | none — logged |
 | `STS-HWTOKEN-0015` | A token's value could not be written onto its holder's entry (stsHardwareToken, stsOathToken or stsYubiOtpToken); the index row is marked pending and the hardware-tokens.entries job writes it again (#2051). | none — logged |
 | `STS-HWTOKEN-0016` | The hardware-tokens.entries job, or the manual rebuild of the token indexes from the entries, could not read a store or the directory; nothing more was done this run (#2051). | none — logged |
 | `STS-HWTOKEN-0017` | A hardware, OATH or YubiKey OTP token value written onto a person's entry by a door other than its own module was not what the index recorded for them, so it was put back as recorded or taken off, and audited with the writer: a serial is recorded only from attestation and a token assigned only by its inventory (#2051). | none — audited |
+| `STS-HWTOKEN-0018` | A credential was refused, at a registration or a sign-in, because the device it is on, or the key itself, was reported lost or stolen in this realm. An administrator can unblock a recovered device; the keys that were on it stay refused (#3147). | HTTP 403 (or the door's own refusal) |
+| `STS-HWTOKEN-0019` | Whether a device or key was reported lost or stolen could not be read from the store, so the credential was refused rather than taken unchecked, or the unblock not made (#3147). Also: this process has heard nothing of other processes' reports for a minute, or its change-log pull is switched off; the check at a TLS or PKINIT certificate sign-in failed unexpectedly; or a key's certificate was issued unchecked and is not revoked yet. | HTTP 503 (or the door's own refusal) |
+| `STS-HWTOKEN-0020` | A report of a lost device gave a reason that is neither `lost` nor `stolen` (#3147). | HTTP 400 |
+| `STS-HWTOKEN-0021` | An administrator asked to unblock a device and gave no reason (#3147). | HTTP 400 |
+| `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
+| `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen meanwhile, or for which that could no longer be checked. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it. Its key is refused at a sign-in, and where the device could not be checked, revoking it lifts that, as its expiry does (#3147). | — |
+| `STS-HWTOKEN-0024` | A certificate was revoked, and the block on its key, made only because its device could not be checked, could not be read or lifted. The key stays refused until the certificate would have expired; revoke the certificate again to retry (#3147). | — |
+| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0, could not read the register or commit a page of blocks. Its next run goes on from the last page finished (#3147). | — |
 
 ## STS-OATH
 
@@ -5575,7 +5593,7 @@ Raised from: common/hotp.ts, common/credentials.ts, common/pskc.ts, common/oath_
 | `STS-OATH-0008` | An HOTP enrolment or a token claim was refused because the authentication policy has one-time code tokens (hotp) off (#1955). | — |
 | `STS-OATH-0009` | An HOTP enrolment was confirmed after it had expired, or none was pending (#1955). | — |
 | `STS-OATH-0010` | An HOTP secret could not be sealed under the key-encryption key, so it was not written (#1955). | — |
-| `STS-OATH-0011` | The credential store threw or refused while an HOTP credential was read or written (#1955). | — |
+| `STS-OATH-0011` | The credential store threw or refused while an HOTP credential was read or written (#1955), or while an HOTP or TOTP token refused after it was installed was taken back (#3147). | — |
 | `STS-OATH-0012` | No credential store is installed, so an HOTP credential could not be enrolled or kept (#1955). | — |
 | `STS-OATH-0013` | An HOTP enrolment was asked for no name, or for a name holding a control character, which no person has (#1955). | — |
 | `STS-OATH-0014` | In product mode an HOTP enrolment was refused for a name with no directory entry (#1955). | — |

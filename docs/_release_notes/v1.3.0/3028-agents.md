@@ -52,6 +52,11 @@ CIBA; with one the token names the agent.
 activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
 
+**A delegation can require a person to approve each transaction.** The agent
+names the payment in its token exchange and waits. The person sees it on the
+portal's **Agent approvals** page, with a passkey where the delegation says
+so, and the approval is good for one token for exactly that payment.
+
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
 agents of one person on one host, restore them, and offer a workload-evidence

@@ -1559,6 +1559,18 @@
     "en": "f55874a104fe39a1",
     "text": "Detsamma som standard. Med devices.androidRevocationRequired på registreras en okontrollerad kedja som självdeklarerad: en enhetsnyckel vägras då (STS-DEVICE-0024) och ett WebAuthn android-key-utlåtande är inte betrott."
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "En hårdvarubaserad inloggningsuppgift nekas så länge noden inte kan avgöra vilka enheter som har anmälts förlorade på andra noder"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "En nod som inte har läst de andra nodernas ändringar på en minut, eller vars hämtning av ändringsloggen är avstängd, svarar utifrån de anmälningar den har, så en enhet som sedan dess har anmälts förlorad på en annan nod loggar fortfarande in här."
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "En sådan nod nekar inloggningar och registreringar med en nyckel (passkey), ett klientcertifikat eller en importerad kodtoken tills den läser de andras ändringar igen (STS-HWTOKEN-0019). En lista över spärrade enheter som inte kan läsas leder till nekande i båda lägena."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "En TPM-nyckelattestering i en begäran om enhetscertifikat måste vara färsk"

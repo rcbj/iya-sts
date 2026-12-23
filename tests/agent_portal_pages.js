@@ -55,9 +55,21 @@ function translator() {
   const t = {
     html: function (key, values) {
       log.debug('Entering html().');
-      const text = key + (values ? ' ' + JSON.stringify(values) : '');
+      // As the real one: what a value holds is escaped.
+      const text = key + (values ? ' ' + JSON.stringify(values)
+        .replace(/</g, '&lt;') : '');
       log.debug('Leaving html().');
       return text;
+    },
+    text: function (key, values) {
+      log.debug('Entering text().');
+      log.debug('Leaving text().');
+      return t.html(key, values);
+    },
+    date: function (ms) {
+      log.debug('Entering date().');
+      log.debug('Leaving date().');
+      return 'at ' + new Date(ms).toISOString();
     }
   };
   log.debug('Leaving translator().');
@@ -247,21 +259,45 @@ function freshStore() {
   return store;
 }
 
+// One transaction as `waitingFor()` answers it. The payee is hostile text.
+function waiting(id) {
+  log.debug('Entering waiting().');
+  log.debug('Leaving waiting().');
+  return { id: id, state: id === 'task-1' ? 'approved' : 'pending',
+    agentId: 'urn:uuid:44444444-4444-4444-8444-444444444444',
+    relationshipId: 'rel-' + id, sessionId: 'session-' + id,
+    subject: 'uid=alice', approval: 'webauthn', paymentId: 'pay-' + id,
+    payee: '<b>Acme</b>', amount: '12.50', currency: 'EUR',
+    scopes: ['pay'], audiences: ['https://bank.example'], risk: 'LOW',
+    answeredBy: '', at: '2026-12-23T10:00:00Z',
+    expiresAt: '2026-12-23T11:00:00Z' };
+}
+
+function countTasks(html) {
+  log.debug('Entering countTasks().');
+  log.debug('Leaving countTasks().');
+  return html.split('class="card agent-approval"').length - 1;
+}
+
 function lists(t) {
   log.debug('Entering lists().');
-  const book = new approvals.PortalAgentApprovals({ log: log });
+  const held = { alice: [], bob: [waiting('task-bob')] };
+  const book = new approvals.PortalAgentApprovals(Object.assign(
+    approvals.PortalAgentApprovals.defaultDeps(), {
+      approvals: function () {
+        return { waitingFor: function (name) {
+          return held[name] || [];
+        } };
+      }
+    }));
   let i = 0;
   for (i = 0; i < 25; i += 1) {
-    book.recordTask('alice', {
-      id: 'task-' + i,
-      summary: 'Task ' + i
-    });
+    held.alice.push(waiting('task-' + i));
     book.recordNotice('alice', {
       id: 'note-' + i,
       summary: 'Note ' + i
     });
   }
-  book.recordTask('bob', { id: 'task-bob', summary: 'Bob task' });
   book.recordNotice('bob', { id: 'note-bob', summary: 'Bob note' });
   const opened = door();
   const tasks = operation(book, opened.ctx, 'GET',
@@ -281,7 +317,7 @@ function lists(t) {
   t.check(page1 && page1.rows.length === 20 &&
     page1.paging.per === 20 && page1.paging.total === 25 &&
     page1.paging.pages === 2 && page1.paging.page === 1 &&
-    page1.kind === 'tasks' && countRows(html1) === 20 &&
+    page1.kind === 'tasks' && countTasks(html1) === 20 &&
     html1.indexOf('portalAgents.approvals.heading') >= 0 &&
     html1.indexOf('data-id="task-0"') >= 0 &&
     html1.indexOf('data-id="task-19"') >= 0 &&
@@ -289,12 +325,21 @@ function lists(t) {
     html1.indexOf('data-id="task-bob"') < 0,
     '1b. approval tasks draw twenty rows, and not the next page',
     JSON.stringify(page1 && page1.paging));
+  ['pay-task-0', 'rel-task-0', 'session-task-0', 'https://bank.example',
+   'urn:uuid:44444444-4444-4444-8444-444444444444', 'LOW', 'uid=alice']
+    .forEach(function (text) {
+      t.check(html1.indexOf(text) >= 0, '1b. a task shows ' + text);
+    });
+  t.check(html1.indexOf('<b>Acme') < 0, '1b. and escapes what an agent sent');
+  t.check(html1.split('data-act="approve"').length === 20 &&
+    html1.split('data-act="deny"').length === 21,
+  '1b. one already approved can only be withdrawn');
   const page2 = call(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });
   t.check(page2 && page2.rows.length === 5 &&
     page2.paging.per === 20 && page2.paging.page === 2 &&
-    countRows(html2) === 5 &&
+    countTasks(html2) === 5 &&
     html2.indexOf('data-id="task-20"') >= 0 &&
     html2.indexOf('data-id="task-24"') >= 0 &&
     html2.indexOf('data-id="task-0"') < 0 &&
