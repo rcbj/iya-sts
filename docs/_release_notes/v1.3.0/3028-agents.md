@@ -79,3 +79,10 @@ and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+What happens to an agent is sent over [Shared Signals](shared-signals.md)
+to the streams it concerns: its credentials, lifecycle, owner and sponsor,
+delegations, sessions, holds and standing approvals. A federation partner's
+verified `agent-runtime-compromised` event suspends the agent it names. A realm
+with a `signal-response` policy of its own creates it from the template again
+to have that rule.

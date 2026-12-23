@@ -267,6 +267,13 @@ const JOBS = [
   // readable. A missing id is refused. `local: true`: the routes
   // are ours. The realms are removed.
   { file: 'sts_agent_session.js',        browser: false, local: true },
+  // SHARED SIGNALS ABOUT AGENTS (#3028). Two applications receive on poll
+  // streams: every event type from its own door reaches the one concerned
+  // and never the other, 150 events all arrive, a partner's signed
+  // compromise suspends the agent, and a realm that tells nobody refuses it
+  // all the same. `local: true`: the types are ours. It listens as the
+  // partner. The realms are removed.
+  { file: 'sts_agent_signals.js',        browser: false, local: true },
   // WHO MAY TURN STANDING APPROVAL ON (#3028). A Security
   // Administrator's scope does; admin:write does not, whatever role the
   // body states. `local: true`: the switch and the gate are ours. The

@@ -57,15 +57,9 @@
 // make room. When every row is held the place is refused and says so,
 // because the other answer is to release somebody's agents silently.
 //
-// PLACE AND RESTORE EMIT A SIGNAL. The types are `hold-placed` and
-// `hold-restored`. The emitter is a dependency. The production
-// instance uses the `agent_signals` module singleton, so a discarded
-// hold shares that inbox's block map with token use. The singleton
-// is constructed with no sender: `emit` queues, and this module does
-// not call `transmit` or require `ssf.ts`. A store built with no
-// signals argument still gets a private emitter whose sender does
-// nothing, so a missing transmitter cannot throw into the act. A
-// throw from `emit` is logged and the act still succeeds.
+// PLACE AND RESTORE EMIT A SIGNAL, `hold-placed` and `hold-restored`,
+// through `ssf/agent_signals`. A throw from `emit` is logged and the act
+// still succeeds: the stored hold is what refuses the agent.
 //
 // NOTIFY THE USER AND ONE ADMINISTRATOR. After the row is stored,
 // `deps.notify` mails the affected user and one realm administrator
@@ -128,8 +122,12 @@ interface HoldCodes {
 
 interface HoldSignalBody {
   type: string;
+  // The person the hold covers.
   subject: string;
+  holdId: string;
+  hostId: string;
   realm: string;
+  [member: string]: unknown;
 }
 
 interface HoldSignal {
@@ -633,29 +631,6 @@ class AgentHolds {
   }
 
   /**
-   * An emitter whose sender does nothing. `emit` queues. A missing
-   * transmitter must not throw into place or restore.
-   *
-   * @returns the emitter
-   */
-  private static defaultSignals(): HoldSignal {
-    log.debug("Entering AgentHolds.defaultSignals().");
-    const ctor = agentSignals.constructor as new (options?: {
-      sender?: () => void;
-      log?: HoldLog;
-    }) => HoldSignal;
-    const emitter = new ctor({
-      log: log,
-      sender: function (): void {
-        // No transmitter is wired to a hold. Doing nothing here keeps
-        // a missing transmitter from throwing into place or restore.
-      }
-    });
-    log.debug("Leaving AgentHolds.defaultSignals().");
-    return emitter;
-  }
-
-  /**
    * The logger, the clock, the realm, a random id, the emitter and
    * the notify hook.
    *
@@ -675,7 +650,7 @@ class AgentHolds {
       id: function () {
         return nodeCrypto.randomUUID();
       },
-      signals: AgentHolds.defaultSignals(),
+      signals: agentSignals,
       mail: mailer,
       administrators: administrators,
       notify: function (notice: HoldNotice): void {
@@ -1032,6 +1007,8 @@ class AgentHolds {
       this.deps.signals.emit({
         type: kind,
         subject: hold.userId,
+        holdId: hold.id,
+        hostId: hold.hostId,
         realm: hold.realm
       });
     } catch (e) {
@@ -1593,11 +1570,6 @@ class AgentHolds {
   }
 }
 
-// Shares the agent_signals inbox. defaultSignals() stays the emitter
-// for a store that was not given one. No sender is added here, and
-// transmit is not called.
-const agentHolds = new AgentHolds({
-  signals: agentSignals
-});
+const agentHolds = new AgentHolds();
 
 export = agentHolds;

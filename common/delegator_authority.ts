@@ -243,9 +243,14 @@ class DelegatorAuthority {
     return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(value);
   }
 
-  // The application a token exchange or a WS-Trust request would resolve
-  // this to, or '' for one that is not registered.
-  private applicationOf(value: string): string {
+  /**
+   * The application a token exchange or a WS-Trust request would resolve
+   * this to.
+   *
+   * @param value - an audience or a resource
+   * @returns its identifier, or '' for one that is not registered
+   */
+  applicationOf(value: string): string {
     const { log, load } = this.deps;
     log.debug("Entering DelegatorAuthority.applicationOf().");
     const policy = load('delegation_policy');
@@ -359,5 +364,6 @@ const authority = new DelegatorAuthority(DelegatorAuthority.defaultDeps());
 export = {
   DelegatorAuthority: DelegatorAuthority,
   holding: authority.holding.bind(authority) as
-    DelegatorAuthority['holding']
+    DelegatorAuthority['holding'],
+  applicationOf: (value: string): string => authority.applicationOf(value)
 };

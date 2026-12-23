@@ -100,6 +100,15 @@ async function world(base) {
       resource: audience, scope: SCOPE }, extra || {}));
   }
 
+  // Asked by the application the tokens are for.
+  function introspect(value) {
+    log.debug('Entering introspect().');
+    log.debug('Leaving introspect().');
+    return kit.call('POST', base + '/oauth2/introspect',
+      new URLSearchParams({ client_id: tool, client_secret: secrets[tool],
+        token: value }));
+  }
+
   await registry.ensurePerson(base, username, password);
   await application(web, { oauthRedirectUri: [redirect],
     oauthGrantType: ['authorization_code', 'refresh_token'],
@@ -131,7 +140,7 @@ async function world(base) {
   return { base: base, username: username, password: password, dn: dn,
     audience: audience, stamp: stamp, client: client, token: token,
     signIn: signIn, exchange: exchange, agent: agent,
-    delegation: delegation };
+    introspect: introspect, delegation: delegation };
 }
 
 function issued(r) {

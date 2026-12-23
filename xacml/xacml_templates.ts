@@ -1147,7 +1147,10 @@ const SIGNAL_RESPONSE = {
   // for a `session-revoked`, what was issued on the sessions that partner
   // started. Sessions are other reactions' business. `ssf.signalsRevokeGrants`
   // turns the reaction off whatever this permits.
-  REVOKE_GRANTS: 'signal-revoke-grants'
+  REVOKE_GRANTS: 'signal-revoke-grants',
+  // AN AI AGENT WHOSE RUNTIME IS REPORTED COMPROMISED (#3028): suspend it,
+  // as an administrator would. The event names an agent and no person.
+  SUSPEND_AGENT: 'signal-suspend-agent'
 };
 
 // ---------------------------------------------------------------------------
@@ -4136,7 +4139,8 @@ const TEMPLATES: TemplateRow[] = [
            'partner started, revoke the person\'s GNAP and OAuth grants ' +
            'and tokens, and block its sign-ins of the person, and a ' +
            'signals-only partner\'s are recorded — except a device\'s ' +
-           'compliance, which is set.',
+           'compliance, which is set, and an AI agent reported ' +
+           'compromised, which is suspended.',
     what: 'Produces Permit rules under deny-unless-permit, one per ' +
           'reaction and list. The embedded PEP asks once per reaction with ' +
           'the received event\'s short name, namespace, receiving surface, ' +
@@ -4230,7 +4234,13 @@ const TEMPLATES: TemplateRow[] = [
         dflt: 'device-compliance-change', type: 'string',
         help: 'From any federation relationship: the device the subject ' +
               'names is marked as the partner says (#164). Empty builds no ' +
-              'such rule.' }
+              'such rule.' },
+      { name: 'agentCompromiseEvents',
+        label: 'Events that suspend an AI agent',
+        dflt: 'agent-runtime-compromised', type: 'string',
+        help: 'From any federation relationship: the agent the subject ' +
+              'names is suspended. agent-runtime-compromised is the only ' +
+              'one received. Empty builds no such rule.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildSignalResponse().');
@@ -4260,6 +4270,8 @@ const TEMPLATES: TemplateRow[] = [
       const onlyEnable = listed('signalsOnlyEnableEvents', 'account-enabled');
       const devices = listed('deviceComplianceEvents',
                              'device-compliance-change');
+      const agents = listed('agentCompromiseEvents',
+                            'agent-runtime-compromised');
       const env = model.CATEGORY.ENVIRONMENT;
       const bagOf = function (values: string[]): any {
         log.debug("Entering bagOf().");
@@ -4368,6 +4380,8 @@ const TEMPLATES: TemplateRow[] = [
       add('device-compliance', 'From a federation partner, set the ' +
           'device\'s compliance', devices,
           [actionIs(SIGNAL_RESPONSE.SET_DEVICE_COMPLIANCE), fromPartner]);
+      add('suspend-agent', 'From a federation partner, suspend the AI agent',
+          agents, [actionIs(SIGNAL_RESPONSE.SUSPEND_AGENT), fromPartner]);
       log.debug('Leaving buildSignalResponse(). ' + rules.length +
                 ' rule(s).');
       return {

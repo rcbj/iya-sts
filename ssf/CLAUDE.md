@@ -3057,6 +3057,12 @@ of this directory needs:
   and forgets everything minted for it; accounts a partner disabled stay
   disabled.
 
+* **ONE EVENT OF THIS SERVICE'S OWN IS ACTED ON (#3028).**
+  `agent-runtime-compromised` names an agent and no person, so `actOn()`
+  answers it before a person is looked for: the policy's
+  `signal-suspend-agent`, from either kind of relationship, then
+  `agents.compromised()`. *WHAT HAPPENS TO AN AI AGENT* has the sending half.
+
 `tests/ssf_transmitters.js` holds all of it in process;
 `tests/protocol/sts_ssf_foreign_receiver.js` (`local: true`) over HTTP, with
 one realm's transmitter as the partner.
@@ -3509,6 +3515,27 @@ the log, how its pushes fare). The two are written by different people, so:
 `tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it over a
 database double, and `tests/protocol/sts_ssf_cluster_streams.js` over real
 nodes in the `cluster` mode.
+
+## WHAT HAPPENS TO AN AI AGENT (#3028, 2026-12-23)
+
+`agent_signals.ts` turns what an agent register stored into an event and
+hands it to THIS transmitter; `docs/v1.3.x/agents.md` lists the events. It
+replaced an inbox of its own that nothing read: 128 events a realm, no
+stream, and its own idea of who was refused. Four things to keep:
+
+* **It keeps nothing and decides nothing.** The registers refuse the next use;
+  a failure here is logged (`STS-AGENT-0560`, `0562`) and never fails the act.
+* **`emitOwnEvent()` is `emitProtocolEvent()` for a type CAEP has no name
+  for**: the same stream filter and the same `transmit()`.
+* **An agent has no session on an application**, so
+  `application_sessions.ts` asks `covers()` who is concerned. The `sts` types
+  do not go to every stream, unlike the subject-less ones. One that cannot be
+  decided is withheld (`STS-AGENT-0563`).
+* **A revoked delegation or credential still counts for the two minutes a
+  just-ended session does**, or the application would not hear of the end.
+
+`tests/agent_signals.js` holds the mapping and the scope,
+`tests/protocol/sts_agent_signals.js` the doors, the volume and the partner.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

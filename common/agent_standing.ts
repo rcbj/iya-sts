@@ -528,6 +528,8 @@ class AgentStanding {
       return refusal;
     }
     row.status = 'revoked';
+    require('../ssf/agent_signals').emit({ type: 'approval-revoked',
+      subject: id, agent: row.agentId });
     logger.debug("Leaving AgentStanding.revoke().");
     return { ok: true };
   }
