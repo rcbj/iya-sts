@@ -102,6 +102,7 @@ function run(t) {
     t.log.info('=== 6. two hosts ===');
     const both = world.ready(k);
     const second = 'reach-second';
+    world.application(k, second);
     world.must(k.agents.act('issueCredential', { id: both.agent.id,
       kind: 'oauth-client', ref: second }, 'the-admin'), 'credential');
     const host = world.must(k.hosts.create(ADMIN, { displayName: 'second',

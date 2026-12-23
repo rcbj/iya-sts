@@ -31,6 +31,7 @@ function registers() {
   const out = {
     ldap: ldap,
     realms: require('../../common/realms'),
+    applications: require('../../common/applications'),
     agents: require('../../common/agents'),
     delegations: require('../../common/agent_delegations'),
     sessions: require('../../common/agent_sessions'),
@@ -87,6 +88,14 @@ function person(k, name) {
   return { name: name, dn: who.dn };
 }
 
+function application(k, client) {
+  log.debug('Entering application(). ' + client);
+  must(k.applications.createApplication({ identifier: client,
+    kind: 'oauth2-client', name: client, fields: {
+      oauthClientId: [client] } }), 'application');
+  log.debug('Leaving application().');
+}
+
 // An active agent. `client` false registers one with no OAuth client, and
 // `host` false leaves its client on no host.
 function agent(k, owner, options) {
@@ -99,6 +108,7 @@ function agent(k, owner, options) {
   const client = 'client-' + nodeCrypto.randomBytes(4).toString('hex');
   let host = '';
   if (o.client !== false) {
+    application(k, client);
     must(k.agents.act('issueCredential', { id: id, kind: 'oauth-client',
       ref: client }, 'the-admin'), 'credential');
     if (o.host !== false) {
@@ -178,6 +188,7 @@ module.exports = {
   must: must,
   inRealm: inRealm,
   person: person,
+  application: application,
   agent: agent,
   grant: grant,
   session: session,

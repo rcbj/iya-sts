@@ -98,7 +98,7 @@ function edited(t, k) {
   world.editPolicy(k);
   says(t, judge(k), '', '2. the edit undone, the answer is');
   says(t, judge(k, { risk: 'HIGH' }), 'STS-AGENT-0122', '3. a HIGH risk');
-  world.editPolicy(k, { refuseRisk: '' });
+  world.editPolicy(k, { refuseRisk: 'none' });
   says(t, judge(k, { risk: 'HIGH' }), '', '3. which a policy may allow');
   world.editPolicy(k, { maximumDepth: '1' });
   says(t, judge(k), 'STS-AGENT-0122', '3. a chain too long');
@@ -116,7 +116,7 @@ function unusable(t, k) {
   world.editPolicy(k, { maximumDepth: 'many' });
   says(t, judge(k), 'STS-AGENT-0434', '4. a rule that cannot be evaluated');
   const built = k.templates.build(NAME, {}, { name: NAME });
-  built.policy.obligations = [{ id: 'urn:x:tell', fulfillOn: 'Permit',
+  built.policy.obligations = [{ id: 'urn:x:tell', on: 'Permit',
                                 assignments: [] }];
   world.must(k.store.write(NAME, k.xml.writePolicy(built.policy),
     { enabled: true }), 'policy');
@@ -157,7 +157,7 @@ function absent(t, k) {
 // A policy that denies when one attribute has one value.
 function denyOn(k, category, id, type, value) {
   log.debug('Entering denyOn(). ' + id);
-  const built = k.templates.build(NAME, { refuseRisk: '',
+  const built = k.templates.build(NAME, { refuseRisk: 'none',
     deniedOperations: 'x' }, { name: NAME });
   const rule = built.policy.rules[0];
   const integer = type.indexOf('integer') > 0;

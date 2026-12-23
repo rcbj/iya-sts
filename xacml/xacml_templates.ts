@@ -4446,7 +4446,7 @@ const TEMPLATES: TemplateRow[] = [
            'only take some of them away, by risk, by how far the ' +
            'delegation has been passed on, or by operation.',
     what: 'Produces one Permit rule for an agent in the lifecycle states ' +
-          'given, and a Deny rule for each answer below that is not empty, ' +
+          'given, and a Deny rule for each answer below that names something, ' +
           'under deny-overrides. The entry that decides is the one named ' +
           'agent-authorization.',
     parameters: [
@@ -4457,7 +4457,7 @@ const TEMPLATES: TemplateRow[] = [
       { name: 'refuseRisk', label: 'Risk levels refused', dflt: 'HIGH',
         type: 'string',
         help: 'Comma separated: LOW, HIGH. An agent with no risk recorded ' +
-              'is LOW. Empty builds no such rule.' },
+              'is LOW. "none" builds no such rule.' },
       { name: 'maximumDepth', label: 'Most delegations in a chain',
         dflt: '', type: 'string',
         help: 'A whole number. 1 permits only an agent the person ' +
@@ -4503,7 +4503,10 @@ const TEMPLATES: TemplateRow[] = [
              denied.join(', ') + '.',
              oneOf(model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID, denied));
       }
-      const risks = listed('refuseRisk', 'HIGH');
+      // The word, because an empty answer is the default (`build()`).
+      const risks = listed('refuseRisk', 'HIGH').filter(function (one) {
+        return one !== 'none';
+      });
       if (risks.length) {
         rule('risk', model.EFFECT.DENY, 'Refuse an agent whose risk is ' +
              risks.join(' or ') + '.', oneOf(env, AGENT_ATTRIBUTE.RISK,
