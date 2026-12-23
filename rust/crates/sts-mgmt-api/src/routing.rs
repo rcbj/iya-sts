@@ -146,6 +146,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
+        | Operation::GetScheduler
+        | Operation::RunSchedulerJob
+        | Operation::StepDownScheduler
         | Operation::CollectGarbage
         | Operation::GrantGlobalConsent
         | Operation::GetConsent
@@ -517,6 +520,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::GetFederationMap
         | Operation::LinkUserFederation
         | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
@@ -660,6 +664,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/kerberos/claims/:action"
         | "/admin-api/saml-assertions/:action"
         | "/admin-api/userinfo-claims/:action"
+        | "/admin-api/scheduler/:action"
         | "/admin-api/xacml/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"

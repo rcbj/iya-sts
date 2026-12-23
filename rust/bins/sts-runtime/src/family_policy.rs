@@ -562,6 +562,30 @@ impl PersonAttributes {
         said(&kind.edit_refusal(&id, before, after, Some(&about)))
     }
 
+    /// Whether a person may be given a value of it here
+    /// (`checkCreateValues()` knows the name).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn is_askable(&self, name: &str) -> bool {
+        let custom = self.reads().editable_rows(&realm::current_id());
+        let one = ["x".to_string()];
+        sts_registers::persona::check_create_values(name, &one, &custom)
+            .is_some()
+    }
+
+    /// What a form calls an attribute: the editor's label, a realm's own
+    /// attribute's, or its name.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn label_of(&self, name: &str) -> String {
+        if let Some(label) = sts_registers::persona::label_of(name) {
+            return label.to_string();
+        }
+        let own = self.definitions().into_iter();
+        own.filter(|d| d.name.eq_ignore_ascii_case(name))
+            .map(|d| d.label)
+            .find(|label| !label.is_empty())
+            .unwrap_or_else(|| name.to_string())
+    }
+
     /// `personEditor.checkCreateValues()`: the values as they are stored, or
     /// why one is not a value of the attribute.
     #[tracing::instrument(level = "debug", skip(self, values))]

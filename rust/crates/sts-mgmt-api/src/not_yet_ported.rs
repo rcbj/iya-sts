@@ -42,9 +42,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetScheduler
-        | Operation::RunSchedulerJob
-        | Operation::StepDownScheduler
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets
@@ -207,7 +204,6 @@ macro_rules! not_yet_ported {
         | Operation::TestMalwareScanning
         | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
-        | Operation::GetFederationMap
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::SetUserLocalizedClaims

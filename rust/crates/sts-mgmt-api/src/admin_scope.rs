@@ -13,10 +13,10 @@
 //! per-process, named in `SERVICE_SETTING_KEYS` or under one of
 //! `SERVICE_SETTING_PREFIXES`.
 //!
-//! NOT PORTED: the scheduler's `run` rule for a job of the whole service
-//! (the scheduler's jobs are not in this runtime; a `step-down` and a run
-//! naming another realm are refused as Node refuses them), and the risk
-//! rules that look a dataset up in the risk catalogue (`accept-terms` is).
+//! The scheduler's `run` rule for a job of the whole service is the
+//! runtime's (`GatePorts::realm_refusal`), which has the jobs. NOT PORTED:
+//! the risk rules that look a dataset up in the risk catalogue
+//! (`accept-terms` is).
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};

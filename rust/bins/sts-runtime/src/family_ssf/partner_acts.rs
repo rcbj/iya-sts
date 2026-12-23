@@ -417,7 +417,19 @@ impl Here {
                 Ok(())
             }
             Err(ClaimRefused::Held) => Err(changed_meanwhile(id)),
-            Err(ClaimRefused::Store(why)) => refused(codes::STS_SSF_0167, why),
+            Err(ClaimRefused::Store(why)) => {
+                let code = codes::STS_CLUSTER_0013;
+                tracing::error!(
+                    "{}ssf: whether another node changed the stream of {id} \
+                     could not be asked: {why}",
+                    sts_core::log::tag(code)
+                );
+                refused(
+                    code,
+                    "Whether another change to this stream was recorded \
+                     could not be asked just now. Try again shortly.",
+                )
+            }
         }
     }
 

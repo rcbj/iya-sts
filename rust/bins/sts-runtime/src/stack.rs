@@ -965,7 +965,11 @@ impl Stack {
                 }),
             ));
         let identity_rows = identities.users();
-        let refresh_settings = settings.clone();
+        // The register of applications, which is made further down.
+        let clients_say: Arc<
+            OnceLock<Arc<sts_registers::applications::ApplicationRegistry>>,
+        > = Arc::default();
+        let of_client = clients_say.clone();
         // What a realm's credentials assert, which a new person is given;
         // who else holds something in a person's name; and who hears of a
         // changed credential. A slot left empty is named at the start.
@@ -994,10 +998,13 @@ impl Stack {
             Arc::new(sts_oauth::minted::SessionTokens {
                 inner: Some(funnel),
                 register: tokens.clone(),
-                revoke_refresh_on_logout: Arc::new(move |_client: &str| {
-                    refresh_settings
-                        .value_of("oauth2.revokeRefreshOnLogout")
-                        .as_bool()
+                // An application's own `oauthRevokeRefreshOnLogout`, else
+                // the setting; revoked where nobody can be asked.
+                revoke_refresh_on_logout: Arc::new(move |client: &str| {
+                    let key = "oauth2.revokeRefreshOnLogout";
+                    of_client.get().is_none_or(|apps| {
+                        apps.setting_for(client, key) == Json::Bool(true)
+                    })
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
@@ -1260,6 +1267,7 @@ impl Stack {
                 documents: documents.clone(),
                 signals: signals.clone(),
                 claims: enroll_claims.clone(),
+                scheduler: scheduler.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),
@@ -1291,6 +1299,12 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        if clients_say
+            .set(admin_stack.registers.applications.clone())
+            .is_err()
+        {
+            tracing::debug!("the register of applications was named already");
+        }
         // The address a surface is reached at, on its own client's entry.
         callbacks.over(
             crate::family::Door::new(
