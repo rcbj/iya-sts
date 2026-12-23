@@ -36,6 +36,7 @@ pub const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// The scheduler job Node expires and drops device codes with.
 pub const SWEEP_JOB: &str = "oauth2.device-code-sweep";
 const REDEEM_SCOPE: &str = "oauth.device";
+const ANSWER_SCOPE: &str = "oauth.device-answer";
 const RETENTION_MS: f64 = 60.0 * 60.0 * 1000.0;
 const USER_CODE_ALPHABET: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
 
@@ -211,25 +212,74 @@ impl DeviceCodes {
     }
 
     /// `answer(typed, username, approve, approval)`: the record, or why
-    /// not.
+    /// not. ONE ANSWER PER DEVICE CODE, ACROSS THE CLUSTER (#2845): it is
+    /// claimed first, and only the winner writes. A refusal that is an
+    /// error carries its code.
     #[tracing::instrument(level = "debug", skip(self, approval))]
-    pub fn answer(
+    pub async fn answer(
         &self,
         typed: &str,
         username: &str,
         approve: bool,
         approval: &Json,
-    ) -> Result<Json, String> {
-        let found = self.by_user_code(typed);
-        let mut record = found
-            .and_then(|f| {
-                self.codes.get(&format!("d|{}", text(f.get("deviceKey"))))
-            })
-            .ok_or_else(|| {
+    ) -> Result<Json, (Option<sts_core::errors::ErrorCode>, String)> {
+        use sts_cluster::scheduler::ClaimRefused;
+        use sts_core::errors::codes;
+        let none = || {
+            (
+                None,
                 "no pending sign-in has that code; it may have expired — \
                  start again on the device"
-                    .to_string()
-            })?;
+                    .to_string(),
+            )
+        };
+        let found = self.by_user_code(typed).ok_or_else(none)?;
+        let device_key = text(found.get("deviceKey"));
+        let client = text(found.get("clientId"));
+        let ttl = (num(found.get("expiresAt")) - (self.now_ms)()).max(0.0)
+            + RETENTION_MS;
+        let realm = sts_core::realm::current_id();
+        let claimed = self.claims.claim(ANSWER_SCOPE, &device_key, &realm, ttl);
+        match claimed.await {
+            Ok(claim) => release_unless_committed(&self.claims, &claim),
+            Err(ClaimRefused::Held) => {
+                tracing::warn!(
+                    "{}device authorization: an answer for \"{}\" was \
+                     refused: the code was already answered, at this node or \
+                     another.",
+                    sts_core::log::tag(codes::STS_OAUTH_1032),
+                    client
+                );
+                return Err((
+                    Some(codes::STS_OAUTH_1032),
+                    "that sign-in has already been answered".into(),
+                ));
+            }
+            Err(ClaimRefused::Store(why)) => {
+                tracing::error!(
+                    "{}device authorization: whether a code for \"{}\" was \
+                     already answered could not be asked of the claim store \
+                     ({}). Refused.",
+                    sts_core::log::tag(codes::STS_OAUTH_1033),
+                    client,
+                    why
+                );
+                return Err((
+                    Some(codes::STS_OAUTH_1033),
+                    "the answer could not be recorded; try again".into(),
+                ));
+            }
+        }
+        // The stored record, read after the wait, and not the copy carrying
+        // the typed code: what is saved holds only the digests (#614).
+        let mut record = self
+            .codes
+            .get(&format!("d|{}", device_key))
+            .filter(|r| {
+                r["state"] == "pending"
+                    && num(r.get("expiresAt")) > (self.now_ms)()
+            })
+            .ok_or_else(none)?;
         record["state"] = json!(if approve { "approved" } else { "denied" });
         record["username"] = json!(username);
         record["approval"] = if approve {

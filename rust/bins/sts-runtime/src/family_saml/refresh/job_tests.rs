@@ -49,6 +49,9 @@ impl On {
         let settings = json!({
             "persistence": { "mode": "memory", "atomicUnits": atomic },
             "federation": { "outboundAllowHttp": true },
+            // Each test runs the job itself; the scheduler would run it too,
+            // and take some of the claims.
+            "scheduler": { "enabled": false },
         });
         let settings = Arc::new(Settings::new(settings, HashMap::new()));
         let stack = Stack::build(settings).unwrap();

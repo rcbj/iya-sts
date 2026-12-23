@@ -132,6 +132,10 @@ pub struct FamilyDeps {
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
     pub caches: Arc<sts_cache::CacheRegistry>,
+    /// What the realm's credentials assert (`/admin/vc`).
+    pub selected: crate::family_oid4vc::SelectedClaims,
+    /// Who else holds something in a person's name.
+    pub forgetters: sts_registers::cascade::Forgetters,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
@@ -287,6 +291,19 @@ impl Names {
     }
 }
 
+/// The client certificate of the request's connection, as DER: what an
+/// access token may be bound to (`sts_oauth::userinfo::UserinfoAsk`). Every
+/// family's door hands it on, or a bound token opens nothing there.
+// Hot path: one lookup for each request.
+pub(crate) fn presented_certificate(
+    found: &axum::http::Extensions,
+) -> Option<Vec<u8>> {
+    found
+        .get::<sts_tls::ConnectionFacts>()
+        .and_then(|c| c.tls.as_ref())
+        .and_then(|tls| tls.peer_chain.first().cloned())
+}
+
 /// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
 /// for as much.
 // A hot path, a header read: no span.
@@ -343,14 +360,20 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            forgetters: deps.forgetters.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));
-        let decisions =
-            Arc::new(crate::family_gate::Decisions::new(&deps, &registers));
-        let access = crate::family_gate::Access::new(&decisions);
+        let engines = Arc::new(crate::family_gate::Engines::over(
+            &deps.settings,
+            &deps.mode,
+            &deps.registry,
+            &deps.audit,
+            &registers,
+        ));
+        let access = crate::family_gate::Access::new(&engines);
         let issuance =
-            crate::family_issuance::Issuance::new(&deps, &registers, decisions);
+            crate::family_issuance::Issuance::new(&deps, &registers, engines);
         Arc::new(Shared {
             deps,
             door,

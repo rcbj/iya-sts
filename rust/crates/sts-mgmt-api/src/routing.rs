@@ -98,6 +98,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::CreateUser
         | Operation::DisableUserAccount
         | Operation::EnableUserAccount
+        | Operation::SetUserPassword
         | Operation::SetUserPseudonyms => Some(Handler::UsersAction),
         Operation::GetGroups
         | Operation::GetUsers
@@ -142,6 +143,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDirectoryEntries
         | Operation::GetDirectoryService
         | Operation::GetAudit
+        | Operation::GetRoles
+        | Operation::PreviewRoleIssuance
+        | Operation::GetOwnership
+        | Operation::SetOwnerProtected
+        | Operation::GetNewRoleForm
+        | Operation::SetRoleMembershipMode
+        | Operation::SetRoleSelection
+        | Operation::SetRoleEligibilityPolicy
+        | Operation::TestRoleEligibility
+        | Operation::GetNewApplicationForm
+        | Operation::GetConsoleNewApplicationForm
         | Operation::GetAuditIntegrity => Some(Handler::View),
         Operation::CreateGroup | Operation::AddGroupMember => {
             Some(Handler::GroupsAction)
@@ -249,6 +261,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/applications/:action" => Some(Handler::ApplicationsAction),
         "/admin-api/users/:action" => Some(Handler::UsersAction),
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
+        "/admin-api/roles/:action"
+        | "/admin-api/permissions/:action"
+        | "/admin-api/ownership/:action"
+        | "/admin-api/claims/:action"
+        | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/scep/:action"

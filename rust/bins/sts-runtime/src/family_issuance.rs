@@ -9,7 +9,7 @@
 //! WHAT IS NOT BUILT YET REFUSES, where something would have been decided on
 //! it. There is no device register here, so nobody has a compliant device;
 //! conditional access that is turned on is answered by nobody; and no risk
-//! is assessed, so where its decisions are enforced a person is refused
+//! is assessed, so where its engines are enforced a person is refused
 //! unless the session carries an assessment a Node service made.
 
 use std::sync::Arc;
@@ -37,7 +37,7 @@ use sts_registers::applications::write::declared_families_of;
 
 use crate::admin_api::{LiveDir, Registers};
 use crate::family::FamilyDeps;
-use crate::family_gate::Decisions;
+use crate::family_gate::Engines;
 use crate::family_policy::SignInPolicies;
 
 type Object = Map<String, Json>;
@@ -142,7 +142,7 @@ fn satisfied(
 
 /// What the gate asks beside the policies, in the ambient realm.
 struct Facts {
-    decisions: Arc<Decisions>,
+    engines: Arc<Engines>,
     apps: Arc<sts_registers::applications::ApplicationRegistry>,
     roles: Arc<sts_registers::roles::Roles>,
     dir: Arc<LiveDir>,
@@ -417,7 +417,7 @@ impl Issuance {
     pub(crate) fn new(
         deps: &FamilyDeps,
         registers: &Registers,
-        decisions: Arc<Decisions>,
+        engines: Arc<Engines>,
     ) -> Issuance {
         let facts = Arc::new(Facts {
             apps: registers.apps.clone(),
@@ -440,26 +440,26 @@ impl Issuance {
             audit: deps.audit.clone(),
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),
-            decisions: decisions.clone(),
+            engines: engines.clone(),
         });
         let pep = Arc::new(RolePep::new(
-            decisions.engine.clone(),
+            engines.engine.clone(),
             facts.clone(),
-            decisions.journal.clone(),
+            engines.journal.clone(),
         ));
         Issuance {
             gate: IssuanceGate::new(
-                decisions.engine.clone(),
-                facts.decisions.environment.clone(),
+                engines.engine.clone(),
+                facts.engines.environment.clone(),
                 facts.clone(),
                 Some(pep),
                 Some(Arc::new(Conditional(deps.settings.clone()))),
             ),
             eligibility: RoleEligibility::new(
-                decisions.engine.clone(),
-                decisions.store.clone(),
+                engines.engine.clone(),
+                engines.store.clone(),
                 facts.clone(),
-                decisions.journal.clone(),
+                engines.journal.clone(),
             ),
             facts,
         }
@@ -477,7 +477,7 @@ impl Issuance {
         }
         tracing::warn!(
             "{}issuance: {} was refused for \"{}\": risk.assessSignIns is on \
-             and its decisions are enforced here, the session carries no \
+             and its engines are enforced here, the session carries no \
              assessment, and this runtime has no risk engine to ask yet.",
             tag(codes::STS_RISK_0016),
             text(&subject["name"]),

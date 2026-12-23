@@ -19,7 +19,7 @@
 //! Without units a process that stops in between can leave a role naming
 //! somebody who is gone, as Node can.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
@@ -27,8 +27,39 @@ use sts_directory::ports::{Owed, Told};
 use sts_directory::Directory;
 
 use crate::applications::ApplicationRegistry;
-use crate::port::Audit;
+use crate::port::{Approvals, Audit};
 use crate::roles::Roles;
+
+/// WHO ELSE HOLDS SOMETHING IN A PERSON'S NAME, filled at the start by the
+/// families that do: every [`Registers`] of the runtime shares one. A slot
+/// nobody filled would leave a deleted person's approvals alive with no
+/// sign of it, so [`Forgetters::unfilled`] names each, the start logs them
+/// and a test over the assembled runtime holds the list.
+#[derive(Clone, Default)]
+pub struct Forgetters(Arc<OnceLock<Arc<dyn Approvals>>>);
+
+impl Forgetters {
+    /// Fills the slot, once: false where it was filled already.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn approvals(&self, held: Arc<dyn Approvals>) -> bool {
+        self.0.set(held).is_ok()
+    }
+
+    /// What nobody has filled.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unfilled(&self) -> Vec<&'static str> {
+        match self.0.get() {
+            Some(_) => Vec::new(),
+            None => vec!["GNAP approvals"],
+        }
+    }
+
+    fn person_gone(&self, name: &str) {
+        if let Some(held) = self.0.get() {
+            held.forget_approver(name);
+        }
+    }
+}
 
 /// The two registers, and where what they did is recorded. Every act is in
 /// the ambient realm.
@@ -36,6 +67,7 @@ pub struct Registers {
     pub roles: Arc<Roles>,
     pub applications: Arc<ApplicationRegistry>,
     pub audit: Arc<dyn Audit>,
+    pub forgetters: Forgetters,
 }
 
 impl Registers {
@@ -65,8 +97,16 @@ impl Registers {
                 continue;
             };
             realm::run_sync(one, || match &told {
+                Told::Gone {
+                    kind: "applications",
+                    name,
+                    ..
+                } => self.application_gone(name, "an LDAP delete"),
                 Told::Gone { kind, name, .. } => {
                     self.roles.forget_member(kind, name);
+                    if *kind == "users" {
+                        self.forgetters.person_gone(name);
+                    }
                 }
                 Told::Renamed { kind, old, new, .. } => {
                     self.roles.rename_member(kind, old, new);

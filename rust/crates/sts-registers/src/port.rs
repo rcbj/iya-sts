@@ -197,17 +197,21 @@ pub trait Credentials: Send + Sync {
         disabled: bool,
         options: &Value,
     ) -> Marked;
-    /// `generatePassword(name)`: one the person's policy accepts.
-    fn generate_password(&self, name: &str) -> String;
+    /// `generatePassword(name)`: one the person's policy accepts, or why
+    /// none could be made.
+    fn generate_password(&self, name: &str) -> Result<String, String>;
     /// `setPassword(name, password, {generated})`: `{ok, errors}`.
     fn set_password(
         &self,
         name: &str,
         password: &str,
         options: &Value,
-    ) -> Value;
+    ) -> Marked;
     /// `setPasswordResetRequired(name, flag)`.
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value;
+    /// `noteRecovery(name, door)` (#724): a pending recovery written where
+    /// the person holds a passkey and the policy holds a recovery to it.
+    fn note_recovery(&self, name: &str, door: &str) -> bool;
     /// `issueActivation(name)`: `{ok, token, expiresAt}` or `{ok, errors}`.
     fn issue_activation(&self, name: &str) -> Value;
 }
@@ -349,6 +353,16 @@ pub trait RolePolicies: Send + Sync {
 /// change.
 pub trait AccountSignals: Send + Sync {
     fn credential_changed(&self, change: &Value);
+}
+
+/// What other protocols hold in a person's name and give up when the person
+/// is gone.
+pub trait Approvals: Send + Sync {
+    /// `gnap_signals.forgetApprover(name)`, in the ambient realm. It is
+    /// asked with the directory's lock released and inside the act that
+    /// deleted the person, and may take neither that lock nor the
+    /// management API's turn.
+    fn forget_approver(&self, name: &str);
 }
 
 /// `AdminActions.mailedLink(kind, who, token, body, actor, via)`: an

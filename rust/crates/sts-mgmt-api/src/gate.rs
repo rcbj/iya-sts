@@ -45,13 +45,11 @@ use sts_core::settings::{keys, Settings, Source};
 use sts_crypto::jws::ClaimChecks;
 use sts_crypto::keys::KeyPolicy;
 use sts_directory::{Grant, WritePrincipal};
-use sts_oauth::dpop::{verify_proof, ProofContext, ProofRequest};
+use sts_oauth::dpop::ProofContext;
 use sts_oauth::jwt_access_token::JwtAccessTokens;
-use sts_oauth::mtls::{
-    bound_thumbprint_of, certificate_thumbprint, check_binding,
-};
+use sts_oauth::presented::{AccessToken, Shown, Unproved};
 use sts_oauth::sender_constraints::{
-    access_token_dpop_required, access_token_refusal_with, Presented,
+    access_token_dpop_required, access_token_refusal_with,
 };
 use sts_pdp::access;
 use sts_pdp::answer::Answer;
@@ -737,7 +735,12 @@ impl Gate<'_> {
         bases.iter().any(|b| self.tokens.is_hosted_issuer(&iss, b))
     }
 
-    fn verify(&self, keys: &KeySet, token: &str, now: i64) -> Option<Json> {
+    fn verify(
+        &self,
+        keys: &KeySet,
+        token: &str,
+        now: i64,
+    ) -> Option<AccessToken> {
         // `verifyOwnJws()` checks the clock too, so an expired token is
         // refused here as not verifying (STS-API-0002), as in Node; the
         // gate's own expiry check (0003) stands behind it.
@@ -745,15 +748,17 @@ impl Gate<'_> {
             now: Some(now),
             ..Default::default()
         };
-        keys.verify_own_jws(
-            token,
-            None,
-            &checks,
-            KeyPolicy::STRICT,
-            self.eddsa_curve,
-            now as f64 * 1000.0,
-        )
-        .ok()
+        AccessToken::verified(token, |jws| {
+            keys.verify_own_jws(
+                jws,
+                None,
+                &checks,
+                KeyPolicy::STRICT,
+                self.eddsa_curve,
+                now as f64 * 1000.0,
+            )
+            .ok()
+        })
     }
 
     /// The whole gate.
@@ -826,16 +831,16 @@ impl Gate<'_> {
             }));
         }
         let mut token_realm = DEFAULT_REALM.to_string();
-        let mut claims = self.verify(self.keys, &token, arrived.now);
-        if claims.is_none() && arrived.realm != DEFAULT_REALM {
+        let mut held = self.verify(self.keys, &token, arrived.now);
+        if held.is_none() && arrived.realm != DEFAULT_REALM {
             if let Some(realm_keys) = self.realm_keys {
-                claims = self.verify(realm_keys, &token, arrived.now);
-                if claims.is_some() {
+                held = self.verify(realm_keys, &token, arrived.now);
+                if held.is_some() {
                     token_realm = arrived.realm.to_string();
                 }
             }
         }
-        let Some(claims) = claims else {
+        let Some(held) = held else {
             return Err(invalid(
                 codes::STS_API_0002,
                 scope,
@@ -844,6 +849,139 @@ impl Gate<'_> {
                     .into(),
             ));
         };
+        if let Some(refused) = held.refused(|claims| {
+            self.rules_of_the_token(
+                arrived,
+                &token,
+                &token_realm,
+                scope,
+                claims,
+            )
+            .err()
+        }) {
+            return Err(refused);
+        }
+        let held = held
+            .certificate(arrived.certificate)
+            .map_err(|r| invalid(codes::STS_API_0110, scope, r.description))?;
+        let client = held.client_id().to_string();
+        if !held.is_on_a_certificate() && !client.is_empty() {
+            let declaration =
+                self.ports.certificate_declaration(&token_realm, &client);
+            if !declaration.is_empty() {
+                return Err(invalid(
+                    codes::STS_API_0137,
+                    scope,
+                    format!(
+                        "RFC 8705: client \"{}\" declares {}, so this API accepts its access tokens only bound to \
+                         its TLS client certificate (cnf[\"x5t#S256\"]), and this one is not bound. Ask \
+                         /oauth2/token for a new one over mutual TLS and present it on a connection made with the \
+                         same certificate.",
+                        client, declaration
+                    ),
+                ));
+            }
+        }
+        let shown = Shown {
+            scheme: &scheme,
+            dpop: arrived.dpop,
+            htm: arrived.method,
+            htu: arrived.htu,
+            now: arrived.now,
+            unbound_proof_too: false,
+        };
+        let bound = held.proof(&shown, self.dpop).map_err(|why| match why {
+            Unproved::Scheme => Box::new(Refused {
+                    status: 401,
+                    error: "invalid_token",
+                    code: codes::STS_API_0120,
+                    www_authenticate: Some(format!("DPoP error=\"invalid_token\", scope=\"{}\"", scope)),
+                    nonce_wanted: false,
+                    message: "That access token is DPoP-bound (it carries cnf.jkt), so it must be sent as \
+                              \"Authorization: DPoP <token>\" with a DPoP proof — not as a Bearer token. \
+                              Presenting it as a bearer token would throw the binding away."
+                        .into(),
+                }),
+            Unproved::Proof(f) => Box::new(Refused {
+                    status: 401,
+                    error: "invalid_dpop_proof",
+                    code: f.code,
+                    www_authenticate: Some(if f.need_nonce {
+                        "DPoP error=\"use_dpop_nonce\"".to_string()
+                    } else {
+                        format!(
+                            "DPoP error=\"invalid_dpop_proof\", scope=\"{}\"",
+                            scope
+                        )
+                    }),
+                    nonce_wanted: f.need_nonce,
+                    message: f.description,
+                }),
+        })?;
+        let presented = bound.binding.constraints(
+            "the management API",
+            !bound.jkt.is_empty(),
+            arrived.mtls_available,
+            sts_oauth::sender_constraints::DPOP_BOUND_PUBLIC_CLIENTS
+                .contains(&client.as_str())
+                && sts_oauth::sender_constraints::dpop_bound_public_client(
+                    &client,
+                    &self.ports.client_method(&token_realm, &client),
+                ),
+        );
+        // `oauth2.accessTokenRequireDpop` IS THE ISSUING REALM'S (Node's
+        // #28, rcbj, 2026-11-15). A realm's switch is about the tokens that
+        // realm's own clients hold; asked in the ambient realm it also
+        // refused the service-wide API client's bearer token — the default
+        // realm's `sts-api-client`, which operators and automation use at
+        // every realm's `/admin-api`. The default realm's value is the
+        // process's (it has no realm layer); a realm's own token meets the
+        // realm's rule. The WWW-Authenticate scheme follows the same answer.
+        let dpop_required = if token_realm == DEFAULT_REALM {
+            self.settings
+                .process_value(keys::OAUTH2_ACCESS_TOKEN_REQUIRE_DPOP)
+                .as_bool()
+        } else {
+            access_token_dpop_required(self.settings)
+        };
+        if let Some(r) =
+            access_token_refusal_with(self.settings, &presented, dpop_required)
+        {
+            return Err(Box::new(Refused {
+                status: 401,
+                error: r.error,
+                code: r.code,
+                www_authenticate: Some(format!(
+                    "{} error=\"{}\", scope=\"{}\"",
+                    if dpop_required { "DPoP" } else { "Bearer" },
+                    r.error,
+                    scope
+                )),
+                nonce_wanted: false,
+                message: r.description,
+            }));
+        }
+        self.decision(
+            arrived,
+            &operation,
+            scope,
+            mdm_feed,
+            console_op,
+            security_change,
+            bound.claims,
+            token_realm,
+        )
+    }
+
+    // What this API asks of a token before what it is bound to.
+    fn rules_of_the_token(
+        &self,
+        arrived: &Arrived,
+        token: &str,
+        token_realm: &str,
+        scope: &str,
+        claims: &Json,
+    ) -> Result<(), Box<Refused>> {
         if let Some(exp) = claims.get("exp").and_then(Json::as_f64) {
             if exp != 0.0 && exp <= arrived.now as f64 {
                 return Err(invalid(
@@ -856,10 +994,10 @@ impl Gate<'_> {
         let jti = text_or_empty(claims.get("jti"));
         let person = text_or_empty(claims.get("sub"));
         let client = text_or_empty(claims.get("client_id"));
-        if (!jti.is_empty() && self.ports.revoked(&token_realm, &jti))
+        if (!jti.is_empty() && self.ports.revoked(token_realm, &jti))
             || (!person.is_empty()
                 && person != client
-                && self.ports.disabled(&token_realm, &person))
+                && self.ports.disabled(token_realm, &person))
         {
             return Err(invalid(
                 codes::STS_API_0122,
@@ -867,7 +1005,7 @@ impl Gate<'_> {
                 "That access token has been revoked, or the account it was issued to is disabled.".into(),
             ));
         }
-        if !jti.is_empty() && self.ports.session_ended(&token_realm, &jti) {
+        if !jti.is_empty() && self.ports.session_ended(token_realm, &jti) {
             return Err(invalid(
                 codes::STS_API_0126,
                 scope,
@@ -876,7 +1014,7 @@ impl Gate<'_> {
                     .into(),
             ));
         }
-        let typ = JwtAccessTokens::typ_of(&token);
+        let typ = JwtAccessTokens::typ_of(token);
         if !JwtAccessTokens::is_access_token_type(&typ) {
             return Err(invalid(
                 codes::STS_API_0082,
@@ -891,7 +1029,7 @@ impl Gate<'_> {
         }
         let default_token = token_realm == DEFAULT_REALM;
         let iss_ok = if default_token {
-            self.issuer_accepted(&claims, arrived.base)
+            self.issuer_accepted(claims, arrived.base)
         } else {
             self.tokens.is_hosted_issuer(
                 &text_or_empty(claims.get("iss")),
@@ -936,133 +1074,7 @@ impl Gate<'_> {
                 ),
             ));
         }
-        if let Some(r) = check_binding(&claims, arrived.certificate, true, None)
-        {
-            return Err(invalid(codes::STS_API_0110, scope, r.description));
-        }
-        let bound_thumbprint = bound_thumbprint_of(&claims);
-        if bound_thumbprint.is_empty() && !client.is_empty() {
-            let declaration =
-                self.ports.certificate_declaration(&token_realm, &client);
-            if !declaration.is_empty() {
-                return Err(invalid(
-                    codes::STS_API_0137,
-                    scope,
-                    format!(
-                        "RFC 8705: client \"{}\" declares {}, so this API accepts its access tokens only bound to \
-                         its TLS client certificate (cnf[\"x5t#S256\"]), and this one is not bound. Ask \
-                         /oauth2/token for a new one over mutual TLS and present it on a connection made with the \
-                         same certificate.",
-                        client, declaration
-                    ),
-                ));
-            }
-        }
-        let bound_jkt = claims
-            .pointer("/cnf/jkt")
-            .and_then(Json::as_str)
-            .unwrap_or("");
-        let mut proof_ok = false;
-        if !bound_jkt.is_empty() {
-            if scheme != "dpop" {
-                return Err(Box::new(Refused {
-                    status: 401,
-                    error: "invalid_token",
-                    code: codes::STS_API_0120,
-                    www_authenticate: Some(format!("DPoP error=\"invalid_token\", scope=\"{}\"", scope)),
-                    nonce_wanted: false,
-                    message: "That access token is DPoP-bound (it carries cnf.jkt), so it must be sent as \
-                              \"Authorization: DPoP <token>\" with a DPoP proof — not as a Bearer token. \
-                              Presenting it as a bearer token would throw the binding away."
-                        .into(),
-                }));
-            }
-            let request = ProofRequest {
-                htm: arrived.method,
-                htu: arrived.htu,
-                access_token: Some(&token),
-                expected_jkt: Some(bound_jkt),
-                now: arrived.now,
-            };
-            if let Err(f) = verify_proof(arrived.dpop, &request, self.dpop) {
-                return Err(Box::new(Refused {
-                    status: 401,
-                    error: "invalid_dpop_proof",
-                    code: f.code,
-                    www_authenticate: Some(if f.need_nonce {
-                        "DPoP error=\"use_dpop_nonce\"".to_string()
-                    } else {
-                        format!(
-                            "DPoP error=\"invalid_dpop_proof\", scope=\"{}\"",
-                            scope
-                        )
-                    }),
-                    nonce_wanted: f.need_nonce,
-                    message: f.description,
-                }));
-            }
-            proof_ok = true;
-        }
-        let presented = Presented {
-            where_: "the management API",
-            bound_jkt,
-            proof_ok,
-            bound_thumbprint: &bound_thumbprint,
-            certificate: arrived.certificate.is_some(),
-            certificate_matches: !bound_thumbprint.is_empty()
-                && arrived.certificate.map(certificate_thumbprint).as_deref()
-                    == Some(bound_thumbprint.as_str()),
-            mtls_available: arrived.mtls_available,
-            client_bound:
-                sts_oauth::sender_constraints::DPOP_BOUND_PUBLIC_CLIENTS
-                    .contains(&client.as_str())
-                    && sts_oauth::sender_constraints::dpop_bound_public_client(
-                        &client,
-                        &self.ports.client_method(&token_realm, &client),
-                    ),
-        };
-        // `oauth2.accessTokenRequireDpop` IS THE ISSUING REALM'S (Node's
-        // #28, rcbj, 2026-11-15). A realm's switch is about the tokens that
-        // realm's own clients hold; asked in the ambient realm it also
-        // refused the service-wide API client's bearer token — the default
-        // realm's `sts-api-client`, which operators and automation use at
-        // every realm's `/admin-api`. The default realm's value is the
-        // process's (it has no realm layer); a realm's own token meets the
-        // realm's rule. The WWW-Authenticate scheme follows the same answer.
-        let dpop_required = if token_realm == DEFAULT_REALM {
-            self.settings
-                .process_value(keys::OAUTH2_ACCESS_TOKEN_REQUIRE_DPOP)
-                .as_bool()
-        } else {
-            access_token_dpop_required(self.settings)
-        };
-        if let Some(r) =
-            access_token_refusal_with(self.settings, &presented, dpop_required)
-        {
-            return Err(Box::new(Refused {
-                status: 401,
-                error: r.error,
-                code: r.code,
-                www_authenticate: Some(format!(
-                    "{} error=\"{}\", scope=\"{}\"",
-                    if dpop_required { "DPoP" } else { "Bearer" },
-                    r.error,
-                    scope
-                )),
-                nonce_wanted: false,
-                message: r.description,
-            }));
-        }
-        self.decision(
-            arrived,
-            &operation,
-            scope,
-            mdm_feed,
-            console_op,
-            security_change,
-            claims,
-            token_realm,
-        )
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

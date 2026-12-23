@@ -35,9 +35,11 @@ use sts_credentials::webauthn::policy::{PolicySource, WebauthnPolicy};
 use sts_credentials::webauthn::trust::{
     AndroidStatus, AttestationPorts, Metadata, Revocation,
 };
+use sts_directory::{Field, LiveIndex};
 use sts_policy::js::Object;
 use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::kinds::passkey::PasskeyPolicy;
+use sts_policy::kinds::password::PasswordPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
@@ -61,11 +63,14 @@ fn first(
         .unwrap_or_default()
 }
 
-/// The stored passkey profiles and the realm's own authentication policy, as
-/// `sts-policy`'s two kinds read them: `ou=passkeyPolicies` and
-/// `cn=default,ou=authnPolicies`, read only.
+/// The stored passkey and password profiles and the realm's own
+/// authentication policy, as `sts-policy`'s three kinds read them:
+/// `ou=passkeyPolicies`, `ou=passwordPolicies` and
+/// `cn=default,ou=authnPolicies`, read only, with the applications and the
+/// groups that name one.
 pub struct PasskeyProfiles {
     pub directory: Arc<MemoryDirectory>,
+    pub index: Arc<LiveIndex>,
     pub registry: Arc<RealmRegistry>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
@@ -90,6 +95,42 @@ impl PasskeyProfiles {
             applications: self,
             env: self,
         })
+    }
+
+    /// The password policy kind over the stored entries.
+    // HOT PATH: a hash's strength is asked at every sign-in, so no span.
+    pub(crate) fn password(&self) -> PasswordPolicy<'_> {
+        PasswordPolicy::new(Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        })
+    }
+
+    // The entry under `ou=applications` filed under a value.
+    fn application(
+        &self,
+        realm: &str,
+        field: Field,
+        value: &str,
+    ) -> Option<Object> {
+        let under =
+            format!(",ou=applications,{}", self.base_of(realm)).to_lowercase();
+        self.index
+            .holding(realm, field, value)
+            .into_iter()
+            .find(|(key, _)| key.ends_with(&under))
+            .map(|(_, e)| {
+                // Its policy references, under the names the kinds ask by.
+                ["stsPasswordPolicy", "stsPasskeyPolicy", "stsAuthnPolicy"]
+                    .into_iter()
+                    .filter_map(|name| {
+                        let held = first(&e.attributes, name);
+                        (!held.is_empty())
+                            .then(|| (name.to_string(), json!(held)))
+                    })
+                    .collect()
+            })
     }
 
     /// `authnPolicy.allows(mechanism, role)` in the ambient realm. The two
@@ -152,7 +193,10 @@ fn policy_entry(e: StoredEntry) -> PolicyEntry {
 
 impl PolicyDirectory for PasskeyProfiles {
     fn installed(&self, container: Container) -> bool {
-        matches!(container, Container::Passkey | Container::Authn)
+        matches!(
+            container,
+            Container::Passkey | Container::Authn | Container::Password
+        )
     }
 
     fn entries(
@@ -163,21 +207,18 @@ impl PolicyDirectory for PasskeyProfiles {
         if container == Container::Authn {
             return Some(self.authn_entries(realm));
         }
-        if container != Container::Passkey {
-            return None;
-        }
-        let under = format!(",ou=passkeypolicies,{}", self.base_of(realm))
-            .to_lowercase();
-        // Read under the directory's lock, copying the container's entries
-        // and no others: this is asked for every ceremony.
-        let held = std::cell::RefCell::new(Vec::new());
-        self.directory.find_in(realm, &|k, e| {
-            if k.ends_with(&under) {
-                held.borrow_mut().push(e.clone());
-            }
-            false
-        });
-        Some(held.into_inner().into_iter().map(policy_entry).collect())
+        let ou = match container {
+            Container::Passkey => "passkeypolicies",
+            Container::Password => "passwordpolicies",
+            _ => return None,
+        };
+        // By the index of containers, never a walk of the realm: this is
+        // asked for every ceremony. In the DN's order, so two profiles of
+        // one precedence are read the same way by every node.
+        let key = format!("ou={ou},{}", self.base_of(realm)).to_lowercase();
+        let mut held = self.index.holding(realm, Field::Container, &key);
+        held.sort_by(|a, b| a.0.cmp(&b.0));
+        Some(held.into_iter().map(|(_, e)| policy_entry(e)).collect())
     }
 
     fn write(
@@ -196,11 +237,31 @@ impl PolicyDirectory for PasskeyProfiles {
 
     fn person_group_references(
         &self,
-        _: &str,
-        _: &str,
-        _: &str,
+        realm: &str,
+        person: &str,
+        attribute: &str,
     ) -> Option<Vec<GroupReference>> {
-        None
+        let base = self.base_of(realm);
+        let users = format!(",ou=users,{base}").to_lowercase();
+        let wanted = person.trim().to_lowercase();
+        let filed = self
+            .index
+            .holding(realm, Field::Name, &wanted)
+            .into_iter()
+            .find(|(key, _)| key.ends_with(&users))
+            .map(|(_, e)| e.dn);
+        let dn = filed.unwrap_or_else(|| format!("uid={wanted}{users}"));
+        Some(
+            self.index
+                .groups_listing(realm, &dn, &base)
+                .into_iter()
+                .map(|e| GroupReference {
+                    cn: first(&e.attributes, "cn"),
+                    value: first(&e.attributes, attribute),
+                    dn: e.dn,
+                })
+                .collect(),
+        )
     }
 
     fn groups_naming_policy(
@@ -240,12 +301,12 @@ impl PolicyDirectory for PasskeyProfiles {
 }
 
 impl ApplicationRegister for PasskeyProfiles {
-    fn by_client_id(&self, _: &str, _: &str) -> Option<Object> {
-        None
+    fn by_client_id(&self, realm: &str, id: &str) -> Option<Object> {
+        self.application(realm, Field::ClientId, id)
     }
 
-    fn by_identifier(&self, _: &str, _: &str) -> Option<Object> {
-        None
+    fn by_identifier(&self, realm: &str, id: &str) -> Option<Object> {
+        self.application(realm, Field::Application, id)
     }
 
     fn naming_policy(&self, _: &str, _: &str, _: &str) -> Vec<String> {
@@ -279,9 +340,14 @@ impl PolicyEnvironment for PasskeyProfiles {
     }
 
     fn realm(&self, realm: &str) -> RealmFacts {
+        // The words a password may not contain are the realm's own.
+        let found = self.registry.list().into_iter().find(|r| r.id == realm);
         RealmFacts {
             id: realm.to_string(),
-            ..RealmFacts::default()
+            name: found.as_ref().map(|r| r.name.clone()).unwrap_or_default(),
+            domain: found
+                .map(|r| self.registry.domain_of(&r))
+                .unwrap_or_default(),
         }
     }
 
@@ -424,6 +490,7 @@ pub struct KeyStore {
     pub directory: Arc<DirectoryPorts>,
     pub ceremonies: Arc<Ceremonies>,
     pub coordination: Arc<LocalCoordination>,
+    pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
 }
 
 impl KeyPorts for KeyStore {
@@ -508,8 +575,7 @@ impl KeyPorts for KeyStore {
     }
 
     fn credential_compromised(&self, facts: &Json) -> bool {
-        tracing::info!("risc: a credential compromised: {}", facts);
-        false
+        self.signals.credential_compromised(facts)
     }
 
     fn authenticator_compromised(&self, facts: &Json) {

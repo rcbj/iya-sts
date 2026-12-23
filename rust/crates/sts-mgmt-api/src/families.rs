@@ -86,6 +86,11 @@ pub fn family_of(path: &str) -> &'static str {
         "spiffe" => "spiffe",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
+        "roles" => "roles",
+        "permissions" => "permissions",
+        "ownership" => "ownership",
+        "claims" => "claims",
+        "userinfo-claims" => "userinfo-claims",
         _ => "",
     }
 }

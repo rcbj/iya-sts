@@ -29,16 +29,18 @@
 //! token endpoint asks twice, and a jti spent on the first question would
 //! make the second a replay. [`Verified`] is that memo, held by the request.
 
-use std::collections::HashMap;
+use std::collections::hash_map::{Entry, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_crypto::jws::{verify_jws, ClaimChecks};
 use sts_crypto::jws_alg::Hash;
 use sts_crypto::keys::{JwsKey, KeyPolicy};
+
+use crate::token_endpoint::Awaited;
 
 /// RFC 7523 section 2.2's `client_assertion_type`.
 pub const ASSERTION_TYPE: &str =
@@ -269,7 +271,7 @@ pub struct AssertionClaim {
 /// `common/used_assertions.js`, the one history every assertion is spent
 /// against: its own slice ports the store.
 pub trait AssertionHistory: Send + Sync {
-    fn claim(&self, claim: &AssertionClaim) -> Spent;
+    fn claim<'a>(&'a self, claim: &'a AssertionClaim) -> Awaited<'a, Spent>;
     /// `usedAssertions.summary().live`: the rows not yet past their time,
     /// for `GET /oauth2/rfc9700`.
     fn live(&self, _now_ms: i64) -> usize {
@@ -284,14 +286,19 @@ pub struct MemoryAssertionHistory {
 }
 
 impl AssertionHistory for MemoryAssertionHistory {
-    fn claim(&self, claim: &AssertionClaim) -> Spent {
+    fn claim<'a>(&'a self, claim: &'a AssertionClaim) -> Awaited<'a, Spent> {
         let key = format!("jwt|{}|{}", claim.issuer, claim.identifier);
         let mut held = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        if held.contains_key(&key) {
-            return Spent::Replay(" — as a client assertion".to_string());
-        }
-        held.insert(key, claim.expires_at);
-        Spent::Ok
+        let spent = match held.entry(key) {
+            Entry::Occupied(_) => {
+                Spent::Replay(" — as a client assertion".to_string())
+            }
+            Entry::Vacant(free) => {
+                free.insert(claim.expires_at);
+                Spent::Ok
+            }
+        };
+        Box::pin(std::future::ready(spent))
     }
 
     fn live(&self, now_ms: i64) -> usize {
@@ -406,7 +413,11 @@ fn refusal(code: ErrorCode, description: impl Into<String>) -> AuthRefusal {
 pub struct Verified(Mutex<HashMap<String, Verdict>>);
 
 impl Verified {
-    fn get_or(&self, parts: &[&str], run: impl FnOnce() -> Verdict) -> Verdict {
+    async fn get_or(
+        &self,
+        parts: &[&str],
+        run: impl std::future::Future<Output = Verdict>,
+    ) -> Verdict {
         let key = parts.join("\n");
         if let Some(held) = self
             .0
@@ -416,7 +427,7 @@ impl Verified {
         {
             return held.clone();
         }
-        let answer = run();
+        let answer = run.await;
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -450,6 +461,8 @@ pub struct RegisteredKey {
     pub kid: String,
     pub jwk: Json,
     pub key: JwsKey,
+    /// Set for a key out of the assertion's own `x5c`.
+    pub issued: Option<IssuedKey>,
 }
 
 /// `keysFrom()`: the keys a registered JWKS holds, or why none could be
@@ -483,7 +496,12 @@ pub fn keys_from(jwks_text: &str) -> Result<Vec<RegisteredKey>, AuthRefusal> {
     for jwk in jwks {
         let kid = text(jwk.get("kid"));
         match JwsKey::from_jwk(&jwk) {
-            Ok(key) => out.push(RegisteredKey { kid, jwk, key }),
+            Ok(key) => out.push(RegisteredKey {
+                kid,
+                jwk,
+                key,
+                issued: None,
+            }),
             Err(e) => tracing::warn!(
                 "assertion_grant: a key in a registered JWKS could not be \
                  read and is ignored ({}): {}",
@@ -506,43 +524,100 @@ pub fn keys_from(jwks_text: &str) -> Result<Vec<RegisteredKey>, AuthRefusal> {
     Ok(out)
 }
 
-/// The parts of RFC 7523 that read beyond this slice: an encrypted
-/// assertion, an `x5c` header, a `jwks_uri`, and a registered key's own
-/// certificate. The defaults answer as Node does when none of them is in
-/// play — an assertion of five parts is refused, since no unwrap is wired.
+/// A key set an administrator bound to a client (`boundKeys()`, #2149).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoundSet {
+    Pasted(Vec<Json>),
+    At(String),
+}
+
+/// Which keys count for a client (`clientKeySources()`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeysOf {
+    /// Whether its own registration does.
+    pub registered: bool,
+    pub bound: Vec<BoundSet>,
+}
+
+/// A key out of an assertion's own `x5c`, whose chain reached this realm's
+/// authority (`keyFromChain()`), and whom that certificate names.
+#[derive(Clone)]
+pub struct IssuedKey {
+    pub key: JwsKey,
+    pub kind: String,
+    pub name: String,
+}
+
+/// WHAT VERIFYING A CLIENT'S ASSERTION ASKS OF THE REST OF THE SERVICE: the
+/// realm's keys, certificate trust and the way out. The defaults hold
+/// nothing, and what holds nothing refuses.
 pub trait AssertionKeys: Send + Sync {
-    /// `assertionGrant.unwrapAssertion()`: the JWS inside a JWE.
-    fn unwrap(
-        &self,
-        compact: &str,
-        _secret: &str,
-    ) -> Result<String, AuthRefusal> {
-        if compact.trim().split('.').count() == 5 {
-            return Err(refusal(
-                codes::STS_OAUTH_0029,
-                "this assertion has five parts, so it is an encrypted JWT \
-                 (RFC 7523 section 3, claim 10) — and this runtime does not \
-                 open one yet.",
-            ));
-        }
-        Ok(compact.trim().to_string())
+    /// `unwrapAssertion()`: the signed assertion inside an encrypted one.
+    fn unwrap<'a>(
+        &'a self,
+        compact: &'a str,
+        _registered: &'a Json,
+    ) -> Awaited<'a, Result<String, AuthRefusal>> {
+        Box::pin(async move {
+            crate::assertion_jwe::Opening::default().open(compact)
+        })
     }
-    /// The keys a `jwks_uri` names (`ensurePartyKeys()`), and why a fetch
-    /// failed.
-    fn jwks_uri_keys(
-        &self,
-        _uri: &str,
-        _kid: &str,
-    ) -> (Vec<RegisteredKey>, String) {
-        (Vec::new(), "no fetch is wired".to_string())
+    /// `clientKeySources()`.
+    fn keys_of(&self, _client_id: &str) -> Result<KeysOf, AuthRefusal> {
+        Ok(KeysOf {
+            registered: true,
+            bound: Vec::new(),
+        })
     }
-    /// A registered key's certificate chain and revocation, refused.
-    fn registered_key_refusal(
-        &self,
-        _key: &RegisteredKey,
-        _client_id: &str,
-    ) -> Option<AuthRefusal> {
-        None
+    /// `clientJwks.ensure()`: the JWK Set published at an address, `None`
+    /// and why where it could not be had. `kid` is the one the assertion
+    /// names: a set held without it is read again.
+    fn published<'a>(
+        &'a self,
+        _uri: &'a str,
+        _kid: &'a str,
+    ) -> Awaited<'a, (Option<Json>, String)> {
+        let why = "this service fetches none".to_string();
+        Box::pin(std::future::ready((None, why)))
+    }
+    /// `keyFromChain()`: `None` for an assertion that carries no `x5c`.
+    fn issued<'a>(
+        &'a self,
+        header: &'a Json,
+    ) -> Awaited<'a, Option<Result<IssuedKey, AuthRefusal>>> {
+        let carries = header["x5c"].as_array().is_some_and(|c| !c.is_empty());
+        let refused = carries.then(|| {
+            Err(refusal(
+                codes::STS_OAUTH_0034,
+                "the x5c chain could not be checked: no certificate \
+                 authority is held.",
+            ))
+        });
+        Box::pin(std::future::ready(refused))
+    }
+    /// `certificateNamesParty()`.
+    fn names_client(&self, _key: &IssuedKey, _client_id: &str) -> bool {
+        false
+    }
+    /// The chain and the revocation of the certificate a registered key
+    /// carries, asked once the key has verified something. A key without
+    /// one has nothing to ask.
+    fn registered_key<'a>(
+        &'a self,
+        key: &'a RegisteredKey,
+        _client_id: &'a str,
+    ) -> Awaited<'a, Result<(), AuthRefusal>> {
+        let bare = key.jwk["x5c"].as_array().is_none_or(Vec::is_empty);
+        let answer = if bare {
+            Ok(())
+        } else {
+            Err(refusal(
+                codes::STS_PKI_0157,
+                "the certificate of the key this client registered could \
+                 not be checked.",
+            ))
+        };
+        Box::pin(std::future::ready(answer))
     }
 }
 
@@ -555,7 +630,7 @@ pub struct ClientAuth {
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     history: Arc<dyn AssertionHistory>,
-    keys: Arc<dyn AssertionKeys>,
+    pub keys: Arc<dyn AssertionKeys>,
     clock: Arc<dyn Clock>,
 }
 
@@ -658,7 +733,7 @@ impl ClientAuth {
 
     /// `verify()`: the credential the method asks for, checked.
     #[tracing::instrument(level = "debug", skip_all, fields(method = %ask.method))]
-    pub fn verify(
+    pub async fn verify(
         &self,
         ask: &Presented,
         registered: &Json,
@@ -710,8 +785,9 @@ impl ClientAuth {
                         &ask.strict_audience,
                         &audiences,
                     ],
-                    || self.verify_assertion(ask, registered),
+                    self.verify_assertion(ask, registered),
                 )
+                .await
             }
             "tls_client_auth" | "self_signed_tls_client_auth" => {
                 self.verify_certificate(ask, registered)
@@ -803,11 +879,122 @@ impl ClientAuth {
         })
     }
 
+    /// The keys a client may have signed with, in Node's order: its
+    /// registration, a certificate this realm issued, the document at its
+    /// `jwks_uri`, and the sets an administrator bound to it.
+    async fn keys_for(
+        &self,
+        client_id: &str,
+        registered: &Json,
+        header: &Json,
+    ) -> Result<Vec<RegisteredKey>, AuthRefusal> {
+        let kid = text(header.get("kid"));
+        let counts = self.keys.keys_of(client_id)?;
+        let mut found: Vec<RegisteredKey> = Vec::new();
+        let mut reading: Option<AuthRefusal> = None;
+        for member in ["jwks", "assertion_jwks"] {
+            let jwks_text = match registered.get(member) {
+                _ if !counts.registered => continue,
+                Some(Json::String(s)) if !s.is_empty() => s.clone(),
+                Some(held @ Json::Object(_)) => held.to_string(),
+                _ => continue,
+            };
+            match keys_from(&jwks_text) {
+                Ok(keys) => found.extend(keys),
+                Err(e) => reading = Some(e),
+            }
+        }
+        match self.keys.issued(header).await {
+            Some(Ok(issued)) => found.push(RegisteredKey {
+                kid: kid.clone(),
+                jwk: Json::Null,
+                key: issued.key.clone(),
+                issued: Some(issued),
+            }),
+            Some(Err(refused)) if found.is_empty() => return Err(refused),
+            Some(Err(refused)) => tracing::debug!(
+                "client_auth: the x5c in this assertion is not used: {}",
+                refused.description
+            ),
+            None => {}
+        }
+        let mut fetched_why = String::new();
+        let jwks_uri = text(registered.get("jwks_uri"));
+        let by_value = registered.get("jwks").is_some_and(|held| {
+            held.is_object() || held.as_str().is_some_and(|s| !s.is_empty())
+        });
+        let mut addresses: Vec<(&str, bool)> = Vec::new();
+        if counts.registered && !by_value && !jwks_uri.is_empty() {
+            addresses.push((&jwks_uri, false));
+        }
+        let mut unfetched = false;
+        for set in &counts.bound {
+            match set {
+                BoundSet::Pasted(keys) => found.extend(
+                    keys_from(&json!({ "keys": keys }).to_string())
+                        .unwrap_or_default(),
+                ),
+                BoundSet::At(uri) => addresses.push((uri, true)),
+            }
+        }
+        for (uri, bound) in addresses {
+            let (document, why) = self.keys.published(uri, &kid).await;
+            if fetched_why.is_empty() {
+                fetched_why = why;
+            }
+            match document {
+                Some(held) => found
+                    .extend(keys_from(&held.to_string()).unwrap_or_default()),
+                None => unfetched |= bound,
+            }
+        }
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        let why = if fetched_why.is_empty() {
+            String::new()
+        } else {
+            format!(": {fetched_why}")
+        };
+        if unfetched {
+            return Err(refusal(
+                codes::STS_OAUTH_0005,
+                format!(
+                    "the key set bound to this client in a truststore could \
+                     not be fetched{why}."
+                ),
+            ));
+        }
+        if counts.registered && !jwks_uri.is_empty() {
+            return Err(refusal(
+                codes::STS_OAUTH_0005,
+                format!(
+                    "this client registered a jwks_uri and its keys could \
+                     not be fetched{why}."
+                ),
+            ));
+        }
+        if let Some(mut problem) = reading {
+            problem.description.push('.');
+            return Err(problem);
+        }
+        Err(refusal(
+            codes::STS_OAUTH_0006,
+            "this client registered no keys, so a private_key_jwt assertion \
+             cannot be verified. Register a `jwks` — by value — on its \
+             entry, or have this service issue it a signing key pair from \
+             /admin/pki.",
+        ))
+    }
+
     /// `verifyAssertion()`: RFC 7523 section 3.
-    fn verify_assertion(&self, ask: &Presented, registered: &Json) -> Verdict {
+    async fn verify_assertion(
+        &self,
+        ask: &Presented,
+        registered: &Json,
+    ) -> Verdict {
         let client_id = ask.client_id.as_str();
-        let client_secret = text(registered.get("client_secret"));
-        let assertion = self.keys.unwrap(&ask.assertion, &client_secret)?;
+        let assertion = self.keys.unwrap(&ask.assertion, registered).await?;
         let header = match crate::js::segment_json(&assertion, 0) {
             Ok(h) => h,
             Err(message) => {
@@ -845,6 +1032,7 @@ impl ClientAuth {
                     kid: String::new(),
                     jwk: Json::Null,
                     key: JwsKey::secret(one.secret.into_bytes()),
+                    issued: None,
                 })
                 .collect();
             if usable.is_empty() {
@@ -871,57 +1059,7 @@ impl ClientAuth {
                     ),
                 ));
             }
-            let mut found: Vec<RegisteredKey> = Vec::new();
-            let mut reading: Option<AuthRefusal> = None;
-            for member in ["jwks", "assertion_jwks"] {
-                let raw = registered.get(member);
-                let jwks_text = match raw {
-                    Some(Json::String(s)) if !s.is_empty() => s.clone(),
-                    Some(Json::Object(_)) => {
-                        raw.map(Json::to_string).unwrap_or_default()
-                    }
-                    _ => continue,
-                };
-                match keys_from(&jwks_text) {
-                    Ok(keys) => found.extend(keys),
-                    Err(e) => reading = Some(e),
-                }
-            }
-            let jwks_uri = text(registered.get("jwks_uri"));
-            let has_jwks = !text(registered.get("jwks")).is_empty();
-            let mut fetched_why = String::new();
-            if !has_jwks && !jwks_uri.is_empty() {
-                let (keys, why) = self.keys.jwks_uri_keys(&jwks_uri, &kid);
-                fetched_why = why;
-                found.extend(keys);
-            }
-            if found.is_empty() && !jwks_uri.is_empty() {
-                return Err(refusal(
-                    codes::STS_OAUTH_0005,
-                    format!(
-                        "this client registered a jwks_uri and its keys could \
-                         not be fetched{}.",
-                        if fetched_why.is_empty() {
-                            String::new()
-                        } else {
-                            format!(": {}", fetched_why)
-                        }
-                    ),
-                ));
-            }
-            if found.is_empty() {
-                if let Some(mut problem) = reading {
-                    problem.description.push('.');
-                    return Err(problem);
-                }
-                return Err(refusal(
-                    codes::STS_OAUTH_0006,
-                    "this client registered no keys, so a private_key_jwt \
-                     assertion cannot be verified. Register a `jwks` — by \
-                     value — on its entry, or have this service issue it a \
-                     signing key pair from /admin/pki.",
-                ));
-            }
+            let found = self.keys_for(client_id, registered, &header).await?;
             let candidates: Vec<RegisteredKey> = if kid.is_empty() {
                 found.clone()
             } else {
@@ -986,6 +1124,19 @@ impl ClientAuth {
                 ),
             ));
         };
+        // Whose certificate it is (#1488, ASVS 5.0.0 9.1.3): chaining to
+        // this realm's authority says nothing about which client it was
+        // issued to.
+        if used
+            .issued
+            .as_ref()
+            .is_some_and(|key| !self.keys.names_client(key, client_id))
+        {
+            return Err(refusal(
+                codes::STS_OAUTH_1000,
+                "the certificate in x5c was not issued to this client.",
+            ));
+        }
         if !ask.strict_audience.is_empty() {
             let aud = claims.get("aud").cloned().unwrap_or(Json::Null);
             let named: Vec<Json> = match &aud {
@@ -1008,12 +1159,9 @@ impl ClientAuth {
                 ));
             }
         }
+        // Before the `jti` is spent, so a refused assertion is not used up.
         if used.jwk.is_object() {
-            if let Some(refused) =
-                self.keys.registered_key_refusal(&used, client_id)
-            {
-                return Err(refused);
-            }
+            self.keys.registered_key(&used, client_id).await?;
         }
         let sub = text(claims.get("sub"));
         if sub != client_id {
@@ -1087,13 +1235,13 @@ impl ClientAuth {
                 self.clock.now_ms() + if s > 0 { s } else { 300 } * 1000
             }
         };
-        let spent = self.history.claim(&AssertionClaim {
+        let claim = AssertionClaim {
             issuer: client_id.to_string(),
             identifier: jti.clone(),
             client_id: client_id.to_string(),
             expires_at: remembered + self.skew() * 1000,
-        });
-        match spent {
+        };
+        match self.history.claim(&claim).await {
             Spent::Ok => Ok(Accepted {
                 method: ask.method.clone(),
                 alg,

@@ -80,7 +80,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
         | Operation::IssueActivationLink
-        | Operation::SetUserPassword
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserEmailFactor
@@ -244,7 +243,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveAuthorizationServerMember
         | Operation::ResetAuthorizationServerMember
         | Operation::DeleteAuthorizationServer
-        | Operation::GetNewApplicationForm
         | Operation::RevealApplicationSecret
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
@@ -382,10 +380,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDelegationPolicy
         | Operation::GetPermissions
         | Operation::GetPermissionGroups
-        | Operation::GetRoles
-        | Operation::PreviewRoleIssuance
-        | Operation::GetOwnership
-        | Operation::SetOwnerProtected
         | Operation::GetPolicies
         | Operation::SavePasswordPolicy
         | Operation::ResetPasswordPolicy
@@ -526,7 +520,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDelegationAllowed
         | Operation::GetDelegationSettings
         | Operation::GetDelegationChain
-        | Operation::GetConsoleNewApplicationForm
         | Operation::GetConsoleDelegationUser
         | Operation::GetConsoleDelegationApplication
         | Operation::ApplyPkiProfile
@@ -603,11 +596,6 @@ macro_rules! not_yet_ported {
         | Operation::SetTruststoreKeys
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetTlsKeyExchange
-        | Operation::GetNewRoleForm
-        | Operation::SetRoleMembershipMode
-        | Operation::SetRoleSelection
-        | Operation::SetRoleEligibilityPolicy
-        | Operation::TestRoleEligibility
         | Operation::GetNewPolicyForm
         | Operation::GetNewAttributeSourceForm
         | Operation::GetNewSecretDestinationForm

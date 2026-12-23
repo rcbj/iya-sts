@@ -11,6 +11,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::key_certification::Certifier;
 use axum::response::{IntoResponse, Response};
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
@@ -24,6 +25,7 @@ use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{self, MetadataInputs, Published};
 use sts_saml::saml11_profile;
 use sts_saml::signing_failure::SigningFailure;
+use sts_store::key_sets::published_in;
 use sts_store::persistence::Persistence;
 
 /// What the back channel presents: each listener certificate (PEM) with
@@ -73,6 +75,7 @@ pub struct SamlStack {
     /// `saml11_sso.assertionsById`.
     pub assertions11: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
+    certifier: Arc<Certifier>,
 }
 
 /// `settingList()`: an array, or a comma-separated string.
@@ -169,6 +172,7 @@ impl SamlStack {
         persistence: Arc<Persistence>,
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
+        certifier: Arc<Certifier>,
     ) -> Arc<SamlStack> {
         let spec = |handle: &str| StoreSpec {
             retain: Retain::Age,
@@ -205,6 +209,7 @@ impl SamlStack {
                 spec(saml11_profile::ASSERTIONS_HANDLE),
             ),
             back_channel: OnceLock::new(),
+            certifier,
         })
     }
 
@@ -222,15 +227,16 @@ impl SamlStack {
     /// certificate its hierarchy issued over it where there is one.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn signer(&self) -> Option<(XmlSigner, Vec<Published>)> {
-        let sets = self.persistence.key_sets()?;
         let realm = sts_core::realm::current_id();
-        let set = sets.open(&realm)?;
+        let set = self.persistence.key_sets()?.open(&realm)?;
         let xml = set.blob.get("xmlKey")?;
         let private_key_pem = xml.get("privateKeyPem")?.as_str()?.to_string();
         let self_b64 = xml.get("certB64")?.as_str()?.to_string();
         let kid = sts_store::key_sets::kid_of(&self_b64);
-        let (cert_b64, chain) = sets
-            .published_certificate_for(&realm, "xml", "RS256", &kid)
+        let (cert_b64, chain) = self
+            .certifier
+            .row(&realm)
+            .and_then(|row| published_in(&row, "xml", "RS256", &kid))
             .unwrap_or((self_b64, Vec::new()));
         let root = self.back_channel.get().and_then(|f| f().2);
         let chain_pem: Vec<String> = chain.iter().map(|c| pem_of(c)).collect();
@@ -358,6 +364,17 @@ impl SamlStack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn counts(&self) -> (usize, usize) {
         (self.artifacts.len(), self.pending.len())
+    }
+
+    /// The realm's key set, made and certified, before anything is signed
+    /// with it or published of it. One that cannot be is refused where it
+    /// is signed with.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn certified(&self) {
+        let realm = sts_core::realm::current_id();
+        if let Err(e) = self.certifier.set(&realm, false).await {
+            tracing::warn!("saml: the realm's key set: {}", e);
+        }
     }
 }
 

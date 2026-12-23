@@ -636,6 +636,9 @@ impl Records for Open {
 pub struct Plain;
 
 impl Connection for Plain {
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        None
+    }
     fn certificate(&self) -> Certificate {
         Certificate::None
     }

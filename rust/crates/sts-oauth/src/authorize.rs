@@ -71,6 +71,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Request;
+use sts_cluster::scheduler::{release_unless_committed, ClaimRefused};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
@@ -2595,6 +2596,71 @@ impl AuthorizationEndpoint {
         self.clients.global_consents_of(client_id)
     }
 
+    /// A pushed `request_uri` and a request object's `jti`, each used by
+    /// exactly one authorization response (RFC 9126 section 4, RFC 9101):
+    /// claimed first, and only the winner marks the record spent. Two
+    /// responses at two nodes each read an unmarked record; the claim is
+    /// atomic in the store, and one of them issues.
+    async fn spend_request(
+        &self,
+        ask: &AuthorizeAsk,
+        now: f64,
+    ) -> Result<(), Answer> {
+        let (Some(jar), Some(objects)) =
+            (ask.jar.as_ref(), self.request_objects.as_ref())
+        else {
+            return Ok(());
+        };
+        let refuse = |code, status, error: &str, description: &str| {
+            Err(self.refuse(code, status, error, description))
+        };
+        if let Some(pushed) = &jar.pushed {
+            let uri = s(pushed.get("requestUri"));
+            let lives = (crate::js::to_number(&pushed["expiresAt"]) - now)
+                .max(0.0)
+                + self.settings.value_of("oauth2.clockSkewS").as_int() as f64
+                    * 1000.0;
+            let claims = self.tokens.as_ref().map(|t| &t.claims);
+            let claimed = match claims {
+                Some(claims) => claims
+                    .claim(
+                        "oauth.par",
+                        &uri,
+                        &sts_core::realm::current_id(),
+                        lives,
+                    )
+                    .await
+                    .map(|c| release_unless_committed(claims, &c)),
+                None => Err(ClaimRefused::Store(
+                    "this endpoint has no claim store".into(),
+                )),
+            };
+            match claimed {
+                Ok(()) => {}
+                Err(ClaimRefused::Held) => {
+                    tracing::warn!("{}oauth2: an authorization response on a pushed request_uri was refused: another response was issued on it at the same moment.", sts_core::log::tag(codes::STS_OAUTH_0514));
+                    return refuse(codes::STS_OAUTH_0514, 400, "invalid_request_uri", "the request_uri was already used: an authorization response was issued on it by another request at the same moment. A client \"MUST only use a request_uri value once\" (RFC 9126 section 4); push the request again.");
+                }
+                Err(ClaimRefused::Store(why)) => {
+                    tracing::warn!("{}oauth2: an authorization response on a pushed request_uri was refused: the claim store could not be asked ({}).", sts_core::log::tag(codes::STS_OAUTH_0515), why);
+                    return refuse(codes::STS_OAUTH_0515, 500, "server_error", "This authorization server could not record that the request_uri is being used, so it has issued nothing on it.");
+                }
+            }
+            if !objects.pushed.spend(&uri) {
+                tracing::debug!("oauth2: the pushed record was not marked.");
+            }
+        }
+        if let Some(once) = &jar.once {
+            let used = self.tokens.as_ref().and_then(|t| t.used.as_deref());
+            if let Err((status, (code, error, description))) =
+                objects.spend(once, used).await
+            {
+                return refuse(code, status, error, &description);
+            }
+        }
+        Ok(())
+    }
+
     /// `issueAuthorizationResponse()` for a signed-in person.
     async fn issue(
         &self,
@@ -2825,6 +2891,11 @@ impl AuthorizationEndpoint {
         ) {
             return back(code, "invalid_request", &description).await;
         }
+        // SPENT BEFORE ANYTHING IS MINTED, and below every refusal above: a
+        // request refused is not also a `request_uri` thrown away.
+        if let Err(refused) = self.spend_request(ask, now).await {
+            return refused;
+        }
         let sub = s(user.get("sub"));
         self.sign_on.note_client(
             &session_id,
@@ -2940,24 +3011,6 @@ impl AuthorizationEndpoint {
                         out.push(("id_token".into(), made.id_token));
                     }
                 }
-            }
-        }
-        // A PUSHED REQUEST IS SPENT when a response is issued on it, and a
-        // request object's `jti` noted (`par.spend()`,
-        // `requestObject.spend()`).
-        if let (Some(jar), Some(objects)) =
-            (ask.jar.as_ref(), self.request_objects.as_ref())
-        {
-            if let Some(uri) = jar
-                .pushed
-                .as_ref()
-                .map(|p| s(p.get("requestUri")))
-                .filter(|u| !u.is_empty())
-            {
-                objects.pushed.spend(&uri);
-            }
-            if let Some(once) = jar.once.as_ref() {
-                objects.spend(once);
             }
         }
         self.grants.remember_transaction_values(
@@ -3260,12 +3313,10 @@ impl AuthorizationEndpoint {
                 }
             }
         }
-        let (authenticated, method) = match tokens.authenticate_push(
-            &ask.base,
-            authorization,
-            &body,
-            peer,
-        ) {
+        let (authenticated, method) = match tokens
+            .authenticate_push(&ask.base, authorization, &body, peer)
+            .await
+        {
             Ok(v) => v,
             Err(mut a) => {
                 a.set("Cache-Control", "no-store");
@@ -3363,7 +3414,11 @@ impl AuthorizationEndpoint {
             return refuse(400, error, &description, code);
         }
         if let Some(o) = once.as_ref() {
-            objects.spend(o);
+            if let Err((status, (code, error, description))) =
+                objects.spend(o, tokens.used.as_deref()).await
+            {
+                return refuse(status, error, &description, code);
+            }
         }
         match objects.pushed.push(&crate::par::Push {
             client_id: client_id.clone(),

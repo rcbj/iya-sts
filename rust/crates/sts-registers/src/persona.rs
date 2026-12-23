@@ -15,9 +15,8 @@
 //!   in both runtimes, across restarts.
 //! * [`Persona::generated_for`] — `generatedFor(name)`: the values the
 //!   realm's SELECTED catalogue rows take for that person, keyed by the
-//!   lower-cased attribute. The selection here is the catalogue's default
-//!   (`DEFAULT_SELECTION`): the per-realm selection `/admin/vc` sets
-//!   (`vc_claims.state`) is not read in this runtime yet.
+//!   lower-cased attribute. The selection is the caller's to pass: the
+//!   realm's own (`vc_claims.state`), which `/admin/vc` sets.
 //! * [`check_create_values`] — `ldap/person_editor.ts`'s
 //!   `checkCreateValues(name, values)`: one value where the schema allows
 //!   one, at most `MAX_VALUE_LENGTH` characters, no control character, and
@@ -341,20 +340,21 @@ impl Persona {
     }
 
     /// `generatedFor(name)` in a mode that invents claim values: the
-    /// selected rows' persona values, keyed by the lower-cased attribute,
-    /// in the catalogue's order. A row with no `from`, or whose value is
+    /// persona values of the catalogue rows the realm selected (`selected`,
+    /// attribute names in any case), keyed by the lower-cased attribute, in
+    /// the catalogue's order. A row with no `from`, or whose value is
     /// empty, gives nothing.
-    #[tracing::instrument(level = "debug")]
-    pub fn generated_for(key: &str) -> Vec<(String, String)> {
+    #[tracing::instrument(level = "debug", skip(selected))]
+    pub fn generated_for(
+        key: &str,
+        selected: &[String],
+    ) -> Vec<(String, String)> {
         let Some(t) = TABLES.as_ref() else {
             return Vec::new();
         };
         let persona = Persona::for_name(key);
-        let selected: Vec<String> = t
-            .default_selection
-            .iter()
-            .map(|s| s.to_lowercase())
-            .collect();
+        let selected: Vec<String> =
+            selected.iter().map(|s| s.to_lowercase()).collect();
         t.catalogue
             .iter()
             .filter(|row| selected.contains(&row.ldap.to_lowercase()))
@@ -666,4 +666,18 @@ pub fn person_attributes_from(
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_person_is_given_what_the_realm_selected() {
+        let all = Persona::generated_for("dora", &["C".into(), "l".into()]);
+        let names: Vec<&str> = all.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.contains(&"c") && names.contains(&"l"), "{names:?}");
+        assert!(Persona::generated_for("dora", &[]).is_empty());
+    }
 }
