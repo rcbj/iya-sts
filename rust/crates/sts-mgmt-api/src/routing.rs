@@ -219,7 +219,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::BanSpiffeAgent
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
+        | Operation::CreateSpiffeJoinToken
+        | Operation::GetCredentialStatus
+        | Operation::SuspendCredential
+        | Operation::ReinstateCredential
+        | Operation::RevokeCredential
+        | Operation::PublishStatusList
+        | Operation::GetCredentialClaims
+        | Operation::SelectCredentialClaims
+        | Operation::AddCredentialClaim
+        | Operation::RemoveCredentialClaim
+        | Operation::ResetCredentialClaims
+        | Operation::PopulateDirectory => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -239,6 +250,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/scep/:action"
         | "/admin-api/verifier-request/:action"
         | "/admin-api/verifications/:action"
+        | "/admin-api/vc-status/:action"
+        | "/admin-api/credential-claims/:action"
         | "/admin-api/ssf/:action"
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"

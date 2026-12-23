@@ -9,6 +9,9 @@
 //! A port with nothing behind it in this runtime REFUSES and says so where
 //! it is implemented: a person's hosted did:web is one.
 
+#[cfg(test)]
+mod admin_tests;
+mod claims_admin;
 mod fetched;
 mod issuer;
 mod keys;
@@ -16,6 +19,7 @@ mod keys;
 mod ldp_tests;
 mod ports;
 mod publish;
+mod status_admin;
 mod stores;
 mod verifier;
 mod verifier_config;
@@ -384,6 +388,10 @@ impl Family for Vc {
                 "oid4vc/verifications" => {
                     Some(self.verifications_action(asked))
                 }
+                "oid4vc/vc-status" => Some(self.status_action(asked)),
+                "oid4vc/credential-claims" => {
+                    Some(self.credential_claims_action(asked))
+                }
                 _ => None,
             };
         }
@@ -394,6 +402,8 @@ impl Family for Vc {
             }
             "getVerifierRequest" => self.verifier_request(),
             "getVerifications" => return Some(self.verifications(asked)),
+            "getCredentialStatus" => return Some(self.status_view(asked)),
+            "getCredentialClaims" => self.credential_claims(asked),
             _ => return None,
         };
         Some(Answered {

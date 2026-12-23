@@ -24842,6 +24842,264 @@
      "url": "/vc-api/dereference",
      "route": "/vc-api/dereference"
     }
+   ],
+   "getCredentialClaims": [
+    {
+     "name": "Credential Issuer Metadata",
+     "methods": [
+      "GET"
+     ],
+     "url": "/.well-known/openid-credential-issuer",
+     "route": "/.well-known/openid-credential-issuer"
+    },
+    {
+     "name": "JWT VC Issuer Metadata",
+     "methods": [
+      "GET"
+     ],
+     "url": "/.well-known/jwt-vc-issuer",
+     "route": "/.well-known/jwt-vc-issuer"
+    },
+    {
+     "name": "Nonce endpoint",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oid4vci/nonce",
+     "route": "/oid4vci/nonce"
+    },
+    {
+     "name": "Credential endpoint",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oid4vci/credential",
+     "route": "/oid4vci/credential"
+    },
+    {
+     "name": "Deferred credential endpoint",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oid4vci/deferred_credential",
+     "route": "/oid4vci/deferred_credential"
+    },
+    {
+     "name": "Notification endpoint",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oid4vci/notification",
+     "route": "/oid4vci/notification"
+    },
+    {
+     "name": "Credential Offer by reference",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vci/credential-offer/{id}",
+     "route": "/oid4vci/credential-offer/:id"
+    },
+    {
+     "name": "The credentials you can put into your own wallet",
+     "methods": [
+      "GET"
+     ],
+     "url": "/account-api/credentials/offerable",
+     "route": "/account-api/credentials/offerable"
+    },
+    {
+     "name": "Makes a Credential Offer for your own wallet",
+     "methods": [
+      "POST"
+     ],
+     "url": "/account-api/credentials/offers",
+     "route": "/account-api/credentials/offers"
+    },
+    {
+     "name": "Removes a credential issued to you: every copy, or one",
+     "methods": [
+      "POST"
+     ],
+     "url": "/account-api/credentials/remove",
+     "route": "/account-api/credentials/remove"
+    },
+    {
+     "name": "BBS public key",
+     "methods": [
+      "GET"
+     ],
+     "url": "/bbs/keys/{id}",
+     "route": "/bbs/keys/:id"
+    },
+    {
+     "name": "DID document (did:web)",
+     "methods": [
+      "GET"
+     ],
+     "url": "/.well-known/did.json",
+     "route": "/.well-known/did.json"
+    },
+    {
+     "name": "DID document at a did:web path (trust realms)",
+     "methods": [
+      "GET"
+     ],
+     "url": "/did.json",
+     "route": "/did.json"
+    },
+    {
+     "name": "Domain Linkage Credential",
+     "methods": [
+      "GET"
+     ],
+     "url": "/.well-known/did-configuration.json",
+     "route": "/.well-known/did-configuration.json"
+    },
+    {
+     "name": "Token Status List",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vci/status-lists/1",
+     "route": "/oid4vci/status-lists/1"
+    },
+    {
+     "name": "Status List Aggregation",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vci/status-lists",
+     "route": "/oid4vci/status-lists"
+    },
+    {
+     "name": "Bitstring Status List credential",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vci/status-lists/bitstring/{purpose}",
+     "route": "/oid4vci/status-lists/bitstring/:purpose"
+    },
+    {
+     "name": "Trusted list (List of Trusted Entities)",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vci/trusted-list",
+     "route": "/oid4vci/trusted-list"
+    },
+    {
+     "name": "Request Object",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vp/request/{id}",
+     "route": "/oid4vp/request/:id"
+    },
+    {
+     "name": "Response URI",
+     "methods": [
+      "POST"
+     ],
+     "url": "/oid4vp/response",
+     "route": "/oid4vp/response"
+    },
+    {
+     "name": "The Verifier's x509 identity",
+     "methods": [
+      "GET"
+     ],
+     "url": "/oid4vp/verifier-certificate",
+     "route": "/oid4vp/verifier-certificate"
+    },
+    {
+     "name": "Sign in with a wallet",
+     "methods": [
+      "GET"
+     ],
+     "url": "/authn/wallet",
+     "route": "/authn/wallet"
+    },
+    {
+     "name": "Wallet sign-in: wait, and finish",
+     "methods": [
+      "GET"
+     ],
+     "url": "/authn/wallet/wait",
+     "route": "/authn/wallet/wait"
+    },
+    {
+     "name": "The VC API issuers",
+     "methods": [
+      "GET"
+     ],
+     "url": "/vc-api/issuers",
+     "route": "/vc-api/issuers"
+    },
+    {
+     "name": "Issue a credential (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/issuers/{issuer}/credentials/issue",
+     "route": "/vc-api/issuers/:issuer/credentials/issue"
+    },
+    {
+     "name": "Prove a presentation (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/holders/{holder}/presentations/prove",
+     "route": "/vc-api/holders/:holder/presentations/prove"
+    },
+    {
+     "name": "Derive a selective disclosure (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/credentials/derive",
+     "route": "/vc-api/credentials/derive"
+    },
+    {
+     "name": "Verify a credential (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/credentials/verify",
+     "route": "/vc-api/credentials/verify"
+    },
+    {
+     "name": "Verify a presentation (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/presentations/verify",
+     "route": "/vc-api/presentations/verify"
+    },
+    {
+     "name": "Change a credential's status (VC API)",
+     "methods": [
+      "POST"
+     ],
+     "url": "/vc-api/credentials/status",
+     "route": "/vc-api/credentials/status"
+    },
+    {
+     "name": "Resolve a DID",
+     "methods": [
+      "GET"
+     ],
+     "url": "/vc-api/resolve",
+     "route": "/vc-api/resolve"
+    },
+    {
+     "name": "Dereference a DID URL",
+     "methods": [
+      "GET"
+     ],
+     "url": "/vc-api/dereference",
+     "route": "/vc-api/dereference"
+    }
    ]
   }
  },
