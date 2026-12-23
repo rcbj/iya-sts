@@ -1416,8 +1416,9 @@ agent may do what BOTH allow.
   policy edit to get its revision, so a decision names it. It waits only for a
   question about an agent and only while a revision is pending.
 
-**OPEN: the remote PEP's edge PDP does not do this.** It answers from pulled
-policies and holds none of these registers. `context.sts_agent` is refused
-there as an undeclared member, but a question about an agent without it is
-decided by the pulled policy alone. An enforcement point that asks about
-agents has to ask this service.
+**The remote PEP's edge PDP never decides an agent; it asks here** (#3028).
+`forEdge()` is what it is told, in the catalogue it pulls: whether the realm
+has an agent (a register that cannot be read is "yes"), and `PEOPLE`, the types
+whose plain id `agentOf()` never reads as a client's. **A new form that names
+an agent in `agentOf()` has to be one the edge forwards**
+(`xacml-pep/CLAUDE.md`, *AN AI AGENT IS FORWARDED TOO*).

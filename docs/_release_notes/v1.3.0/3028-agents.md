@@ -115,6 +115,8 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+A remote PEP's edge PDP never decides an agent: it sends the question to the
+service, and refuses when the service cannot answer.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every
