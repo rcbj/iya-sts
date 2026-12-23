@@ -142,5 +142,9 @@ class OauthOidcProperties {
   static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
   // How often a client asking for a deleted name refreshes its marker.
   static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
+  // oauth-oidc/agent_platform_grant.ts: the longest text claim read, and the
+  // longest assertion where oauth2.jwtBearerMaxLifetimeS sets no limit.
+  static readonly PLATFORM_CLAIM_MAX = 1024;
+  static readonly PLATFORM_ASSERTION_MAX_S = 3600;
 }
 export = OauthOidcProperties;
