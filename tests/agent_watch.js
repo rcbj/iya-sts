@@ -182,6 +182,19 @@ async function pauses(t, k) {
     await twice('pause');
     t.equal(view(k, both.agent.id).lifecycle, 'quarantined',
       '2. of two consequences the firmer one');
+    const limited = world.ready(k);
+    update(k, limited.agent.id, { pauseRules: ['suspend:risk'] });
+    world.must(k.agents.act('restrict', { id: limited.agent.id }, ADMIN),
+               'restrict');
+    high = limited.agent.urn;
+    await twice('pause');
+    t.equal(view(k, limited.agent.id).lifecycle, 'suspended',
+      '2. a rule stops a restricted agent too');
+    high = '';
+    world.must(k.agents.act('resume', { id: limited.agent.id }, ADMIN),
+               'resume');
+    t.equal(view(k, limited.agent.id).lifecycle, 'restricted',
+      '2. and resuming it does not lift the restriction');
     const dark = world.ready(k);
     update(k, dark.agent.id, { pauseRules: ['suspend:risk'] });
     question.riskOf = function () {

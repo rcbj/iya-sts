@@ -17,8 +17,6 @@
 
 const nodeCrypto = require('crypto');
 
-// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
-
 const log = require('bunyan').createLogger({
   name: 'agent_authz_world', level: process.env.LOG_LEVEL || 'info' });
 

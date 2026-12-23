@@ -160,7 +160,8 @@ who ran it, when, the time to the first refusal at each door and the longest.
 The times are those of the node that ran the drill.
 
 One drill of an agent runs at a time, on any node. Only what the drill took is
-given back: an agent somebody stopped meanwhile stays stopped. **A drill that
+given back: an agent somebody stopped meanwhile stays stopped, and a
+restricted agent is restricted again. **A drill that
 cannot restore the agent, or that is cut off, leaves it suspended**, and the
 agent's page says so.
 

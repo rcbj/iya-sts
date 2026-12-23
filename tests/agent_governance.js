@@ -379,6 +379,20 @@ function resumed(t, p) {
   act('suspend', { id: agent.id });
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
     '6. a restricted agent is restricted again');
+  act('suspend', { id: agent.id });
+  act('quarantine', { id: agent.id });
+  t.equal(read(agent).lifecycle, 'quarantined',
+    '6. a suspended one is quarantined');
+  t.equal(act('releaseQuarantine', { id: agent.id }).agent.lifecycle,
+    'suspended', '6. and released to suspended');
+  t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
+    '6. through both stops it is still restricted');
+  act('quarantine', { id: agent.id });
+  act('releaseQuarantine', { id: agent.id });
+  t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
+    '6. and so it is when quarantined while restricted');
+  t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'active',
+    '6. lifting the restriction is a second act');
   const plain = agentOf(p.owner, p.sponsor);
   act('suspend', { id: plain.id });
   t.equal(act('resume', { id: plain.id }).agent.lifecycle, 'active',

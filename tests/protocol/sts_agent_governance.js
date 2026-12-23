@@ -38,6 +38,8 @@
 // 10. A shutdown drill: while it runs every door refuses over HTTP, and after
 //    it the agent, its delegation and its credential are as they were. Of
 //    eight at once one runs. An operator runs none.
+//    A restricted agent can be stopped, and only its own act lifts the
+//    restriction.
 // 11. A pause rule suspends the agent when its refusals reach the count, and
 //    is named. The scheduler asks.
 // 12. A review answers for each live delegation, and the owner gives none.
@@ -586,6 +588,39 @@ async function shape(agent) {
     }), row.json.relationship.status];
 }
 
+/**
+ * A restricted agent can be stopped, and starting it again leaves the
+ * restriction in place: lifting that is an act of its own.
+ */
+async function restricted(c) {
+  log.debug('Entering restricted().');
+  const agent = await running(c, 'restricted');
+  const at = async (action) => {
+    await act(action, { id: agent.id });
+    return (await read(agent)).lifecycle;
+  };
+  const seen = [];
+  for (const action of ['restrict', 'suspend']) {
+    seen.push(await at(action));
+  }
+  await every(agent.doors, false, '10. a suspended restricted agent has ' +
+    'nothing');
+  for (const action of ['resume', 'quarantine', 'releaseQuarantine',
+    'resume']) {
+    seen.push(await at(action));
+  }
+  await act('runDrill', { id: agent.id, seconds: 0 });
+  const drilled = await read(agent);
+  seen.push(drilled.lifecycle, await at('resume'));
+  job.check('10. a restriction outlives a suspension, a quarantine and a ' +
+    'drill, and only its own act lifts it', function () {
+    assert.strictEqual(drilled.lastDrill.state, 'restored');
+    assert.deepStrictEqual(seen, ['restricted', 'suspended', 'restricted',
+      'quarantined', 'suspended', 'restricted', 'restricted', 'active']);
+  });
+  log.debug('Leaving restricted().');
+}
+
 async function drill(c) {
   log.debug('Entering drill().');
   const agent = await running(c, 'drill');
@@ -918,7 +953,8 @@ async function main() {
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
                         operations, delegates, classes, never, drill,
-                        pauses, reviews, inventory, record, trail]) {
+                        restricted, pauses, reviews, inventory, record,
+                        trail]) {
       try {
         await part(c);
       } catch (e) {

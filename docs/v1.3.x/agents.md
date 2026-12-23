@@ -55,7 +55,8 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 | expired | none |
 
 Resume returns the agent to **active**, or to **restricted** when it was
-suspended while restricted. `releaseQuarantine` returns it to **suspended**.
+suspended or quarantined while restricted, whoever or whatever stopped it: a
+person, a pause rule or a drill. Lifting the restriction is a second resume. `releaseQuarantine` returns it to **suspended**.
 Only an administrator takes an agent out of
 [quarantine](agent-governance.md#quarantine).
 
