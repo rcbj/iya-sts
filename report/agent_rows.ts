@@ -198,6 +198,10 @@ class AgentRows {
       offer: (row: Json) => boolean): Promise<Json> {
     log.debug("Entering AgentRows.read(). " + source);
     try {
+      // A kind nobody recorded is not read as a person's (#3203).
+      if (['user', 'application'].indexOf(owner.kind) < 0) {
+        throw new Error('the report does not say what kind its owner is');
+      }
       const register = require('../common/agents');
       const inventory = require('../common/agent_inventory');
       const record = require('../common/agent_accountability');

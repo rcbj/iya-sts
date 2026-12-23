@@ -823,7 +823,7 @@ async function childBody() {
       return reportSources.read(validated.plan, {
         startedMs: Date.now(), budgetMs: 60000, execution: 'sync',
         owner: owner, ownerRealm: ownerRealm || '',
-        ownerKind: ownerKind });
+        ownerKind: ownerKind === undefined ? 'user' : ownerKind });
     });
     log.debug("Leaving reportRun().");
     return read;
@@ -886,13 +886,96 @@ async function childBody() {
           read.error === 'forbidden',
           'R7. an owner from another realm is refused rather than asked ' +
           'about', read.code);
-  read = await reportRun('authzenResources', { subjectType: 'user',
-    subjectId: 'azalice', action: 'audit', resourceType: 'application' },
-    'azalice', '', 'application');
-  t.check(!read.ok && read.code === 'STS-REPORT-0055' &&
-          read.error === 'forbidden' && !read.rows,
-          'R7b. an application named as a person is refused, not answered ' +
-          'as that person', JSON.stringify(read).slice(0, 300));
+  const ASKED = { subjectType: 'user', subjectId: 'azalice', action: 'audit',
+                  resourceType: 'application' };
+  for (const kind of ['application', '']) {
+    read = await reportRun('authzenResources', ASKED, 'azalice', '', kind);
+    t.check(!read.ok && read.code === 'STS-REPORT-0055' &&
+            read.error === 'forbidden' && !read.rows,
+            'R7b. an owner recorded as ' + (kind || 'no kind at all') +
+            ' is refused rather than asked about',
+            JSON.stringify(read).slice(0, 300));
+  }
+  // THE SAME THROUGH A JOB, asked for and scheduled (#3203): the kind the
+  // row records is what the search is told.
+  const reportJobs = require(ROOT + '/report/jobs');
+  const reportStores = require(ROOT + '/report/stores');
+  const reportRights = require(ROOT + '/report/rights');
+  const searchDocument = {
+    source: 'authzenResources', select: ['resourceId'], limit: 500,
+    mode: 'async', format: 'csv',
+    where: { op: 'and', args: Object.keys(ASKED).map(function (key) {
+      return { op: 'eq', field: key, value: ASKED[key] };
+    }) }
+  };
+  const ranJob = async function (id) {
+    log.debug("Entering ranJob().");
+    await reportSources.runOne(reportStores.getJob(id), {});
+    const job = reportStores.getJob(id) || {};
+    const kept = job.status === 'completed'
+      ? await reportStores.getArtifact(id) : null;
+    log.debug("Leaving ranJob().");
+    return { status: job.status, error: job.error, ownerKind: job.ownerKind,
+             text: kept ? kept.bytes.toString('utf8') : '' };
+  };
+  const asJob = function (owner, kind) {
+    log.debug("Entering asJob().");
+    log.debug("Leaving asJob().");
+    return inRealm(function () {
+      const plan = new ReportQuery({ catalog: new ReportCatalog() })
+        .validate(searchDocument).plan;
+      const made = reportJobs.submit({ owner: owner, ownerKind: kind,
+        ownerRealm: '', document: searchDocument, parameters: null,
+        plan: plan });
+      return ranJob(made.job.id);
+    });
+  };
+  const alice = inRealm(function () {
+    return helpers.subjectForName('azalice');
+  });
+  let ran = await asJob(alice, 'user');
+  t.check(ran.status === 'completed' && /azeval-front/.test(ran.text),
+          'R7c. a person\'s job answers what the policy permits them',
+          JSON.stringify(ran).slice(0, 300));
+  ran = await asJob('azalice', 'application');
+  t.check(ran.status === 'failed' && ran.error === 'forbidden' && !ran.text,
+          'R7d. an application\'s job is refused',
+          JSON.stringify(ran).slice(0, 300));
+  ran = await asJob('azalice', undefined);
+  t.check(ran.status === 'failed' && ran.error === 'forbidden' &&
+          ran.ownerKind === '' && !ran.text,
+          'R7e. a job whose owner\'s kind nobody gave is refused, and ' +
+          'records no kind', JSON.stringify(ran).slice(0, 300));
+  const asSchedule = function (owner, kind, at) {
+    log.debug("Entering asSchedule().");
+    log.debug("Leaving asSchedule().");
+    return inRealm(async function () {
+      reportRights.installOwnerCheck(function () {
+        return { ok: true, username: 'azalice' };
+      });
+      try {
+        const saved = reportJobs.save({ owner: owner, ownerKind: kind,
+          name: 'a search, ' + kind, document: searchDocument,
+          schedule: '* * * * *', scheduleEnabled: true });
+        await reportJobs.scheduleNow(at);
+        const queued = reportStores.listJobs().filter(function (job) {
+          return job.definitionId === saved.definition.id;
+        })[0];
+        reportStores.deleteDefinition(saved.definition.id);
+        return queued ? await ranJob(queued.id) : { status: 'not queued' };
+      } finally {
+        reportRights.installOwnerCheck(null);
+      }
+    });
+  };
+  ran = await asSchedule(alice, 'user', Date.now());
+  t.check(ran.status === 'completed' && /azeval-front/.test(ran.text),
+          'R7f. a person\'s schedule answers what the policy permits them',
+          JSON.stringify(ran).slice(0, 300));
+  ran = await asSchedule('azalice', 'application', Date.now());
+  t.check(ran.status === 'failed' && ran.error === 'forbidden' && !ran.text,
+          'R7g. an application\'s schedule is refused',
+          JSON.stringify(ran).slice(0, 300));
   inRealm(function () {
     config.setOverride('authzen.searchEnabled', false);
   });

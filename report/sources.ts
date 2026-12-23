@@ -3012,7 +3012,7 @@ async function reportReadAgents(plan: any, rows: any, control: any):
   const held = control || {};
   const refused = await AgentRows.read(plan.source, lookups.length
     ? ids.filter((one, i) => ids.indexOf(one) === i) : null,
-  { name: String(held.owner || ''), kind: String(held.ownerKind || 'user'),
+  { name: String(held.owner || ''), kind: String(held.ownerKind || ''),
     realm: String(held.ownerRealm || '') }, function (row: any): boolean {
     return reportOfferNow(row, rows, control);
   });
@@ -3203,15 +3203,16 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
       'this report\'s owner is ' + (owner ? 'of another realm' : 'unknown') +
       '.');
   }
-  // THE POLICY IS ASKED ABOUT A PERSON OF THAT NAME, and an application's
-  // may be somebody's. So an application is not asked about at all.
-  if (String((control && control.ownerKind) || 'user') !== 'user') {
+  // THE POLICY IS ASKED ABOUT A PERSON BY NAME (#3203), so the owner has to
+  // be recorded as one. A kind that is missing is refused as an
+  // application's is: it is never read as a person's.
+  if (String((control && control.ownerKind) || '') !== 'user') {
     log.warn(errorCodes.tag('STS-REPORT-0055') + 'report: ' + plan.source +
-      ' refused; the owner is an application.');
-    log.debug("Leaving reportReadAuthzen(). An application's.");
+      ' refused; the owner is not a person.');
+    log.debug("Leaving reportReadAuthzen(). Not a person's.");
     return refused('STS-REPORT-0055', 'forbidden', 'An AuthZEN search ' +
       'runs as the report\'s owner, who has to be a person of this realm; ' +
-      'this report\'s owner is an application.');
+      'this report\'s owner is not a person.');
   }
   const kind = plan.source === 'authzenSubjects' ? 'subject'
     : (plan.source === 'authzenResources' ? 'resource' : 'action');
@@ -3708,7 +3709,8 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     // policy with the owner as the caller.
     owner: reportActor(job),
     ownerRealm: String(job.ownerRealm || ''),
-    ownerKind: String(job.ownerKind || 'user'),
+    // As the job records it, with no default (#3203).
+    ownerKind: String(job.ownerKind || ''),
     cancelled: function (): boolean {
       const current = stores.getJob(job.id);
       return !!(current && (current.cancelRequested ||

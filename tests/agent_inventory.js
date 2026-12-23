@@ -122,10 +122,11 @@ async function run(t) {
   // Olga owns the first of the two she is named on.
   administration.objectFacts = (caller, _kind, id) => ({ state: [],
     relations: caller.name === 'olga' && id === 'a0' ? ['owner'] : [] });
-  const read = async function (source, name, ids) {
+  const read = async function (source, name, ids, kind) {
     const out = [];
     const refused = await AgentRows.read(source, ids || null,
-      { name: name, kind: 'user', realm: '' }, (one) => {
+      { name: name, kind: kind === undefined ? 'user' : kind,
+        realm: '' }, (one) => {
         out.push(one);
         return true;
       });
@@ -154,6 +155,11 @@ async function run(t) {
     roles = ['ADMIN_READ'];
     t.equal((await read('agents', 'rita')).ids, 'a0,a1,a2,a3,a4',
       '3. with Admin Read, every agent');
+    const unsaid = await read('agents', 'rita', null, '');
+    t.check(unsaid.ids === '' && !!unsaid.refused &&
+      unsaid.refused.code === 'STS-AGENT-0734',
+    '3. an owner whose kind nobody recorded is not read as a person',
+    JSON.stringify(unsaid));
     t.check(AgentRows.resultRefusal(job, who) === null,
       '4. and a report somebody else ran');
     unread = true;
