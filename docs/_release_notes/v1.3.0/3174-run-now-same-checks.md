@@ -19,5 +19,8 @@ use the same checks as the operation a job belongs to:
   certificate of a signing key in use.
 * **A recent sign-in** (`account.recentAuthMinutes`) is asked of a person who
   runs a job by hand. A program's token is not asked.
+* **Certificates on the Root's list.** `revoke-certificate` with `ca` = `root`
+  is a service administrator's act. A realm's own administrator, or a token of
+  that realm, is refused with 403.
 
-The last two apply from 1.2.0; 1.1.x has neither setting.
+The last three apply from 1.2.0.

@@ -575,6 +575,7 @@ row says `disallow`. See [XACML](xacml.md).
 | `deviceBoundRequired` | off | On, an issuance to an application this profile covers waits until the sign-on session is bound to the browser's key. Refused while `authn.deviceBoundSessions` is off (`STS-AUTHN-0461`). |
 | `credProtect` | `none` | The CTAP 2.1 credential protection a registration asks a security key for: `userVerificationOptional`, `userVerificationOptionalWithCredentialIDList` or `userVerificationRequired`. The level the key reports is recorded on the passkey. See [Passkeys → Credential protection on a security key](passkeys.md#credential-protection-on-a-security-key-credprotect). |
 | `enforceCredProtect` | off | On, the browser is asked to enforce `credProtect`, and a key reporting a lower level is refused (`STS-AUTHN-0559`). Needs `credProtect` set (`STS-AUTHN-0560`). |
+| `allowSharedDevices` | off | On, several people may register credentials on one hardware device; off, product mode refuses a second person (`STS-HWTOKEN-0026`). Set in the `default` policy only, for the whole realm. |
 | `recoveryAssurance` | `any` in development, `not-weaker` in product | Whether recovering an account without its passkey restores access at once (`any`), only once a new passkey has signed the person in (`not-weaker`), or only through an administrator and then only that way (`operator-only`) (below). |
 
 **Both portal buttons ask for a discoverable credential by default.** *Create

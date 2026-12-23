@@ -734,6 +734,84 @@ async function ocbSeipd(lib, data, sessionKey) {
                  body.length), body]);
 }
 
+// One DER element.
+function derElement(tag, parts) {
+  log.debug("Entering derElement().");
+  const body = Buffer.concat(parts);
+  let length = Buffer.from([body.length]);
+  if (body.length > 127) {
+    let hex = body.length.toString(16);
+    hex = hex.length % 2 ? '0' + hex : hex;
+    const octets = Buffer.from(hex, 'hex');
+    length = Buffer.concat([Buffer.from([0x80 | octets.length]), octets]);
+  }
+  log.debug("Leaving derElement().");
+  return Buffer.concat([Buffer.from([tag]), length, body]);
+}
+
+// A SubjectPublicKeyInfo of an algorithm identifier's parts and a key.
+function derSpki(algorithm, key) {
+  log.debug("Entering derSpki().");
+  log.debug("Leaving derSpki().");
+  return derElement(0x30, [derElement(0x30, algorithm),
+    derElement(0x03, [Buffer.from([0]), key])]);
+}
+
+const OID_RSA = Buffer.from('06092a864886f70d010101', 'hex');
+const OID_EC = Buffer.from('06072a8648ce3d0201', 'hex');
+const OID_ED25519 = Buffer.from('06032b6570', 'hex');
+const OID_X25519 = Buffer.from('06032b656e', 'hex');
+
+/**
+ * The public key of the primary key and of each subkey as a
+ * SubjectPublicKeyInfo, for comparison with a certificate's: a card's
+ * attestation (#3148) is a certificate over the bare key, and an OpenPGP
+ * fingerprint also covers a creation date the card's owner can change.
+ *
+ * @param key - a key `readPublicKey()` answered
+ * @returns `[{ fingerprint, primary, spki }]`; `spki` null for an algorithm
+ *   no card attests
+ */
+function publicKeysOf(key) {
+  log.debug("Entering publicKeysOf().");
+  const lib = openpgp();
+  const positive = function (bytes) {
+    log.debug("Entering positive().");
+    let n = Buffer.from(bytes);
+    while (n.length > 1 && n[0] === 0) {
+      n = n.subarray(1);
+    }
+    log.debug("Leaving positive().");
+    return derElement(0x02, n[0] & 0x80 ? [Buffer.from([0]), n] : [n]);
+  };
+  const out = [key].concat(key.subkeys).map(function (one) {
+    const packet = one.keyPacket;
+    const params = packet.publicParams || {};
+    const name = lib.enums.read(lib.enums.publicKey, packet.algorithm);
+    const curve = params.oid && params.oid.getName ? params.oid.getName()
+                                                   : '';
+    let spki = null;
+    if (/^rsa/.test(name)) {
+      spki = derSpki([OID_RSA, Buffer.from([5, 0])], derElement(0x30, [
+        positive(params.n), positive(params.e)]));
+    } else if (name === 'ed25519') {
+      spki = derSpki([OID_ED25519], Buffer.from(params.A));
+    } else if (name === 'x25519') {
+      spki = derSpki([OID_X25519], Buffer.from(params.A));
+    } else if (/^(ed|curve)25519Legacy$/.test(curve) && params.Q[0] === 0x40) {
+      spki = derSpki([curve === 'ed25519Legacy' ? OID_ED25519 : OID_X25519],
+                     Buffer.from(params.Q).subarray(1));
+    } else if ((name === 'ecdsa' || name === 'ecdh') && params.Q[0] === 4) {
+      spki = derSpki([OID_EC, derElement(0x06, [Buffer.from(params.oid.oid)])],
+                     Buffer.from(params.Q));
+    }
+    return { fingerprint: one.getFingerprint().toLowerCase(),
+             primary: one === key, spki: spki };
+  });
+  log.debug("Leaving publicKeysOf(). " + out.length);
+  return out;
+}
+
 module.exports = {
   MIN_RSA_BITS: MIN_RSA_BITS,
   config: config,
@@ -742,6 +820,7 @@ module.exports = {
   describeKey: describeKey,
   armor: armor,
   binaryOf: binaryOf,
+  publicKeysOf: publicKeysOf,
   verifyCleartext: verifyCleartext,
   advertisesSeipdV2: advertisesSeipdV2,
   encryptTo: encryptTo

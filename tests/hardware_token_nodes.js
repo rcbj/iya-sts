@@ -24,6 +24,8 @@
 //   E  each node makes a record of its own for one device: a report here
 //      retires what is on both
 //   F  CONCURRENCY: twenty tokens written at both nodes at once
+//   G  a device another person registered at the other node a moment ago is
+//      refused here (#3168), and one this person holds is not
 //
 // What one process does is `hardware_tokens.js`'s.
 // ===========================================================================
@@ -34,7 +36,7 @@ const log = require('bunyan').createLogger({ name: 'hardware_token_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'hardware_tokens.register';
-const ASSERTIONS = 14;
+const ASSERTIONS = 17;
 const RUN = Date.now().toString(36);
 const WHO = 'htn-carol-' + RUN;
 
@@ -323,6 +325,58 @@ async function body(t, node) {
           short.slice(0, 2).map(function (key) {
             return refs(node.stored(HANDLE, key)) + ' / ' + refs(here(key));
           }).join('; '));
+
+  // G. The lock's catch-up is when this node hears of the other's write.
+  const DAVE = 'htn-dave-' + RUN;
+  ldap.createUser(DAVE, { invent: false, attributes: { cn: 'Dave Test',
+    givenName: 'Dave', sn: 'Test', mail: DAVE + '@example.com' } });
+  const seven = await make('g-' + RUN);
+  const row = node.stored(HANDLE, seven);
+  const hears = function (key, ref) {
+    log.debug("Entering hears().");
+    const order = [];
+    const made = new Cls(Object.assign(Cls.defaultDeps(), {
+      refusesSharing: function () {
+        return true;
+      },
+      loadLock: function () {
+        return { acquire: async function () {
+          order.push('claimed');
+          node.write(HANDLE, key, Object.assign(copy(row), {
+            serial: key.split('/')[1] }));
+          await node.arrives(HANDLE, key);
+          return { ok: true };
+        }, release: async function () {
+          order.push('released');
+        } };
+      } }));
+    log.debug("Leaving hears().");
+    return async function (name) {
+      const out = await made.underDevice({ username: name,
+        vendor: 'Example Keys', serial: key.split('/')[1] }, function () {
+        order.push('ran');
+        return made.recordAttested({ username: name, vendor: 'Example Keys',
+          serial: key.split('/')[1], credential: { kind: 'hotp', ref: ref },
+          evidence: { source: 'pskc-import' } });
+      });
+      return require('../common/error_codes').codeOf(out) + ' ' +
+        order.splice(0).join(',');
+    };
+  };
+  // Known here with nothing on it, so the store has the row to write over.
+  await make('g2-' + RUN);
+  tokens.forgetCredential('hotp', 'g2-' + RUN + '-1');
+  await node.minted.flush();
+  const late = hears('example-keys/g2-' + RUN, 'daves');
+  t.equal(await late(DAVE), 'STS-HWTOKEN-0026 claimed,released',
+          'G. A DEVICE REGISTERED AT THE OTHER NODE A MOMENT AGO is refused ' +
+          'to another person here, and nothing is written');
+  t.equal((await late(WHO)).replace(/^\S* /, ''), 'claimed,ran,released',
+          'G. and the person who holds it registers on it');
+  await node.minted.flush();
+  t.equal(refs(node.stored(HANDLE, 'example-keys/g2-' + RUN)),
+          ['daves', 'g-' + RUN + '-1'].join(','),
+          'G. the store holds what that person has on it, and no more');
   log.debug("Leaving body().");
 }
 

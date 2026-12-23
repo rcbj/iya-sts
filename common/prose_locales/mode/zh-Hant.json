@@ -1571,6 +1571,18 @@
     "en": "928ac21f7148b553",
     "text": "此類節點會拒絕使用通行密鑰、用戶端憑證或匯入的驗證碼權杖進行登入和註冊，直到再次讀取其他節點的變更 (STS-HWTOKEN-0019)。無法讀取的已封鎖裝置清單在兩種模式下都會導致拒絕。"
   },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "一個硬體裝置只存放一個人的憑證"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "多人可以在同一個安全金鑰或智慧卡上註冊憑證。"
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "證明中提供序號的裝置，在存有他人憑證期間會拒絕第二個人（STS-HWTOKEN-0026），除非 realm 的預設通行密鑰政策中開啟了 allowSharedDevices。先前已由多人共用的裝置可繼續為他們運作，但不接受新的持有人。"
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "裝置憑證請求中的 TPM 金鑰證明必須是新的"

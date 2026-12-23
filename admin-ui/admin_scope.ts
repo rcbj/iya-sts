@@ -62,6 +62,7 @@
 import helpers = require('../common/helpers');
 import config = require('../common/config');
 import InstanceSlot = require('../common/instance_slot');
+import SecurityOperations = require('../common/security_operations');
 
 // What a gate state is, as far as this file reads one: `gateStateFor()`'s
 // answer in `admin-core/admin_views.ts`.
@@ -255,6 +256,14 @@ class AdminScope {
           log.debug("Leaving the PKI action rule. The Root.");
           return 'Replacing the service Root re-certifies every realm\'s ' +
                  'branch, so it is a service administrator\'s act.';
+        }
+        // Whatever scope it names: a serial on the Root's list is the
+        // service's to revoke (rcbj on #3174).
+        if (action === 'revoke-certificate' &&
+            String((body && body.ca) || '').trim() === 'root') {
+          log.debug("Leaving the PKI action rule. The Root's list.");
+          return 'Revoking a certificate on the Root\'s list reaches past ' +
+                 'one realm, so it is a service administrator\'s act.';
         }
         if (scope.charAt(0) === '*') {
           log.debug("Leaving the PKI action rule. A service branch.");
@@ -475,12 +484,11 @@ class AdminScope {
     return hit;
   }
 
-  // Every setting a body names that a realm administrator may not write: the
-  // `key` of a `set` or `reset`, and every field of a `set-many` that is a
-  // setting's key.
+  // Every setting a body names that a realm administrator may not write, by
+  // any name `SecurityOperations.settingsNamedIn()` reads (#3175).
   /**
    * Lists every setting a request body names that a realm administrator may not
-   * write: the `key` of a `set` or `reset`, and every field of a `set-many`.
+   * write, set or reset.
    *
    * @param body - the parsed body of a console or API write
    * @returns the service-only keys it names
@@ -498,10 +506,7 @@ class AdminScope {
       }
       log.debug("Leaving add().");
     };
-    Object.keys(body || {}).forEach(add);
-    if (body && typeof body.key === 'string') {
-      add(body.key.trim());
-    }
+    SecurityOperations.settingsNamedIn(body).forEach(add);
     log.debug("Leaving AdminScope.serviceSettingsIn(). " + named.length + ".");
     return named;
   }

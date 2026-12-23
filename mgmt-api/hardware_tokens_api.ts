@@ -851,8 +851,11 @@ class HardwareTokensApi {
             description: 'A serial, matched exactly, or a username for ' +
                          'that person\'s tokens; empty for every token.' },
           { name: 'status', in: 'query', required: false,
-            schema: { type: 'string', enum: ['', 'active', 'lost'] },
-            description: '`active` or `lost`; empty for both.' },
+            schema: { type: 'string', enum: ['', 'active', 'lost',
+                                             'shared'] },
+            description: '`active` or `lost`, or `shared` for the devices ' +
+                         'more than one person has a credential on (#3168); ' +
+                         'empty for every token.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page; a page past the end answers the ' +
