@@ -4575,6 +4575,28 @@ realm's policy may use it), the request in `agent_verdicts.ts`, and for a rule
 its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
 `tests/agent_verdicts.js` asks through the doors.
 
+### The never list, the classes and the pause rules (section 23)
+
+* **THE NEVER LIST IS THE BOUNDARY'S** (`forbidden`, STS-AGENT-0710), so no
+  policy an administrator writes lifts it. The fact is what the realm and
+  EVERY agent of the chain forbid. It is asked before the approval, so nobody
+  is asked to approve what would be refused.
+* **WHICH CLASS RUNS ALONE IS THE REALM'S POLICY'S** (`agent_class_rule.ts`,
+  the parameter `runsAlone`). The classes of an operation are a fact: the
+  realm's, the agent's and each delegation's, and one the realm gave none is
+  `unclassified`. Every class given has to run alone, so an agent's own can
+  only be stricter. The refusal carries `class-approval` in an obligation,
+  which `agent_tool_policy.ts` reads as "ask a person".
+* **A STORED POLICY FROM BEFORE THE RULE** is found by the rule's id
+  (`heldBy()`), and the built-in rule is asked beside it. Both have to permit.
+* **`continue` IS THE SCHEDULER'S QUESTION**: may this agent go on, given its
+  pause rules. `common/agent_watch.ts` asks it once for each consequence,
+  quarantine first, and the word that came back names the rule.
+* **The accountability record, a deputy, a review and a drill are asked of
+  `access-control`** (`agent_admin_rules.ts`). A deputy counts as the owner
+  only where the state says the owner cannot act: the code gathers both and
+  the policy joins them.
+
 ### The realm's policy
 
 **IT IS SEEDED AND NOT BUILT IN, unlike the other four.** Their absence means

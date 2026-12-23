@@ -131,3 +131,16 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**An agent has somebody who answers for it and something that stops it.** The
+sponsor is one enabled person, and when that person leaves, their manager is
+asked to take over. An owner names a deputy for the time they cannot act. The
+realm and the owner list what an agent may never do, which no approval lifts,
+and **an operation nobody classified needs a person's approval**: list the
+operations your agents may do alone in `agents.operationClasses`. An agent can
+be put in quarantine, stopped by rules of its own, reviewed at an interval and
+put through a shutdown drill. Two report sources list the agents and their live
+delegations, one named person signs the accountability record, and an agent's
+history can be exported as a signed chain, which is off unless it is switched
+on. [Governance of agents](agent-governance.md) says which of these follow a
+published source.
