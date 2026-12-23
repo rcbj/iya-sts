@@ -57,6 +57,7 @@ enum Due {
     Compromised(Json),
     ChangeRequired(Json),
     Recovery(Json),
+    Certificate(Json),
     Grant(Box<EndedGrant>),
     ApplicationRemoved {
         identifier: String,

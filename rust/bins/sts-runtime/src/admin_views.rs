@@ -1850,7 +1850,10 @@ impl Views {
                 ) == key
             })
             .map(|r| {
-                person_sessions::token_view(r, self.token_state(r, now_ms))
+                person_sessions::token_view(
+                    r,
+                    self.issued.token_state(r, now_ms),
+                )
             })
             .collect();
         let at = |r: &Json| r["issuedAt"].as_f64().unwrap_or(0.0);
