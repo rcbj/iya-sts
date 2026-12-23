@@ -835,13 +835,10 @@ async fn every_declared_store_does_what_it_declares() {
     stack.stop().await;
 }
 
-/// The same at a second node of the cluster, on the PostgreSQL store that
-/// `STS_TEST_NODES_DATABASE_URL` names (unset: this says so and passes): a
-/// database of this test's own, built from `postgres/schema.sql`.
+/// The same at a second node of the cluster, on PostgreSQL.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_revocation_whose_request_failed_stands_at_another_node() {
-    let Ok(url) = std::env::var("STS_TEST_NODES_DATABASE_URL") else {
-        eprintln!("STS_TEST_NODES_DATABASE_URL is not set: not checked");
+    let Some(url) = sts_guards::databases::Database::Services.address() else {
         return;
     };
     let drawn = sts_crypto::random::random_bytes(8).unwrap();

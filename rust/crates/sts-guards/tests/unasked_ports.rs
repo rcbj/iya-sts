@@ -650,6 +650,74 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
+        "crates/sts-logout/src/wiring.rs|clear_sign_out",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|delete_pre_authorized_code",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|disown",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|dispatch",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|find",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|kerberos_realm_of",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_addresses_for",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|logout_targets_for",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|on_expiry",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|plan",
+        "set as the authorization server is made, before any request; without it a session that ends has nobody to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|pre_authorized_codes",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|realm",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|rows_for_subject",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|sign_ins_awaiting_collection",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|sign_out",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|signed_out_at",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|withdraw_sign_in",
+        "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
+    ),
+    (
         "crates/sts-registers/src/applications/mod.rs|sources",
         "each register of the runtime is given its value sources as it is built",
     ),

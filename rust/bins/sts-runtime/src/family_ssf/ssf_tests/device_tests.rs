@@ -5,6 +5,7 @@
 //! answers, what its receivers hear, whose device a sign-in was made from,
 //! and that two nodes keep one register.
 
+use sts_guards::databases::Database;
 use sts_tls::{ConnectionFacts, TlsFacts};
 
 use super::change_tests::{hears_all, until};
@@ -12,9 +13,9 @@ use super::claim_tests::Browser;
 use super::role_tests::PATIENCE;
 use super::*;
 
-const NODE_DATABASES: [(&str, &str); 2] = [
-    ("postgres", "STS_TEST_SSF_DATABASE_URL"),
-    ("mariadb", "STS_TEST_MARIADB_URL"),
+const NODE_DATABASES: [(&str, Database); 2] = [
+    ("postgres", Database::Services),
+    ("mariadb", Database::Mariadb),
 ];
 
 /// A client's own certificate, and its DER.
@@ -267,14 +268,9 @@ async fn a_sign_in_is_known_by_the_devices_certificate() {
 }
 
 /// Two nodes of one cluster on each database that is named (unset: this
-/// says so and passes, unless `STS_TEST_REQUIRE_DATABASES` is set).
-async fn on_two_nodes(kind: &str, variable: &str, units: bool) {
-    let Ok(url) = std::env::var(variable) else {
-        assert!(
-            std::env::var("STS_TEST_REQUIRE_DATABASES").is_err(),
-            "{variable} is required"
-        );
-        eprintln!("{variable} is not set: not checked");
+/// says so and passes, unless the run requires its databases).
+async fn on_two_nodes(kind: &str, database: Database, units: bool) {
+    let Some(url) = database.address() else {
         return;
     };
     let run = sts_crypto::random::random_uuid().unwrap();
@@ -378,9 +374,9 @@ async fn on_two_nodes(kind: &str, variable: &str, units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_nodes_keep_one_register() {
-    for (kind, variable) in NODE_DATABASES {
+    for (kind, database) in NODE_DATABASES {
         for units in [false, true] {
-            on_two_nodes(kind, variable, units).await;
+            on_two_nodes(kind, database, units).await;
         }
     }
 }
