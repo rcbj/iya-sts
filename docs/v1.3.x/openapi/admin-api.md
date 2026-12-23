@@ -39,7 +39,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 | [Custom claims](admin-api-custom-claims.html) | 9 | What to add to every access token and ID Token issued from now on. The assertions are next door, under Custom SAML attributes. |
 | [Delegation](admin-api-delegation.html) | 17 |  |
 | [Devices](admin-api-devices.html) | 12 |  |
-| [Directory](admin-api-directory.html) | 95 |  |
+| [Directory](admin-api-directory.html) | 96 |  |
 | [EST](admin-api-est.html) | 6 |  |
 | [Federation](admin-api-federation.html) | 24 |  |
 | [GNAP](admin-api-gnap.html) | 4 | The Grant Negotiation and Authorization Protocol (RFC 9635) and its resource server connections (RFC 9767): the authorization server of this realm, what the applications using it have done, and the two things an operator does to its state by hand. |
@@ -58,7 +58,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 | [Ownership](admin-api-ownership.html) | 2 |  |
 | [PKI](admin-api-pki.html) | 36 |  |
 | [Persistence](admin-api-persistence.html) | 1 |  |
-| [Policies](admin-api-policies.html) | 27 | The rules this realm holds a credential to — the password policy first: its minimum length, how many previous passwords may not be reused, and the symbol, uppercase and digit rules, stored as `cn=default,ou=passwordPolicies` in the directory and ENFORCED IN PRODUCT MODE at every door that sets a password. Not the XACML policy repository, which is under XACML. |
+| [Policies](admin-api-policies.html) | 29 | The rules this realm holds a credential to — the password policy first: its minimum length, how many previous passwords may not be reused, and the symbol, uppercase and digit rules, stored as `cn=default,ou=passwordPolicies` in the directory and ENFORCED IN PRODUCT MODE at every door that sets a password. Not the XACML policy repository, which is under XACML. |
 | [RISC](admin-api-risc.html) | 5 |  |
 | [Recovery codes](admin-api-recovery-codes.html) | 1 |  |
 | [Risk](admin-api-risk.html) | 10 |  |

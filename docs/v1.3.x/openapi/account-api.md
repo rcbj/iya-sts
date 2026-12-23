@@ -1629,7 +1629,7 @@ The door of the portal's `POST /portal/activate`.
 
 **Approval tasks waiting for you**
 
-One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the payment, the payee, the amount and what the token would allow. Twenty rows. The query does not name a person.
+One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the operation, the resource, its details, the payee and the amount of a payment, and what the token would allow. Twenty rows. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-approvals`.
 
@@ -1664,17 +1664,48 @@ Scope: `account:manage`.
 | `rows[].audiences` | list |  |  |
 | `rows[].audiences[]` | string |  |  |
 | `rows[].currency` | string |  |  |
+| `rows[].details` | list |  | What else the agent said about it, exactly as sent. |
+| `rows[].details[].name` | string | yes |  |
+| `rows[].details[].value` | string | yes |  |
 | `rows[].expiresAt` | string |  |  |
 | `rows[].id` | string |  |  |
-| `rows[].payee` | string |  |  |
-| `rows[].paymentId` | string |  |  |
+| `rows[].operation` | string |  | What the agent wants to do. |
+| `rows[].payee` | string |  | Only a payment has a payee, an amount and a currency. |
 | `rows[].relationshipId` | string |  | The delegation the agent acts on. |
+| `rows[].repeat` | object |  | What a person who approves this may let the agent repeat. Absent where the agent's policy allows none. |
+| `rows[].repeat.choose` | boolean | yes | Whether the person may choose fewer of either. |
+| `rows[].repeat.days` | integer | yes | The longest it may last, in days. |
+| `rows[].repeat.runs` | integer | yes | The most runs, this one included. |
+| `rows[].resource` | string |  | What it wants to do it to. |
 | `rows[].risk` | string |  |  |
 | `rows[].scopes` | list |  |  |
 | `rows[].scopes[]` | string |  |  |
 | `rows[].sessionId` | string |  | The agent's execution session. |
 | `rows[].state` | one of `pending`, `approved` |  | `approved` is an approval the agent has not used yet, which can be withdrawn. |
 | `rows[].subject` | string |  | Whom the agent acts for, as the delegation names them. |
+| `rows[].transactionId` | string |  | The agent's own id for the transaction. |
+| `standing` | list |  | The standing approvals that are still good, newest first, at most fifty. |
+| `standing[]` | object |  | Something this person let an agent repeat, or that an agent may repeat for them. |
+| `standing[].agentId` | string | yes |  |
+| `standing[].agentName` | string | yes |  |
+| `standing[].at` | string | yes |  |
+| `standing[].audiences` | list | yes |  |
+| `standing[].audiences[]` | string |  |  |
+| `standing[].chosenBy` | string | yes |  |
+| `standing[].endsAt` | string | yes |  |
+| `standing[].id` | string | yes |  |
+| `standing[].limits` | list | yes |  |
+| `standing[].limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing[].limits[].name` | string | yes |  |
+| `standing[].limits[].value` | string | yes |  |
+| `standing[].maxRuns` | integer | yes |  |
+| `standing[].operation` | string | yes |  |
+| `standing[].relationshipId` | string | yes |  |
+| `standing[].resource` | string | yes |  |
+| `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing[].scopes` | list | yes |  |
+| `standing[].scopes[]` | string |  |  |
+| `standingTotal` | integer |  | How many there are. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 
@@ -1734,9 +1765,9 @@ Scope: `account:manage`.
 
 `answerAgentApproval`
 
-**Approves or denies one agent transaction**
+**Approves or denies one agent transaction, or revokes a standing approval**
 
-`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval. The first answer counts, and an agent's own token is refused.
+`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval, with whatever was let repeat by it. `standing` on an `approve` lets the agent repeat the same activity, where the request's `repeat` offers it: every detail stays fixed unless `limits` says otherwise. `revoke` takes the id of a standing approval and needs no recent sign-in. The first answer counts, and an agent's own token is refused.
 
 The door of the portal's `POST /portal/agent-approvals`.
 
@@ -1754,8 +1785,13 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `action` | one of `approve`, `deny` | yes |  |
-| `id` | string | yes | The request's id. |
+| `action` | one of `approve`, `deny`, `revoke` | yes |  |
+| `days` | string |  | For how many days, where the person may choose. Left out, the policy's. |
+| `id` | string | yes | The request's id, or the standing approval's. |
+| `limits` | list, or string |  |  |
+| `limits[]` | string |  |  |
+| `runs` | string |  | How many runs, this one included, where the person may choose. Left out, the policy's. |
+| `standing` | one of `yes` |  | With `approve`: let the agent repeat it. |
 
 **200**: Recorded.
 
@@ -2126,7 +2162,7 @@ Scope: `account:manage`.
 
 **One of your delegations**
 
-The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist.
+The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist. No id is an empty page.
 
 The door of the portal's `GET /portal/agent-delegations/delegation`.
 
@@ -2136,15 +2172,15 @@ Scope: `account:manage`.
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
-| `id` | query | string | yes | The delegation id from the list. |
+| `id` | query | string |  | The delegation id from the list. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
 | `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
 
-**200**: The delegation.
+**200**: The delegation, or an empty page when no id was named.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `delegation` | object | yes | One of your delegations to an agent, or one the agent passed on. |
+| `delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `delegation.agentName` | string | yes | The agent's registered name, or empty. |
 | `delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |
@@ -2330,7 +2366,7 @@ Scope: `account:manage`.
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `view` | object | yes |  |
-| `view.delegation` | object | yes | One of your delegations to an agent, or one the agent passed on. |
+| `view.delegation` | object, or null | yes | One of your delegations to an agent, or one the agent passed on. |
 | `view.delegation.agent` | string | yes | The agent that receives it, as `urn:uuid:` and its id. |
 | `view.delegation.agentName` | string | yes | The agent's registered name, or empty. |
 | `view.delegation.approval` | one of `none`, `ciba`, `webauthn` | yes |  |

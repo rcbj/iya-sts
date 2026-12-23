@@ -98,7 +98,7 @@
 // here.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import realms = require('./realms');
 import AgentDelegationIndex = require('./agent_delegation_index');
@@ -1820,7 +1820,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.save().");
     this.seq += 1;
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const row = this.rowOf(who, shaped, parent, id);
     this.pushHistory(row, 'grant', '', 'active', by);
     this.makeRoom(id);

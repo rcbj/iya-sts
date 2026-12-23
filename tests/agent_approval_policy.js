@@ -100,7 +100,8 @@ function inRealm(t) {
   const given = name(id, 'monthly');
   t.check(given.ok === true && policy.forAgent(id).maxRuns === RUNS,
     'C. an agent has the policy it names', JSON.stringify(given));
-  const offer = standing.offer(id);
+  // An approval names its agent so.
+  const offer = standing.offer('urn:uuid:' + id);
   t.check(offer && offer.days === DAYS && offer.runs === RUNS,
     'C. and its limits are what a person is offered', JSON.stringify(offer));
   refused(t, name(id, 'weekly'), 'STS-AGENT-0513',
@@ -108,7 +109,9 @@ function inRealm(t) {
   t.equal(agents.approvalPolicyOf(id), 'monthly', 'C. and keeps its own');
   policy.save('default', fields({ maxRuns: RUNS + 1 }));
   policy.reset('monthly');
-  t.check(policy.forAgent(id) === null && !standing.offer(id),
+  t.check(policy.forAgent(id) === null &&
+    policy.forAgent('urn:uuid:' + id) === null &&
+    !standing.offer('urn:uuid:' + id),
     'C. deleted, the agent has none, and not the default one',
     JSON.stringify(policy.forAgent(id)));
   t.check(name(id, 'default').ok === true &&
@@ -135,6 +138,8 @@ function inRealm(t) {
 
   refused(t, name(id, 'default', { name: 'alice', steward: true }),
     'STS-AGENT-0514', 'E. the agent\'s owner does not name its policy');
+  refused(t, name(id, 'default', { name: 'urn:uuid:' + agentOf('caller') }),
+    'STS-AGENT-0514', 'E. nor does an agent');
   const change = function (action) {
     return security.PATHS.indexOf('/admin/agents') >= 0 &&
       security.classify({ method: 'POST', path: '/admin/agents',
