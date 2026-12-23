@@ -135,6 +135,8 @@ function inRealm(t) {
 
   refused(t, name(id, 'default', { name: 'alice', steward: true }),
     'STS-AGENT-0514', 'E. the agent\'s owner does not name its policy');
+  refused(t, name(id, 'default', { name: 'urn:uuid:' + agentOf('caller') }),
+    'STS-AGENT-0514', 'E. nor does an agent');
   const change = function (action) {
     return security.PATHS.indexOf('/admin/agents') >= 0 &&
       security.classify({ method: 'POST', path: '/admin/agents',
