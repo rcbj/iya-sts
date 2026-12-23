@@ -67,11 +67,10 @@ and anything outside its limits asks the person again.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
-agents of one person on one host, restore them, and offer a workload-evidence
-link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
-`/admin-api/agent-evidence`. A hold takes effect in every process and on
-every node as soon as it is answered, and is kept across a restart in
-product mode.
+agents of one person on one host and restore them through
+`/admin-api/agent-hosts` and `/admin-api/agent-holds`. A hold takes effect in
+every process and on every node as soon as it is answered, and is kept across
+a restart in product mode.
 
 A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
@@ -86,6 +85,12 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+**An agent's owner or operator records workload evidence from a mailed link.**
+`POST /admin-api/agent-evidence/offer` mails a link to the address the
+directory holds. The person signs in to the portal at
+`/portal/agent-evidence` and writes the evidence, and the service stores its
+digest as `attestWorkload` does. The link works once, for fifteen minutes.
 
 An agent's token is issued in an execution session, which a request can name
 and an administrator can end. Ending it, revoking its delegation or suspending
@@ -106,6 +111,16 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+
+**The same policy decides an agent's tokens**, with one built into the service
+that holds an agent to its delegation: every issue, renewal and use, in every
+grant, GNAP and WS-Trust. A hold, a denial by the policy, a HIGH risk or a
+sponsor who is disabled stops a token the agent already has, and it is good
+again once that ends. An agent's own client credentials token is decided too,
+and its client has to be on an agent host. **A delegation that lists no
+operations is issued no token.** A resource in a delegation covers the
+addresses beneath it, and an empty list covers nothing. An approval counts for
+the one operation and resource that was approved.
 
 A restriction hold covers every agent of one person on one host. An owner or
 an operator of the host may place and restore it without being an

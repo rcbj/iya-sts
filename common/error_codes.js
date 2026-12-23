@@ -25957,7 +25957,7 @@ const CODES = [
   { code: 'STS-AGENT-0113',
     summary: 'A workload grant was refused because the requested scope ' +
       'is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0120',
     summary: 'An authorization was denied because a capability was ' +
       'treated as a grant. A capability is a description (#3028).',
@@ -26221,12 +26221,14 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0261',
     summary: 'Name the workload-evidence digest (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0262',
     summary: 'Name the person the link is for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0263',
-    summary: 'The link goes to the owner, an operator, or (#3028).',
+    summary: 'A workload-evidence link was asked for somebody who is not ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0264',
     summary: 'The address is not taken from the request (#3028).',
@@ -26236,7 +26238,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0266',
     summary: 'That workload-evidence link has no token to reveal (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0267',
     summary: 'Name the link (#3028).',
     spec: '' },
@@ -26251,7 +26253,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0271',
     summary: 'Submit the evidence text (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0272',
     summary: 'That workload-evidence link was already used (#3028).',
     spec: '' },
@@ -26260,19 +26262,19 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0274',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0275',
     summary: 'Name the relationship (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0276',
     summary: 'The relationship is not live (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0277',
     summary: 'The requested scope is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0278',
     summary: 'The requested audience is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0279',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26284,7 +26286,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0282',
     summary: 'Name the agent the grant is for (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0283',
     summary: 'Name the client credential (#3028).',
     spec: '' },
@@ -26296,7 +26298,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0286',
     summary: 'The named agent is not the delegate (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0287',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26305,7 +26307,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0289',
     summary: 'The delegate is not an agent (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0300',
     summary: 'The workload-evidence link could not be mailed (#3028).',
     spec: '' },
@@ -26337,7 +26339,7 @@ const CODES = [
   { code: 'STS-AGENT-0314',
     summary: 'A workload-evidence link named an agent this realm\'s ' +
       'register does not hold (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0330',
     summary: 'The delegation register could not be read, so a delegation ' +
       'was refused (#3028).',
@@ -26490,6 +26492,29 @@ const CODES = [
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0417',
+    summary: 'An agent marked as compromised asked for a token, or used one ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0418',
+    summary: 'A request for an agent named a value no delegation can list: ' +
+      'an address with a dot segment or an escaped slash, or a value with a ' +
+      'control character (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0419',
+    summary: 'An agent was refused because the sponsor of it, or of a ' +
+      'delegation it acts on, is disabled, gone or could not be read ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0420',
+    summary: 'An agent was refused a token, a renewal or the use of a token ' +
+      'because a delegation of its chain lists no operations (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0421',
+    summary: 'A delegation was refused, or an agent was refused on one, ' +
+      'because one of its lists has more than 64 values or a value longer ' +
+      'than 1024 characters (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
@@ -26734,6 +26759,19 @@ const CODES = [
     summary: 'A caller who is not a security administrator asked to name ' +
       'an agent\'s approval policy (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0530',
+    summary: 'A workload-evidence offer carried the evidence, which only ' +
+      'the person it is sent to can say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0531',
+    summary: 'A workload-evidence link named an agent with no SPIFFE ' +
+      'credential that is not revoked (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0532',
+    summary: 'The person a workload-evidence link was sent to is no longer ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
+      spec: '' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
       'has (#3028).',

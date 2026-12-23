@@ -183,6 +183,69 @@ function editPolicy(k, params, options) {
   log.debug('Leaving editPolicy().');
 }
 
+// A token exchange by the agent's own client, for its owner. `method` is the
+// server's; the default leaves out what the token endpoint adds around it.
+function exchange(w, over, method) {
+  log.debug('Entering exchange().');
+  const oauth2 = require('../../oauth-oidc/oauth2');
+  const server = new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps());
+  log.debug('Leaving exchange().');
+  return server[method || 'projectTokenExchange'](Object.assign({
+    grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
+    clientId: w.agent.client, ownSubject: true,
+    subject: { sub: w.owner.name, username: w.owner.name,
+               jti: 'jti-' + Math.random() },
+    scope: 'openid', audiences: [RESOURCE],
+    resources: [RESOURCE] }, over || {}));
+}
+
+// The doors that issue on a delegation, each answering the code it refused
+// with, or '' for a token.
+function doorsOf(w) {
+  log.debug('Entering doorsOf().');
+  const renewal = require('../../oauth-oidc/agent_renewal');
+  const gnap = require('../../gnap/gnap_grants');
+  const wst = require('../../ws-trust/wstrust');
+  const app = require('../../common/applications').get(w.agent.client);
+  const claims = { agentId: w.agent.urn, relationshipId: w.relationship,
+                   sessionId: w.session };
+  const out = {
+    'token exchange': async function () {
+      const got = await exchange(w);
+      return got.refused ? got.code : '';
+    },
+    'GNAP': async function () {
+      const got = new gnap.GnapGrants(gnap.GnapGrants.defaultDeps())
+        .projectDerived({ client: { identifier: w.agent.client,
+          instanceId: w.agent.client } }, app,
+        { sub: w.owner.name, username: w.owner.name,
+          jti: 'jti-' + Math.random() },
+        [{ access: [{ type: 'api', actions: ['openid'],
+                      locations: [RESOURCE] }] }], {}, '');
+      return got.ok ? '' : got.code;
+    },
+    'WS-Trust': async function () {
+      const got = new wst.WsTrust(wst.WsTrust.defaultDeps())
+        .projectDelegation({ subject: w.owner.name, delegation: {
+          element: 'ActAs', requester: w.agent.client } },
+        RESOURCE, 'urn:ietf:params:oauth:token-type:jwt');
+      return got.ok ? '' : got.errorCode;
+    },
+    'refresh': async function () {
+      const got = renewal.refusal(Object.assign({ renews: {
+        scopes: ['openid'], targets: [RESOURCE] } }, claims),
+      [w.agent.client]);
+      return got ? got.code : '';
+    },
+    'use': async function () {
+      return renewal.ended(Object.assign({ scope: 'openid',
+        aud: RESOURCE, sts_agent: w.agent.urn }, claims)) || '';
+    }
+  };
+  log.debug('Leaving doorsOf().');
+  return out;
+}
+
 module.exports = {
   RESOURCE: RESOURCE,
   registers: registers,
@@ -195,5 +258,7 @@ module.exports = {
   session: session,
   ready: ready,
   ask: ask,
+  exchange: exchange,
+  doorsOf: doorsOf,
   editPolicy: editPolicy
 };

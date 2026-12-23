@@ -1059,7 +1059,7 @@ async function cascades() {
   const childBody = { delegator: 'urn:uuid:' + id,
     delegate: 'urn:uuid:' + below, sponsor: sponsor, parent: parent,
     scopes: ['agt.read'], audiences: ['https://agt.example.com'],
-    resources: ['https://agt.example.com'],
+    resources: ['https://agt.example.com'], operations: ['read'],
     expiresAt: '2098-01-01T00:00:00Z', depth: 1 };
   const child = (await kit.admin(site(), '/agent-delegations/grant',
     childBody)).relationship.id;

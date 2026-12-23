@@ -188,6 +188,8 @@ function waiting(env, query) {
     env: env,
     ensureIndex: async function () { return false; },
     refused: function () {},
+    // A poll armed here answers three seconds on, in whichever test runs then.
+    refusal: function (_key, _params, english) { return english; },
     showView: function () {},
     send: async function () { return { status: HttpStatus.OK, json: {} }; }
   });

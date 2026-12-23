@@ -8,9 +8,8 @@
 // ===========================================================================
 // WHAT AN RFC 8693 EXCHANGE HANDS TO THE APPROVAL (#3028, section 12).
 //
-// projectTokenExchange and the approval engine are the real ones. The
-// register, the host, the projection, the risk facts and the directory are
-// stubs, so that this file is about the seam between the two.
+// The token endpoint's projection, the approval engine, the registers and
+// the policies are the real ones.
 //
 //   A  the transaction is the request's detail, and no claim of the subject
 //      token is one
@@ -23,111 +22,23 @@
 
 delete process.env.CONFIG_FILE;
 
-const oauth2 = require('../oauth-oidc/oauth2');
-const hosts = require('../common/agent_hosts');
-const exchange = require('../oauth-oidc/agent_exchange');
-const renewal = require('../oauth-oidc/agent_renewal');
-const facts = require('../risk/agent_facts');
-const delegations = require('../common/agent_delegations');
-const agents = require('../common/agents');
-const policy = require('../common/delegation_policy');
-const approvals = require('../common/agent_approvals');
+const world = require('./tools/agent_authz_world');
 const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'agent_token_approval',
   level: process.env.LOG_LEVEL || 'info' });
 
 const TYPE = 'urn:ietf:params:oauth:token-type:';
-const AGENT = 'urn:uuid:33333333-3333-4333-8333-333333333333';
-const PERSON = 'uid=ada,ou=users,dc=example,dc=com';
-const PAY = 'https://api.example/pay';
+const PAY = world.RESOURCE;
 const DETAIL = { type: 'agent_transaction', transaction_id: 'inv-9',
                  actions: ['pay'], identifier: PAY,
                  payee: 'Acme Ltd', amount: '10.00', currency: 'USD' };
 
-const state = { approval: 'ciba', facts: 'LOW', held: null, ended: null };
-
-function stub(object, name, fn, undo) {
-  log.debug('Entering stub(). ' + name);
-  const had = Object.prototype.hasOwnProperty.call(object, name);
-  const was = object[name];
-  object[name] = fn;
-  undo.push(function () {
-    if (had) {
-      object[name] = was;
-    } else {
-      delete object[name];
-    }
-  });
-  log.debug('Leaving stub().');
-}
-
-function install(undo) {
-  log.debug('Entering install().');
-  const relationship = function () {
-    return { id: 'rel-token-approval', delegator: PERSON, delegate: AGENT,
-             status: 'active', approval: state.approval,
-             expiresAt: '2099-01-01T00:00:00Z' };
-  };
-  stub(hosts, 'hostForClient', function () {
-    return 'host-1';
-  }, undo);
-  stub(agents, 'agentForOauthClient', function () {
-    return { ok: true, agentId: '' };
-  }, undo);
-  stub(policy, 'agentParty', function (text) {
-    return text === AGENT;
-  }, undo);
-  stub(delegations, 'live', function () {
-    return { ok: true, relationship: relationship() };
-  }, undo);
-  stub(exchange, 'evaluate', function () {
-    return { ok: true, applies: true, scopes: ['pay'], audiences: [PAY],
-             resources: [PAY], operations: [], sessionId: 'session-9',
-             relationshipId: 'rel-token-approval' };
-  }, undo);
-  stub(facts, 'evaluate', function () {
-    return state.facts ? { ok: true, level: state.facts }
-      : errorCodes.mark({ ok: false, errors: ['No risk.'] },
-                        'STS-AGENT-0153');
-  }, undo);
-  stub(renewal, 'root', function () {
-    return PERSON;
-  }, undo);
-  stub(renewal, 'hold', function () {
-    return state.held;
-  }, undo);
-  stub(renewal, 'ended', function () {
-    return state.ended;
-  }, undo);
-  stub(approvals.deps, 'approvers', {
-    of: function () {
-      return { person: 'ada', group: '' };
-    },
-    available: function () {
-      return true;
-    }
-  }, undo);
-  stub(approvals.deps, 'ended', function () {
-    return null;
-  }, undo);
-  stub(approvals.deps, 'covers', function (id, operation, resource) {
-    return id === 'rel-token-approval' && operation === 'pay' &&
-      resource === PAY;
-  }, undo);
-  log.debug('Leaving install().');
-}
-
-function ask(server, over) {
+function ask(w, over) {
   log.debug('Entering ask().');
-  const body = Object.assign({
-    grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
-    clientId: 'token-approval-client', subject: { sub: PERSON },
-    actorClaims: { sub: AGENT }, scope: 'pay read', audiences: [PAY],
-    resources: [PAY], details: [DETAIL]
-  }, over || {});
   log.debug('Leaving ask().');
-  return Promise.resolve(server.projectTokenExchange(body));
+  return Promise.resolve(world.exchange(w, Object.assign({
+    details: [DETAIL] }, over || {}), 'agentProjection'));
 }
 
 function says(t, result, error, code, what) {
@@ -138,68 +49,131 @@ function says(t, result, error, code, what) {
   log.debug('Leaving says().');
 }
 
-async function cases(t, server) {
+// One agent whose delegation takes a person's approval, and a hold that can
+// be put on its person's agents.
+function made(k) {
+  log.debug('Entering made().');
+  const w = world.ready(k, { approval: 'ciba', operations: ['pay'],
+    scopes: ['openid'] });
+  w.hold = function () {
+    return world.must(k.holds.place({ userId: w.owner.dn,
+      hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
+    'hold').hold;
+  };
+  log.debug('Leaving made().');
+  return w;
+}
+
+async function approve(w) {
+  log.debug('Entering approve().');
+  const approvals = require('../common/agent_approvals');
+  const row = approvals.waitingFor(w.owner.name)[0];
+  world.must(await approvals.answer(row && row.id, w.owner.name, true, {}),
+             'approval');
+  log.debug('Leaving approve().');
+  return row;
+}
+
+async function cases(t, k) {
   log.debug('Entering cases().');
-  says(t, await ask(server, { details: null, subject: { sub: PERSON,
+  const approvals = require('../common/agent_approvals');
+  const issuance = require('../common/agent_issuance');
+  const w = made(k);
+  says(t, await ask(w, { details: null, subject: { sub: w.owner.name,
+    username: w.owner.name, jti: 'claims-' + w.agent.id,
     approvalId: 'a', transactionId: 'inv-9', payee: 'Acme Ltd',
     amount: '10.00', currency: 'USD', amr: ['webauthn'],
     standingApprovalId: 'b' } }), 'invalid_request', 'STS-AGENT-0490',
   'A. claims of the subject token are no transaction and no approval');
-  says(t, await ask(server, { details: [DETAIL, { type: 'other' }] }),
+  says(t, await ask(w, { details: [DETAIL, { type: 'other' }] }),
     'invalid_request', 'STS-AGENT-0490',
     'D. another detail beside the transaction is refused');
   for (const type of ['wag', 'id-jag', 'refresh_token']) {
-    says(t, await ask(server, { tokenType: TYPE + type }),
+    says(t, await ask(w, { tokenType: TYPE + type }),
       'invalid_request', 'STS-AGENT-0490',
       'D. a ' + type + ' cannot carry it, and nobody is asked');
   }
-  state.facts = '';
-  says(t, await ask(server), 'invalid_request', 'STS-AGENT-0153',
-    'C. a risk that cannot be read is refused first');
-  state.facts = 'LOW';
-  says(t, await ask(server, { details: [Object.assign({}, DETAIL,
+  const risk = k.facts.evaluate;
+  k.facts.evaluate = function () {
+    return errorCodes.mark({ ok: false, errors: ['No risk.'] },
+                           'STS-AGENT-0153');
+  };
+  try {
+    says(t, await ask(w), 'invalid_request', 'STS-AGENT-0436',
+      'C. a risk that cannot be read is refused first');
+  } finally {
+    k.facts.evaluate = risk;
+  }
+  says(t, await ask(w, { details: [Object.assign({}, DETAIL,
     { actions: ['close_account'] })] }), 'invalid_authorization_details',
   'STS-AGENT-0505', 'C. so is an operation outside the delegation');
-  t.equal(approvals.waitingFor('ada').length, 0,
+  t.equal(approvals.waitingFor(w.owner.name).length, 0,
     'C. and nobody was asked in vain');
-  says(t, await ask(server, { tokenType: TYPE + 'access_token' }),
+  says(t, await ask(w, { tokenType: TYPE + 'access_token' }),
     'authorization_pending', 'STS-AGENT-0492', 'A. the detail is asked for');
-  const row = approvals.waitingFor('ada')[0];
-  t.check(row && row.agentId === AGENT && row.sessionId === 'session-9' &&
-    row.scopes.join() === 'pay' && row.audiences.join() === PAY &&
+  const row = await approve(w);
+  t.check(row && row.agentId === w.agent.urn && !!row.sessionId &&
+    row.scopes.join() === 'openid' && row.audiences.join() === PAY &&
     row.transactionId === 'inv-9' && row.payee === 'Acme Ltd' &&
     row.amount === '10.00' && row.currency === 'USD' &&
-    row.risk === 'LOW' && row.subject === PERSON,
+    row.risk === 'LOW' && row.subject === w.owner.dn,
   'B. the person sees what the token would carry', JSON.stringify(row));
-  await approvals.answer(row.id, 'ada', true, {});
-  state.ended = 'STS-AGENT-0395';
-  says(t, await ask(server), 'invalid_request', 'STS-AGENT-0395',
-    'C. a delegation that ended since spends nothing');
-  state.ended = null;
-  state.held = errorCodes.mark({ ok: false, errors: ['Held.'] },
-    'STS-AGENT-0216');
-  says(t, await ask(server), 'invalid_request', 'STS-AGENT-0216',
-    'C. nor does a held agent');
-  state.held = null;
-  const got = await ask(server);
+  // Between the decision and the spend.
+  const real = issuance.mayIssue;
+  let held = null;
+  issuance.mayIssue = function (wanted) {
+    held = held || w.hold();
+    return real(wanted);
+  };
+  try {
+    says(t, await ask(w), 'invalid_request', 'STS-AGENT-0223',
+      'C. an agent held since it was approved spends nothing');
+  } finally {
+    issuance.mayIssue = real;
+  }
+  says(t, await ask(w), 'invalid_request', 'STS-AGENT-0223',
+    'C. nor while it is held');
+  world.must(await k.holds.restore({ holdId: held.id,
+    hosts: [{ id: w.agent.host }] }, 'the-admin'), 'restore');
+  const refusing = new Error('the issuance policy refused it');
+  let threw = null;
+  try {
+    await ask(w, { mayMint: function () {
+      throw refusing;
+    } });
+  } catch (e) {
+    log.debug('Caught in cases(): ' + e.message);
+    threw = e;
+  }
+  t.equal(threw, refusing, 'C. what else would refuse the token is asked ' +
+    'before the approval is spent');
+  const got = await ask(w);
   t.check(got.refused === false && got.approved === true &&
-    got.renewable === false && got.scope === 'pay' &&
+    got.renewable === false && got.scope === 'openid' &&
     got.operations.join() === 'pay', 'B. approved, it is ' +
     'issued once, with no refresh token', JSON.stringify(got));
-  says(t, await ask(server), 'invalid_grant', 'STS-AGENT-0495',
+  says(t, await ask(w), 'invalid_grant', 'STS-AGENT-0495',
     'B. and not twice');
-  state.approval = 'none';
-  const plain = await ask(server, { details: null });
-  t.check(plain.refused === false && plain.approved === undefined &&
-    server.withoutStrayTransaction(plain, null) === plain,
-  'D. a delegation that needs no approval asks for none');
-  t.equal(server.withoutStrayTransaction(plain, [DETAIL]).code,
-    'STS-AGENT-0490', 'D. and its token cannot claim one');
+  const free = world.ready(k);
+  const plain = await ask(free, { details: null });
+  t.check(plain.refused === false && plain.approved === undefined,
+    'D. a delegation that needs no approval asks for none',
+    JSON.stringify(plain));
+  says(t, await ask(free), 'invalid_request', 'STS-AGENT-0490',
+    'D. and its token cannot claim one');
+  const server = serverOf();
   t.equal(server.withoutStrayTransaction({ skip: true }, [DETAIL]).code,
     'STS-AGENT-0490', 'D. nor can one with no agent at all');
   t.equal(server.withoutStrayTransaction(got, [DETAIL]), got,
     'D. the approved one carries it');
   log.debug('Leaving cases().');
+}
+
+function serverOf() {
+  log.debug('Entering serverOf().');
+  const oauth2 = require('../oauth-oidc/oauth2');
+  log.debug('Leaving serverOf().');
+  return new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps());
 }
 
 function parsing(t, server) {
@@ -220,18 +194,11 @@ function parsing(t, server) {
 
 async function run(t) {
   log.debug('Entering run().');
-  const undo = [];
-  const server = new oauth2.OAuth2Server(
-    oauth2.OAuth2Server.defaultDeps());
-  try {
-    install(undo);
-    await cases(t, server);
-    parsing(t, server);
-  } finally {
-    undo.reverse().forEach(function (one) {
-      one();
-    });
-  }
+  const k = world.registers();
+  await world.inRealm(k, 'approval', function () {
+    return cases(t, k);
+  });
+  parsing(t, serverOf());
   log.debug('Leaving run().');
 }
 

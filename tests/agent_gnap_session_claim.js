@@ -10,8 +10,7 @@
 //
 // deriveToken is the real method. The session is the one the projection
 // settled: `agent_sessions.resolve()` decides it, and this door carries it.
-// evaluate is stubbed to pass and to settle one. The sign-on id stays what
-// the facts read is given. hostForClient returns '', so the call has no
+// evaluate is stubbed to pass and to settle one. hostForClient returns '', so the call has no
 // host and STS-AGENT-0215 is not a success. Nothing is signed. The stubs
 // are restored.
 //
@@ -35,7 +34,6 @@ const { GnapTokens } = require('../gnap/gnap_tokens');
 const hosts = require('../common/agent_hosts');
 const agents = require('../common/agents');
 const exchange = require('../oauth-oidc/agent_exchange');
-const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
 
 const log = require('bunyan').createLogger({
@@ -74,8 +72,6 @@ const state = {
   sub: LIVE_URN,
   evalArgs: 0,
   evalSession: '',
-  factCalls: 0,
-  factSession: '',
   named: '',
   settled: SETTLED
 };
@@ -101,8 +97,6 @@ function reset(mode, sub) {
   state.sub = sub;
   state.evalArgs = 0;
   state.evalSession = '';
-  state.factCalls = 0;
-  state.factSession = '';
   state.named = '';
   state.settled = SETTLED;
   log.debug('Leaving reset().');
@@ -163,11 +157,10 @@ function isStore(value, id) {
   return yes;
 }
 
-function factsKept() {
-  log.debug('Entering factsKept().');
-  const ok = state.evalArgs === 1 && state.evalSession === state.named &&
-    state.factCalls === 1 && state.factSession === SIGNON;
-  log.debug('Leaving factsKept().');
+function askedOnce() {
+  log.debug('Entering askedOnce().');
+  const ok = state.evalArgs === 1 && state.evalSession === state.named;
+  log.debug('Leaving askedOnce().');
   return ok;
 }
 
@@ -484,7 +477,6 @@ function capture() {
   log.debug('Entering capture().');
   const saved = {
     evaluate: exchange.evaluate,
-    factsEvaluate: facts.evaluate,
     list: agents.list,
     person: agents.person,
     hostForClient: hosts.hostForClient,
@@ -499,7 +491,6 @@ function capture() {
 function restore(saved) {
   log.debug('Entering restore().');
   exchange.evaluate = saved.evaluate;
-  facts.evaluate = saved.factsEvaluate;
   agents.list = saved.list;
   agents.person = saved.person;
   hosts.hostForClient = saved.hostForClient;
@@ -518,14 +509,6 @@ function install() {
       state.evalSession = input.sessionId;
     }
     return answerFor();
-  };
-  facts.evaluate = function (body) {
-    state.factCalls += 1;
-    state.factSession = '';
-    if (body && typeof body.sessionId === 'string') {
-      state.factSession = body.sessionId;
-    }
-    return { ok: true, level: 'LOW', sequence: null, now: 1 };
   };
   agents.list = function (query) {
     const asked = String((query && query.agent) || '');
@@ -612,7 +595,7 @@ async function oneLive(t, grants, minted, liveId) {
   const stash = call.grant.agentClaims;
   const banned = bannedFor([liveId]);
   t.check(!call.failed && passedCode(result) && minted.length === 1 &&
-    factsKept() && onModel(model, stash, liveId) &&
+    askedOnce() && onModel(model, stash, liveId) &&
     surfaceClean(grants, call.grant, body, banned),
     '1. one live session is on the JWT model and not on the HTTP ' +
       'token or the continuation',
@@ -621,8 +604,6 @@ async function oneLive(t, grants, minted, liveId) {
       code: result && result.errorCode,
       id: liveId,
       sessionId: model && model.sessionId,
-      facts: state.factCalls,
-      factSession: state.factSession,
       evalSession: state.evalSession,
       evalArgs: state.evalArgs
     }));
@@ -660,7 +641,7 @@ async function named(t, grants, minted) {
   const call = await derive(grants);
   const model = minted[0] && minted[0].model;
   t.check(!call.failed && passedCode(call.result) &&
-    minted.length === 1 && factsKept() &&
+    minted.length === 1 && askedOnce() &&
     onModel(model, call.grant.agentClaims, SETTLED) &&
     surfaceClean(grants, call.grant, call.result.body,
       bannedFor([SETTLED, NAMED])),
@@ -686,7 +667,7 @@ async function noLive(t, grants, minted) {
   const stash = call.grant.agentClaims;
   const banned = bannedFor([]);
   t.check(!call.failed && passedCode(result) && minted.length === 1 &&
-    factsKept() && model && stash &&
+    askedOnce() && model && stash &&
     model.situation === SITUATION && model.subject === SUBJECT &&
     model.actor === ACTOR && model.relationshipId === REL &&
     model.sub === null && !has(model, 'sessionId') &&
@@ -698,9 +679,7 @@ async function noLive(t, grants, minted) {
       ok: result && result.ok,
       code: result && result.errorCode,
       sessionId: model && model.sessionId,
-      stash: stash && stash.sessionId,
-      facts: state.factCalls,
-      factSession: state.factSession
+      stash: stash && stash.sessionId
     }));
   log.debug('Leaving noLive().');
 }
@@ -717,7 +696,6 @@ async function skipped(t, grants, minted, liveId) {
   const banned = bannedFor([liveId]);
   t.check(!call.failed && passedCode(result) && minted.length === 1 &&
     state.evalArgs === 1 && state.evalSession === '' &&
-    state.factCalls === 0 &&
     !has(call.grant, 'agentClaims') && model &&
     model.sub === null && !has(model, 'sessionId') &&
     !has(model, 'sid') && !has(model, 'situation') &&
@@ -727,8 +705,7 @@ async function skipped(t, grants, minted, liveId) {
     call.failed || detail({
       ok: result && result.ok,
       stash: call.grant.agentClaims,
-      sessionId: model && model.sessionId,
-      facts: state.factCalls
+      sessionId: model && model.sessionId
     }));
   log.debug('Leaving skipped().');
 }
@@ -744,7 +721,6 @@ async function refused(t, grants, minted, liveId) {
   t.check(!call.failed && result && result.ok === false &&
     result.errorCode !== NO_HOST && minted.length === 0 &&
     state.evalArgs === 1 && state.evalSession === '' &&
-    state.factCalls === 0 &&
     !has(call.grant, 'agentClaims') &&
     raw.indexOf(liveId) < 0 && raw.indexOf(SIGNON) < 0,
     '4. a refusal does not stash sessionId',
@@ -752,8 +728,7 @@ async function refused(t, grants, minted, liveId) {
       ok: result && result.ok,
       code: result && result.errorCode,
       stash: call.grant.agentClaims,
-      minted: minted.length,
-      facts: state.factCalls
+      minted: minted.length
     }));
   log.debug('Leaving refused().');
 }
@@ -781,11 +756,10 @@ async function run(t) {
     }
   }
   t.check(exchange.evaluate === saved.evaluate &&
-    facts.evaluate === saved.factsEvaluate &&
     agents.list === saved.list && agents.person === saved.person &&
     hosts.hostForClient === saved.hostForClient &&
     delegations.delegatorsOf === saved.delegatorsOf,
-    'evaluate, the facts, list, person, hostForClient and ' +
+    'evaluate, list, person, hostForClient and ' +
       'delegatorsOf are restored',
     'restored');
   log.debug('Leaving run().');

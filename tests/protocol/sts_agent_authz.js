@@ -323,8 +323,10 @@ async function uncovered() {
   }, function (r) {
     return r.json.decision === false;
   });
-  answered(await evaluate(world.a, { resource: API + '/x' }), false,
-    '2. a resource under the one it names');
+  answered(await evaluate(world.a, { resource: API + '/x' }), true,
+    '2. a resource beneath the one it names is covered');
+  answered(await evaluate(world.a, { resource: API + 'x' }), false,
+    '2. one that only begins with the same letters is not');
   answered(await evaluate(world.a, { operation: 'pay',
     named: { delegation: world.a.delegation.id } }), false,
   '2. naming the delegation does not widen it');
@@ -516,7 +518,9 @@ async function approval() {
     scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
     audiences: [w.audience], resources: [w.audience],
     operations: ['read'], approval: 'ciba' });
-  const asked = transactions.whole('t-1');
+  // On the API the delegation is for: an approval is of one resource.
+  const there = { identifier: w.audience };
+  const asked = Object.assign(transactions.whole('t-1'), there);
   const subject = await w.signIn();
   const exchange = function () {
     return w.exchange(agent.client, subject,
@@ -551,7 +555,7 @@ async function approval() {
   job.check('10. the decision says it was approved', function () {
     assert.strictEqual(read.approval, 'approved', JSON.stringify(read));
   });
-  answered(await ask(transactions.other('t-1')), false,
+  answered(await ask(Object.assign(transactions.other('t-1'), there)), false,
     '10. one that says something else is not what was approved');
   const got = await exchange();
   job.check('10. and the exchange still has it to spend', function () {

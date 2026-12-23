@@ -5394,7 +5394,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0110` | A presented act chain was refused as authority. The chain is not the grant (#3028). | — |
 | `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
 | `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
-| `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0113` *(retired)* | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
 | `STS-AGENT-0120` *(retired)* | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
 | `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
 | `STS-AGENT-0122` | An authorization was denied because the realm's agent-authorization policy denied it (#3028). | — |
@@ -5472,35 +5472,35 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0258` | A client id is not a session (#3028). | — |
 | `STS-AGENT-0259` | This host already has (#3028). | — |
 | `STS-AGENT-0260` | Name the agent (#3028). | — |
-| `STS-AGENT-0261` | Name the workload-evidence digest (#3028). | — |
+| `STS-AGENT-0261` *(retired)* | Name the workload-evidence digest (#3028). | — |
 | `STS-AGENT-0262` | Name the person the link is for (#3028). | — |
-| `STS-AGENT-0263` | The link goes to the owner, an operator, or (#3028). | — |
+| `STS-AGENT-0263` | A workload-evidence link was asked for somebody who is not the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
 | `STS-AGENT-0264` | The address is not taken from the request (#3028). | — |
 | `STS-AGENT-0265` | The list of workload-evidence links is full (#3028). | — |
-| `STS-AGENT-0266` | That workload-evidence link has no token to reveal (#3028). | — |
+| `STS-AGENT-0266` *(retired)* | That workload-evidence link has no token to reveal (#3028). | — |
 | `STS-AGENT-0267` | Name the link (#3028). | — |
 | `STS-AGENT-0268` | No such workload-evidence link (#3028). | — |
 | `STS-AGENT-0269` | That workload-evidence link has expired (#3028). | — |
 | `STS-AGENT-0270` | Only the person the link was sent to can submit it (#3028). | — |
-| `STS-AGENT-0271` | Submit the evidence text (#3028). | — |
+| `STS-AGENT-0271` *(retired)* | Submit the evidence text (#3028). | — |
 | `STS-AGENT-0272` | That workload-evidence link was already used (#3028). | — |
 | `STS-AGENT-0273` | The workload-evidence link could not be (#3028). | — |
-| `STS-AGENT-0274` | Name the realm (#3028). | — |
+| `STS-AGENT-0274` *(retired)* | Name the realm (#3028). | — |
 | `STS-AGENT-0275` | Name the relationship (#3028). | — |
-| `STS-AGENT-0276` | The relationship is not live (#3028). | — |
-| `STS-AGENT-0277` | The requested scope is outside the relationship (#3028). | — |
-| `STS-AGENT-0278` | The requested audience is outside the relationship (#3028). | — |
+| `STS-AGENT-0276` *(retired)* | The relationship is not live (#3028). | — |
+| `STS-AGENT-0277` *(retired)* | The requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0278` *(retired)* | The requested audience is outside the relationship (#3028). | — |
 | `STS-AGENT-0279` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0280` | The clock cannot be read (#3028). | — |
 | `STS-AGENT-0281` | The issued-at time cannot be read (#3028). | — |
-| `STS-AGENT-0282` | Name the agent the grant is for (#3028). | — |
+| `STS-AGENT-0282` *(retired)* | Name the agent the grant is for (#3028). | — |
 | `STS-AGENT-0283` | Name the client credential (#3028). | — |
 | `STS-AGENT-0284` | Name the agent (#3028). | — |
 | `STS-AGENT-0285` | Name the relationship (#3028). | — |
-| `STS-AGENT-0286` | The named agent is not the delegate (#3028). | — |
+| `STS-AGENT-0286` *(retired)* | The named agent is not the delegate (#3028). | — |
 | `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
-| `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
+| `STS-AGENT-0289` *(retired)* | The delegate is not an agent (#3028). | — |
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
@@ -5508,7 +5508,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Restore one first (#3028). | — |
 | `STS-AGENT-0312` | A hold or a workload-evidence link named somebody who is not a person in this realm's directory (#3028). | — |
 | `STS-AGENT-0313` | An agent host's owner or operator is not a person or a group in this realm's directory (#3028). | — |
-| `STS-AGENT-0314` | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
+| `STS-AGENT-0314` *(retired)* | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
 | `STS-AGENT-0330` | The delegation register could not be read, so a delegation was refused (#3028). | — |
 | `STS-AGENT-0331` | The delegator of a delegation is missing from the realm's directory, disabled, or its authority could not be read (#3028). | — |
 | `STS-AGENT-0350` | The agent register could not say which agent records an OAuth client, a SPIFFE ID or an attestation: there is no directory to ask, or an agent's stored records cannot be parsed and name it. The request is refused, never treated as an ordinary client's (#3028). | — |
@@ -5540,6 +5540,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
 | `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
 | `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
+| `STS-AGENT-0417` | An agent marked as compromised asked for a token, or used one (#3028). | — |
+| `STS-AGENT-0418` | A request for an agent named a value no delegation can list: an address with a dot segment or an escaped slash, or a value with a control character (#3028). | — |
+| `STS-AGENT-0419` | An agent was refused because the sponsor of it, or of a delegation it acts on, is disabled, gone or could not be read (#3028). | — |
+| `STS-AGENT-0420` | An agent was refused a token, a renewal or the use of a token because a delegation of its chain lists no operations (#3028). | — |
+| `STS-AGENT-0421` | A delegation was refused, or an agent was refused on one, because one of its lists has more than 64 values or a value longer than 1024 characters (#3028). | — |
 | `STS-AGENT-0430` | An agent was refused because the realm has no agent-authorization policy (#3028). | — |
 | `STS-AGENT-0431` | An agent was refused because the realm's agent-authorization policy is disabled (#3028). | — |
 | `STS-AGENT-0432` | An agent was refused because the realm's agent-authorization policy does not load (#3028). | — |
@@ -5595,6 +5600,9 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
+| `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
+| `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
 | `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |

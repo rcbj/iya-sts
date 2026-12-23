@@ -6,26 +6,33 @@
 // File: agent_evidence_routes.js
 //
 // ===========================================================================
-// THE WORKLOAD-EVIDENCE LINK'S HTTP DOOR (#3028, section 18).
+// THE WORKLOAD-EVIDENCE LINK'S TWO DOORS (#3028, section 18), in process:
+// `/admin-api/agent-evidence/offer`, and the page a person answers on,
+// `/account-api/agent-evidence`.
 //
-// The three operations are called on the module's ROUTES. Nothing
-// here mounts them, and nothing is mailed. An address on the offer
-// is refused or absent from the answer. Reveal returns the token
-// once. Submit records the text the body sent, and a second submit
-// is refused. A presented token without admin:write is 403 unless
-// that subject is the named agent's owner or an operator. No
-// Authorization header is the development open API. Reveal and
-// submit make that same check. A token with only admin:read that
-// names the offer is 403, and the link is still there for a request
-// that presents no token.
+// The register, the directory, the roster and the link are the real modules.
+// `mail.send()` keeps what it was handed, because this process has no relay.
+//
+//  1. Who may offer: admin:write, or the agent's owner or operator. No
+//     Authorization header is development's open API.
+//  2. What the offer refuses, and that no answer carries the token.
+//  3. There is no operation that gives a token back or takes an answer.
+//  4. The page: the person is the access token's subject. The GET shows the
+//     link's agent and spends nothing; the POST records what they wrote,
+//     once. A refusal carries the view it is drawn from.
+//  5. A register that cannot be read is a refusal at both doors.
+//  6. The page as the browser draws it.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
+const agents = require('../common/agents');
 const HttpStatus = require('../common/http_status');
 const api = require('../mgmt-api/agent_evidence_api');
+const portal = require('../portal/portal_agent_evidence');
+const page = require('../portal/web_agent_evidence');
 const mail = require('../common/mail');
 
 const log = require('bunyan').createLogger({
@@ -34,31 +41,20 @@ const log = require('bunyan').createLogger({
 });
 
 const OFFER = '/admin-api/agent-evidence/offer';
-const REVEAL = '/admin-api/agent-evidence/reveal';
-const SUBMIT = '/admin-api/agent-evidence/submit';
+const PAGE = '/account-api/agent-evidence';
 
-const ADDRESS = 'The address is not taken from the request.';
-const NO_TOKEN = 'That workload-evidence link has no token to reveal.';
-const NAME_TEXT = 'Submit the evidence text.';
-const SPENT_TEXT = 'That workload-evidence link was already used.';
 const NEEDS_WRITE = 'This operation needs admin:write.';
-
-const ADDRESS_CODE = 'STS-AGENT-0264';
-const REVEAL_CODE = 'STS-AGENT-0266';
-const TEXT_CODE = 'STS-AGENT-0271';
-const SPENT = 'STS-AGENT-0272';
 const WRITE_CODE = 'STS-AGENT-0071';
-
-const ACTOR_CODE = 'STS-AGENT-0270';
-const TEXT = 'SUBMIT-TEXT-THE-PERSON-WROTE';
-const STORED = 'OFFER-TEXT-MUST-NOT-BE-STORED';
 const MAILBOX = 'ada-evidence@example.test';
 const DIGEST = nodeCrypto.createHash('sha256')
   .update('workload-evidence-door', 'utf8').digest('hex');
 
+const sent = [];
+
 // Made by `people()`, before a case runs.
 const made = {
-  owner: '', operator: '', sponsor: '', stranger: '', dn: '', agent: ''
+  owner: '', operator: '', sponsor: '', stranger: '', agent: '',
+  credential: ''
 };
 
 function codeOf(res) {
@@ -140,13 +136,6 @@ function uncached(res) {
   return value === 'no-store';
 }
 
-function echoed(res, token) {
-  log.debug('Entering echoed().');
-  const found = !!token && String(res.body || '').indexOf(token) >= 0;
-  log.debug('Leaving echoed().');
-  return found;
-}
-
 function handler(method, path) {
   log.debug('Entering handler().');
   const routes = api.ROUTES || [];
@@ -159,60 +148,6 @@ function handler(method, path) {
   });
   log.debug('Leaving handler().');
   return found;
-}
-
-function routesReady(t) {
-  log.debug('Entering routesReady().');
-  const offer = handler('POST', OFFER);
-  const reveal = handler('POST', REVEAL);
-  const submit = handler('POST', SUBMIT);
-  t.check(typeof offer === 'function' &&
-    typeof reveal === 'function' &&
-    typeof submit === 'function',
-    'the three operations answer on their paths',
-    'offer=' + typeof offer);
-  const ready = typeof offer === 'function' &&
-    typeof reveal === 'function' &&
-    typeof submit === 'function';
-  log.debug('Leaving routesReady().');
-  return ready;
-}
-
-function fields(over) {
-  log.debug('Entering fields().');
-  const out = Object.assign({
-    agentId: made.agent,
-    digest: DIGEST,
-    addresseeDn: made.owner
-  }, over || {});
-  log.debug('Leaving fields().');
-  return out;
-}
-
-function post(path, payload, res, headers) {
-  log.debug('Entering post().');
-  const fn = handler('POST', path);
-  if (typeof fn !== 'function') {
-    log.debug('Leaving post(). No handler.');
-    return Promise.resolve();
-  }
-  const sent = Object.assign({
-    'content-type': 'application/json'
-  }, headers || {});
-  let work = null;
-  try {
-    work = fn({
-      headers: sent,
-      body: JSON.stringify(payload || {})
-    }, res);
-  } catch (e) {
-    // A throw is not an answer. The assertion reads the empty body.
-    log.debug('Caught in post(): ' + ((e && e.message) || e));
-    log.debug('Leaving post(). Threw.');
-    return Promise.resolve();
-  }
-  log.debug('Leaving post().');
-  return Promise.resolve(work);
 }
 
 function minted(scope) {
@@ -233,174 +168,6 @@ function minted(scope) {
   }
   log.debug('Leaving minted().');
   return token;
-}
-
-function address(t) {
-  log.debug('Entering address().');
-  const res = response();
-  const work = post(OFFER, fields({
-    address: MAILBOX,
-    email: MAILBOX
-  }), res).then(function () {
-    const body = jsonOf(res);
-    const text = String(res.body || '');
-    const refused = res.statusCode === HttpStatus.BAD_REQUEST && body &&
-      body.ok === false && sentence(body) === ADDRESS &&
-      codeOf(res) === ADDRESS_CODE;
-    const ignored = res.statusCode === HttpStatus.OK && body &&
-      body.ok === true;
-    t.check((refused || ignored) && clean(text) &&
-      text.indexOf(MAILBOX) < 0 && uncached(res),
-      'an address on the body is refused or left out of the answer',
-      'status=' + res.statusCode);
-    log.debug('Leaving address().');
-  });
-  log.debug('Leaving address(). Pending.');
-  return work;
-}
-
-function revealed(t) {
-  log.debug('Entering revealed().');
-  const offered = response();
-  const once = response();
-  const again = response();
-  const work = post(OFFER, fields(), offered).then(function () {
-    const body = jsonOf(offered);
-    const id = body && body.offerId;
-    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
-      !!id && typeof body.expiresAt === 'number' &&
-      !Object.prototype.hasOwnProperty.call(body, 'token') &&
-      clean(offered.body) && uncached(offered),
-      'an offer with no address and no token is stored',
-      'status=' + offered.statusCode);
-    if (!id) {
-      return null;
-    }
-    return post(REVEAL, { offerId: id }, once);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(once);
-    const token = body && typeof body.token === 'string' ?
-      body.token : '';
-    const back = token && offered.body.indexOf(token) >= 0;
-    t.check(once.statusCode === HttpStatus.OK && body && body.ok === true &&
-      token.length > 0 && back === false && clean(once.body) &&
-      uncached(once),
-      'reveal returns the token once, and the offer did not',
-      'len=' + token.length + ' echoed=' + back);
-    if (!token) {
-      return null;
-    }
-    return post(REVEAL, { offerId: jsonOf(offered).offerId }, again)
-      .then(function () {
-        return token;
-      });
-  }).then(function (token) {
-    if (token === null) {
-      log.debug('Leaving revealed(). Stopped.');
-      return;
-    }
-    const body = jsonOf(again);
-    const back = echoed(again, token);
-    t.check(again.statusCode === HttpStatus.BAD_REQUEST &&
-      body && body.ok === false &&
-      sentence(body) === NO_TOKEN && codeOf(again) === REVEAL_CODE &&
-      back === false && clean(again.body) && uncached(again),
-      'a second reveal does not return the token',
-      'echoed=' + back);
-    log.debug('Leaving revealed().');
-  });
-  log.debug('Leaving revealed(). Pending.');
-  return work;
-}
-
-function submitted(t) {
-  log.debug('Entering submitted().');
-  const offered = response();
-  const once = response();
-  const missing = asCaller(made.owner, ['admin:write']);
-  const done = asCaller(made.owner, ['admin:write']);
-  const again = asCaller(made.owner, ['admin:write']);
-  let token = '';
-  const work = post(OFFER, fields(), offered).then(function () {
-    const body = jsonOf(offered);
-    const id = body && body.offerId;
-    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
-      !!id && uncached(offered),
-      'a submit starts from an offer',
-      'status=' + offered.statusCode);
-    if (!id) {
-      return null;
-    }
-    return post(REVEAL, { offerId: id }, once);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(once);
-    token = body && typeof body.token === 'string' ? body.token : '';
-    t.check(once.statusCode === HttpStatus.OK && token.length > 0,
-      'the submit uses the revealed token',
-      'len=' + token.length);
-    if (!token) {
-      return null;
-    }
-    return post(SUBMIT, {
-      token: token,
-      digest: DIGEST,
-      attestation: STORED
-    }, missing);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(missing);
-    const back = echoed(missing, token);
-    t.check(missing.statusCode === HttpStatus.BAD_REQUEST && body &&
-      body.ok === false && sentence(body) === NAME_TEXT &&
-      codeOf(missing) === TEXT_CODE && clean(missing.body) &&
-      back === false && uncached(missing),
-      'a submit with no text is refused and copies nothing stored',
-      'status=' + missing.statusCode + ' echoed=' + back);
-    return post(SUBMIT, {
-      token: token,
-      text: TEXT
-    }, done);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(done);
-    const back = echoed(done, token);
-    t.check(done.statusCode === HttpStatus.OK && body && body.ok === true &&
-      body.text === TEXT && body.digest === DIGEST &&
-      body.text !== DIGEST && clean(done.body) &&
-      back === false && uncached(done),
-      'the recorded text is the text the person submitted',
-      'status=' + done.statusCode + ' echoed=' + back);
-    return post(SUBMIT, {
-      token: token,
-      text: TEXT
-    }, again);
-  }).then(function (step) {
-    if (step === null) {
-      log.debug('Leaving submitted(). Stopped.');
-      return;
-    }
-    const body = jsonOf(again);
-    const back = echoed(again, token);
-    t.check(again.statusCode === HttpStatus.BAD_REQUEST && body &&
-      body.ok === false && sentence(body) === SPENT_TEXT &&
-      codeOf(again) === SPENT && clean(again.body) &&
-      back === false && uncached(again),
-      'a second submit is refused',
-      'echoed=' + back);
-    log.debug('Leaving submitted().');
-  });
-  log.debug('Leaving submitted(). Pending.');
-  return work;
 }
 
 function scopeList(t) {
@@ -484,12 +251,42 @@ function userOf(ldap, name, given) {
   return made;
 }
 
-// The owner, the sponsor and the operator of one agent, and somebody
-// who is none of them.
+function fields(over) {
+  log.debug('Entering fields().');
+  log.debug('Leaving fields().');
+  return Object.assign({ agentId: made.agent, addresseeDn: made.owner },
+    over || {});
+}
+
+function post(path, payload, res, headers) {
+  log.debug('Entering post().');
+  const fn = handler('POST', path);
+  if (typeof fn !== 'function') {
+    log.debug('Leaving post(). No handler.');
+    return Promise.resolve();
+  }
+  const sent = Object.assign({
+    'content-type': 'application/json'
+  }, headers || {});
+  let work = null;
+  try {
+    work = fn({
+      headers: sent,
+      body: JSON.stringify(payload || {})
+    }, res);
+  } catch (e) {
+    // A throw is not an answer. The assertion reads the empty body.
+    log.debug('Caught in post(): ' + ((e && e.message) || e));
+    log.debug('Leaving post(). Threw.');
+    return Promise.resolve();
+  }
+  log.debug('Leaving post().');
+  return Promise.resolve(work);
+}
+
 function people(t) {
   log.debug('Entering people().');
   const ldap = require('../ldap/ldap_server');
-  const agents = require('../common/agents');
   const stamp = nodeCrypto.randomBytes(3).toString('hex');
   ['owner', 'sponsor', 'operator', 'stranger'].forEach(function (what) {
     made[what] = 'ev-' + what + '-' + stamp;
@@ -506,11 +303,17 @@ function people(t) {
   }, 'the-admin');
   made.agent = String((created && created.agent && created.agent.id) ||
     '');
-  made.dn = String(agents.person(made.owner).dn || '');
-  t.check(!!made.agent && !!made.dn, 'the agent is registered',
-    JSON.stringify(created && created.errors));
+  agents.act('activate', { id: made.agent }, 'the-admin');
+  const bound = agents.act('issueCredential', { id: made.agent,
+    kind: 'spiffe', ref: 'spiffe://example.test/' + made.agent },
+  'the-admin');
+  made.credential = String((((bound.agent || {}).credentials ||
+    [])[0] || {}).id || '');
+  t.check(!!made.agent && !!made.credential,
+    'the agent is registered, with a SPIFFE credential',
+    JSON.stringify([created && created.errors, bound && bound.errors]));
   log.debug('Leaving people().');
-  return !!made.agent && !!made.dn;
+  return !!made.agent && !!made.credential;
 }
 
 async function holders(t) {
@@ -534,8 +337,8 @@ async function holders(t) {
   for (const [who, res] of barred) {
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === HttpStatus.FORBIDDEN &&
-      body && body.ok === false &&
+    t.check(res.statusCode === HttpStatus.FORBIDDEN && body &&
+      body.ok === false &&
       sentence(body) === NEEDS_WRITE && codeOf(res) === WRITE_CODE &&
       clean(res.body) && uncached(res),
       who + ' is not an owner or an operator',
@@ -544,216 +347,260 @@ async function holders(t) {
   log.debug('Leaving holders().');
 }
 
-// What the body used to be believed about.
-async function derived(t) {
-  log.debug('Entering derived().');
-  const admin = function () {
-    return asCaller(made.stranger, ['admin:write']);
-  };
+// No Authorization header is development's open API.
+async function opened(t) {
+  log.debug('Entering opened().');
+  const res = response();
+  await post(OFFER, fields(), res);
+  t.equal(res.statusCode, HttpStatus.OK,
+    '1. a request with no token offers one');
+  log.debug('Leaving opened().');
+}
+
+function lastToken() {
+  log.debug('Entering lastToken().');
+  const link = sent.length ? sent[sent.length - 1].links.link : '';
+  log.debug('Leaving lastToken().');
+  return decodeURIComponent(link.slice(link.indexOf('#token=') + 7));
+}
+
+async function refusals(t) {
+  log.debug('Entering refusals().');
   const cases = [
-    ['a stranger the body calls an owner is not mailed a link',
+    ['an address', { address: MAILBOX }, 'STS-AGENT-0264'],
+    ['a digest', { digest: DIGEST }, 'STS-AGENT-0530'],
+    ['a text', { text: 'said for them' }, 'STS-AGENT-0530'],
+    ['a stranger the body calls an owner',
       { addresseeDn: made.stranger, addresseeRole: 'owner' },
       'STS-AGENT-0263'],
-    ['the sponsor the body calls an operator is not either',
+    ['the sponsor the body calls an operator',
       { addresseeDn: made.sponsor, addresseeRole: 'operator' },
       'STS-AGENT-0263'],
-    ['an addressee the directory does not hold is refused',
+    ['an addressee the directory does not hold',
       { addresseeDn: 'ev-nobody' }, 'STS-AGENT-0312'],
-    ['an agent the register does not hold is refused',
-      { agentId: 'no-such-agent' }, 'STS-AGENT-0314']
+    ['an agent the register does not hold',
+      { agentId: 'no-such-agent' }, 'STS-AGENT-0005']
   ];
+  const mailed = sent.length;
   for (const [what, over, code] of cases) {
-    const res = admin();
+    const res = asCaller(made.stranger, ['admin:write']);
     await post(OFFER, fields(over), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
-      body && body.ok === false &&
-      codeOf(res) === code && clean(res.body) && uncached(res),
-      what, 'status=' + res.statusCode + ' code=' + codeOf(res));
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST && body &&
+      body.ok === false &&
+      codeOf(res) === code && clean(res.body) && uncached(res) &&
+      res.body.indexOf(MAILBOX) < 0,
+    '2. ' + what + ' is refused',
+    'status=' + res.statusCode + ' code=' + codeOf(res));
   }
-  const offered = admin();
-  await post(OFFER, fields({ realm: 'elsewhere',
-    addresseeRole: 'administrator' }), offered);
-  const revealed = admin();
-  await post(REVEAL, { offerId: (jsonOf(offered) || {}).offerId },
-    revealed);
-  const token = (jsonOf(revealed) || {}).token;
-  t.check(!!token, 'a link to forge an answer to is offered',
-    'status=' + revealed.statusCode);
-  const forged = [
-    ['an administrator who names the addressee is not the addressee',
-      admin()],
-    ['a request with no token is nobody', response()]
-  ];
-  for (const [what, res] of forged) {
-    await post(SUBMIT, { token: token, text: TEXT, actorDn: made.dn },
-      res);
-    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
-      codeOf(res) === ACTOR_CODE &&
-      clean(res.body), what,
-      'status=' + res.statusCode + ' code=' + codeOf(res));
-  }
-  const owner = asCaller(made.owner, ['admin:read']);
-  await post(SUBMIT, { token: token, text: TEXT }, owner);
-  const body = jsonOf(owner);
-  t.check(owner.statusCode === HttpStatus.OK && body && body.ok === true &&
-    body.addresseeRole === 'owner' && body.addresseeDn === made.dn &&
-    body.realm === 'default',
-    'the owner submits, and the role and the realm are the server\'s',
-    owner.body);
-  log.debug('Leaving derived().');
+  t.equal(sent.length, mailed, '2. and nothing was mailed');
+  const res = asCaller(made.stranger, ['admin:write']);
+  await post(OFFER, fields(), res);
+  t.check(res.statusCode === HttpStatus.OK && sent.length === mailed + 1 &&
+    Object.keys(jsonOf(res)).sort().join() === 'expiresAt,offerId,ok' &&
+    res.body.indexOf(lastToken()) < 0,
+  '2. an offer answers its id and its expiry, and not the token', res.body);
+  t.equal(api.ROUTES.map(function (row) {
+    return row.path;
+  }).join(), OFFER, '3. the offer is the only operation here');
+  log.debug('Leaving refusals().');
 }
 
-function readOnly(t) {
-  log.debug('Entering readOnly().');
-  const weak = minted('admin:read');
-  const parts = weak.split('.').length;
-  t.check(parts === 3,
-    'a read token was minted for the reveal',
-    'parts=' + parts);
-  if (parts !== 3) {
-    log.debug('Leaving readOnly(). Not a token.');
-    return Promise.resolve();
-  }
-  const offered = response();
-  const refusedReveal = response();
-  const refusedSubmit = response();
-  const once = response();
-  const done = asCaller(made.owner, ['admin:write']);
-  let id = '';
-  let token = '';
-  const headers = { authorization: 'Bearer ' + weak };
-  const work = post(OFFER, fields(), offered).then(function () {
-    const body = jsonOf(offered);
-    id = body && body.offerId ? String(body.offerId) : '';
-    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
-      !!id && uncached(offered),
-      'the read-token offer is stored before anyone reveals it',
-      'status=' + offered.statusCode);
-    if (!id) {
-      return null;
+// `/account-api`'s own operations, over answer helpers that keep the answer.
+function door() {
+  log.debug('Entering door().');
+  let last = null;
+  const operations = portal.accountOperations({
+    BASE: '/account-api', PORTAL: '/portal', errorCodes: errorCodes,
+    translatorFor: function () {
+      return { text: function (key) {
+        return key;
+      } };
+    },
+    json: function (_res, status, body) {
+      last = { status: status, body: body, code: '' };
+      return body;
+    },
+    refuse: function (_res, status, code, errors, extra) {
+      last = { status: status, code: code, body: Object.assign({ ok: false,
+        errors: [].concat(errors) }, extra || {}) };
+      return last.body;
     }
-    return post(REVEAL, { offerId: id }, refusedReveal, headers);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(refusedReveal);
-    const text = String(refusedReveal.body || '');
-    t.check(refusedReveal.statusCode === HttpStatus.FORBIDDEN && body &&
-      body.ok === false && sentence(body) === NEEDS_WRITE &&
-      codeOf(refusedReveal) === WRITE_CODE &&
-      !Object.prototype.hasOwnProperty.call(body, 'token') &&
-      clean(text) && uncached(refusedReveal),
-      'a read token that names the offer does not reveal it',
-      'status=' + refusedReveal.statusCode);
-    return post(SUBMIT, {
-      offerId: id,
-      token: 'not-the-link',
-      text: TEXT
-    }, refusedSubmit, headers);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(refusedSubmit);
-    t.check(refusedSubmit.statusCode === HttpStatus.FORBIDDEN && body &&
-      body.ok === false && sentence(body) === NEEDS_WRITE &&
-      codeOf(refusedSubmit) === WRITE_CODE &&
-      clean(refusedSubmit.body) && uncached(refusedSubmit),
-      'a read token that names the offer does not submit it',
-      'status=' + refusedSubmit.statusCode);
-    return post(REVEAL, { offerId: id }, once);
-  }).then(function (step) {
-    if (step === null) {
-      return null;
-    }
-    const body = jsonOf(once);
-    token = body && typeof body.token === 'string' ? body.token : '';
-    const leaked = !!token &&
-      String(refusedReveal.body || '').indexOf(token) >= 0;
-    t.check(once.statusCode === HttpStatus.OK && body && body.ok === true &&
-      token.length > 0 && leaked === false && clean(once.body) &&
-      uncached(once),
-      'no token still reveals that offer once',
-      'len=' + token.length + ' leaked=' + leaked);
-    if (!token) {
-      return null;
-    }
-    return post(SUBMIT, {
-      token: token,
-      text: TEXT
-    }, done);
-  }).then(function (step) {
-    if (step === null) {
-      log.debug('Leaving readOnly(). Stopped.');
-      return;
-    }
-    const body = jsonOf(done);
-    const back = echoed(done, token);
-    const spent = String(refusedSubmit.body || '').indexOf(token) >= 0;
-    t.check(done.statusCode === HttpStatus.OK && body && body.ok === true &&
-      body.text === TEXT && body.digest === DIGEST &&
-      clean(done.body) && back === false && spent === false &&
-      uncached(done),
-      'and the addressee still submits it once',
-      'status=' + done.statusCode + ' echoed=' + back);
-    log.debug('Leaving readOnly().');
   });
-  log.debug('Leaving readOnly(). Pending.');
-  return work;
+  const ask = async function (who, method, given) {
+    log.debug('Entering ask(). ' + method);
+    const op = operations.filter(function (one) {
+      return one.method === method && one.path === PAGE &&
+        one.access === 'person';
+    })[0];
+    const read = method === 'POST' ? op.body.safeParse(given || {}) :
+      { success: true, data: {} };
+    last = { status: HttpStatus.BAD_REQUEST, body: null, code: 'the model' };
+    if (read.success) {
+      await op.handler({ headers: method === 'GET' && given ?
+        { 'x-link-token': given } : {} }, {},
+      { username: who, realm: 'default' }, { query: {}, body: read.data });
+    }
+    log.debug('Leaving ask(). ' + last.status);
+    return last;
+  };
+  log.debug('Leaving door().');
+  return ask;
 }
 
-function run(t) {
+function answerOf(token, extra) {
+  log.debug('Entering answerOf().');
+  log.debug('Leaving answerOf().');
+  return Object.assign({ token: token, credential: made.credential,
+    text: 'evidence ' + nodeCrypto.randomBytes(8).toString('hex'),
+    expiresInDays: 30 }, extra || {});
+}
+
+async function answering(t, ask) {
+  log.debug('Entering answering().');
+  await post(OFFER, fields(), asCaller(made.stranger, ['admin:write']));
+  const token = lastToken();
+  const shown = await ask(made.owner, 'GET', token);
+  t.check(shown.status === HttpStatus.OK && shown.body.agent === made.agent &&
+    shown.body.credentials.length === 1 && shown.body.token === token,
+  '4. the page says what the link asks for', JSON.stringify(shown));
+  const bare = await ask(made.owner, 'GET', '');
+  t.check(bare.status === HttpStatus.OK && !!bare.body.refused &&
+    Object.keys(bare.body).sort().join() === 'kind,refused',
+  '4. opened without its link, the page says so and names no agent',
+  JSON.stringify(bare));
+  const barred = [
+    ['a guess', made.owner, 'guess', HttpStatus.BAD_REQUEST, 'STS-AGENT-0268'],
+    ['somebody else', made.stranger, token, HttpStatus.FORBIDDEN,
+      'STS-AGENT-0270'],
+    ['nobody', '', token, HttpStatus.FORBIDDEN, 'STS-AGENT-0270']
+  ];
+  for (const [what, who, given, status, code] of barred) {
+    const said = await ask(who, 'GET', given);
+    t.check(said.status === status && said.code === code &&
+      said.body.view.refused === said.body.errors[0] &&
+      !said.body.view.agent, '4. ' + what + ' is refused, and the page ' +
+      'says so', JSON.stringify(said));
+  }
+  t.equal((await ask(made.stranger, 'POST', answerOf(token))).code,
+    'STS-AGENT-0270', '4. the caller is the person, whoever has the link');
+  for (const extra of [{ expiresInDays: 0 }, { expiresInDays: 366 },
+    { text: '' }]) {
+    t.equal((await ask(made.owner, 'POST', answerOf(token, extra))).status,
+      HttpStatus.BAD_REQUEST,
+      '4. ' + Object.keys(extra)[0] + ' has its bounds');
+  }
+  const text = 'our own build ' + made.agent;
+  const done = await ask(made.owner, 'POST', answerOf(token,
+    { text: text, expiresInDays: 7 }));
+  const held = agents.list({ agent: made.agent }).agent.attestations;
+  const days = held.length ?
+    (Date.parse(held[0].expiresAt) - Date.now()) / 86400000 : 0;
+  t.check(done.status === HttpStatus.OK && done.body.view.submitted === true &&
+    held.length === 1 && held[0].digest === nodeCrypto.createHash('sha256')
+      .update(text, 'utf8').digest('hex') && days > 6.9 && days <= 7 &&
+    JSON.stringify(done).indexOf(text) < 0,
+  '4. what the person wrote is recorded as its digest',
+  JSON.stringify([done, held]));
+  const again = await ask(made.owner, 'POST', answerOf(token));
+  t.check(again.status === HttpStatus.BAD_REQUEST &&
+    again.code === 'STS-AGENT-0272',
+    '4. once', JSON.stringify(again));
+  log.debug('Leaving answering().');
+}
+
+async function unreadable(t, ask) {
+  log.debug('Entering unreadable().');
+  await post(OFFER, fields(), asCaller(made.stranger, ['admin:write']));
+  const token = lastToken();
+  const broken = function () {
+    throw new Error('the register is not there');
+  };
+  const link = new portal.PortalAgentEvidence(Object.assign(
+    portal.PortalAgentEvidence.defaultDeps(), { links: broken }));
+  let said = null;
+  const rows = link.accountOperations({ BASE: '/account-api',
+    PORTAL: '/portal', refuse: function (_res, status, code) {
+      said = { status: status, code: code };
+    } });
+  await rows[1].handler({ headers: {} }, {}, { username: made.owner },
+    { body: answerOf(token) });
+  t.check(said && said.status === HttpStatus.SERVICE_UNAVAILABLE &&
+    said.code === 'STS-AGENT-0273',
+    '5. the page refuses when the link cannot be read',
+    JSON.stringify(said));
+  const Api = api.AgentEvidenceApi;
+  const offering = new Api(Object.assign(Api.defaultDeps(),
+    { loadMail: broken }));
+  const res = asCaller(made.owner, ['admin:write']);
+  await offering.offer({ headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(fields()) }, res);
+  t.check(res.statusCode === HttpStatus.SERVICE_UNAVAILABLE &&
+    codeOf(res) === 'STS-AGENT-0273' &&
+    clean(res.body), '5. and so does the offer', res.body);
+  t.equal((await ask(made.owner, 'GET', token)).status, HttpStatus.OK,
+    '5. and the link is still there');
+  log.debug('Leaving unreadable().');
+}
+
+function drawn(t) {
+  log.debug('Entering drawn().');
+  const ctx = { t: { html: function (key) {
+    return '[' + key + ']';
+  } } };
+  const form = page.PAGES[0].render({ kind: 'evidence', agent: made.agent,
+    agentName: '<b>', credentials: [{ id: 'c1', ref: 'spiffe://a/"b' }],
+    token: 'the-token' }, ctx);
+  t.check(form.indexOf('name="token" value="the-token"') > 0 &&
+    form.indexOf('action="/portal/agent-evidence"') > 0 &&
+    form.indexOf('<b>') < 0 && form.indexOf('a/"b') < 0 &&
+    page.PAGES[0].linkToken === true,
+  '6. the form carries the token, and what it draws is escaped', form);
+  const no = page.PAGES[0].render({ kind: 'evidence', refused: 'No <i>.' },
+    ctx);
+  t.check(no.indexOf('No &lt;i&gt;.') > 0 && no.indexOf('<form') < 0,
+    '6. a refusal is drawn, and no form', no);
+  t.check(page.PAGES[0].render({ kind: 'evidence', submitted: true }, ctx)
+    .indexOf('<form') < 0, '6. nor after it is recorded');
+  log.debug('Leaving drawn().');
+}
+
+async function run(t) {
   log.debug('Entering run().');
-  if (!routesReady(t)) {
-    log.debug('Leaving run(). No routes.');
-    return Promise.resolve();
-  }
-  if (!people(t)) {
+  if (typeof handler('POST', OFFER) !== 'function' || !people(t)) {
+    t.check(false, 'the offer answers on its path, about an agent');
     log.debug('Leaving run(). Nobody.');
-    return Promise.resolve();
+    return;
   }
-  // An offer whose mail was not queued is refused and dropped, and this
-  // process has no relay. The door is what is tested here, so the queue
-  // is a stand-in that must be handed a username and never an address.
   const send = mail.send;
-  const sent = [];
   mail.send = function (req) {
     sent.push(req);
     return { ok: true };
   };
-  const done = address(t).then(function () {
-    return revealed(t);
-  }).then(function () {
-    return submitted(t);
-  }).then(function () {
-    return scopeList(t);
-  }).then(function () {
-    return bearer(t);
-  }).then(function () {
-    return readOnly(t);
-  }).then(function () {
-    return holders(t);
-  }).then(function () {
-    return derived(t);
-  }).then(function () {
+  try {
+    await opened(t);
+    await scopeList(t);
+    await bearer(t);
+    await holders(t);
+    await refusals(t);
+    const ask = door();
+    await answering(t, ask);
+    await unreadable(t, ask);
+    drawn(t);
     t.check(sent.length > 0 && sent.every(function (req) {
       return !!req.username && req.username.indexOf('@') < 0 &&
         !Object.prototype.hasOwnProperty.call(req, 'to');
     }), 'each link is mailed to a username, never to an address',
     'sent=' + sent.length);
-  }).finally(function () {
+  } finally {
     mail.send = send;
-    log.debug('Leaving run().');
-  });
-  log.debug('Leaving run(). Pending.');
-  return done;
+  }
+  log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent-evidence-routes',
-  describe: 'Workload-evidence link door (#3028): address, one ' +
-    'reveal, one submit, admin:write on each',
+  describe: 'the workload-evidence link\'s doors (#3028): who offers one, ' +
+    'and the page a person answers on',
   run: run
 };

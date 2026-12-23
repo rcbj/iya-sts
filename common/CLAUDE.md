@@ -93,6 +93,7 @@ more than one family needs it, not because it felt general.
 | `agent_metrics.ts`, `agent_host_sessions.ts` | **THE AGENT COUNTERS, AND WHEN A HOST'S SESSION OPENS (#3028).** `admin_stats.snapshot()`'s `agents`. Their section below. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
 | `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
+| `agent_question.ts`, `agent_issuance.ts` | **WHAT IS KNOWN ABOUT AN AGENT'S REQUEST, AND THE ASKING (#3028)**: the facts, and the calls the doors make with them. The policies are in `xacml/CLAUDE.md`, *THE TWO AGENT POLICIES*. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -20154,6 +20155,22 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**Token requests of one agent write no row in common.** Each is a unit of
+work (#1590), so a write on a row another open one wrote waits for it, and
+two that wait for each other cost one a 503 (`STS-STORE-0195`), which
+exchanges at once for one agent did. **An event of a session's record is
+therefore a row of its own**, in the token's own unit: every token issued is in
+the record and no other is, up to the newest 1000 events of a session. It is
+not written after the commit, because a crash between the two would leave a
+token out. A session is opened outside the request that opens it, since the
+next request is issued in it while the first is still open; the binding of a
+subject token to its agent and the host's own session are written the same
+way. A standing
+approval's count, its end and the errors it has seen are `AgentStore.touch()`,
+and its used transactions are noted after the commit.
+`tests/agent_token_units.js` holds all of it; a new write on the token path
+that two requests of one agent share fails there.
+
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
 it asks or spends in the same call.** A transaction is any action: one
 operation (`actions`) on one resource (`identifier`), and a payment is the
@@ -20169,9 +20186,10 @@ person. Until
 of the subject token, and nobody was ever asked. Three rules follow:
 
 * **The approval is the last thing an exchange decides.** Whatever else can
-  refuse is decided first, or a person's approval is spent on nothing. The
-  hold, the chain and the session are read once more after the claim, and a
-  refusal there releases it.
+  refuse is decided first, the issuance policy and the client's own rules
+  included (`lastRefusal`), or a person's approval is spent on nothing. Both
+  agent policies are asked once more after the claim, for exactly what the
+  token would carry and what was approved, and a refusal there releases it.
 * **A decision that issues nothing asks `isApproved()`**, with the hash of
   the whole transaction. An operation and a resource do not name one.
   `matches()` answers false until its last caller is gone.

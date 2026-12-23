@@ -2864,3 +2864,24 @@ administrator who suspends a delegation the person already suspended takes it
 over. The history a person reads says which changes were theirs and does not
 name the administrator who made another. `DELEGATIONS_MAX` bounds what the
 grant form reads on each request; `/admin-api` has no such bound.
+
+## `portal_agent_evidence.ts`: the page a mailed link opens (#3028, 2026-12-23)
+
+`/portal/agent-evidence` is where a person answers a workload-evidence link
+(`common/agent_evidence_mail.ts` decides everything about it).
+
+* **It is a `person` page with a link's token**, the only one. The link says
+  which request this is and the access token says who is answering; the two
+  are compared. So the operation and the page each carry `linkToken: true`,
+  and the runtime sends the fragment's token as `X-Link-Token` to such a page
+  and to no other: an undeclared header is refused.
+* **It is not in the column**, so it has no `portalPages` setting.
+* **The GET spends nothing.** A refusal carries a `view`, which the page
+  draws.
+* **A token is never handed back by an API.** There was a `reveal` on
+  `/admin-api` that minted a second one, which let whoever could call it skip
+  the mailbox; it is gone, and so is a submit there.
+
+`tests/agent_evidence_mail.js`, `tests/agent_evidence_routes.js`,
+`tests/spa_write_scope_step.js` (10) and, with a real message,
+`tests/protocol/sts_agent_workload.js`.
