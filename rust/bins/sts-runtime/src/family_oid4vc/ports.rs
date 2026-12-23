@@ -77,12 +77,18 @@ impl Directory {
         token: &Json,
         rows: &[&'static Row],
     ) -> serde_json::Map<String, Json> {
-        let named = self.name_for_subject(name);
-        let key = if named.is_empty() {
-            plain_identity_key(name)
-        } else {
-            named
-        };
+        self.report(name, token, rows).0
+    }
+
+    /// The same, with where each value came from.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn report(
+        &self,
+        name: &str,
+        token: &Json,
+        rows: &[&'static Row],
+    ) -> (serde_json::Map<String, Json>, Vec<Json>) {
+        let key = self.key_of(name);
         let held: HashMap<String, Vec<String>> = rows
             .iter()
             .map(|row| row.ldap.to_lowercase())
@@ -95,7 +101,7 @@ impl Directory {
             .mode
             .invents_claim_values()
             .then(|| Persona::for_name(&key));
-        claims::subject_claims(
+        claims::subject_report(
             rows,
             &Known {
                 token,
@@ -103,6 +109,24 @@ impl Directory {
                 persona: persona.as_ref(),
             },
         )
+    }
+
+    /// Who a name is of, as the directory and `personaFor()` are asked.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn key_of(&self, name: &str) -> String {
+        let named = self.name_for_subject(name);
+        if named.is_empty() {
+            plain_identity_key(name)
+        } else {
+            named
+        }
+    }
+
+    /// Whether the directory has an entry for them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn has_entry(&self, name: &str) -> bool {
+        let key = self.key_of(name);
+        self.ports.person_attribute(&key, "entryuuid").is_some()
     }
 }
 
