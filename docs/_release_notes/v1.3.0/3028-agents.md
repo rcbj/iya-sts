@@ -45,3 +45,9 @@ link through `/admin-api/agent-hosts`, `/admin-api/agent-holds` and
 `/admin-api/agent-evidence`. A hold takes effect in every process and on
 every node as soon as it is answered, and is kept across a restart in
 product mode.
+
+A delegation passes on only what its delegator holds, read from this
+service's own records at the grant and at every use. A role taken from a
+person stops what they delegated with it, down the whole chain. A grant,
+a suspension or a revocation is seen by every process at once, and only in
+its own realm.

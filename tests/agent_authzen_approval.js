@@ -387,5 +387,5 @@ module.exports = {
   describe: 'AuthZEN denies an agent whose relationship requires ' +
     'approval until that approval was asked and redeemed, and does ' +
     'not spend it (#3028)',
-  run: run
+  run: require('./tools/delegators_hold_all').during(run)
 };

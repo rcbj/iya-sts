@@ -625,5 +625,5 @@ module.exports = {
   name: 'agent_delegation_index',
   describe: 'Delegation suspend, revoke, and sponsor departure read ' +
     'one side\'s index, not every relationship (#3028)',
-  run: run
+  run: require('./tools/delegators_hold_all').during(run)
 };

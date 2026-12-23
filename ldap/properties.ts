@@ -46,6 +46,8 @@ class LdapProperties {
   // ldap/ldap_server.js
   static readonly MAX_SUBTREE_LISTINGS = 64;
   // ldap/ldap_server.js
+  static readonly DELEGATION_MARKS_MAX = 10000;
+  // ldap/ldap_server.js
   static readonly HELD_NAMES_TOUCH_LIMIT = 4096;
   // ldap/ldap_server.js
   static readonly CREATE_RACE_WINDOW_S = 60;

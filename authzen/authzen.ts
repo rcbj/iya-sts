@@ -857,7 +857,13 @@ class AuthzenSurface {
         id: subjectId,
         capabilities: this.agentCapabilities(read.entry)
       },
-      delegations: require('../common/agent_delegations'),
+      // What may be used now, not what is stored: an operation the
+      // delegator no longer holds is not on it.
+      delegations: {
+        read: function (id: string): any {
+          return require('../common/agent_delegations').liveById(id);
+        }
+      },
       sessions: require('../common/agent_sessions'),
       facts: require('../risk/agent_facts'),
       realm: realm

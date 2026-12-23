@@ -10879,7 +10879,8 @@ class Credentials {
     const { log } = this.deps;
     const directory = this.directory;
     log.debug('Entering Credentials.delegationStore(). ' + operation);
-    const empty = operation === 'listDelegationEntries' ? [] :
+    const empty = operation === 'listDelegationEntries' ||
+      operation === 'findDelegationEntries' ? [] :
       (operation === 'readDelegationEntry' ? null : false);
     if (!directory || typeof directory[operation] !== 'function') {
       log.debug('Leaving Credentials.delegationStore(). No store.');

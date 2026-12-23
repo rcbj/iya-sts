@@ -53389,7 +53389,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `sponsor`?: string;
   @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
   `expiresAt`?: string;
-  @js(#{`description`:"Scopes the delegator holds. Not stored. Absent means the delegator holds none, so a scope on the relationship is refused."})
+  @js(#{`description`:"The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away."})
   `heldScopes`?: string[];
   @js(#{`description`:"Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one."})
   `scopes`?: string[];
@@ -53466,7 +53466,7 @@ op `getAgentDelegation`(
   #{
     `operationId`:"grantAgentDelegation",
     `summary`:"Record a delegation relationship (#3028)",
-    `description`:"Records one relationship. The delegator, the delegate and the sponsor are in the body. `heldScopes` is the body's list; this operation does not invent one. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `description`:"Records one relationship. The delegator, the delegate and the sponsor are in the body. A scope the delegator does not hold now is refused: this service reads what a person or an application holds from its own records, an agent holds what was delegated to it, and a group holds no scope. The same is asked at every use, so a scope the delegator loses stops being passed on. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The relationship was recorded.",`content`:#{`application/json`:#{`schema`:null}}},

@@ -15,9 +15,13 @@
 // direction is not the other direction. A child cannot widen. Depth,
 // a cycle and a delegate the parent did not name are refused. Revoking
 // the parent stores the child revoked, and resuming an agent does not
-// resume it. A missing expiry is refused. A scope the body does not
-// list in heldScopes is refused. The JSON never carries an STS- code.
-// Every call sends an access token.
+// resume it. A missing expiry is refused. The JSON never carries an STS-
+// code. Every call sends an access token.
+//
+// WHAT THE DELEGATOR HOLDS IS THIS SERVICE'S ANSWER. The realm defines two
+// permissions, one of them gated by a role. The person cannot delegate the
+// gated one without the role, whatever heldScopes in the body says, and
+// once the role is taken away the agent they gave it to cannot pass it on.
 //
 // The routes are the ones `mgmt-api/agent_delegations_api.ts` registers
 // with `registerRoutes`. This job calls those paths. Issued-token
@@ -65,6 +69,11 @@ const SOONER = '2098-06-01T00:00:00Z';
 const LATER = '2099-06-01T00:00:00Z';
 const AUDIENCE = 'https://payroll.example/api';
 const OTHER = 'https://other.example/api';
+const API = 'https://payroll-' + STAMP + '.example/';
+const READ = API + 'read';
+const PAY = API + 'pay';
+const RESOURCE = 'payroll-api-' + STAMP;
+const ROLE = 'payroll-payers-' + STAMP;
 const EXTRA = 'urn:uuid:00000000-0000-4000-8000-00000000c0de';
 const PARTY = 'That party is not a person, a group, an application, ' +
   'or an agent.';
@@ -79,7 +88,7 @@ const NAMED = 'That delegate is not one the parent delegation names.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
-const NEEDS_WRITE = 'This operation needs admin:write.';
+const STANDING = 'The delegator is not an enabled entry of this realm.';
 const NAME = 'Name the relationship.';
 const ACTIONS = 'grant, suspend, resume, revoke';
 
@@ -268,8 +277,8 @@ function root(delegator, delegate, sponsor, extra) {
     delegator: delegator,
     delegate: delegate,
     sponsor: sponsor,
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read'],
+    scopes: [READ],
+    heldScopes: [READ],
     audiences: [AUDIENCE],
     expiresAt: FUTURE,
     approval: 'ciba',
@@ -287,6 +296,91 @@ function refused(answer, status, sentence) {
   log.debug('Leaving refused().');
 }
 
+// A write with a token that lacks admin:write. The access policy refuses it
+// before the operation is reached, in words that are the policy's own, so
+// what is checked is the refusal; the read below checks nothing changed.
+function deniedWrite(answer) {
+  log.debug('Entering deniedWrite().');
+  assert.strictEqual(answer.status, HttpStatus.FORBIDDEN,
+    answer.text.slice(0, 400));
+  assert.ok(!(answer.body && (answer.body.ok === true ||
+    answer.body.relationship)), answer.text.slice(0, 400));
+  log.debug('Leaving deniedWrite().');
+}
+
+async function done(path, payload) {
+  log.debug('Entering done(). ' + path);
+  const answer = await call('POST', '/admin-api/' + path, payload);
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    path + ': ' + answer.text.slice(0, 400));
+  log.debug('Leaving done().');
+}
+
+// The payroll API: `read` is anybody's to consent to, `pay` needs a role.
+async function payrollApi() {
+  log.debug('Entering payrollApi().');
+  await done('applications/create', { identifier: RESOURCE,
+    protocols: ['oauth2'], fields: { oauthClientId: RESOURCE,
+      oauthPermissionBaseUri: API, oauthPermission: ['read', 'pay'] } });
+  await done('applications/add', { application: RESOURCE,
+    attribute: 'oauthRoleGatedPermission', value: 'pay' });
+  await done('roles/create-role', { role: ROLE });
+  await done('roles/add-permission', { role: ROLE, permission: PAY });
+  log.debug('Leaving payrollApi().');
+}
+
+async function heldAuthority(aliceDn, bobDn) {
+  log.debug('Entering heldAuthority().');
+  const first = await agent(ALICE, BOB);
+  const second = await agent(ALICE, BOB);
+  const urnFirst = 'urn:uuid:' + first.id;
+  const urnSecond = 'urn:uuid:' + second.id;
+  const wanted = root(aliceDn, urnFirst, bobDn, {
+    scopes: [READ, PAY], heldScopes: [READ, PAY], delegates: [urnSecond] });
+  const claimed = await act('grant', wanted);
+  check('a role-gated scope is refused without the role, though the body ' +
+    'says it is held', function () {
+    refused(claimed, HttpStatus.BAD_REQUEST, HELD);
+  });
+  const holder = { role: ROLE, kind: 'user', member: ALICE };
+  await done('roles/add-member', holder);
+  delete wanted.heldScopes;
+  const given = await act('grant', wanted);
+  check('with the role it is granted, and the body need not say it is held',
+    function () {
+      assert.strictEqual(given.status, HttpStatus.OK,
+        given.text.slice(0, 400));
+      assert.deepStrictEqual(given.body.relationship.scopes, [READ, PAY]);
+    });
+  const child = { delegator: urnFirst, delegate: urnSecond,
+    sponsor: bobDn, parent: given.body.relationship.id,
+    scopes: [PAY], expiresAt: SOONER, depth: 1 };
+  await done('roles/remove-member', holder);
+  const lost = await act('grant', child);
+  check('once the role is gone the agent cannot pass the scope on',
+    function () {
+      refused(lost, HttpStatus.BAD_REQUEST, HELD);
+    });
+  const rest = await act('grant', Object.assign({}, child,
+    { scopes: [READ] }));
+  check('and still passes on the scope that needs no role', function () {
+    assert.strictEqual(rest.status, HttpStatus.OK, rest.text.slice(0, 400));
+  });
+  await act('revoke', { id: rest.body.relationship.id });
+  await done('roles/add-member', holder);
+  const back = await act('grant', child);
+  check('the role back, the scope can be passed on again', function () {
+    assert.strictEqual(back.status, HttpStatus.OK, back.text.slice(0, 400));
+    assert.deepStrictEqual(back.body.relationship.scopes, [PAY]);
+  });
+  const nobody = await act('grant', root(aliceDn.replace(ALICE,
+    'nobody' + STAMP), urnSecond, bobDn));
+  check('a delegator who is not in the directory is refused', function () {
+    refused(nobody, HttpStatus.BAD_REQUEST, STANDING);
+  });
+  log.debug('Leaving heldAuthority().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await adminTokens();
@@ -301,6 +395,7 @@ async function main() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await payrollApi();
   const aliceDn = await person(ALICE);
   const bobDn = await person(BOB);
   const agentA = await agent(ALICE, BOB);
@@ -335,18 +430,11 @@ async function main() {
   });
 
   const otherHeld = root(aliceDn, urnA, bobDn);
-  otherHeld.heldScopes = ['payroll.pay'];
+  otherHeld.heldScopes = [PAY];
   const notHeld = await act('grant', otherHeld);
   check('a scope the body does not list as held is refused', function () {
     refused(notHeld, HttpStatus.BAD_REQUEST, HELD);
   });
-  const omitted = root(aliceDn, urnA, bobDn);
-  delete omitted.heldScopes;
-  const notListed = await act('grant', omitted);
-  check('omitted heldScopes are not copied from the request',
-    function () {
-      refused(notListed, HttpStatus.BAD_REQUEST, HELD);
-    });
 
   const parentBody = root(aliceDn, urnA, bobDn, {
     delegates: [urnB, urnA]
@@ -361,7 +449,7 @@ async function main() {
     assert.strictEqual(row.delegator, aliceDn);
     assert.strictEqual(row.delegate, urnA);
     assert.strictEqual(row.sponsor, bobDn);
-    assert.deepStrictEqual(row.scopes, ['payroll.read']);
+    assert.deepStrictEqual(row.scopes, [READ]);
     assert.strictEqual(row.approval, 'ciba');
     assert.strictEqual(row.expiresAt, FUTURE);
     assert.strictEqual(row.status, 'active');
@@ -381,7 +469,7 @@ async function main() {
       assert.strictEqual(row.delegator, aliceDn);
       assert.strictEqual(row.delegate, urnA);
       assert.strictEqual(row.sponsor, bobDn);
-      assert.deepStrictEqual(row.scopes, ['payroll.read']);
+      assert.deepStrictEqual(row.scopes, [READ]);
       assert.deepStrictEqual(row.audiences, [AUDIENCE]);
       assert.strictEqual(row.history[0].act, 'grant');
     });
@@ -389,19 +477,19 @@ async function main() {
   const headers = bearer(reader);
   const denied = await act('grant', parentBody, headers);
   check('a token without admin:write does not grant', function () {
-    refused(denied, HttpStatus.FORBIDDEN, NEEDS_WRITE);
+    deniedWrite(denied);
   });
   const denySuspend = await act('suspend', { id: parentId }, headers);
   check('a token without admin:write does not suspend', function () {
-    refused(denySuspend, HttpStatus.FORBIDDEN, NEEDS_WRITE);
+    deniedWrite(denySuspend);
   });
   const denyResume = await act('resume', { id: parentId }, headers);
   check('a token without admin:write does not resume', function () {
-    refused(denyResume, HttpStatus.FORBIDDEN, NEEDS_WRITE);
+    deniedWrite(denyResume);
   });
   const denyRevoke = await act('revoke', { id: parentId }, headers);
   check('a token without admin:write does not revoke', function () {
-    refused(denyRevoke, HttpStatus.FORBIDDEN, NEEDS_WRITE);
+    deniedWrite(denyRevoke);
   });
   const readable = await read(parentId, headers);
   check('a reader token can read the relationship', function () {
@@ -409,6 +497,9 @@ async function main() {
       readable.text.slice(0, 400));
     assert.strictEqual(readable.body.relationship.id, parentId);
     assert.strictEqual(readable.body.relationship.status, 'active');
+    // None of the four refused writes above left a mark on it.
+    assert.deepStrictEqual(readable.body.relationship,
+      seen.body.relationship);
   });
 
   const again = await act('grant', parentBody);
@@ -440,12 +531,12 @@ async function main() {
     delegate: urnB,
     sponsor: bobDn,
     parent: parentId,
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read'],
+    scopes: [READ],
+    heldScopes: [READ],
     expiresAt: SOONER
   };
   const wider = await act('grant', Object.assign({}, childBase, {
-    scopes: ['payroll.read', 'payroll.pay']
+    scopes: [READ, PAY]
   }));
   check('a child that widens a scope is refused', function () {
     refused(wider, HttpStatus.BAD_REQUEST, WIDEN);
@@ -475,8 +566,11 @@ async function main() {
     function () {
       refused(downstream, HttpStatus.BAD_REQUEST, WIDEN);
     });
+  // An agent that exists, so what is refused is that the parent does not
+  // name it and not the agent.
+  const stranger = await agent(ALICE, BOB);
   const unnamed = await act('grant', Object.assign({}, childBase, {
-    delegate: EXTRA
+    delegate: 'urn:uuid:' + stranger.id
   }));
   check('a delegate the parent did not name is refused', function () {
     refused(unnamed, HttpStatus.BAD_REQUEST, NAMED);
@@ -488,8 +582,10 @@ async function main() {
     refused(tooDeep, HttpStatus.BAD_REQUEST, DEPTH);
   });
 
+  // Two hops deep, so the repeated agent below is refused for being
+  // repeated and not for being one hop too many.
   const child = await act('grant', Object.assign({}, childBase, {
-    depth: 1
+    depth: 2
   }));
   check('a contained child is granted', function () {
     assert.strictEqual(child.status, HttpStatus.OK,
@@ -498,7 +594,7 @@ async function main() {
     assert.strictEqual(child.body.relationship.delegator, agentA.dn);
     assert.strictEqual(child.body.relationship.delegate, urnB);
     assert.strictEqual(child.body.relationship.parent, parentId);
-    assert.strictEqual(child.body.relationship.depth, 1);
+    assert.strictEqual(child.body.relationship.depth, 2);
     assert.strictEqual(child.body.relationship.status, 'active');
   });
   const childId = child.body.relationship.id;
@@ -507,8 +603,8 @@ async function main() {
     delegate: urnA,
     sponsor: bobDn,
     parent: childId,
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read'],
+    scopes: [READ],
+    heldScopes: [READ],
     expiresAt: SOONER,
     depth: 1
   });
@@ -606,7 +702,9 @@ async function main() {
       'Unknown action "nope". The actions are: ' + ACTIONS + '.');
   });
 
-  assert.ok(checks >= 40, 'only ' + checks + ' checks ran');
+  await heldAuthority(aliceDn, bobDn);
+
+  assert.ok(checks >= 45, 'only ' + checks + ' checks ran');
   log.info('sts_agent_delegation: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

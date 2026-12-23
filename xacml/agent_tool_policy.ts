@@ -21,7 +21,7 @@
 // `xacml_store.revision()` read at that call. A number the caller
 // passes is not that revision.
 //
-// `judge` loads the relationship with `agent_delegations.read`. A
+// `judge` loads the relationship with `agent_delegations.liveById`. A
 // relationship object, a policy, a revision and a gateway on the
 // input are not read. A row that is missing, not active, expired, or
 // not yet in force is not a relationship. The deny list is the
@@ -338,7 +338,8 @@ class AgentToolPolicy {
     const delegations = require('../common/agent_delegations');
     let loaded: unknown = null;
     try {
-      loaded = delegations.read(id);
+      // Not read(): what may be used now, less what the delegator lost.
+      loaded = delegations.liveById(id);
     } catch (e) {
       // The register could not be read. That is not a relationship
       // the caller supplied, and it is not a permit.
