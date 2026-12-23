@@ -16,6 +16,10 @@
 //! refuses): a redemption nobody settles would leave the caller asking for
 //! ever what became of it.
 //!
+//! **Work of the request on another thread takes the exchange with it**
+//! ([`carried`]), so that a door which redeems in the middle of an act on the
+//! blocking pool is settled as any other.
+//!
 //! **A request that is dropped** — its client went away, and the server drops
 //! what was answering it — settles UNKNOWN: what the operation did, or is
 //! still doing on a thread of its own, is not known here. One dropped in the
@@ -55,6 +59,9 @@ pub(crate) struct Won {
     pub address: String,
 }
 
+/// Runs work it is handed, once, inside something.
+pub type Around = Box<dyn FnOnce(&mut dyn FnMut()) + Send>;
+
 /// How the exchange ended.
 pub(crate) enum Ending {
     Answered {
@@ -65,27 +72,54 @@ pub(crate) enum Ending {
 }
 
 #[derive(Default)]
-struct Exchange(Mutex<Option<Won>>);
+struct Held {
+    won: Option<Won>,
+    /// The request was answered or dropped: nobody settles it any more.
+    over: bool,
+}
+
+#[derive(Default)]
+struct Exchange(Mutex<Held>);
 
 impl Exchange {
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Won>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends it, with what was redeemed in it.
+    fn end(&self) -> Option<Won> {
+        let mut held = self.held();
+        held.over = true;
+        held.won.take()
     }
 }
 
+/// Takes this request's exchange to work done for it on a thread of its own,
+/// which is run inside what this returns: what is redeemed there is settled
+/// with the request's answer. Work still running when the request has gone
+/// redeems nothing. `None` outside [`settled`].
+// Hot path (every request's work): no span.
+pub fn carried() -> Option<Around> {
+    let exchange = EXCHANGE.try_with(Arc::clone).ok()?;
+    Some(Box::new(move |work| EXCHANGE.sync_scope(exchange, work)))
+}
+
 /// Whether this request can note a redemption: it is inside [`settled`], and
-/// has noted none.
+/// has noted none, and is still waited for.
 // Hot path: no span.
 pub(crate) fn is_open() -> bool {
     EXCHANGE
-        .try_with(|e| e.slot().is_none())
+        .try_with(|e| {
+            let held = e.held();
+            held.won.is_none() && !held.over
+        })
         .unwrap_or_default()
 }
 
 /// Notes the redemption this request won.
 // Hot path: no span.
 pub(crate) fn note(won: Won) {
-    let noted = EXCHANGE.try_with(|e| *e.slot() = Some(won));
+    let noted = EXCHANGE.try_with(|e| e.held().won = Some(won));
     if noted.is_err() {
         // `is_open()` was asked in this same request.
         tracing::debug!("transactions: a redemption outside an exchange.");
@@ -100,7 +134,7 @@ struct Open {
 
 impl Drop for Open {
     fn drop(&mut self) {
-        let won = self.exchange.slot().take();
+        let won = self.exchange.end();
         if let Some(won) = won {
             self.registry.settle_later(won, Ending::Closed);
         }
@@ -122,7 +156,7 @@ pub async fn settled(
     };
     let mut response =
         EXCHANGE.scope(exchange.clone(), next.run(request)).await;
-    let won = exchange.slot().take();
+    let won = exchange.end();
     drop(open);
     let Some(won) = won else {
         return response;

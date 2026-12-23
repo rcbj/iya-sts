@@ -369,8 +369,9 @@ impl Shared {
 
     /// Runs a request's work on the blocking pool, where it may wait: for
     /// [`Door::act`], and for what is asynchronous. What is the request's
-    /// goes with it: its unit of work, its realm, its call-log row, and
-    /// `address`, which its audit rows carry. The copy is brought up to
+    /// goes with it: its unit of work, its realm, its call-log row, the
+    /// exchange its transaction identifier is settled in, and `address`,
+    /// which its audit rows carry. The copy is brought up to
     /// date first. An `Err` says why there is no answer.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn waiting<T: Send + 'static>(
@@ -381,6 +382,7 @@ impl Shared {
         let around = [
             sts_core::unit::carried(),
             sts_http::call_log::carried(),
+            sts_transactions::exchange::carried(),
             Some(from(address)),
             Some(in_realm(realm::current())),
         ];

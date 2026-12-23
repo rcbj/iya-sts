@@ -30,6 +30,7 @@ use sts_store::{DirectoryChange, Driver, StoreError, StoreFuture};
 use sts_transactions::{
     exchange, Ask, Caller, Parts, Refusal, TokenSessions, Transactions,
 };
+use tokio::runtime::Handle;
 use tokio::sync::Barrier;
 use tower::ServiceExt;
 
@@ -583,6 +584,91 @@ async fn a_door_nobody_settles_redeems_nothing() {
     };
     let refused = w.registry.enforce(&ask).await.unwrap_err();
     assert_eq!((refused.status, refused.code), (503, codes::STS_TXN_0014));
+    assert_eq!(w.status_of(&alice, &handle).await["redemption"], "ISSUED");
+}
+
+/// An act on a thread of its own, which redeems in the middle of it as
+/// GNAP's do: only with the exchange carried there, and not once the request
+/// it is part of has gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_act_on_another_thread_is_settled_too() {
+    let w = world();
+    let alice = caller("alice");
+    // Whether the exchange goes with the act, and what the act waits for.
+    let door = |carry: bool, gate: Option<std::sync::mpsc::Receiver<()>>| {
+        let (registry, layer) = (w.registry.clone(), w.registry.clone());
+        let gate = Arc::new(std::sync::Mutex::new(gate));
+        let (tell, told) = tokio::sync::mpsc::unbounded_channel();
+        let act = move |headers: HeaderMap| {
+            let (registry, gate) = (registry.clone(), gate.clone());
+            let (tell, here) = (tell.clone(), Handle::current());
+            let around = exchange::carried().filter(|_| carry);
+            let work = move || {
+                if let Some(gate) = gate.lock().unwrap().take() {
+                    gate.recv().unwrap();
+                }
+                let who = caller("alice");
+                let ask = Ask {
+                    document: "account",
+                    operation: PROBE,
+                    method: "POST",
+                    headers: &headers,
+                    caller: Some(&who),
+                };
+                let done = here.block_on(registry.enforce(&ask));
+                let status = done.as_ref().map_or_else(|e| e.status, |_| 200);
+                tell.send(status).unwrap();
+                done.map_or_else(|e| answer(&e), |()| "done".into_response())
+            };
+            async move {
+                let done = tokio::task::spawn_blocking(move || {
+                    let mut out = None;
+                    let mut work = Some(work);
+                    let mut run = || out = work.take().map(|work| work());
+                    match around {
+                        Some(around) => around(&mut run),
+                        None => run(),
+                    }
+                    out.unwrap()
+                });
+                done.await.unwrap()
+            }
+        };
+        let door = Router::new().route("/act", post(act)).layer(
+            axum::middleware::from_fn(move |request, next| {
+                exchange::settled(layer.clone(), request, next)
+            }),
+        );
+        (door, told)
+    };
+    let request = |id: &str| {
+        let request = Request::post("/act").header("Iya-Transaction-ID", id);
+        request.body(Body::empty()).unwrap()
+    };
+
+    let (id, handle) = w.issued(&alice).await;
+    let (without, _told) = door(false, None);
+    let refused = without.oneshot(request(&id)).await.unwrap();
+    assert_eq!(refused.status(), 503);
+    assert_eq!(w.status_of(&alice, &handle).await["redemption"], "ISSUED");
+
+    let (with, _told) = door(true, None);
+    let ran = with.oneshot(request(&id)).await.unwrap();
+    assert_eq!(ran.status(), 200);
+    assert!(ran.headers().contains_key("iya-redemption-id"));
+    axum::body::to_bytes(ran.into_body(), 100).await.unwrap();
+    assert_eq!(w.outcome(&alice, &handle).await, "COMPLETED");
+
+    let (id, handle) = w.issued(&alice).await;
+    let (open, gate) = std::sync::mpsc::channel();
+    let (gone, mut told) = door(true, Some(gate));
+    let given_up = tokio::time::timeout(
+        Duration::from_millis(100),
+        gone.oneshot(request(&id)),
+    );
+    assert!(given_up.await.is_err());
+    open.send(()).unwrap();
+    assert_eq!(told.recv().await, Some(503));
     assert_eq!(w.status_of(&alice, &handle).await["redemption"], "ISSUED");
 }
 

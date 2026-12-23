@@ -8,6 +8,7 @@
 
 use serde_json::{json, Value as Json};
 use sts_authn::ports::Request;
+use sts_authn::Sessions;
 use sts_transactions::{presented, Ask, Caller, Refusal};
 
 use crate::door::{Arrived, AuthnApi, SESSION_COOKIE};
@@ -30,39 +31,36 @@ fn refused(refusal: &Refusal, registry: bool) -> Answer {
     answer
 }
 
-impl AuthnApi {
-    /// `cookieCaller()`: the session behind the browser's cookie, or nobody,
-    /// who is given no identifier and redeems none. The sign-out's and
-    /// GNAP's pages ask the same.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn cookie_caller(&self, request: &Request) -> Caller {
-        let held = self
-            .signin
-            .sessions
-            .cookie_session(Some(request), SESSION_COOKIE);
-        let Some((sid, session)) = held.filter(|(id, _)| !id.is_empty()) else {
-            return Caller::default();
-        };
-        let subject = session
-            .get("subjectId")
-            .and_then(Json::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(ARRIVAL);
-        Caller {
-            sub: subject.to_string(),
-            realm: sts_core::realm::current_id(),
-            sid,
-            ..Caller::default()
-        }
+/// `cookieCaller()`: the session behind the browser's cookie, or nobody, who
+/// is given no identifier and redeems none. The sign-out's and GNAP's pages
+/// ask the same.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn cookie_caller(sessions: &Sessions, request: &Request) -> Caller {
+    let held = sessions.cookie_session(Some(request), SESSION_COOKIE);
+    let Some((sid, session)) = held.filter(|(id, _)| !id.is_empty()) else {
+        return Caller::default();
+    };
+    let subject = session
+        .get("subjectId")
+        .and_then(Json::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(ARRIVAL);
+    Caller {
+        sub: subject.to_string(),
+        realm: sts_core::realm::current_id(),
+        sid,
+        ..Caller::default()
     }
+}
 
+impl AuthnApi {
     async fn enforce(
         &self,
         op: &Operation,
         arrived: &Arrived,
         call: &Call,
     ) -> Result<(), Answer> {
-        let caller = self.cookie_caller(&call.request);
+        let caller = cookie_caller(&self.signin.sessions, &call.request);
         let ask = Ask {
             document: "authn",
             operation: op.id,
@@ -121,7 +119,7 @@ impl AuthnApi {
                 Err(refused) => return refused,
             };
         }
-        let caller = self.cookie_caller(&call.request);
+        let caller = cookie_caller(&self.signin.sessions, &call.request);
         let caller = Some(&caller);
         let answered = match op.id {
             "postAuthnTransactions" => {
