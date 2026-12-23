@@ -124,6 +124,7 @@ import audit = require('../common/audit');
 import mode = require('../common/mode');
 import validation = require('../common/validation');
 import usedAssertions = require('../common/used_assertions');
+import revocationStatus = require('../common/revocation_status');
 import InstanceSlot = require('../common/instance_slot');
 import authn = require('../authn/authn');
 import federation = require('./federation');
@@ -167,6 +168,7 @@ interface FederationSloDeps {
   fedSp: typeof fedSp;
   fedEncryption: typeof fedEncryption;
   requestSignature: typeof requestSignature;
+  revocationStatus: typeof revocationStatus;
   documentSettings: typeof documentSettings;
   stsCrypto: typeof stsCrypto;
   app: typeof app;
@@ -306,6 +308,7 @@ class FederationSlo {
       fedSp: fedSp,
       fedEncryption: fedEncryption,
       requestSignature: requestSignature,
+      revocationStatus: revocationStatus,
       documentSettings: documentSettings,
       stsCrypto: stsCrypto,
       app: app,
@@ -1186,7 +1189,8 @@ class FederationSlo {
                'is off in development mode.');
     }
     const issuer = textByLocal(root, 'Issuer') || '';
-    if (issuer !== String(record.fedPeer || '').trim()) {
+    // An absent issuer is no partner, whatever the relationship holds.
+    if (!issuer || issuer !== String(record.fedPeer || '').trim()) {
       errorCodes.mark(res, 'STS-FED-0117');
       this.refuse(res, record, HttpStatus.FORBIDDEN,
                   'It was issued by somebody else',
@@ -1241,7 +1245,8 @@ class FederationSlo {
     // clock skew an assertion is read with.
     const now = Date.now();
     const issued = Date.parse(root.getAttribute('IssueInstant') || '');
-    const notOnOrAfter = Date.parse(root.getAttribute('NotOnOrAfter') || '');
+    const until = root.getAttribute('NotOnOrAfter') || '';
+    const notOnOrAfter = Date.parse(until);
     const skew = this.skewMs();
     let late = '';
     if (!isFinite(issued) || issued - skew > now) {
@@ -1251,6 +1256,8 @@ class FederationSlo {
       late = 'it was issued at ' + root.getAttribute('IssueInstant') + ', ' +
              'longer ago than a federation message lives ' +
              '(federation.requestTtlMin)';
+    } else if (until && !isFinite(notOnOrAfter)) {
+      late = 'its NotOnOrAfter, "' + until + '", is not a time';
     } else if (isFinite(notOnOrAfter) && notOnOrAfter + skew <= now) {
       late = 'it expired at ' + root.getAttribute('NotOnOrAfter') +
              ' (its NotOnOrAfter, saml-core-2.0-os section 3.7.1)';
@@ -1324,9 +1331,17 @@ class FederationSlo {
                              issued + this.freshnessMs()) + skew;
     const self = this;
     log.debug("Leaving FederationSlo.samlLogoutRequest(). Spending the ID.");
-    return this.spendOnce(req, 'saml-message', read.issuer, requestId,
-                          expires)
+    return this.signerRefusal(record, read.signed)
+      .then(function (withdrawn): any {
+        return withdrawn
+          ? { ok: false, withdrawn: withdrawn }
+          : self.spendOnce(req, 'saml-message', read.issuer, requestId,
+                           expires);
+      })
       .then(function (spent) {
+        if (spent.withdrawn) {
+          return self.refuseWithdrawn(res, record, spent.withdrawn);
+        }
         if (!spent.ok) {
           errorCodes.mark(res, spent.code);
           return self.refuse(res, record, spent.status, spent.code ===
@@ -1648,8 +1663,7 @@ class FederationSlo {
   // SAML 2.0: THE PARTNER ANSWERS OURS (service-provider-initiated).
   // =========================================================================
   private samlLogoutResponse(req, res, record, params) {
-    const { fedSp, errorCodes, audit, log, firstByLocal,
-            textByLocal } = this.deps;
+    const { errorCodes, log } = this.deps;
     log.debug("Entering FederationSlo.samlLogoutResponse().");
     const read = this.readSamlMessage(req, res, record, params,
                                       'SAMLResponse', 'LogoutResponse');
@@ -1657,6 +1671,66 @@ class FederationSlo {
       log.debug("Leaving FederationSlo.samlLogoutResponse(). Refused.");
       return undefined;
     }
+    const self = this;
+    log.debug("Leaving FederationSlo.samlLogoutResponse(). The signer.");
+    return this.signerRefusal(record, read.signed).then(function (withdrawn) {
+      return withdrawn
+        ? self.refuseWithdrawn(res, record, withdrawn)
+        : self.acceptLogoutResponse(req, res, record, params, read);
+    }).catch(function (e) {
+      log.error(errorCodes.tag('STS-FED-0136') + 'federation: ' +
+                record.fedId + ' failed on a LogoutResponse: ' +
+                ((e && e.stack) || e));
+      if (!res.headersSent) {
+        errorCodes.mark(res, 'STS-FED-0136');
+        self.refuse(res, record, 500, 'This service failed while signing ' +
+                                      'out', (e && e.message) || String(e));
+      }
+    });
+  }
+
+  // THE KEY A LOGOUT MESSAGE VERIFIED AGAINST, AND WHAT ITS AUTHORITY SAYS OF
+  // IT NOW: the question `federation_sp.ts`'s signerStillAccepted() asks of
+  // every sign-in, asked of a sign-out too. A withdrawn key is worth nothing,
+  // and whoever holds it could otherwise go on ending people's sessions.
+  // Resolves to the reason, or ''.
+  private signerRefusal(record, signed: boolean, jwk?: any): Promise<string> {
+    const { log, revocationStatus } = this.deps;
+    log.debug("Entering FederationSlo.signerRefusal().");
+    if (!signed) {
+      log.debug("Leaving FederationSlo.signerRefusal(). Unsigned.");
+      return Promise.resolve('');
+    }
+    const of = '"' + record.fedId + '"';
+    log.debug("Leaving FederationSlo.signerRefusal(). Asking.");
+    return (jwk
+      ? revocationStatus.registeredKeyVerdictFor(jwk, 'the key "' +
+          (jwk.kid || '(no kid)') + '" in the relationship ' + of +
+          '\'s key set')
+      : revocationStatus.registeredVerdictFor({
+        certificate: record.fedSigningCertificate,
+        source: 'fedSigningCertificate on the relationship ' + of
+      })).then(function (verdict: any): string {
+      return verdict.refused ? String(verdict.why) : '';
+    });
+  }
+
+  private refuseWithdrawn(res, record, why: string) {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering FederationSlo.refuseWithdrawn().");
+    errorCodes.mark(res, 'STS-PKI-0129');
+    log.debug("Leaving FederationSlo.refuseWithdrawn().");
+    return this.refuse(res, record, HttpStatus.FORBIDDEN,
+      'The partner\'s signing certificate may no longer be used',
+      why + ' Replace fedSigningCertificate with the partner\'s current ' +
+      'one.');
+  }
+
+  // A LogoutResponse that is authentic, from a signer still accepted.
+  private acceptLogoutResponse(req, res, record, params, read) {
+    const { fedSp, errorCodes, audit, log, firstByLocal,
+            textByLocal } = this.deps;
+    log.debug("Entering FederationSlo.acceptLogoutResponse().");
     const root = read.root;
     const inResponseTo = root.getAttribute('InResponseTo') || '';
     // THE REQUEST IT ANSWERS: spent on first sight, so a LogoutResponse is
@@ -1669,7 +1743,7 @@ class FederationSlo {
         context.id !== record.fedId || !inResponseTo ||
         context.requestId !== inResponseTo) {
       errorCodes.mark(res, 'STS-FED-0124');
-      log.debug("Leaving FederationSlo.samlLogoutResponse(). Unsolicited.");
+      log.debug("Leaving FederationSlo.acceptLogoutResponse(). Unsolicited.");
       return this.refuse(res, record, HttpStatus.BAD_REQUEST,
                          'This service did not ask for ' +
                                            'that answer',
@@ -1692,7 +1766,7 @@ class FederationSlo {
         detail: { relationship: record.fedId, status: status,
                   message: message, request: inResponseTo }
       });
-      log.debug("Leaving FederationSlo.samlLogoutResponse(). Not success.");
+      log.debug("Leaving FederationSlo.acceptLogoutResponse(). Not success.");
       // AN OUTCOME, NOT A REFUSAL, so not the error page — but translated
       // since #1327 (rcbj), every word a person reads, with the language
       // chooser. The partner's name, its StatusCode and its StatusMessage
@@ -1727,7 +1801,7 @@ class FederationSlo {
                'service\'s LogoutRequest',
       detail: { relationship: record.fedId, request: inResponseTo }
     });
-    log.debug("Leaving FederationSlo.samlLogoutResponse(). Success.");
+    log.debug("Leaving FederationSlo.acceptLogoutResponse(). Success.");
     // In the person's language (#539), and the username the request was
     // sent for. No language chooser: the partner's answer is spent.
     const t = PageLocale.forPage({ username: context.username || '' });
@@ -2068,7 +2142,15 @@ class FederationSlo {
         return self.refuseJson(res, record, 400, 'the Logout Token did not ' +
                                                  'verify: ' + verified.why);
       }
-      return self.acceptLogoutToken(req, res, record, verified.payload);
+      return self.signerRefusal(record, true, verified.jwk || {})
+        .then(function (withdrawn) {
+          if (withdrawn) {
+            errorCodes.mark(res, 'STS-PKI-0129');
+            return self.refuseJson(res, record, 400, 'the key that signed ' +
+              'the Logout Token may no longer be used: ' + withdrawn);
+          }
+          return self.acceptLogoutToken(req, res, record, verified.payload);
+        });
     }).catch(function (e) {
       log.error(errorCodes.tag('STS-FED-0136') + 'federation: ' +
                 record.fedId + ' failed on a Logout Token: ' +

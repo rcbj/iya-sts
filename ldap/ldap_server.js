@@ -5341,6 +5341,37 @@ function pivCardUuidRefusal(dn, attributes) {
   return null;
 }
 
+// A PRIVATE KEY WRITTEN OVER THE SOCKET TO AN APPLICATION'S PUBLISHED
+// ATTRIBUTE, usually pasted with its certificate: refused as the console and
+// `/admin-api` refuse it (`applications.privateKeyPasteProblem()`), before
+// anything is stored. `held` is the entry before the write; a value already
+// there is not what this write added, so it can still be taken off.
+function pastedKeyRefusal(dn, attributes, held) {
+  log.debug('Entering pastedKeyRefusal().');
+  if (!isUnder(dn, applicationsDn())) {
+    log.debug('Leaving pastedKeyRefusal(). No application.');
+    return '';
+  }
+  const names = {};
+  applications.SCHEMA.attributes.forEach(function (row) {
+    names[row.name.toLowerCase()] = row.name;
+  });
+  let problem = '';
+  Object.keys(attributes || {}).forEach(function (key) {
+    const name = names[key.toLowerCase()];
+    const before = valuesOf((held || {})[key.toLowerCase()] || [])
+      .map(String);
+    if (name && !problem) {
+      problem = applications.privateKeyPasteProblem(name,
+        valuesOf(attributes[key]).filter(function (one) {
+          return before.indexOf(String(one)) < 0;
+        }));
+    }
+  });
+  log.debug('Leaving pastedKeyRefusal(). ' + (problem ? 'Refused.' : 'None.'));
+  return problem;
+}
+
 // ---------------------------------------------------------------------------
 // `stsCertificateBinding` ON EVERY WRITE (#2012), for `stsPivCardUuid`'s
 // reason and at the same three doors (`putEntry()`, `writePersonAttribute()`
@@ -23608,6 +23639,13 @@ function ldapAddNow(req, res, next) {
           'exist; nothing is stored at ' + nothing.join(', ')), dn));
     }
   }
+  const addedKey = pastedKeyRefusal(dn, attributes, null);
+  if (addedKey) {
+    log.debug('Leaving the LDAP add handler. A private key.');
+    return next(ldapRefusal(req, 'STS-REG-0382', 'an add of ' + dn +
+      ' was refused: ' + addedKey, new ldap.ConstraintViolationError(addedKey),
+      dn));
+  }
   stampLdapRegistration(req, dn, attributes);
   const addedEntry = putEntry(dn, attributes, { origin: 'ldap add' });
   // An application added over the socket WITH credentials (#221): each is
@@ -24412,6 +24450,13 @@ function ldapModifyNow(req, res, next) {
       'a modify of ' + dn + ' was refused: ' + rosterRefusal.errors[0],
       coded(errorCodes.codeOf(rosterRefusal),
             new ldap.ConstraintViolationError(rosterRefusal.errors[0])), dn));
+  }
+  const modifiedKey = pastedKeyRefusal(stored.dn, working, stored.attributes);
+  if (modifiedKey) {
+    log.debug('Leaving the LDAP modify handler. A private key.');
+    return next(ldapRefusal(req, 'STS-REG-0382', 'a modify of ' + dn +
+      ' was refused: ' + modifiedKey,
+      new ldap.ConstraintViolationError(modifiedKey), dn));
   }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
@@ -29095,6 +29140,43 @@ function stampFederationRelationship(dn, fedId) {
 const GRANTING_ATTRIBUTES = require('../persistence/directory_codec')
   .GRANTING_ATTRIBUTES;
 
+// WHETHER A POLICY NAMES THE GROUP, asked of the policy as the PDP reads it:
+// the values of the parsed document, so a name written with a character
+// reference (`R&amp;D`) or in a CDATA section is the name it is compared as.
+// A document that no longer parses decides nothing and is still asked by its
+// text, since it can be mended without the group being looked at again.
+function policyNames(text, cn, dnKey) {
+  log.debug('Entering policyNames().');
+  const named = function (value) {
+    const held = value.trim().toLowerCase();
+    return held === cn || (!!dnKey && held.indexOf(dnKey) >= 0);
+  };
+  const waiting = [];
+  try {
+    waiting.push(xacmlStore.parseDocument(text));
+  } catch (e) {
+    log.debug('Caught in policyNames(): ' + ((e && e.message) || e));
+    text.replace(/<[^>]*>/g, '\n').split('\n').forEach(function (one) {
+      waiting.push(one);
+    });
+  }
+  while (waiting.length) {
+    const one = waiting.pop();
+    if (typeof one === 'string') {
+      if (named(one)) {
+        log.debug('Leaving policyNames(). Named.');
+        return true;
+      }
+    } else if (one && typeof one === 'object') {
+      Object.keys(one).forEach(function (key) {
+        waiting.push(one[key]);
+      });
+    }
+  }
+  log.debug('Leaving policyNames(). Not named.');
+  return false;
+}
+
 function federatedGroupAuthority(name, dn) {
   log.debug('Entering federatedGroupAuthority().');
   const codec = require('../persistence/directory_codec');
@@ -29129,12 +29211,8 @@ function federatedGroupAuthority(name, dn) {
       log.debug('Leaving federatedGroupAuthority(). An entry.');
       return found;
     }
-    const pattern = new RegExp('>\\s*' +
-      cn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*<', 'i');
     const policy = xacmlStore.all().filter(function (row) {
-      const text = String((row && row.document) || '');
-      return pattern.test(text) ||
-             (!!dnKey && text.toLowerCase().indexOf(dnKey) >= 0);
+      return policyNames(String((row && row.document) || ''), cn, dnKey);
     })[0];
     if (policy) {
       log.debug('Leaving federatedGroupAuthority(). A policy.');
