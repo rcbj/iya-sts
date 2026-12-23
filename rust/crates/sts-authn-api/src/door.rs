@@ -903,6 +903,7 @@ impl AuthnApi {
                     remember_browser: AuthnApi::flag_of(
                         body.get("remember_browser"),
                     ),
+                    choose_roles: AuthnApi::flag_of(body.get("choose_roles")),
                     device_fp: text(body.get("device_fp")),
                     passkey_credential: text(body.get("credential")),
                 };
@@ -1096,6 +1097,15 @@ impl AuthnApi {
                     }
                     "ignoreOffer" => {
                         self.signin.mfa_setup_act(call, id, "skip", "").await
+                    }
+                    "chooseRoles" => {
+                        let ticked = body.get("roles").and_then(Json::as_array);
+                        let ticked: Vec<String> = ticked
+                            .into_iter()
+                            .flatten()
+                            .map(|one| text(Some(one)))
+                            .collect();
+                        done(self.signin.roles_act(call, id, &ticked))
                     }
                     "registerPostLoginPasskey" => {
                         self.signin.post_login_act(call, id, "register")

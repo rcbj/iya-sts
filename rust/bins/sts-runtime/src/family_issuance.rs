@@ -19,6 +19,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::mechanisms;
+use sts_authn::ports::{RoleOffer, RoleQuestion};
 use sts_authn_api::ports::SignInGate;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
@@ -362,7 +363,80 @@ pub struct Issuance {
     eligibility: RoleEligibility,
 }
 
+/// What nobody could decide: a role is required, and none can be chosen.
+const NOBODY_KNOWS: RoleOffer = RoleOffer {
+    offered: Vec::new(),
+    required: true,
+};
+
+fn question_of(asked: &RoleQuestion<'_>) -> eligibility::Question {
+    eligibility::Question {
+        username: asked.username.to_string(),
+        application: asked.application.to_string(),
+        acr: asked.acr.to_string(),
+        amr: asked.amr.to_vec(),
+        ..eligibility::Question::default()
+    }
+}
+
 impl Issuance {
+    /// `roleBoxOffered()`: the choice is on for the application, and the
+    /// realm has a dynamic role. A register that cannot be read draws none.
+    fn offers_roles(&self, application: &str) -> bool {
+        let realm = realm::current_id();
+        !application.is_empty()
+            && self.eligibility.selection_on(&realm, application)
+            && self
+                .facts
+                .dynamic_roles(&realm)
+                .is_ok_and(|roles| !roles.is_empty())
+    }
+
+    /// `roleOfferFor()`, and for a sign-in to no application the roles the
+    /// realm requires of everybody.
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> Asked<RoleOffer> {
+        let realm = realm::current_id();
+        let question = question_of(asked);
+        if asked.application.is_empty() {
+            let needed = self.eligibility.required_for(&realm, &question)?;
+            return Ok(RoleOffer {
+                offered: Vec::new(),
+                required: !needed.roles.is_empty(),
+            });
+        }
+        if !self.eligibility.selection_on(&realm, asked.application) {
+            return Ok(RoleOffer::default());
+        }
+        let offered = self.eligibility.offer(&realm, &question)?;
+        let row = |role: &RoleRow| {
+            let local = if role.local_name.is_empty() {
+                &role.name
+            } else {
+                &role.local_name
+            };
+            json!({ "name": role.name, "localName": local,
+                    "displayName": role.display_name,
+                    "description": role.description,
+                    "selection":
+                        if role.is_required { "required" } else { "optional" },
+                    "exclusiveGroup": role.exclusive_group })
+        };
+        Ok(RoleOffer {
+            required: offered.iter().any(|role| role.is_required),
+            offered: offered.iter().map(row).collect(),
+        })
+    }
+
+    fn role_eligible(&self, role: &str, asked: &RoleQuestion<'_>) -> bool {
+        let question = eligibility::Question {
+            role: role.to_string(),
+            stage: eligibility::Stage::Issue,
+            ..question_of(asked)
+        };
+        let realm = realm::current_id();
+        self.eligibility.decide(&realm, &question).is_eligible
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
         deps: &FamilyDeps,
@@ -570,6 +644,34 @@ impl sts_authn::ports::Gate for SignInGateSlot {
         answered(&gate.check(&realm::current_id(), ask))
     }
 
+    // With nobody to ask, no sign-in goes on as if nothing were required.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> RoleOffer {
+        let Some(shared) = self.asked() else {
+            return NOBODY_KNOWS;
+        };
+        shared.issuance.role_offer(asked).unwrap_or_else(|fault| {
+            tracing::error!(
+                "{}authn: which dynamic roles \"{}\" may choose could not be \
+                 decided, and no session starts: {fault}",
+                tag(codes::STS_XACML_0318),
+                asked.username
+            );
+            NOBODY_KNOWS
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn role_application(&self, named: &str) -> String {
+        self.asked().map_or_else(
+            || named.to_string(),
+            |shared| {
+                let eligibility = &shared.issuance.eligibility;
+                eligibility.application_of(&realm::current_id(), named)
+            },
+        )
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     fn device_requirement(&self) -> Vec<String> {
         // With nobody to ask, the session is refused by `check` instead.
@@ -585,6 +687,18 @@ impl sts_authn::ports::Gate for SignInGateSlot {
 }
 
 impl SignInGate for SignInGateSlot {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn role_box_offered(&self, application: &str) -> bool {
+        self.asked()
+            .is_some_and(|shared| shared.issuance.offers_roles(application))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn role_eligible(&self, role: &str, asked: &RoleQuestion<'_>) -> bool {
+        self.asked()
+            .is_some_and(|shared| shared.issuance.role_eligible(role, asked))
+    }
+
     // The GROUPS a person is in, and not `read` and `write`: those are true
     // of everybody while the console is open.
     #[tracing::instrument(level = "debug", skip(self))]

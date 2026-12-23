@@ -364,6 +364,15 @@ pub static OPERATIONS: &[Operation] = &[
     ),
     op(
         "POST",
+        "/authn-api/mfa/:id/roles",
+        "chooseRoles",
+        A::Mfa,
+        None,
+        H::MfaAct,
+        Some(codes::STS_XACML_0325),
+    ),
+    op(
+        "POST",
         "/authn-api/mfa/:id/email/send",
         "sendEmailedFactor",
         A::Mfa,
@@ -633,7 +642,6 @@ const fn not_ported(
 pub static NOT_YET_PORTED: &[Unported] = &[
     not_ported("POST", "/authn-api/mfa/:id/post-login/mail", "answerPostLoginMail"),
     not_ported("POST", "/authn-api/mfa/:id/post-login/piv", "answerPostLoginPiv"),
-    not_ported("POST", "/authn-api/mfa/:id/roles", "chooseRoles"),
     not_ported("POST", "/authn-api/mfa/:id/terms", "answerTerms"),
     not_ported("POST", "/authn-api/transactions", "postAuthnTransactions"),
     not_ported("POST", "/authn-api/transactions/status", "postAuthnTransactionsStatus"),
