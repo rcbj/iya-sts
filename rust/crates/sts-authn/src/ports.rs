@@ -355,12 +355,7 @@ impl Clock for SystemClock {
     }
 
     fn random_id(&self, bytes: usize) -> String {
-        match sts_crypto::random::random_bytes(bytes) {
-            Ok(b) => sts_crypto::b64::encode(&b),
-            Err(e) => {
-                tracing::error!("authn: no random bytes for an id: {}", e);
-                String::new()
-            }
-        }
+        let drawn = sts_crypto::random::random_bytes(bytes);
+        sts_crypto::b64::encode(&sts_crypto::random::or_stop(drawn))
     }
 }

@@ -1003,16 +1003,7 @@ impl Pep {
         // THE BATCH ID ON EVERY RECORD: the caller's, or one made here, so
         // the lines of one batch are found together (decision 9).
         let batch_id = if id.is_empty() {
-            let mut bytes = [0u8; 9];
-            let made = openssl::rand::rand_bytes(&mut bytes).is_ok();
-            format!(
-                "authzen-{}",
-                if made {
-                    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-                } else {
-                    sts_core::time::iso_now()
-                }
-            )
+            format!("authzen-{}", crate::credential::log_mark(9))
         } else {
             id.to_string()
         };

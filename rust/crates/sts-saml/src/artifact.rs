@@ -44,7 +44,8 @@ pub fn artifact_of(issuer: &str, endpoint_index: u16, handle: &[u8]) -> String {
 /// `mintArtifact(idpEntityId, endpointIndex)`: twenty fresh random bytes.
 #[tracing::instrument(level = "debug")]
 pub fn mint(issuer: &str, endpoint_index: u16) -> String {
-    let handle = sts_crypto::random::random_bytes(20).unwrap_or_default();
+    let handle =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(20));
     artifact_of(issuer, endpoint_index, &handle)
 }
 

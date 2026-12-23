@@ -157,11 +157,11 @@ impl cred_ports::Environment for Environment {
     }
 
     fn random_bytes(&self, n: usize) -> Vec<u8> {
-        sts_crypto::random::random_bytes(n).unwrap_or_default()
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(n))
     }
 
     fn random_int(&self, min: u64, max: u64) -> u64 {
-        sts_crypto::random::random_int(min, max).unwrap_or(min)
+        sts_crypto::random::or_stop(sts_crypto::random::random_int(min, max))
     }
 
     fn hash_secret(&self, plaintext: &str) -> String {
@@ -1218,7 +1218,8 @@ fn csrf_secret() -> String {
             return text;
         }
     }
-    let bytes = sts_crypto::random::random_bytes(32).unwrap_or_default();
+    let bytes =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32));
     standard_base64(&bytes)
 }
 

@@ -823,6 +823,14 @@ async function build(ROOT) {
               authnSelf, args);
             return out === undefined ? null : out;
           }
+          if (step.method === 'ofKey') {
+            return { kind: Credentials.keyKind(args[0]),
+                     withoutUsername: Credentials.withoutUsername(args[0]),
+                     upgrades: Credentials.keyUpgradeHistory(args[0]) };
+          }
+          if (step.method === 'laneSignalUser') {
+            return Credentials.laneSignalUser.apply(Credentials, args);
+          }
           return credentials[step.method].apply(credentials, args);
         });
         const v = answer.value || {};
@@ -1259,6 +1267,66 @@ async function build(ROOT) {
    step('removeHotp', 'opal', { onlyToken: 'another' }),
    step('removeHotp', 'opal'), step('removeHotp', 'opal'),
    step('secondFactorDemand', 'opal')]);
+  // WHAT A PERSON DOES TO THE FACTORS THEY HOLD.
+  await scenario('an authenticator app removed', {
+    entries: { vic: { password: stored, totp: totpEnrolled }, wes: {},
+               xan: { totp: totpEnrolled, throws: ['writeTotp'] } } },
+  [step('removeTotp', ' vic '), step('removeTotp', 'vic'),
+   step('removeTotp', 'wes'), step('removeTotp', 'xan'),
+   step('secondFactorDemand', 'vic')]);
+  const oneKey = JSON.stringify({ credentialId: 'K1',
+    publicKeyJwk: { kty: 'EC' }, label: 'my key' });
+  const twoKeys = [oneKey, JSON.stringify({ credentialId: 'K2',
+    publicKeyJwk: { kty: 'EC' }, attachment: 'cross-platform' })];
+  const replaced = JSON.stringify({ credentialId: 'K3',
+    publicKeyJwk: { kty: 'EC' }, possiblyReplacedBy: 'K1' });
+  await scenario('a passkey removed, and the only way in kept', {
+    entries: { vic: { webauthn: twoKeys },
+               wes: { webauthn: [oneKey, replaced] },
+               xan: { password: stored, webauthn: [oneKey],
+                      throws: ['replaceWebauthn'] } } },
+  [step('removeKey', 'vic', 'none of theirs'), step('removeKey', 'vic', 'K1'),
+   step('removeKey', 'vic', 'K2'),
+   step('removeKey', 'vic', 'K2', { lost: true }),
+   step('removeKey', 'wes', 'K1'), step('removeKey', 'wes', 'K3'),
+   step('removeKey', 'xan', 'K1')]);
+  await scenario('the last passkey, where none is a way in', {
+    policy: { keyUsesOff: ['primary'] },
+    entries: { vic: { webauthn: [oneKey] } } },
+  [step('removeKey', 'vic', 'K1')]);
+  await scenario('a passkey renamed', {
+    entries: { vic: { webauthn: twoKeys },
+               xan: { webauthn: [oneKey], throws: ['replaceWebauthn'] } } },
+  [step('renameKey', 'vic', 'K1', '  the blue one '),
+   step('renameKey', 'vic', 'K1', ''), step('renameKey', 'vic', 'K2', ''),
+   step('renameKey', 'vic', 'K2', 'n'.repeat(60)),
+   step('renameKey', 'vic', 'K2', 'n'.repeat(61)),
+   step('renameKey', 'vic', 'K2', 'a\u0001b'),
+   step('renameKey', 'vic', 'K9', 'x'), step('renameKey', 'xan', 'K1', 'x'),
+   step('keysOf', 'vic')]);
+  const handle = 'A'.repeat(86);
+  const pqKey = function (algorithm) {
+    return { credentialId: algorithm, algorithm: algorithm, coseAlg: -49,
+             lane: 'pqc' };
+  };
+  await scenario('a passkey in words', { entries: {} },
+  [step('ofKey', {}), step('ofKey', { label: 'mine', attachment: 'platform',
+    userHandle: handle, discoverable: true,
+    attestation: { model: 'A key', trusted: true } }),
+   step('ofKey', { attachment: 'cross-platform', userHandle: handle,
+                   attestation: { model: 'A key' } }),
+   step('ofKey', { userHandle: handle, discoverable: false,
+                   upgradedAt: NOW, previousCredentialId: 'K0',
+                   previousAlgorithm: 'ES256', upgradeMode: 'alongside' }),
+   step('ofKey', { upgradedTo: 'K9', upgradedAt: 'x' }),
+   step('ofKey', { previousCredentialId: 'K0' }),
+   step('laneSignalUser', 'vic', '', 'primary', [pqKey('ML-DSA-65')]),
+   step('laneSignalUser', 'vic', '', 'pqc', []),
+   step('laneSignalUser', 'vic', 'V'.repeat(70), 'pqc',
+        [pqKey('ML-DSA-65'), pqKey('ML-DSA-65')]),
+   step('laneSignalUser', 'vic', 'Vic', 'pqc',
+        [pqKey('ML-DSA-65'), pqKey('ML-DSA-87')]),
+   step('laneSignalUser', 'vic', 'Vic', 'pqc', [pqKey('other')])]);
   await scenario('one-time code tokens of eight digits', {
     settings: { 'hotp.digits': 8, 'hotp.window': 0 },
     entries: { opal: {} } },

@@ -251,6 +251,37 @@ pub fn home_page_problem(value: &str) -> Option<String> {
     None
 }
 
+/// `homePageOf(source)`: an application's home page, or empty where it has
+/// none or one a page may not link to. Asked again at the read, because an
+/// LDAP modification reaches the attribute unchecked.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn home_page_of(fields: &Fields) -> String {
+    let held = first_of(fields, "appHomePageUrl");
+    if home_page_problem(&held).is_some() {
+        return String::new();
+    }
+    held
+}
+
+/// `initiateLoginUriOf(source)` (OpenID Connect Core section 4): where a
+/// sign-in may be started at the application, or empty; asked again at the
+/// read, as [`home_page_of`].
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn initiate_login_uri_of(fields: &Fields) -> String {
+    let held = first_of(fields, "oauthInitiateLoginUri");
+    if initiate_login_uri_problem(&held).is_some() {
+        return String::new();
+    }
+    held
+}
+
+fn first_of(fields: &Fields, name: &str) -> String {
+    let held = values_of(fields.get(name));
+    held.first()
+        .map(|v| crate::js::trim(v).to_string())
+        .unwrap_or_default()
+}
+
 /// `initiateLoginUriProblem(value)`: an https URL with no fragment
 /// (OpenID Connect Registration section 2, Core section 4).
 #[tracing::instrument(level = "debug")]
@@ -746,4 +777,31 @@ pub fn self_reference_problem(
          OTHER applications of a delegation, and an application acting \
          towards itself is not one."
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_address_no_page_may_link_to_is_read_as_none() {
+        let held = |name: &str, value: Value| {
+            let mut fields = Fields::new();
+            fields.insert(name.to_string(), value);
+            (home_page_of(&fields), initiate_login_uri_of(&fields))
+        };
+        let home = |v: Value| held("appHomePageUrl", v).0;
+        assert_eq!(home(json!(" http://a.example/x ")), "http://a.example/x");
+        assert_eq!(home(json!("javascript:alert(1)")), "");
+        assert_eq!(home(json!("/on/its/own")), "");
+        let launch = |v: Value| held("oauthInitiateLoginUri", v).1;
+        assert_eq!(
+            launch(json!(["https://a.example/l"])),
+            "https://a.example/l"
+        );
+        assert_eq!(launch(json!("http://a.example/l")), "");
+        assert_eq!(launch(json!("https://a.example/l#f")), "");
+        assert_eq!(launch(Value::Null), "");
+    }
 }

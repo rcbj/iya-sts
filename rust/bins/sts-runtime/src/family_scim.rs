@@ -1778,13 +1778,9 @@ impl Host for Machine {
     fn now_ms(&self) -> i64 {
         chrono::Utc::now().timestamp_millis()
     }
-    // A challenge nobody could predict or none: an empty one is refused by
-    // whoever is handed it.
+    // A challenge nobody could predict, or no answer.
     fn random(&self, bytes: usize) -> Vec<u8> {
-        sts_crypto::random::random_bytes(bytes).unwrap_or_else(|e| {
-            tracing::error!("scim: there is no randomness: {e}");
-            Vec::new()
-        })
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(bytes))
     }
 }
 

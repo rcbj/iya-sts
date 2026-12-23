@@ -70,15 +70,13 @@ pub struct CreatedChallenge {
 }
 
 fn random_hex(n: usize) -> String {
-    sts_crypto::random::random_bytes(n)
-        .map(|b| sts_pki::der::hex(&b))
-        .unwrap_or_default()
+    let drawn = sts_crypto::random::random_bytes(n);
+    sts_pki::der::hex(&sts_crypto::random::or_stop(drawn))
 }
 
 fn random_b64url(n: usize) -> String {
-    sts_crypto::random::random_bytes(n)
-        .map(|b| URL_SAFE_NO_PAD.encode(b))
-        .unwrap_or_default()
+    let drawn = sts_crypto::random::random_bytes(n);
+    URL_SAFE_NO_PAD.encode(sts_crypto::random::or_stop(drawn))
 }
 
 /// `credentialId(prefix, entry)`.

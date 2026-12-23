@@ -53,7 +53,10 @@ static PROCESS_RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 /// Records the runtime this is called on as the process's own. Called once,
 /// first thing in `start()`.
 pub fn remember_process_runtime() {
-    let _ = PROCESS_RUNTIME.set(tokio::runtime::Handle::current());
+    let here = tokio::runtime::Handle::current();
+    if PROCESS_RUNTIME.set(here).is_err() {
+        tracing::debug!("the process's runtime was recorded already");
+    }
 }
 
 /// Spawns `work` on the process runtime, which is always driven, rather

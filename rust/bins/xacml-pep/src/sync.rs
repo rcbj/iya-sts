@@ -3323,7 +3323,8 @@ mod tests {
 
     impl Drop for Capturing {
         fn drop(&mut self) {
-            let _ = CAPTURING.try_with(|c| c.borrow_mut().take());
+            // The error is a thread already ending, which captures nothing.
+            drop(CAPTURING.try_with(|c| c.borrow_mut().take()));
         }
     }
 
