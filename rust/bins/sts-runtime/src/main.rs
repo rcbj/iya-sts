@@ -68,6 +68,7 @@ mod certificates;
 mod claim_sets;
 mod family;
 mod family_account;
+mod family_delegation;
 mod family_gate;
 mod family_gnap;
 mod family_home;

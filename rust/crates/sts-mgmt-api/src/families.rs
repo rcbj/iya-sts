@@ -104,7 +104,14 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/remove-certificate" => {
             return "stored-certificates";
         }
+        "users/set-not-delegated"
+        | "users/set-may-act"
+        | "users/set-delegation-semantics" => return "delegation",
         _ => {}
+    }
+    let page = under.strip_prefix("console/").unwrap_or("");
+    if page == "delegation-settings" || page.starts_with("delegation/") {
+        return "delegation";
     }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
@@ -130,6 +137,7 @@ pub fn family_of(path: &str) -> &'static str {
         "spiffe" => "spiffe",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
+        "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",

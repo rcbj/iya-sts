@@ -67,8 +67,10 @@ mod realm_seed;
 mod roles;
 #[path = "admin_sessions.rs"]
 mod sessions;
+#[path = "admin_user_rows.rs"]
+pub(crate) mod user_rows;
 #[path = "admin_views.rs"]
-mod views;
+pub(crate) mod views;
 
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]

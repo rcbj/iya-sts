@@ -71,6 +71,7 @@ tracing.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
+roxmltree.workspace = true
 mysql_async.workspace = true
 # A database of its own for each test that starts twice over one store.
 postgres-openssl.workspace = true

@@ -336,7 +336,18 @@ function oauthReports() {
 // may be, which `sts-oauth`'s `delegation_acts.rs` names one by one.
 function delegationRegister() {
   const register = require(path.join(ROOT, 'common', 'delegation.js'));
-  return { modes: register.MODES, types: register.TYPES,
+  const { UserGraph } = require(path.join(ROOT, 'common', 'user_graph'));
+  const map = require(path.join(ROOT, 'admin-ui', 'delegation_map'));
+  const { AdminViews } = require(path.join(ROOT, 'admin-core',
+                                           'admin_views'));
+  const page = { deps: { delegationMap: map,
+                         log: { debug: function () { return undefined; } } } };
+  const key = function (options) {
+    return AdminViews.prototype.delegationMapKey.call(page, options);
+  };
+  return { flows: UserGraph.FLOWS, flowNotStated: UserGraph.FLOW_NOT_STATED,
+           mapKey: { plain: key(), issuance: key({ issuance: true }) },
+           modes: register.MODES, types: register.TYPES,
            outcomes: register.OUTCOMES, roles: register.ROLES };
 }
 

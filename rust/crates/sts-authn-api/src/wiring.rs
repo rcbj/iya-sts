@@ -368,6 +368,20 @@ impl DirectoryPorts {
         self.write(name, attribute, values)
     }
 
+    /// Several attributes of a person's entry in one write, so no reader and
+    /// no other node sees half of the change.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write_attributes(
+        &self,
+        name: &str,
+        values: &[(&str, Option<Vec<String>>)],
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        Ok(self.write_all(&realm, &key, None, values) == Some(true))
+    }
+
     /// `webauthnUserHandleOwner(handle)` (#474): the person whose entry
     /// holds the handle, in either lane. A walk of the realm's people
     /// from the index Node keeps too (`userHandleIndexes()`).

@@ -485,7 +485,12 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let [saml2, saml11, ws_trust] =
         crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
+    let delegation = crate::family_delegation::Delegation::family(
+        shared.clone(),
+        kerberos.clone(),
+    )?;
     Ok(Families(vec![
+        delegation,
         saml2,
         saml11,
         ws_trust,

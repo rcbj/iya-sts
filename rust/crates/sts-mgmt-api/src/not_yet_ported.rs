@@ -90,9 +90,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveServiceAccountOwner
         | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
-        | Operation::SetUserNotDelegated
-        | Operation::SetUserMayAct
-        | Operation::SetUserDelegationSemantics
         | Operation::AnswerUserCibaRequest
         | Operation::RemoveUserDevice
         | Operation::ExportUserLdif
@@ -294,10 +291,6 @@ macro_rules! not_yet_ported {
         | Operation::PairKerberosTrust
         | Operation::GetErrorCodes
         | Operation::GetUsedAssertions
-        | Operation::GetDelegation
-        | Operation::GetDelegationUser
-        | Operation::GetDelegationApplication
-        | Operation::GetDelegationPolicy
         | Operation::GetPermissions
         | Operation::GetPermissionGroups
         | Operation::GetPolicyTransfer
@@ -413,14 +406,7 @@ macro_rules! not_yet_ported {
         | Operation::TestMalwareScanning
         | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
-        | Operation::GetDelegationMap
         | Operation::GetFederationMap
-        | Operation::GetDelegationCluster
-        | Operation::GetDelegationAllowed
-        | Operation::GetDelegationSettings
-        | Operation::GetDelegationChain
-        | Operation::GetConsoleDelegationUser
-        | Operation::GetConsoleDelegationApplication
         | Operation::ApplyPkiProfile
         | Operation::GeneratePkiKeyPair
         | Operation::GeneratePkiAltKeyPair
