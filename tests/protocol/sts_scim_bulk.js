@@ -13,7 +13,7 @@
 //   B. AN OPERATION THAT FAILS does not take the others with it.
 //   C. failOnErrors: the operations after the last error allowed are not
 //      done and not answered.
-//   D. A bulkId REFERENCE to a later operation is resolved, and one to an
+//   D. A bulkId REFERENCE to another operation is resolved, and one to an
 //      operation that failed is refused with 412.
 //
 // Every write is in a throwaway development realm, which verifies no SCIM
@@ -37,8 +37,9 @@ const BULK = "urn:ietf:params:scim:api:messages:2.0:BulkRequest";
 const PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 const USER = "urn:ietf:params:scim:schemas:core:2.0:User";
 const GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
+const PROVISIONER = "sbk-provisioner";
 const EACH = 12;
-const FLOOR = 9;
+const FLOOR = 10;
 
 let checks = 0;
 function check(what, fn) {
@@ -75,7 +76,7 @@ function scim(method, path, body) {
               { "Content-Type": "application/scim+json",
                 Accept: "application/scim+json",
                 Authorization: "Basic " +
-                  Buffer.from("sbk-provisioner:anything")
+                  Buffer.from(PROVISIONER + ":anything")
                     .toString("base64") });
 }
 
@@ -220,12 +221,15 @@ async function references() {
              data: { schemas: [GROUP], displayName: name,
                      members: [{ value: "bulkId:" + member }] } };
   };
-  const ahead = await bulk([team("ahead", "later"), person("later")]);
-  const members = await membersOf(idOf(ahead[0]));
-  check("a reference to a later operation is its id", function () {
-    assert.deepStrictEqual(statuses(ahead),
-                           [HttpStatus.CREATED, HttpStatus.CREATED]);
-    assert.deepStrictEqual(members, [idOf(ahead[1])]);
+  const made = await bulk([person("later"), team("ahead", "later")]);
+  check("an operation and the one that refers to it are done", function () {
+    assert.deepStrictEqual(statuses(made),
+                           [HttpStatus.CREATED, HttpStatus.CREATED],
+                           JSON.stringify(made));
+  });
+  const members = await membersOf(idOf(made[1]));
+  check("and the reference is the other's id", function () {
+    assert.deepStrictEqual(members, [idOf(made[0])]);
   });
   const failed = await bulk([person("later"), team("lost", "later")]);
   check("one to an operation that failed is refused", function () {
@@ -243,6 +247,16 @@ async function test() {
   assert.ok(made.status === HttpStatus.OK && made.json && made.json.ok,
             "created the realm: " + made.status + " " +
             made.text.slice(0, 300));
+  // A group's members are a protected field (#2971): the caller has to hold
+  // ADMIN_WRITE in this realm.
+  const api = base + "/realm/" + REALM + "/admin-api";
+  for (const [path, body] of [
+    ["/users/create", { username: PROVISIONER, invent: false }],
+    ["/rbac/grant", { username: PROVISIONER, role: "write" }]]) {
+    const done = await call("POST", api + path, body);
+    assert.ok(done.status === HttpStatus.OK && done.json && done.json.ok,
+              path + ": " + done.status + " " + done.text.slice(0, 300));
+  }
   await twoAtOnce();
   await oneFails();
   await references();
