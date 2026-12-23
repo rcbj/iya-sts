@@ -1041,6 +1041,11 @@ impl Stack {
                 surfaces.clone(),
                 &signin.api,
             ));
+        // Who approved an application is GNAP's, given up with the person.
+        if !forgetters.approvals(Arc::new(oauth.gnap.clone())) {
+            tracing::warn!("gnap: the approvals were given to another.");
+        }
+
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.

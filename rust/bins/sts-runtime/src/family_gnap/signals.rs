@@ -258,18 +258,20 @@ impl Seam {
         });
         live.unwrap_or(false)
     }
+}
 
-    /// `forgetApprover()`: a person who was deleted approved nothing, so
-    /// that nobody made again under the name is taken for them.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn forget_approver(&self, username: &str) {
-        let done = self.family().and_then(|family| {
-            family.apart(|world, _| {
-                world.parts.stores.forget_approver(&username.to_lowercase());
-            })
-        });
-        if done.is_none() {
+/// `forgetApprover()`: a person who was deleted approved nothing, so that
+/// nobody made again under the name is taken for them. It is the store's
+/// alone, in the realm and the operation that deleted them.
+impl sts_registers::port::Approvals for Seam {
+    fn forget_approver(&self, username: &str) {
+        let Some(family) = self.family() else {
             tracing::debug!("gnap: no approver was held.");
-        }
+            return;
+        };
+        family
+            .parts
+            .stores
+            .forget_approver(&username.to_lowercase());
     }
 }
