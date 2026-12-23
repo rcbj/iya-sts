@@ -442,7 +442,8 @@ const CELL_MINTED = [
   // A workload-evidence link (#3028) is one person's, mailed and used in
   // the cell that offered it, and its claim is that cell's. A host's
   // sessions are what this cell authenticated, as its other sessions are.
-  'agents.evidence', 'agents.hostSessions',
+  // Why this cell permitted or refused an agent (#3028) is its own traffic.
+  'agents.evidence', 'agents.explanations', 'agents.hostSessions',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

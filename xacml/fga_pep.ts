@@ -189,7 +189,7 @@ class FgaPep {
           require('../common/config');
         const store: typeof import('./xacml_store') =
           require('./xacml_store');
-        // The embedded PEP's closure leaves out this service's own four
+        // The embedded PEP's closure leaves out this service's own five
         // (`xacml_pep_registry.ts`'s `boundPull()`, #2662), and so does this.
         const map = store.repository([
           String(config.value('xacml.accessPolicy') || 'access-control'),
@@ -197,7 +197,8 @@ class FgaPep {
           String(config.value('xacml.riskResponsePolicy') ||
                  'risk-response'),
           String(config.value('xacml.signalResponsePolicy') ||
-                 'signal-response')]);
+                 'signal-response'),
+          require('./agent_tool_policy').POLICY_NAME]);
         log.debug("Leaving pepRepository().");
         return map;
       },

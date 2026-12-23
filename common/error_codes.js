@@ -25959,19 +25959,18 @@ const CODES = [
   { code: 'STS-AGENT-0120',
     summary: 'An authorization was denied because a capability was ' +
       'treated as a grant. A capability is a description (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0121',
     summary: 'An authorization was denied because the operation or the ' +
       'resource is not in the delegation (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0122',
-    summary: 'An authorization was denied because an explicit deny wins ' +
-      'over the delegation (#3028).',
+    summary: 'An authorization was denied because the realm\'s ' +
+      'agent-authorization policy denied it (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0123',
-    summary: 'An authorization was denied because the subject, the ' +
-      'operation, the resource, or the relationship was not named ' +
-      '(#3028).',
+    summary: 'An authorization was denied because a fact about the ' +
+      'agent that every decision needs is not known (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0124',
     summary: 'An authorization was denied because there is no ' +
@@ -26433,6 +26432,84 @@ const CODES = [
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0430',
+    summary: 'An agent was refused because the realm has no agent-' +
+      'authorization policy (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0431',
+    summary: 'An agent was refused because the realm\'s agent-' +
+      'authorization policy is disabled (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0432',
+    summary: 'An agent was refused because the realm\'s agent-' +
+      'authorization policy does not load (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0433',
+    summary: 'An agent was refused because no rule of the realm\'s ' +
+      'agent-authorization policy applies to the request ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0434',
+    summary: 'An agent was refused because the realm\'s agent-' +
+      'authorization policy could not be evaluated, for one ' +
+      'because a fact it requires is absent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0435',
+    summary: 'An agent was refused because the realm\'s agent-' +
+      'authorization policy permitted it with an obligation, ' +
+      'which nothing here can carry out (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0436',
+    summary: 'An agent was refused because its risk could not be read ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0438',
+    summary: 'An agent was refused because more than one of its ' +
+      'delegations covers the request and the request names ' +
+      'neither a delegation nor a session (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0439',
+    summary: 'An agent was refused because the delegation the request ' +
+      'names is not a live delegation to it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0440',
+    summary: 'An agent was refused because the session the request ' +
+      'names is not a live session of that agent on that ' +
+      'delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0441',
+    summary: 'An agent was refused because it has no live execution ' +
+      'session on the delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0442',
+    summary: 'An agent was refused because a register about it could ' +
+      'not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0443',
+    summary: 'An agent was refused because its delegation asks for an ' +
+      'approval and the transaction the request names has none ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0445',
+    summary: 'The agent-authorization policy of a realm could not be ' +
+      'written when its first agent was registered (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0446',
+    summary: 'A subject was refused because it is named as an agent ' +
+      'and is not one agent of this realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0447',
+    summary: 'A decision about an agent could not be kept. A permit ' +
+      'is then refused (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0448',
+    summary: 'A read of the decisions about agents was refused ' +
+      'because of its query (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0449',
+    summary: 'A read of the decisions about agents named one the ' +
+      'realm does not hold (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

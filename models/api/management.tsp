@@ -53715,6 +53715,99 @@ op `terminateAgentSession`(
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
+// #3028: WHY AN AGENT WAS PERMITTED OR REFUSED
+// (`mgmt-api/agent_decisions_api.ts`). Read only.
+@hoisted model AgentDecisionPolicy {
+  @js(#{`description`:"The name of the policy in this realm's repository."})
+  `name`: string;
+  @js(#{`description`:"The PolicyId of the document that decided."})
+  `id`: string;
+  @js(#{`description`:"The revision of that policy. Absent when the change had not been numbered yet."})
+  `revision`?: integer;
+  @js(#{`description`:"The digest of the document's content, whatever its number."})
+  `digest`: string
+}
+
+@hoisted model AgentDecisionView {
+  @js(#{`description`:"The id the AuthZEN answer and the audit row carry."})
+  `id`: string;
+  `at`: string;
+  @js(#{`description`:"What the delegation and the agent authorization policy said."})
+  `decision`: "permit" | "deny";
+  @js(#{`description`:"What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted."})
+  `outcome`: "permit" | "deny" | "error";
+  `why`: string;
+  `agentId`?: string;
+  `operation`?: string;
+  `resource`?: string;
+  `relationshipId`?: string;
+  `delegator`?: string;
+  @js(#{`description`:"Whom the delegation chain begins with."})
+  `principal`?: string;
+  @js(#{`description`:"How many delegations stand between that principal and the agent."})
+  `depth`?: integer;
+  `sessionId`?: string;
+  `hostIds`?: string[];
+  `lifecycle`?: string;
+  `risk`?: string;
+  `approval`?: string;
+  `requestId`?: string;
+  @js(#{`description`:"Absent when the request was refused before a policy was asked."})
+  `policy`?: AgentDecisionPolicy
+}
+
+// One schema for one decision and for a list: each answer omits the
+// other's fields.
+@hoisted model AgentDecisionOk {
+  `ok`: boolean;
+  `decision`?: AgentDecisionView;
+  `decisions`?: AgentDecisionView[];
+  @js(#{`description`:"How many decisions the query matches. The list holds the newest 200."})
+  `total`?: integer
+}
+
+@endpoint("/admin-api/agent-decisions",
+  "get",
+  #{
+    `operationId`:"getAgentDecisions",
+    `summary`:"Why agents were permitted or refused (#3028)",
+    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for 30 days, and a realm keeps the newest 10,000.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The decisions, or one.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such decision.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"id",`in`:"query",`required`:false,`schema`:null,`description`:"One decision, by its id."},
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent's decisions, by the id this service assigned."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session's decisions."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-decisions"
+  })
+op `getAgentDecisions`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentDecisionOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
 // #3028: STANDING APPROVAL (`mgmt-api/agent_standing_api.ts`).
 // Enable is a security administrator. A realm administrator is
 // refused, and admin:write is not that check. Grant, run and revoke

@@ -367,6 +367,8 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_evidence_mail');
+    // Why an agent was permitted or refused, for the same reason.
+    require('../xacml/agent_explanations');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -1926,6 +1928,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_evidence_api',
                require('../mgmt-api/agent_evidence_api'),
                'AgentEvidenceApi');
+    this.build('mgmt-api/agent_decisions_api',
+               require('../mgmt-api/agent_decisions_api'),
+               'AgentDecisionsApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');
