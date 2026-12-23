@@ -2134,7 +2134,7 @@ impl Scim {
             Err(why) => return broken(&why),
         };
         let answer = match begun {
-            Begun::Answered(answer) => answer,
+            Begun::Answered(answer) => *answer,
             Begun::Bulk(run) => {
                 let taken = Arc::new(taken);
                 return match self.operations(run, &taken, &address).await {
