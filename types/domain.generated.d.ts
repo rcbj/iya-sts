@@ -774,6 +774,7 @@ declare namespace IyaDomain {
     deviceBoundRequired?: string;
     credProtect?: string;
     enforceCredProtect?: string;
+    allowSharedDevices?: string;
     precedence?: number;
     description?: string[];
     stsRecoveryPending?: string;
