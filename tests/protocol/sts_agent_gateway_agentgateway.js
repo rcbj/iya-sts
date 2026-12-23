@@ -18,7 +18,9 @@
 // 2. What a caller sees and what it may call are two answers of the realm's.
 //    Both are read back in the realm's own record of its decisions.
 // 3. The tool gets a token of its own, with the person, the gateway and the
-//    worker in it, on the same session. No other token reaches it.
+//    worker in it, in the gateway's own execution session for that tool
+//    server. No other token reaches it, and a token exchanged for one tool
+//    server buys nothing at the other.
 // 4. A denied tool does not run, whether or not the caller was shown it.
 // 5. A hold stops the next call and its release lets the one after through.
 //    A revoked delegation stops the next call for good.
@@ -80,7 +82,7 @@ function client(token, server) {
     token ? { Authorization: 'Bearer ' + token } : {});
 }
 
-// The worker's tokens, one for each tool server, on one session.
+// The worker's tokens, one for each tool server, for one person's sign-in.
 async function tokens() {
   log.debug('Entering tokens().');
   w.token = await w.realm.workerToken();

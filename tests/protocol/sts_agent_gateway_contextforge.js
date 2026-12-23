@@ -22,11 +22,12 @@
 // 2. The catalog is filled through an exchange, never with a credential of
 //    the gateway's own, and lacks the tool nobody was given.
 // 3. The tool gets the exchanged token: the tool server is its audience, and
-//    the person, both agents, the delegation and the session are in it.
+//    the person, both agents, the delegation and the gateway's own
+//    execution session are in it.
 // 4. A tool the caller sees and may not call is not run.
 // 5. A hold stops the next call; so does a revoked delegation.
-// 6. Where the realm cannot be asked, by the gateway or by the tool, nothing
-//    runs.
+// 6. Cut off from the realm, the gateway calls with the token it already
+//    has, and with none it runs nothing. A tool that cannot ask runs nothing.
 //
 // `local: true`. The realm is removed when the job passed.
 // ===========================================================================
