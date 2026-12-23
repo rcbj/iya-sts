@@ -119,7 +119,7 @@ async function world(base, more) {
     log.debug('Entering delegation().');
     log.debug('Leaving delegation().');
     return kit.delegate(base, dn, agent.urn, dn, { scopes: scopes,
-      heldScopes: scopes, audiences: [audience] });
+      heldScopes: scopes, audiences: [audience], operations: ['read'] });
   }
 
   // An active agent with its client, its host and, unless `alone`, a live

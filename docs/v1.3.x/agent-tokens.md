@@ -219,8 +219,25 @@ unless the policy's `maximumReplacements` says otherwise.
 A token lives for at most five minutes (`agents.transactionTokenLifetimeS`).
 None is issued or replaced once the session or the delegation has ended, the
 agent is suspended or held, or the access token behind it was revoked.
+A delegation that lists no operations gets none either.
 
-### A scheduled run *(planned)*
+### A scheduled run
 
-An agent that runs with nobody present will be able to sign its own subject
-token, for a person whose standing approval covers the action.
+An agent that runs with nobody present has no access token to show. It signs a
+JWT with a key its client registered (`oauthJwks` or `oauthJwksUri`) and sends
+it as the `subject_token`, with the type
+`urn:ietf:params:oauth:token-type:self_signed`. `authorization_details` names
+the one action. In the JWT:
+
+| Claim | Value |
+|---|---|
+| `iss` | The client |
+| `aud` | The realm's issuer |
+| `sub` | The person, as `urn:uuid:` and the id that the realm's access tokens carry |
+| `iat`, `exp` | At most five minutes apart |
+
+The JWT proves which client is asking, not that the person agreed. That comes
+from a [standing approval](agent-approvals.md) the person gave this agent on
+this host. An action it does not cover is refused, and nobody is asked. Each
+new `transaction_id` uses one of the standing approval's runs. Asking again
+with the same one does not.

@@ -789,7 +789,7 @@ async function elsewhere(w) {
   await kit.admin(BASE, '/applications/add', { application: agent.client,
     attribute: 'appAllowedToDelegateTo', value: second });
   await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [READ],
-    heldScopes: [READ], audiences: [audience] });
+    heldScopes: [READ], audiences: [audience], operations: ['read'] });
   const got = await w.exchange(agent.client,
     await w.signIn({ resource: audience, scope: READ }),
     { resource: audience, scope: READ });

@@ -16,7 +16,8 @@
 // is what HTTP cannot time or break.
 //
 //   A  each thing one rests on, ended or unreadable, at issue and at
-//      replacement, and each policy changed while nothing else is
+//      replacement, a delegation that lists no operation, and each policy
+//      changed while nothing else is
 //   B  what ends while a replacement is being counted issues nothing
 //   C  two processes and one count, and a count that cannot be made
 //   D  a lower limit of the policy, or a shorter lifetime, is in effect at
@@ -28,6 +29,7 @@
 delete process.env.CONFIG_FILE;
 
 const claims = require('../cluster/cluster_claims');
+const credentials = require('../common/credentials');
 const helpers = require('../common/helpers');
 const TransactionToken = require('../oauth-oidc/transaction_token');
 const world = require('./tools/agent_authz_world');
@@ -208,6 +210,67 @@ async function standing(t, k) {
     }).join(), 'A. and with it neither issued nor replaced');
   }
   log.debug('Leaving standing().');
+}
+
+// Takes the operations off a stored delegation, as one written before they
+// were required has none, and answers the way to put them back.
+function unlisted(id) {
+  log.debug('Entering unlisted(). ' + id);
+  const row = credentials.delegationStore('readDelegationEntry', [id]);
+  const less = Object.assign({}, row.attributes);
+  const name = Object.keys(less).filter(function (one) {
+    return one.toLowerCase() === 'stsdelegationoperation';
+  })[0];
+  if (!name) {
+    throw new Error('fixture: the delegation lists no operation');
+  }
+  delete less[name];
+  const write = function (attributes) {
+    if (credentials.delegationStore('writeDelegationEntry',
+        [id, attributes]) !== true) {
+      throw new Error('fixture: the delegation was not written');
+    }
+  };
+  write(less);
+  log.debug('Leaving unlisted().');
+  return function () {
+    write(row.attributes);
+  };
+}
+
+// A delegation that lists no operation carries no token, whichever link of
+// the chain it is.
+async function operations(t, k) {
+  log.debug('Entering operations().');
+  const w = setting(k);
+  const above = w.agent;
+  const below = world.agent(k, w.owner);
+  const top = world.grant(k, w.owner.dn, above.urn, { depth: 2,
+    scopes: ['openid', 'profile'], delegates: [below.urn] });
+  const link = world.grant(k, above.urn, below.urn, { parent: top.id,
+    scopes: ['openid', 'profile'], sponsor: w.owner.dn });
+  const chained = Object.assign(setting(k), { agent: below,
+    owner: w.owner, relationship: link.id,
+    session: world.session(k, below.urn, link.id) });
+  const cases = [['the only link', w, w.relationship],
+                 ['the last link of two', chained, link.id],
+                 ['the first link of two', chained, top.id]];
+  for (const one of cases) {
+    const token = await access(one[1]);
+    const good = await issue(one[1], token);
+    t.equal(said(good), 'issued', 'A. every link lists operations');
+    const back = unlisted(one[2]);
+    const now = [await issue(one[1], token),
+      await replace(one[1], good.response && good.response.access_token)];
+    t.check(now.every(function (answer) {
+      return !!answer.refused && !answer.response;
+    }), 'A. none is listed by ' + one[0] + ': neither issued nor replaced',
+    now.map(said).join());
+    back();
+    t.equal(said(await issue(one[1], token)), 'issued',
+      'A. and issued once it lists them again');
+  }
+  log.debug('Leaving operations().');
 }
 
 // A delegation that asks for an approval, and what was approved.
@@ -465,6 +528,7 @@ async function run(t) {
   const k = world.registers();
   await world.inRealm(k, 'txn', async function () {
     await standing(t, k);
+    await operations(t, k);
     await approvals(t, k);
     await people(t, k);
     await policies(t, k);

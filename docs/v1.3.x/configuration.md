@@ -2697,6 +2697,7 @@ definition already lets them edit stays editable either way. See
 | `agents.approvalLifetimeS` | `STS_AGENTS_APPROVAL_LIFETIME_S` | `3600` | yes | How long a transaction an agent asks a person to approve waits. After half of it, a request its first approver did not answer goes to the group behind them, when there is one. |
 | `agents.approvalAuthenticationAgeS` | `STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S` | `300` | yes | A person whose sign-in is older than this signs in again before they approve an agent's transaction. |
 | `agents.approvedTokenLifetimeS` | `STS_AGENTS_APPROVED_TOKEN_LIFETIME_S` | `300` | yes | The longest an access token issued on an approved transaction lives. No refresh token is issued beside it. |
+| `agents.transactionTokenLifetimeS` | `STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S` | `300` | yes | The longest a Transaction Token lives. A replacement never outlives the token it replaces. |
 
 ### OID4VCI
 
