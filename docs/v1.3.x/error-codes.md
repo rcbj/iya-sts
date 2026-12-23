@@ -5544,6 +5544,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0418` | A request for an agent named a value no delegation can list: an address with a dot segment or an escaped slash, or a value with a control character (#3028). | — |
 | `STS-AGENT-0419` | An agent was refused because the sponsor of it, or of a delegation it acts on, is disabled, gone or could not be read (#3028). | — |
 | `STS-AGENT-0420` | An agent was refused a token, a renewal or the use of a token because a delegation of its chain lists no operations (#3028). | — |
+| `STS-AGENT-0421` | A delegation was refused, or an agent was refused on one, because one of its lists has more than 64 values or a value longer than 1024 characters (#3028). | — |
 | `STS-AGENT-0430` | An agent was refused because the realm has no agent-authorization policy (#3028). | — |
 | `STS-AGENT-0431` | An agent was refused because the realm's agent-authorization policy is disabled (#3028). | — |
 | `STS-AGENT-0432` | An agent was refused because the realm's agent-authorization policy does not load (#3028). | — |

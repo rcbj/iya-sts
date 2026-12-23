@@ -100,6 +100,7 @@
 
 import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
+import CommonProperties = require('./properties');
 import realms = require('./realms');
 import AgentDelegationIndex = require('./agent_delegation_index');
 import RevokingWrites = require('./revoking_writes');
@@ -125,6 +126,7 @@ const STANDING_CODE = 'STS-AGENT-0331';
 const SPONSOR_CODE = 'STS-AGENT-0419';
 const UNKNOWN_CODE = 'STS-AGENT-0442';
 const TARGET_CODE = 'STS-AGENT-0416';
+const LONG_CODE = 'STS-AGENT-0421';
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
 const PARTY = 'That party is not a person, a group, an application, ' +
@@ -136,6 +138,9 @@ const NOT_LIVE = 'That delegation is not live.';
 const WIDEN = 'A child delegation cannot widen a scope, an audience, ' +
   'a resource, an operation, an approval, a time, or the downstream list.';
 const REJECTED = 'That constraint was rejected.';
+const LONG = 'A list of a delegation has at most ' +
+  CommonProperties.AGENT_DELEGATION_LIST_MAX + ' values, of at most ' +
+  CommonProperties.AGENT_DELEGATION_VALUE_MAX + ' characters each.';
 const DEPTH = 'That delegation is deeper than the parent allows.';
 const CYCLE = 'That delegation would repeat an agent already on the chain.';
 const NAMED = 'That delegate is not one the parent delegation names.';
@@ -161,6 +166,7 @@ const RANKS: Record<string, number> = {
 const SENTENCES: Record<string, string> = {
   [DIRECTION_CODE]: NOT_LIVE,
   [WIDEN_CODE]: WIDEN,
+  [LONG_CODE]: LONG,
   [DEPTH_CODE]: DEPTH,
   [CYCLE_CODE]: CYCLE,
   [NAMED_CODE]: NAMED,
@@ -904,6 +910,28 @@ class AgentDelegations {
     }
     helpers.log.debug("Leaving AgentDelegations.strings().");
     return { ok: true, value: out };
+  }
+
+  /**
+   * Whether a list has more values, or a longer one, than a delegation may.
+   * What an agent may do is compared with every list of its chain at every
+   * use, so their size is a cost to everybody.
+   *
+   * @param lists - a grant, or a stored row
+   * @returns true when one does
+   */
+  static oversized(lists: Json): boolean {
+    helpers.log.debug("Entering AgentDelegations.oversized().");
+    const out = ['scopes', 'audiences', 'resources', 'operations',
+      'delegates', 'heldScopes'].some(function (key): boolean {
+      const list = lists && lists[key];
+      return Array.isArray(list) &&
+        (list.length > CommonProperties.AGENT_DELEGATION_LIST_MAX ||
+         list.some((one: unknown) => String(one).length >
+           CommonProperties.AGENT_DELEGATION_VALUE_MAX));
+    });
+    helpers.log.debug("Leaving AgentDelegations.oversized(). " + out);
+    return out;
   }
 
   /**
@@ -1851,6 +1879,11 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.grant().");
     const form = body && typeof body === 'object' ? body : {};
+    if (AgentDelegations.oversized(form)) {
+      const refused = this.refuse(LONG_CODE, LONG);
+      log.debug("Leaving AgentDelegations.grant(). Too long.");
+      return refused;
+    }
     const who = this.partiesOf(form);
     if (who.ok !== true) {
       log.debug("Leaving AgentDelegations.grant(). Parties.");

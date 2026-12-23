@@ -26511,6 +26511,11 @@ const CODES = [
     summary: 'An agent was refused a token, a renewal or the use of a token ' +
       'because a delegation of its chain lists no operations (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0421',
+    summary: 'A delegation was refused, or an agent was refused on one, ' +
+      'because one of its lists has more than 64 values or a value longer ' +
+      'than 1024 characters (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
       'authorization policy (#3028).',
