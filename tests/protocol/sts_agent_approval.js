@@ -76,9 +76,11 @@ const BASE = ROOT + '/realm/' + REALM;
 const TOKEN_LIFETIME_S = 300;
 const SHORTEST_S = 60;
 const AT_ONCE = 8;
-const CHECKS = 52;
+const CHECKS = 57;
 
-const ACCOUNT = 'https://bank.example/accounts/1';
+// What a payment is made from: under the address the delegations list, which
+// is this realm's own, so it is known once the realm is.
+let account = '';
 
 const job = kit.counter(log);
 
@@ -94,7 +96,7 @@ function payment(id, changed) {
   log.debug('Entering payment(). ' + id);
   log.debug('Leaving payment().');
   return Object.assign({ type: 'agent_transaction', transaction_id: id,
-    actions: ['pay'], identifier: ACCOUNT, payee: 'Acme Ltd',
+    actions: ['pay'], identifier: account, payee: 'Acme Ltd',
     amount: '125.00', currency: 'EUR' }, changed || {});
 }
 
@@ -137,6 +139,15 @@ function answer(portal, action, id) {
   log.debug('Leaving answer().');
   return portal.api('POST', '/account-api/agent-approvals',
                     { action: action, id: id });
+}
+
+async function detailTypes() {
+  log.debug('Entering detailTypes().');
+  const r = await kit.call('GET', BASE +
+    '/.well-known/openid-configuration');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving detailTypes().');
+  return r.json.authorization_details_types_supported || [];
 }
 
 async function setting(key, value) {
@@ -208,7 +219,8 @@ async function askedAndSpent(w, alice, bob, agent) {
   job.check('1. and draws it with its two answers', function () {
     ['Acme Ltd', '125.00', 'data-act="approve"', 'data-act="deny"']
       .forEach(function (text) {
-        assert.ok(drawn.html.indexOf(text) >= 0, 'not drawn: ' + text);
+        assert.ok(drawn.html.indexOf(text) >= 0, 'not drawn: ' + text +
+          ' in ' + drawn.status + ' ' + drawn.html.slice(0, 1500));
       });
   });
 
@@ -272,7 +284,7 @@ async function bound(w, alice, agent) {
   const two = await approved(w, alice, agent, 'two');
   for (const changed of [{ amount: '125.01' }, { payee: 'Acme Ltd.' },
     { currency: 'USD' }, { actions: ['refund'] },
-    { identifier: 'https://bank.example/accounts/2' },
+    { identifier: account + '2' },
     { details: { note: 'added' } }]) {
     shows(await two.go(changed), 'invalid_request',
       '5. an approval does not cover another ' + Object.keys(changed)[0]);
@@ -535,7 +547,7 @@ async function audited(w, agent) {
   const of = function (row) {
     return row.target === agent.urn &&
       row.detail && row.detail.transactionId === 'one' &&
-      row.detail.operation === 'pay' && row.detail.resource === ACCOUNT;
+      row.detail.operation === 'pay' && row.detail.resource === account;
   };
   const requested = (await rows('agent.approval.requested')).filter(of);
   const said = (await rows('agent.approval.approved')).filter(of);
@@ -565,13 +577,22 @@ async function main() {
     domain: REALM + '.example.net', name: 'agent approvals (#3028)',
     overrides: { 'mail.transport': 'off' } });
   const w = await exchangeKit.world(BASE);
+  account = w.audience + '/accounts/1';
   const bobName = 'agp-bob-' + STAMP;
   await registry.ensurePerson(BASE, bobName, w.password);
   const alice = await portalSignin.signInToThePortal(BASE, w.username, null,
     { password: w.password });
   const bob = await portalSignin.signInToThePortal(BASE, bobName, null,
     { password: w.password });
+  const plain = await detailTypes();
   const agent = await approvedAgent(w, 'pay');
+  const types = await detailTypes();
+  job.check('0. the realm advertises agent_transaction, last, once an ' +
+    'agent can ask for a token', function () {
+    assert.ok(plain.indexOf('openid_credential') >= 0, plain.join());
+    assert.ok(plain.indexOf('agent_transaction') < 0, plain.join());
+    assert.deepStrictEqual(types, plain.concat(['agent_transaction']));
+  });
   await askedAndSpent(w, alice, bob, agent);
   await bound(w, alice, agent);
   await stopped(w, alice, agent);
