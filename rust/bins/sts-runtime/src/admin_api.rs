@@ -53,6 +53,8 @@ mod factors;
 mod fga;
 #[path = "admin_first_start.rs"]
 pub(crate) mod first_start;
+#[cfg(test)]
+pub(crate) use first_start::{Database, Engine};
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]

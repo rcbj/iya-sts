@@ -11,7 +11,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -20,6 +19,7 @@ use sts_core::settings::Settings;
 use sts_pap::monitor::Facts;
 use tower::ServiceExt;
 
+use crate::admin_api::{Database, Engine};
 use crate::stack::Stack;
 
 // One refused decision in a request of its own that ends as `how` says, and
@@ -83,35 +83,46 @@ async fn a_refusal_whose_unit_never_commits_is_counted() {
     }
 }
 
-// Waits for the count at a node: a row of another's arrives with the log.
-async fn arrives(stack: &Stack, wanted: u64) -> u64 {
-    for _ in 0..150 {
-        if refused(stack) >= wanted {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    refused(stack)
+// What a request arriving at a node now is told: it is served after what the
+// other node committed before it.
+async fn told(stack: &Arc<Stack>) -> u64 {
+    let at = stack.clone();
+    let routes = axum::Router::new().route(
+        "/told",
+        axum::routing::get(move || async move { refused(&at).to_string() }),
+    );
+    let ask = Request::get("/told").body(Body::empty()).unwrap();
+    let answer = stack.guard(routes).oneshot(ask).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(answer.into_body(), 64).await.unwrap();
+    std::str::from_utf8(&body).unwrap().parse().unwrap()
 }
 
-/// On the PostgreSQL store that `STS_TEST_DECISIONS_DATABASE_URL` names
-/// (unset: this says so and passes): a database of this test's own, built
-/// from `postgres/schema.sql`.
+/// On each engine, in a database of this test's own (`admin_restart_tests.rs`
+/// says from what). One with no address is not checked, which it says.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refusal_that_never_committed_is_counted_at_both_nodes() {
-    let Ok(url) = std::env::var("STS_TEST_DECISIONS_DATABASE_URL") else {
-        eprintln!("STS_TEST_DECISIONS_DATABASE_URL is not set: not checked");
-        return;
-    };
+    for (engine, mode) in
+        [(Engine::Postgres, "postgres"), (Engine::Mariadb, "mariadb")]
+    {
+        if let Some(own) = Database::new(engine).await {
+            counted_at_both(mode, &own.url).await;
+        }
+    }
+}
+
+async fn counted_at_both(mode: &str, url: &str) {
     let dir = std::env::temp_dir();
-    let kek = dir.join(format!("sts-decisions-kek-{}", std::process::id()));
+    let run = sts_crypto::random::random_uuid().unwrap();
+    let kek = dir.join(format!("sts-decisions-kek-{run}"));
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     for atomic in [false, true] {
         let node = |name: &str| {
             let settings = json!({
-                "persistence": { "mode": "postgres", "databaseUrl": url,
+                "persistence": { "mode": mode, "databaseUrl": url,
                     "atomicUnits": atomic,
                     "databaseTlsRejectUnauthorized": false },
+                "global": { "publicBaseUrl": "http://sts.example" },
                 "cluster": { "mode": "active-active",
                              "nodeName": format!("{name}-{atomic}") },
                 "keys": { "source": "persisted", "kekProvider": "file",
@@ -123,9 +134,9 @@ async fn a_refusal_that_never_committed_is_counted_at_both_nodes() {
         let (one, two) = (Arc::new(node("one")), Arc::new(node("two")));
         one.start().await.unwrap();
         two.start().await.unwrap();
-        // What an earlier run left in the store is there at both.
-        let was = refused(&one).max(refused(&two));
-        let was = arrives(&one, was).await.max(arrives(&two, was).await);
+        // What the round before left in the store.
+        let was = told(&one).await;
+        assert_eq!(told(&two).await, was);
         for (at, how) in [
             (&one, "500"),
             (&two, "panic"),
@@ -135,7 +146,7 @@ async fn a_refusal_that_never_committed_is_counted_at_both_nodes() {
             assert_eq!(refuse(at, how, "both").await, 500);
         }
         for at in [&one, &two] {
-            assert_eq!(arrives(at, was + 4).await, was + 4, "{atomic}");
+            assert_eq!(told(at).await, was + 4, "{atomic}");
             // The writes beside them are nowhere, where units are on.
             let kept = at.listener_keys.get("both").is_some();
             assert!(!(atomic && kept), "a write of no commit is kept");

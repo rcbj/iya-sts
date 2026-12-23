@@ -15,7 +15,7 @@
 //! changes of one account wait in a line, and one task at a time works on
 //! it; those of different accounts are worked on side by side.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexSet;
@@ -35,6 +35,7 @@ use sts_ssf::account_signals::{
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
+use sts_store::StoredEntry;
 use tokio::runtime::Handle;
 
 use super::here::Here;
@@ -274,6 +275,25 @@ fn failed(why: &StoreError) {
 /// registers that speak to it.
 struct Hearing(Weak<Ssf>);
 
+// Whether a write changed what makes a person a service account and nothing
+// else: `writeServiceAccount()`'s, which is no act upon the account.
+fn only_designated(was: &StoredEntry, is: &StoredEntry) -> bool {
+    let own = |name: &str| name.starts_with("stsserviceaccount");
+    // Its class goes with it, and the time of the write.
+    let with_it =
+        |name: &str| name == "objectclass" || name == "modifytimestamp";
+    let part = |entry: &StoredEntry, wanted: &dyn Fn(&str) -> bool| {
+        entry
+            .attributes
+            .iter()
+            .map(|(name, values)| (name.to_lowercase(), values.clone()))
+            .filter(|(name, _)| wanted(name))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let rest = |name: &str| !own(name) && !with_it(name);
+    part(was, &own) != part(is, &own) && part(was, &rest) == part(is, &rest)
+}
+
 impl Hearing {
     // The people among the entries one step wrote. An entry gone and the
     // same one under another name is one account renamed, and nobody's was
@@ -313,6 +333,8 @@ impl Hearing {
             }
             let write = match (&one.before, &one.after) {
                 (None, Some(_)) => Write::Created,
+                // `writeServiceAccount()` tells no observer.
+                (Some(was), Some(is)) if only_designated(was, is) => continue,
                 (Some(_), Some(_)) => Write::Updated,
                 (Some(_), None) => Write::Deleted,
                 (None, None) => continue,
