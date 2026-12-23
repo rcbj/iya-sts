@@ -26,7 +26,10 @@ is why it is shaped the way it is.
 | `social_idps.js` | A dummy of each of the 39 named social providers (#1689), at `/social/{id}` |
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
-| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; section 11's gateway is to call it, and `tests/protocol/sts_agent_txn_token.js` runs both on sockets. |
+| `agent_lab.js` | The agent lab (#3028), at `/agent-lab`: its setup, its call log and its paths |
+| `agent_runner.js`, `agent_gateway.js`, `agent_tool.js` | The lab's three parties: agents that play a script, the MCP gateway, and the tools |
+| `agent_lab_service.js` | What the lab asks of the realm: its JWKS, its token endpoint with `private_key_jwt`, its AuthZEN endpoint |
+| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; `tests/protocol/sts_agent_txn_token.js` runs both on sockets. **The lab's own tool does not ask it yet**: it wants both tokens on one delegation, and the lab's gateway gets the tool's token on a delegation of its own. |
 | `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
 Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`
@@ -294,6 +297,39 @@ insert (2000 paths); the slow page's delay is one request's. It needs
 nothing of the service, so the test stack's companion runs with no
 bootstrap secret and its Kerberos TCP service off.
 
+## The agent lab (#3028)
+
+`/agent-lab` plays agents, a tool gateway and tools against one realm of the
+service. `agent_lab.js`'s header lists the paths. `_setup` names the realm, the
+tools and the clients, and answers a public key for each client; the caller
+registers them, with the delegations. Nothing in the code names a tool, an
+operation or a resource.
+
+A call is two exchanges and one decision:
+
+1. The agent exchanges the person's token for one addressed to the gateway.
+2. The gateway verifies it and asks the realm's AuthZEN endpoint about the
+   agent, the delegation and the session the token names.
+3. On a yes, the gateway exchanges that token, as the agent it is itself, for
+   one addressed to the one tool, and calls the tool with it.
+
+What must stay true:
+
+* **The gateway enforces and never decides.** `tools/list` asks about each
+  tool, `tools/call` asks again, and an answer is used once. A rule about who
+  may use a tool belongs in the realm's `agent-authorization` policy.
+* **A tool trusts nobody**, the gateway included. Its `CHECKS` hold the token
+  it got against the call it got. Another check is added with `check()`, in a
+  file of its own.
+* **The parties reach each other over HTTP**, though they share a process, so
+  a test can stand in for any of them.
+* **It dials only the origins the companion was started with**, and always
+  verifies: `COMPANION_STS_TLS_INSECURE` does not reach it.
+* **No token is answered or logged.** The call log holds hashes.
+
+`mode: "passthrough"` forwards the caller's own token to the tool. It is the
+mistake the lab exists to show: the tool refuses it.
+
 ## Payroll: an application people sign in to (#2441)
 
 The PQC passkey demonstrations needed an application that is not the
@@ -376,9 +412,13 @@ not, the ACS accepting a signed response for its audience and setting
 foreign-audience or unsigned response refused with no cookie. Section 11 holds
 payroll: the authorization request a bound Sign in sends, the code exchanged
 with its challenge's verifier, a state that exchanges once, and an ID Token
-that fails its signature or its nonce signing nobody in.
+that fails its signature or its nonce signing nobody in. Section 12 holds
+where `/agent-lab` is dispatched; `tests/agent_lab.js` holds the lab against a
+stand-in realm.
 
-**ONE PROTOCOL JOB NEEDS THE COMPANION SINCE #1760**, and so it is on the
+**THREE PROTOCOL JOBS NEED THE COMPANION**: `sts_agent_mcp.js` and
+`sts_agent_audit.js` drive `/agent-lab` at `STS_COMPANION_URL` and skip where
+it is unset, and the remote PEP's has since #1760, and so it is on the
 test stack: `docker-compose-run-tests.yml`'s `companion`, in every local
 mode, pinned at `.49`, with `XACML_PEP_UPSTREAM_URL=http://companion:9700`
 handed to the runner. `tests/protocol/sts_xacml_remote_pep.js` section 10

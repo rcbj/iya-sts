@@ -179,6 +179,26 @@
       "subject": "Se levantó una retención de restricción en {{service}}",
       "text": "{{actor}} levantó la retención de restricción para {{user}} en el host de agente {{host}}.\n\nLas aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.\n",
       "html": "<p><strong>{{actor}}</strong> levantó la retención de restricción para <strong>{{user}}</strong> en el host de agente <strong>{{host}}</strong>.</p><p>Las aprobaciones permanentes se conservaron. Si no esperaba esto, contacte a quien administra su cuenta.</p>"
+    },
+    "agent-state": {
+      "subject": "Un agente cambió de estado en {{service}}",
+      "text": "El agente {{agent}} está ahora en el estado {{state}}. Motivo: {{reason}}.\n",
+      "html": "<p>El agente <strong>{{agent}}</strong> está ahora en el estado <strong>{{state}}</strong>. Motivo: {{reason}}.</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "Se le pide que patrocine un agente en {{service}}",
+      "text": "El patrocinador del agente {{agent}} se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.\n",
+      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y se le pide a usted que asuma esa función. Inicie sesión en el portal de usuario y abra Patrocinio de agentes para aceptar o rechazar. Nada cambia si no acepta.</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "Un agente no tiene patrocinador en {{service}}",
+      "text": "El patrocinador del agente {{agent}} se ha ido y no se ha pedido a nadie que asuma esa función. Nombre a otra persona en la página del agente.\n",
+      "html": "<p>El patrocinador del agente <strong>{{agent}}</strong> se ha ido y no se ha pedido a nadie que asuma esa función. Nombre a otra persona en la página del agente.</p>"
+    },
+    "agent-review-due": {
+      "subject": "Un agente debe revisarse en {{service}}",
+      "text": "El agente {{agent}} y sus delegaciones deben revisarse. Fecha límite de la revisión: {{due}}.\n",
+      "html": "<p>El agente <strong>{{agent}}</strong> y sus delegaciones deben revisarse. Fecha límite de la revisión: {{due}}.</p>"
     }
   },
   "layout": {

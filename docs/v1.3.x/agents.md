@@ -9,10 +9,11 @@ not an application, not a service account, and not a device. A service
 account is a person entry with a flag. An agent is a different entry, with
 its own name, its own owner and its own sponsor.
 
-The owner and the sponsor are a person, a group, or an application in
-the same realm. The same principal may be both. An agent cannot own or
-sponsor an agent, including itself, and the agents container cannot
-either.
+The owner is a person, a group, or an application in the same realm. **The
+sponsor is one enabled person.** The same person may be both. An agent cannot
+own or sponsor an agent, including itself, and the agents container cannot
+either. [Governance of agents](agent-governance.md) has the deputy, the
+quarantine, what an agent may never do, reviews and drills.
 Registering an agent, or moving it through its lifecycle, does not change
 any token this service has already issued, and it does not make this
 service run the agent. No token is issued because an agent was registered.
@@ -45,14 +46,21 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 | From | Acts |
 |---|---|
 | pending | activate, revoke |
-| active | suspend, restrict, expire, revoke |
-| suspended | suspend, resume, expire, revoke |
-| restricted | resume, expire, revoke |
+| active | suspend, restrict, expire, revoke, quarantine |
+| suspended | suspend, resume, expire, revoke, quarantine |
+| restricted | suspend, unrestrict, expire, revoke, quarantine |
+| quarantined | releaseQuarantine, revoke |
 | revoked | terminate |
 | terminated | none |
 | expired | none |
 
-Resume returns the agent to **active**.
+Resume returns the agent to **active**, or to **restricted** when it was
+suspended or quarantined while restricted, whoever or whatever stopped it: a
+person, a pause rule or a drill. `unrestrict` lifts the restriction, and only
+from restricted: a resume of a restricted agent is refused, so a resume sent
+twice lifts nothing. `releaseQuarantine` returns it to **suspended**.
+Only an administrator takes an agent out of
+[quarantine](agent-governance.md#quarantine).
 
 **Expired** is also what a reader sees when a pending, active or restricted
 agent's expiry is already past, even though the stored lifecycle has not
@@ -225,7 +233,11 @@ owns the agent counts as an owner.
 | | Owner | Operator | Administrator |
 |---|---|---|---|
 | Lifecycle and credential acts, purpose, expiry | yes | yes | yes |
-| Change the sponsor, the owner or the operators | yes | no | yes |
+| Change the sponsor, the deputy, the owner or the operators | yes | no | yes |
+| Change what it never does, its operation classes or its pause rules | yes | no | yes |
+| Quarantine it | yes | yes | yes |
+| Run a shutdown drill | yes | no | yes |
+| Release it from quarantine, review it | no | no | yes |
 | Register an agent, list the register | no | no | yes |
 
 An owner or operator binds an OAuth client only when they own its
@@ -246,9 +258,9 @@ answers:
 | Parameter | Default | What it decides |
 |---|---|---|
 | `permitAgentAdministration` | `yes` | `no` refuses every one of these operations |
-| `ownerAgentActions` | every act but `create` | What an owner or an operator may do to an agent |
+| `ownerAgentActions` | every act but `create`, `releaseQuarantine`, `review` and the approval policy | What an owner or an operator may do to an agent |
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
-| `operatorProtectedAttributes` | `owner, sponsor, operators, owners, roles` | What an operator may not change |
+| `operatorProtectedAttributes` | `owner, deputy, sponsor, operators, owners, roles`, and what limits the agent: `forbiddenOperations, forbiddenResources, operationClasses, pauseRules, pauseConditions` | What an operator may not change |
 | `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
@@ -365,7 +377,9 @@ clamped to the last page. `?agent=<id>` reads one agent.
 
 `POST /admin-api/agents/<action>` is the act. The lifecycle actions are
 `create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
-`expire`, `revoke` and `terminate`. The credential actions are
+`unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
+`releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
+[Governance of agents](agent-governance.md). The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and
 `resolveCredential`. The caller is the subject of the access token, not a
@@ -472,7 +486,9 @@ no risk recorded is LOW. Edit it on the console like any other policy, or
 build it again from the template *Agent authorization (AI agents)*, which can
 also bound the depth of a delegation and name operations no agent may do. An
 edit decides the next question. **With the policy deleted, disabled or
-damaged, every agent is refused.**
+damaged, every agent is refused.** Its parameter `runsAlone` says which
+[classes of operations](agent-governance.md#what-an-agent-may-do-alone) need no
+approval.
 
 A rule reads these attributes. The operation and the resource are the
 standard `action-id` and `resource-id`, both strings.
@@ -535,9 +551,41 @@ The reason is for an administrator and is not in the answer.
 and `?session=` are the newest of one agent or one session. A decision holds
 the question, the facts, the policy with its revision and the digest of its
 text, and the reason. It does not change when the policy does. The
-`authzen.decision` row of the audit log has the same id. A decision is kept
-for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
-recorded is answered as an error.
+`authzen.decision` row of the audit log has the same id. A permit
+that cannot be recorded is answered as an error.
+
+`agents.decisionRetentionDays` says how long a decision is kept: 30 days
+unless the realm changes it, and 184 covers any six months.
+`agents.decisionsKept` bounds how many the realm holds, 10,000 unless it is
+changed. When that removes one before its time, the audit log says so
+(`agent.decisions.dropped`) and `retention.droppedEarly` in the answer counts
+it. The audit log has a period of its own, `audit.retentionDays`.
+
+## What happened in a run
+
+`GET /admin-api/agent-sessions?session=<id>` answers one execution session
+and, in `correlation`, everything recorded about the run it belongs to. The
+id is the token's `sessionId`, the audit log's `detail.sessionId` and the
+session in an AuthZEN answer.
+
+An agent that hands its token to another agent, a tool gateway for one, goes
+on in a session of that agent's. `correlation.trail` lists every session of
+the run, the first one first, whichever of them was asked for, up to 50.
+Each has:
+
+| Member | What it says |
+|---|---|
+| `agent`, `person`, `sponsor`, `chain` | who acted, for whom, who answers for the agent, and the delegations from this one to the first |
+| `audience` | what the session's tokens are for |
+| `events` | the tokens issued (by `jti`), the approvals, the risk levels read, the agent hosts, the signals and the end |
+| `decisions` | what AuthZEN was asked in the session: the operation, the resource, the answer, the policy with its revision, and the caller's `X-Request-ID` |
+
+A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
+the decision to the tool call. A signal is a change to the agent (its state,
+its risk level, its owner or sponsor), to a delegation or a credential of the
+agent's, an approval revoked, or a hold placed or restored; it is recorded in
+each session it is about that has not ended. Tokens are never
+recorded: an opaque word or an `access_token=` value is replaced.
 
 ## Agent platforms
 
@@ -770,14 +818,20 @@ either of them added is kept. Resuming the agent afterwards works as usual.
 
 **Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
 The filter is a GET. Register, update, each lifecycle act, and the
-credential acts are posted on the page. One agent shows its credentials
-and its attestation digests. A reader who may not write sees the list
+credential acts are posted on the page. One agent shows its governance, its
+credentials and its attestation digests, with the forms for what binds it, a
+request for a new sponsor, the quarantine, a review and a shutdown drill. **The
+drill stops a live agent**, and the page says so before the button. **Agent
+accountability**, linked from the list, is the
+[accountability record](agent-governance.md#the-accountability-record). A reader who may not write sees the list
 and the agent, and no form.
 
 ## Approving one transaction
 
-A delegation whose `approval` is `ciba` or `webauthn` issues nothing until a
-person has approved the one transaction the agent names. `ciba` is the name of
+An operation whose [class](agent-governance.md#what-an-agent-may-do-alone) needs
+an approval, and every operation of a delegation whose `approval` is `ciba` or
+`webauthn`, is issued nothing until a person has approved the one transaction
+the agent names. `ciba` is the name of
 the kind only: the realm's CIBA setting does not matter.
 
 **The agent names the transaction in its token exchange**, as the one entry
@@ -846,10 +900,12 @@ request that is refused for one of them spends nothing.
 
 **Who is asked.** The person who made the delegation. Where an agent, an
 application or a group made it, the person at the beginning of the chain, or
-else the sponsor when that is a person. When that person is disabled, or has
-not answered in the first half of the time, every member of the group at the
-beginning of the chain, or of the sponsoring group, who has an email address:
-at most 100. With neither, the request is refused. The first answer decides.
+else the sponsor. When that person is disabled, or has not answered in the
+first half of the time, every enabled member of the delegation's
+`backupApproverGroup` who has an email address: at most 100. Whoever may make
+the delegation names that group. A delegation made under another cannot name
+one: the group of the delegation at the top of the chain counts. With neither,
+the request is refused, or expires. The first answer decides.
 Who may answer is read again when the answer arrives, and an agent never
 answers: a token issued to an agent's client, or through a delegation, is
 refused.

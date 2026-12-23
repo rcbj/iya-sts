@@ -202,11 +202,30 @@ class PepAppIdentity {
    * @param {string} url - the URL
    * @returns {Promise<string>} the body
    */
-  fetchText(url) {
+  async fetchText(url) {
     log.debug("Entering PepAppIdentity.fetchText(). " + url);
+    const r = await this.send(url);
+    if (r.status !== HttpStatus.OK) {
+      log.debug("Leaving PepAppIdentity.fetchText(). Not 200.");
+      throw new Error(url + " answered " + r.status);
+    }
+    log.debug("Leaving PepAppIdentity.fetchText().");
+    return r.text;
+  }
+
+  /**
+   * One request to the service, bounded in size and time.
+   *
+   * @param {string} url - the URL
+   * @param {object} [opts] - `method` (GET), `headers`, `body` (text)
+   * @returns {Promise<object>} `{ status, text }`
+   */
+  send(url, opts) {
+    log.debug("Entering PepAppIdentity.send(). " + util.stripQuery(url));
+    const o = opts || {};
     const why = this.refusalOf(url);
     if (why) {
-      log.debug("Leaving PepAppIdentity.fetchText(). Refused.");
+      log.debug("Leaving PepAppIdentity.send(). Refused.");
       return Promise.reject(new Error(why));
     }
     const asked = new URL(url);
@@ -216,7 +235,8 @@ class PepAppIdentity {
     const base = this.origins.get(asked.origin);
     const target = new URL(asked.pathname + asked.search, base);
     const secure = target.protocol === "https:";
-    const options = { method: "GET", timeout: FETCH_TIMEOUT_MS };
+    const options = { method: o.method || "GET", headers: o.headers || {},
+                      timeout: FETCH_TIMEOUT_MS };
     if (secure) {
       // Verification stays on whatever is given; only the anchor varies.
       if (this.caFile) {
@@ -225,7 +245,7 @@ class PepAppIdentity {
         options.ca = this.config.caPem;
       }
     }
-    log.debug("Leaving PepAppIdentity.fetchText().");
+    log.debug("Leaving PepAppIdentity.send().");
     return new Promise(function (resolve, reject) {
       const request = (secure ? https : http).request(target, options,
                                                       function (res) {
@@ -240,18 +260,15 @@ class PepAppIdentity {
           chunks.push(chunk);
         });
         res.on("end", function () {
-          if (res.statusCode !== HttpStatus.OK) {
-            reject(new Error(url + " answered " + res.statusCode));
-            return;
-          }
-          resolve(Buffer.concat(chunks).toString("utf8"));
+          resolve({ status: res.statusCode,
+                    text: Buffer.concat(chunks).toString("utf8") });
         });
       });
       request.on("timeout", function () {
         request.destroy(new Error(url + " did not answer in time"));
       });
       request.on("error", reject);
-      request.end();
+      request.end(o.body);
     });
   }
 

@@ -244,6 +244,8 @@ class PortalAgentDelegations {
       delegates: row.delegates,
       depth: row.depth,
       approval: row.approval,
+      backupApproverGroup: row.backupApproverGroup || '',
+      operationClasses: row.operationClasses || [],
       expiresAt: row.expiresAt,
       notBefore: row.notBefore || '',
       mayResume: status === 'suspended' &&
@@ -423,6 +425,8 @@ class PortalAgentDelegations {
       // to. Further than that is an administrator's to grant.
       depth: onward.length ? 2 : 1,
       approval: body.approval || 'none',
+      backupApproverGroup: String(body.backupApproverGroup || '').trim(),
+      operationClasses: this.words(body.operationClasses),
       expiresAt: new Date(Date.now() + body.expiresInDays * DAY_MS)
         .toISOString()
     }, { actor: me.username, through: 'portal' });
@@ -484,8 +488,7 @@ class PortalAgentDelegations {
       result = engine.revoke(row.id, by);
       message = said.text('portalAgents.delegation.revoked');
     } else {
-      result = this.deps.agents().partiesRefusal(row) ||
-        engine.resume(row.id, by);
+      result = this.deps.agents().resumeDelegation(row.id, by);
       message = said.text('portalAgents.delegation.resumed');
     }
     if (!result || result.ok !== true) {

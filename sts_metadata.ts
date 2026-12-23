@@ -5390,7 +5390,9 @@ const ENDPOINTS: EndpointEntry[] = [
           'ADMIN_READ or ADMIN_WRITE beside the read scope, and a create ' +
           'ADMIN_WRITE beside the write scope. The names are those of ' +
           'draft-wzdk-scim-agent-resource-00, an expired individual draft; ' +
-          'no conformance to it is claimed.' },
+          'no conformance to it is claimed. scim.agentGovernance adds the ' +
+          'extension of draft-kushwaha-scim-agent-governance-00, on the ' +
+          'same terms.' },
   { path: '/scim/v2/Agents/.search', group: 'SCIM', name: 'Agents: search by ' +
       'POST',
     specs: ['rfc7644'],
@@ -7874,10 +7876,16 @@ const ENDPOINTS: EndpointEntry[] = [
     effect: 'registers an agent, moves its lifecycle, or records a ' +
             'credential',
     what: 'NON-SPEC (#3028). create starts an agent at pending. update ' +
-          'changes its name, purpose, description, expiry, owner or ' +
-          'sponsor. activate, suspend, resume, restrict, expire, revoke ' +
-          'and terminate move the lifecycle, and suspending, expiring, ' +
-          'revoking or terminating also changes the credentials. ' +
+          'changes its name, purpose, description, start, expiry, ' +
+          'autonomy level, owner, deputy, operators or sponsor. ' +
+          'activate, suspend, resume, restrict, unrestrict, ' +
+          'quarantine, releaseQuarantine, expire, revoke and ' +
+          'terminate move the lifecycle, and each that stops the agent also changes the ' +
+          'credentials. askSponsor asks a person to take over as its ' +
+          'sponsor. review records what a reviewer said of the agent ' +
+          'and of each live delegation, and carries it out. runDrill ' +
+          'suspends the agent, times each door until it refuses, and ' +
+          'restores the agent. ' +
           'issueCredential, rotateCredential, activateCredential, ' +
           'suspendCredential and revokeCredential record a reference. ' +
           'attestWorkload stores a digest. resolveCredential names the ' +
@@ -7892,9 +7900,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'history. Mirrors GET /admin/agent-delegations.' },
   { path: '/admin-api/agent-delegations/:action', group: 'Management API',
     name: 'Agent delegation acts', specs: ['openapi'],
-    effect: 'grants, suspends, resumes or revokes a delegation',
+    effect: 'grants, suspends, resumes, completes or revokes a delegation',
     what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
-          'which limits and until when. A child cannot widen its parent. ' +
+          'which limits, for which operations and until when. A child ' +
+          'cannot widen its parent. complete lists the operations of a ' +
+          'delegation stored with none, which gets no token until then. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
   { path: '/admin-api/agent-platforms', group: 'Management API',
@@ -7937,6 +7947,21 @@ const ENDPOINTS: EndpointEntry[] = [
           'delegation, the session, the facts, the policy with its ' +
           'revision and digest, and the reason. Kept 30 days. Mirrors GET ' +
           '/admin/agent-decisions.' },
+  { path: '/admin-api/agent-accountability', group: 'Management API',
+    name: 'Agent accountability record', specs: ['openapi'],
+    effect: 'reads who answers for each agent, and whether it is signed',
+    what: 'NON-SPEC (#3028). One row for each agent of the realm: its ' +
+          'purpose, reach, people, limits, last drill and last review, and ' +
+          'whether each row is still what the accountable person signed. ' +
+          'Mirrors GET /admin/agent-accountability.' },
+  { path: '/admin-api/agent-audit-trail', group: 'Management API',
+    name: 'Agent audit trail', specs: ['openapi'],
+    effect: 'exports what is held about one agent or session',
+    what: 'draft-sharif-agent-audit-trail-12, an individual Internet-Draft ' +
+          '(#3028). JSON Lines: each record names the digest of the one ' +
+          'before it and is signed with a key of the realm. The chain is ' +
+          'made when it is exported. Off by default ' +
+          '(agents.auditTrailExport).' },
   { path: '/admin-api/agent-standing', group: 'Management API',
     name: 'Standing approvals', specs: ['openapi'],
     what: 'NON-SPEC (#3028). What people let agents repeat, newest ' +

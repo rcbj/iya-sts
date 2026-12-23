@@ -39,6 +39,8 @@ live one does not by itself issue a token.
 | `expiresAt` | When it ends. Required on a delegation that has no parent |
 | `notBefore` | When it starts |
 | `approval` | `none`, `ciba` or `webauthn`. See [Agent approvals](agent-approvals.md) |
+| `backupApproverGroup` | A group of the realm that is asked when the first person cannot answer. Not on a delegation that has a parent |
+| `operationClasses` | What its operations do, as `operation=class`. It can only make one stricter. See [What an agent may do alone](agent-governance.md#what-an-agent-may-do-alone) |
 | `depth` | How many hops it covers, itself included. The default is 1: the agent may act and may not pass anything on |
 | `delegates` | The agents it may be passed on to |
 | `parent` | The delegation this one is made under |

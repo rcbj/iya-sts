@@ -198,7 +198,7 @@ async function walk() {
   log.debug('Leaving walk().');
 }
 
-// WHO ANSWERS FOR THE AGENT: its owner, and a group that sponsors it. The
+// WHO ANSWERS FOR THE AGENT: its owner, and a group that owns it. The
 // agent writes neither, over SCIM or the management API, and writes anybody
 // else.
 async function stewards(world, agent, token, own) {
@@ -264,10 +264,10 @@ async function stewards(world, agent, token, own) {
     assert.strictEqual(free.status, HttpStatus.OK, free.text.slice(0, 400));
   });
 
-  // The group sponsors it from here on, and the person in the group nested
+  // The group owns it from here on, and the person in the group nested
   // in it is one of those who do.
   await kit.admin(SITE, '/agents/update', { id: agent.id,
-    sponsor: dnOf(names[1]) });
+    owner: dnOf(names[1]) });
   const join = { schemas: [PATCH], Operations: [{ op: 'add',
     path: 'members', value: [{ value: spareAt.split('/').pop() }] }] };
   await refusedAll([
@@ -279,7 +279,7 @@ async function stewards(world, agent, token, own) {
   // is `sts_agent_scim_resource.js`'s, whose agent holds ADMIN_WRITE.
   const other = await scim('PATCH', '/Groups/' + await groupOf(names[2]),
     token, set('externalId', 'agent-' + STAMP));
-  job.check('8. nor the group that sponsors it, one nested in that, or ' +
+  job.check('8. nor the group that owns it, one nested in that, or ' +
     'its people; another group it does', function () {
     assert.ok(other.status === HttpStatus.OK ||
       other.status === HttpStatus.NO_CONTENT, other.text.slice(0, 400));

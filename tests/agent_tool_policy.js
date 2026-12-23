@@ -38,7 +38,8 @@ const NAME = 'agent-authorization';
 // What a door adds, for the attributes that are only on some questions.
 const ASKED = Object.freeze({ action: 'issue', scope: 'reports.read',
   audience: 'https://archive.example', door: 'gnap', grant: 'refresh_token',
-  principalKind: 'person', approvalKind: 'none' });
+  principalKind: 'person', approvalKind: 'none', operationClasses: ['read'],
+  asksFor: ['read'], approvedActs: ['read'] });
 
 const FACTS = Object.freeze({
   agentId: 'urn:uuid:11111111-2222-4333-8444-555555555555',
@@ -195,8 +196,10 @@ function catalogue(t, k) {
       DELEGATOR: 'delegator', PRINCIPAL: 'principal', DEPTH: 'depth',
       SESSION: 'sessionId', HOST: 'hostIds', RISK: 'risk',
       APPROVAL: 'approval', DOOR: 'door', GRANT: 'grant',
-      PRINCIPAL_KIND: 'principalKind', APPROVAL_KIND: 'approvalKind' }],
-    [model.CATEGORY.ACTION, { ACTION: 'action' }],
+      PRINCIPAL_KIND: 'principalKind', APPROVAL_KIND: 'approvalKind',
+      ASKS_FOR: 'asksFor', APPROVED_FOR: 'approvedActs' }],
+    [model.CATEGORY.ACTION, { ACTION: 'action',
+      OPERATION_CLASS: 'operationClasses' }],
     [model.CATEGORY.RESOURCE, { SCOPE: 'scope', AUDIENCE: 'audience' }]];
   // `agent_standing.js` holds the four of a standing approval.
   const seen = ['REPEAT_DAYS', 'REPEAT_RUNS', 'REPEAT_CHOSEN_BY',

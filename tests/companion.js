@@ -68,6 +68,11 @@
 //      Token's amr; the same state a second time exchanges nothing; an ID
 //      Token whose signature does not verify, or whose nonce is another
 //      request's, signs nobody in; the sign-out forgets the person.
+//  12. THE AGENT LAB (#3028), `/agent-lab`, is dispatched before the session
+//      and the CSRF check: a POST with neither is answered as JSON and sets
+//      no cookie, its page has no script, `_setup` dials no origin but the
+//      two the companion was started with, a failure is a fixed 500, and it
+//      is on the start page's list. `tests/agent_lab.js` holds the rest.
 //
 // In process: the companion requires nothing of the service, so nothing
 // here loads the protocol stack.
@@ -693,6 +698,7 @@ async function run(t) {
   Module._initPaths();
   try {
     await pepApplicationIdentity(t);
+    await agentLab(t);
   } finally {
     if (nodePath === undefined) {
       delete process.env.NODE_PATH;
@@ -1140,6 +1146,61 @@ async function pepApplicationIdentity(t) {
     jwks.close();
   }
   log.debug("Leaving pepApplicationIdentity().");
+}
+
+/**
+ * The agent lab (#3028), where the companion dispatches it.
+ *
+ * @param {object} t - the runner's assertion helper
+ * @returns {Promise<void>} when done
+ */
+async function agentLab(t) {
+  log.debug("Entering agentLab().");
+  const { Companion } = require(path.join(ROOT, 'companion', 'companion.js'));
+  const companion = new Companion({ port: 0, publicUrl: PUBLIC,
+    walletUrl: '', krb5Spn: '', krb5ServicePort: 'off', stsUrl: STS,
+    stsPublicUrl: STS }, { sts: standIn() });
+  const server = await companion.listen();
+  const port = server.address().port;
+  const post = function (where, body) {
+    log.debug("Entering post().");
+    log.debug("Leaving post().");
+    return raw(port, 'POST', where, { 'content-type': 'application/json' },
+               JSON.stringify(body));
+  };
+  try {
+    let r = await raw(port, 'GET', '/agent-lab/');
+    t.check(r.status === HttpStatus.OK && !/<script/i.test(r.text) &&
+            !r.headers['set-cookie'] && /list-and-read/.test(r.text) &&
+            /default-src 'none'/.test(
+              String(r.headers['content-security-policy'])),
+            '12a. the page has no script and no cookie',
+            r.status + ' ' + JSON.stringify(r.headers));
+    r = await post('/agent-lab/mcp', {});
+    t.check(r.status === HttpStatus.CONFLICT && !r.headers['set-cookie'] &&
+            !!r.json && r.json.ok === false,
+            '12b. a POST with no session is the lab\'s to answer', r.text);
+    r = await post('/agent-lab/_setup', { base: 'https://other.example',
+      gateway: { audience: 'g', client: 'c', pep: 'p' },
+      tools: [{ name: 't', audience: 'a', scope: 's', operation: 'o' }],
+      agents: [{ name: 'a', client: 'x' }] });
+    t.check(r.status === HttpStatus.BAD_REQUEST && /dials only/.test(r.text),
+            '12c. it is set up for the companion\'s own service only',
+            r.text);
+    companion.agentLab.handle = async function () {
+      throw new Error('secret-detail');
+    };
+    r = await post('/agent-lab/mcp', {});
+    t.check(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+            r.text.indexOf('secret-detail') < 0,
+            '12d. a failure says nothing of itself', r.text);
+    r = await raw(port, 'GET', '/healthz');
+    t.check(JSON.parse(r.text).demos.indexOf('agent-lab') >= 0,
+            '12e. it is listed', r.text);
+  } finally {
+    server.close();
+  }
+  log.debug("Leaving agentLab().");
 }
 
 module.exports = {

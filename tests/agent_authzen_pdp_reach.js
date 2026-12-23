@@ -40,9 +40,9 @@ function says(t, got, code, what) {
   log.debug('Leaving says().');
 }
 
-function hold(k, person, hostId) {
+async function hold(k, person, hostId) {
   log.debug('Entering hold().');
-  const placed = world.must(k.holds.place({ userId: person, hostId: hostId,
+  const placed = world.must(await k.holds.place({ userId: person, hostId: hostId,
     hosts: [{ id: hostId }] }, ADMIN), 'hold');
   log.debug('Leaving hold().');
   return placed.hold.id;
@@ -81,7 +81,7 @@ async function run(t) {
     const theirs = world.grant(k, other.dn, urn);
     world.session(k, urn, theirs.id);
     const mine = { named: { delegation: w.relationship } };
-    const id = hold(k, w.owner.dn, w.agent.host);
+    const id = await hold(k, w.owner.dn, w.agent.host);
     const held = world.ask(k, urn, mine);
     says(t, held, 'STS-AGENT-0223', '3. held');
     says(t, world.ask(k, urn, { named: { delegation: theirs.id } }), '',
@@ -98,7 +98,7 @@ async function run(t) {
       sponsor: w.owner.dn });
     world.session(k, below.urn, link.id);
     says(t, world.ask(k, below.urn), '', '5. with no hold');
-    hold(k, w.owner.dn, below.host);
+    await hold(k, w.owner.dn, below.host);
     says(t, world.ask(k, below.urn), 'STS-AGENT-0223',
       '5. the person at its beginning is held at the last one\'s host');
     t.log.info('=== 6. two hosts ===');
@@ -110,14 +110,14 @@ async function run(t) {
     const host = world.must(k.hosts.create(ADMIN, { displayName: 'second',
       owners: [both.owner.dn], clientId: second }), 'host').host.id;
     says(t, world.ask(k, both.agent.urn), '', '6. with no hold');
-    hold(k, both.owner.dn, host);
+    await hold(k, both.owner.dn, host);
     says(t, world.ask(k, both.agent.urn), 'STS-AGENT-0223',
       '6. held at either');
     t.log.info('=== 7. the client a PEP names ===');
     const last = world.ready(k);
     const shown = { named: { client: second } };
     says(t, world.ask(k, last.agent.urn, shown), '', '7. with no hold');
-    const at = hold(k, last.owner.dn, host);
+    const at = await hold(k, last.owner.dn, host);
     says(t, world.ask(k, last.agent.urn), '', '7. held where nobody said');
     says(t, world.ask(k, last.agent.urn, shown), 'STS-AGENT-0223',
       '7. and at the named client\'s host');

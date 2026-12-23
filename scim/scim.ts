@@ -3628,7 +3628,7 @@ class Scim {
     // THE AGENT RESOURCE (#3028), whose handlers are `scim_agents.ts`'s:
     // the register's acts, and no directory write of this file's.
     this.deps.agentResource.declare(schemas[ScimAgents.SCHEMA],
-      schemas[ScimAgents.EXTENSION], {
+      [schemas[ScimAgents.EXTENSION], schemas[ScimAgents.GOVERNANCE]], {
         base: (req: ScimRequest): string => {
           return this.deps.baseUrlOf(req) + BASE;
         },

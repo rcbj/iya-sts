@@ -25761,8 +25761,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0002',
     summary: 'An agent was refused because its sponsor was missing, ' +
-      'empty, or not a person, a group, or an application in this ' +
-      'realm. The same principal may also own the agent (#3028).',
+      'empty, or not one enabled person of this realm. A group, an ' +
+      'application and an agent are not sponsors. The same person may ' +
+      'also own the agent (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0003',
     summary: 'A lifecycle act was refused because the agent\'s stored ' +
@@ -25847,8 +25848,8 @@ const CODES = [
       'this refusal (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0064',
-    summary: 'An operator changed the owner, the sponsor, or the ' +
-      'operators of an agent. Those acts stay with the owner. The ' +
+    summary: 'An operator changed the owner, the deputy, the sponsor, ' +
+      'or the operators of an agent. Those acts stay with the owner. The ' +
       'operator may still disable and enable the agent and change ' +
       'its other configuration in this realm (#3028).',
     spec: '' },
@@ -26811,7 +26812,7 @@ const CODES = [
     summary: 'The person a workload-evidence link was sent to is no longer ' +
       'the agent\'s owner, an operator of it or an administrator of the ' +
       'realm (#3028).',
-      spec: '' },
+    spec: '' },
   { code: 'STS-AGENT-0560',
     summary: 'An event about an AI agent could not be built or handed to ' +
       'the Shared Signals transmitter (#3028). What it was about is stored, ' +
@@ -27154,6 +27155,182 @@ const CODES = [
       'is its owner, its owner\'s deputy, its sponsor or its operator, or ' +
       'is in a group that is one. Nothing was written (#3028).',
     spec: 'HTTP 403' },
+  // Section 23, the governance of agents: 0700 to 0739.
+  { code: 'STS-AGENT-0700',
+    summary: 'An agent in quarantine was to be changed or taken out of it ' +
+      'by somebody who may not. Only an administrator releases one, and ' +
+      'its entry is frozen until then (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0701',
+    summary: 'The deputy named for an agent is not one enabled person of ' +
+      'the realm, or is the agent\'s owner (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0702',
+    summary: 'An agent was to be activated or resumed, or a delegation ' +
+      'granted or resumed, and its sponsor is not one enabled person of ' +
+      'the realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0703',
+    summary: 'Somebody answered a request to sponsor an agent that was ' +
+      'not made to them, or that is answered or replaced already (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0704',
+    summary: 'A sponsor was disabled or deleted, and an agent of theirs ' +
+      'could not be suspended or handed over. A use still asks whether ' +
+      'the sponsor stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0705',
+    summary: 'An answer to a request to sponsor an agent could not be ' +
+      'stored. The request is still open (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0706',
+    summary: 'The backup approver group named for a delegation is not one ' +
+      'group of the realm (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0707',
+    summary: 'A delegation that was passed on named a backup approver ' +
+      'group. The group of the first delegation of the chain counts, and ' +
+      'no other (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0708',
+    summary: 'A delegation to an agent was made, or completed, without the ' +
+      'operations it allows. One that lists none gets no token at any door ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0709',
+    summary: 'The operations of a delegation were to be listed and are ' +
+      'there already, or another request listed them first. A stored list ' +
+      'is never changed: end the delegation and make another (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0710',
+    summary: 'An agent asked for an operation or a resource that the realm, ' +
+      'the agent or an agent above it may never use. No delegation and no ' +
+      'approval changes that (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0711',
+    summary: 'An agent asked to do alone what a person has to approve: the ' +
+      'operation\'s class is not one the agent-authorization policy lets ' +
+      'an agent run alone, or agents.operationClasses gives it none ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0712',
+    summary: 'An operator started a shutdown drill of an agent, or somebody ' +
+      'who is no administrator changed how often one is reviewed (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0713',
+    summary: 'An agent\'s risk is one its own pause rule stops it for (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0714',
+    summary: 'More decisions about an agent were refusals than its own pause ' +
+      'rule allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0715',
+    summary: 'An agent\'s review is overdue, and its own pause rule stops it ' +
+      'for that (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0716',
+    summary: 'An agent\'s last shutdown drill is longer ago than its own pause ' +
+      'rule allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0717',
+    summary: 'A delegation was asked for whose delegate is not an agent ' +
+      'registered in the realm: a person, a group, an application or an ' +
+      'agent that is not there (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0718',
+    summary: 'Recorded decisions about agents were removed before their ' +
+      'retention period ended, because the realm held as many as ' +
+      'agents.decisionsKept allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0719',
+    summary: 'Audit events were dropped before audit.retentionDays, because ' +
+      'the log is not stored in a database and held as many as ' +
+      'audit.maxEvents allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0720',
+    summary: 'An agent\'s owner, deputy or operator tried to review it. ' +
+      'Somebody else does (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0721',
+    summary: 'A review of an agent had no answer this service knows, for the ' +
+      'agent or for a delegation (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0722',
+    summary: 'A review of an agent left a live delegation out, or named one ' +
+      'that is not live (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0723',
+    summary: 'Two reviews of one agent were sent at once, or the store that ' +
+      'keeps them apart did not answer (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0724',
+    summary: 'The review or the pause rules of an agent could not be checked ' +
+      'by the scheduler, so nothing was done to it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0725',
+    summary: 'A shutdown drill was asked for while one of the same agent was ' +
+      'running, or the store that keeps them apart did not answer ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0726',
+    summary: 'A shutdown drill was asked for on an agent that is not running, ' +
+      'or whose owner or sponsor could not restore it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0727',
+    summary: 'A shutdown drill could not restore the agent as it was, so the ' +
+      'agent is suspended (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0728',
+    summary: 'The accountability record of the agents was not signed: the ' +
+      'sign-in was not recent, or used neither a passkey nor a security ' +
+      'key (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0729',
+    summary: 'The accountability record of the agents was not signed: it ' +
+      'changed after it was shown to the person who signs (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0730',
+    summary: 'The accountability record of the agents could not be read, ' +
+      'signed or stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0731',
+    summary: 'The accountability record of the agents is being signed by ' +
+      'another request or on another node (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0732',
+    summary: 'Somebody other than the person agents.accountablePerson ' +
+      'names asked to read or sign the accountability record of the ' +
+      'agents (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0733',
+    summary: 'A finished report about agents was not given to somebody ' +
+      'who may not read every agent and did not run it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0734',
+    summary: 'The agents of a realm could not all be read, so a report ' +
+      'about them was not made (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0735',
+    summary: 'The audit trail of an agent was asked for while ' +
+      'agents.auditTrailExport is off (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0736',
+    summary: 'An export of an audit trail named no agent or session, or ' +
+      'both, or a period that is none, or one with too many events (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0737',
+    summary: 'The audit trail of an agent could not be read or signed, so ' +
+      'nothing was exported (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0738',
+    summary: 'A SCIM write asked for a lifecycle state an agent does not ' +
+      'reach from the one it is in, or for two that contradict each other ' +
+      '(#3028).',
+    spec: 'draft-kushwaha-scim-agent-governance-00 section 3.1.4' },
+  { code: 'STS-AGENT-0739',
+    summary: 'A SCIM write carried the governance extension of an Agent in a ' +
+      'realm where scim.agentGovernance is off (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

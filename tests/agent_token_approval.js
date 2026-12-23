@@ -21,6 +21,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const world = require('./tools/agent_authz_world');
 const errorCodes = require('../common/error_codes');
@@ -55,8 +57,8 @@ function made(k) {
   log.debug('Entering made().');
   const w = world.ready(k, { approval: 'ciba', operations: ['pay'],
     scopes: ['openid'] });
-  w.hold = function () {
-    return world.must(k.holds.place({ userId: w.owner.dn,
+  w.hold = async function () {
+    return world.must(await k.holds.place({ userId: w.owner.dn,
       hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
     'hold').hold;
   };
@@ -133,7 +135,7 @@ async function cases(t, k) {
   }
   says(t, await ask(w), 'invalid_request', 'STS-AGENT-0223',
     'C. nor while it is held');
-  world.must(await k.holds.restore({ holdId: held.id,
+  world.must(await k.holds.restore({ holdId: (await held).id,
     hosts: [{ id: w.agent.host }] }, 'the-admin'), 'restore');
   const refusing = new Error('the issuance policy refused it');
   let threw = null;
@@ -159,8 +161,9 @@ async function cases(t, k) {
   t.check(plain.refused === false && plain.approved === undefined,
     'D. a delegation that needs no approval asks for none',
     JSON.stringify(plain));
-  says(t, await ask(free), 'invalid_request', 'STS-AGENT-0490',
-    'D. and its token cannot claim one');
+  says(t, await ask(free, { details: [Object.assign({}, DETAIL,
+    { actions: ['read'] })] }), 'invalid_request', 'STS-AGENT-0490',
+  'D. and what runs alone cannot be named as one');
   const server = serverOf();
   t.equal(server.withoutStrayTransaction({ skip: true }, [DETAIL]).code,
     'STS-AGENT-0490', 'D. nor can one with no agent at all');
@@ -206,5 +209,6 @@ module.exports = {
   name: 'agent_token_approval',
   describe: 'a token exchange asks for the transaction its request names, ' +
             'and spends the approval last (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

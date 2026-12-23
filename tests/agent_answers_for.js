@@ -97,8 +97,8 @@ function childMain() {
           });
         };
       };
-      const NAMES = ['owner', 'sponsor', 'operator', 'member', 'nested',
-        'other', 'spare'];
+      const NAMES = ['owner', 'deputy', 'sponsor', 'operator', 'member',
+        'nested', 'other', 'spare'];
       const dn = {};
       NAMES.forEach(function (one) {
         ldap.createUser('aaf-' + one, { invent: false });
@@ -113,12 +113,13 @@ function childMain() {
         group('answering', [dn.member, ldap.groupDnFor('aaf-inner')]) &&
         group('ordinary', [dn.other]) && group('emptied', [dn.other]);
       const made = agents.act('create', { owner: dn.owner,
-        sponsor: dn.sponsor, purpose: 'answers',
+        sponsor: dn.sponsor, deputy: dn.deputy, purpose: 'answers',
         operators: [dn.operator] }, 'the-admin');
       const id = made.agent && made.agent.id;
-      // An operator is a person; a group is an owner or a sponsor.
-      const grouped = agents.act('create', { owner: dn.owner,
-        sponsor: dn.answering, purpose: 'answers in a group' }, 'the-admin');
+      // An operator is a person, and so is a sponsor that stands. A group
+      // is an owner.
+      const grouped = agents.act('create', { owner: dn.answering,
+        sponsor: dn.sponsor, purpose: 'answers in a group' }, 'the-admin');
       const groupId = grouped.agent && grouped.agent.id;
       note(groups && made.ok === true && grouped.ok === true,
         '0. precondition: two agents and their groups',
@@ -156,8 +157,8 @@ function childMain() {
       };
 
       // A. A USER
-      for (const name of ['owner', 'sponsor', 'operator', 'member',
-        'nested']) {
+      for (const name of ['owner', 'deputy', 'sponsor', 'operator',
+        'member', 'nested']) {
         const at = '/Users/' + idOf(name);
         const agent = ['member', 'nested'].indexOf(name) < 0 ? first : second;
         const before = entry(name);
@@ -341,8 +342,8 @@ function childMain() {
         ['/rbac/grant', { username: 'aaf-other', role: 'write' },
           roster.agent.id]
       ].forEach(function (row) {
-        const by = row[2] || (/sponsor/.test(JSON.stringify(row[1])) ? id
-          : groupId);
+        const by = row[2] || (/aaf-(owner|sponsor)/.test(
+          JSON.stringify(row[1])) ? id : groupId);
         note(at(row[0], row[1], by) === 'STS-AGENT-0680', 'E1. refused: ' +
           row[0] + ' ' + JSON.stringify(row[1]).slice(0, 60),
         at(row[0], row[1], by));
@@ -385,7 +386,7 @@ function run(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 40, 'every row ran', findings.length);
+  t.check(findings.length >= 60, 'every row ran', findings.length);
   fs.rmSync(dir, { recursive: true, force: true });
   log.debug('Leaving run().');
 }

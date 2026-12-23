@@ -63,6 +63,7 @@ import directory = require('../ldap/ldap_server');
 import ProtectedFields = require('../common/protected_fields');
 import HttpStatus = require('../common/http_status');
 import scimMap = require('./scim_map');
+import Governance = require('./scim_agent_governance');
 
 type Json = any;
 
@@ -92,6 +93,13 @@ const EXTENSION: string = scimMap.SCHEMAS.filter(function (one: Json) {
   return one.name === 'IyaStsAgent';
 })[0].id;
 
+const GOVERNANCE = Governance.SCHEMA;
+
+// The reason a DELETE records. With the governance extension a terminated
+// agent is shown as archived, and a deleted resource is still not found (RFC
+// 7644 section 3.6).
+const DELETED = 'Deleted over SCIM.';
+
 // The register's refusals about WHO asked, audited as `/admin-api` does.
 const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
   'STS-AGENT-0071', 'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0518',
@@ -109,6 +117,9 @@ class ScimAgents {
 
   /** This service's extension of it. */
   static readonly EXTENSION = EXTENSION;
+
+  /** The governance draft's extension. */
+  static readonly GOVERNANCE = GOVERNANCE;
 
   // What a PATCH was applied to, by the scimmy resource that read it.
   private readonly read = new WeakMap<object, Json>();
@@ -159,6 +170,21 @@ class ScimAgents {
     log.debug("Entering ScimAgents.enabled().");
     const on = settings.value('scim.agents') === true;
     log.debug("Leaving ScimAgents.enabled(). " + on);
+    return on;
+  }
+
+  /**
+   * Whether this realm offers the governance extension
+   * (`scim.agentGovernance`).
+   *
+   * @returns true when it does
+   */
+  governed(): boolean {
+    const { log, config: settings } = this.deps;
+    log.debug("Entering ScimAgents.governed().");
+    const on = this.enabled() &&
+      settings.value('scim.agentGovernance') === true;
+    log.debug("Leaving ScimAgents.governed(). " + on);
     return on;
   }
 
@@ -416,21 +442,33 @@ class ScimAgents {
       // RFC 7644 section 3.12 lists no 503.
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       scimType = null;
-    } else if (code === 'STS-AGENT-0003' || code === 'STS-AGENT-0008') {
+    } else if (['STS-AGENT-0003', 'STS-AGENT-0008', 'STS-AGENT-0700']
+      .indexOf(code) >= 0) {
       scimType = 'mutability';
     }
     log.debug("Leaving ScimAgents.actRefusal(). " + status);
     return this.refusal(code, status, scimType, sentence);
   }
 
-  // One agent as the register sees it now. A terminated agent is a deleted
-  // resource (RFC 7644 section 3.6), so it is not found.
+  // Whether SCIM answers 404 for an agent: a terminated one, except where it
+  // is shown as archived.
+  private gone(view: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.gone().");
+    const reason = (view.lifecycleChange || {}).reason;
+    const yes = view.lifecycle === 'terminated' &&
+      (!this.governed() || reason === DELETED);
+    log.debug("Leaving ScimAgents.gone(). " + yes);
+    return yes;
+  }
+
+  // One agent as the register sees it now. A deleted resource is not found
+  // (RFC 7644 section 3.6).
   private one(id: string): Json {
     const { log } = this.deps;
     log.debug("Entering ScimAgents.one().");
     const found = this.deps.loadAgents().list({ agent: id });
-    if (!id || !found || found.kind !== 'one' ||
-        found.agent.lifecycle === 'terminated') {
+    if (!id || !found || found.kind !== 'one' || this.gone(found.agent)) {
       log.debug("Leaving ScimAgents.one(). None.");
       throw this.refusal('STS-AGENT-0005', HttpStatus.NOT_FOUND, null,
         'There is no such Agent.');
@@ -494,8 +532,99 @@ class ScimAgents {
         out[EXTENSION + ':' + name] = value;
       }
     });
+    if (this.governed()) {
+      const change = view.lifecycleChange || {};
+      out.schemas.push(GOVERNANCE);
+      out[GOVERNANCE + ':lifecycleState'] = Object.assign(
+        this.saidOf(view), { transitionedAt: change.at || undefined,
+          transitionedBy: this.actorId(change.actor) });
+      ([['autonomyLevel', view.autonomyLevel], ['validFrom', view.validFrom],
+        ['validTo', view.expiresAt]]).forEach(function (one): void {
+        if (one[1]) {
+          out[GOVERNANCE + ':' + one[0]] = one[1];
+        }
+      });
+    }
     log.debug("Leaving ScimAgents.resourceFor().");
     return out;
+  }
+
+  // The lifecycle in the draft's words, with no empty reason.
+  private saidOf(view: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.saidOf().");
+    const said = Governance.said(String(view.effectiveLifecycle),
+      (view.lifecycleChange || {}).reason);
+    log.debug("Leaving ScimAgents.saidOf().");
+    return { state: said.state, reason: said.reason || undefined };
+  }
+
+  // Who made a change: the id of the person, or the name that was recorded.
+  private actorId(name: unknown): string | undefined {
+    const { log, directory: dir } = this.deps;
+    log.debug("Entering ScimAgents.actorId().");
+    const found = name ? this.deps.loadAgents().principal(String(name))
+      : { kind: 'none', dn: '' };
+    log.debug("Leaving ScimAgents.actorId(). " + found.kind);
+    return found.kind === 'person' ? dir.resourceIdOfDn(found.dn)
+      : String(name || '') || undefined;
+  }
+
+  // The governance extension of a write, as plain values. Refused where the
+  // realm does not offer it: a state somebody asked for is not dropped in
+  // silence.
+  private governanceOf(data: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.governanceOf().");
+    const own = JSON.parse(JSON.stringify(data[GOVERNANCE] || {}));
+    if (Object.keys(own).length && !this.governed()) {
+      log.debug("Leaving ScimAgents.governanceOf(). Off.");
+      throw this.refusal('STS-AGENT-0739', HttpStatus.BAD_REQUEST,
+        'invalidValue', 'This realm does not offer the governance extension ' +
+        'of the Agent resource (scim.agentGovernance).');
+    }
+    log.debug("Leaving ScimAgents.governanceOf().");
+    return own;
+  }
+
+  // The act a write asks for by the draft's state, or by `active` where the
+  // state is not changed. `before` is what the write is compared with and
+  // `view` the agent now; neither for a create.
+  private actFor(data: Json, before: Json, view: Json, create: boolean):
+      { action: string; reason: string } {
+    const { log } = this.deps;
+    log.debug("Entering ScimAgents.actFor().");
+    const held = this.saidOf(before);
+    const wrote = this.governanceOf(data).lifecycleState || {};
+    const asked = { state: String(wrote.state || held.state),
+      reason: wrote.state || wrote.reason ? String(wrote.reason || '')
+        : String(held.reason || '') };
+    const wasActive = ON.indexOf(String(before.effectiveLifecycle)) >= 0;
+    const turned = data.active !== undefined && data.active !== wasActive;
+    const agents = this.deps.loadAgents();
+    const stored = create ? null : agents.one(String(view.id));
+    const got = Governance.act(asked,
+      { state: held.state, reason: String(held.reason || '') },
+      { stored: String(view.lifecycle),
+        effective: String(view.effectiveLifecycle) },
+      !!stored && agents.Agents.wasRestricted(stored.lifecycleChange));
+    const moved = asked.state !== held.state;
+    let refused = got.refused;
+    if ((create ? !!wrote.state && data.active !== undefined
+      : moved && turned) && data.active !== (asked.state === 'active')) {
+      refused = 'active and lifecycleState.state contradict each other.';
+    } else if (create && got.action && got.action !== 'activate') {
+      refused = 'An agent is created established or active.';
+    }
+    if (refused) {
+      log.debug("Leaving ScimAgents.actFor(). Refused.");
+      throw this.refusal('STS-AGENT-0738', HttpStatus.BAD_REQUEST,
+        'invalidValue', refused);
+    }
+    const action = !moved && turned ? this.moveFor(data.active === true, view)
+      : got.action;
+    log.debug("Leaving ScimAgents.actFor(). " + (action || 'None.'));
+    return { action: action, reason: moved || !turned ? got.reason : '' };
   }
 
   // The distinguished name a member names, exactly. An id is an entry's; a
@@ -606,6 +735,27 @@ class ScimAgents {
         ScimAgents.instant(held.expiresAt)) {
       out.expiresAt = ScimAgents.instant(own.expiresAt);
     }
+    const wrote = this.governanceOf(data);
+    if (this.governed()) {
+      ([['validFrom', 'validFrom'], ['validTo', 'expiresAt']])
+        .forEach((one: string[]): void => {
+          const asked = ScimAgents.instant(wrote[one[0]]);
+          if ((patched || wrote[one[0]] !== undefined) &&
+              asked !== ScimAgents.instant(held[one[1]])) {
+            if (out[one[1]] !== undefined && out[one[1]] !== asked) {
+              throw this.refusal('STS-AGENT-0738', HttpStatus.BAD_REQUEST,
+                'invalidValue', 'validTo and expiresAt are one value here, ' +
+                'and the two contradict each other.');
+            }
+            out[one[1]] = asked;
+          }
+        });
+      if ((patched || wrote.autonomyLevel !== undefined) &&
+          String(wrote.autonomyLevel || '') !==
+          String(held.autonomyLevel || '')) {
+        out.autonomyLevel = String(wrote.autonomyLevel || '');
+      }
+    }
     log.debug("Leaving ScimAgents.changes(). " +
               Object.keys(out).join(', '));
     return out;
@@ -622,6 +772,11 @@ class ScimAgents {
       action = 'activate';
     } else if (active && now === 'suspended') {
       action = 'resume';
+    } else if (active && now === 'quarantined') {
+      log.debug("Leaving ScimAgents.moveFor(). Quarantined.");
+      throw this.refusal('STS-AGENT-0674', HttpStatus.BAD_REQUEST,
+        'mutability', 'The agent is in quarantine. An administrator ' +
+        'releases it before it is resumed.');
     } else if (active && ON.indexOf(now) < 0) {
       log.debug("Leaving ScimAgents.moveFor(). Ended.");
       throw this.refusal('STS-AGENT-0674', HttpStatus.BAD_REQUEST,
@@ -677,8 +832,8 @@ class ScimAgents {
     } else {
       views = agents.views();
     }
-    const all = views.filter(function (view: Json): boolean {
-      return view.lifecycle !== 'terminated';
+    const all = views.filter((view: Json): boolean => {
+      return !this.gone(view);
     }).map((view: Json): Json => {
       return this.resourceFor(view, base);
     });
@@ -697,10 +852,13 @@ class ScimAgents {
     if (!id) {
       // WHO, before what the body names is looked up.
       this.actorFor(req, 'create', '');
+      const first = { lifecycle: 'pending', effectiveLifecycle: 'pending' };
+      const start = this.actFor(data, first, first, true);
       let made = this.act(req, 'create', '', this.changes(data, null, false));
-      if (data.active === true) {
+      if (start.action) {
         try {
-          made = this.act(req, 'activate', made.id, {});
+          made = this.act(req, start.action, made.id,
+            start.reason ? { reason: start.reason } : {});
         } catch (e) {
           // The agent IS registered. The answer is the resource as it
           // stands, `active` false, and the code is in the log.
@@ -717,19 +875,16 @@ class ScimAgents {
     let view = this.one(id);
     const before = patchedFrom || view;
     const body = this.changes(data, before, !!patchedFrom);
-    const wasActive = ON.indexOf(String(before.effectiveLifecycle)) >= 0;
-    const turned = data.active !== undefined && data.active !== wasActive;
     // Decided first, so that an ended agent is refused with nothing stored.
-    if (turned) {
-      this.moveFor(data.active === true, view);
-    }
+    this.actFor(data, before, view, false);
     const edited = Object.keys(body).length > 0;
     if (edited) {
       view = this.act(req, 'update', id, body);
     }
-    const action = turned ? this.moveFor(data.active === true, view) : '';
-    if (action) {
-      view = this.act(req, action, id, {}, edited);
+    const move = this.actFor(data, before, view, false);
+    if (move.action) {
+      view = this.act(req, move.action, id,
+        move.reason ? { reason: move.reason } : {}, edited);
     }
     log.debug("Leaving ScimAgents.ingress(). Written.");
     return this.resourceFor(view, base);
@@ -743,7 +898,7 @@ class ScimAgents {
     const id = String(resource.id || '');
     this.actorFor(req, 'terminate', id);
     this.one(id);
-    this.act(req, 'terminate', id, {});
+    this.act(req, 'terminate', id, { reason: DELETED });
     log.debug("Leaving ScimAgents.degress().");
   }
 
@@ -756,12 +911,12 @@ class ScimAgents {
    * Builds and declares the resource.
    *
    * @param definition - the Agent schema's scimmy definition
-   * @param extension - this service's extension's
+   * @param extensions - the definitions of its extensions
    * @param scim - `base(req)`, the base of the locations, and
    *   `applyFilter(filter, values, definition)`, both `scim.ts`'s
    * @returns the resource class
    */
-  declare(definition: Json, extension: Json, scim: Json): Json {
+  declare(definition: Json, extensions: Json[], scim: Json): Json {
     const { log, SCIMMY } = this.deps;
     log.debug("Entering ScimAgents.declare().");
     const self = this;
@@ -866,7 +1021,7 @@ class ScimAgents {
     }
 
     const declared = SCIMMY.Resources.declare(AgentResource, TYPE);
-    declared.extend(extension, false);
+    extensions.forEach((one) => declared.extend(one, false));
     this.resourceClass = declared;
     log.debug("Leaving ScimAgents.declare().");
     return declared;
@@ -898,19 +1053,28 @@ class ScimAgents {
   published(document: Json): Json {
     const { log } = this.deps;
     log.debug("Entering ScimAgents.published().");
-    if (this.enabled()) {
+    if (this.governed()) {
       log.debug("Leaving ScimAgents.published(). Offered.");
       return document;
     }
+    const out = this.enabled() ? [GOVERNANCE]
+      : [TYPE, SCHEMA, EXTENSION, GOVERNANCE];
     const hidden = function (one: Json): boolean {
-      return [TYPE, SCHEMA, EXTENSION].indexOf(String(one && one.id)) >= 0;
+      return out.indexOf(String(one && one.id)) >= 0;
     };
     if (hidden(document)) {
       log.debug("Leaving ScimAgents.published(). Not here.");
       throw this.refusal('STS-AGENT-0672', HttpStatus.NOT_FOUND, null,
-        'This realm does not offer the Agent resource (scim.agents).');
+        'This realm does not offer that (scim.agents, ' +
+        'scim.agentGovernance).');
     }
     const plain = JSON.parse(JSON.stringify(document));
+    [plain].concat(plain.Resources || []).forEach(function (one: Json): void {
+      if (Array.isArray(one.schemaExtensions)) {
+        one.schemaExtensions = one.schemaExtensions.filter((row: Json) =>
+          out.indexOf(String(row && row.schema)) < 0);
+      }
+    });
     if (Array.isArray(plain.Resources)) {
       const kept = plain.Resources.filter(function (one: Json): boolean {
         return !hidden(one);
