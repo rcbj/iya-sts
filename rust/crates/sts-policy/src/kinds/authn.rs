@@ -11,7 +11,10 @@
 //! governed by the default realm's, then by the built-in defaults (D6). The
 //! named policies are the realm's own and never inherited. A name that
 //! resolves to no policy ALLOWS NO MECHANISM (STS-AUTHN-0536): a reference
-//! fails closed. The two email rows cannot be saved on while the realm
+//! fails closed. A row that FOLLOWS another (#2031: the smart-card rows,
+//! split out of the certificate and Kerberos ones) answers what it follows
+//! while the entry holds no value for it, so a policy stored before the row
+//! existed goes on meaning what it meant. The two email rows cannot be saved on while the realm
 //! cannot send mail (NIST SP 800-63B-4 section 3.1.3.1, D1).
 
 use std::sync::LazyLock;
@@ -44,7 +47,15 @@ pub struct Mechanism {
     pub primary: Option<bool>,
     pub second_factor: Option<bool>,
     pub email: bool,
+    /// A save may leave it out (#1955): added since clients were written.
+    pub optional: bool,
+    /// What it answers while unset (#2031).
+    pub follows: Option<String>,
 }
+
+/// The value a save sends to keep a row following.
+pub const FOLLOW: &str = "follow";
+const FOLLOW_SETTING: &str = "setting:";
 
 static MECHANISMS: LazyLock<Vec<Mechanism>> = LazyLock::new(|| {
     tables::table("policy.authn")
@@ -72,17 +83,37 @@ static MECHANISMS: LazyLock<Vec<Mechanism>> = LazyLock::new(|| {
                         .get("email")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    optional: m
+                        .get("optional")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    follows: m
+                        .get("follows")
+                        .and_then(Value::as_str)
+                        .filter(|f| !f.is_empty())
+                        .map(String::from),
                 })
                 .collect()
         })
         .unwrap_or_default()
 });
 
+// `yubico-otp` becomes the legal key `yubicoOtpSecondFactor`; an id with no
+// hyphen is unchanged.
 fn key_of(mechanism: &str, primary: bool) -> String {
-    format!(
-        "{mechanism}{}",
-        if primary { "Primary" } else { "SecondFactor" }
-    )
+    let mut out = String::new();
+    let mut chars = mechanism.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(next) if c == '-' && next.is_ascii_lowercase() => {
+                out.push(next.to_ascii_uppercase());
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out.push_str(if primary { "Primary" } else { "SecondFactor" });
+    out
 }
 
 fn attribute_of(key: &str) -> String {
@@ -115,6 +146,8 @@ static FIELDS: LazyLock<Vec<Field>> = LazyLock::new(|| {
                     if primary { "primary" } else { "second-factor" }.into(),
                 ),
                 email: m.email,
+                optional: m.optional,
+                follows: m.follows.clone(),
                 label: format!(
                     "{} — as a {}",
                     m.label,
@@ -272,7 +305,79 @@ impl<'a> AuthnPolicy<'a> {
                 ));
             }
         }
+        // Attested hardware for everybody (#2031) needs a way in that CAN be
+        // on attested hardware.
+        let on = |k: &str| values.get(k).is_some_and(js::truthy);
+        if always("requireAttestedHardware")
+            && !on("passkeyPrimary")
+            && !on("securityKeySecondFactor")
+            && !on("certificatePrimary")
+            && !on("smartCardPrimary")
+        {
+            out.push(
+                "Attested hardware is required of every sign-in, but no \
+                 mechanism that can be on a hardware token (a passkey, a \
+                 security key, a TLS client certificate or a smart card) is \
+                 accepted, so nobody could finish signing in. Turn one on, \
+                 or do not require attested hardware."
+                    .into(),
+            );
+        }
         out
+    }
+
+    // `followedValue()`: the row followed, or the setting read in the realm.
+    fn followed_value(
+        &self,
+        realm: &str,
+        field: &Field,
+        values: &Object,
+    ) -> bool {
+        let target = field.follows.as_deref().unwrap_or("");
+        match target.strip_prefix(FOLLOW_SETTING) {
+            None => js::truthy(values.get(target).unwrap_or(&field.dflt)),
+            Some(key) => {
+                match self.ports.env.setting(realm, key) {
+                    // One that cannot be read answers the row's built-in.
+                    Value::Null => js::truthy(&field.dflt),
+                    raw => ["true", "on", "1"]
+                        .contains(&js::text(&raw).to_lowercase().as_str()),
+                }
+            }
+        }
+    }
+
+    // `resolveFollowing()`: a row's source is `built-in` exactly when no
+    // entry gave it a value.
+    fn resolve_following(
+        &self,
+        realm: &str,
+        values: &mut Object,
+        sources: &mut Object,
+    ) {
+        for f in FIELDS.iter() {
+            let Some(follows) = &f.follows else { continue };
+            if sources.get(&f.key).and_then(Value::as_str) != Some("built-in") {
+                continue;
+            }
+            let answer = self.followed_value(realm, f, values);
+            values.insert(f.key.clone(), Value::Bool(answer));
+            let what = follows.strip_prefix(FOLLOW_SETTING).unwrap_or(follows);
+            sources.insert(
+                f.key.clone(),
+                Value::String(format!("follows {what}")),
+            );
+        }
+    }
+
+    /// `following(profile, key)` (#2031): the profile holds no value for the
+    /// row, and it answers what it follows.
+    #[tracing::instrument(level = "debug", skip(profile))]
+    pub fn following(profile: &Value, key: &str) -> bool {
+        FIELDS.iter().any(|f| f.key == key && f.follows.is_some())
+            && profile["sources"][key]
+                .as_str()
+                .is_some_and(|s| s.starts_with("follows "))
     }
 
     /// `read(name)`: this realm's entry, else the default realm's, else the
@@ -290,13 +395,14 @@ impl<'a> AuthnPolicy<'a> {
             &profile,
             Inherit::Any,
         );
-        let (values, sources, mut problems) = common::read_rows(
+        let (mut values, mut sources, mut problems) = common::read_rows(
             &FIELDS,
             &found,
             &common::defaults_of(&FIELDS),
             Self::parse,
             |f| common::shown(&f.dflt),
         );
+        self.resolve_following(realm, &mut values, &mut sources);
         if found.entry.is_some() {
             problems.extend(Self::cross_field_problems(&values));
         }
@@ -762,16 +868,39 @@ impl<'a> AuthnPolicy<'a> {
         None
     }
 
-    /// `validate(given)`: every row is required, except an unticked
-    /// console checkbox.
-    #[tracing::instrument(level = "debug", skip(given))]
-    pub fn validate(given: Option<&Object>) -> (Object, Vec<String>) {
+    /// `validate(given)`: every row is required, except an unticked console
+    /// checkbox, one added since clients were written (`optional`), and one
+    /// that follows, whose built-in state IS following and whose keys are
+    /// answered third.
+    #[tracing::instrument(level = "debug", skip(self, given))]
+    pub fn validate(
+        &self,
+        realm: &str,
+        given: Option<&Object>,
+    ) -> (Object, Vec<String>, Vec<String>) {
         let empty = Object::new();
         let body = given.unwrap_or(&empty);
         let mut values = Object::new();
         let mut problems = Vec::new();
+        let mut following = Vec::new();
         for f in FIELDS.iter() {
-            match common::sent(body, f) {
+            if f.follows.is_some() {
+                let follows = match body.get(&f.key) {
+                    None => true,
+                    Some(Value::String(s)) => {
+                        js::trim(s).to_lowercase() == FOLLOW
+                    }
+                    Some(_) => false,
+                };
+                if follows {
+                    following.push(f.key.clone());
+                    continue;
+                }
+            }
+            let raw = common::sent(body, f).or_else(|| {
+                f.optional.then(|| Value::String(js::text(&f.dflt)))
+            });
+            match raw {
                 None => problems.push(common::required_problem(f)),
                 Some(raw) => match Self::parse(f, &raw) {
                     Ok(v) => {
@@ -781,10 +910,14 @@ impl<'a> AuthnPolicy<'a> {
                 },
             }
         }
+        for f in FIELDS.iter().filter(|f| following.contains(&f.key)) {
+            let answer = self.followed_value(realm, f, &values);
+            values.insert(f.key.clone(), Value::Bool(answer));
+        }
         if problems.is_empty() {
             problems.extend(Self::cross_field_problems(&values));
         }
-        (values, problems)
+        (values, problems, following)
     }
 
     /// `save(name, given)`: the realm's profile, replaced whole.
@@ -798,7 +931,25 @@ impl<'a> AuthnPolicy<'a> {
         if let Some(refused) = Self::check_name(name) {
             return Answer::refused(codes::STS_AUTHN_0242, vec![refused]);
         }
-        let (values, problems) = Self::validate(given);
+        // A mechanism added since clients were written keeps the profile's
+        // CURRENT value where a save does not name it, and a row following
+        // now goes on following.
+        let current = self.read(realm, Some(&js::or_empty(Some(name))));
+        let mut filled = given.cloned().unwrap_or_default();
+        if filled.get("form") != Some(&Value::String("console".into())) {
+            for f in FIELDS.iter().filter(|f| f.optional) {
+                if !filled.contains_key(&f.key) {
+                    let kept = if Self::following(&current, &f.key) {
+                        FOLLOW.to_string()
+                    } else {
+                        js::text(&current[&f.key])
+                    };
+                    filled.insert(f.key.clone(), Value::String(kept));
+                }
+            }
+        }
+        let (mut values, problems, following) =
+            self.validate(realm, Some(&filled));
         if !problems.is_empty() {
             return Answer::refused(codes::STS_AUTHN_0243, problems);
         }
@@ -827,6 +978,8 @@ impl<'a> AuthnPolicy<'a> {
                 "ou=authnPolicies",
             );
         }
+        // A following row is written as no attribute at all.
+        values.retain(|k, _| !following.contains(k));
         let attributes = common::row_attributes(
             &["top", "stsAuthnPolicy"],
             &FIELDS,

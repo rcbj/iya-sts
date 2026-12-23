@@ -1900,6 +1900,7 @@ impl TokenEndpoint {
                 .filter(|c| c.is_object())
                 .cloned()
                 .unwrap_or(Json::Null),
+            claims_locales: locales_of(record.get("claims_locales")),
             ..Mint::default()
         };
         let issued = self.issue(issuing, opts).await;
@@ -2367,6 +2368,7 @@ impl TokenEndpoint {
                 .filter(|c| c.is_object())
                 .cloned()
                 .unwrap_or(Json::Null),
+            claims_locales: locales_of(claims.get("claims_locales")),
             ..Mint::default()
         };
         let refreshed = self.issue(issuing, opts).await;
@@ -2681,6 +2683,9 @@ impl TokenEndpoint {
         if opts.claims.is_object() {
             p.insert("claims".into(), opts.claims.clone());
         }
+        if opts.claims_locales.is_array() {
+            p.insert("claims_locales".into(), opts.claims_locales.clone());
+        }
         p.insert("iat".into(), json!(iat));
         p.insert("nbf".into(), json!(iat));
         p.insert("chain_iat".into(), json!(chain_iat));
@@ -2906,6 +2911,11 @@ impl TokenEndpoint {
         if opts.claims.is_object() {
             payload.insert("claims".into(), opts.claims.clone());
         }
+        // Core 5.2's preference list, on the access token only (#1328).
+        if opts.claims_locales.is_array() {
+            payload
+                .insert("claims_locales".into(), opts.claims_locales.clone());
+        }
         if !opts.jkt.is_empty() {
             payload.insert("cnf".into(), json!({ "jkt": opts.jkt }));
         }
@@ -3051,6 +3061,13 @@ pub const SCOPE_CLAIMS: [(&str, &[&str]); 4] = [
     ("phone", &["phone_number", "phone_number_verified"]),
 ];
 
+/// A stored `claims_locales`: the list, or null where it is empty.
+fn locales_of(held: Option<&Json>) -> Json {
+    held.filter(|l| l.as_array().is_some_and(|l| !l.is_empty()))
+        .cloned()
+        .unwrap_or(Json::Null)
+}
+
 /// `scopeClaimsOf(user, scope)` over the person's claims: each claim a
 /// granted scope covers that the person holds. The directory fallback
 /// (`claimAttributes.requestedClaimsFor()`) is not read here.
@@ -3111,6 +3128,8 @@ struct Mint {
     /// OIDC Core 5.5's parsed claims request, carried in the access and
     /// refresh tokens; `Null` for none.
     claims: Json,
+    /// `claimsLocales`: a list of tags, or null.
+    claims_locales: Json,
     /// RFC 8693 section 4.1's `act`, `Null` for none.
     act: Json,
     /// An exchange's ID Token follows the token it issued (#156): one only

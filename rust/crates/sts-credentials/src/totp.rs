@@ -398,7 +398,9 @@ impl Totp {
     }
 }
 
-fn hotp(
+/// One code. `Err` where `crypto.hotpCode()` throws.
+// Hot path (once per counter of a window): no span.
+pub(crate) fn hotp(
     key: &[u8],
     counter: f64,
     digits: Option<f64>,

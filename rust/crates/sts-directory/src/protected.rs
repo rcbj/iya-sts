@@ -83,6 +83,22 @@ struct Current {
 
 thread_local! {
     static CURRENT: RefCell<Current> = RefCell::default();
+    // The fields the door's own code filled where the entry held none.
+    static FILLED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The fields a door filled, until this is dropped.
+#[must_use = "the fields are forgotten when the guard is dropped"]
+pub struct Filling {
+    before: Vec<String>,
+    // The guard belongs to the thread whose write it is.
+    _thread: PhantomData<*const ()>,
+}
+
+impl Drop for Filling {
+    fn drop(&mut self) {
+        FILLED.with(|f| *f.borrow_mut() = std::mem::take(&mut self.before));
+    }
 }
 
 /// The principal of the writes made until this is dropped.
@@ -126,6 +142,19 @@ impl ProtectedFields {
     #[tracing::instrument(level = "debug")]
     pub fn enter_directory() -> Writing {
         Self::set(None)
+    }
+
+    /// `filling()`: the fields the door's own code derived for the writes
+    /// made until the guard is dropped (SCIM's `cn` from the names). Giving
+    /// an empty field its first value is not changing it, and nobody asked
+    /// for it; a field that held a value is asked as ever.
+    #[tracing::instrument(level = "debug")]
+    pub fn filling(fields: &[&str]) -> Filling {
+        let now = fields.iter().map(|f| f.to_lowercase()).collect();
+        Filling {
+            before: FILLED.with(|f| f.replace(now)),
+            _thread: PhantomData,
+        }
     }
 
     fn set(principal: Option<WritePrincipal>) -> Writing {
@@ -256,7 +285,16 @@ impl ProtectedFields {
             if principal.admin_write {
                 return None;
             }
-            let fields = Self::changed(dn, before, after);
+            let filled = FILLED.with(|f| f.borrow().clone());
+            let fields: Vec<String> = Self::changed(dn, before, after)
+                .into_iter()
+                .filter(|name| {
+                    !filled.contains(name)
+                        || before
+                            .get(name)
+                            .is_some_and(|v| v.iter().any(|v| !v.is_empty()))
+                })
+                .collect();
             if fields.is_empty() {
                 return None;
             }

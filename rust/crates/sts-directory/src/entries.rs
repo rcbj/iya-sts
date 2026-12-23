@@ -57,9 +57,27 @@ pub enum Field {
     /// A name a role lists, trimmed and lower-cased behind the prefix of
     /// its kind ([`ROLE_MEMBERS`]).
     RoleMember,
+    /// A `federationLink` value as written (#444: the clash check of every
+    /// person's write, and who a partner's subject is linked to).
+    FederationLink,
+    /// The DN of an owner (`owner`, `stsServiceAccountOwner`, `appOwner`),
+    /// normalised.
+    Owner,
+    /// An application's `appIdentifier`, as written.
+    Application,
+    /// A `cn`, trimmed and lower-cased; where the entry has none, its DN's.
+    CommonName,
+    /// The normalised DN of a container above the entry, for the
+    /// containers a register lists. Not `ou=users` or `ou=groups`: a list
+    /// of every person is as long as the directory, and each delete would
+    /// walk it.
+    Container,
 }
 
-const FIELDS: usize = 9;
+const FIELDS: usize = 14;
+
+/// The attributes [`Field::Owner`] files.
+const OWNERS: [&str; 3] = ["owner", "stsserviceaccountowner", "appowner"];
 
 /// The attributes [`Field::RoleMember`] files, and the prefix that keeps a
 /// person, an application and a group of one name apart.
@@ -85,6 +103,16 @@ pub struct Index {
     /// What each entry is filed under, so a write takes its old values off
     /// without the old entry.
     held: HashMap<Arc<str>, Vec<Posting>>,
+    /// How many entries are filed beneath each DN, whoever is directly
+    /// above them, so whether an entry is a leaf is one question.
+    beneath: HashMap<Box<str>, usize>,
+}
+
+/// Every normalised DN above `key`, the nearest first: what follows each
+/// comma, as `normalize_dn()` and `isUnder()` read a DN.
+// A HOT PATH: once per entry of a restore, so no span.
+fn above(key: &str) -> impl Iterator<Item = &str> {
+    key.match_indices(',').map(|(at, _)| &key[at + 1..])
 }
 
 impl Index {
@@ -92,10 +120,33 @@ impl Index {
     // A HOT PATH: once per entry of a restore, so no span.
     pub fn set(&mut self, key: &str, entry: Option<&Entry>) {
         let new = entry.map(postings).unwrap_or_default();
-        let (key, old) = match self.held.remove_entry(key) {
-            Some(pair) => pair,
-            None => (Arc::from(key), Vec::new()),
-        };
+        let was_here = self.held.remove_entry(key);
+        let here = (was_here.is_some(), entry.is_some());
+        let (key, old) =
+            was_here.unwrap_or_else(|| (Arc::from(key), Vec::new()));
+        match here {
+            (false, true) => {
+                for dn in above(&key) {
+                    match self.beneath.get_mut(dn) {
+                        Some(count) => *count += 1,
+                        None => {
+                            self.beneath.insert(dn.into(), 1);
+                        }
+                    }
+                }
+            }
+            (true, false) => {
+                for dn in above(&key) {
+                    if let Some(count) = self.beneath.get_mut(dn) {
+                        *count -= 1;
+                        if *count == 0 {
+                            self.beneath.remove(dn);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
         // A value kept is left where it is, so a write does not reorder the
         // entries under it; a group of ten thousand is compared by a set.
         let was: std::collections::HashSet<&Posting> = old.iter().collect();
@@ -120,12 +171,12 @@ impl Index {
                     .push(key.clone());
             }
         }
-        if !new.is_empty() {
+        if entry.is_some() {
             self.held.insert(key, new);
         }
     }
 
-    /// How many entries are filed; every one is, under its RDN's value.
+    /// How many entries are filed.
     // A HOT PATH: a sign-in's bound on the directory, so no span.
     pub fn len(&self) -> usize {
         self.held.len()
@@ -135,6 +186,12 @@ impl Index {
     // A HOT PATH, as `len()`.
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
+    }
+
+    /// How many entries are beneath a normalised DN, at any depth.
+    // A HOT PATH: asked by every delete of a batch, so no span.
+    pub fn beneath(&self, key: &str) -> usize {
+        self.beneath.get(key).copied().unwrap_or(0)
     }
 
     /// The keys of the entries filed under a value, already in the form its
@@ -190,6 +247,24 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for a in HANDLES {
         for v in entry.values(a) {
             put(Field::UserHandle, v.clone());
+        }
+    }
+    for v in entry.values("federationlink") {
+        put(Field::FederationLink, v.clone());
+    }
+    for a in OWNERS {
+        for v in entry.values(a) {
+            put(Field::Owner, normalize_dn(Some(v)));
+        }
+    }
+    for v in entry.values("appidentifier") {
+        put(Field::Application, v.clone());
+    }
+    put(Field::CommonName, Directory::group_name(entry));
+    let key = normalize_dn(Some(&entry.dn));
+    for dn in above(&key).filter(|dn| dn.starts_with("ou=")) {
+        if !dn.starts_with("ou=users,") && !dn.starts_with("ou=groups,") {
+            put(Field::Container, dn.to_string());
         }
     }
     for (a, prefix) in ROLE_MEMBERS {
@@ -253,6 +328,11 @@ impl Entries {
         let out = change(entry);
         self.index.set(key, Some(entry));
         Some(out)
+    }
+
+    /// Whether anything is beneath a normalised DN. A hot path: no span.
+    pub fn has_beneath(&self, key: &str) -> bool {
+        self.index.beneath(key) > 0
     }
 
     /// The entries filed under a value, in the store's order. A hot path:

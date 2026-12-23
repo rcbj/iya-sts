@@ -22,6 +22,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::ports::DirectoryJournal;
 use sts_directory::Directory;
+use sts_registers::cascade::Deferred;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
 
@@ -97,6 +98,9 @@ pub struct LiveCopy {
     /// What the copy shows of an operation that is not committed yet, until
     /// a refill has put it back as it is.
     uncommitted: Mutex<HashSet<(String, String)>>,
+    /// What the directory tells the registers while it is written, for the
+    /// door that writes it to do afterwards (`Registers::follow()`).
+    pub deferred: Arc<Deferred>,
 }
 
 impl LiveCopy {
@@ -119,6 +123,7 @@ impl LiveCopy {
             bases: None,
             undone: Arc::new(Touched::default()),
             uncommitted: Mutex::default(),
+            deferred: Arc::default(),
         }
     }
 
@@ -205,6 +210,8 @@ impl LiveCopy {
         let domain = self.settings.value_of("global.domain");
         let mut fresh =
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
+                .with_settings(self.settings.clone())
+                .with_registers(self.deferred.clone())
                 .with_journal(self.touched.clone());
         if let Some(mut bases) = self.bases() {
             bases.clear();

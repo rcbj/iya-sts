@@ -227,6 +227,17 @@ fn used_row_of(
     }
 }
 
+/// What a statement writes to `sts_cluster_counters`.
+const COUNTER_WRITE: &str = crate::written!(
+    POSTGRES,
+    "sts_cluster_counters",
+    scope,
+    realm,
+    key,
+    value,
+    origin,
+    updated_at
+);
 /// What a statement writes to `sts_cluster_windows`.
 const WINDOW_WRITE: &str = crate::written!(
     POSTGRES,
@@ -1138,6 +1149,59 @@ impl Driver for PostgresDriver {
                 )
                 .await
                 .map_err(err)
+        })
+    }
+
+    fn shares_counters(&self) -> bool {
+        true
+    }
+
+    // `advanceCounter()`: one conditional upsert under the primary key's row
+    // lock. No row answered means the value held is not below the one asked.
+    fn advance_counter<'a>(
+        &'a self,
+        scope: &'a str,
+        realm: &'a str,
+        key: &'a str,
+        value: i64,
+    ) -> StoreFuture<'a, sts_core::counters::Raised> {
+        Box::pin(async move {
+            let origin = self.origin.id();
+            let client = self.client().await?;
+            let raised = client
+                .query_opt(
+                    &format!(
+                        "INSERT INTO sts_cluster_counters ({w}) VALUES ($1, \
+                         $2, $3, $4, $5, {now}) ON CONFLICT (scope, realm, \
+                         key) DO UPDATE SET value = EXCLUDED.value, origin = \
+                         EXCLUDED.origin, updated_at = EXCLUDED.updated_at \
+                         WHERE sts_cluster_counters.value < EXCLUDED.value \
+                         RETURNING value",
+                        w = COUNTER_WRITE,
+                        now = DB_NOW
+                    ),
+                    &[&scope, &realm, &key, &value, &origin],
+                )
+                .await
+                .map_err(err)?;
+            if raised.is_some() {
+                return Ok(sts_core::counters::Raised {
+                    advanced: true,
+                    highest: value,
+                });
+            }
+            let held = client
+                .query_opt(
+                    "SELECT value FROM sts_cluster_counters WHERE scope = $1 \
+                     AND realm = $2 AND key = $3",
+                    &[&scope, &realm, &key],
+                )
+                .await
+                .map_err(err)?;
+            Ok(sts_core::counters::Raised {
+                advanced: false,
+                highest: held.map_or(0, |r| r.get::<_, i64>("value")),
+            })
         })
     }
 

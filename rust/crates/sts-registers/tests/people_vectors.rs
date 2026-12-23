@@ -71,7 +71,7 @@ fn the_funnel_draws_the_same_five_facts() {
 fn a_date_of_other_characters_is_refused() {
     for value in ["199\u{e9}0101", "\u{20ac}\u{20ac}01", "199\u{e9}-1-01"] {
         let checked =
-            check_create_values("schacDateOfBirth", &[value.to_string()]);
+            check_create_values("schacDateOfBirth", &[value.to_string()], &[]);
         let checked = checked.unwrap();
         assert_eq!(checked["reason"]["key"], "format.date", "{value}");
     }
@@ -97,7 +97,8 @@ fn people_match_node() {
     for one in v["checks"].as_array().unwrap() {
         let name = one["name"].as_str().unwrap();
         let values = strings(&one["values"]);
-        let rust = check_create_values(name, &values).unwrap_or(Value::Null);
+        let rust =
+            check_create_values(name, &values, &[]).unwrap_or(Value::Null);
         if rust != one["checked"] {
             bad.push(format!(
                 "check of {name} {values:?}: Rust {rust}, Node {}",
@@ -145,7 +146,7 @@ fn people_match_node() {
             let values: Vec<String> =
                 values.iter().map(|s| s.to_string()).collect();
             json!({ "name": name, "values": values,
-                    "checked": check_create_values(name, &values) })
+                    "checked": check_create_values(name, &values, &[]) })
         })
         .collect();
         std::fs::write(
@@ -157,4 +158,64 @@ fn people_match_node() {
         )
         .unwrap();
     }
+}
+
+/// A realm's own attribute (#396) is held to its syntax and its number of
+/// values, and one this service defines keeps its own row whatever a realm
+/// says of it.
+#[test]
+fn a_realms_own_attributes_are_held_to_their_syntax() {
+    use sts_registers::persona::{person_attributes_from, EditableRow};
+    let base = "dc=example,dc=com";
+    let mut tree = sts_directory::Directory::new(base);
+    let own = [
+        ("badgeNo", "integer", "TRUE"),
+        ("locker", "string", "FALSE"),
+        ("lives", "", ""),
+        ("c", "string", "FALSE"),
+    ];
+    for (name, syntax, single) in own {
+        let mut pairs = vec![("cn".to_string(), vec![name.to_string()])];
+        for (k, v) in [
+            ("stsAttributeSyntax", syntax),
+            ("stsAttributeSingleValued", single),
+        ] {
+            if !v.is_empty() {
+                pairs.push((k.to_string(), vec![v.to_string()]));
+            }
+        }
+        let dn = format!("cn={name},ou=attributeDefinitions,{base}");
+        tree.put_entry(0, &dn, &pairs, None, None).unwrap();
+    }
+    let rows = EditableRow::of_realm(&tree, 0);
+    let ask = |name: &str, values: &[&str]| {
+        let values: Vec<String> =
+            values.iter().map(|v| v.to_string()).collect();
+        check_create_values(name, &values, &rows).unwrap()
+    };
+    assert_eq!(
+        ask("BADGENO", &["42"]),
+        json!({"name": "badgeNo", "values": ["42"]})
+    );
+    assert_eq!(
+        ask("badgeNo", &["forty"])["error"],
+        "The value for badgeNo is not a whole number, such as 42 or -7."
+    );
+    assert_eq!(
+        ask("badgeNo", &["1", "2"])["error"],
+        "badgeNo holds one value, and 2 were given."
+    );
+    assert_eq!(ask("locker", &["a", "A", "b"])["values"], json!(["a", "b"]));
+    assert_eq!(ask("lives", &["x", "y"])["reason"]["key"], "several");
+    assert_eq!(ask("c", &["dk"])["values"], json!(["DK"]));
+    assert!(check_create_values("badgeNo", &["42".into()], &[]).is_none());
+    let given = json!({ "badgeNo": "7", "locker": ["l1", "l2"] });
+    assert_eq!(
+        person_attributes_from(&given, &rows).unwrap(),
+        [
+            ("badgeNo".to_string(), vec!["7".to_string()]),
+            ("locker".to_string(), vec!["l1".into(), "l2".into()]),
+        ]
+    );
+    assert!(person_attributes_from(&given, &[]).is_err());
 }

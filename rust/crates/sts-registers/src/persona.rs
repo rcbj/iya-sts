@@ -40,6 +40,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sts_core::errors::{codes, ErrorCode};
 pub use sts_directory::funnel::plain_identity_key;
+use sts_directory::{Directory, EntryExt};
 
 use crate::js;
 
@@ -92,6 +93,49 @@ pub struct EditableRow {
     pub multi: bool,
     pub format: String,
     pub choices: Option<Vec<String>>,
+}
+
+impl EditableRow {
+    /// A realm's own attribute (#396), by its syntax: `string`, which has
+    /// no format, `integer`, `boolean`, `date`, `email`, `uri` or `dn`
+    /// (`SYNTAX_FORMATS`).
+    #[tracing::instrument(level = "debug")]
+    pub fn custom(name: &str, syntax: &str, multi: bool) -> EditableRow {
+        const FORMATS: &[&str] =
+            &["integer", "boolean", "date", "email", "uri", "dn"];
+        EditableRow {
+            name: name.to_string(),
+            multi,
+            format: if FORMATS.contains(&syntax) {
+                syntax
+            } else {
+                ""
+            }
+            .to_string(),
+            choices: None,
+        }
+    }
+
+    /// The realm's own attributes, as `ou=attributeDefinitions` defines
+    /// them; one that does not say otherwise holds one value
+    /// (`AttributePolicy.definitions()`).
+    #[tracing::instrument(level = "debug", skip(tree))]
+    pub fn of_realm(tree: &Directory, r: usize) -> Vec<EditableRow> {
+        tree.in_container(r, "attributeDefinitions")
+            .into_iter()
+            .map(|e| {
+                let text = |name: &str| {
+                    e.first(name).unwrap_or_default().trim().to_lowercase()
+                };
+                let name = e.first("cn").filter(|n| !n.is_empty());
+                EditableRow::custom(
+                    name.unwrap_or(&Directory::username_of_dn(&e.dn)),
+                    &text("stsattributesyntax"),
+                    text("stsattributesinglevalued") == "false",
+                )
+            })
+            .collect()
+    }
 }
 
 /// The editor's shapes, as regex sources.
@@ -329,13 +373,19 @@ impl Persona {
 
 /// `personEditor.checkCreateValues(name, values)`: None where the editor
 /// does not know the attribute; else `{name, values}` in their normal form
-/// or `{error}`.
-#[tracing::instrument(level = "debug", skip(values))]
-pub fn check_create_values(name: &str, values: &[String]) -> Option<Value> {
+/// or `{error}`. `custom` is the realm's own attributes, asked last: a name
+/// this service defines keeps its own row.
+#[tracing::instrument(level = "debug", skip(values, custom))]
+pub fn check_create_values(
+    name: &str,
+    values: &[String],
+    custom: &[EditableRow],
+) -> Option<Value> {
     let t = TABLES.as_ref()?;
     let row = t
         .editable
         .iter()
+        .chain(custom)
         .find(|r| r.name.to_lowercase() == name.to_lowercase())?;
     if !row.multi && values.len() > 1 {
         return Some(json!({ "error": format!(
@@ -545,7 +595,10 @@ pub type Supplied = Result<Vec<(String, Vec<String>)>, (ErrorCode, Value)>;
 /// neither knows is STS-LDAP-0047 (every such name listed), a value the
 /// editor refuses STS-LDAP-0106 (where no name was unknown).
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn person_attributes_from(given: &Value) -> Supplied {
+pub fn person_attributes_from(
+    given: &Value,
+    custom: &[EditableRow],
+) -> Supplied {
     let Some(t) = TABLES.as_ref() else {
         return Ok(Vec::new());
     };
@@ -558,7 +611,7 @@ pub fn person_attributes_from(given: &Value) -> Supplied {
             .iter()
             .find(|f| f.to_lowercase() == name.trim().to_lowercase());
         let values = values_of(&value);
-        let checked = check_create_values(&name, &values);
+        let checked = check_create_values(&name, &values, custom);
         if row.is_none() && checked.is_none() {
             unknown.push(name.chars().take(64).collect());
             continue;

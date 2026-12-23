@@ -909,12 +909,16 @@ impl AuthnApi {
                 };
                 // EVERY CHALLENGE MINTED IS COUNTED, PER ADDRESS: a door of
                 // its own (`passkey-options`), naming nobody.
-                let allowed = self.signin.limits.attempt(
-                    "passkey-options",
-                    &call.request.address,
-                    "",
-                    &sts_credentials::limits::Limit::from_json(&Json::Null),
-                );
+                let allowed = self
+                    .signin
+                    .limits
+                    .attempt_shared(
+                        "passkey-options",
+                        &call.request.address,
+                        "",
+                        &sts_credentials::limits::Limit::from_json(&Json::Null),
+                    )
+                    .await;
                 if !allowed.ok() {
                     let mut a = Answer::json(
                         429,
@@ -1016,11 +1020,16 @@ impl AuthnApi {
                     Err(a) => return done(a),
                 };
                 match op.id {
-                    "checkCode" => self.signin.mfa_totp_act(
-                        call,
-                        id,
-                        &text(body.get("code")),
-                    ),
+                    "checkCode" => {
+                        self.signin
+                            .mfa_totp_act(
+                                call,
+                                id,
+                                &text(body.get("code")),
+                                &text(body.get("code2")),
+                            )
+                            .await
+                    }
                     "spendRecoveryCode" => {
                         self.signin
                             .mfa_backup_code_act(
@@ -1053,19 +1062,25 @@ impl AuthnApi {
                         &text(body.get("credential")),
                     ),
                     "beginAppEnrolment" => {
-                        self.signin.mfa_setup_act(call, id, "totp", "")
+                        self.signin.mfa_setup_act(call, id, "totp", "").await
                     }
-                    "confirmAppEnrolment" => self.signin.mfa_setup_act(
-                        call,
-                        id,
-                        "confirm",
-                        &text(body.get("code")),
-                    ),
+                    "confirmAppEnrolment" => {
+                        self.signin
+                            .mfa_setup_act(
+                                call,
+                                id,
+                                "confirm",
+                                &text(body.get("code")),
+                            )
+                            .await
+                    }
                     "beginKeyEnrolment" => {
-                        self.signin.mfa_setup_act(call, id, "webauthn", "")
+                        self.signin
+                            .mfa_setup_act(call, id, "webauthn", "")
+                            .await
                     }
                     "ignoreOffer" => {
-                        self.signin.mfa_setup_act(call, id, "skip", "")
+                        self.signin.mfa_setup_act(call, id, "skip", "").await
                     }
                     "registerPostLoginPasskey" => {
                         self.signin.post_login_act(call, id, "register")
