@@ -251,8 +251,10 @@ impl Seeder {
         // In product nobody's password is accepted unchecked: a generated
         // one, handed back ONCE, and changed at the first sign-in.
         let password = realm::run_sync(one, || {
-            let generated =
-                sts_crypto::random::random_token(Some(192)).unwrap_or_default();
+            let generated = self
+                .credentials
+                .generate_password(&seeded.username)
+                .unwrap_or_default();
             match self.credentials.set_password(
                 &seeded.username,
                 &generated,

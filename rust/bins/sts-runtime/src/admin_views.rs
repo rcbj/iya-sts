@@ -231,6 +231,8 @@ pub struct Views {
     pub roster: Arc<super::RosterRoles>,
     /// `adminActions.rolesAction()`, over the role register.
     pub role_actions: Arc<sts_registers::role_actions::RoleActions>,
+    /// The role register's views (`admin_roles.rs`).
+    pub roles: Arc<super::roles::ConsoleRoles>,
     /// `adminActions.permissionsAction()`, over the application register.
     pub app_permissions: Arc<sts_registers::app_permissions::AppPermissions>,
     pub apps: Arc<sts_registers::applications::ApplicationRegistry>,
@@ -274,7 +276,11 @@ fn dn_key(dn: &str) -> String {
     parts.join(",")
 }
 
-fn text_of(query: &sts_mgmt_api::request::Query, key: &str) -> String {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn text_of(
+    query: &sts_mgmt_api::request::Query,
+    key: &str,
+) -> String {
     match query.get(key) {
         Some(Json::String(s)) => s.clone(),
         Some(Json::Array(l)) => {
@@ -290,7 +296,25 @@ impl Views {
     #[tracing::instrument(level = "debug", skip_all, fields(op = asked.operation_id))]
     pub fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
         let setup = asked.setup?;
-        let body = match asked.operation_id {
+        // An action nobody defined is refused by its family's own act,
+        // naming the ones there are.
+        let operation = match (asked.operation_id, asked.family) {
+            ("", "roles") => "createRole",
+            ("", "permissions") => "definePermission",
+            ("", "ownership") => {
+                let action: String = asked.action.chars().take(64).collect();
+                return Some(Answered {
+                    status: 400,
+                    body: json!({ "ok": false, "errors": [format!(
+                        "Unknown action \"{action}\". The one is: \
+                         set-protected."
+                    )] }),
+                    code: Some(codes::STS_API_0134),
+                });
+            }
+            (operation, _) => operation,
+        };
+        let body = match operation {
             "getGroups" => self.groups_json(asked, setup),
             "getUsers" => self.users_json(asked)?,
             "getDirectoryEntries" => self.directory_entries_json(asked),
@@ -305,6 +329,20 @@ impl Views {
             "getAdminRoles" => self.rbac_list_json(asked, setup),
             "getNewUserForm" => self.new_user_json(asked),
             "getIssued" => self.tokens_json(asked),
+            "getNewApplicationForm" | "getConsoleNewApplicationForm" => {
+                self.new_application_json(setup)
+            }
+            "getRoles" => self.roles.view(asked, setup),
+            "getNewRoleForm" => self.roles.new_form(),
+            "previewRoleIssuance" => self.roles.preview(asked),
+            "testRoleEligibility" => {
+                self.roles.eligibility(asked, &actor_of(asked))
+            }
+            "getOwnership" => self.roles.owned(asked),
+            "setOwnerProtected" => {
+                let o = self.roles.set_protected(asked.body, &actor_of(asked));
+                return Some(answered_of(o, codes::STS_API_0134));
+            }
             id if id.ends_with("Settings")
                 && sts_mgmt_api::tables::tables()
                     .settings_operations
@@ -323,7 +361,10 @@ impl Views {
             | "addRoleConferringClient"
             | "removeRoleConferringClient"
             | "addRoleOwner"
-            | "removeRoleOwner" => {
+            | "removeRoleOwner"
+            | "setRoleMembershipMode"
+            | "setRoleSelection"
+            | "setRoleEligibilityPolicy" => {
                 let o = self
                     .role_actions
                     .act(&self.with_action(asked), &actor_of(asked));
@@ -981,6 +1022,69 @@ impl Views {
         })
     }
 
+    /// `newApplicationJson()`: what a create form is drawn from. The
+    /// vocabularies and the grid are Node's, exported; the counts, the
+    /// store, the mode's rules and each override's `described` are here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn new_application_json(
+        &self,
+        setup: &sts_mgmt_api::setup::Setup<'_>,
+    ) -> Json {
+        let form = &sts_mgmt_api::tables::tables().new_application_form;
+        let is = |name: &str| self.mode.predicate(name).unwrap_or(false);
+        let int = |key: &str| self.settings.value_of(key).as_int();
+        let realm_json = json!({ "id": realm::current_id(),
+                                 "name": realm::current().name.as_str() });
+        let held = self.apps.count();
+        let Some(container) = self.apps.container_dn() else {
+            return json!({
+                "directory": false, "container": null, "max": null,
+                "applicationCount": held, "realm": realm_json,
+                "kinds": form["kinds"], "protocols": form["protocols"],
+                "declarations": form["declarations"],
+                "createFields": form["createFields"],
+            });
+        };
+        let mut fields = form["fields"].clone();
+        for row in fields.as_array_mut().into_iter().flatten() {
+            if row.get("described").is_some() {
+                let key = row["overrides"].as_str().unwrap_or("");
+                row["described"] = setup.described(key);
+            }
+        }
+        let status = self.register.persistence.status();
+        json!({
+            "directory": true,
+            "container": container,
+            "max": int("applications.max"),
+            "applicationCount": held,
+            "realm": realm_json,
+            "createFields": form["createFields"],
+            "kinds": form["kinds"],
+            "protocols": form["protocols"],
+            "declarations": form["declarations"],
+            "fields": fields,
+            "fieldGroups": form["fieldGroups"],
+            "familyChoices": form["familyChoices"],
+            "longTextAttributes": form["longTextAttributes"],
+            "defaultSecretLifetimeDays":
+                int("oauth2.clientSecretLifetimeDays"),
+            "persistence": {
+                "persistsDirectory":
+                    status["persistsDirectory"].as_bool().unwrap_or(false),
+                "mode": status["mode"],
+            },
+            "resourceMetadataImport": {
+                "wellKnown": form["wellKnown"],
+                "acceptsNonconforming":
+                    is("acceptsNonconformingResourceMetadata"),
+                "dialsInternalAddresses": is("dialsInternalAddresses")
+                    || is("listsInternalAddresses"),
+            },
+            "editable": form["editable"],
+        })
+    }
+
     /// `GET /admin-api/users/new` (`adminViews.newUserJson(req)`): the
     /// form a person is created from — the credential catalogue a create's
     /// `attributes` are checked against, the field grid, what the realm's
@@ -1029,6 +1133,7 @@ impl Views {
         let Some(container) = container else {
             return json!({ "directory": false, "container": Json::Null,
                            "realm": realm_json, "fields": [],
+                           "createFields": super::roles::create_fields("users"),
                            "credentials": credentials(false) });
         };
         let required = sts_directory::ports::default_required_attributes();
@@ -1110,6 +1215,9 @@ impl Views {
             "directory": true,
             "container": container,
             "realm": realm_json,
+            // An owner is asked of a service account: there is no
+            // service-account policy here to turn that off.
+            "createFields": super::roles::create_fields("users"),
             "mode": self.mode.current(),
             "offersExampleData": self.mode.current() == "development",
             "fields": form["fields"],

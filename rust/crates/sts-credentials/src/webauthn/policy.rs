@@ -94,7 +94,7 @@ const ATTESTATION_ALGORITHM_VALUES: [&str; 6] = [
 const RECOVERY_ASSURANCE: [&str; 3] = ["any", "not-weaker", "operator-only"];
 
 /// `RECOVERY_DOORS`: each door, and whether it is the person's own.
-const RECOVERY_DOORS: [(&str, bool); 8] = [
+const RECOVERY_DOORS: [(&str, bool); 9] = [
     ("forgot-password", true),
     ("password-reset", true),
     ("admin-reset", false),
@@ -103,6 +103,8 @@ const RECOVERY_DOORS: [(&str, bool); 8] = [
     ("recovery-code", true),
     ("email-code", true),
     ("email-link", true),
+    // A loss that leaves a recovery owed, not a way back in (#1955 P1).
+    ("lost-key", false),
 ];
 
 /// `RECOVERY_CREDENTIALS`: a sign-in's credential kind that is itself a
