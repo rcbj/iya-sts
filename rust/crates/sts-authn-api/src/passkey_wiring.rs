@@ -48,7 +48,7 @@ use sts_policy::ports::{
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
 
-use crate::ports::PostLogin;
+use crate::ports::{PostLogin, SignInGate};
 use crate::wiring::{DirectoryPorts, Environment};
 
 fn first(
@@ -441,6 +441,8 @@ pub struct Source {
     pub env: Arc<Environment>,
     pub profiles: Arc<PasskeyProfiles>,
     pub directory: Arc<DirectoryPorts>,
+    /// The realm's issuance policy.
+    pub gate: Arc<dyn SignInGate>,
 }
 
 impl Source {
@@ -488,6 +490,10 @@ impl PolicySource for Source {
 
     fn authn_allows(&self, mechanism: &str, role: &str) -> bool {
         self.profiles.authn_allows(mechanism, role)
+    }
+
+    fn passkey_verdict(&self, question: &Json) -> Json {
+        self.gate.check_passkey(question)
     }
 
     fn person_attribute_values(

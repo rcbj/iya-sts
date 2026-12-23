@@ -563,6 +563,21 @@ impl sts_authn::ports::Gate for SignInGateSlot {
 }
 
 impl SignInGate for SignInGateSlot {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn check_passkey(&self, question: &Json) -> Json {
+        let Some(shared) = self.asked() else {
+            tracing::error!(
+                "{}issuance: a passkey was asked about and nothing here can \
+                 answer; it is refused.",
+                tag(codes::STS_XACML_0052)
+            );
+            return json!({ "verdict": "refuse", "reason": "",
+                           "code": codes::STS_XACML_0052.as_str() });
+        };
+        let gate = &shared.issuance.gate;
+        gate.check_passkey(&realm::current_id(), question)
+    }
+
     // The GROUPS a person is in, and not `read` and `write`: those are true
     // of everybody while the console is open.
     #[tracing::instrument(level = "debug", skip(self))]

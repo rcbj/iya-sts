@@ -27,6 +27,9 @@ use sts_credentials::ports::AccountSignals;
 /// session core, which is every door's. It has no answer of its own: the
 /// composition root says who answers, and one that cannot answer refuses.
 pub trait SignInGate: sts_authn::ports::Gate {
+    /// `checkPasskey(question)`: `{ verdict, code, reason }`, of a passkey
+    /// that is registered or used, or an account recovered.
+    fn check_passkey(&self, question: &Json) -> Json;
     /// `consoleRolesOf(name)`: (read, write), by the groups of the ambient
     /// realm's roster. A second factor may be asked of administrators
     /// alone, so whoever cannot tell says that the person is one.

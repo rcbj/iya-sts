@@ -10,13 +10,11 @@
 //! as the ceremony reads them, and the passkey question: `question()`,
 //! `refusalFor()` and the sentence each reason has always had).
 //!
-//! **THE PASSKEY QUESTION IS ANSWERED AS NODE ANSWERS IT BY DEFAULT.**
-//! `refusalFor()` asks the issuance policy (`issuance_gate.checkPasskey()`,
-//! rule 3v), whose built-in document `tests/passkey_xacml.js` holds to one
-//! truth table with `common/passkey_rules.js`'s `strictReading()`. That
-//! reading is ported here ([`strict_reading`]); a realm's own XACML rule is
-//! the XACML slice's, and until it lands the built-in rules decide, as Node
-//! decides with no XACML family loaded.
+//! **THE PASSKEY QUESTION IS THE REALM'S ISSUANCE POLICY'S TO ANSWER**
+//! (`issuance_gate.checkPasskey()`, rule 3v), through
+//! [`PolicySource::passkey_verdict`]. The built-in document is held to one
+//! truth table with `common/passkey_rules.js`'s `strictReading()`, which is
+//! ported here ([`strict_reading`]) for the vectors.
 //!
 //! WHAT REPLACED WHAT. Node's profile selection is AMBIENT — kept per
 //! request (`byRequest`, an `AsyncLocalStorage` outside one) by `select()`
@@ -225,6 +223,9 @@ pub trait PolicySource: Send + Sync {
     fn selection_for(&self, username: &str, application: &str) -> String;
     /// `authnPolicy.allows(mechanism, role)`.
     fn authn_allows(&self, mechanism: &str, role: &str) -> bool;
+    /// `issuance_gate.checkPasskey(question)`: `{ verdict, code, reason }`.
+    /// Whoever cannot answer says `refuse`.
+    fn passkey_verdict(&self, question: &Json) -> Json;
     /// `directory.personAttributeValues(username, attribute)`.
     fn person_attribute_values(
         &self,
@@ -1080,8 +1081,8 @@ impl WebauthnPolicy {
     ) -> Option<Json> {
         let rules = self.rules(profile);
         let asked = self.question(at, facts, Some(&rules));
-        let answer = strict_reading(&asked);
-        if answer["verdict"] != json!("refuse") {
+        let answer = self.src.passkey_verdict(&asked);
+        if answer["verdict"] == json!("allow") {
             return None;
         }
         let reason = text(answer.get("reason"));

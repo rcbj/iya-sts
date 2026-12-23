@@ -50,6 +50,9 @@ impl PolicySource for Case {
     fn authn_allows(&self, _mechanism: &str, _role: &str) -> bool {
         true
     }
+    fn passkey_verdict(&self, question: &Json) -> Json {
+        strict_reading(question)
+    }
     fn person_attribute_values(
         &self,
         username: &str,
