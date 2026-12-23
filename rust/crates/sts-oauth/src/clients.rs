@@ -91,6 +91,10 @@ pub trait Clients: Send + Sync {
     fn setting_for(&self, _client_id: &str, _key: &str) -> Option<Json> {
         None
     }
+    /// `clientAudienceNames(clientId).declared`: its `oauthAudience`.
+    fn declared_audiences(&self, _client_id: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// `clientAudienceNames(clientId).all`: the declared `oauthAudience`
     /// values, the client_id and the registry identifier.
     fn client_audience_names(&self, client_id: &str) -> Vec<String> {
@@ -715,6 +719,28 @@ impl Clients for RegisterClients {
             add(crate::js::string_of(e.get("identifier")));
         }
         all
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn declared_audiences(&self, client_id: &str) -> Vec<String> {
+        let id = client_id.trim();
+        let mut out: Vec<String> = Vec::new();
+        let entry = (!id.is_empty())
+            .then(|| {
+                self.registry
+                    .for_client_id(id)
+                    .or_else(|| self.registry.get(id))
+            })
+            .flatten();
+        if let Some(e) = entry {
+            for one in values_of(e["fields"].get("oauthAudience")) {
+                let t = one.trim().to_string();
+                if !t.is_empty() && !out.contains(&t) {
+                    out.push(t);
+                }
+            }
+        }
+        out
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

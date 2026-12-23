@@ -135,13 +135,19 @@ impl RolePermissions {
         RolePermissions { deps }
     }
 
+    /// Whether a permission is gated whatever any store says: a native
+    /// role's, a built-in role's, or a read permission.
+    #[tracing::instrument(level = "debug")]
+    pub fn is_native(value: &str) -> bool {
+        NATIVE_ROLES.iter().any(|r| r.permission == value)
+            || authorizing_built_ins().iter().any(|(_, p)| *p == value)
+            || READ_PERMISSIONS.iter().any(|(reader, _)| *reader == value)
+    }
+
     /// `isGated(value)`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn is_gated(&self, value: &str) -> bool {
-        let native = NATIVE_ROLES.iter().any(|r| r.permission == value)
-            || authorizing_built_ins().iter().any(|(_, p)| *p == value)
-            || READ_PERMISSIONS.iter().any(|(reader, _)| *reader == value);
-        if native {
+        if RolePermissions::is_native(value) {
             return true;
         }
         let found = self.deps.applications.role_gating_for(value);
