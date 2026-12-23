@@ -372,6 +372,8 @@ class ProtocolStack {
     require('./agent_sessions');
     require('./agent_projection');
     require('./agent_correlation');
+    // The transactions agents ask a person to approve, for the same reason.
+    require('./agent_approvals');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the

@@ -26616,7 +26616,28 @@ const SETTINGS = [
                  'agent with no digest is not asked for one; an agent ' +
                  'that has any still needs a current one. A read that ' +
                  'fails refuses. Only a Security Administrator may ' +
-                 'change it.' }
+                 'change it.' },
+  { key: 'agents.approvalLifetimeS', group: 'Agents',
+    label: 'Approval request lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
+    dflt: 3600, min: 60, max: 604800, runtime: true,
+    description: 'How long a transaction an agent asks a person to approve ' +
+                 'waits. After half of it, a request its first approver ' +
+                 'did not answer goes to the group behind them, when there ' +
+                 'is one.' },
+  { key: 'agents.approvalAuthenticationAgeS', group: 'Agents',
+    label: 'Oldest sign-in that may approve (seconds)',
+    env: 'STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'A person whose sign-in is older than this signs in again ' +
+                 'before they approve an agent\'s transaction.' },
+  { key: 'agents.approvedTokenLifetimeS', group: 'Agents',
+    label: 'Approved transaction token lifetime (seconds)',
+    env: 'STS_AGENTS_APPROVED_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 30, max: 3600, runtime: true,
+    description: 'The longest an access token issued on an approved ' +
+                 'transaction lives. No refresh token is issued beside ' +
+                 'it.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

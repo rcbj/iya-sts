@@ -6,410 +6,509 @@
 // File: sts_agent_approval.js
 //
 // ===========================================================================
-// ONE TRANSACTION, SPENT ONCE (#3028, section 12), OVER HTTP.
+// ONE TRANSACTION, APPROVED BY THE PERSON, SPENT ONCE (#3028, section 12),
+// OVER HTTP.
 //
-// Ask and redeem are not registered on a route. Token exchange,
-// AuthZEN and the portal do not call them, and there is no portal
-// page that completes a WebAuthn approval. This job names each row
-// and sends Authorization on every call. It does not assert the
-// payment: that would invent a door. The refusals are
-// tests/agent_approval.js until the real path calls the module.
+// Alice signs in to a web application. An agent exchanges that token (RFC
+// 8693) and names one payment in RFC 9396 `authorization_details`. Alice
+// answers in the portal, `POST /account-api/agent-approvals`, with her own
+// DPoP-bound token. Every claim is read off the token endpoint, the portal,
+// introspection or the audit log.
 //
-// The rows:
-//   the caller is the relationship's delegator
-//   an inactive relationship is refused
-//   the relationship names the agent
-//   a missing redeem field is not filled from the stored row
-//   a different payment id does not match
-//   two redeems at once have one success
-//   an expired approval is refused
-//   a rejected approval is refused
-//   the agent's own credential cannot complete the approval
-//   a password amr is refused when webauthn is required
+// 1. A delegation that requires approval issues nothing until a person
+//    answers, and says `authorization_pending`. The portal shows all of it.
+// 2. The agent's own token cannot answer, another person cannot, and the
+//    portal's page is empty for them.
+// 3. Approved, eight exchanges at once: one token, which carries the
+//    payment, lives at most five minutes and has no refresh token.
+// 4. A replay is refused, from a new sign-in too.
+// 5. An approval covers what was shown: another payment id asks again, and
+//    another amount, payee, currency, scope or session is refused.
+// 6. Denied, and withdrawn after approval: `access_denied`.
+// 7. A hold and an ended delegation stop an approved payment. The hold
+//    spends nothing.
+// 8. A `webauthn` delegation: a password cannot approve, a passkey can.
+// 9. A request nobody answers goes to the sponsoring group at half its
+//    time, and one member approves it.
+// 10. An unanswered request expires.
+// 11. A transaction is refused where nobody is asked, and when it is not
+//    whole.
+// 12. The audit log says who was asked, who answered and what was spent.
 //
-// The agent's own client is a real bearer, not an approver string.
-// The register refuses that credential. `local: true`. The realm
-// is removed. Not listed in MANIFEST.js, because the payment is
-// not on a route.
+// It waits a minute, the shortest time a request can be given. `local:
+// true`. The realm is removed.
 // ===========================================================================
 
 const assert = require('assert');
-const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const exchangeKit = require('./agent_exchange_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const passkeys = require('./passkey_wire_kit.js');
+const portalSignin = require('./portal_signin.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
 try {
   appconfig = require(process.env.CONFIG_FILE);
 } catch (e) {
-  // The launchers always set CONFIG_FILE. A hand-run without one still
-  // loads, and the log says why.
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
   appconfigProblem = e;
   appconfig = {};
 }
 
-const bunyan = require('bunyan');
-const log = bunyan.createLogger({
-  name: 'sts_agent_approval',
-  level: (appconfig && appconfig.LOG_LEVEL) || 'info'
-});
+const log = require('bunyan').createLogger({ name: 'sts_agent_approval',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
 if (appconfigProblem) {
   log.debug('CONFIG_FILE could not be read, so the configuration is ' +
-    'empty: ' + ((appconfigProblem && appconfigProblem.message) ||
-    appconfigProblem));
+    'empty: ' + appconfigProblem.message);
 }
 
-const stsUrl = process.env.WSTRUST_STS_URL || 'https://localhost:8081/sts';
-const base = String(process.env.OID4VCI_ISSUER_URL ||
-  stsUrl.replace(/\/sts\/?$/, '')).replace(/\/+$/, '');
-const STAMP = Date.now().toString(36) +
-  crypto.randomBytes(3).toString('hex');
-const REALM = ('apr' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
-const ALICE = ('apra' + STAMP).slice(0, 32);
-const AGENT_CLIENT = ('aprc' + STAMP).slice(0, 32);
-const OTHER_CLIENT = ('apro' + STAMP).slice(0, 32);
-const NOT_ADMIN = 'An agent does not administer the register.';
-const ROWS = [
-  'the caller is the relationship\'s delegator',
-  'an inactive relationship is refused',
-  'the relationship names the agent',
-  'a missing redeem field is not filled from the stored row',
-  'a different payment id does not match',
-  'two redeems at once have one success',
-  'an expired approval is refused',
-  'a rejected approval is refused',
-  'the agent\'s own credential cannot complete the approval',
-  'a password amr is refused when webauthn is required'
-];
+const ROOT = chain.serviceBase();
+const STAMP = kit.stamp();
+const REALM = ('agp' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const BASE = ROOT + '/realm/' + REALM;
+const TOKEN_LIFETIME_S = 300;
+const SHORTEST_S = 60;
+const AT_ONCE = 8;
+const CHECKS = 38;
 
-let checks = 0;
-let realmMade = false;
-let prefix = '';
-let writer = '';
-let reader = '';
-let agentId = '';
+const job = kit.counter(log);
 
-function check(what, fn) {
-  log.debug('Entering check().');
-  fn();
-  checks += 1;
-  log.info('  ok ' + what);
-  log.debug('Leaving check().');
-}
-
-function noCode(text) {
-  log.debug('Entering noCode().');
-  assert.ok(String(text || '').indexOf('STS-') < 0,
-    String(text || '').slice(0, 400));
-  log.debug('Leaving noCode().');
-}
-
-function site() {
-  log.debug('Entering site().');
-  log.debug('Leaving site().');
-  return base + prefix;
-}
-
-async function call(method, path, payload, headers) {
-  log.debug('Entering call(). ' + method + ' ' + path);
-  const options = { method: method, redirect: 'manual', headers: {} };
-  if (writer) {
-    options.headers.authorization = 'Bearer ' + writer;
-  }
-  const extra = headers || {};
-  Object.keys(extra).forEach(function (key) {
-    options.headers[key] = extra[key];
+function sleep(ms) {
+  log.debug('Entering sleep(). ' + ms);
+  log.debug('Leaving sleep().');
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
   });
-  if (payload !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(payload);
-  }
-  const response = await fetch(site() + path, options);
-  const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch (e) {
-    log.debug('Caught in call(): ' + ((e && e.message) || e));
-    // An HTML shell is not JSON. The status is what the check reads.
-    body = null;
-  }
-  log.debug('Leaving call(). status=' + response.status);
-  return { status: response.status, body: body, text: text };
 }
 
-function says(answer, sentence) {
-  log.debug('Entering says().');
-  const errors = (answer.body && answer.body.errors) || [];
-  assert.deepStrictEqual(errors, [sentence], JSON.stringify(errors));
-  log.debug('Leaving says().');
+function payment(id, changed) {
+  log.debug('Entering payment(). ' + id);
+  log.debug('Leaving payment().');
+  return Object.assign({ type: 'agent_transaction', payment_id: id,
+    payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' }, changed || {});
 }
 
-function bearer(token) {
-  log.debug('Entering bearer().');
-  log.debug('Leaving bearer().');
-  return { authorization: 'Bearer ' + token };
+function detailsOf(detail) {
+  log.debug('Entering detailsOf().');
+  log.debug('Leaving detailsOf().');
+  return { authorization_details: JSON.stringify([detail]) };
 }
 
-async function mint(url, id, secret, scope, resource, basic) {
-  log.debug('Entering mint().');
-  const form = new URLSearchParams({
-    grant_type: 'client_credentials',
-    scope: scope,
-    resource: resource
-  });
-  const headers = {
-    'content-type': 'application/x-www-form-urlencoded'
+// An OAuth refusal: this error, no token, no code.
+function saying(error) {
+  log.debug('Entering saying(). ' + error);
+  log.debug('Leaving saying().');
+  return function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.error === error &&
+      !r.json.access_token && r.text.indexOf('STS-') < 0;
   };
-  if (basic) {
-    headers.authorization = 'Basic ' +
-      Buffer.from(id + ':' + secret).toString('base64');
-  } else {
-    form.set('client_id', id);
-    form.set('client_secret', secret);
-  }
-  const response = await fetch(url, {
-    method: 'POST', redirect: 'manual', headers: headers,
-    body: form.toString()
+}
+
+function shows(r, error, what) {
+  log.debug('Entering shows().');
+  job.check(what, function () {
+    assert.ok(saying(error)(r), r.status + ' ' + r.text.slice(0, 300));
   });
-  const text = await response.text();
-  let body = null;
-  try {
-    body = JSON.parse(text);
-  } catch (e) {
-    log.debug('Caught in mint(): ' + ((e && e.message) || e));
-    body = null;
-  }
-  assert.strictEqual(response.status, HttpStatus.OK, text.slice(0, 400));
-  assert.ok(body && body.access_token, text.slice(0, 300));
-  log.debug('Leaving mint().');
-  return body.access_token;
+  log.debug('Leaving shows().');
 }
 
-async function adminTokens() {
-  log.debug('Entering adminTokens().');
-  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
-    process.env.ADMIN_API_CLIENT_SECRET || '';
-  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET or ' +
-    'ADMIN_API_CLIENT_SECRET is set');
-  const resource = base + '/admin-api';
-  const url = base + '/oauth2/token';
-  writer = await mint(url, 'sts-api-client', secret,
-    'admin:read admin:write', resource, true);
-  reader = await mint(url, 'sts-api-client', secret, 'admin:read',
-    resource, true);
-  log.debug('Leaving adminTokens().');
+async function waiting(portal, paymentId) {
+  log.debug('Entering waiting(). ' + paymentId);
+  const r = await portal.page('/portal/agent-approvals');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving waiting().');
+  return r.json.rows.filter(function (row) {
+    return row.paymentId === paymentId;
+  })[0] || null;
 }
 
-async function person(username) {
-  log.debug('Entering person(). ' + username);
-  const answer = await call('POST', '/admin-api/users/create', {
-    username: username, invent: false,
-    attributes: {
-      cn: username, givenName: 'Agent', sn: username,
-      mail: username + '@' + REALM + '.example.net'
-    }
+function answer(portal, action, id) {
+  log.debug('Entering answer(). ' + action);
+  log.debug('Leaving answer().');
+  return portal.api('POST', '/account-api/agent-approvals',
+                    { action: action, id: id });
+}
+
+async function setting(key, value) {
+  log.debug('Entering setting(). ' + key);
+  await kit.admin(BASE, '/config/set', { key: key, value: String(value) });
+  log.debug('Leaving setting().');
+}
+
+// An agent whose delegation from Alice requires an approval.
+async function approvedAgent(w, name, terms) {
+  log.debug('Entering approvedAgent(). ' + name);
+  const made = await w.agent(name, true);
+  const given = Object.assign({ scopes: [exchangeKit.SCOPE],
+    heldScopes: [exchangeKit.SCOPE], audiences: [w.audience],
+    approval: 'ciba' }, terms || {});
+  const sponsor = given.sponsor || w.dn;
+  delete given.sponsor;
+  made.delegation = (await kit.delegate(BASE, w.dn, made.urn, sponsor,
+    given)).id;
+  log.debug('Leaving approvedAgent().');
+  return made;
+}
+
+// Asks for one payment and has it approved, as the ways to try it again.
+async function approved(w, portal, agent, id) {
+  log.debug('Entering approved(). ' + id);
+  const subject = await w.signIn();
+  const go = function (changed, extra) {
+    return w.exchange(agent.client, subject, Object.assign(
+      detailsOf(payment(id, changed)), extra || {}));
+  };
+  const asked = await go();
+  assert.ok(saying('authorization_pending')(asked),
+    id + ': ' + asked.text.slice(0, 300));
+  const row = await waiting(portal, id);
+  assert.ok(row, id + ' is not in the portal');
+  const said = await answer(portal, 'approve', row.id);
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  log.debug('Leaving approved().');
+  return { go: go, id: row.id };
+}
+
+async function askedAndSpent(w, alice, bob, agent) {
+  log.debug('Entering askedAndSpent().');
+  const subject = await w.signIn();
+  const go = function () {
+    return w.exchange(agent.client, subject, detailsOf(payment('one')));
+  };
+  shows(await w.exchange(agent.client, subject), 'invalid_request',
+    '1. an exchange that names no transaction is refused');
+  shows(await go(), 'authorization_pending',
+    '1. one that does gets no token, and is told to wait');
+  shows(await go(), 'authorization_pending', '1. and to wait again');
+  const row = await waiting(alice, 'one');
+  job.check('1. the portal shows the agent, the delegation, the session ' +
+    'and the payment', function () {
+    assert.ok(row, 'nothing waits');
+    assert.strictEqual(row.agentId, agent.urn);
+    assert.strictEqual(row.relationshipId, agent.delegation);
+    assert.ok(row.sessionId && row.risk && row.expiresAt,
+              JSON.stringify(row));
+    assert.deepStrictEqual([row.payee, row.amount, row.currency],
+      ['Acme Ltd', '125.00', 'EUR']);
+    assert.deepStrictEqual(row.scopes, [exchangeKit.SCOPE]);
+    assert.deepStrictEqual(row.audiences, [w.audience]);
+    assert.strictEqual(row.state, 'pending');
   });
-  assert.strictEqual(answer.status, HttpStatus.OK,
-    answer.text.slice(0, 400));
-  log.debug('Leaving person().');
-}
-
-async function act(action, payload, headers) {
-  log.debug('Entering act(). ' + action);
-  const answer = await call('POST', '/admin-api/agents/' + action,
-    payload, headers);
-  noCode(answer.text);
-  log.debug('Leaving act().');
-  return answer;
-}
-
-async function admit(id, secret) {
-  log.debug('Entering admit().');
-  const made = await call('POST', '/admin-api/applications/create', {
-    identifier: id, name: id.slice(0, 64), protocols: ['oauth2'],
-    fields: {
-      oauthClientId: [id],
-      oauthClientSecret: secret,
-      oauthGrantType: ['client_credentials'],
-      oauthTokenEndpointAuthMethod: 'client_secret_post'
-    }
+  const drawn = await alice.draw('/portal/agent-approvals');
+  job.check('1. and draws it with its two answers', function () {
+    ['Acme Ltd', '125.00', 'data-act="approve"', 'data-act="deny"']
+      .forEach(function (text) {
+        assert.ok(drawn.html.indexOf(text) >= 0, 'not drawn: ' + text);
+      });
   });
-  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
-  const read = await call('POST',
-    '/admin-api/permissions/grant-permission', {
-      client: id, permission: 'urn:sts:admin-api:admin:read'
+
+  const own = await w.token(agent.client,
+    { grant_type: 'client_credentials' });
+  assert.ok(exchangeKit.issued(own), own.text.slice(0, 300));
+  const asAgent = await kit.call('POST',
+    BASE + '/account-api/agent-approvals', { action: 'approve', id: row.id },
+    { Authorization: 'Bearer ' + own.json.access_token });
+  job.check('2. the agent\'s own token cannot answer', function () {
+    assert.ok(asAgent.status === HttpStatus.UNAUTHORIZED ||
+      asAgent.status === HttpStatus.FORBIDDEN, asAgent.status + ' ' +
+      asAgent.text.slice(0, 300));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0499', function () {
+    return answer(bob, 'approve', row.id);
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST;
+  });
+  const seen = await waiting(bob, 'one');
+  job.check('2. nor can a person who was not asked, who sees nothing',
+    function () {
+      assert.strictEqual(seen, null);
     });
-  assert.strictEqual(read.status, HttpStatus.OK, read.text.slice(0, 400));
-  const write = await call('POST',
-    '/admin-api/permissions/grant-permission', {
-      client: id, permission: 'urn:sts:admin-api:admin:write'
+  shows(await go(), 'authorization_pending', '2. and still nobody answered');
+
+  const said = await answer(alice, 'approve', row.id);
+  job.check('3. Alice approves it', function () {
+    assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  });
+  const many = await Promise.all(Array.from({ length: AT_ONCE }, go));
+  const won = many.filter(exchangeKit.issued);
+  job.check('3. of eight exchanges at once, one is issued a token',
+    function () {
+      assert.strictEqual(won.length, 1, many.map(function (r) {
+        return r.status + ' ' + (r.json.error || 'issued');
+      }).join(', '));
+      assert.strictEqual(many.filter(saying('invalid_grant')).length,
+        AT_ONCE - 1);
     });
-  assert.strictEqual(write.status, HttpStatus.OK,
-    write.text.slice(0, 400));
-  const roleRead = await call('POST', '/admin-api/roles/add-member', {
-    role: 'ADMIN_READ', kind: 'application', member: id
+  const token = won[0].json;
+  job.check('3. it is short and cannot be refreshed', function () {
+    assert.ok(token.expires_in > 0 &&
+      token.expires_in <= TOKEN_LIFETIME_S, String(token.expires_in));
+    assert.strictEqual(token.refresh_token, undefined);
   });
-  assert.strictEqual(roleRead.status, HttpStatus.OK,
-    roleRead.text.slice(0, 400));
-  const roleWrite = await call('POST', '/admin-api/roles/add-member', {
-    role: 'ADMIN_WRITE', kind: 'application', member: id
+  const claims = JSON.parse(Buffer.from(token.access_token.split('.')[1],
+    'base64url').toString('utf8'));
+  job.check('3. and says which payment it is for', function () {
+    assert.deepStrictEqual(claims.authorization_details, [payment('one')]);
   });
-  assert.strictEqual(roleWrite.status, HttpStatus.OK,
-    roleWrite.text.slice(0, 400));
-  const token = await mint(site() + '/oauth2/token', id, secret,
-    'admin:read admin:write', site() + '/admin-api', false);
-  log.debug('Leaving admit().');
-  return token;
+  shows(await go(), 'invalid_grant', '4. a replay is refused');
+  shows(await w.exchange(agent.client, await w.signIn(),
+    detailsOf(payment('one'))), 'invalid_request',
+  '4. and so is the same payment in another session');
+  log.debug('Leaving askedAndSpent().');
 }
 
-async function anonymous() {
-  log.debug('Entering anonymous().');
-  const response = await fetch(site() + '/admin-api/agents?agent=' +
-    encodeURIComponent(agentId), {
-    method: 'GET', redirect: 'manual', headers: {}
+async function bound(w, alice, agent) {
+  log.debug('Entering bound().');
+  const two = await approved(w, alice, agent, 'two');
+  for (const changed of [{ amount: '125.01' }, { payee: 'Acme Ltd.' },
+    { currency: 'USD' }]) {
+    shows(await two.go(changed), 'invalid_request',
+      '5. an approval does not cover another ' + Object.keys(changed)[0]);
+  }
+  shows(await two.go({ payment_id: 'two-b' }), 'authorization_pending',
+    '5. another payment id is another question');
+  const row = await waiting(alice, 'two-b');
+  const denied = await answer(alice, 'deny', row.id);
+  assert.strictEqual(denied.status, HttpStatus.OK, denied.text);
+  shows(await two.go({ payment_id: 'two-b' }), 'access_denied',
+    '6. which she denies');
+  const again = await answer(alice, 'approve', row.id);
+  job.check('6. and cannot approve afterwards', function () {
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
+                       again.text.slice(0, 300));
   });
-  const text = await response.text();
-  check('a call with no Authorization is refused', function () {
-    assert.strictEqual(response.status, HttpStatus.UNAUTHORIZED,
-      text.slice(0, 300));
+  const good = await two.go();
+  job.check('5. none of which touched the approval itself', function () {
+    assert.ok(exchangeKit.issued(good), good.text.slice(0, 300));
   });
-  log.debug('Leaving anonymous().');
+  const three = await approved(w, alice, agent, 'three');
+  const back = await answer(alice, 'deny', three.id);
+  assert.strictEqual(back.status, HttpStatus.OK, back.text);
+  shows(await three.go(), 'access_denied',
+    '6. an approval taken back is not spent');
+  log.debug('Leaving bound().');
 }
 
-async function readAgent(token) {
-  log.debug('Entering readAgent().');
-  const answer = await call('GET', '/admin-api/agents?agent=' +
-    encodeURIComponent(agentId), undefined, bearer(token));
-  log.debug('Leaving readAgent().');
-  return answer;
+async function stopped(w, alice, agent) {
+  log.debug('Entering stopped().');
+  const four = await approved(w, alice, agent, 'four');
+  const hosts = await kit.call('GET', BASE + '/admin-api/agent-hosts?q=' +
+    encodeURIComponent(agent.client));
+  const host = (hosts.json.rows || hosts.json.hosts || [])
+    .filter(function (one) {
+      return JSON.stringify(one).indexOf(agent.client) >= 0;
+    })[0];
+  assert.ok(host, 'no host of ' + agent.client + ': ' +
+    hosts.text.slice(0, 300));
+  const hold = await kit.hold(BASE, w.dn, host.id);
+  await kit.refusedAs(BASE, 'STS-AGENT-0223', function () {
+    return four.go();
+  }, saying('invalid_request'));
+  job.check('7. a held agent cannot spend an approval', function () {});
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: hold });
+  const after = await four.go();
+  job.check('7. and the hold did not spend it', function () {
+    assert.ok(exchangeKit.issued(after), after.text.slice(0, 300));
+  });
+  const five = await approved(w, alice, agent, 'five');
+  await kit.admin(BASE, '/agent-delegations/revoke',
+                  { id: agent.delegation });
+  const gone = await five.go();
+  job.check('7. a revoked delegation is issued nothing', function () {
+    assert.ok(!exchangeKit.issued(gone) &&
+      gone.status === HttpStatus.BAD_REQUEST, gone.text.slice(0, 300));
+  });
+  log.debug('Leaving stopped().');
 }
 
-function ownedByDelegator(answer) {
-  log.debug('Entering ownedByDelegator().');
-  noCode(answer.text);
-  assert.strictEqual(answer.status, HttpStatus.OK,
-    answer.text.slice(0, 300));
-  assert.strictEqual(answer.body.agent.id, agentId);
-  assert.ok(String(answer.body.agent.owner).indexOf(ALICE) >= 0,
-    answer.body.agent.owner);
-  log.debug('Leaving ownedByDelegator().');
+async function withPasskey(w, alice) {
+  log.debug('Entering withPasskey().');
+  const agent = await approvedAgent(w, 'key', { approval: 'webauthn' });
+  const subject = await w.signIn();
+  const go = function () {
+    return w.exchange(agent.client, subject, detailsOf(payment('key')));
+  };
+  shows(await go(), 'authorization_pending', '8. the agent waits');
+  const row = await waiting(alice, 'key');
+  const refused = await kit.refusedAs(BASE, 'STS-AGENT-0503', function () {
+    return answer(alice, 'approve', row.id);
+  }, function (r) {
+    return r.status === HttpStatus.FORBIDDEN;
+  });
+  job.check('8. a password cannot approve, and the portal is told what can',
+    function () {
+      assert.strictEqual(refused.json.stepUp.acrValues, 'phr',
+                         refused.text.slice(0, 300));
+    });
+  const keys = passkeys.kit('sts_agent_approval', { log: log });
+  const realm = { id: REALM, base: BASE, api: BASE + '/admin-api' };
+  await keys.client(realm);
+  const key = keys.authenticator({});
+  const enrolled = await keys.enrol(alice, key);
+  assert.ok(enrolled.done && enrolled.done.status === HttpStatus.OK,
+    'the passkey: ' + JSON.stringify(enrolled.done || enrolled.begun)
+      .slice(0, 400));
+  const typed = await keys.typed(realm, w.username, { password: w.password });
+  assert.ok(typed.step, 'no passkey step: ' + keys.said(typed.answer));
+  const signed = await keys.ceremony(typed.step, function (armed) {
+    return key.assert(armed.challenge);
+  });
+  assert.ok(keys.redirected(signed), 'the passkey sign-in: ' +
+    keys.said(signed));
+  const strong = await portalSignin.signInToThePortal(BASE, w.username, null,
+    { cookie: signed.cookie });
+  const said = await answer(strong, 'approve', row.id);
+  job.check('8. a passkey approves it', function () {
+    assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  });
+  const got = await go();
+  job.check('8. and the token is issued', function () {
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+  });
+  log.debug('Leaving withPasskey().');
+}
+
+// The two that take a minute, asked together.
+async function inTime(w, alice, bob, bobName) {
+  log.debug('Entering inTime().');
+  const group = 'agp-' + STAMP;
+  const made = await kit.admin(BASE, '/groups/create', { group: group });
+  await kit.admin(BASE, '/groups/add-member',
+                  { group: group, member: bobName });
+  const bobDn = await kit.personDn(BASE, bobName);
+  const groupDn = 'cn=' + group + ',ou=groups,' +
+    bobDn.slice(bobDn.toLowerCase().indexOf(',ou=users,') +
+                ',ou=users,'.length);
+  log.debug('The group: ' + JSON.stringify(made).slice(0, 200));
+  await setting('agents.approvalLifetimeS', SHORTEST_S);
+  const agent = await approvedAgent(w, 'slow', { sponsor: groupDn });
+  const subject = await w.signIn();
+  const go = function (id) {
+    return w.exchange(agent.client, subject, detailsOf(payment(id)));
+  };
+  const began = Date.now();
+  shows(await go('wide'), 'authorization_pending', '9. asked of Alice');
+  shows(await go('late'), 'authorization_pending', '10. and another');
+  const early = await waiting(bob, 'wide');
+  job.check('9. the sponsoring group is not asked at first', function () {
+    assert.strictEqual(early, null);
+  });
+  await sleep(Math.max(0, began + SHORTEST_S * 500 + 1000 - Date.now()));
+  shows(await go('wide'), 'authorization_pending',
+    '9. at half its time nobody has answered');
+  const row = await waiting(bob, 'wide');
+  job.check('9. and a member of the group is asked', function () {
+    assert.ok(row && row.state === 'pending', JSON.stringify(row));
+  });
+  const said = await answer(bob, 'approve', row.id);
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const got = await go('wide');
+  job.check('9. who approves it', function () {
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+  });
+  const late = await waiting(alice, 'late');
+  assert.ok(late, 'late is not waiting');
+  await sleep(Math.max(0, Date.parse(late.expiresAt) + 1000 - Date.now()));
+  shows(await go('late'), 'expired_token',
+    '10. a request nobody answered expires');
+  const tooLate = await answer(alice, 'approve', late.id);
+  job.check('10. and cannot be approved any more', function () {
+    assert.strictEqual(tooLate.status, HttpStatus.BAD_REQUEST,
+                       tooLate.text.slice(0, 300));
+  });
+  log.debug('Leaving inTime().');
+}
+
+async function notOffered(w) {
+  log.debug('Entering notOffered().');
+  const plain = await w.agent('plain');
+  const subject = await w.signIn();
+  const ok = await w.exchange(plain.client, subject);
+  job.check('11. a delegation that needs no approval asks for none',
+    function () {
+      assert.ok(exchangeKit.issued(ok), ok.text.slice(0, 300));
+    });
+  await kit.refusedAs(BASE, 'STS-AGENT-0490', function () {
+    return w.exchange(plain.client, subject, detailsOf(payment('plain')));
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && !r.json.access_token;
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0490', function () {
+    return w.exchange(plain.client, subject,
+      detailsOf(payment('plain', { amount: 125 })));
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST &&
+      r.json.error === 'invalid_authorization_details';
+  });
+  job.check('11. so its token cannot claim an approved payment, and an ' +
+    'amount that is not a string is refused', function () {});
+  log.debug('Leaving notOffered().');
+}
+
+async function audited(w, agent) {
+  log.debug('Entering audited().');
+  const rows = async function (action) {
+    const r = await kit.call('GET', BASE + '/admin-api/audit?per=200' +
+      '&action=' + action);
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    return (r.json.rows || r.json.events || []);
+  };
+  const of = function (row) {
+    return row.target === agent.urn &&
+      row.detail && row.detail.paymentId === 'one';
+  };
+  const requested = (await rows('agent.approval.requested')).filter(of);
+  const said = (await rows('agent.approval.approved')).filter(of);
+  const spent = (await rows('agent.approval.spent')).filter(of);
+  job.check('12. one row each says who was asked, who answered, and that ' +
+    'it was spent', function () {
+    assert.deepStrictEqual([requested.length, said.length, spent.length],
+      [1, 1, 1]);
+    assert.strictEqual(requested[0].detail.asked, w.username);
+    assert.strictEqual(said[0].actor, w.username);
+    assert.strictEqual(spent[0].detail.answeredBy, w.username);
+    assert.strictEqual(spent[0].detail.approvalId,
+                       requested[0].detail.approvalId);
+  });
+  for (const action of ['escalated', 'denied', 'cancelled']) {
+    const found = await rows('agent.approval.' + action);
+    job.check('12. ' + action + ' is recorded', function () {
+      assert.ok(found.length >= 1);
+    });
+  }
+  log.debug('Leaving audited().');
 }
 
 async function main() {
   log.debug('Entering main().');
-  await adminTokens();
-  const made = await call('POST', '/admin-api/realms/create', {
-    id: REALM, domain: REALM + '.example.net',
-    name: 'agent approval (#3028)',
-    overrides: { 'mail.transport': 'off' }
-  });
-  check('the realm is created', function () {
-    assert.strictEqual(made.status, HttpStatus.OK,
-      made.text.slice(0, 400));
-  });
-  realmMade = true;
-  prefix = '/realm/' + REALM;
-  await person(ALICE);
-  const created = await act('create', {
-    owner: ALICE, sponsor: ALICE, purpose: 'pay ' + STAMP
-  });
-  assert.strictEqual(created.status, HttpStatus.OK,
-    created.text.slice(0, 400));
-  agentId = created.body.agent.id;
-  const activated = await act('activate', { id: agentId });
-  assert.strictEqual(activated.status, HttpStatus.OK,
-    activated.text.slice(0, 300));
-  await anonymous();
-  const denied = await act('create', {
-    owner: ALICE, sponsor: ALICE, purpose: 'read ' + STAMP
-  }, bearer(reader));
-  check('a token without admin:write is refused', function () {
-    assert.strictEqual(denied.status, HttpStatus.FORBIDDEN,
-      denied.text.slice(0, 400));
-    const errors = (denied.body && denied.body.errors) || [];
-    assert.ok(errors.join('\n').indexOf('admin:write') >= 0,
-      denied.text.slice(0, 400));
-  });
-  const agentSecret = crypto.randomBytes(24).toString('hex');
-  const agentToken = await admit(AGENT_CLIENT, agentSecret);
-  const recorded = await act('issueCredential', {
-    id: agentId, kind: 'oauth-client', ref: AGENT_CLIENT
-  });
-  assert.strictEqual(recorded.status, HttpStatus.OK,
-    recorded.text.slice(0, 400));
-  const asAgent = await act('create', {
-    owner: ALICE, sponsor: ALICE, purpose: 'own ' + STAMP
-  }, bearer(agentToken));
-  check('the agent\'s own credential is a bearer and is refused',
-    function () {
-      assert.notStrictEqual(agentToken, writer);
-      assert.ok(agentToken.length > 20, 'the access token');
-      assert.strictEqual(asAgent.status, HttpStatus.BAD_REQUEST,
-        asAgent.text.slice(0, 400));
-      says(asAgent, NOT_ADMIN);
-    });
-  const otherSecret = crypto.randomBytes(24).toString('hex');
-  const otherToken = await admit(OTHER_CLIENT, otherSecret);
-  const seen = await readAgent(otherToken);
-  check('another client\'s bearer can read the delegator\'s agent',
-    function () {
-      assert.notStrictEqual(otherToken, agentToken);
-      ownedByDelegator(seen);
-    });
-  for (let i = 0; i < ROWS.length; i += 1) {
-    const answer = await readAgent(writer);
-    const title = ROWS[i];
-    check('described, not on a route: ' + title, function () {
-      ownedByDelegator(answer);
-      assert.strictEqual(answer.body.agent.lifecycle, 'active');
-    });
-  }
-  assert.ok(checks >= 14, 'only ' + checks + ' checks ran');
-  log.info('sts_agent_approval: ' + checks + ' check(s) passed.');
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'agent approvals (#3028)',
+    overrides: { 'mail.transport': 'off' } });
+  const w = await exchangeKit.world(BASE);
+  const bobName = 'agp-bob-' + STAMP;
+  await registry.ensurePerson(BASE, bobName, w.password);
+  const alice = await portalSignin.signInToThePortal(BASE, w.username, null,
+    { password: w.password });
+  const bob = await portalSignin.signInToThePortal(BASE, bobName, null,
+    { password: w.password });
+  const agent = await approvedAgent(w, 'pay');
+  await askedAndSpent(w, alice, bob, agent);
+  await bound(w, alice, agent);
+  await stopped(w, alice, agent);
+  await notOffered(w);
+  await inTime(w, alice, bob, bobName);
+  await withPasskey(w, alice);
+  await audited(w, agent);
+  assert.ok(job.checks >= CHECKS, 'only ' + job.checks + ' checks ran');
+  await kit.admin(ROOT, '/realms/remove', { id: REALM });
+  log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');
 }
 
-async function cleanup() {
-  log.debug('Entering cleanup().');
-  if (realmMade) {
-    prefix = '';
-    const answer = await call('POST', '/admin-api/realms/remove',
-      { id: REALM });
-    log.info('removed the realm ' + REALM + ' (' + answer.status + ')');
-  }
-  log.debug('Leaving cleanup().');
-}
-
-async function run() {
-  log.debug('Entering run().');
-  try {
-    await main();
-  } catch (e) {
-    log.debug('Caught in run(): ' + ((e && e.message) || e));
-    log.error('FAILED after ' + checks + ' check(s): ' +
-      ((e && e.stack) || e));
-    try {
-      await cleanup();
-    } catch (clean) {
-      log.debug('Caught in run(): ' +
-        ((clean && clean.message) || clean));
-      // The failure above is the verdict. Cleanup is said and left.
-      log.warn('could not clean up: ' +
-        ((clean && clean.message) || clean));
-    }
-    log.debug('Leaving run(). Failed.');
-    process.exit(1);
-  }
-  try {
-    await cleanup();
-  } catch (e) {
-    log.debug('Caught in run(): ' + ((e && e.message) || e));
-    log.warn('could not clean up: ' + ((e && e.message) || e));
-  }
-  log.info('Test completed successfully.');
-  log.debug('Leaving run().');
-  process.exit(process.exitCode || 0);
-}
-
-run();
+main().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

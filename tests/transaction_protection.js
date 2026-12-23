@@ -26,7 +26,8 @@ function run(t) {
   const MARKED = {
     account: [
       'actOnDevices', 'actOnOpenPgp', 'actOnPublishedDid', 'actOnTokens',
-      'answerDeviceRequest', 'answerSignIn', 'answerSignInRequest',
+      'answerAgentApproval', 'answerDeviceRequest', 'answerSignIn',
+      'answerSignInRequest',
       'changeAppPasswords', 'changeCertificates', 'changeMfa',
       'changePassword', 'changeSigningKeys', 'connectAccount',
       'decideAccessRequest', 'enrolKey', 'issueSshCertificate',

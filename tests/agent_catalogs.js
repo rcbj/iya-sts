@@ -74,8 +74,15 @@ const AGENT = {
 };
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
+const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
+  sessionId: '4', subject: '5', approval: 'webauthn', paymentId: '6',
+  payee: '7', amount: '8', currency: 'EUR', scopes: ['9'],
+  audiences: ['10'], risk: 'LOW', answeredBy: '', at: '11',
+  expiresAt: '12' };
 const VIEWS = {
-  '/portal/agent-approvals': [LISTED, { kind: 'tasks', rows: [] }],
+  '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
+    rows: [TASK, Object.assign({}, TASK, { state: 'approved' })] },
+    { kind: 'tasks', rows: [] }],
   '/portal/agent-notifications': [Object.assign({}, LISTED,
     { kind: 'notices' }), { kind: 'notices', rows: [] }],
   '/portal/agent-hosts': [

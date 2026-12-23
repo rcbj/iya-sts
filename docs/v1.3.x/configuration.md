@@ -2693,6 +2693,9 @@ definition already lets them edit stays editable either way. See
 | Appconfig key | Environment variable | Default | Change while running? | What it does |
 |---|---|---|---|---|
 | `agents.requireAttestation` | `STS_AGENTS_REQUIRE_ATTESTATION` | `false` | yes | On, resolving a SPIFFE credential is refused unless that credential holds an unexpired attestWorkload digest. Off, the default, resolving that credential is unchanged. A read that fails is not treated as off. |
+| `agents.approvalLifetimeS` | `STS_AGENTS_APPROVAL_LIFETIME_S` | `3600` | yes | How long a transaction an agent asks a person to approve waits. After half of it, a request its first approver did not answer goes to the group behind them, when there is one. |
+| `agents.approvalAuthenticationAgeS` | `STS_AGENTS_APPROVAL_AUTHENTICATION_AGE_S` | `300` | yes | A person whose sign-in is older than this signs in again before they approve an agent's transaction. |
+| `agents.approvedTokenLifetimeS` | `STS_AGENTS_APPROVED_TOKEN_LIFETIME_S` | `300` | yes | The longest an access token issued on an approved transaction lives. No refresh token is issued beside it. |
 
 ### OID4VCI
 
