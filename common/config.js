@@ -9053,6 +9053,29 @@ const SETTINGS = [
                  'from this list is refused at registration and at ' +
                  'verification (STS-OPENPGP-0004). The default names ' +
                  'every one of these.' },
+  // #3148: a YubiKey's attestation of an OpenPGP key.
+  { key: 'openpgp.requireAttestation', group: 'OpenPGP',
+    label: 'Require a device attestation for OpenPGP keys',
+    env: 'STS_OPENPGP_REQUIRE_ATTESTATION', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'On, an OpenPGP key is registered only with a YubiKey ' +
+                 'attestation of every key of it that signs or is ' +
+                 'encrypted to (STS-OPENPGP-0047), so only a key generated ' +
+                 'on such a device can be registered. Off, the default, a ' +
+                 'key without one is registered with no hardware evidence; ' +
+                 'an attestation that is sent and does not verify is ' +
+                 'refused either way. A key already registered is not ' +
+                 'judged again.' },
+  { key: 'openpgp.attestationAnchors', group: 'OpenPGP',
+    label: 'OpenPGP attestation roots (PEM)',
+    env: 'STS_OPENPGP_ATTESTATION_ANCHORS', type: 'string', dflt: '',
+    maxLength: 262144, runtime: true,
+    description: 'The roots a YubiKey OpenPGP key attestation must chain ' +
+                 'to, as a PEM bundle. Empty uses the two Yubico publishes ' +
+                 '(Yubico OpenPGP Attestation CA, and Yubico Attestation ' +
+                 'Root 1 for firmware 5.7.4 and later), shipped in ' +
+                 'common/pki_openpgp_anchors.json and pinned there by ' +
+                 'SHA-256. A certificate here replaces the shipped roots.' },
   { key: 'openpgp.pqcOnly', group: 'OpenPGP',
     label: 'Register post-quantum keys only',
     env: 'STS_OPENPGP_PQC_ONLY', type: 'bool', dflt: false, runtime: true,
@@ -10984,6 +11007,19 @@ const SETTINGS = [
                  'row and the master are untouched; off in product mode it ' +
                  'is logged once (STS-PKI-0239) and drawn red on ' +
                  '/admin/pki/trust.' },
+  { key: 'pki.paranoidOpenpgpAttestation', group: 'PKI',
+    label: 'Paranoid: a YubiKey OpenPGP key attestation chain',
+    env: 'STS_PKI_PARANOID_OPENPGP_ATTESTATION', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'Use case `openpgp-attestation` (#3148): the attestation ' +
+                 'statements and the device\'s attestation certificate sent ' +
+                 'with an OpenPGP key. Paranoid asks the validity window at ' +
+                 'now, the path to openpgp.attestationAnchors and ' +
+                 'revocation where the chain names a list. Off, this use ' +
+                 'case alone runs the path check without the field checks, ' +
+                 'while every other row and the master are untouched; off ' +
+                 'in product mode it is logged once (STS-PKI-0239) and ' +
+                 'drawn red on /admin/pki/trust.' },
   { key: 'pki.paranoidPivCard', group: 'PKI',
     label: 'Paranoid: an outside PIV or CAC card mapped by card UUID',
     env: 'STS_PKI_PARANOID_PIV_CARD', type: 'bool',

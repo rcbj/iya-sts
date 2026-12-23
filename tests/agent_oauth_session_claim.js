@@ -11,13 +11,11 @@
 // projectTokenExchange, accessTokenUnsigned and introspectionAnswer
 // are the real methods. The session is the one the projection settled:
 // `agent_sessions.resolve()` decides it, and this door carries it.
-// hostForClient, evaluate and delegations.live are stubbed. The subject
-// token's sid stays the facts argument. STS-AGENT-0215 is not a success.
-// The stubs are restored.
+// hostForClient, evaluate and delegations.live are stubbed.
+// STS-AGENT-0215 is not a success. The stubs are restored.
 //
-// 1. The settled session is on the acceptance. The facts read still
-//    receives the subject token's sid. sub is not the session, and
-//    sid is not set from it. A planted body session id and
+// 1. The settled session is on the acceptance. sub is not the session,
+//    and sid is not set from it. A planted body session id and
 //    subject.session_id are not the claim.
 // 2. The access-token plan and introspection copy that id only when
 //    it is a non-empty string. Spaces are not trimmed. A blank, an
@@ -28,16 +26,17 @@
 // 4. No session settled omits sessionId. The four situation strings
 //    are still copied.
 // 5. A skip does not copy.
-// 6. Nor does a projection refusal or a facts refusal.
+// 6. Nor does a projection refusal.
 // 7. A session named where no agent is a party is refused.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+// The delegation's person is read in the directory.
+require('../ldap/ldap_server');
 const oauth2 = require('../oauth-oidc/oauth2');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
-const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
 const errorCodes = require('../common/error_codes');
 
@@ -67,7 +66,6 @@ const CLAIM_REL = 'claim-rel-oauth-session';
 const PAY = 'https://api.example/oauth-session';
 const EVIL = 'evil-host';
 const NO_HOST = 'STS-AGENT-0215';
-const FACTS_CODE = 'STS-AGENT-0153';
 const PROJECTION_CODE = 'STS-AGENT-0152';
 const SPACES = '   ';
 const SCOPE = 'read';
@@ -78,10 +76,8 @@ const CLIENT_SUB = 'urn:sts:client:' + CLIENT;
 const state = {
   applies: true,
   exchangeOk: true,
-  factsMode: 'low',
   settled: SETTLED,
   hostCalls: [],
-  factBodies: [],
   seenSession: '',
   evalHost: '',
   evalCalls: 0
@@ -182,10 +178,8 @@ function prepare(opts) {
   const asked = opts || {};
   state.applies = asked.applies !== false;
   state.exchangeOk = asked.exchangeOk !== false;
-  state.factsMode = asked.factsMode || 'low';
   state.settled = asked.settled === undefined ? SETTLED : asked.settled;
   state.hostCalls.length = 0;
-  state.factBodies.length = 0;
   state.seenSession = '';
   state.evalHost = '';
   state.evalCalls = 0;
@@ -293,22 +287,14 @@ function exchangeAnswer(input) {
   return answer;
 }
 
-function factsSeen(agentId, storeId, asked) {
-  log.debug('Entering factsSeen().');
-  const body = state.factBodies[0];
-  const yes = state.factBodies.length === 1 && !!body &&
-    body.subject === agentId &&
-    body.relationshipId === REL &&
-    body.sessionId === TOKEN_SID &&
-    body.sessionId !== storeId &&
-    body.sessionId !== PLANTED_BODY &&
-    body.sessionId !== PLANTED_SUBJECT &&
-    state.seenSession === (asked || '') &&
+function askedOnce(asked) {
+  log.debug('Entering askedOnce().');
+  const yes = state.seenSession === (asked || '') &&
     state.evalCalls === 1 &&
     state.evalHost === HOST &&
     state.hostCalls.length === 1 &&
     state.hostCalls[0] === CLIENT;
-  log.debug('Leaving factsSeen().');
+  log.debug('Leaving askedOnce().');
   return yes;
 }
 
@@ -325,7 +311,6 @@ function capture() {
   const saved = {
     hostForClient: hosts.hostForClient,
     evaluate: exchange.evaluate,
-    factsEvaluate: facts.evaluate,
     live: delegations.live
   };
   log.debug('Leaving capture().');
@@ -336,7 +321,6 @@ function restore(saved) {
   log.debug('Entering restore().');
   hosts.hostForClient = saved.hostForClient;
   exchange.evaluate = saved.evaluate;
-  facts.evaluate = saved.factsEvaluate;
   delegations.live = saved.live;
   log.debug('Leaving restore().');
 }
@@ -366,15 +350,6 @@ function install() {
       ok: true,
       relationship: { id: REL }
     };
-  };
-  facts.evaluate = function (body) {
-    state.factBodies.push(body);
-    if (state.factsMode === 'refuse') {
-      const refused = { ok: false, errors: ['no'] };
-      errorCodes.mark(refused, FACTS_CODE);
-      return refused;
-    }
-    return { ok: true, level: 'LOW' };
   };
   log.debug('Leaving install().');
 }
@@ -453,16 +428,14 @@ function oneLive(t, server, liveId) {
   const result = passed.result;
   t.check(passed.thrown === '' && success(result) &&
     isStore(result, liveId) && fourMatch(result) &&
-    factsSeen(LIVE_DN, liveId) && !foreign(result) &&
+    askedOnce() && !foreign(result) &&
     result.subject === SUBJECT && result.subject !== liveId,
-    '1. the live session is the acceptance, and the facts read ' +
-      'still receives the subject token sid',
+    '1. the live session is the acceptance',
     detail({
       thrown: passed.thrown,
       sessionId: result && result.sessionId,
       id: liveId,
       seen: state.seenSession,
-      facts: state.factBodies[0],
       code: result && result.code
     }));
   log.debug('Leaving oneLive().');
@@ -582,7 +555,7 @@ function named(t, server) {
   const result = passed.result;
   t.check(passed.thrown === '' && success(result) &&
     isStore(result, SETTLED) && !foreign(result) &&
-    factsSeen(LIVE_DN, SETTLED, NAMED),
+    askedOnce(NAMED),
     '3. the projection is asked about the named session, and what it ' +
       'settles is copied',
     detail({ thrown: passed.thrown, seen: state.seenSession,
@@ -604,14 +577,13 @@ function none(t, server) {
   t.check(passed.thrown === '' && success(result) &&
     !hasClaim(result, 'sessionId') && !hasClaim(result, 'sid') &&
     !hasClaim(result, 'sub') && fourMatch(result) &&
-    factsSeen(QUIET_DN, SETTLED) && !foreign(result) &&
+    askedOnce() && !foreign(result) &&
     result.subject === SUBJECT,
     '4. no session settled omits sessionId, and the four strings ' +
       'are still copied',
     detail({
       thrown: passed.thrown,
       sessionId: result && result.sessionId,
-      facts: state.factBodies[0] && state.factBodies[0].sessionId,
       code: result && result.code
     }));
   log.debug('Leaving none().');
@@ -627,7 +599,6 @@ function skipped(t, server, liveId) {
     detail(result) === '{"skip":true}' &&
     fourAbsent(result) && !hasClaim(result, 'sessionId') &&
     !hasClaim(result, 'sid') && state.seenSession === '' &&
-    state.factBodies.length === 0 &&
     !leaks(result, liveId) &&
     !foreign(result),
     '5. a skip does not copy the execution session',
@@ -650,7 +621,6 @@ function projectionRefused(t, server, liveId) {
     result.code === PROJECTION_CODE && result.code !== NO_HOST &&
     result.sentence === 'held' && fourAbsent(result) &&
     !hasClaim(result, 'sessionId') && !hasClaim(result, 'scope') &&
-    state.factBodies.length === 0 &&
     state.seenSession === '' &&
     !leaks(result, liveId) && !foreign(result),
     '6. a projection refusal does not copy',
@@ -659,28 +629,6 @@ function projectionRefused(t, server, liveId) {
       result: result
     }));
   log.debug('Leaving projectionRefused().');
-}
-
-function factsRefused(t, server, liveId) {
-  log.debug('Entering factsRefused().');
-  t.log.info('=== 6. a facts refusal ===');
-  prepare({ factsMode: 'refuse' });
-  const passed = project(server);
-  const result = passed.result;
-  t.check(passed.thrown === '' && result &&
-    result.skip === false && result.refused === true &&
-    result.code === FACTS_CODE && result.code !== NO_HOST &&
-    result.sentence === 'no' && fourAbsent(result) &&
-    !hasClaim(result, 'sessionId') && !hasClaim(result, 'scope') &&
-    factsSeen(LIVE_DN, liveId) &&
-    !leaks(result, liveId) && !foreign(result),
-    '6. a facts refusal does not copy',
-    detail({
-      thrown: passed.thrown,
-      result: result,
-      facts: state.factBodies.length
-    }));
-  log.debug('Leaving factsRefused().');
 }
 
 function run(t) {
@@ -700,16 +648,14 @@ function run(t) {
     none(t, server);
     skipped(t, server, SETTLED);
     projectionRefused(t, server, SETTLED);
-    factsRefused(t, server, SETTLED);
     payloadOf(t, server, SETTLED);
   } finally {
     restore(saved);
   }
   t.check(hosts.hostForClient === saved.hostForClient &&
     exchange.evaluate === saved.evaluate &&
-    facts.evaluate === saved.factsEvaluate &&
     delegations.live === saved.live,
-    'hostForClient, the projection, the facts and the relationship ' +
+    'hostForClient, the projection and the relationship ' +
       'are restored',
     'restored');
   log.debug('Leaving run().');

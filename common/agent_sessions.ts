@@ -47,6 +47,7 @@ import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import stsCrypto = require('./crypto');
 import AgentStore = require('./agent_store');
+import writeScope = require('../persistence/write_scope');
 import RevokingWrites = require('./revoking_writes');
 
 const NAME_AGENT = 'Name the agent.';
@@ -593,6 +594,7 @@ class AgentSessions {
       one.endReason = one.endReason || reason;
     }) as SessionRow;
     this.deps.correlation().append(id, 'end', row.endReason);
+    require('./agent_metrics').record('sessionsEnded', row.agentId, id);
     if (reason !== 'terminated') {
       this.audited('agent.session.terminated', row,
         'An execution session ended: ' + reason + '.');
@@ -779,6 +781,7 @@ class AgentSessions {
       endReason: ''
     };
     store.put(row.id, row);
+    require('./agent_metrics').record('sessionsStarted', agentId);
     this.correlate(row, chain);
     const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.open().");
@@ -859,6 +862,33 @@ class AgentSessions {
     }
     const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.get().");
+    return out;
+  }
+
+  /**
+   * A session as it is stored, for the policy (`agent_question.ts`): it says
+   * what happened to it and not whether it is live.
+   *
+   * @param id - the session id
+   * @param rows - its delegation's chain, the leaf first
+   * @returns whose it is, when it expires, and `open`, `ended`, or
+   *   `suspended` where its delegation was suspended since; or null
+   */
+  stored(id: string, rows: Json[]): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.stored().");
+    const row = store.get(this.text(id));
+    const mark = row ? rows.map(function (one): string {
+      const suspended = (one.history || []).filter((act: Json) =>
+        act.act === 'suspend').pop();
+      return suspended ? String(suspended.at) : '';
+    }).join(' ') : '';
+    const out = row ? { agent: 'agent:' + row.agentId,
+      delegationId: row.delegationId, audience: row.audience,
+      expiresAt: new Date(row.expiresAt).toISOString(),
+      state: row.endedAt ? 'ended'
+        : (row.mark === mark ? 'open' : 'suspended') } : null;
+    log.debug("Leaving AgentSessions.stored(). " + (out && out.state));
     return out;
   }
 
@@ -954,8 +984,13 @@ class AgentSessions {
         return { ok: true, session: one };
       }
     }
-    const opened = this.open({ agentId: agentId, delegationId: delegationId,
-                               audience: audience });
+    // The next request takes this session before this one has ended, so it is
+    // no part of this one's unit of work: rolled back with it, the session
+    // the other's token names would be gone. One with no token in it gives
+    // nobody anything.
+    const opened = writeScope.independent(() => this.open({
+      agentId: agentId, delegationId: delegationId, audience: audience })) as
+        SessionOk | Refused;
     if (opened.ok === true) {
       this.audited('agent.session.opened',
         store.get(opened.session.id) as SessionRow,

@@ -87,6 +87,18 @@ function make(store, clientId, name) {
   return made;
 }
 
+// A second host with a client another one has. A create is refused; two
+// nodes that each made one at the same moment leave this.
+function twin(store, clientId, name) {
+  log.debug('Entering twin().');
+  const made = make(store, 'for-a-moment', name);
+  store.deps.hosts.change(made.host.id, function (row) {
+    row.clientId = clientId;
+  });
+  log.debug('Leaving twin().');
+  return made;
+}
+
 function release(ids, id) {
   log.debug('Entering release().');
   let removed = false;
@@ -247,7 +259,7 @@ function indexChecks(t) {
     store.hostForClient(CLIENT) === id,
     'a second client id does not hide the first',
     store.hostForClient(CLIENT) + ' ' + store.hostForClient(OTHER));
-  const again = make(store, CLIENT, 'Two');
+  const again = twin(store, CLIENT, 'Two');
   const againId = again && again.host ? again.host.id : '';
   t.check(again && again.ok === true && againId !== id &&
     store.hostForClient(CLIENT) === '' &&
@@ -325,9 +337,10 @@ function oneHost(t, grants, trust, ids, seen) {
     '3. a SOAP hostId of evil is not the second argument',
     String(w.host));
   const report = id ? hosts.report(id) : null;
-  t.check(report && report.ok === true && report.host.live === 0 &&
-    report.host.unique === 0,
-    'passing the host opens no session',
+  t.check(report && report.ok === true && report.host.live === 1 &&
+    report.host.unique === 1,
+    'GNAP, whose client proved its key, opened one session, and WS-Trust, ' +
+      'where no credential is checked in development, opened none',
     JSON.stringify(report && report.host));
   if (id) {
     release(ids, id);
@@ -338,7 +351,7 @@ function oneHost(t, grants, trust, ids, seen) {
 function twoHosts(t, grants, trust, ids, seen) {
   log.debug('Entering twoHosts().');
   const first = make(hosts, CLIENT, 'Left');
-  const second = make(hosts, CLIENT, 'Right');
+  const second = twin(hosts, CLIENT, 'Right');
   const left = first && first.host ? first.host.id : '';
   const right = second && second.host ? second.host.id : '';
   if (left) {

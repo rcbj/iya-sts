@@ -22,6 +22,7 @@
 delete process.env.CONFIG_FILE;
 
 const holds = require('../common/agent_holds');
+const ownClaims = require('./tools/own_claims');
 const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'agent_holds',
@@ -326,6 +327,7 @@ async function raced(t) {
   log.debug('Entering raced().');
   const Store = holds.constructor;
   const told = [];
+  const own = ownClaims();
   const make = function (claims, rows) {
     const deps = baseDeps({ standing: standing,
       holds: rows || Store.localStore(),
@@ -335,9 +337,7 @@ async function raced(t) {
       notify: function (notice) {
         told.push(notice.actor);
       } });
-    if (claims) {
-      deps.claims = claims;
-    }
+    deps.claims = claims || own;
     return new Store(deps);
   };
   const store = make();
@@ -708,6 +708,7 @@ function baseDeps(extra) {
   log.debug('Entering baseDeps().');
   const deps = {
     holds: holds.constructor.localStore(),
+    claims: ownClaims(),
     log: log,
     errorCodes: errorCodes,
     realms: {

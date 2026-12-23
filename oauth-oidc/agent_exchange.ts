@@ -61,6 +61,7 @@
 
 import bunyan = require('bunyan');
 import agentProjection = require('../common/agent_projection');
+import agentIssuance = require('../common/agent_issuance');
 import agentCorrelation = require('../common/agent_correlation');
 
 const log = bunyan.createLogger({
@@ -71,6 +72,10 @@ const log = bunyan.createLogger({
 const URN_PREFIX = 'urn:uuid:';
 
 const CLIENT_URN = 'urn:sts:client:';
+
+/** A door as the policies name it. */
+const DOORS: Record<string, string> = Object.freeze({
+  'rfc8693': 'oauth', 'gnap': 'gnap', 'wstrust': 'ws-trust' });
 
 interface ActNode {
   sub: string;
@@ -114,8 +119,8 @@ interface Norm {
   priorSessionId: string;
   presentedKind: string;
   onBehalfOf: boolean;
-  workload: boolean;
-  requestedScope: unknown;
+  door: string;
+  grant: string;
   fakeAgent: boolean;
 }
 
@@ -126,61 +131,44 @@ interface Norm {
  */
 class AgentExchange {
   /**
-   * Projects one RFC 8693, GNAP or WS-Trust input.
+   * @param deps - who decides, for a test that has no registers
+   */
+  constructor(private readonly deps: { issue(wanted: object): Answer } = {
+    issue: agentIssuance.issue }) {
+  }
+
+  /**
+   * Has one RFC 8693, GNAP or WS-Trust request decided.
    *
    * A person, with no agent party, is not a projection. An agent
    * party without a relationship id is a refusal. The client id is
    * not the agent. The act chain is not the grant. A human token is
-   * refused at the tool. OnBehalfOf requires impersonation. A
-   * workload grant's scope is the intersection. An agent acceptance
-   * also passes the restriction hold: `hostId` is a host this process
-   * already accepted, not a field of `input`.
+   * refused at the tool. Everything else is `agent_issuance.ts`'s
+   * answer: `hostId` is a host this process already accepted, not a
+   * field of `input`.
    *
    * @param input - the door's request, or the normalized fields
    * @param hostId - the accepted host id, or omitted
-   * @returns the projection's result, plus the situation
+   * @returns what may be issued or the refusal, plus the situation
    */
   evaluate(input: unknown, hostId?: unknown): Answer {
     log.debug("Entering AgentExchange.evaluate().");
     const norm = this.normalize(input);
-    const presented = this.presented(norm);
-    if (presented) {
-      const out = this.release(presented, norm, hostId);
-      log.debug("Leaving AgentExchange.evaluate(). Tool.");
-      return out;
-    }
     const presenter = this.presenterOf(norm);
-    const chain = this.chainRefusal(norm, presenter);
-    if (chain) {
-      const out = this.release(chain, norm, hostId);
-      log.debug("Leaving AgentExchange.evaluate(). Chain.");
-      return out;
-    }
-    const behalf = this.behalf(norm, presenter);
-    if (behalf) {
-      const out = this.release(behalf, norm, hostId);
-      log.debug("Leaving AgentExchange.evaluate(). OnBehalfOf.");
-      return out;
-    }
-    const workload = this.workload(norm, presenter, hostId);
-    if (workload) {
-      const out = this.release(workload, norm, hostId);
-      log.debug("Leaving AgentExchange.evaluate(). Workload.");
-      return out;
-    }
-    if (!presenter) {
-      const open = this.release(this.withoutAgent(norm), norm, hostId);
-      log.debug("Leaving AgentExchange.evaluate(). No agent.");
-      return open;
+    const refused = this.presented(norm) ||
+      this.chainRefusal(norm, presenter);
+    if (refused || !presenter) {
+      log.debug("Leaving AgentExchange.evaluate(). No presenter.");
+      return refused || this.withoutAgent(norm);
     }
     const bound = this.note(this.bind(norm, presenter, hostId), norm,
       presenter);
-    if (bound.ok === true && bound.applies === true) {
+    if (bound.ok === true) {
       agentCorrelation.append(bound.sessionId, 'workload', hostId);
       agentCorrelation.follow((this.record(norm.relationship) ||
         {}).presentedSession, bound.sessionId);
     }
-    log.debug("Leaving AgentExchange.evaluate().");
+    log.debug("Leaving AgentExchange.evaluate(). " + bound.ok);
     return bound;
   }
 
@@ -238,73 +226,6 @@ class AgentExchange {
   }
 
   /**
-   * The hold and the lifecycle gate on a would-be agent issuance.
-   *
-   * A refusal, and a call that names no agent, are returned as the
-   * projection decided them. Only an acceptance that names an agent
-   * is checked. A workload grant with no presenter is not an agent
-   * party, so a missing host does not refuse it.
-   *
-   * @param answer - the projection's result
-   * @param norm - the normalized input
-   * @param hostId - the accepted host id, or not one
-   * @returns the projection, or the hold refusal
-   */
-  private release(answer: Answer, norm: Norm, hostId: unknown): Answer {
-    log.debug("Entering AgentExchange.release().");
-    let out = answer;
-    if (answer && answer.ok === true && answer.applies === true) {
-      const presenter = this.presenterOf(norm);
-      if (presenter) {
-        // The lifecycle is after the hold, and both must pass. It is read
-        // here because every protocol's projection leaves through here.
-        const held = this.gate(presenter, norm, hostId);
-        if (held) {
-          out = this.note(held, norm, presenter);
-        }
-      }
-    }
-    log.debug("Leaving AgentExchange.release().");
-    return out;
-  }
-
-  /**
-   * The hold, then the lifecycle. Both must pass.
-   *
-   * @param presenter - the agent
-   * @param norm - the normalized input
-   * @param hostId - the accepted host id, or not one
-   * @returns the refusal, or null
-   */
-  private gate(presenter: string, norm: Norm,
-      hostId: unknown): Answer | null {
-    log.debug("Entering AgentExchange.gate().");
-    const out = this.holdOf(presenter, norm, hostId) ||
-      require('../common/agents').issuanceRefusal(presenter,
-        norm.relationship) as Answer | null;
-    log.debug("Leaving AgentExchange.gate(). " + !out);
-    return out;
-  }
-
-  /**
-   * The restriction hold (`agent_renewal.ts`, `hold()`), on the person at
-   * the root of the relationship's chain.
-   *
-   * @param agentId - the agent party
-   * @param norm - the normalized input
-   * @param hostId - the accepted host id, or not one
-   * @returns the refusal, or null
-   */
-  private holdOf(agentId: string, norm: Norm,
-      hostId: unknown): Answer | null {
-    log.debug("Entering AgentExchange.holdOf().");
-    const refused = require('./agent_renewal').hold(agentId,
-      this.relId(norm.relationship), hostId) as Answer | null;
-    log.debug("Leaving AgentExchange.holdOf().");
-    return refused;
-  }
-
-  /**
    * A human token at the tool, or null when this call is not one.
    *
    * Any other presented kind is left to the projection of the
@@ -358,98 +279,6 @@ class AgentExchange {
   }
 
   /**
-   * OnBehalfOf when this call is one and the relationship does not
-   * allow it. ActAs is not this check.
-   *
-   * A relationship that includes impersonation returns null, and the
-   * caller still projects the intersection. A missing relationship
-   * is the projection's refusal. OnBehalfOf of a person, with no
-   * agent party, is not this check.
-   *
-   * @param norm - the normalized input
-   * @param presenter - the agent, when one was named
-   * @returns the refusal, or null
-   */
-  private behalf(norm: Norm, presenter: string): Answer | null {
-    log.debug("Entering AgentExchange.behalf().");
-    let out: Answer | null = null;
-    if (norm.onBehalfOf && this.agentClaim(norm, presenter)) {
-      const decided = agentProjection.onBehalfOf({
-        relationship: norm.relationship
-      }) as Answer;
-      if (!decided.ok) {
-        out = this.note(decided, norm, presenter);
-      }
-    }
-    log.debug("Leaving AgentExchange.behalf().");
-    return out;
-  }
-
-  /**
-   * The workload grant, or null when this call is not one.
-   *
-   * The scope on a success is the projection's intersection. A wider
-   * request is not copied out. A client id in the agent slot is not
-   * issued that scope. When the call also names a session, an
-   * audience or an exchange, the same accept that the other doors use
-   * binds those three, so a later door refuses a substitution.
-   *
-   * @param norm - the normalized input
-   * @param presenter - the agent, when one was named
-   * @param hostId - the accepted host id, or not one
-   * @returns the projection's scope result, or null
-   */
-  private workload(norm: Norm, presenter: string,
-      hostId: unknown): Answer | null {
-    log.debug("Entering AgentExchange.workload().");
-    if (!norm.workload) {
-      log.debug("Leaving AgentExchange.workload(). No.");
-      return null;
-    }
-    if (!this.agentClaim(norm, presenter)) {
-      const bareCall = !norm.clientId && !norm.agentId &&
-        !norm.subject && !norm.actorSub && !norm.chain;
-      if (!bareCall) {
-        log.debug("Leaving AgentExchange.workload(). Not a grant.");
-        return null;
-      }
-      const bare = agentProjection.workloadGrant({
-        relationship: norm.relationship,
-        requestedScope: norm.requestedScope
-      }) as Answer;
-      const noted = this.note(bare, norm, '');
-      log.debug("Leaving AgentExchange.workload(). Scope only.");
-      return noted;
-    }
-    const granted = agentProjection.workloadGrant({
-      relationship: norm.relationship,
-      requestedScope: norm.requestedScope
-    }) as Answer;
-    if (!granted.ok) {
-      const noted = this.note(granted, norm, presenter);
-      log.debug("Leaving AgentExchange.workload(). Refused.");
-      return noted;
-    }
-    if (!presenter) {
-      const noted = this.miss(norm);
-      log.debug("Leaving AgentExchange.workload(). Not an agent.");
-      return noted;
-    }
-    if (norm.sessionId || norm.audience || norm.exchangeId) {
-      const bound = this.bind(norm, presenter, hostId);
-      if (!bound.ok) {
-        const noted = this.note(bound, norm, presenter);
-        log.debug("Leaving AgentExchange.workload(). Bound.");
-        return noted;
-      }
-      granted.sessionId = bound.sessionId;
-    }
-    const noted = this.note(granted, norm, presenter);
-    log.debug("Leaving AgentExchange.workload().");
-    return noted;
-  }
-
-  /**
    * A call that named no agent outside a chain. No agent party is
    * not a refusal: today's delegation continues. A client id offered
    * as the agent, or an agent id that is also the client id, is a
@@ -491,22 +320,25 @@ class AgentExchange {
   }
 
   /**
-   * The projection's accept, with the relationship omitted when it
-   * has no id. A missing id is the same refusal as a missing
-   * relationship. The presenter is the agent, never the client id.
+   * The request decided, and its subject token bound to it. A relationship
+   * with no id is none. The presenter is the agent, never the client id.
    *
    * @param norm - the normalized input
    * @param presenter - the agent id
    * @param hostId - the accepted host id, or not one
-   * @returns the projection's result
+   * @returns the answer
    */
   private bind(norm: Norm, presenter: string, hostId: unknown): Answer {
     log.debug("Entering AgentExchange.bind().");
     const self = this;
-    let relationship: unknown;
-    if (this.relId(norm.relationship)) {
-      relationship = norm.relationship;
-    }
+    const id = this.relId(norm.relationship);
+    const host = this.text(hostId);
+    const asked = norm.requested;
+    const list = function (value: unknown): string[] {
+      return ([] as unknown[]).concat(value || []).map((one) =>
+        self.text(one)).filter(Boolean);
+    };
+    const audiences = list(asked.audiences);
     const out = agentProjection.accept({
       exchangeId: norm.exchangeId,
       expiresAt: norm.expiresAt,
@@ -514,13 +346,26 @@ class AgentExchange {
       sessionId: norm.sessionId,
       priorSessionId: norm.priorSessionId,
       audience: norm.audience,
-      relationship: relationship,
-      requested: norm.requested,
-      gate: function (): Answer | null {
-        return self.gate(presenter, norm, hostId);
+      relationship: id ? norm.relationship : undefined,
+      issue: function (at: object): Answer {
+        return self.deps.issue(Object.assign({ agentId: presenter,
+          relationshipId: id, audience: norm.audience, door: norm.door,
+          grant: norm.grant, clientIds: norm.clientId ? [norm.clientId] : [],
+          hostIds: host ? [host] : [],
+          // An RST has no transaction to approve.
+          settles: norm.door !== 'ws-trust',
+          semantics: norm.onBehalfOf ? ['impersonation'] : [],
+          scopes: list(asked.scopes),
+          resources: list(asked.resources) },
+        // A location is on either list, and one that is not delegated is
+        // left out: the session is for the first that is.
+        norm.door === 'gnap' && audiences.length
+          ? { audience: '', targets: audiences }
+          : { audiences: audiences.length ? audiences : [norm.audience] },
+        at));
       }
     }) as Answer;
-    log.debug("Leaving AgentExchange.bind().");
+    log.debug("Leaving AgentExchange.bind(). " + out.ok);
     return out;
   }
 
@@ -541,8 +386,7 @@ class AgentExchange {
       agentId: '',
       sessionId: norm.sessionId,
       audience: norm.audience,
-      relationship: norm.relationship,
-      requested: norm.requested
+      relationship: norm.relationship
     }) as Answer;
     const out = this.note(refused, norm, '');
     log.debug("Leaving AgentExchange.miss().");
@@ -582,16 +426,6 @@ class AgentExchange {
    */
   private note(answer: Answer, norm: Norm, presenter: string): Answer {
     log.debug("Entering AgentExchange.note().");
-    if (!presenter && norm.workload && answer.ok) {
-      answer.applies = true;
-      answer.situation = 'workload';
-      answer.subject = norm.subject || null;
-      answer.actor = null;
-      answer.relationshipId = this.relId(norm.relationship) || null;
-      answer.sessionId = norm.sessionId || null;
-      log.debug("Leaving AgentExchange.note(). Workload.");
-      return answer;
-    }
     const situation = presenter ? this.situationOf(norm, presenter)
       : 'person';
     answer.situation = situation;
@@ -746,13 +580,6 @@ class AgentExchange {
     const audience = this.audienceOf(body);
     const scopes = this.scopesOf(body);
     const requested = this.requestedOf(body, scopes, audience);
-    const grant = this.text(body.grant_type).toLowerCase();
-    const wag = protocol === 'wag' || protocol === 'workload' ||
-      grant.indexOf('wag') >= 0;
-    let requestedScope: unknown = body.requestedScope;
-    if (requestedScope === undefined && wag && scopes.length) {
-      requestedScope = scopes.join(' ');
-    }
     const norm: Norm = {
       clientId: clientId,
       agentId: agentId,
@@ -769,9 +596,10 @@ class AgentExchange {
       expiresAt: body.expiresAt,
       priorSessionId: this.text(body.priorSessionId),
       presentedKind: this.text(body.presentedKind),
-      onBehalfOf: this.onBehalf(body, protocol),
-      workload: wag || requestedScope !== undefined,
-      requestedScope: requestedScope,
+      onBehalfOf: this.onBehalf(body, protocol) ||
+        body.semantics === 'impersonation',
+      door: DOORS[protocol] || protocol,
+      grant: this.text(body.grant_type),
       fakeAgent: agentId !== '' &&
         (agentId === clientId || !this.isAgent(agentId))
     };
@@ -1078,7 +906,7 @@ class AgentExchange {
    * token's access is the ask only when the request did not send one.
    *
    * @param body - the caller's object
-   * @returns the actions and the locations
+   * @returns the actions and reference strings, and the locations
    */
   private gnapAccess(body: Record<string, unknown>):
       { scopes: string[]; audiences: string[] } {
@@ -1092,35 +920,9 @@ class AgentExchange {
         list = existing.access;
       }
     }
-    const scopes: string[] = [];
-    const audiences: string[] = [];
-    let i = 0;
-    while (i < list.length) {
-      const item = this.record(list[i]) || {};
-      this.addAll(scopes, this.scopeList(item.actions));
-      this.addAll(audiences, this.scopeList(item.locations));
-      i += 1;
-    }
+    const rights = require('./agent_renewal').rights(list);
     log.debug("Leaving AgentExchange.gnapAccess().");
-    return { scopes: scopes, audiences: audiences };
-  }
-
-  /**
-   * Appends the strings of `extra` that `into` does not already hold.
-   *
-   * @param into - the list being built
-   * @param extra - the new strings
-   */
-  private addAll(into: string[], extra: string[]): void {
-    log.debug("Entering AgentExchange.addAll().");
-    let i = 0;
-    while (i < extra.length) {
-      if (into.indexOf(extra[i]) < 0) {
-        into.push(extra[i]);
-      }
-      i += 1;
-    }
-    log.debug("Leaving AgentExchange.addAll().");
+    return { scopes: rights.scopes, audiences: rights.targets };
   }
 
   /**

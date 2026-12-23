@@ -117,12 +117,11 @@ async function correlationCases(t, node) {
   const correlation = require('../common/agent_correlation');
   correlation.record({ correlationId: 'session-1', person: 'alice' });
   await node.minted.flush();
-  const before = node.stored(CORRELATION, 'session-1');
   correlation.append('session-1', 'issuance', 'jti-here');
-  node.write(CORRELATION, 'session-1', Object.assign({}, before, {
-    events: [{ at: Date.now(), kind: 'issuance', ref: 'jti-there' }] }));
+  node.write(CORRELATION, 'there-1', { id: 'session-1', at: Date.now(),
+    event: { kind: 'issuance', ref: 'jti-there' } });
   await node.minted.flush();
-  await node.arrives(CORRELATION, 'session-1');
+  await node.arrives(CORRELATION, 'there-1');
   const held = correlation.retrieve('session-1');
   t.check(held.ok && held.record.person === 'alice' &&
           held.events.length === 2,

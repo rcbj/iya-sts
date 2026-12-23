@@ -586,7 +586,13 @@ class PortalAgentDelegations {
         query: ModelZod.query('account', 'getOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
           return self.asPerson(ctx, res, caller, function (me): unknown {
-            const row = self.mine(me, String(input.query.id || '').trim());
+            const id = String((input && input.query &&
+              input.query.id) || '').trim();
+            if (!id) {
+              return ctx.json(res, HttpStatus.OK, { kind: 'delegation',
+                delegation: null, onward: [], onwardMore: false });
+            }
+            const row = self.mine(me, id);
             return row ? ctx.json(res, 200, self.oneFor(row)) :
               ctx.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0411',
                 NO_DELEGATION);

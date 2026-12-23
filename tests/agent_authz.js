@@ -6,120 +6,445 @@
 // File: agent_authz.js
 //
 // ===========================================================================
-// AN AGENT'S ACTION: THE DELEGATION, THEN THE POLICY (#3028, section 10).
+// THE TWO POLICIES ABOUT AN AGENT, RULE BY RULE (#3028).
 //
-// The real `xacml/agent_authorization.ts` over a policy that permits, or
-// refuses, everything. So what is held here is what no policy can change:
+// The real `xacml/agent_verdicts.ts`, boundary policy and engine, over facts
+// written here. The realm's policy permits, or refuses, as told.
 //
-//   1. the delegation has to name the operation and the resource, exactly
-//   2. a capability is not a permission, and neither is a gateway's word
-//   3. every fact a decision needs is needed: without one, a policy that
-//      permits everything is not even asked
-//   4. a policy's refusal is the answer, with its code and its document
+//   1. one set of facts every rule passes, and for each rule one change that
+//      only it refuses, with its code; no rule is without a row
+//   2. each value on its own: what is covered is kept and the rest is not
+//   3. what is covered: a value whole, an address beneath a listed one at a
+//      path boundary, and nothing by a list that is empty
+//   4. every fact a rule reads is needed: without one the answer is no
+//   5. a realm policy's refusal is the answer, with its code, and one that
+//      a door names is asked as well
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
-const authorization = require('../xacml/agent_authorization');
+const verdicts = require('../xacml/agent_verdicts');
+const boundary = require('../xacml/agent_boundary');
+const functions = require('../xacml/xacml_functions');
 
 const log = require('bunyan').createLogger({ name: 'agent_authz',
   level: process.env.LOG_LEVEL || 'info' });
 
 const POLICY = { name: 'p', id: 'urn:p', revision: 3, digest: 'd' };
+const LATER = '2099-01-01T00:00:00.000Z';
+const LONG_AGO = '2001-01-01T00:00:00.000Z';
+const API = 'https://archive.example/v1';
+const LISTS = Object.freeze({ scopes: ['openid', 'archive'],
+  audiences: [API], resources: [API], operations: ['read', 'sign'] });
+const A = boundary.ACTION;
 
-const FACTS = Object.freeze({
-  agentId: 'urn:uuid:11111111-2222-4333-8444-555555555555',
-  operation: 'read', resource: 'https://payroll.example/api',
-  owner: 'uid=alice', sponsor: 'uid=bob', lifecycle: 'active',
-  capabilities: ['payroll.pay'], workloads: [], relationshipId: 'rel-1',
-  delegator: 'uid=alice', principal: 'uid=alice', depth: 1,
-  sessionId: 'session-1', hostIds: ['host-1'], risk: 'LOW',
-  approval: 'not-required' });
-
-const NAMES = Object.freeze({ id: 'rel-1', operations: ['read'],
-                              resources: ['https://payroll.example/api'] });
-
-function decider(answer) {
-  log.debug('Entering decider().');
-  const asked = [];
-  const out = new authorization.AgentAuthorization({ log: log, policy: {
-    judge: function (facts) {
-      asked.push(facts);
-      return Object.assign({ permit: true, code: '', why: 'yes',
-                             policy: POLICY }, answer || {});
-    } } });
-  log.debug('Leaving decider().');
-  return { decide: function (relationship, facts) {
-    return out.decide(relationship, Object.assign({}, FACTS, facts || {}));
-  }, asked: asked };
+function link(id, from, to, over) {
+  log.debug('Entering link(). ' + id);
+  log.debug('Leaving link().');
+  return Object.assign({ id: id, status: 'active', expiresAt: LATER,
+    notBefore: '', depth: 1, approval: 'none', from: from, to: to,
+    operationsListed: true, delegates: [] }, LISTS, over || {});
 }
 
-function refused(t, d, relationship, facts, code, what) {
+// A person's delegation to one agent and that agent's to a second one, which
+// is the one that asks.
+function facts(change) {
+  log.debug('Entering facts().');
+  const out = {
+    agentId: 'urn:uuid:b', actor: 'agent:b', owner: 'uid=alice',
+    sponsor: 'uid=bob', lifecycle: 'active', capabilities: ['sign'],
+    workloads: [], basis: 'delegation', door: 'test', grant: '',
+    relationshipId: 'child', delegator: 'urn:uuid:a',
+    principal: 'uid=alice', principalKind: 'person', depth: 2,
+    chain: [link('child', 'agent:a', 'agent:b'),
+      link('root', 'person:alice', 'agent:a',
+           { depth: 2, delegates: ['agent:b'] })],
+    holders: [], parties: ['agent:b', 'agent:a'], standing: ['stands'],
+    sponsors: ['enabled'], lifecycles: ['active', 'restricted'], hostIds: ['h'],
+    hostCount: 1,
+    holds: 0, attestation: 'fresh', attestationRequired: true, risk: 'LOW',
+    compromised: false, clientAgents: ['agent:b'], sessionId: 's',
+    session: { agent: 'agent:b', delegationId: 'child', audience: API,
+               expiresAt: LATER, state: 'open' },
+    audience: API, semantics: ['delegation'],
+    allowedSemantics: ['delegation'], approval: 'not-required',
+    approvalKind: 'none', approvedFor: null };
+  if (change) {
+    change(out);
+  }
+  if (!out.holders.length) {
+    out.holders = out.chain.concat([Object.assign({ id: 'held' }, LISTS,
+                                                  out.held || {})]);
+  }
+  delete out.held;
+  log.debug('Leaving facts().');
+  return out;
+}
+
+function decider(answers, more) {
+  log.debug('Entering decider().');
+  const asked = [];
+  const out = new verdicts.AgentVerdicts(Object.assign(
+    verdicts.AgentVerdicts.defaultDeps(), { policy: {
+      POLICY_NAME: 'agent-authorization',
+      load: function (name) {
+        return { name: name, ref: POLICY };
+      },
+      judgeWith: function (loaded, about) {
+        asked.push(Object.assign({ policy: loaded.name }, about));
+        return Object.assign({ permit: true, code: '', why: 'yes',
+          policy: POLICY }, (answers || {})[loaded.name] || {});
+      } } }, more || {}));
+  log.debug('Leaving decider().');
+  return { asked: asked, ask: function (action, change, questions, more) {
+    return out.ask({ action: action, policies: more,
+      about: { ok: true, facts: facts(change) },
+      questions: questions || [{ operation: 'read', resource: API }] });
+  } };
+}
+
+// For each rule: the action, the change to the facts, the code, and the
+// questions where they are not the usual one.
+const RULES = Object.freeze({
+  'undelegated': [A.USE, (f) => {
+    f.basis = 'nothing';
+  }, '0395'],
+  'cycle': [A.ISSUE, (f) => {
+    f.parties.push('agent:b');
+  }, '0075'],
+  'direction': [A.ISSUE, (f) => {
+    f.chain[0].from = 'agent:c';
+  }, '0072'],
+  'expired': [A.ISSUE, (f) => {
+    f.chain[1].expiresAt = LONG_AGO;
+  }, '0077'],
+  'no-expiry': [A.ISSUE, (f) => {
+    f.chain[0].expiresAt = '';
+  }, '0078'],
+  'not-live': [A.ISSUE, (f) => {
+    f.chain[1].status = 'suspended';
+  }, '0072'],
+  'depth': [A.ISSUE, (f) => {
+    f.chain[1].depth = 1;
+  }, '0074'],
+  'named': [A.ISSUE, (f) => {
+    f.chain[1].delegates = ['agent:c'];
+  }, '0076'],
+  'approval-unknown': [A.ISSUE, (f) => {
+    f.chain[1].approval = 'a word nobody knows';
+  }, '0073'],
+  'no-operations': [A.USE, (f) => {
+    f.chain[1].operationsListed = false;
+  }, '0420'],
+  'sponsor': [A.ISSUE, (f) => {
+    f.sponsors = ['enabled', 'disabled'];
+  }, '0419'],
+  'not-person': [A.ISSUE, (f) => {
+    f.grant = 'id-jag';
+  }, '0288'],
+  'widened': [A.ISSUE, (f) => {
+    f.chain[1].operations = ['read'];
+  }, '0073'],
+  'standing': [A.ISSUE, (f) => {
+    f.standing = ['gone'];
+  }, '0331'],
+  'scope-lost': [A.ISSUE, (f) => {
+    f.held = { scopes: [] };
+  }, '0079'],
+  'target-lost': [A.ISSUE, (f) => {
+    f.held = { audiences: [] };
+  }, '0416'],
+  'not-held': [A.REDELEGATE, (f) => {
+    f.held = { scopes: ['openid'] };
+  }, '0079', [{ scope: 'archive' }]],
+  'not-delegate': [A.ISSUE, (f) => {
+    f.actor = 'agent:c';
+  }, '0107'],
+  'other-client': [A.ISSUE, (f) => {
+    f.clientAgents = ['agent:b', 'agent:c'];
+  }, '0352'],
+  'uncovered': [A.ISSUE, null, '0106', [{ scope: 'email' }]],
+  'semantics': [A.ISSUE, (f) => {
+    f.semantics = ['impersonation'];
+  }, '0112'],
+  'no-principal': [A.ISSUE, (f) => {
+    f.principal = '';
+  }, '0397'],
+  'no-host': [A.ISSUE, (f) => {
+    f.hostCount = 0;
+  }, '0215'],
+  'held': [A.USE, (f) => {
+    f.holds = 1;
+  }, '0223'],
+  'lifecycle': [A.ISSUE, (f) => {
+    f.lifecycles = ['active', 'suspended'];
+  }, '0302'],
+  'attestation': [A.ISSUE, (f) => {
+    f.attestation = 'none';
+  }, '0372'],
+  'session-other': [A.ISSUE, (f) => {
+    f.session.agent = 'agent:a';
+  }, '0394'],
+  'session-ended': [A.ISSUE, (f) => {
+    f.session.state = 'ended';
+  }, '0092'],
+  'no-session': [A.ACT, (f) => {
+    f.session = null;
+  }, '0441'],
+  'compromised': [A.USE, (f) => {
+    f.compromised = true;
+  }, '0417'],
+  // An absent owner is what it refuses, and that is a fact not known.
+  'answerable': [A.ACT, (f) => {
+    f.owner = '';
+  }, '0123', null, 'unknown'],
+  'approval': [A.ISSUE, (f) => {
+    f.approvalKind = 'ciba';
+    f.approval = 'required';
+  }, '0353']
+});
+
+function refused(t, got, code, reason, what) {
   log.debug('Entering refused(). ' + code);
-  const before = d.asked.length;
-  const got = d.decide(relationship, facts);
-  t.check(got.permit === false && got.code === code && !!got.why &&
-    got.policy.id === '' && d.asked.length === before,
+  t.check(got.ok === false && !got.kept.length && !!got.refused.why &&
+    got.refused.code === 'STS-AGENT-' + code &&
+    (!reason || got.refused.reason === reason),
   what + ' (' + code + ')', JSON.stringify(got));
   log.debug('Leaving refused().');
+}
+
+function eachRule(t, d) {
+  log.debug('Entering eachRule().');
+  t.log.info('=== 1. each rule ===');
+  [A.OPEN_SESSION, A.ISSUE, A.RENEW, A.USE, A.ACT].forEach(function (action) {
+    const yes = d.ask(action);
+    t.check(yes.ok === true && yes.kept.length === 1 &&
+      yes.policy === POLICY, '1. ' + action + ' passes every rule',
+    JSON.stringify(yes));
+  });
+  const named = boundary.build().rules.map(function (rule) {
+    return rule.id.split(':').pop();
+  }).filter(function (name) {
+    return name !== 'delegated';
+  });
+  t.equal(Object.keys(RULES).sort().join(), named.slice().sort().join(),
+    '1. every rule of the boundary has a row here');
+  // By the rows and not by the policy: a rule that is gone is asked too.
+  Object.keys(RULES).forEach(function (name) {
+    const row = RULES[name];
+    const before = d.asked.length;
+    refused(t, d.ask(row[0], row[1], row[3]), row[2], row[4] || name,
+      '1. ' + name);
+    t.equal(d.asked.length, before, '1. ' + name + ': the realm\'s policy ' +
+      'is not asked');
+  });
+  log.debug('Leaving eachRule().');
+}
+
+// The comparison, against the standard functions that say the same thing.
+function begun(t) {
+  log.debug('Entering begun().');
+  t.log.info('=== 1d. the comparison ===');
+  const F1 = 'urn:oasis:names:tc:xacml:1.0:function:';
+  const type = 'http://www.w3.org/2001/XMLSchema#string';
+  const bag = (values) => ({ type: type, values: values });
+  const definition = functions.lookup(functions.NOT_BEGUN);
+  const left = (asked, passed) => functions.invoke(definition,
+    [bag(asked), bag(passed)], {}).values;
+  // Every string of up to four of these, and every few of them as the second
+  // bag, so that a value begins another in every way there is.
+  const words = [''];
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i].length < 4) {
+      words.push(words[i] + 'a', words[i] + '/', words[i] + '\uD83D');
+    }
+  }
+  let wrong = '';
+  let seen = 0;
+  for (let i = 0; i < words.length; i += 1) {
+    const passed = [words[i], words[(i * 7 + 3) % words.length],
+      words[(i * 31 + 11) % words.length]].slice(0, i % 4);
+    const slow = words.filter((one) => !passed.some((two) =>
+      one.lastIndexOf(two, 0) === 0));
+    const fast = left(words, passed);
+    seen += slow.length;
+    if (JSON.stringify(slow) !== JSON.stringify(fast)) {
+      wrong = JSON.stringify([passed, slow.length, fast.length]);
+    }
+  }
+  t.check(!wrong && seen > words.length, '1d. it names what nothing begins',
+          wrong || String(seen));
+  t.equal(functions.names().indexOf(functions.NOT_BEGUN), -1,
+    '1d. and no menu offers it');
+  t.check(functions.names().indexOf(F1 + 'string-subset') >= 0,
+    '1d. as it does the standard ones');
+  log.debug('Leaving begun().');
+}
+
+// One evaluation decides a request, and one more what is left of it.
+function counted(t) {
+  log.debug('Entering counted().');
+  let asked = 0;
+  const pdp = require('../xacml/xacml_pdp');
+  const d = decider({}, { pdp: () => ({ evaluate: function (a, b, c) {
+    asked += 1;
+    return pdp.evaluate(a, b, c);
+  } }) });
+  const many = Array.from({ length: 40 }, (_, i) => ({
+    resource: (i % 2 ? API : 'https://elsewhere.example') + '/' + i }));
+  const got = d.ask(A.USE, null, many);
+  t.equal(got.kept.length + ' ' + got.dropped.length, '20 20',
+    '2b. half of forty values are kept');
+  t.check(got.dropped.every((one) => one.reason === 'uncovered' &&
+    one.code === 'STS-AGENT-0395'), '2b. each refusal says why');
+  t.equal(asked, 2, '2b. with two evaluations');
+  asked = 0;
+  const held = d.ask(A.USE, (f) => {
+    f.holds = 1;
+  }, many);
+  t.equal(held.kept.length + ' ' + held.dropped.map((one) => one.reason)
+    .sort().filter((one, i, all) => all.indexOf(one) === i).join(),
+  '0 held,uncovered', '2b. a hold refuses the values that are covered');
+  t.equal(asked, 2, '2b. with two as well');
+  log.debug('Leaving counted().');
+}
+
+// What was approved is one thing, so a token without it is no token.
+function approvedWhole(t, d) {
+  log.debug('Entering approvedWhole().');
+  t.log.info('=== 1c. what was approved ===');
+  const ask = function (operation) {
+    return d.ask(A.ISSUE, function (f) {
+      f.approvalKind = 'ciba';
+      f.approval = 'approved';
+      f.approvedFor = { operation: operation, resource: API };
+    }, [{ scope: 'openid' }, { operation: operation, resource: API }]);
+  };
+  const yes = ask('read');
+  t.check(yes.ok === true && yes.kept.length === 2, '1c. an approved ' +
+    'operation the delegation covers is kept', JSON.stringify(yes));
+  refused(t, ask('shred'), '0106', 'uncovered',
+    '1c. one it does not cover leaves nothing, the scope included');
+  log.debug('Leaving approvedWhole().');
+}
+
+// An agent that acts for itself, which asks with client credentials.
+function itself(t, d) {
+  log.debug('Entering itself().');
+  t.log.info('=== 1b. an agent that acts for itself ===');
+  const ask = function (change) {
+    return d.ask(A.ISSUE, function (f) {
+      Object.assign(f, { basis: 'itself', grant: 'client_credentials',
+        delegator: '', relationshipId: '', chain: [], holders: [],
+        parties: [], standing: [], lifecycles: ['active'], session: null,
+        sessionId: '', semantics: [], hostIds: [], hostCount: 0 },
+      change || {});
+    }, [{ scope: 'archive' }]);
+  };
+  t.equal(ask().ok, true, '1b. it needs no host');
+  refused(t, ask({ holds: 1, hostCount: 1 }), '0223', 'held',
+    '1b. a hold at one it has refuses it');
+  refused(t, ask({ attestation: 'stale' }), '0372', 'attestation',
+    '1b. and so does its evidence');
+  log.debug('Leaving itself().');
+}
+
+function values(t, d) {
+  log.debug('Entering values().');
+  t.log.info('=== 2. one value at a time ===');
+  const got = d.ask(A.ISSUE, null, [{ scope: 'openid' }, { scope: 'email' },
+    { audience: API }, { target: 'https://elsewhere.example' }]);
+  t.equal(got.kept.map((one) => one.scope || one.audience).join(' '),
+    'openid ' + API, '2. what is covered is kept');
+  t.equal(got.dropped.map((one) => one.reason).join(), 'uncovered,uncovered',
+    '2. and what is not is dropped');
+  t.log.info('=== 3. what is covered ===');
+  const covered = function (list, resource) {
+    return d.ask(A.USE, function (f) {
+      f.chain.forEach(function (one) {
+        one.resources = list;
+      });
+      f.held = { resources: list };
+    }, [{ resource: resource }]).ok;
+  };
+  [[[API], API, true], [[API], API + '/deeds/7', true],
+    [[API + '/'], API + '/deeds', true], [[API], API + '0', false],
+    [[API], API + '?all=1', false], [[API], API + '/../v2', false],
+    [[API], API + '/%2e%2e/v2', false], [[API], API + '/a%2fb', false],
+    [[API], API + '/a\nb', false], [[API], API.toUpperCase(), false],
+    [['urn:deeds'], 'urn:deeds', true],
+    [['urn:deeds'], 'urn:deeds/7', false], [[], API, false],
+    [[API], '', false]].forEach(function (row) {
+    t.equal(covered(row[0], row[1]), row[2], '3. [' + row[0] + '] and ' +
+      JSON.stringify(row[1]));
+  });
+  ['READ', 'sig', 'signs', 'read/x'].forEach(function (one) {
+    refused(t, d.ask(A.ACT, null, [{ operation: one, resource: API }]),
+      '0121', 'uncovered', '3. the operation ' + one);
+  });
+  refused(t, d.ask(A.ACT, function (f) {
+    f.chain[0].operations = [];
+  }), '0121', 'uncovered', '3. a delegation with no operations');
+  log.debug('Leaving values().');
+}
+
+function needed(t, d) {
+  log.debug('Entering needed().');
+  t.log.info('=== 4. a fact that is missing ===');
+  ['basis', 'actor', 'owner', 'sponsor', 'principal', 'principalKind',
+    'holds', 'hostCount', 'attestation', 'compromised', 'approvalKind']
+    .forEach(function (name) {
+      refused(t, d.ask(A.ACT, function (f) {
+        f[name] = undefined;
+      }), '0123', 'unknown', '4. no ' + name);
+    });
+  ['parties', 'standing', 'lifecycles', 'sponsors'].forEach(function (name) {
+    refused(t, d.ask(A.ACT, function (f) {
+      f[name] = [];
+    }), '0123', 'unknown', '4. no ' + name);
+  });
+  const about = { ok: false, reason: 'unreadable', code: '', why: 'away',
+                  facts: {} };
+  const out = verdicts.ask({ action: A.ACT, about: about });
+  refused(t, out, '0442', 'unreadable', '4. a register that is away');
+  log.debug('Leaving needed().');
+}
+
+function realm(t) {
+  log.debug('Entering realm().');
+  t.log.info('=== 5. the realm\'s policy ===');
+  const no = { permit: false, code: 'STS-AGENT-0122', why: 'no' };
+  const got = decider({ 'agent-authorization': no }).ask(A.ACT);
+  refused(t, got, '0122', 'policy', '5. its refusal is the answer');
+  t.check(got.policy === POLICY, '5. with its document');
+  const d = decider({ 'one-agents-own': no });
+  t.check(d.ask(A.ACT).ok, '5. a policy nobody named is not asked');
+  refused(t, d.ask(A.ACT, null, null, ['one-agents-own']), '0122', 'policy',
+    '5. one a door names can only take away');
+  const about = d.asked.pop();
+  t.check(about.action === A.ACT && about.operation === 'read' &&
+    about.resource === API && about.agentId === 'urn:uuid:b',
+  '5. and is told what is asked', JSON.stringify(about));
+  log.debug('Leaving realm().');
 }
 
 function run(t) {
   log.debug('Entering run().');
   const d = decider();
-  const yes = d.decide(NAMES);
-  t.check(yes.permit === true && yes.code === '' && yes.policy === POLICY &&
-    d.asked.length === 1, 'both named, and the policy permits',
-  JSON.stringify(yes));
-  t.log.info('=== 1. what the delegation names ===');
-  refused(t, d, null, {}, 'STS-AGENT-0124', '1. no delegation');
-  refused(t, d, NAMES, { operation: 'pay' }, 'STS-AGENT-0121',
-    '1. an operation it does not name');
-  refused(t, d, NAMES, { resource: 'https://payroll.example/api/x' },
-    'STS-AGENT-0121', '1. a resource under one it names');
-  refused(t, d, NAMES, { operation: 'READ' }, 'STS-AGENT-0121',
-    '1. another spelling');
-  refused(t, d, { id: 'rel-1', resources: NAMES.resources }, {},
-    'STS-AGENT-0121', '1. a delegation with no operations');
-  refused(t, d, { id: 'rel-1', operations: ['read'] }, {},
-    'STS-AGENT-0121', '1. and one with no resources');
-  refused(t, d, { id: 'rel-1', operations: 'read',
-    resources: NAMES.resources }, {}, 'STS-AGENT-0121',
-  '1. a list that is not a list names nothing');
-  refused(t, d, NAMES, { operation: '' }, 'STS-AGENT-0121',
-    '1. no operation at all');
-  t.log.info('=== 2. what grants nothing ===');
-  refused(t, d, NAMES, { operation: 'payroll.pay' }, 'STS-AGENT-0121',
-    '2. a capability');
-  refused(t, d, { id: 'rel-1', operations: [], resources: [],
-    gateway: NAMES, relationship: NAMES }, {}, 'STS-AGENT-0121',
-  '2. a relationship a gateway supplies');
-  t.log.info('=== 3. a fact that is missing ===');
-  Object.keys(FACTS).filter(function (name) {
-    return ['operation', 'resource', 'capabilities', 'workloads']
-      .indexOf(name) < 0;
-  }).forEach(function (name) {
-    const none = {};
-    none[name] = Array.isArray(FACTS[name]) ? []
-      : (typeof FACTS[name] === 'number' ? 0 : '');
-    refused(t, d, NAMES, none, 'STS-AGENT-0123', '3. no ' + name);
-    none[name] = undefined;
-    refused(t, d, NAMES, none, 'STS-AGENT-0123', '3. ' + name + ' unread');
-  });
-  t.check(d.decide(NAMES, { capabilities: [], workloads: [] }).permit,
-    '3. an agent may have no capability and no workload');
-  t.log.info('=== 4. the policy refuses ===');
-  const no = decider({ permit: false, code: 'STS-AGENT-0122', why: 'no' })
-    .decide(NAMES);
-  t.check(no.permit === false && no.code === 'STS-AGENT-0122' &&
-    no.policy === POLICY, '4. its refusal is the answer',
-  JSON.stringify(no));
+  eachRule(t, d);
+  itself(t, d);
+  approvedWhole(t, d);
+  begun(t);
+  counted(t);
+  values(t, d);
+  needed(t, d);
+  realm(t);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_authz',
-  describe: 'an agent may do what its delegation names and its realm\'s ' +
-            'policy permits, and nothing with a fact missing (#3028)',
+  describe: 'the boundary policy refuses an agent for each thing it reads, ' +
+            'and the realm\'s policy can only take away (#3028)',
   run: run
 };

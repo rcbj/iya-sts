@@ -1825,5 +1825,13 @@ assertion with no interaction is refused outright (`STS-AGENT-0355`).
 client is `urn:sts:client:` (#526): `actorChainFor()` is told which clients
 are agents' and still counts and compares by client. RFC 9635 defines no
 `act`, and RFC 9767 leaves an introspection answer's other members to the
-server. **Introspection returns the rights the delegation still passes on**,
+server. 
+**A right is asked for by its parts (2026-12-23)**, because a delegation has
+no word for a whole RFC 9635 access right: each `action`, and a right written
+as a string, is a scope; each `location` is an address the delegation lists as
+an audience or a resource. A right is kept only when all of them are. `type`,
+`identifier`, `datatypes` and `privileges` are not limited by a delegation.
+A register that cannot be read refuses, and never makes an agent a person.
+
+**Introspection returns the rights the delegation still passes on**,
 and `active: false` when there are none; the stored token is unchanged.

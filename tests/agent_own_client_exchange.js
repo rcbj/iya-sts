@@ -153,6 +153,7 @@ function grantTo(personDn, urn, sponsorDn) {
     delegator: personDn,
     delegate: urn,
     sponsor: sponsorDn,
+    operations: ['read'],
     scopes: [SCOPE],
     heldScopes: [SCOPE],
     audiences: [AUDIENCE],

@@ -37,7 +37,7 @@ const PERSON_DN = 'uid=' + PERSON + ',ou=users,' + BASE;
 const APP = 'wss3028-app';
 const CLIENT = 'wss3028-client';
 const AUDIENCE = 'https://tools.example/wss3028';
-const TERMS = { scopes: ['pay.read'], heldScopes: ['pay.read'],
+const TERMS = { operations: ['read'], scopes: ['pay.read'], heldScopes: ['pay.read'],
   audiences: [AUDIENCE], expiresAt: '2099-01-01T00:00:00Z' };
 
 function agent(t, name, clientId) {

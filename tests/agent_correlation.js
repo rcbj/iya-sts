@@ -13,8 +13,7 @@
 // tool call are redacted and a name is not. Mutating the answer does
 // not change the next retrieve. The cap drops the oldest. Two instances
 // over one store see each other's rows, as two processes do. Events are
-// kept once each, the newest hundred, and two copies of a row become
-// their union. Any session of a run answers its whole trail, and a signal
+// kept once each, the newest thousand, each as a row of its own. Any session of a run answers its whole trail, and a signal
 // is in the sessions it is about. A replacement drops a field that held a
 // token. Authority is not a fact. The store source does not name the audit
 // module.
@@ -378,7 +377,7 @@ function shared(t) {
     seen.events.length === 2 && seen.events[0].ref === 'jti-1' &&
     seen.events[0].at === '2030-01-01T00:00:00.000Z' &&
     seen.events[1].kind === 'risk',
-    '7a. two instances append to one row, and each event is kept once',
+    '7a. two instances append to one session, and each event is kept once',
     JSON.stringify(seen));
   const long = JWT + 'x'.repeat(64);
   first.record({ correlationId: 'session', person: 'alice' });
@@ -402,19 +401,11 @@ function shared(t) {
     many[cap - 1].ref === 'jti-' + cap,
     '7c. the newest events are kept', String(many.length));
   const merge = correlation.constructor.CORRELATION_ROWS.mergeRow;
-  const event = function (at, ref) {
-    return { at: at, kind: 'issuance', ref: ref };
-  };
-  const mine = { id: 's', at: 5, facts: { person: 'a' },
-    events: [event(6, 'x'), event(7, 'y')] };
-  const theirs = { id: 's', at: 4, facts: {},
-    events: [event(5, 'z'), event(8, 'x')] };
-  const one = JSON.stringify(merge(mine, theirs));
-  t.check(one === JSON.stringify(merge(theirs, mine)) &&
-    one === JSON.stringify(merge(JSON.parse(one), theirs)) &&
-    JSON.parse(one).events.length === 3 &&
-    JSON.parse(one).facts.person === 'a',
-    '7d. two copies of a row become their union, from either side', one);
+  const mine = { id: 's', at: 5, facts: { person: 'a' } };
+  const theirs = { id: 's', at: 4, facts: {} };
+  t.check(merge(mine, theirs).facts.person === 'a' &&
+    merge(theirs, mine).facts.person === 'a',
+    '7d. of two sets of facts the later is kept, from either side');
   clock.now += correlation.constructor.RETAIN_MS + 1;
   first.append('young', 'risk', 'LOW');
   t.check(second.sweep().removed === 2 && !first.retrieve('session').ok &&
@@ -523,11 +514,12 @@ function trailed(t) {
     '11a. a run is one trail, from any of its sessions', ids('c'));
   s.follow('c', 'a');
   t.check(ids('b').length === 5, '11b. a circle ends', ids('b'));
-  for (let i = 0; i < 150; i += 1) {
+  const cap = correlation.constructor.EVENT_CAP;
+  for (let i = 0; i < cap + 50; i += 1) {
     s.append('a', 'issuance', 'jti-' + i);
   }
   const kept = s.retrieve('a').events;
-  t.check(kept.length === correlation.constructor.EVENT_CAP &&
+  t.check(kept.length === cap &&
     kept.some(function (one) {
       return one.kind === 'onward' && one.ref === 'b';
     }), '11c. a full row keeps its links', String(kept.length));
@@ -580,7 +572,7 @@ function run(t) {
   mutated(t);
   t.log.info('=== 6. the cap drops the oldest ===');
   capped(t);
-  t.log.info('=== 7. two processes, one row ===');
+  t.log.info('=== 7. two processes, one session ===');
   shared(t);
   t.log.info('=== 8. replacement drops a token field ===');
   replaced(t);

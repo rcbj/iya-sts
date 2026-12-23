@@ -28,9 +28,15 @@
 // A SIGNAL about an agent, a delegation or a person's hold on a host is
 // written into every session it is about that has not ended.
 //
-// THE ROWS ARE EVERY PROCESS'S (`agent_store.ts`). Two processes that
-// append to one row at once both keep their event: a merge is the union,
-// and the newest `EVENT_CAP` stay.
+// THE ROWS ARE EVERY PROCESS'S (`agent_store.ts`), AND EVERY EVENT IS A ROW
+// OF ITS OWN, under a random key. A session's facts are one more row, under
+// its id. The events were a list on that row until many exchanges at once
+// for one agent each wrote it two or three times: a write on a row another
+// open request wrote waits for that request, two of them waited for each
+// other, and one was answered 503. No request writes an event another one
+// writes, so none waits. The event is still in the token's own unit of
+// work: a token that was issued has its row, and one that was rolled back
+// has none. A session keeps the newest `EVENT_CAP`.
 //
 // A credential confers no authority. `authority`, `token` and any
 // other field this store does not name are dropped, not stored, so a
@@ -48,8 +54,9 @@
 // An event's `ref` is an identifier (a `jti`, an approval's id), and is
 // kept as it is unless it is a JWT.
 //
-// A realm holds `CAP` rows and loses its oldest tenth when full. The
-// scheduled sweep deletes a row `RETAIN_MS` after its last event.
+// A realm holds `CAP` rows. When full it loses the sessions something was
+// recorded under longest ago, a tenth of its rows at once. The scheduled
+// sweep deletes a session's rows `RETAIN_MS` after its last event.
 // Re-recording an id replaces its facts and keeps its events. A fact the
 // replacement omits is gone, so a secret cannot linger in a field the
 // caller no longer sends.
@@ -58,14 +65,21 @@
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import AgentStore = require('./agent_store');
+import stsCrypto = require('./crypto');
 
 const log = helpers.log;
 
 /** How many rows a realm keeps. */
-const DEFAULT_CAP = 10000;
+const DEFAULT_CAP = 100000;
 
-/** How many events one row keeps, the newest. */
-const EVENT_CAP = 100;
+/** How many events one session keeps, the newest. */
+const EVENT_CAP = 1000;
+
+/**
+ * After this long an event's request has ended. A younger one may still be
+ * rolled back with its request, so it does not stand for another's.
+ */
+const SETTLED_MS = 10 * 60 * 1000;
 
 /** A session's longest life, and the time an ended one is kept. */
 const RETAIN_MS = 120 * 24 * 60 * 60 * 1000;
@@ -129,12 +143,12 @@ interface CorrelationEvent {
   ref: string;
 }
 
-/** One id's facts and events. `at` is when the facts were recorded. */
+/** An id's facts, or one event under it. `at` is when it was recorded. */
 interface CorrelationRow {
   id: string;
   at: number;
-  facts: Record<string, unknown>;
-  events: CorrelationEvent[];
+  facts?: Record<string, unknown>;
+  event?: { kind: string, ref: string };
 }
 
 interface CorrelationDeps {
@@ -208,46 +222,42 @@ function newest(events: CorrelationEvent[]): CorrelationEvent[] {
 
 const CORRELATION_ROWS = {
   persist: 'agents.correlation',
-  // The sessions going on at a host, for a signal about it.
   indexBy: function (row: CorrelationRow): string[] {
-    const over = row.events.some(function (one): boolean {
-      return one.kind === 'end';
-    });
-    return over ? [] : Array.from(new Set(row.events.filter(
-      function (one): boolean {
-        return one.kind === 'workload';
-      }).map(function (one): string {
-      return 'host:' + one.ref.toLowerCase();
-    })));
+    // No Entering/Leaving pair: it is asked at every write and apply.
+    const event = row.event;
+    const out = event ? ['of:' + row.id, eventKey(row.id, event)] : [];
+    // What a signal about a host looks for.
+    if (event && event.kind === 'workload') {
+      out.push('host:' + event.ref.toLowerCase());
+    } else if (event && event.kind === 'end') {
+      out.push('ended:' + row.id);
+    }
+    return out;
   },
-  // The later facts win, and the events are the union.
+  // An event is written once. Of two sets of facts the later wins.
   mergeRow: function (mine: CorrelationRow, theirs: CorrelationRow):
       CorrelationRow {
     log.debug("Entering mergeCorrelation().");
-    const left = JSON.stringify(mine.facts);
-    const right = JSON.stringify(theirs.facts);
-    const later = mine.at !== theirs.at ? mine.at > theirs.at
-      : left >= right;
-    const facts = later ? mine : theirs;
     log.debug("Leaving mergeCorrelation().");
-    return { id: facts.id, at: facts.at, facts: facts.facts,
-             events: newest(mine.events.concat(theirs.events)) };
+    return AgentStore.later({ rev: mine.at, value: mine },
+                            { rev: theirs.at, value: theirs }).value;
   },
+  // `RETAIN_MS` is longer than a session can live and be kept for.
   expiresAt: function (row: CorrelationRow): number {
-    return lastOf(row) + RETAIN_MS;
+    return row.at + RETAIN_MS;
   }
 };
 
 /**
- * When something was last recorded under an id.
+ * The index key of one event, whoever recorded it.
  *
- * @param row - the stored row
- * @returns the instant
+ * @param id - the correlation id
+ * @param event - what happened
+ * @returns the key
  */
-function lastOf(row: CorrelationRow): number {
-  // No Entering/Leaving pair: a sweep asks it of every row.
-  const last = row.events[row.events.length - 1];
-  return Math.max(row.at, last ? last.at : 0);
+function eventKey(id: string, event: { kind: string, ref: string }): string {
+  // No Entering/Leaving pair: `indexBy` asks it.
+  return 'event:' + [id, event.kind, event.ref].join('\n');
 }
 
 const sharedRows = AgentStore.shared<CorrelationRow>(CORRELATION_ROWS);
@@ -279,10 +289,10 @@ class AgentCorrelation {
   /** How many rows a realm keeps. */
   static readonly CAP = DEFAULT_CAP;
 
-  /** How many events one row keeps. */
+  /** How many events one session keeps. */
   static readonly EVENT_CAP = EVENT_CAP;
 
-  /** How long a row outlives its last event. */
+  /** How long a session's rows outlive its last event. */
   static readonly RETAIN_MS = RETAIN_MS;
 
   /** How many sessions one trail answers. */
@@ -565,25 +575,79 @@ class AgentCorrelation {
   }
 
   /**
-   * Makes room for a new id: a full realm loses its oldest tenth at once,
-   * so it does not sort them at every new session.
+   * Makes room for one more row. A full realm loses a tenth of its rows at
+   * once, so it does not sort them at every write: whole sessions, the ones
+   * something was last recorded under longest ago.
    */
   private makeRoom(): void {
     log.debug("Entering AgentCorrelation.makeRoom().");
     const { store, max } = this.deps;
     if (store.size() >= max) {
-      store.all().sort(function (a, b): number {
-        return lastOf(a) - lastOf(b);
-      }).slice(0, store.size() - Math.ceil(max * 0.9) + 1).forEach(
-        function (row): void {
-          store.remove(row.id);
-        });
+      const least = Math.ceil(max * 0.9) - 1;
+      const last = this.lastOf();
+      Array.from(last.keys()).sort(function (a, b): number {
+        return Number(last.get(a)) - Number(last.get(b));
+      }).forEach((id) => {
+        if (store.size() > least) {
+          this.drop(id);
+        }
+      });
     }
     log.debug("Leaving AgentCorrelation.makeRoom().");
   }
 
   /**
-   * Stores the facts of `id`, and keeps the events it already has.
+   * When something was last recorded under each id.
+   *
+   * @returns the instants by id
+   */
+  private lastOf(): Map<string, number> {
+    log.debug("Entering AgentCorrelation.lastOf().");
+    const last = new Map<string, number>();
+    this.deps.store.all().forEach(function (row): void {
+      last.set(row.id, Math.max(row.at, last.get(row.id) || 0));
+    });
+    log.debug("Leaving AgentCorrelation.lastOf().");
+    return last;
+  }
+
+  /**
+   * Deletes an id's facts and every event under it.
+   *
+   * @param id - the correlation id
+   */
+  private drop(id: string): void {
+    log.debug("Entering AgentCorrelation.drop().");
+    const { store } = this.deps;
+    store.keys('of:' + id).forEach(function (key): void {
+      store.remove(key);
+    });
+    store.remove(id);
+    log.debug("Leaving AgentCorrelation.drop().");
+  }
+
+  /**
+   * The events under an id, one of each kind and ref, oldest first.
+   *
+   * @param id - the correlation id
+   * @returns the events
+   */
+  private eventsOf(id: string): CorrelationEvent[] {
+    log.debug("Entering AgentCorrelation.eventsOf().");
+    const { store } = this.deps;
+    const found: CorrelationEvent[] = [];
+    store.keys('of:' + id).forEach(function (key): void {
+      const row = store.get(key);
+      if (row && row.event) {
+        found.push({ at: row.at, kind: row.event.kind, ref: row.event.ref });
+      }
+    });
+    log.debug("Leaving AgentCorrelation.eventsOf(). " + found.length);
+    return newest(found);
+  }
+
+  /**
+   * Stores the facts of `id`. Its events are rows of their own.
    *
    * @param id - the correlation id
    * @param facts - the redacted copy
@@ -591,17 +655,16 @@ class AgentCorrelation {
   private keep(id: string, facts: Record<string, unknown>): void {
     log.debug("Entering AgentCorrelation.keep().");
     const { store } = this.deps;
-    const held = store.get(id);
-    if (!held) {
+    if (!store.get(id)) {
       this.makeRoom();
     }
-    store.put(id, { id: id, at: this.deps.now(), facts: facts,
-                    events: held ? held.events : [] });
+    store.put(id, { id: id, at: this.deps.now(), facts: facts });
     log.debug("Leaving AgentCorrelation.keep().");
   }
 
   /**
-   * Adds one event under an id. The same kind and ref again adds nothing.
+   * Adds one event under an id, as a row no other request writes. One of
+   * the same kind and ref is answered once, however often it is recorded.
    * It never throws: what it records has already happened.
    *
    * @param id - the correlation id
@@ -617,20 +680,21 @@ class AgentCorrelation {
       const key = this.trimmed(id);
       const text = this.trimmed(ref).slice(0, 256);
       if (key && text && EVENT_KINDS.indexOf(kind) >= 0) {
-        const held = store.get(key);
-        const event = { at: this.deps.now(), kind: kind,
+        const at = this.deps.now();
+        const event = { kind: kind,
                         ref: JWT.test(text) && text.length >= 64
                           ? '[redacted]' : text };
-        const known = !!held && held.events.some(function (one): boolean {
-          return keyOf(one) === keyOf(event);
-        });
-        if (!held) {
-          this.makeRoom();
-        }
+        const known = kind !== 'signal' &&
+          store.keys(eventKey(key, event)).some(
+            function (one): boolean {
+              const row = store.get(one);
+              return !!row && row.at + SETTLED_MS <= at;
+            });
         if (!known) {
-          store.put(key, { id: key, at: held ? held.at : event.at,
-            facts: held ? held.facts : {},
-            events: newest((held ? held.events : []).concat([event])) });
+          this.makeRoom();
+          store.put(String(stsCrypto.randomUuid()),
+                    { id: key, at: at, event: event });
+          this.trim(key);
         }
         stored = true;
       }
@@ -687,9 +751,16 @@ class AgentCorrelation {
       return named.get(name) as string;
     };
     const whom = nameOf(subject);
-    const out = store.keys('host:' + host).filter(function (id): boolean {
+    const going = new Set<string>();
+    store.keys('host:' + host).forEach(function (key): void {
+      const row = store.get(key);
+      if (row && !store.keys('ended:' + row.id).length) {
+        going.add(row.id);
+      }
+    });
+    const out = Array.from(going).filter(function (id): boolean {
       const row = store.get(id);
-      return !!row && nameOf(String(row.facts.person || '')) === whom;
+      return !!row && nameOf(String((row.facts || {}).person || '')) === whom;
     });
     log.debug("Leaving AgentCorrelation.about(). At a host: " + out.length);
     return out;
@@ -772,22 +843,51 @@ class AgentCorrelation {
   }
 
   /**
-   * Deletes the rows past their retention, for the scheduler.
+   * Deletes a session's oldest events past `EVENT_CAP`, and a link last.
    *
-   * @returns how many were deleted
+   * @param id - the correlation id
+   */
+  private trim(id: string): void {
+    log.debug("Entering AgentCorrelation.trim().");
+    const { store } = this.deps;
+    const keys = store.keys('of:' + id);
+    if (keys.length > EVENT_CAP) {
+      const sorted = keys.map(function (key) {
+        const row = store.get(key);
+        return { key: key, at: row ? row.at : 0, link: !!row && !!row.event &&
+          LINKS.indexOf(row.event.kind) >= 0 };
+      }).sort(function (a, b): number {
+        return a.at - b.at || (a.key < b.key ? -1 : 1);
+      });
+      const links = new Set(sorted.filter(function (one): boolean {
+        return one.link;
+      }).slice(-TRAIL_CAP));
+      sorted.filter(function (one): boolean {
+        return !links.has(one);
+      }).slice(0, keys.length - EVENT_CAP).forEach(function (one): void {
+        store.remove(one.key);
+      });
+    }
+    log.debug("Leaving AgentCorrelation.trim().");
+  }
+
+  /**
+   * Deletes what is past its retention, for the scheduler.
+   *
+   * @returns how many ids were deleted
    */
   sweep(): { removed: number } {
     log.debug("Entering AgentCorrelation.sweep().");
-    const { store } = this.deps;
     const before = this.deps.now() - RETAIN_MS;
-    const dead = store.all().filter(function (row): boolean {
-      return lastOf(row) <= before;
+    let removed = 0;
+    this.lastOf().forEach((at, id) => {
+      if (at <= before) {
+        this.drop(id);
+        removed += 1;
+      }
     });
-    dead.forEach(function (row): void {
-      store.remove(row.id);
-    });
-    log.debug("Leaving AgentCorrelation.sweep(). " + dead.length);
-    return { removed: dead.length };
+    log.debug("Leaving AgentCorrelation.sweep(). " + removed);
+    return { removed: removed };
   }
 
   /**
@@ -857,17 +957,18 @@ class AgentCorrelation {
     log.debug("Entering AgentCorrelation.retrieve().");
     try {
       const key = this.trimmed(id);
-      const stored = key ? this.deps.store.get(key) : undefined;
-      if (!key || !stored) {
+      const stored = key ? this.deps.store.get(key) : null;
+      const events = key ? this.eventsOf(key) : [];
+      if (!stored && !events.length) {
         const refused = this.refusal();
         log.debug("Leaving AgentCorrelation.retrieve().");
         return refused;
       }
       const seen = new WeakSet<object>();
-      const copied = this.copyValue(stored.facts, key, seen);
+      const copied = this.copyValue(stored ? stored.facts : {}, key, seen);
       const record = this.asRecord(copied);
       const out: Retrieved = { ok: true, id: key, record: record,
-        events: stored.events.map(function (one) {
+        events: events.map(function (one) {
           return { at: new Date(one.at).toISOString(), kind: one.kind,
                    ref: one.ref };
         }) };

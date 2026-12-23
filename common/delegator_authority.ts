@@ -168,6 +168,36 @@ class DelegatorAuthority {
     }
   }
 
+  /**
+   * Whether somebody a delegation names is still there. Read for a sponsor,
+   * who holds nothing and answers for what the agent does.
+   *
+   * @param party - who, or null for a name that is nobody's
+   * @returns `enabled`, `disabled`, `gone` or `unreadable`
+   */
+  standing(party: Party | null): string {
+    const { log, load } = this.deps;
+    log.debug("Entering DelegatorAuthority.standing().");
+    let out = 'gone';
+    try {
+      const facts = party
+        ? load('credentials').delegationFactsFor(party.text) : null;
+      const found = facts && facts.found
+        ? AgentDelegationIndex.party(facts.dn) : null;
+      if (found && party && found.identity === party.identity) {
+        out = party.kind !== 'person' || (!!facts.username &&
+          load('account_state').disabledState(facts.username) === 'enabled')
+          ? 'enabled' : 'disabled';
+      }
+    } catch (e) {
+      log.debug("Caught in DelegatorAuthority.standing(): " +
+        ((e && (e as Error).message) || e));
+      out = 'unreadable';
+    }
+    log.debug("Leaving DelegatorAuthority.standing(). " + out);
+    return out;
+  }
+
   // The delegator's own entry, or null for one that is missing, disabled,
   // unreadable, or only found under another name than the one written.
   private factsOf(party: Party): Json | null {
@@ -359,5 +389,7 @@ const authority = new DelegatorAuthority(DelegatorAuthority.defaultDeps());
 export = {
   DelegatorAuthority: DelegatorAuthority,
   holding: authority.holding.bind(authority) as
-    DelegatorAuthority['holding']
+    DelegatorAuthority['holding'],
+  standing: authority.standing.bind(authority) as
+    DelegatorAuthority['standing']
 };

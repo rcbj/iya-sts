@@ -215,7 +215,8 @@ model AgentPortalDelegationList {
 
 model AgentPortalDelegationPage {
   `kind`: "delegation";
-  `delegation`: AgentPortalDelegation;
+  @js(#{`description`:"The delegation, or null when no id was named."})
+  `delegation`: AgentPortalDelegation | null;
   @js(#{`description`:"What the agent passed on, and what was passed on from there: at most twenty."})
   `onward`: AgentPortalDelegation[];
   @js(#{`description`:"Whether there are more than `onward` holds."})
@@ -811,12 +812,12 @@ op grantOwnAgentDelegation(
     `operationId`:"getOwnAgentDelegation",
     `tags`:#["Agent delegations"],
     `summary`:"One of your delegations",
-    `description`:"The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist.\n\nThe door of the portal's `GET /portal/agent-delegations/delegation`.",
+    `description`:"The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist. No id is an empty page.\n\nThe door of the portal's `GET /portal/agent-delegations/delegation`.",
     `parameters`:#[
       #{
         `name`:"id",
         `in`:"query",
-        `required`:true,
+        `required`:false,
         `schema`:null,
         `description`:"The delegation id from the list.",
         `example`:"no-such-delegation"
@@ -824,7 +825,7 @@ op grantOwnAgentDelegation(
     ],
     `responses`:#{
       `200`:#{
-        `description`:"The delegation.",
+        `description`:"The delegation, or an empty page when no id was named.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `400`:#{

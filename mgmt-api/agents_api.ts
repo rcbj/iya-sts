@@ -45,6 +45,7 @@
 // ---------------------------------------------------------------------------
 
 import ApiRows = require('../common/api_rows');
+import HttpStatus = require('../common/http_status');
 import AgentCaller = require('./agent_caller');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
@@ -189,11 +190,11 @@ class AgentsApi {
     codes.mark(res, code);
     const body = { ok: false, errors: errors };
     if (code === 'STS-AGENT-0005') {
-      this.sendJson(res, 404, body);
+      this.sendJson(res, HttpStatus.NOT_FOUND, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
-      this.sendJson(res, 503, body);
+      this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
     } else {
-      this.sendJson(res, 400, body);
+      this.sendJson(res, HttpStatus.BAD_REQUEST, body);
     }
     log.debug("Leaving AgentsApi.sendRefusal().");
   }
@@ -253,7 +254,7 @@ class AgentsApi {
     this.note(actor, action, code, sentence);
     codes.mark(res, code);
     // error-code: none — marked above
-    this.sendJson(res, 403, { ok: false, errors: [sentence] });
+    this.sendJson(res, HttpStatus.FORBIDDEN, { ok: false, errors: [sentence] });
     log.debug("Leaving AgentsApi.refuseWrite().");
   }
 
@@ -536,7 +537,7 @@ class AgentsApi {
             const view = self.deps.loadAgents().list(req.query || {});
             if (view.kind === 'missing') {
               codes.mark(res, 'STS-AGENT-0005');
-              self.sendJson(res, 404, {
+              self.sendJson(res, HttpStatus.NOT_FOUND, {
                 found: false,
                 agent: null,
                 errors: view.errors || ['No such agent.']
@@ -546,14 +547,14 @@ class AgentsApi {
               return;
             }
             if (view.kind === 'one') {
-              self.sendJson(res, 200, {
+              self.sendJson(res, HttpStatus.OK, {
                 found: true,
                 agent: view.agent
               });
               log.debug("Leaving the management API agents endpoint. One.");
               return;
             }
-            self.sendJson(res, 200, {
+            self.sendJson(res, HttpStatus.OK, {
               total: view.total,
               matched: view.matched,
               filter: view.filter,
@@ -568,8 +569,9 @@ class AgentsApi {
             log.error(codes.tag('STS-AGENT-0006') + 'agents: the list ' +
               'could not be read: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-AGENT-0006');
-            self.sendJson(res, 503, { ok: false, errors: [
-              'The agent could not be stored.'] });
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false,
+                errors: ['The agent could not be stored.'] });
             log.debug("Leaving the management API agents endpoint. Failed.");
           });
         } },
@@ -599,7 +601,7 @@ class AgentsApi {
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');
-            self.sendJson(res, 400, { ok: false, errors: [
+            self.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: [
               'Unknown action "' + action.slice(0, 64) +
               '". The actions are: ' + names.join(', ') + '.'] });
             log.debug("Leaving the management API agents action. Unknown.");
@@ -621,7 +623,7 @@ class AgentsApi {
                 "Refused.");
               return;
             }
-            self.sendJson(res, 200, {
+            self.sendJson(res, HttpStatus.OK, {
               ok: true,
               message: String(result.message || ''),
               agent: result.agent
@@ -631,8 +633,9 @@ class AgentsApi {
             log.error(codes.tag('STS-AGENT-0006') + 'agents: the ' +
               action + ' act threw: ' + ((e && e.message) || e));
             codes.mark(res, 'STS-AGENT-0006');
-            self.sendJson(res, 503, { ok: false, errors: [
-              'The agent could not be stored.'] });
+            self.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE,
+              { ok: false,
+                errors: ['The agent could not be stored.'] });
             log.debug("Leaving the management API agents action. Threw.");
           });
         },

@@ -127,7 +127,9 @@ async function delegate(base, from, to, sponsor, terms) {
   const made = await admin(base, '/agent-delegations/grant', Object.assign({
     delegator: from, delegate: to, sponsor: sponsor, expiresAt: FUTURE,
     // An RFC 8707 `resource` is compared with this list, not the audiences.
-    resources: terms.audiences
+    resources: terms.audiences,
+    // A delegation that lists no operation is issued no token.
+    operations: ['read']
   }, terms));
   log.debug('Leaving delegate().');
   return made.relationship;
@@ -192,7 +194,8 @@ async function refusedAs(base, code, fn, refused) {
     }
   }
   assert.ok(after > before, 'no new audit row carries ' + code + ' (' +
-    before + ' before, ' + after + ' after)');
+    before + ' before, ' + after + ' after): ' + r.status + ' ' +
+    r.text.replace(/\s+/g, ' ').slice(0, 300));
   log.debug('Leaving refusedAs().');
   return r;
 }

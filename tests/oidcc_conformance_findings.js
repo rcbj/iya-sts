@@ -44,6 +44,8 @@ const log = require('bunyan').createLogger({
 
 const realms = require('../common/realms');
 const bcp = require('../oauth-oidc/oauth2_bcp');
+// The agent register is the directory's, and an unreadable one refuses (#3028).
+require('../ldap/ldap_server');
 
 // ONE throwaway realm for the whole file, removed at the end: a realm left
 // standing is a failure in a later file (tests/sender_constraints.js), and
