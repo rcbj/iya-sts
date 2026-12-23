@@ -202,7 +202,7 @@ impl TokenEndpoint {
         };
         let memo = Verified::default();
         let observed =
-            bcp::observe_client_authentication(&self.auth, &q, &memo);
+            bcp::observe_client_authentication(&self.auth, &q, &memo).await;
         if !observed.authenticated {
             if allow_public && observed.code == Some(codes::STS_OAUTH_0194) {
                 return Ok(Caller {

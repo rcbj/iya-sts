@@ -287,7 +287,11 @@ pub fn world() -> World {
     );
     directory.add("person", "bobw", &[("mail", &["bobw@example.test"])]);
     let quiet = Arc::new(Quiet);
-    let fields = Arc::new(Fields::default());
+    let fields = Arc::new(Fields {
+        authority: authority.clone(),
+        refuse: Default::default(),
+        asked: Default::default(),
+    });
     let core = Core::new(CoreDeps {
         settings: settings.clone(),
         mode,
@@ -321,10 +325,11 @@ pub fn world() -> World {
     }
 }
 
-/// Paranoid PKI mode's field checks: every certificate passes until a test
-/// says otherwise.
-#[derive(Default)]
+/// The certificate trust door, as far as a test here needs it: the
+/// certificate is signed by one of the realm's Issuing CAs and not on its
+/// list. Its fields pass until a test says otherwise.
 pub struct Fields {
+    pub authority: Arc<Authority>,
     pub refuse: std::sync::atomic::AtomicBool,
     pub asked: std::sync::Mutex<Vec<&'static str>>,
 }
@@ -345,9 +350,33 @@ impl Fields {
 impl CertificateFields for Fields {
     fn credential(
         &self,
-        _der: &[u8],
+        der: &[u8],
         scep: bool,
     ) -> Result<(), CertificateRefused> {
+        use sts_pki::x509::read::{verify_signature, Certificate};
+        let refused = |code, why: &str| Err((code, why.to_string()));
+        let leaf = Certificate::from_der(der).unwrap();
+        let realm = sts_core::realm::current_id();
+        let row = self.authority.raw_row_for(&realm).unwrap();
+        let issuing = row["issuing"].as_object().unwrap();
+        let signer = issuing.iter().find(|(_, tier)| {
+            let pem = tier["certificatePem"].as_str().unwrap();
+            let ca = Certificate::from_pem(pem).unwrap();
+            verify_signature(&leaf, &ca).unwrap_or(false)
+        });
+        let Some((ca, _)) = signer else {
+            return refused(
+                sts_core::errors::codes::STS_PKI_0020,
+                "another authority signed it",
+            );
+        };
+        let serial = sts_pki::der::hex(&leaf.serial);
+        if self.authority.is_revoked(&realm, ca, &serial).is_some() {
+            return refused(
+                sts_core::errors::codes::STS_PKI_0118,
+                "it was revoked",
+            );
+        }
         self.answer(if scep { "scep" } else { "tls" })
     }
     fn signer(&self, _der: &[u8]) -> Result<(), CertificateRefused> {

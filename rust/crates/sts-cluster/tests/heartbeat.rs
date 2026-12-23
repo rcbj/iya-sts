@@ -108,6 +108,14 @@ impl ClusterStore for Hanging {
     ) -> BoxFuture<'_, Result<bool, String>> {
         self.inner.release_claim(s, r, k, v)
     }
+    fn claim_held(
+        &self,
+        s: &str,
+        r: &str,
+        k: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        self.inner.claim_held(s, r, k)
+    }
 }
 
 struct Nothing;

@@ -1439,9 +1439,10 @@ impl Tokens for Credentials {
             content_type: String::new(),
             body: String::new(),
             token_in_query: in_query,
-            // No certificate reaches here, so a token bound to one is
-            // refused.
-            peer_der: None,
+            peer_der: sent
+                .connection
+                .presented_certificate()
+                .map(<[u8]>::to_vec),
         };
         let userinfo = &self.shared.deps.oauth.userinfo;
         match self
@@ -1853,13 +1854,16 @@ impl Ledger for Spending {
     }
 }
 
-/// The certificate on the connection. There is no gate for one here, so
-/// none is ever taken as a credential.
-struct NoGate;
+/// The certificate on the connection, which a token may be bound to. There
+/// is no gate for one here, so none is ever taken as a credential.
+struct NoGate<'a>(Option<&'a [u8]>);
 
-impl Connection for NoGate {
+impl Connection for NoGate<'_> {
     fn certificate(&self) -> Certificate {
         Certificate::None
+    }
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        self.0
     }
 }
 
@@ -1878,6 +1882,8 @@ struct Arrived {
     headers: HeaderMap,
     address: String,
     body: String,
+    /// The connection's client certificate, DER.
+    certificate: Option<Vec<u8>>,
 }
 
 impl Arrived {
@@ -2060,6 +2066,7 @@ impl Scim {
             address: http.client_address_of(&headers, peer.as_ref()),
             headers,
             body,
+            certificate: crate::family::presented_certificate(found),
         }
     }
 
@@ -2094,7 +2101,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: arrived.header("dpop"),
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let request = Request {
             method,
@@ -2260,7 +2267,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: None,
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let endpoint = self.endpoint(runtime);
         let settings = self.auth_settings();
