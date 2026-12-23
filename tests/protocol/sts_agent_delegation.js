@@ -116,7 +116,7 @@ const HELD = 'That scope is not one the delegator holds.';
 const TARGET = 'That audience or resource is not one the delegator may use.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
 const NAME = 'Name the relationship.';
-const ACTIONS = 'grant, suspend, resume, revoke';
+const ACTIONS = 'grant, suspend, resume, complete, revoke';
 
 let checks = 0;
 let realmMade = false;

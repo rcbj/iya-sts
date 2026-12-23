@@ -61,6 +61,7 @@ import AgentStore = require('./agent_store');
 import counters = require('../cluster/cluster_counters');
 import agentQuestion = require('./agent_question');
 import templates = require('../xacml/xacml_templates');
+import StandingPolicy = require('../xacml/standing_policy');
 
 type Json = any;
 
@@ -242,7 +243,7 @@ class AgentStanding {
     /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397)$/;
 
   /** The entry of `ou=policies` for an agent that names none. */
-  static readonly POLICY_NAME = 'agent-approval';
+  static readonly POLICY_NAME = StandingPolicy.ENTRY;
 
   /** A policy that says more than this has said nothing. */
   static readonly MOST: Most = Object.freeze({ days: 366, runs: 1000 });
@@ -418,6 +419,10 @@ class AgentStanding {
     log.debug("Entering AgentStanding.permitted(). " + action);
     let out: Most | null = null;
     try {
+      if (!this.decided(activity.agentId).policy) {
+        log.debug("Leaving AgentStanding.permitted(). Another kind.");
+        return null;
+      }
       const verdict = this.deps.verdicts().ask({ action: action,
         about: about.ok === true ? { ok: true, facts: Object.assign({},
           about.facts, { repeat: repeat }) } : about,
@@ -458,6 +463,25 @@ class AgentStanding {
   }
 
   /**
+   * The entry that decides for an agent. One of another kind decides
+   * nothing: Admin Write may change it, and only a security administrator
+   * says what may repeat.
+   *
+   * @param agentId - the agent
+   * @returns what `load()` answers, with no policy where it is of another
+   *   kind
+   */
+  private decided(agentId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.decided().");
+    const loaded = this.deps.policy().load(this.entryOf(agentId));
+    const out = StandingPolicy.decides(loaded.policy) ? loaded
+      : Object.assign({}, loaded, { policy: null });
+    log.debug("Leaving AgentStanding.decided().");
+    return out;
+  }
+
+  /**
    * Whether the policy the agent names ends a standing approval for good,
    * and why. It is asked beside `permitted()`, because a run can be refused
    * for a reason that passes. A policy that is not there, or that does not
@@ -475,8 +499,8 @@ class AgentStanding {
     try {
       if (about.ok === true) {
         const policy = this.deps.policy();
-        const said = policy.judgeWith(policy.load(
-          this.entryOf(row.agentId)), Object.assign({}, about.facts,
+        const said = policy.judgeWith(this.decided(row.agentId),
+          Object.assign({}, about.facts,
           AgentStanding.actionOf(row), { action: 'repeat',
                                          repeat: repeat }));
         const ends = said.advice.filter(function (one: Json) {

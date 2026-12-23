@@ -13489,17 +13489,64 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
       ': protected fields, in every mode'), dn);
 }
 
+// ---------------------------------------------------------------------------
+// AN ENTRY OF ou=policies THAT DECIDES STANDING APPROVALS (#3028), IN EVERY
+// MODE. It is the Security Administrator's to write, at this door as at the
+// others (`common/security_operations.ts`); every other entry there stays
+// Admin Write's. What the entry holds is asked and what the write gives it, a
+// rename's new name and place among it.
+// ---------------------------------------------------------------------------
+function standingPolicyNeedOf(dn, changedValues, movedTo) {
+  log.debug('Entering standingPolicyNeedOf(). ' + dn);
+  const places = [dn].concat(movedTo || []);
+  if (!places.some(function (place) {
+    return isPolicyEntryDn(place);
+  })) {
+    log.debug('Leaving standingPolicyNeedOf(). Elsewhere.');
+    return '';
+  }
+  const StandingPolicy = require('../xacml/standing_policy');
+  const held = (getEntry(dn) || { attributes: {} }).attributes;
+  const given = changedValues || {};
+  const names = places.reduce(function (all, place) {
+    return all.concat(SecurityOperations.rdnNames(place, 'cn'));
+  }, []).concat(held.cn || [], given.cn || []);
+  const need = StandingPolicy.guards(names, []
+    .concat(held.xacmlpolicydocument || [], given.xacmlpolicydocument || []))
+    ? StandingPolicy.WHY : '';
+  log.debug('Leaving standingPolicyNeedOf(). ' + (need || 'Not one.'));
+  return need;
+}
+
+function securityWriteRefusal(req, operation, dn, boundDn, need) {
+  log.debug('Entering securityWriteRefusal().');
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
+           (boundDn || 'an anonymous connection') + ': ' + need + '.');
+  log.debug('Leaving securityWriteRefusal().');
+  return ldapRefusal(req, 'STS-LDAP-0203', (boundDn || 'an anonymous ' +
+    'connection') + ' asked for a ' + operation + ' of ' + dn +
+    ' without holding the Security Administrator\'s role: ' + need,
+    new ldap.InsufficientAccessRightsError(
+      'only a Security Administrator may make this change: ' + need), dn);
+}
+
 // `movedTo` is a rename's new DN: what the entry would be there is asked as
 // what it is here is.
 function directoryWriteRefusal(req, operation, dn, changedTypes,
                                changedValues, movedTo) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
+  const boundDn = boundDnOf(req);
+  const standingNeed = standingPolicyNeedOf(dn, changedValues, movedTo);
+  if (standingNeed && !(boundDn && (boundDnHoldsRole(boundDn, 'security') ||
+      boundDnHoldsRealmRole(boundDn, 'security')))) {
+    log.debug('Leaving directoryWriteRefusal(). A standing-approval policy.');
+    return securityWriteRefusal(req, operation, dn, boundDn, standingNeed);
+  }
   if (!mode.authorizesDirectoryWrites()) {
     log.debug('Leaving directoryWriteRefusal(). This mode does not authorize ' +
               'writes.');
     return null;
   }
-  const boundDn = boundDnOf(req);
   if (!boundDn) {
     log.info('ldap: refusing an anonymous ' + operation + ' of ' + dn + '.');
     log.debug('Leaving directoryWriteRefusal(). Anonymous.');
@@ -13510,8 +13557,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
       dn);
   }
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
-  const securityNeed = securityNeedOf(operation, dn, changedTypes,
-                                      changedValues, boundDn) ||
+  const securityNeed = standingNeed ||
+    securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) ||
     (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
              : '');
   if (securityNeed) {
@@ -13521,16 +13568,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
                 'Administrator.');
       return null;
     }
-    log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
-             boundDn + ': ' + securityNeed + '.');
     log.debug('Leaving directoryWriteRefusal(). Not a Security ' +
               'Administrator.');
-    return ldapRefusal(req, 'STS-LDAP-0203', boundDn + ' asked for a ' +
-      operation + ' of ' + dn + ' without holding the Security ' +
-      'Administrator\'s role: ' + securityNeed,
-      new ldap.InsufficientAccessRightsError(
-        'only a Security Administrator may make this change: ' +
-        securityNeed), dn);
+    return securityWriteRefusal(req, operation, dn, boundDn, securityNeed);
   }
   if (boundDnHoldsRole(boundDn, 'write') ||
       boundDnHoldsRealmRole(boundDn, 'write')) {

@@ -18846,12 +18846,13 @@ const CODES = [
     spec: 'HTTP 400 JSON (the sentence; the code is recorded)' },
   // #645 (2026-11-02): the Security Administrator's role, at the socket.
   { code: 'STS-LDAP-0203',
-    summary: 'In product mode, an LDAP add, modify, delete or rename that only ' +
-      'a Security Administrator may make — an entry under a Directory → ' +
-      'Policies container, the Security Administrator\'s group, a policy ' +
-      'reference attribute, a memberOf naming that group, or the entry of a ' +
-      'person who holds the role — was asked by a bound DN that does not ' +
-      'hold it. Admin Write does not reach these.',
+    summary: 'An LDAP add, modify, delete or rename that only a Security ' +
+      'Administrator may make was asked by a bound DN that does not hold the ' +
+      'role: in product mode an entry under a Directory → Policies ' +
+      'container, the Security Administrator\'s group, a policy reference ' +
+      'attribute, a memberOf naming that group, or the entry of a person ' +
+      'who holds the role; in every mode an entry under ou=policies that ' +
+      'decides standing approvals. Admin Write does not reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',
@@ -34127,8 +34128,9 @@ const CODES = [
     summary: 'A management API write that only a Security Administrator may ' +
       'make — a Directory → Policies policy saved, reset or acted on, a ' +
       'policy named on an application, group or person, the Security ' +
-      'Administrator\'s role granted or revoked by any door, or the account ' +
-      'of a person who holds it acted on — was asked with a token that does ' +
+      'Administrator\'s role granted or revoked by any door, the account ' +
+      'of a person who holds it acted on, or an XACML policy that decides ' +
+      'standing approvals changed — was asked with a token that does ' +
       'not carry admin:security or whose subject does not hold ' +
       'SECURITY_ADMIN. Admin Write does not reach these.',
     spec: 'HTTP 403' },

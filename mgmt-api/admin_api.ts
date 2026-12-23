@@ -9004,7 +9004,11 @@ class AdminApi {
           // rejection is a defect here rather than something a request can
           // cause — so it is a 500 naming the message rather than an unhandled
           // rejection that hangs the request.
-          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body)))
+          Promise.resolve(adminActions.xacmlAction(self.withAction(req, body),
+            // What the gate held to admin:security. With no gate, as for
+            // every other act, nobody is asked.
+            { security: !self.tokenRequired() ||
+                        !!(res.locals && res.locals.securityChange) }))
             .then(function (result) {
               if (!result.ok) {
                 errorCodes.mark(res,
@@ -12870,6 +12874,11 @@ class AdminApi {
         log.debug("Entering fieldsCoveredBy().");
         log.debug("Leaving fieldsCoveredBy().");
         return adminActions.fieldsCoveredBy(given);
+      },
+      changesStanding: function (given) {
+        log.debug("Entering changesStanding().");
+        log.debug("Leaving changesStanding().");
+        return adminActions.xacmlChangesStanding(given);
       },
       // A named realm's `reset-all` clears that realm's values only.
       resetAllClears: function (setting) {

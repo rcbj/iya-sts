@@ -16,6 +16,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const bunyan = require('bunyan');
 const HttpStatus = require('../../common/http_status');
+const registry = require('./sts_applications.js');
 
 const log = bunyan.createLogger({
   name: 'agent_job_kit',
@@ -202,15 +203,21 @@ async function refusedAs(base, code, fn, refused) {
 
 /**
  * Takes a person out of a group, over SCIM: `/admin-api` adds a member and
- * removes none.
+ * removes none. A membership is a protected field, so the caller is somebody
+ * made for it who holds Admin Write.
  *
  * @param base - the realm's base URL
  * @param group - the group's name
- * @param who - `{ username, password }` of the member, who is the caller too
+ * @param who - `{ username, password }` of the member; the caller gets the
+ *   same password
  */
 async function leaveGroup(base, group, who) {
   log.debug('Entering leaveGroup(). ' + group);
-  const headers = { authorization: 'Basic ' + Buffer.from(who.username + ':' +
+  const caller = 'leaving-' + stamp();
+  await registry.ensurePerson(base, caller, who.password);
+  await admin(base, '/roles/add-member', { role: 'ADMIN_WRITE', kind: 'user',
+                                           member: caller });
+  const headers = { authorization: 'Basic ' + Buffer.from(caller + ':' +
     who.password).toString('base64') };
   const idOf = async function (type, name, value) {
     const r = await call('GET', base + '/scim/v2/' + type + '?filter=' +

@@ -4062,6 +4062,11 @@ was on the list until #1622; no client may write one now, and none grants.) The 
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
 
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
+
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 
 **Nothing did until this date.** Product mode verified a bind, and the connection

@@ -36,9 +36,14 @@
 //     issued in their name. Without it, Admin Write could reset a Security
 //     Administrator's password and sign in as them.
 //
-// XACML, ALFA, fine-grained authorization, AuthZEN, delegation policy and the
-// `xacml.*` switches are NOT here, by rcbj's decision: they stay Admin
-// Write's.
+//   * `standing` — an entry of `ou=policies` that decides standing
+//     approvals (#3028): made, changed, enabled, disabled, renamed or
+//     deleted. `xacml/standing_policy.ts` says which entries those are, and
+//     it is asked about the entry before the act and after it.
+//
+// ALL OTHER XACML, ALFA, fine-grained authorization, AuthZEN, delegation
+// policy and the `xacml.*` switches are NOT here, by rcbj's decision: they
+// stay Admin Write's.
 //
 // **A REFERENCE IS A CHANGE ONLY WHEN IT CHANGES.** The console's field grids
 // post every field they draw, the policy reference among them, on every Save
@@ -90,7 +95,7 @@ const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
   '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
-  '/admin/agents']);
+  '/admin/agents', '/admin/xacml']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -129,6 +134,9 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether an XACML act would change a policy that decides standing
+  // approvals.
+  changesStanding(body: Record<string, any>): boolean;
   // Whether a `reset-all` here would clear this setting; absent is yes.
   resetAllClears?(setting: string): boolean;
 }
@@ -138,7 +146,7 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation' | 'agent-operations';
+    'attestation' | 'agent-operations' | 'standing';
   detail: string;
 }
 
@@ -384,6 +392,11 @@ class SecurityOperations {
         answer = action === SecurityOperations.AGENT_POLICY_ACT
           ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
               'policy' } : null;
+        break;
+      case '/admin/xacml':
+        answer = hooks.changesStanding(Object.assign({}, body,
+          { action: action })) ? { kind: 'standing',
+            detail: require('../xacml/standing_policy').WHY } : null;
         break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);

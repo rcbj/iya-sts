@@ -42,8 +42,8 @@ function write(k, entry, answers, options) {
     Object.assign({ personChooses: 'yes', maxDays: DAYS, maxRuns: RUNS },
       answers || {}), { name: entry }), 'template');
   world.must(k.store.write(entry, k.xml.writePolicy(built.policy),
-    Object.assign({ enabled: true, isRoot: false }, options || {})),
-  'policy');
+    Object.assign({ enabled: true, isRoot: false, security: true },
+                  options || {})), 'policy');
   log.debug('Leaving write().');
 }
 
@@ -115,7 +115,7 @@ function inRealm(t, k) {
   refused(t, name(id, 'weekly'), 'STS-AGENT-0513',
     'C. it cannot name a policy the realm does not hold');
   t.equal(agents.approvalPolicyOf(id), 'monthly', 'C. and keeps its own');
-  world.must(k.store.remove('monthly'), 'remove');
+  world.must(k.store.remove('monthly', { security: true }), 'remove');
   runs(0, 'C. deleted, the agent has none, and not the default one');
   t.check(name(id, 'default').ok === true, 'C. until it is put back on it');
   runs(RUNS, 'C. which is then its policy');
