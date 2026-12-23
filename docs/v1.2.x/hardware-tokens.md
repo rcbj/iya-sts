@@ -95,6 +95,15 @@ extension. The service must also trust the attestation, and the registration
 must have asked for enterprise attestation. When all of that holds, the
 service records a token at the moment it writes the passkey.
 
+**One device is one record, whoever made it.** The maker comes from the
+attestation certificate's organization name, or from a seed file's
+`Manufacturer`. Two names are the same maker when they differ only in an
+`iana.` prefix or in words such as "Technologies", "Co." and "Ltd.". A
+credential from the same maker with the same serial joins the record that
+exists, which keeps its key. A `Manufacturer` that is an `oath.` prefix code
+is matched only with itself. Records of one device that an earlier release
+filed twice are not merged: report each of them lost.
+
 A key registered without enterprise attestation still works as a passkey. It
 does not appear among the person's hardware tokens.
 
