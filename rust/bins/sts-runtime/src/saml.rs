@@ -78,6 +78,7 @@ pub struct SamlStack {
     pub assertions11: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
     /// What a surface could not sign with, by realm: said once.
+    // realm: only which log lines were said.
     said: Mutex<HashSet<(String, String)>>,
     certifier: Arc<Certifier>,
 }

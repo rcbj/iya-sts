@@ -42,7 +42,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::ErrorCode;
 use sts_core::realm;
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
 use sts_trust::rules::Rules;
@@ -358,6 +358,15 @@ impl Family for Vc {
 
     fn opened(&self, services: &Opened) {
         self.keys.opened(services);
+    }
+
+    fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        (operation == "getMdocIaca")
+            .then(|| Box::pin(self.console_iaca(base)) as Retiring<'a>)
     }
 
     fn routes(self: Arc<Self>) -> axum::Router {

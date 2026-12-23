@@ -169,8 +169,10 @@ pub(super) struct Stores {
     /// read what is put here.
     pub announcements: RealmMap<Json>,
     /// What this process's sweeps did, by realm.
+    // realm: forgotten with it.
     sweeps: Mutex<HashMap<String, Sweeps>>,
     /// What this process made dead letters of since its last sweep.
+    // realm: forgotten with it.
     new_letters: Mutex<HashMap<String, NewLetters>>,
     stream_turns: Turns,
     caep_turns: Turns,

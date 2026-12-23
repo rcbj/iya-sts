@@ -55,6 +55,7 @@
 #![forbid(unsafe_code)]
 
 mod account_events;
+mod account_review;
 mod admin_api;
 mod admin_families;
 mod admin_node;
@@ -63,6 +64,9 @@ mod assertion_issuers;
 mod assertion_keys;
 #[cfg(test)]
 mod assertion_keys_tests;
+mod breach_ranges;
+#[cfg(test)]
+mod breach_tests;
 mod browser_sso;
 mod certificates;
 mod claim_sets;
@@ -92,17 +96,24 @@ mod ldap_listener;
 mod listener;
 mod listeners;
 mod live_copy;
+mod mail;
+mod malware;
 mod oauth;
 mod outbound;
+mod passkey_trust;
 mod person_editing;
 mod person_rules;
 #[cfg(test)]
 mod person_rules_tests;
 mod pki;
+mod realm_removal;
+#[cfg(test)]
+mod realm_removal_tests;
 mod saml;
 mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
+mod smtp;
 mod solo;
 mod stack;
 #[cfg(test)]

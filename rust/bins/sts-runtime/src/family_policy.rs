@@ -526,6 +526,24 @@ impl PersonAttributes {
         }
     }
 
+    /// `localePolicy.defaultLocaleFor()`: the language of who asked for
+    /// none, English where the policy says nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn default_locale_for(
+        &self,
+        application: &str,
+        person: &str,
+    ) -> String {
+        let reads = self.reads();
+        let kind = LocalePolicy::new(reads.ports());
+        let profile =
+            kind.for_application(&realm::current_id(), application, person);
+        match sts_policy::js::text(&profile["defaultLocale"]) {
+            none if none.is_empty() => "en".to_string(),
+            tag => tag,
+        }
+    }
+
     /// `passwordPolicy.profileFor(name)`: the password rules of a person.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn password_profile(&self, name: &str) -> Json {

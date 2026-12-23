@@ -58,6 +58,8 @@ pub struct IdentityFunnel {
     pub mode: Arc<Mode>,
     /// What the realm's credentials assert, which an entry is given.
     pub selected: crate::family_oid4vc::SelectedClaims,
+    /// When each person was last active.
+    pub review: Arc<crate::account_review::AccountReview>,
     /// The identity register's recording, handed every record after.
     pub inner: Option<Arc<dyn Records>>,
 }
@@ -427,7 +429,13 @@ impl IdentityFunnel {
 
 impl Records for IdentityFunnel {
     fn record_authentication(&self, record: &Json, request: Option<&Request>) {
-        self.observe(record);
+        let who = self.observe(record);
+        if let Some(who) = who.filter(|_| {
+            ["", "authentication"].contains(&text(record, "event").as_str())
+        }) {
+            let name = Directory::person_name_of(&who);
+            self.review.note_activity(&name, "");
+        }
         if let Some(inner) = &self.inner {
             inner.record_authentication(record, request);
         }
@@ -451,6 +459,10 @@ impl Records for IdentityFunnel {
             ),
             None => 0,
         }
+    }
+
+    fn note_activity(&self, username: &str, subject: &str) {
+        self.review.note_activity(username, subject);
     }
 
     fn record_account_choice(&self, kind: &str, n: Option<u64>) {

@@ -30,7 +30,7 @@ use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_change_required, credential_compromised,
-    recovery_activated, CertificateNames, Raised,
+    recovery_activated, recovery_information_changed, CertificateNames, Raised,
 };
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
@@ -52,6 +52,7 @@ enum Due {
     Compromised(Json),
     ChangeRequired(Json),
     Recovery(Json),
+    RecoveryInformation(Json),
     Certificate(Json),
     Grant(Box<EndedGrant>),
     ApplicationRemoved { identifier: String, dn: String },
@@ -77,6 +78,7 @@ impl Due {
             | Due::Compromised(change)
             | Due::ChangeRequired(change)
             | Due::Recovery(change)
+            | Due::RecoveryInformation(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
@@ -209,6 +211,9 @@ impl Here {
             }
             Due::ChangeRequired(notice) => {
                 self.raised(rt, &credential_change_required(&object(notice)))
+            }
+            Due::RecoveryInformation(notice) => {
+                self.raised(rt, &recovery_information_changed(&object(notice)))
             }
             Due::Recovery(notice) => {
                 self.raised(rt, &recovery_activated(&object(notice)))
@@ -368,6 +373,9 @@ impl Listener for Hearing {
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
             Change::Recovery(notice) => Due::Recovery(notice),
+            Change::RecoveryInformation(notice) => {
+                Due::RecoveryInformation(notice)
+            }
             Change::Certificate(change) => Due::Certificate(change),
             Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {

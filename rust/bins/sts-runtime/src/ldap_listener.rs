@@ -362,6 +362,11 @@ pub async fn listen_tls(
                     );
                     return;
                 }
+                sts_tls::key_exchange::COUNTS.record(
+                    "ldaps",
+                    &format!("LDAPS ({bound})"),
+                    crate::listener::group_of(tls.ssl()),
+                );
                 session(tls, h, l, peer.to_string()).await;
             });
         }

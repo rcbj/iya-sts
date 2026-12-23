@@ -96,6 +96,7 @@ pub struct LiveCopy {
     undone: Arc<Touched>,
     /// What the copy shows of an operation that is not committed yet, until
     /// a refill has put it back as it is.
+    // realm: gone at the next refill.
     uncommitted: Mutex<HashSet<(String, String)>>,
 }
 

@@ -277,6 +277,7 @@ pub struct Principals {
     making: Mutex<()>,
     /// The realms whose configured accounts are in the store, by the
     /// context they came from.
+    // realm: forgotten with it.
     placed: Mutex<BTreeMap<String, Arc<Context>>>,
 }
 

@@ -44,6 +44,7 @@ pub struct Register {
     copy: LiveCopy,
     persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    // realm: only which log lines were said.
     said: Mutex<HashSet<String>>,
     view: View,
 }

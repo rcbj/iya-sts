@@ -53,6 +53,7 @@ impl Cluster for SoloCluster {
 /// (`cluster_claims.js`'s `memory`).
 #[derive(Default)]
 pub struct LocalClaims {
+    // realm: every row runs out by itself.
     held: Mutex<HashMap<String, f64>>,
 }
 

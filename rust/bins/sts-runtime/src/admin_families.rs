@@ -63,7 +63,7 @@ use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
 use sts_mgmt_api::request::missing_members;
-use sts_mgmt_api::setup::Answered;
+use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_pki::authority::hierarchy::BuildOptions;
 use sts_pki::authority::Authority;
 
@@ -211,6 +211,16 @@ impl AdminFamilies {
                 "admin-api: the families were handed over already."
             );
         }
+    }
+
+    /// A family's read that waits for the store.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn waits<'a>(
+        &'a self,
+        operation: &str,
+        base: &'a str,
+    ) -> Option<Retiring<'a>> {
+        self.protocols.get()?.waits(operation, base)
     }
 
     /// The application register, handed over when the API is built.

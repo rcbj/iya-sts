@@ -214,6 +214,7 @@ async fn a_person_an_application_makes_is_given_its_language() {
         settings: stack.settings.clone(),
         mode: stack.mode.clone(),
         selected: selected(),
+        review: stack.review.clone(),
         inner: None,
     };
     let applications = [
