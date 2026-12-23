@@ -54476,7 +54476,7 @@ op `exportAgentAuditTrail`(
   @js(#{`maxLength`:128}) `parameters/3/schema`: string,
   `responses/200/content/application~1jsonl/schema`: string,
   `responses/400/content/application~1json/schema`: AgentActNo,
-  `responses/403/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: AgentActNo,
   `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;

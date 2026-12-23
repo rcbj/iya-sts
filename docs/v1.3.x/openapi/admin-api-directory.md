@@ -317,9 +317,14 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `errors` | list | yes |  |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
 | `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
 
 **404**: No such agent or session.
 
