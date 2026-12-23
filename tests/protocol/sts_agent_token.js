@@ -415,6 +415,90 @@ async function sessions() {
   log.debug('Leaving sessions().');
 }
 
+// The answer the tool is given once it has authenticated, which is what
+// `whoami()`'s JSON request does not make it do in development (RFC 9701).
+async function told(value, client) {
+  log.debug('Entering told(). ' + client);
+  const r = await fetch(BASE + '/oauth2/introspect', { method: 'POST',
+    headers: { Accept: 'application/token-introspection+jwt' },
+    body: new URLSearchParams({ token: value, client_id: client,
+      client_secret: secrets[client] }) });
+  const text = await r.text();
+  assert.strictEqual(r.status, HttpStatus.OK, text.slice(0, 300));
+  const claims = JSON.parse(Buffer.from(text.split('.')[1], 'base64url'));
+  assert.strictEqual(claims.aud, client);
+  log.debug('Leaving told().');
+  return claims.token_introspection;
+}
+
+// 13. Introspection reads the register again, so a token stops being active
+//     the moment what stands behind it does.
+async function readAgain() {
+  log.debug('Entering readAgain().');
+  const above = await agentClient('above');
+  const below = await agentClient('below');
+  await kit.host(BASE, world.alice, above.client);
+  await kit.host(BASE, world.alice, below.client);
+  const terms = { scopes: [READ], heldScopes: [READ],
+    audiences: [AUDIENCE] };
+  const issue = async function (extra) {
+    const row = await kit.delegate(BASE, world.alice, above.urn,
+      world.alice, Object.assign({ depth: 2, delegates: [below.urn] },
+        terms, extra || {}));
+    const value = issued(await exchange(above.client, await signIn(ALICE)),
+      'the token to read again');
+    const seen = await introspect(value);
+    return { row: row, value: value, seen: seen };
+  };
+  const nested = async function () {
+    const made = await issue();
+    await kit.delegate(BASE, above.urn, below.urn, world.alice,
+      Object.assign({ parent: made.row.id, depth: 1 }, terms));
+    made.value = issued(await exchange(below.client, made.value),
+      'the second agent\'s token');
+    await introspect(made.value);
+    return made;
+  };
+  const revoke = function (made) {
+    return kit.admin(BASE, '/agent-delegations/revoke', { id: made.row.id });
+  };
+  const causes = {
+    'a revoked delegation': [issue, revoke],
+    'a revoked delegation above it': [nested, revoke],
+    'an expired delegation': [function () {
+      return issue({ expiresAt: new Date(Date.now() + 8000)
+        .toISOString() });
+    }, function (made) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, Math.max(0,
+          Date.parse(made.row.expiresAt) - Date.now()) + 1100);
+      });
+    }],
+    'an ended session': [issue, function (made) {
+      return kit.admin(BASE, '/agent-sessions/terminate',
+        { id: made.seen.sessionId });
+    }],
+    'a suspended agent': [issue, function () {
+      return kit.admin(BASE, '/agents/suspend', { id: above.id });
+    }]
+  };
+  for (const name of Object.keys(causes)) {
+    const made = await causes[name][0]();
+    await causes[name][1](made);
+    const after = await whoami(made.value, TOOL);
+    job.check('13. not active: ' + name, function () {
+      assert.deepStrictEqual(after, { active: false });
+    });
+    if (name !== 'a suspended agent') {
+      await revoke(made).catch(function (e) {
+        // One this row already ended.
+        log.debug('Caught in readAgain(): ' + e.message);
+      });
+    }
+  }
+  log.debug('Leaving readAgain().');
+}
+
 async function atTheTool() {
   log.debug('Entering atTheTool().');
   // The person's own token, for the web application and not for the tool.
@@ -424,8 +508,8 @@ async function atTheTool() {
   const own = issued(await token(WEB, { grant_type: 'authorization_code',
     code: granted.code, redirect_uri: REDIRECT,
     code_verifier: granted.verifier }), 'the person\'s own token');
-  const there = await whoami(own, TOOL);
-  const here = await whoami(own, OTHER);
+  const there = await told(own, TOOL);
+  const here = await told(own, OTHER);
   job.check('9. the person\'s token is not active for the tool',
     function () {
       assert.strictEqual(there.active, false, JSON.stringify(there));
@@ -743,9 +827,10 @@ async function main() {
   await whoIsAnAgent();
   await held();
   await ownClient();
+  await readAgain();
   await many();
   await stopped();
-  assert.ok(job.checks >= 44, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 49, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

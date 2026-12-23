@@ -399,7 +399,7 @@ function clientNotAgent(t) {
 function bind(id, session) {
   log.debug('Entering bind().');
   require('../common/agent_projection').deps.exchanges.put(id, { id: id,
-    agentId: AGENT, sessionId: session, audience: AUDIENCE,
+    agentId: 'agent-1', sessionId: session, audience: AUDIENCE,
     boundAt: Date.now(), expiresAt: Date.now() + 60000 });
   log.debug('Leaving bind().');
 }

@@ -423,7 +423,7 @@ function another(t, name) {
   return 'cn=' + id + ',ou=agents,' + BASE;
 }
 
-function stored(t, delegator, delegate, parent) {
+function stored(t, delegator, delegate, parent, below) {
   log.debug('Entering stored().');
   const body = { delegator: delegator, delegate: delegate,
     sponsor: SPONSOR, scopes: [READ], heldScopes: [READ],
@@ -431,7 +431,8 @@ function stored(t, delegator, delegate, parent) {
   if (parent) {
     body.parent = parent;
   } else {
-    body.depth = 1;
+    body.depth = below ? 2 : 1;
+    body.delegates = below ? [below] : [];
   }
   const made = delegations.grant(body);
   t.check(made && made.ok === true, 'fixture: ' + delegator + ' to ' +
@@ -467,9 +468,12 @@ function perPerson(t, server, hostId) {
     'Alice held at one host, her agent at another is issued',
     JSON.stringify(elsewhere));
   const below = another(t, 'hold3028 an agent below');
-  const leaf = stored(t, AGENT, below, STORED.id);
-  const bobLeaf = stored(t, AGENT, another(t, 'hold3028 below for Bob'),
-    forBob.id);
+  const bobs = another(t, 'hold3028 below for Bob');
+  const middle = another(t, 'hold3028 between');
+  const leaf = stored(t, middle, below,
+    stored(t, PERSON, middle, '', below).id);
+  const bobLeaf = stored(t, middle, bobs,
+    stored(t, SPONSOR, middle, '', bobs).id);
   t.check(renewal.root(leaf.id) === PERSON &&
     renewal.root(bobLeaf.id) === SPONSOR,
     'the person is the delegator of the chain\'s first link',

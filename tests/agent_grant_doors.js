@@ -720,6 +720,57 @@ function childMain() {
       brief(got));
     }
 
+    // --- 6. Introspection reads the register again.
+    const sessions = require(ROOT_DIR + '/common/agent_sessions');
+    const active = async function (r) {
+      const seen = await send('POST', '/oauth2/introspect',
+        { token: r.json.access_token || 'none' });
+      return seen.json.active;
+    };
+    const top = agentOf('top');
+    const under = agentOf('under');
+    const underneath = async function (extra) {
+      const id = delegate(top, Object.assign({ depth: 2,
+        delegates: [under.urn] }, extra || {}));
+      alice = await personToken();
+      return { id: id, got: await exchange(top.client, 'access_token') };
+    };
+    const ways = {
+      'a revoked delegation': function (made) {
+        delegations.revoke(made.id);
+      },
+      'an expired delegation': function () {
+        return new Promise(function (resolve) {
+          setTimeout(resolve, 4100);
+        });
+      },
+      'an ended session': function (made) {
+        sessions.terminate(claimsOf(made.got).sessionId);
+      },
+      'a delegation revoked above it': function (made) {
+        delegations.revoke(made.id);
+      },
+      'an agent that is suspended': function () {
+        agents.act('suspend', { id: top.id }, 'agd');
+      }
+    };
+    for (const name of Object.keys(ways)) {
+      const made = await underneath(name === 'an expired delegation'
+        ? { expiresAt: new Date(Date.now() + 4000).toISOString() } : {});
+      const row = made.id;
+      if (name === 'a delegation revoked above it') {
+        delegate(under, { delegator: top.urn, parent: row, depth: 1 });
+        alice = made.got;
+        made.got = await exchange(under.client, 'access_token');
+      }
+      const was = await active(made.got);
+      await ways[name](made);
+      const is = await active(made.got);
+      note(was === true && is === false, '6. a token is not active after ' +
+        name, was + ' ' + is + ' ' + brief(made.got));
+      delegations.revoke(row);
+    }
+
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -753,7 +804,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 95,
+  if (t.check(Array.isArray(findings) && findings.length >= 100,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

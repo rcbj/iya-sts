@@ -305,8 +305,10 @@ async function test() {
   const asking = await kit.delegate(G.base, person, agent.urn, person, {
     scopes: ['read'], heldScopes: ['read'], audiences: [cast.esb.uri],
     approval: 'ciba' });
+  // A token of its own: `held` stays in the session it was derived in.
+  const fresh = (await chain.approvedGrant(G, cast)).value;
   await kit.refusedAs(G.base, 'STS-AGENT-0353', function () {
-    return deriving(G, cast, held);
+    return deriving(G, cast, fresh);
   }, denied);
   job.check('6. a derivation cannot stand in for a required approval',
     function () {});

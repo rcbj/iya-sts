@@ -491,7 +491,7 @@ function situationOf(t, server) {
     audiences: [PAY],
     situation: '',
     subject: '',
-    actor: { sub: ACTOR },
+    actor: { id: ACTOR },
     relationshipId: ''
   };
   clearSeen();

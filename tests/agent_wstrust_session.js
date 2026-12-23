@@ -53,8 +53,7 @@ function agent(t, name, clientId) {
     agents.act('issueCredential', { id: id, kind: 'oauth-client',
       ref: clientId }, 'the-admin');
     const held = agents.list({ agent: id }).agent.credentials[0];
-    credential = agents.act('activateCredential', { id: id,
-      credential: held.id }, 'the-admin');
+    credential = { ok: !!held && held.status === 'active' };
   }
   const row = delegations.grant(Object.assign({ delegator: PERSON_DN,
     delegate: urn, sponsor: PERSON_DN }, TERMS));

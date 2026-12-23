@@ -648,8 +648,11 @@ class AgentExchange {
     } else if (situation === 'agent-for-agent' ||
         situation === 'agent-for-person') {
       actor = this.cleanAct(norm.act);
-      if (!actor && presenter) {
-        actor = { sub: presenter };
+      // The act chain names the agent by its OAuth client; `actor` is the
+      // agent, as at every other door.
+      if (presenter && (!actor || actor.sub === norm.clientId ||
+          actor.sub === 'urn:sts:client:' + norm.clientId)) {
+        actor = { ...(actor || {}), sub: presenter };
       }
     }
     log.debug("Leaving AgentExchange.actorFor().");
