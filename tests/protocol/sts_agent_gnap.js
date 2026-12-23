@@ -239,8 +239,11 @@ async function assertion(G, cast) {
     });
   // Its credential is suspended between the approval and the continuation.
   const late = Object.create(cast.webapp.client);
+  let done = false;
   late.send = async function (method, url, opts) {
-    if (opts && opts.token) {
+    // Once: a continuation sent too early is sent again.
+    if (opts && opts.token && !done) {
+      done = true;
       await kit.admin(G.base, '/agents/suspendCredential', { id: agent.id,
         credential: agent.credential });
     }
