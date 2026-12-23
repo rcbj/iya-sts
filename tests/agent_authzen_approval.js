@@ -16,12 +16,14 @@
 // approval, and the decision stays the mismatch. One redeem is then
 // run with the hold answering ok, because this process has no
 // accepted host to name, and that redeem spends. After it, the
-// decision is the real hold refusal. Redeem is not called by the
-// decision. A second redeem is already spent. A write the
+// decision is asked with no caller, so no host is bound and the
+// PDP is asked. This subject's cn is not a uuid, so that answer is
+// the missing session, not the host refusal. Redeem is not called
+// by the decision. A second redeem is already spent. A write the
 // relationship allows is not that approval. A relationship stored
-// as none does not call redeem. A username, a client id and
-// urn:sts:client: are not an agent, whichever subject type the
-// question carries.
+// as none does not call redeem, and it is not the host refusal. A
+// username, a client id and urn:sts:client: are not an agent,
+// whichever subject type the question carries.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -51,6 +53,8 @@ const FUTURE = '2099-01-01T00:00:00Z';
 const READ = 'payroll.read';
 const NAME_HOST = 'Name the agent host.';
 const NO_HOST = 'STS-AGENT-0215';
+const NAME_SESSION = 'Name the session.';
+const NO_SESSION = 'STS-AGENT-0123';
 const MISMATCH = 'STS-AGENT-0136';
 const MISMATCH_TEXT = 'The approval does not match the transaction.';
 const SPENT_CODE = 'STS-AGENT-0137';
@@ -312,8 +316,8 @@ async function run(t) {
     function () {
       return surface.decideAgent(question(AGENT, 'read'));
     });
-  denial(t, after.result, NO_HOST, NAME_HOST,
-    'after a spent approval the hold refusal is what remains');
+  denial(t, after.result, NO_SESSION, NAME_SESSION,
+    'after a spent approval the missing session is what remains');
   const query = (after.seen.matches[0] || [])[0] || {};
   t.check(after.seen.matches.length >= 1 &&
     after.seen.redeem.length === 0 &&
@@ -349,8 +353,8 @@ async function run(t) {
     function () {
       return surface.decideAgent(question(PLAIN, 'read'));
     });
-  denial(t, open.result, NO_HOST, NAME_HOST,
-    'no approval requirement leaves the hold refusal');
+  denial(t, open.result, NO_SESSION, NAME_SESSION,
+    'no approval requirement leaves the missing session');
   t.check(open.seen.redeem.length === 0 &&
     open.seen.matches.length === 0,
     'a relationship that does not require approval does not redeem',

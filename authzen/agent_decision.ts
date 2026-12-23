@@ -44,30 +44,45 @@
 // THE RISK LEVEL IS THE STORED SCORE. `evaluate` on `facts`,
 // `agentFacts`, `riskFacts`, or `risk` returns the level `AgentFacts`
 // derived. HIGH is the instance's line (`highScore`, 10 by default).
-// A `level` on the request, or beside the store, is not read. HIGH
-// adds a deny for this operation and resource on a copy of the server
-// policy, so the PDP's explicit deny wins and the server's own deny
-// list is left as it was. A low level does not remove a deny and does
-// not stand in for a missing or revoked delegation.
+// A `level` on the request, or beside the store, is not read. When
+// the call carries a policy, HIGH adds a deny for this operation and
+// resource on a copy of that policy, so the explicit deny wins and
+// the object that was passed is left as it was. When the call carries
+// no policy, `judge` is told that the level is HIGH and this module
+// does not edit a policy document. A low level does not remove a deny
+// and does not stand in for a missing or revoked delegation.
 //
-// A capability is a description. The list handed to
-// `xacml/agent_authorization.ts`'s `decide` is the agent entry's, or
-// the server context's when the entry has no list. The request's list
-// is not that argument. The PDP denies when one of them is not in the
-// relationship (STS-AGENT-0120). Permit still requires the operation
-// and the resource to be in the relationship (STS-AGENT-0121). A
-// relationship argument that is not a relationship is STS-AGENT-0124.
-// An explicit deny on the policy used for this call is STS-AGENT-0122.
+// A capability is a description. The list handed to the decision is
+// the agent entry's, or the server context's when the entry has no
+// list. The request's list is not that argument. The decision denies
+// when one of them is not in the relationship (STS-AGENT-0120).
+// Permit still requires the operation and the resource to be in the
+// relationship (STS-AGENT-0121). A relationship argument that is not
+// a relationship is STS-AGENT-0124. An explicit deny on the policy
+// used for this call is STS-AGENT-0122.
+//
+// NO POLICY ON THE SERVER CONTEXT is how the AuthZEN route asks.
+// `agentServerFacts` does not set `policy`. The decision is then
+// `xacml/agent_tool_policy.ts`'s `judge`, not `decide` with an empty
+// policy and not a policy read from the request, from `context`, or
+// from `subject.properties`. `judge` is given the relationship id
+// `relationshipIdOf` already resolved, the capability list, the
+// realm, and `high` true only when the stored level is HIGH. It
+// loads the relationship itself. A throw from `judge` is the closed
+// refusal a store throw already is, the session refusal: the subject
+// is not decided as a non-agent, which would read the loaded facts
+// and could permit.
 //
 // A missing session id or a missing risk level is STS-AGENT-0123,
-// before `decide` is called. A missing subject, action name, resource
-// id, or relationship is the same code from `decide`. An empty string
-// is missing.
+// before the decision is asked. A missing subject, action name,
+// resource id, or relationship is the same code from that decision.
+// An empty string is missing.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import authorization = require('../xacml/agent_authorization');
+import toolPolicy = require('../xacml/agent_tool_policy');
 
 const MISSING = 'STS-AGENT-0123';
 
@@ -111,14 +126,17 @@ type Decision = Denied | ReturnType<typeof authorization.decide>;
 /**
  * The AuthZEN question for an agent, decided by the agent PDP.
  *
- * One instance. It holds no store of its own: explanations stay in
- * `agent_authorization`, under the realm the caller passed. The
- * stores, when the subject is an agent, are the ones on the call.
+ * One instance. It holds no store of its own. A call that brings a
+ * policy records the explanation in `agent_authorization`. A call
+ * with no policy records it in `agent_tool_policy`, under the
+ * repository revision. The stores, when the subject is an agent,
+ * are the ones on the call.
  */
 class AgentDecision {
   /**
-   * Builds the adapter. There is nothing to inject: the PDP is the
-   * agent authorization module.
+   * Builds the adapter. There is nothing to inject. A passed policy
+   * is decided by agent authorization, and no policy by the stored
+   * tool policy.
    */
   constructor() {
     const { log } = helpers;
@@ -808,15 +826,19 @@ class AgentDecision {
   }
 
   /**
-   * Asks the PDP. `high` restricts a decision the relationship would
-   * have permitted by an explicit deny on a copy of the policy.
+   * Asks the decision. A policy on the server context is decided as
+   * before: `high` restricts a permit by an explicit deny on a copy
+   * of that policy. No policy is the stored tool policy, judged by
+   * the relationship id already resolved. The request is not a
+   * source of either.
    *
    * @param asked - the request object, or null
    * @param facts - the server context
    * @param hit - the agent entry
-   * @param relationship - the stored relationship, or undefined
+   * @param relationship - the stored relationship, used only when a
+   *   policy was passed
    * @param high - whether the stored level is HIGH
-   * @returns the PDP's permit or denial
+   * @returns the permit or the denial
    */
   private authorize(asked: Facts | null, facts: Facts, hit: AgentHit,
       relationship: unknown, high: boolean): Decision {
@@ -826,15 +848,40 @@ class AgentDecision {
     const resource = asked ? asked.resource : undefined;
     const operation = this.named(action, 'name');
     const resourceId = this.named(resource, 'id');
-    const result = authorization.decide({
-      subject: asked ? asked.subject : undefined,
-      operation: operation,
-      resource: resourceId,
-      relationship: relationship,
-      capabilities: this.capabilityList(hit.entry, facts),
-      policy: this.policyFor(facts.policy, operation, resourceId, high),
-      realm: facts.realm
-    });
+    const capabilities = this.capabilityList(hit.entry, facts);
+    let result: Decision;
+    if (facts.policy === undefined || facts.policy === null) {
+      try {
+        result = toolPolicy.judge({
+          subject: asked ? asked.subject : undefined,
+          operation: operation,
+          resource: resourceId,
+          relationshipId: this.relationshipIdOf(facts),
+          capabilities: capabilities,
+          realm: facts.realm,
+          high: high
+        });
+      } catch (e) {
+        // The stored policy did not answer. Deciding this subject as
+        // a non-agent would read the loaded facts and could permit,
+        // which is why a store throw is already a closed refusal.
+        const err = e as { message?: string };
+        log.debug("Caught in AgentDecision.authorize(): " +
+          ((err && err.message) || e));
+        result = this.refuse(MISSING, NAME_SESSION);
+      }
+    } else {
+      result = authorization.decide({
+        subject: asked ? asked.subject : undefined,
+        operation: operation,
+        resource: resourceId,
+        relationship: relationship,
+        capabilities: capabilities,
+        policy: this.policyFor(facts.policy, operation, resourceId,
+          high),
+        realm: facts.realm
+      });
+    }
     log.debug("Leaving AgentDecision.authorize().");
     return result;
   }

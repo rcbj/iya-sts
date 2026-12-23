@@ -38,11 +38,14 @@
 // relationship's `approval` field. `ciba` and `webauthn` require an
 // approval that was asked and redeemed for that agent, relationship,
 // operation and resource. Without it the decision is a denial and
-// redeem is not called. The restriction hold is still asked with no
-// host and still denies. A hold that passed is still
-// `agent_decision.ts`. A denial is the answer. Anyone else is decided
-// exactly as before, and no AuthZEN subject type is registered for an
-// agent.
+// redeem is not called. A restriction hold is per user per host. It
+// is checked only when the caller already carries a client id that
+// one agent host stores. A missing host is not a hold and is not a
+// denial: the agent PDP is still asked. A hold the register names is
+// a denial and the PDP is not asked. A hold that passed is still
+// `agent_decision.ts`. A denial is the answer. A permit still falls
+// through. Anyone else is decided exactly as before, and no AuthZEN
+// subject type is registered for an agent.
 //
 // **A DENIAL IS A 200, AN ERROR IS NOT.** Section 5.5: `decision: false` is
 // an answer. A request that could not be evaluated is 400 (its shape or a
@@ -877,18 +880,22 @@ class AuthzenSurface {
    * or `webauthn` is a denial until a matching approval was asked and
    * redeemed for this agent, relationship, operation and resource.
    * Redeem is not called on that denial, so nothing is spent. The
-   * restriction hold is next. No host id was accepted for this
-   * evaluation, so the check is asked with no host and refuses. That
-   * refusal is a denial: the agent PDP is not asked, and nothing is
-   * granted. A hold that passed is still `agent_decision.decide`, and
-   * a permit still falls through the evaluation. Context is not a
-   * host and is not passed, so a relationship, a session, a policy, a
-   * risk or a capability on the request is not a fact.
+   * restriction hold is next, and only when the caller already
+   * carries a client id that one agent host stores. A missing host
+   * is not a hold and is not a denial: the agent PDP is still asked.
+   * A check refusal is a denial: the agent PDP is not asked, and
+   * nothing is granted. A hold that passed is still
+   * `agent_decision.decide`, and a permit still falls through the
+   * evaluation. Context is not a host and is not passed, so a
+   * relationship, a session, a policy, a risk or a capability on the
+   * request is not a fact. A host id on the request is not read.
    *
    * @param evaluation - the evaluation `authzen_map.ts` read
+   * @param caller - the admitted caller; its client id may name one
+   *   agent host. The request is not a host
    * @returns the decision, or null when this subject is not an agent
    */
-  private decideAgent(evaluation: any): any {
+  private decideAgent(evaluation: any, caller?: any): any {
     const { log, realms } = this.deps;
     log.debug("Entering AuthzenSurface.decideAgent().");
     const subjectId = String(evaluation && evaluation.subject &&
@@ -909,10 +916,11 @@ class AuthzenSurface {
     }
     let result: any = null;
     try {
-      // No host id was accepted for this evaluation. The check is
-      // asked with no host and refuses before the agent PDP is asked,
-      // and before server facts are read for that PDP.
-      const held = this.agentHold(subjectId);
+      // The hold is checked only when this caller already carries a
+      // client id that one agent host stores. A missing host is not
+      // a denial, so the agent PDP is still asked. A check refusal
+      // is a denial and the PDP is not asked.
+      const held = this.agentHold(subjectId, caller);
       if (held) {
         log.debug("Leaving AuthzenSurface.decideAgent(). Held.");
         return held;
@@ -942,31 +950,71 @@ class AuthzenSurface {
   }
 
   /**
+   * The one agent-host id this caller already names, or ''.
+   *
+   * The id is `hostForClient` of the client id on the caller. None,
+   * or two, is ''. An empty client id is ''. The evaluation is not
+   * read: a host id on the request is not this id.
+   *
+   * @param caller - the admitted caller
+   * @returns the host id, or ''
+   */
+  private agentHostId(caller: any): string {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentHostId().");
+    const clientId = caller && typeof caller.clientId === 'string'
+      ? caller.clientId : '';
+    const hosts = require('../common/agent_hosts');
+    const found = hosts.hostForClient(clientId);
+    const hostId = typeof found === 'string' ? found : '';
+    log.debug("Leaving AuthzenSurface.agentHostId().");
+    return hostId;
+  }
+
+  /**
    * The restriction hold for an agent subject, or null when the
    * agent may be asked of the agent PDP.
    *
-   * No host id was accepted for this evaluation. The check is asked
-   * with no host, which refuses. The evaluation body is not a host.
-   * The refusal is a denial carrying the check's sentence and code.
-   * It does not call the agent PDP.
+   * A hold is per user per host. The host id is the one
+   * `hostForClient` already bound to the caller's client id. None,
+   * or two, is not a host: `check` is not called, and a missing host
+   * is not a denial. When one host is known, the list is the
+   * register's rows, so that id can be recognised. It is not a
+   * one-element list, and it is not a search for a different host.
+   * The evaluation body is not a host. A check refusal is a denial
+   * carrying the check's sentence and code. It does not call the
+   * agent PDP. A check that passes returns null, and the PDP is
+   * still asked.
    *
    * @param agentId - the subject id, already an agent
+   * @param caller - the admitted caller
    * @returns the denial, or null
    */
-  private agentHold(agentId: string): any {
+  private agentHold(agentId: string, caller: any): any {
     const { log, errorCodes } = this.deps;
     log.debug("Entering AuthzenSurface.agentHold().");
-    const holds = require('../common/agent_holds');
-    const checked = holds.check({ agentId: agentId });
+    const hostId = this.agentHostId(caller);
     let refused: any = null;
-    if (!checked || checked.ok !== true) {
-      const errors = checked && Array.isArray(checked.errors)
-        ? checked.errors.slice() : [];
-      refused = { ok: false, decision: 'deny', errors: errors };
-      const marked = String((checked && errorCodes.codeOf(checked)) ||
-        '');
-      if (marked) {
-        errorCodes.mark(refused, marked);
+    if (hostId) {
+      const holds = require('../common/agent_holds');
+      const hosts = require('../common/agent_hosts');
+      const listed = hosts.reports();
+      const rows = listed && listed.ok === true &&
+        Array.isArray(listed.hosts) ? listed.hosts : [];
+      const checked = holds.check({
+        agentId: agentId,
+        hostId: hostId,
+        hosts: rows
+      });
+      if (!checked || checked.ok !== true) {
+        const errors = checked && Array.isArray(checked.errors)
+          ? checked.errors.slice() : [];
+        refused = { ok: false, decision: 'deny', errors: errors };
+        const marked = String((checked &&
+          errorCodes.codeOf(checked)) || '');
+        if (marked) {
+          errorCodes.mark(refused, marked);
+        }
       }
     }
     log.debug("Leaving AuthzenSurface.agentHold().");
@@ -1108,13 +1156,14 @@ class AuthzenSurface {
     }
     // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
     // PDP, BEFORE THE POLICY. A relationship that requires approval
-    // is denied until that approval was asked and redeemed. No host
-    // id was accepted, so an agent that is not refused for the
-    // approval is the missing-host denial and the PDP is not asked.
-    // A denial is the AuthZEN answer. A permit does not grant by
-    // itself: the evaluation below still runs. A subject that is not
-    // an agent is unchanged.
-    const agent = self.decideAgent(evaluation);
+    // is denied until that approval was asked and redeemed. The hold
+    // is checked only when this caller already carries a client id
+    // that one agent host stores. A missing host is not a denial, so
+    // the agent PDP is still asked. A hold the register names is a
+    // denial and the PDP is not asked. A denial is the AuthZEN
+    // answer. A permit does not grant by itself: the evaluation
+    // below still runs. A subject that is not an agent is unchanged.
+    const agent = self.decideAgent(evaluation, caller);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
@@ -1404,12 +1453,14 @@ class AuthzenSurface {
     }
     // AN AGENT (#3028) IS THE APPROVAL, THEN THE HOLD, THEN THE AGENT
     // PDP, BEFORE THE EXCHANGE. A relationship that requires approval
-    // is denied until that approval was asked and redeemed. No host
-    // id was accepted, so an agent that is not refused for the
-    // approval is the missing-host denial and the PDP is not asked.
-    // A permit does not grant by itself: the binding's answer below
-    // still runs. A subject that is not an agent is unchanged.
-    const agent = self.decideAgent(evaluation);
+    // is denied until that approval was asked and redeemed. The hold
+    // is checked only when this caller already carries a client id
+    // that one agent host stores. A missing host is not a denial, so
+    // the agent PDP is still asked. A hold the register names is a
+    // denial and the PDP is not asked. A permit does not grant by
+    // itself: the binding's answer below still runs. A subject that
+    // is not an agent is unchanged.
+    const agent = self.decideAgent(evaluation, caller);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
