@@ -43,6 +43,9 @@ impl IssuanceGate for TokenIssuance {
         if !question.act.is_null() {
             asked["actor"] = question.act.clone();
         }
+        if !question.device.is_null() {
+            asked["device"] = question.device.clone();
+        }
         // The session the tokens rest on: its factors and its device are
         // the policy's facts.
         if let Some(held) = (!question.session_id.is_empty())

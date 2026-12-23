@@ -105,6 +105,7 @@ pub mod pairwise;
 pub mod par;
 pub mod presented;
 pub mod refresh_crypto;
+pub mod registered_devices;
 pub mod registration;
 pub mod registration_rules;
 pub mod reports;

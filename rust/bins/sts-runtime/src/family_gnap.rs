@@ -156,6 +156,7 @@ impl Arrived {
         let request = authn::Request {
             cookie: self.header("cookie"),
             user_agent: self.header("user-agent"),
+            skipped: self.header("secure-session-skipped"),
             address: self.address.clone(),
             url: self.target(),
             ..authn::Request::default()
@@ -465,8 +466,9 @@ impl Gnap {
         ));
         let policies = Policies::new(
             Arc::new(PolicyWorld {
-                watch: d.watch.clone(),
                 devices: d.devices.clone(),
+                passkeys: d.passkeys.clone(),
+                watch: d.watch.clone(),
                 settings: d.settings.clone(),
                 mode: d.mode.clone(),
                 lifecycle: d.lifecycle.clone(),

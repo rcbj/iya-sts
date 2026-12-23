@@ -63,6 +63,8 @@ pub(crate) mod groups;
 pub mod identity;
 #[path = "admin_owners.rs"]
 pub(crate) mod owners;
+#[path = "admin_person_sessions.rs"]
+mod person_sessions;
 #[path = "admin_policies.rs"]
 mod policies;
 #[path = "admin_realm_seed.rs"]
@@ -454,6 +456,7 @@ impl LiveDir {
         } else {
             self.copy.wrote(before, applied);
         }
+        // What follows a delete may come back to the tree.
         drop(tree);
         self.devices.follow_kept(owed);
         true

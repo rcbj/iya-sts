@@ -31,6 +31,7 @@ use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_change_required, credential_compromised,
     device_event, recovery_activated, sessions_revoked, CertificateNames,
+    Raised,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
@@ -56,7 +57,6 @@ enum Due {
     Compromised(Json),
     ChangeRequired(Json),
     Recovery(Json),
-    Certificate(Json),
     Grant(Box<EndedGrant>),
     ApplicationRemoved {
         identifier: String,
@@ -198,16 +198,17 @@ impl Here {
     fn raised(
         &self,
         rt: &Handle,
-        raised: &sts_credentials::js::Object,
+        raised: &Raised,
     ) -> Result<Emitted, StoreError> {
-        let text = |name: &str| string_or(raised.get(name), "");
+        let notice = &raised.notice;
+        let text = |name: &str| string_or(notice.get(name), "");
         self.account_act(
             rt,
             &AccountNotice {
                 act: &text("act"),
                 username: &text("username"),
                 application: &text("application"),
-                values: raised.get("values").cloned().unwrap_or_default(),
+                values: notice.get("values").cloned().unwrap_or_default(),
                 context: ActContext {
                     initiating_entity: &text("initiatingEntity"),
                     reason_admin: &text("reasonAdmin"),
@@ -236,17 +237,17 @@ impl Here {
                 self.device_event(rt, &device_event(&object(notice)).notice)
             }
             Due::SessionsRevoked(notice) => {
-                self.raised(rt, &sessions_revoked(&object(notice)).notice)
+                self.raised(rt, &sessions_revoked(&object(notice)))
             }
             Due::Compromised(notice) => {
-                self.raised(rt, &credential_compromised(&object(notice)).notice)
+                self.raised(rt, &credential_compromised(&object(notice)))
             }
             Due::ChangeRequired(notice) => {
                 let raised = credential_change_required(&object(notice));
-                self.raised(rt, &raised.notice)
+                self.raised(rt, &raised)
             }
             Due::Recovery(notice) => {
-                self.raised(rt, &recovery_activated(&object(notice)).notice)
+                self.raised(rt, &recovery_activated(&object(notice)))
             }
             Due::Certificate(change) => {
                 let change = object(change);

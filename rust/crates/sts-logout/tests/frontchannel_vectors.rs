@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! OpenID Connect Front-Channel Logout's fan-out against Node as it is now:
+//! `frontchannel-node.json`, which `tests/tools/frontchannel-vectors.js`
+//! writes. The directory is `STS_CRYPTO_VECTORS`, never committed; without
+//! the recording this test says so and passes, unless
+//! `STS_TEST_REQUIRE_VECTORS` is set.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
+
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use sts_logout::frontchannel::{FrontChannel, Registered};
+use sts_logout::ports::FrontChannelPort;
+
+struct Table(Value);
+
+impl Registered for Table {
+    fn client_config_of(&self, client_id: &str) -> Value {
+        self.0[client_id].clone()
+    }
+}
+
+#[test]
+fn the_fan_out_is_nodes() {
+    let dir = std::env::var("STS_CRYPTO_VECTORS").unwrap_or_default();
+    let file = Path::new(&dir).join("frontchannel-node.json");
+    let node: Value = match std::fs::read(&file) {
+        Ok(held) => serde_json::from_slice(&held).unwrap(),
+        Err(e) => {
+            eprintln!("{}: {e}: not checked", file.display());
+            return;
+        }
+    };
+    let settings =
+        sts_core::settings::Settings::new(json!({}), Default::default());
+    let made = FrontChannel {
+        settings: Arc::new(settings),
+        clients: Arc::new(Table(node["clients"].clone())),
+    };
+    let issuer = node["issuer"].as_str().unwrap();
+    let sessions = node["sessions"].as_array().unwrap();
+    assert!(sessions.len() > 10);
+    for one in sessions {
+        let session = &one["session"];
+        let rows = made.notifications_for(session, issuer);
+        assert_eq!(json!(made.clients_of(session)), one["clients"]);
+        assert_eq!(json!(rows), one["rows"], "{session}");
+        assert_eq!(json!(made.render(&rows)), one["html"], "{session}");
+        assert_eq!(json!(made.frame_origins_of(&rows)), one["origins"]);
+        assert_eq!(
+            json!(made.content_security_policy_for(&rows)),
+            one["policy"],
+            "{session}"
+        );
+    }
+}

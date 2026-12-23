@@ -116,6 +116,10 @@ pub struct Opened {
 pub struct FamilyDeps {
     /// The register of devices.
     pub(crate) devices: Arc<crate::devices::Register>,
+    /// The passkey profiles, as the sign-in service reads them.
+    pub passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
+    /// Sessions bound to a key their browser holds.
+    pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
     /// The claims a token is issued with.
@@ -590,6 +594,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_devices::Devices::family(shared.clone()),
+        crate::family_device_bound::DeviceBoundSessions::family(shared.clone()),
         crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),

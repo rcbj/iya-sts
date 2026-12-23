@@ -26,8 +26,9 @@
 //! tokens it holds, counted by state; the artifacts it was issued are not
 //! counted, `admin_stats.artifacts` not being read here), `subject` and
 //! `ldap` (`objectFor()`, its secrets masked), or `known: false` with
-//! `registryKeeps` for nobody, and the person's GNAP grants
-//! (`gnapGrantsOf()`, from that family). Every other member of the drill-down is
+//! `registryKeeps` for nobody, the person's GNAP grants
+//! (`gnapGrantsOf()`, from that family), and their sessions and tokens
+//! (`admin_person_sessions.rs`). Every other member of the drill-down is
 //! absent rather than empty. The LIST (no `user`) is not ported and answers
 //! as an operation not yet ported.
 //!
@@ -54,6 +55,7 @@ use sts_store::persistence::Persistence;
 use super::claims::Door;
 use super::factors;
 use super::groups::Groups;
+use super::person_sessions;
 use super::user_rows::UserRows;
 use super::LiveDir;
 
@@ -319,7 +321,10 @@ impl Views {
         };
         let body = match operation {
             "getGroups" => self.groups_json(asked, setup),
-            "getUsers" => self.users_json(asked)?,
+            "getUsers" => match self.users_json(asked) {
+                Ok(body) => body,
+                Err(unread) => return Some(unread),
+            },
             "getMultiFactor" => {
                 self.factors.roster(&self.users_list_json(asked))
             }
@@ -1741,10 +1746,10 @@ impl Views {
 
     /// `usersJson(req)` for one person (`?user=`); None for the list.
     #[tracing::instrument(level = "debug", skip_all)]
-    fn users_json(&self, asked: &Asked<'_>) -> Option<Json> {
+    fn users_json(&self, asked: &Asked<'_>) -> Result<Json, Answered> {
         let wanted = text_of(asked.query, "user").trim().to_string();
         if wanted.is_empty() {
-            return Some(self.users_list_json(asked));
+            return Ok(self.users_list_json(asked));
         }
         let realm_id = realm::current_id();
         let row = self.rows().one(&wanted).or_else(|| {
@@ -1768,8 +1773,8 @@ impl Views {
             })
         });
         let Some(row) = row else {
-            return Some(json!({ "user": wanted, "known": false,
-                                "registryKeeps": MAX_USERS }));
+            return Ok(json!({ "user": wanted, "known": false,
+                              "registryKeeps": MAX_USERS }));
         };
         let subject = self.dir.with(|t| t.subject_for_name(&realm_id, &wanted));
         let entry = self.dir.with(|t| {
@@ -1797,7 +1802,60 @@ impl Views {
             out["gnapGrantsPaging"] = gnap["paging"].clone();
             out["gnapGrantsCells"] = gnap["cells"].clone();
         }
-        Some(out)
+        let sessions = self.session_rows_for(&key)?;
+        let tokens = self.tokens_held_by(&key);
+        person_sessions::put_activity(&mut out, asked.query, &sessions, tokens);
+        Ok(out)
+    }
+
+    /// `sessionRowsFor(key)`: the live sign-on sessions of one person,
+    /// matched by identity rather than by the name the session holds.
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn session_rows_for(&self, key: &str) -> Result<Vec<Json>, Answered> {
+        let authn = &self.sessions.logout.deps.authn;
+        let Some(mut held) = authn.sessions_matching() else {
+            return Err(super::sessions::unread(
+                "the sign-on sessions could not be read".into(),
+            ));
+        };
+        held.retain(|session| {
+            let of = |k: &str| {
+                session
+                    .get("user")
+                    .and_then(|u| u.get(k))
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            };
+            self.register.holder_key_of(&of("username"), &of("sub")) == key
+        });
+        let now_ms = sts_core::time::now_ms_f64();
+        Ok(person_sessions::sign_on_rows(authn.as_ref(), &held, now_ms))
+    }
+
+    /// `userDetail(key).tokens`: what one person holds, newest first.
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn tokens_held_by(&self, key: &str) -> Vec<Json> {
+        let now_ms = sts_core::time::now_ms_f64();
+        let mut rows: Vec<Json> = self
+            .register
+            .tokens
+            .records_in(&realm::current_id())
+            .iter()
+            .filter(|r| {
+                let of = |k: &str| r.get(k).and_then(Json::as_str);
+                self.register.holder_key_of(
+                    of("username").unwrap_or(""),
+                    of("sub").unwrap_or(""),
+                ) == key
+            })
+            .map(|r| {
+                person_sessions::token_view(r, self.token_state(r, now_ms))
+            })
+            .collect();
+        let at = |r: &Json| r["issuedAt"].as_f64().unwrap_or(0.0);
+        rows.sort_by(|a, b| at(b).total_cmp(&at(a)));
+        rows
     }
 }
 
