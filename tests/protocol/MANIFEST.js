@@ -3145,6 +3145,9 @@ const JOBS = [
   // phase 7).
   { file: 'sts_gnap_application_claims.js', browser: false, local: true,
     optIn: '444' },
+  // A conditional access cap on a GNAP application: its access token's
+  // lifetime and rights, and its ID Token's exp. A throwaway realm.
+  { file: 'sts_gnap_restrictions.js',    browser: false, local: true },
   // D12 (#444): the AuthZEN mapping contract, the tab's acts, the
   // evaluation, the batch and the access request profile, each refusal by
   // its code (authzen_map, authzen_evaluation, authzen_admin,
