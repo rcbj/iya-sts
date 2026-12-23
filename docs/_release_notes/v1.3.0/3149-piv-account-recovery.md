@@ -2,6 +2,7 @@
 title: "Account recovery is held to a PIV card as it is to a passkey"
 kind: security
 issue: 3149
+pr: 3154
 backport: "1.2.x"
 ---
 
