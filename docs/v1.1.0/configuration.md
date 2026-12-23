@@ -1354,7 +1354,9 @@ bad field changes nothing and names it — a section's Save on the console canno
 half-apply. `POST /admin-api/config/reset` puts one setting back and
 `POST /admin-api/config/reset-all` puts them all back, which is what a test
 should call to leave the service as it found it; in memory mode a restart does
-the same thing.
+the same thing. A trust realm's administrator resets that realm's own settings:
+the ones only a service administrator may change stay as they are, and the
+answer names them.
 
 ## Per-application configuration
 
