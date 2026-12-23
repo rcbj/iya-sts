@@ -16893,6 +16893,38 @@ function attestationDeviceSerial(der) {
   return null;
 }
 
+// WHO MADE THE AUTHENTICATOR (#3146): the subject's organizationName, which
+// WebAuthn Level 3 section 8.2.1 requires of a packed attestation
+// certificate as the "Legal name of the Authenticator vendor". A serial is
+// unique per maker only, so the hardware token register needs both. The
+// caller believes it only once the attestation is trusted, as it does the
+// serial.
+/**
+ * Reads the authenticator maker's name from an attestation certificate.
+ *
+ * @param der - the certificate's DER
+ * @returns the subject's organizationName, or '' when there is none
+ */
+function attestationVendorName(der) {
+  log.debug("Entering attestationVendorName().");
+  try {
+    const cert = pkijs.Certificate.fromBER(
+      new Uint8Array(Buffer.from(der || [])));
+    const named = (cert.subject.typesAndValues || []).filter(function (tv) {
+      return tv.type === '2.5.4.10';
+    })[0];
+    const out = named
+      ? String(named.value.valueBlock.value || '').trim().slice(0, 128) : '';
+    log.debug("Leaving attestationVendorName().");
+    return out;
+  } catch (e) {
+    log.debug("Caught in attestationVendorName(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving attestationVendorName(). Not a certificate.");
+    return '';
+  }
+}
+
 // An attestation certificate's key identifier as the FIDO Metadata Service
 // lists it (`attestationCertificateKeyIdentifiers`, FIDO Metadata Statement
 // section 4): the hex SHA-1 of the subjectPublicKey BIT STRING's value,
@@ -19591,6 +19623,7 @@ module.exports = {
   // --- WebAuthn attestation certificates (#105) ---
   attestationCertificateFacts: attestationCertificateFacts,
   attestationDeviceSerial: attestationDeviceSerial,
+  attestationVendorName: attestationVendorName,
   certificateSerialHex: certificateSerialHex,
   attestationKeyIdentifier: attestationKeyIdentifier,
   attestationSignatureAlgorithm: attestationSignatureAlgorithm,

@@ -481,7 +481,8 @@ async function packed(ctx, anchor, spoil, crl, serial) {
       new asn1js.Integer({ value: Number(serial.yubico) }).toBER(false)));
   }
   const leaf = await certificate({
-    subject: [['2.5.4.6', 'US'], ['2.5.4.10', 'Synthetic Vendor'],
+    subject: [['2.5.4.6', 'US'],
+              ['2.5.4.10', (serial && serial.vendor) || 'Synthetic Vendor'],
               ['2.5.4.11', spoil === 'ou' ? 'Something Else'
                                           : 'Authenticator Attestation'],
               ['2.5.4.3', 'Synthetic Attestation']]

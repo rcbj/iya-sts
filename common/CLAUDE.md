@@ -14884,6 +14884,47 @@ this directory has to know beside it:
 * **X3**: `evidenceFor()` and `certificateAmr()` answer what recorded
   evidence says of a credential's key; PKINIT keeps its old inference while
   `hardwareTokens.hardwareClaims` is `inference` (the default).
+* **One device, one record, whoever made it (#3146, 2026-12-22).** The
+  maker of a FIDO attestation is its certificate's O= (`deviceVendor`,
+  `pki.attestationVendorName()`), recorded with the serial. Until then
+  nothing set it, so every maker's key but Yubico's was filed as
+  `aaguid:<aaguid>/<serial>` and its seed file's record was a second one,
+  which the lost act on the first left live. `sameDevice()` finds a record
+  of the same serial by `oneDevice()`: the same maker (`makerOf()`), or one
+  AAGUID and makers that do not contradict each other. **`makerOf()` drops
+  a legal form and nothing else** (the #3152 review): dropping
+  "Technologies" too made "Token Co" and "Token Technologies AG" one maker,
+  and one person's passkey joined another's token, where either could
+  report the other's lost. It only compares: a record keeps its key,
+  because keys are stored, answered and named in access policies.
+* **Two nodes and one token (#3146).** The writer is synchronous up through
+  `credentials.addKey()`, so it takes no claim. Two records of one device
+  are a normal state: `markLost()` acts on every record `siblingsOf()`
+  finds. Two writes of ONE record meet in the store's `mergeRow`
+  (`mergeRecord()`): credentials are a union less `removed`, which
+  `advance()` keeps on every write, so **a write that bypasses `advance()`
+  has its removals undone by the merge**. What neither writer projected is
+  marked `entrySync: pending` for the entries job.
+* **A lost record may carry a live credential (#3146, the #3152 review).**
+  One added at another node as the loss was reported is in the union and no
+  retirer ran on it; so is everything on it when a report stops half way.
+  `unsettled()` names them: on a lost record, with no row in `lost.retired`.
+  The entries job finishes such a loss after `LOSS_SETTLE_MS`, in the
+  report's own scope (`lost.reportedFor`); a second report retires them at
+  once, and tries again what failed. `STS-HWTOKEN-0006` is the answer only
+  when nothing is left to do. `mergeRecord()` unites `lost.retired` of one
+  report, or two nodes' outcomes would undo each other.
+* **A device registered again keeps what its loss did not retire, as evidence
+  of nothing (#3146).** `sinceLoss` on a credential names the loss the record
+  had come back from when it was added, and `owed()` is one that names
+  another. NEVER DECIDE THIS BY COMPARING TIMES: they are two nodes' clocks,
+  and a legitimate new key from the slower one would be retired. The job
+  retires an owed credential with no outcome; one that failed waits for the
+  next report. **The job never reports a loss**: it reads the row again and
+  acts only on the loss it saw (`how.finishing`, its instant). The first
+  version re-read a row registered again in between, took it for one not yet
+  reported, and retired the new holder's credentials. In the merge the later
+  life goes before `rev`, which counts within one life only.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across

@@ -413,6 +413,11 @@ class WebauthnAttestation {
     if (serial) {
       recorded.deviceSerial = serial.serial;
       recorded.deviceSerialSource = serial.source;
+      // AND WHO MADE IT (#3146), since a serial is unique per maker only.
+      const vendor = this.deps.pki.attestationVendorName(keyLeaf);
+      if (vendor) {
+        recorded.deviceVendor = vendor;
+      }
     }
     // STEP 23: what the FIDO Metadata Service says about the model.
     const listed = await this.modelOf(statement, base.aaguid);
