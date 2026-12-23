@@ -383,7 +383,8 @@ async function checkTogether(t) {
                               'example-keys/' + s4) || {}).value || {};
   t.check((stored.removed || []).some(function (one) {
     return one.ref === mine.credentialId;
-  }) && !stored.credentials.length, '1z. a credential dropped from a record is noted as removed',
+  }) && !stored.credentials.length,
+          '1z. a credential dropped from a record is noted as removed',
           JSON.stringify(stored));
   log.debug("Leaving checkTogether().");
 }
