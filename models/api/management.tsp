@@ -53679,7 +53679,8 @@ op `terminateAgentSession`(
 // Enable is a security administrator. A realm administrator is
 // refused, and admin:write is not that check. Grant, run and revoke
 // need admin:write. A field the handler refuses when it is missing
-// stays optional. The JSON carries no error code. Not mounted.
+// stays optional. The JSON carries no error code. admin_api.ts
+// spreads the four routes. registerRoutes mounts nothing.
 @hoisted union AgentStandingAmount { string, numeric, null }
 
 @hoisted model AgentStandingEnabled {

@@ -640,6 +640,8 @@ interface AdminApiDeps {
   loadAgentSessionsApi(): typeof import('./agent_sessions_api') & {
     ROUTES?: any[];
   };
+  // Directory → standing approval (#3028).
+  loadAgentStandingApi(): typeof import('./agent_standing_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -979,6 +981,9 @@ class AdminApi {
       },
       loadAgentSessionsApi: function () {
         return require('./agent_sessions_api');
+      },
+      loadAgentStandingApi: function () {
+        return require('./agent_standing_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -3378,6 +3383,7 @@ class AdminApi {
             loadAgentsApi,
             loadAgentDelegationsApi,
             loadAgentSessionsApi,
+            loadAgentStandingApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -11845,6 +11851,11 @@ class AdminApi {
       // one session does not end its delegation. No route table is
       // no rows, so a missing ROUTES does not stop the start.
       ...(loadAgentSessionsApi().ROUTES || []),
+      // DIRECTORY → STANDING APPROVAL (#3028). Enable is the
+      // security-administrator check inside the handler, and a realm
+      // administrator is refused there
+      // (`mgmt-api/agent_standing_api.ts`).
+      ...(loadAgentStandingApi().ROUTES || []),
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,

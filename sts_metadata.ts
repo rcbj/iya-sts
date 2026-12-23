@@ -7807,6 +7807,28 @@ const ENDPOINTS: EndpointEntry[] = [
           'agent a live reference is bound to. A credential confers no ' +
           'authority. Nothing here changes a token. Mirrors POST ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-standing/enable', group: 'Management API',
+    name: 'Enable standing approval', specs: ['openapi'],
+    effect: 'turns standing approval on or off for the realm',
+    what: 'NON-SPEC (#3028). Enable is only a security ' +
+          'administrator. A realm administrator and a token whose ' +
+          'only authority is admin:write cannot turn it on. Mirrors ' +
+          'POST /admin/agent-standing/enable.' },
+  { path: '/admin-api/agent-standing/grant', group: 'Management API',
+    name: 'Grant standing approval', specs: ['openapi'],
+    effect: 'records one standing approval of a recurring activity',
+    what: 'NON-SPEC (#3028). chosenBy is the caller. Mirrors POST ' +
+          '/admin/agent-standing/grant.' },
+  { path: '/admin-api/agent-standing/run', group: 'Management API',
+    name: 'Run a standing approval', specs: ['openapi'],
+    effect: 'counts one matching run of a standing approval',
+    what: 'NON-SPEC (#3028). A run outside the stored limits is ' +
+          'refused. Mirrors POST /admin/agent-standing/run.' },
+  { path: '/admin-api/agent-standing/revoke', group: 'Management API',
+    name: 'Revoke standing approval', specs: ['openapi'],
+    effect: 'revokes one standing approval',
+    what: 'NON-SPEC (#3028). The next matching run is refused. ' +
+          'Mirrors POST /admin/agent-standing/revoke.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +

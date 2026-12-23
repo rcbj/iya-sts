@@ -2624,11 +2624,54 @@ class GnapGrants {
     return { ok: true, status: HttpStatus.OK, body: response, grant: grant };
   }
 
+  /**
+   * Whether a standing approval keeps this grant approved (#3028).
+   * The actor is the resource owner already on the grant. A throw
+   * is pending, so tokens are not issued for an answer this method
+   * could not read. The standing module is loaded here, not at
+   * require time.
+   *
+   * @param grant - the grant
+   * @returns `approved`, `pending`, or `unchanged`
+   */
+  async standingKeep(grant): Promise<{ keep: 'approved' | 'pending' |
+      'unchanged' }> {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.standingKeep().");
+    try {
+      const standingGrant = require('./agent_standing_grant');
+      const actor = grant && grant.ro && grant.ro.username;
+      const kept = await standingGrant.apply(grant, actor);
+      log.debug("Leaving GnapGrants.standingKeep().");
+      return kept;
+    } catch (e) {
+      // A throw is not an approval. Letting it escape would release
+      // tokens for a run this service could not judge.
+      log.debug("Caught in GnapGrants.standingKeep(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving GnapGrants.standingKeep().");
+      return { keep: 'pending' };
+    }
+  }
+
   // Tokens and subject information for a grant whose decision is approved.
   private async release(req, grant) {
     const { log, nowSec, config, errorCodes, audit, store, monitor,
             accessRights } = this.deps;
     log.debug("Entering GnapGrants.release(). grant=" + grant.id);
+    const kept = await this.standingKeep(grant);
+    if (kept && kept.keep === 'pending') {
+      // Outside the standing approval, or the policy is off: back
+      // to pending, and no token. An unchanged grant and a first
+      // success fall through, so today's code still sets APPROVED
+      // after the tokens are issued.
+      grant.state = STATE.PENDING;
+      const body = { continue: this.continueMember(req, grant) };
+      store.saveGrant(grant, 'standing approval returned the grant ' +
+        'to pending');
+      log.debug("Leaving GnapGrants.release(). Standing pending.");
+      return { ok: true, status: HttpStatus.OK, body: body };
+    }
     const out: Record<string, any> = {};
     // THE ISSUE STAGE (#432 phase 3): every approved right asked again, now
     // that who approved it, how, and on what session are known. A refused
@@ -4463,6 +4506,21 @@ class GnapGrants {
     const { log, store } = this.deps;
     log.debug("Entering GnapGrants.settle(). state=" + grant.state);
     if (grant.state === STATE.APPROVED) {
+      // A grant with no standingApplied is today's answer. One that
+      // already recorded the recurring right is asked again. Outside
+      // the stored limits it returns to pending and is not told it
+      // is still approved.
+      if (grant.standingApplied === true) {
+        const kept = await this.standingKeep(grant);
+        if (kept && kept.keep === 'pending') {
+          grant.state = STATE.PENDING;
+          const body = { continue: this.continueMember(req, grant) };
+          store.saveGrant(grant, 'standing approval returned the ' +
+            'grant to pending');
+          log.debug("Leaving GnapGrants.settle(). Standing pending.");
+          return { ok: true, status: HttpStatus.OK, body: body };
+        }
+      }
       const body = { continue: this.continueMember(req, grant) };
       store.saveContinued(grant, 'continued after approval');
       log.debug("Leaving GnapGrants.settle(). Already approved; nothing new.");
@@ -4504,6 +4562,13 @@ class GnapGrants {
     if (body.refused) {
       log.debug("Leaving GnapGrants.settle(). Ended meanwhile.");
       return body.refused;
+    }
+    // release() already built the still-pending answer when a
+    // standing grant or run was refused. Wrapping it again would
+    // nest the continue member. A token release has no ok member.
+    if (body.ok === true && body.body) {
+      log.debug("Leaving GnapGrants.settle(). Standing pending.");
+      return body;
     }
     log.debug("Leaving GnapGrants.settle(). Released.");
     return { ok: true, status: HttpStatus.OK, body: body };

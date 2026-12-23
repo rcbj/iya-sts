@@ -38,9 +38,9 @@
 // resolve one to an ou=agents entry, and it does not copy client_id
 // onto agentId.
 //
-// Loading this module registers no route. `ROUTES` is what a later
-// change spreads into the management API's table, behind that
-// table's gate. `registerRoutes` mounts nothing: a route attached
+// Loading this module registers no route. `admin_api.ts` spreads
+// `ROUTES` into the management API's table, behind that table's
+// gate. `registerRoutes` still mounts nothing: a route attached
 // here would sit outside that gate.
 // ---------------------------------------------------------------------------
 
@@ -686,7 +686,9 @@ class AgentStandingApi {
   }
 
   /**
-   * Builds the four operations. None of them is mounted here.
+   * Builds the four operations. The handlers own the body, so the
+   * table's schema check does not replace their sentences. None of
+   * them is mounted here.
    *
    * @returns the route rows
    */
@@ -698,24 +700,28 @@ class AgentStandingApi {
       { method: 'POST', path: BASE + '/enable',
         tag: 'Directory', operationId: 'setAgentStandingEnabled',
         mirrors: 'POST /admin/agent-standing/enable',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.enable(req, res);
         } },
       { method: 'POST', path: BASE + '/grant',
         tag: 'Directory', operationId: 'grantAgentStanding',
         mirrors: 'POST /admin/agent-standing/grant',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.grant(req, res);
         } },
       { method: 'POST', path: BASE + '/run',
         tag: 'Directory', operationId: 'runAgentStanding',
         mirrors: 'POST /admin/agent-standing/run',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.run(req, res);
         } },
       { method: 'POST', path: BASE + '/revoke',
         tag: 'Directory', operationId: 'revokeAgentStanding',
         mirrors: 'POST /admin/agent-standing/revoke',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.revoke(req, res);
         } }
@@ -725,9 +731,9 @@ class AgentStandingApi {
   }
 
   /**
-   * Mounts nothing. The parent spreads `ROUTES` into the management
-   * API's table. Attaching the paths to `app` here would put them
-   * outside that table's gate.
+   * Mounts nothing. `admin_api.ts` spreads `ROUTES` into the
+   * management API's table. Attaching the paths to `app` here would
+   * put them outside that table's gate.
    *
    * @param _app - the express application, ignored
    * @returns nothing
@@ -752,8 +758,9 @@ slot.buildNowUnlessDeferred();
 /**
  * Standing approval on `/admin-api` (#3028, section 13).
  *
- * Loading this module registers no route. `ROUTES` is spread by the
- * management API. `registerRoutes` mounts nothing.
+ * Loading this module registers no route. `admin_api.ts` spreads
+ * `ROUTES` into the management table. `registerRoutes` still mounts
+ * nothing.
  *
  * @namespace
  */
