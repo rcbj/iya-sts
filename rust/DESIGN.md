@@ -1226,3 +1226,15 @@ On the cutover release's list (D21) as well.
   with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
   only for whoever won it, so the holder may try again once the store answers.
   It is still redeemed once: the claim decides that, not the removal.
+
+### 11.6 Deliberate differences in WS-Federation and SCIM Bulk
+
+On the cutover release's list (D21) as well.
+
+* **A WS-Federation sign-in request with a parameter given twice is refused**,
+  400. In Node the values are joined into one string, which then names no
+  relying party and no context anybody sent.
+* **A SCIM Bulk operation that keeps losing to other writers is answered 409 by
+  itself**, and the operations beside it stand. Each operation is a step of its
+  own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
+  operation no status for "try later".
