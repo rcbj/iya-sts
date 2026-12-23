@@ -11,7 +11,7 @@
 //! claim's business: the door that takes the link holds it
 //! (`family_account/activation.rs`).
 
-use serde_json::{json, Value as Json};
+use serde_json::json;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 

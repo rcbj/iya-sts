@@ -86,6 +86,9 @@ mod listeners;
 mod live_copy;
 mod oauth;
 mod outbound;
+mod person_rules;
+#[cfg(test)]
+mod person_rules_tests;
 mod pki;
 mod saml;
 #[cfg(test)]

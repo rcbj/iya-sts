@@ -433,6 +433,10 @@ impl Credentials for Replay {
             json!([name, password, options]),
         )
     }
+    fn password_reset_required(&self, name: &str) -> bool {
+        self.answer("credentials", "passwordResetRequired", json!([name]))
+            == json!(true)
+    }
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value {
         self.answer(
             "credentials",
@@ -588,6 +592,36 @@ impl ServiceAccounts for Replay {
     }
     fn set(&self, username: &str, change: &Value) -> Value {
         self.answer("serviceAccounts", "set", json!([username, change]))
+    }
+    fn set_by(&self, username: &str, change: &Value, caller: &str) -> Marked {
+        let asked = json!([username, change, { "caller": caller }]);
+        self.marked("serviceAccounts", "set", asked)
+    }
+    fn change_owner(
+        &self,
+        username: &str,
+        owner: &str,
+        add: bool,
+        caller: &str,
+    ) -> Marked {
+        let act = if add { "addOwner" } else { "removeOwner" };
+        let asked = json!([username, owner, { "caller": caller }]);
+        self.marked("serviceAccounts", act, asked)
+    }
+    fn set_destination(
+        &self,
+        username: &str,
+        destination: &str,
+        secret_name: &str,
+    ) -> Marked {
+        let asked = json!([username, destination, secret_name]);
+        self.marked("serviceAccounts", "setDestination", asked)
+    }
+    fn refuses_browser(&self, username: &str) -> bool {
+        let policy = "serviceAccountPolicy";
+        let profile = self.answer(policy, "profileFor", json!([username]));
+        let asked = json!(["browser", profile]);
+        self.answer(policy, "allowsDoor", asked) == json!(false)
     }
     fn list(&self) -> Vec<Value> {
         self.answer("serviceAccounts", "list", json!([]))

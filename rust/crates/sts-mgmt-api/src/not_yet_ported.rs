@@ -90,10 +90,6 @@ macro_rules! not_yet_ported {
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
-        | Operation::SetUserServiceAccount
-        | Operation::AddServiceAccountOwner
-        | Operation::RemoveServiceAccountOwner
-        | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
         | Operation::SetUserNotDelegated
         | Operation::SetUserMayAct

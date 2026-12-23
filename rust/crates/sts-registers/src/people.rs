@@ -38,6 +38,8 @@ use crate::port::*;
 mod factors;
 #[path = "people_resets.rs"]
 mod resets;
+#[path = "people_service.rs"]
+mod service;
 
 /// `USERS_ACTIONS`, in Node's order.
 pub const USERS_ACTIONS: [&str; 62] = [
@@ -556,8 +558,11 @@ impl People {
         actor: &str,
     ) -> Option<Outcome> {
         let action = js::or_empty(body.get("action"));
-        if let Some(done) = self.factor_act(&action, body, via, actor) {
-            return Some(done);
+        let done = self
+            .factor_act(&action, body, via, actor)
+            .or_else(|| self.service_account_act(&action, body, via, actor));
+        if done.is_some() {
+            return done;
         }
         match action.as_str() {
             "create" => Some(self.create_user(body, via, actor)),

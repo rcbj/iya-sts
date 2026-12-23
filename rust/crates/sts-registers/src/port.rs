@@ -213,6 +213,8 @@ pub trait Credentials: Send + Sync {
     ) -> Marked;
     /// `setPasswordResetRequired(name, flag)`.
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Value;
+    /// `passwordResetRequired(name)`.
+    fn password_reset_required(&self, name: &str) -> bool;
     /// `noteRecovery(name, door)` (#724): a pending recovery written where
     /// the person holds a passkey and the policy holds a recovery to it.
     fn note_recovery(&self, name: &str, door: &str) -> bool;
@@ -386,6 +388,25 @@ pub trait ServiceAccounts: Send + Sync {
     fn check(&self, body: &Value, existing: &str) -> Marked;
     /// `set(username, change)`.
     fn set(&self, username: &str, change: &Value) -> Value;
+    /// `set(username, change, {caller})`, with the refusal's own code.
+    fn set_by(&self, username: &str, change: &Value, caller: &str) -> Marked;
+    /// `addOwner(username, owner, {caller})`, or `removeOwner()`.
+    fn change_owner(
+        &self,
+        username: &str,
+        owner: &str,
+        add: bool,
+        caller: &str,
+    ) -> Marked;
+    /// `setDestination(username, destination, secretName)`.
+    fn set_destination(
+        &self,
+        username: &str,
+        destination: &str,
+        secret_name: &str,
+    ) -> Marked;
+    /// Whether its policy keeps a service account out of every browser.
+    fn refuses_browser(&self, username: &str) -> bool;
     /// `list()`.
     fn list(&self) -> Vec<Value>;
     /// `of(name)`: `{username, dn, owners, ownerProtected}` or null.
@@ -394,6 +415,17 @@ pub trait ServiceAccounts: Send + Sync {
     fn set_owner_protected(&self, name: &str, flag: bool) -> Marked;
     /// `isServiceAccountName(name)`; `false` where it could not be read.
     fn is_service_account_name(&self, name: &str) -> bool;
+    /// Whether any of these DNs, a person's and their groups', owns one:
+    /// asked at every administrator's request, so not of the whole list.
+    fn owned_by_any(&self, dns: &[String]) -> bool {
+        self.list().iter().any(|one| {
+            let owners = one["owners"].as_array().into_iter().flatten();
+            owners.into_iter().any(|owner| {
+                let dn = crate::js::string(&owner["dn"]);
+                dns.contains(&crate::ownership::dn_key(&dn))
+            })
+        })
+    }
 }
 
 /// `xacml/role_eligibility.ts`: the eligibility policy a dynamic role owns

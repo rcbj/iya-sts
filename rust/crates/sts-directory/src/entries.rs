@@ -91,9 +91,11 @@ pub enum Field {
     /// `stsSamlAssertionIssuer`), as written, behind the prefix of its
     /// profile ([`ASSERTION_ISSUERS`]).
     AssertionIssuer,
+    /// `true` for an entry whose `stsServiceAccount` is TRUE.
+    ServiceAccount,
 }
 
-const FIELDS: usize = 19;
+const FIELDS: usize = 20;
 
 /// The attribute [`Field::DecryptionKey`] files.
 const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
@@ -323,6 +325,9 @@ fn postings(entry: &Entry) -> Vec<Posting> {
         for handle in wss_certificate_handles(one) {
             put(Field::DecryptionKey, handle);
         }
+    }
+    if Directory::is_service_account(&entry.attributes) {
+        put(Field::ServiceAccount, "true".to_string());
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));

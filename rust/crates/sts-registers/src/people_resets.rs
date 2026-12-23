@@ -186,21 +186,28 @@ impl People {
         }
     }
 
-    // `signOutEverywhere()`: `{ended, terminated, message}`.
     fn signed_out(&self, asked: &Asked<'_>, why: &str) -> Value {
-        let door = if asked.via == "api" {
+        self.sent_away(&asked.who, asked.actor, asked.via, why)
+    }
+
+    /// `signOutEverywhere(who, ctx, why)`: `{ended, terminated, message}`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn sent_away(
+        &self,
+        who: &str,
+        actor: &str,
+        via: &str,
+        why: &str,
+    ) -> Value {
+        let door = if via == "api" {
             "/admin-api/users"
         } else {
             "the admin console"
         };
-        let actor = if asked.actor.is_empty() {
-            &asked.who
-        } else {
-            asked.actor
-        };
+        let actor = if actor.is_empty() { who } else { actor };
         let ended = self.accounts.end_everything(
-            &asked.who,
-            &json!({"actor": actor, "channel": asked.via,
+            who,
+            &json!({"actor": actor, "channel": via,
                     "initiatingEntity": "admin",
                     "by": format!("{why} ({door})")}),
         );

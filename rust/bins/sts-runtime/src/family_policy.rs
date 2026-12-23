@@ -16,8 +16,10 @@ use serde_json::{Map, Value as Json};
 use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::settings::Settings;
-use sts_directory::EntryExt;
+use sts_directory::{Directory, Entry, EntryExt};
 use sts_policy::kinds::attributes::{AttributePolicy, Definition, Subject};
+use sts_policy::kinds::locale::LocalePolicy;
+use sts_policy::kinds::service_account::ServiceAccountPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
@@ -30,11 +32,19 @@ use crate::family_gate::attributes_of;
 
 type Object = Map<String, Json>;
 
-/// The ports of one realm, which is the ambient one.
-struct Reads {
-    dir: Arc<LiveDir>,
-    settings: Arc<Settings>,
-    mode: Arc<Mode>,
+/// Where a policy is read: the registers' directory, or the tree a write
+/// to it is being made in, whose lock the writer holds.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Live(&'a LiveDir),
+    Within(&'a Directory),
+}
+
+/// What the policies' kinds read, for one question.
+pub(crate) struct PolicyReads<'a> {
+    source: Source<'a>,
+    settings: &'a Arc<Settings>,
+    mode: &'a Arc<Mode>,
 }
 
 // The containers this module reads.
@@ -43,17 +53,114 @@ fn ou_of(container: Container) -> Option<&'static str> {
         Container::Attributes => Some("attributePolicies"),
         Container::AttributeDefinitions => Some("attributeDefinitions"),
         Container::Password => Some("passwordPolicies"),
+        Container::Locale => Some("localePolicies"),
+        Container::ServiceAccount => Some("serviceAccountPolicies"),
         _ => None,
     }
 }
 
-impl Reads {
+impl<'a> PolicyReads<'a> {
+    /// Over the tree a write is being made in.
+    // A hot path (made at every person written), so it carries no span.
+    pub(crate) fn within(
+        tree: &'a Directory,
+        settings: &'a Arc<Settings>,
+        mode: &'a Arc<Mode>,
+    ) -> PolicyReads<'a> {
+        PolicyReads {
+            source: Source::Within(tree),
+            settings,
+            mode,
+        }
+    }
+
+    fn with<R>(&self, read: impl FnOnce(&Directory) -> R) -> R {
+        match self.source {
+            Source::Live(dir) => dir.with(read),
+            Source::Within(tree) => read(tree),
+        }
+    }
+
+    fn ports(&self) -> Ports<'_> {
+        Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        }
+    }
+
+    /// The service-account policy's kind.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn service_accounts(&self) -> ServiceAccountPolicy<'_> {
+        ServiceAccountPolicy::new(self.ports())
+    }
+
+    /// `requiresOwner(profileForReference(reference, holder))`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn requires_owner(
+        &self,
+        realm: &str,
+        reference: &str,
+        holder: &str,
+    ) -> bool {
+        let named = Json::from(reference);
+        let kind = self.service_accounts();
+        kind.profile_for_reference(realm, &named, holder)["requireOwner"]
+            == true
+    }
+
+    /// `localePolicy.populationFor(application, person)`: the language a new
+    /// person's entry is given, or "".
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn population_language(
+        &self,
+        realm: &str,
+        application: &str,
+        person: &str,
+    ) -> String {
+        let kind = LocalePolicy::new(self.ports());
+        let profile = kind.for_application(realm, application, person);
+        if profile["populatePreferredLanguage"] == true {
+            sts_policy::js::text(&profile["defaultLocale"])
+        } else {
+            String::new()
+        }
+    }
+
+    /// `createRefusal()`: the sentence, where a new person is incomplete.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn create_refusal(
+        &self,
+        realm: &str,
+        uid: &str,
+        given: &Object,
+    ) -> Option<String> {
+        let kind = AttributePolicy::new(self.ports());
+        let about = subject(uid, given);
+        said(&kind.create_refusal(realm, given, Some(&about)))
+    }
+
+    /// `editRefusal()`: the sentence, where an edit takes away what a
+    /// person must have. `after` is the whole entry as it would stand.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn edit_refusal(
+        &self,
+        realm: &str,
+        uid: &str,
+        before: &Object,
+        after: &Object,
+    ) -> Option<String> {
+        let kind = AttributePolicy::new(self.ports());
+        let about = subject(uid, after);
+        said(&kind.edit_refusal(realm, before, after, Some(&about)))
+    }
+
     fn references(
         &self,
         dns: &[String],
         attribute: &str,
     ) -> Vec<GroupReference> {
-        self.dir.with(|t| {
+        self.with(|t| {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
@@ -72,7 +179,7 @@ impl Reads {
     }
 }
 
-impl PolicyDirectory for Reads {
+impl PolicyDirectory for PolicyReads<'_> {
     fn installed(&self, container: Container) -> bool {
         ou_of(container).is_some()
     }
@@ -81,18 +188,25 @@ impl PolicyDirectory for Reads {
         realm: &str,
         container: Container,
     ) -> Option<Vec<PolicyEntry>> {
-        let (_, rows) = self.dir.container(realm, ou_of(container)?)?;
-        Some(
-            rows.iter()
-                .map(|e| PolicyEntry {
-                    name: e.first("cn").map(str::to_string).unwrap_or_else(
-                        || sts_directory::Directory::username_of_dn(&e.dn),
-                    ),
-                    dn: e.dn.clone(),
-                    attributes: attributes_of(e),
-                })
-                .collect(),
-        )
+        let ou = ou_of(container)?;
+        let one = |e: &Entry| PolicyEntry {
+            name: e.first("cn").map_or_else(
+                || Directory::username_of_dn(&e.dn),
+                str::to_string,
+            ),
+            dn: e.dn.clone(),
+            attributes: attributes_of(e),
+        };
+        match self.source {
+            Source::Live(dir) => {
+                let (_, rows) = dir.container(realm, ou)?;
+                Some(rows.iter().map(one).collect())
+            }
+            Source::Within(tree) => {
+                let r = LiveDir::realm_index(tree, realm)?;
+                Some(tree.in_container(r, ou).into_iter().map(one).collect())
+            }
+        }
     }
     fn write(
         &self,
@@ -112,7 +226,7 @@ impl PolicyDirectory for Reads {
         person: &str,
         attribute: &str,
     ) -> Option<Vec<GroupReference>> {
-        let found = self.dir.with(|t| {
+        let found = self.with(|t| {
             Some(groups_of_user(t, LiveDir::realm_index(t, realm)?, person))
         })?;
         let dns: Vec<String> = found["groups"]
@@ -137,7 +251,7 @@ impl PolicyDirectory for Reads {
         groups: &[String],
         attribute: &str,
     ) -> Option<Vec<GroupReference>> {
-        let dns: Vec<String> = self.dir.with(|t| {
+        let dns: Vec<String> = self.with(|t| {
             let r = LiveDir::realm_index(t, realm)?;
             let tree = crate::admin_api::groups::Groups { tree: t, r };
             Some(
@@ -172,7 +286,7 @@ impl PolicyDirectory for Reads {
 }
 
 // No application names an attribute policy.
-impl ApplicationRegister for Reads {
+impl ApplicationRegister for PolicyReads<'_> {
     fn by_client_id(&self, _: &str, _: &str) -> Option<Object> {
         None
     }
@@ -186,9 +300,9 @@ impl ApplicationRegister for Reads {
 
 // The attribute kind asks three of these; the others are the other kinds'
 // questions and are answered with nothing.
-impl PolicyEnvironment for Reads {
+impl PolicyEnvironment for PolicyReads<'_> {
     fn setting(&self, _: &str, key: &str) -> Json {
-        RegSettings(self.settings.clone()).value(key)
+        RegSettings((*self.settings).clone()).value(key)
     }
     fn verifies_credentials(&self, _: &str) -> bool {
         self.mode.predicate("verifiesCredentials").unwrap_or(true)
@@ -216,14 +330,23 @@ impl PolicyEnvironment for Reads {
     fn destination_count(&self, _: &str) -> i64 {
         -1
     }
-    fn service_account_reference(&self, _: &str, _: &str) -> String {
-        String::new()
+    fn service_account_reference(&self, realm: &str, who: &str) -> String {
+        self.with(|t| {
+            LiveDir::realm_index(t, realm)
+                .and_then(|r| t.locate(r, who))
+                .filter(|e| Directory::is_service_account(&e.attributes))
+                .and_then(|e| e.first("stsserviceaccountpolicy"))
+                .map(|v| v.trim().to_lowercase())
+                .unwrap_or_default()
+        })
     }
     fn service_accounts_naming(&self, _: &str, _: &str) -> Vec<String> {
         Vec::new()
     }
-    fn is_service_account(&self, _: &str, _: &Object) -> bool {
-        false
+    fn is_service_account(&self, _: &str, attributes: &Object) -> bool {
+        sts_policy::js::values_of(attributes, "stsServiceAccount")
+            .first()
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
     }
     fn offers_post_quantum(&self, _: &str, _: &RegistrationRows) -> bool {
         false
@@ -245,7 +368,11 @@ impl PolicyEnvironment for Reads {
 }
 
 /// The attribute policy in the ambient realm.
-pub struct PersonAttributes(Reads);
+pub struct PersonAttributes {
+    dir: Arc<LiveDir>,
+    settings: Arc<Settings>,
+    mode: Arc<Mode>,
+}
 
 impl PersonAttributes {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -254,53 +381,53 @@ impl PersonAttributes {
         settings: Arc<Settings>,
         mode: Arc<Mode>,
     ) -> PersonAttributes {
-        PersonAttributes(Reads {
+        PersonAttributes {
             dir,
             settings,
             mode,
-        })
+        }
     }
 
-    fn kind(&self) -> AttributePolicy<'_> {
-        AttributePolicy::new(Ports {
-            directory: &self.0,
-            applications: &self.0,
-            env: &self.0,
-        })
+    /// What the kinds read, for one question.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn reads(&self) -> PolicyReads<'_> {
+        PolicyReads {
+            source: Source::Live(&self.dir),
+            settings: &self.settings,
+            mode: &self.mode,
+        }
     }
 
     /// `passwordPolicy.profileFor(name)`: the password rules of a person.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn password_profile(&self, name: &str) -> Json {
-        let kind = sts_policy::kinds::password::PasswordPolicy::new(Ports {
-            directory: &self.0,
-            applications: &self.0,
-            env: &self.0,
-        });
+        let reads = self.reads();
+        let kind =
+            sts_policy::kinds::password::PasswordPolicy::new(reads.ports());
         kind.profile_for(&realm::current_id(), name, "")
     }
 
     /// `definitions()`: the realm's custom attributes.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn definitions(&self) -> Vec<Definition> {
-        self.kind().definitions(&realm::current_id())
+        let reads = self.reads();
+        AttributePolicy::new(reads.ports()).definitions(&realm::current_id())
     }
 
     /// `required()`, where the realm enforces it.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn required(&self) -> Option<Vec<String>> {
-        let (kind, id) = (self.kind(), realm::current_id());
+        let reads = self.reads();
+        let kind = AttributePolicy::new(reads.ports());
+        let id = realm::current_id();
         kind.enforced(&id).then(|| kind.required(&id, None))
     }
 
     /// `createRefusal()`: the sentence, where a new person is incomplete.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn create_refusal(&self, uid: &str, given: &Object) -> Option<String> {
-        said(&self.kind().create_refusal(
-            &realm::current_id(),
-            given,
-            Some(&subject(uid, given)),
-        ))
+        self.reads()
+            .create_refusal(&realm::current_id(), uid, given)
     }
 
     /// `editRefusal()`: the sentence, where an edit takes away what a
@@ -314,12 +441,13 @@ impl PersonAttributes {
     ) -> Option<String> {
         let mut whole = before.clone();
         whole.extend(after.clone());
-        said(&self.kind().edit_refusal(
-            &realm::current_id(),
-            before,
-            after,
-            Some(&subject(uid, &whole)),
-        ))
+        // The rows of the edit alone, as the kind reads them; the subject
+        // is the whole entry.
+        let reads = self.reads();
+        let kind = AttributePolicy::new(reads.ports());
+        let about = subject(uid, &whole);
+        let id = realm::current_id();
+        said(&kind.edit_refusal(&id, before, after, Some(&about)))
     }
 
     /// `personEditor.checkCreateValues()`: the values as they are stored, or

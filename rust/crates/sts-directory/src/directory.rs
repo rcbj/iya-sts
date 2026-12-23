@@ -52,7 +52,7 @@ use crate::ports::{
     Clock, CryptoUuids, DefaultPersonRules, DirectoryAuthority,
     DirectoryJournal, DirectoryMode, DirectoryNotice, DirectoryObserver,
     DirectorySettings, FixedMode, FixedSettings, NoAuthority, NoJournal,
-    NoObserver, Owed, PersonRules, SystemClock, Told, UuidSource,
+    NoObserver, Owed, PersonRules, Place, SystemClock, Told, UuidSource,
 };
 use crate::protected::ProtectedFields;
 use crate::read_policy::{
@@ -622,6 +622,24 @@ impl Directory {
         self
     }
 
+    /// The same rules, for the directory that takes this one's place.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn rules_held(&self) -> Arc<dyn PersonRules> {
+        self.rules.clone()
+    }
+
+    /// The rules, for a register that writes an entry itself.
+    // A hot path, so it carries no span.
+    pub fn rules(&self) -> &dyn PersonRules {
+        self.rules.as_ref()
+    }
+
+    /// Where a rule is asked.
+    // A hot path, so it carries no span.
+    pub fn place(&self, realm: usize) -> Place<'_> {
+        Place { tree: self, realm }
+    }
+
     /// A directory whose deletes and renames reach the role and application
     /// registers: it is written through [`Directory::act`] from here on.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -1168,7 +1186,12 @@ impl Directory {
         (!wanted.is_empty() && name == wanted) || (flagged && made())
     }
 
-    fn is_service_account(attributes: &Attributes) -> bool {
+    /// `isServiceAccount(entry)`: the one reading of the flag.
+    // A hot path (asked of every entry indexed), so it carries no span.
+    pub fn is_service_account(attributes: &Attributes) -> bool {
+        if !attributes.contains_key("stsserviceaccount") {
+            return false;
+        }
         DomainMap::default()
             .field_of(
                 "ServiceAccount",
@@ -1239,7 +1262,7 @@ impl Directory {
             && self.is_person_dn(r, dn)
             && stored.values("preferredlanguage").is_empty()
         {
-            let tag = self.rules.population_language("", dn);
+            let tag = self.rules.population_language(self.place(r), "", dn);
             if !tag.is_empty() {
                 stored
                     .attributes
@@ -1961,7 +1984,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         let history: Vec<String> =
             previous.get("pwdhistory").cloned().unwrap_or_default();
         match self.rules.prepare_password(
-            &Self::username_of_dn(dn),
+            &Self::username_of_dn(&dn),
             &value,
             had.as_deref().unwrap_or(""),
             &history,
@@ -2103,8 +2126,9 @@ account",
                 Some(codes::STS_SVCACCT_0030),
             ));
         }
-        if let Some(reference) =
-            self.rules.service_account_reference_refusal(working)
+        if let Some(reference) = self
+            .rules
+            .service_account_reference_refusal(self.place(r), working)
         {
             let code = if reference.code == Some(codes::STS_SVCACCT_0048) {
                 codes::STS_SVCACCT_0048
@@ -2148,6 +2172,7 @@ account",
         }
         if owners.is_empty()
             && self.rules.service_account_requires_owner(
+                self.place(r),
                 &first("stsserviceaccountpolicy"),
                 &first("uid"),
             )
@@ -2182,6 +2207,58 @@ account",
             ));
         }
         None
+    }
+
+    /// `writeServiceAccount(key, changes)`: a person's service-account
+    /// attributes written whole, an empty list a clear, and the auxiliary
+    /// class kept with the flag. False where there is no such person or the
+    /// write was refused. A caller names those attributes and no others.
+    #[tracing::instrument(level = "debug", skip(self, changes))]
+    pub fn write_service_account(
+        &mut self,
+        r: usize,
+        dn: &str,
+        changes: &[(&str, Vec<String>)],
+    ) -> bool {
+        let held = self.get(r, dn).filter(|e| self.is_person_dn(r, &e.dn));
+        let Some(mut entry) = held.cloned() else {
+            tracing::warn!(
+                "{}ldap: \"{dn}\" is no person in this realm, so its \
+                 service-account attributes were not written.",
+                sts_core::log::tag(codes::STS_LDAP_0078)
+            );
+            return false;
+        };
+        for (name, values) in changes {
+            let name = name.to_lowercase();
+            if values.is_empty() {
+                entry.attributes.shift_remove(&name);
+            } else {
+                entry.attributes.insert(name, values.clone());
+            }
+        }
+        self.keep_service_account_class(&mut entry.attributes);
+        let pairs: Vec<(String, Vec<String>)> = entry
+            .attributes
+            .iter()
+            .filter(|(name, _)| !OPERATIONAL.contains(&name.as_str()))
+            .map(|(name, values)| (name.clone(), values.clone()))
+            .collect();
+        let origin = entry.origin.as_deref();
+        if let Err(e) = self.put_entry(r, &entry.dn, &pairs, origin, None) {
+            tracing::warn!(
+                "{}ldap: the service-account attributes of {} were not \
+                 written: {}",
+                sts_core::log::tag(codes::STS_LDAP_0078),
+                entry.dn,
+                e.message
+            );
+            return false;
+        }
+        if let Some(created) = &entry.created_at {
+            self.restamp_created(r, &entry.dn, created);
+        }
+        true
     }
 
     // `keepServiceAccountClass()`.
@@ -2643,6 +2720,8 @@ account",
                     }
                 }
                 if let Some(refusal) = self.rules.attribute_create_refusal(
+                    self.place(r),
+                    &Self::username_of_dn(&dn),
                     &prospective,
                     !self.mode_at(r).creates_incomplete_people(),
                 ) {
@@ -2881,6 +2960,8 @@ account",
             }
             if !Self::is_service_account(&working) {
                 if let Some(taken) = self.rules.attribute_edit_refusal(
+                    self.place(r),
+                    &Self::username_of_dn(&stored.dn),
                     &stored.attributes,
                     &working,
                     !self.mode_at(r).creates_incomplete_people(),

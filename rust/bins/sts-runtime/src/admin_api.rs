@@ -1224,14 +1224,17 @@ impl PersonWriter {
                 .as_str()
                 .is_some_and(|e| !e.is_empty());
             if !exempt {
-                use sts_directory::ports::PersonRules;
                 let enforced = !self
                     .mode
                     .predicate("createsIncompletePeople")
                     .unwrap_or(false);
-                if let Some(refusal) = sts_directory::ports::DefaultPersonRules
-                    .attribute_create_refusal(&attributes, enforced)
-                {
+                let refusal = tree.rules().attribute_create_refusal(
+                    tree.place(r),
+                    &wanted,
+                    &attributes,
+                    enforced,
+                );
+                if let Some(refusal) = refusal {
                     return rp::Marked {
                         value: json!({ "ok": false,
                                        "errors": [refusal.message] }),
@@ -1634,6 +1637,9 @@ impl rp::Credentials for PeopleCredentials {
             Err(e) => rp::Marked::plain(json!({ "ok": false, "errors": [e] })),
         }
     }
+    fn password_reset_required(&self, name: &str) -> bool {
+        self.credentials.password_reset_required(name)
+    }
     fn set_password_reset_required(&self, name: &str, flag: bool) -> Json {
         json!(self.credentials.set_password_reset_required(name, flag))
     }
@@ -1718,34 +1724,6 @@ impl rp::Credentials for PeopleCredentials {
             value: v.value,
             code: v.code,
         }
-    }
-}
-
-/// Service accounts: not ported. Nothing is refused, nothing is one.
-struct NoServiceAccounts;
-
-impl rp::ServiceAccounts for NoServiceAccounts {
-    fn write_refusal(&self, _fields: &Json) -> Option<rp::PolicyRefusal> {
-        None
-    }
-    fn check(&self, _body: &Json, _existing: &str) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": true }))
-    }
-    fn set(&self, _username: &str, _change: &Json) -> Json {
-        json!({ "ok": false,
-                "errors": ["Service accounts are not ported to this runtime yet."] })
-    }
-    fn list(&self) -> Vec<Json> {
-        Vec::new()
-    }
-    fn of(&self, _name: &str) -> Json {
-        Json::Null
-    }
-    fn set_owner_protected(&self, _name: &str, _flag: bool) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_service_account_name(&self, _name: &str) -> bool {
-        false
     }
 }
 
@@ -2503,6 +2481,8 @@ pub(crate) struct Registers {
     pub scopes: Arc<sts_oauth::scopes::ScopePolicy>,
     pub roles: Arc<sts_registers::roles::Roles>,
     pub ownership: Arc<sts_registers::ownership::Ownership>,
+    pub service_accounts:
+        Arc<sts_registers::service_accounts::ServiceAccountRegister>,
     pub roster: Arc<RosterRoles>,
     forgetters: sts_registers::cascade::Forgetters,
 }
@@ -2515,7 +2495,11 @@ impl Registers {
         let domain = settings.value_of("global.domain");
         let tree = Arc::new(Mutex::new(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
-                .with_settings(settings.clone()),
+                .with_settings(settings.clone())
+                .with_rules(Arc::new(crate::person_rules::RealmRules {
+                    settings: settings.clone(),
+                    mode: mode.clone(),
+                })),
         ));
         let dir = LiveDir::new(
             settings.clone(),
@@ -2568,19 +2552,34 @@ impl Registers {
         ));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
+        let service_accounts =
+            crate::person_rules::register(&dir, &settings, &mode);
         let ownership = Arc::new(sts_registers::ownership::Ownership::new(
             sts_registers::ownership::OwnershipDeps {
                 settings: Arc::new(RegSettings(settings.clone())),
                 directory: Arc::new(owners::OwnerDir(dir.clone())),
                 roles: roles.clone(),
                 applications: apps.clone(),
-                service_accounts: Arc::new(NoServiceAccounts),
+                service_accounts: service_accounts.clone(),
                 scope_policy: Arc::new(owners::OwnerScopes {
                     settings: settings.clone(),
                     scopes: scopes.clone(),
                 }),
             },
         ));
+        // Weak: the ownership register holds the accounts it is told to.
+        let owners = Arc::downgrade(&ownership);
+        service_accounts.callers_are(Arc::new(move |who| {
+            let Some(owners) = owners.upgrade() else {
+                return (String::new(), Vec::new());
+            };
+            let found = owners.identity_of(who);
+            let keys = found["keys"].as_array().into_iter().flatten();
+            (
+                found["dn"].as_str().unwrap_or("").to_string(),
+                keys.filter_map(|k| k.as_str().map(String::from)).collect(),
+            )
+        }));
         // An application removed leaves no role that names it.
         effects.told(&sts_registers::cascade::Registers {
             roles: roles.clone(),
@@ -2596,6 +2595,7 @@ impl Registers {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
         }
     }
@@ -2745,6 +2745,7 @@ impl AdminStack {
             scopes,
             roles,
             ownership,
+            service_accounts,
             roster,
             forgetters,
         } = registers;
@@ -2799,7 +2800,7 @@ impl AdminStack {
                     audit: Some(parts.audit.clone()),
                 })),
                 credentials: credentials.clone(),
-                service_accounts: Arc::new(NoServiceAccounts),
+                service_accounts: service_accounts.clone(),
                 signals: Arc::new(NoSignals),
                 mailer: Arc::new(NoMailer),
                 mode: Arc::new(RegMode {

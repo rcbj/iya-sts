@@ -1116,28 +1116,6 @@ impl cred_ports::Policies for Unconfigured {
     }
 }
 
-impl cred_ports::ServiceAccounts for Unconfigured {
-    fn is_service_account_name(&self, _name: &str) -> bool {
-        false
-    }
-
-    fn refuses_door(&self, _name: &str, _door: &str) -> bool {
-        false
-    }
-
-    fn exempt_from_second_factor(&self, _name: &str) -> bool {
-        false
-    }
-
-    fn rotates_through_destination(&self, _name: &str) -> bool {
-        false
-    }
-
-    fn previous_password_hash(&self, _name: &str) -> Hook<Option<String>> {
-        Ok(None)
-    }
-}
-
 impl cred_ports::People for Unconfigured {
     fn console_roles_of(&self, _name: &str) -> (bool, bool) {
         (false, false)
@@ -1470,7 +1448,12 @@ impl SignInStack {
             keystore: Arc::new(KeystorePort {
                 persistence: parts.persistence.clone(),
             }),
-            service_accounts: unconfigured.clone(),
+            service_accounts: Arc::new(
+                crate::service_accounts::EntryServiceAccounts {
+                    directory: directory.clone(),
+                    profiles: profiles.clone(),
+                },
+            ),
             people: unconfigured.clone(),
             observers: unconfigured.clone(),
             directory: Some(directory.clone()),

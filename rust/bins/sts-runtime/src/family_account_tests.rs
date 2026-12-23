@@ -152,7 +152,8 @@ async fn said(
 async fn an_activation_link_sets_an_account_up_once() {
     const LINK: &str = "/account-api/activation";
     let operator = json!({ "persistence": { "mode": "memory" },
-                           "adminApi": { "authRequired": false } });
+                           "adminApi": { "authRequired": false },
+                           "security": { "rateLimitPerIdentity": 100 } });
     let settings = Arc::new(Settings::new(operator, HashMap::new()));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
