@@ -157,9 +157,6 @@ pub struct AdminParts {
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// The passkey policy, which says when a recovery is held to a passkey.
     pub webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
-    /// The sign-in surface's facts: whether a passkey may be a first or a
-    /// second factor here (`webauthnPolicy.useAllowed()`).
-    pub facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub version: sts_core::version::VersionInfo,
     /// The protocol-independent sign-out (`logout/logout.ts`), which a
@@ -718,6 +715,7 @@ impl rp::RoleDirectory for RoleDir {
         let writer = groups::GroupWriter {
             dir: self.0.clone(),
             settings: self.1.clone(),
+            audit: None,
         };
         let made = writer.create_group(&wanted, options).value;
         if made.get("ok") == Some(&Json::Bool(true)) {
@@ -2675,6 +2673,7 @@ impl AdminStack {
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
                     settings: settings.clone(),
+                    audit: Some(parts.audit.clone()),
                 })),
                 credentials: credentials.clone(),
                 service_accounts: Arc::new(NoServiceAccounts),

@@ -1035,7 +1035,6 @@ impl Stack {
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
                 webauthn: signin.signin.webauthn.clone(),
-                facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
@@ -1413,7 +1412,7 @@ mod tests {
             .contains(&"scheduler.history".to_string()));
         let response = stack
             .router()
-            .oneshot(Request::get("/oauth2/token").body(Body::empty()).unwrap())
+            .oneshot(Request::get("/nope").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), 404);
