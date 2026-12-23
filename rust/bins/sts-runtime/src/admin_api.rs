@@ -50,7 +50,7 @@ pub(crate) mod groups;
 #[path = "admin_identity.rs"]
 pub mod identity;
 #[path = "admin_owners.rs"]
-mod owners;
+pub(crate) mod owners;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
 #[path = "admin_views.rs"]

@@ -16,6 +16,7 @@ mod factors;
 mod lacking;
 mod offers;
 mod passkeys;
+mod resources;
 mod secrets;
 
 use std::sync::Arc;
@@ -570,6 +571,12 @@ impl AccountPorts for Account {
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
             "changeAppPasswords" => self.change_app_passwords(asked),
+            "getApplications" => self.applications(asked),
+            "getConsents" => self.consents(asked),
+            "getOwnedRoles" => self.owned(asked, "roles"),
+            "getOwnedGroups" => self.owned(asked, "groups"),
+            "getOwnedServiceAccounts" => self.owned(asked, "service-accounts"),
+            "getOwnedApplications" => self.owned(asked, "applications"),
             "getMfa" => self.mfa(asked),
             "changeMfa" => return self.change_mfa(asked),
             "getKeys" => self.keys(asked),

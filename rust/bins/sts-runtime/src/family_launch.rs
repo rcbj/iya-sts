@@ -280,6 +280,55 @@ fn go(to: &str) -> Response {
     sent
 }
 
+fn application_of(view: Json) -> Application {
+    Application {
+        identifier: sts_registers::js::or_empty(view.get("identifier")),
+        fields: view["fields"].as_object().cloned().unwrap_or_default(),
+        view,
+    }
+}
+
+/// `homePageOf(entry)`: where it is one a browser may be sent to.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn home_page(app: &Json) -> String {
+    application_of(app.clone()).home_page()
+}
+
+/// The protocols an application may be started in, with each one's name:
+/// switched on, lacking nothing, and of a family `allowed` names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn offered(
+    shared: &Arc<Shared>,
+    app: &Json,
+    allowed: &[&str],
+) -> Vec<(&'static str, &'static str)> {
+    let door = Launch {
+        shared: shared.clone(),
+    };
+    let app = application_of(app.clone());
+    app.protocols()
+        .into_iter()
+        .filter(|row| {
+            allowed.contains(&row.id)
+                || row.id == "oidc" && allowed.contains(&"oauth2")
+        })
+        .filter(|row| door.enabled(&app, row))
+        .filter(|row| !door.is_missing_address(&app, row))
+        .map(|row| (row.id, row.label))
+        .collect()
+}
+
+/// `launchUrl(base, identifier, protocol)`.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn link(base: &str, identifier: &str, protocol: &str) -> String {
+    let part = sts_mgmt_api::request::encode_component;
+    format!(
+        "{base}/launch/{}?protocol={}",
+        part(identifier),
+        part(protocol)
+    )
+}
+
 /// The door.
 pub struct Launch {
     shared: Arc<Shared>,
@@ -294,11 +343,7 @@ impl Launch {
     fn application(&self, identifier: &str) -> Option<Application> {
         let apps = &self.shared.registers.apps;
         let view = apps.get(identifier).filter(|_| !identifier.is_empty())?;
-        Some(Application {
-            identifier: sts_registers::js::or_empty(view.get("identifier")),
-            fields: view["fields"].as_object().cloned().unwrap_or_default(),
-            view,
-        })
+        Some(application_of(view))
     }
 
     // `enabled()`: the entry's attribute, else the realm's setting.
