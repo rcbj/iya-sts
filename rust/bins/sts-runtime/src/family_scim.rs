@@ -1242,7 +1242,7 @@ impl Directory for People {
 
     fn hold(&self, what: Create<'_>) -> Result<Box<dyn Held>, NotHeld> {
         let wanted: Vec<(&str, String, &str)> = match what {
-            Create::Person(name) => {
+            Create::Person(name) | Create::Rename(name) => {
                 let mut all =
                     vec![("directory.username", name.to_lowercase(), name)];
                 if self.name_usable_in_dn(name) {

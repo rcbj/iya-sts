@@ -107,11 +107,14 @@ pub struct GroupEntry {
     pub members: Vec<Member>,
 }
 
-/// What a create is of.
+/// What a name is held for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Create<'a> {
     /// A person, by `userName` as it was sent.
     Person(&'a str),
+    /// Somebody's new `userName`. **Node holds none here**, so two nodes can
+    /// give one name to two people; this service holds it as a create's.
+    Rename(&'a str),
     /// A group, by `displayName`.
     Group(&'a str),
     /// A HOBA key, by its key id.

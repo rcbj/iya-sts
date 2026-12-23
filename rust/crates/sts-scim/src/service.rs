@@ -984,7 +984,7 @@ impl<'r> Work<'r> {
         let renamed = existing
             .is_some_and(|e| self.directory().user_name_of(e) != user_name);
         let held = if renamed {
-            let what = Create::Person(&user_name);
+            let what = Create::Rename(&user_name);
             Some(self.directory().hold(what).map_err(Work::not_held)?)
         } else {
             None
