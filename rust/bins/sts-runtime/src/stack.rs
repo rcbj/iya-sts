@@ -1003,7 +1003,7 @@ impl Stack {
                 revoke_refresh_on_logout: Arc::new(move |client: &str| {
                     let key = "oauth2.revokeRefreshOnLogout";
                     of_client.get().is_none_or(|apps| {
-                        apps.setting_for(client, key) == json!(true)
+                        apps.setting_for(client, key) == Json::Bool(true)
                     })
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
