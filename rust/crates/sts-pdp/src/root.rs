@@ -13,6 +13,7 @@ use sts_xacml::model::{Decision, StatusCode};
 use sts_xacml::policy::PolicyNode;
 use sts_xacml::request::{Request, Response, Status};
 
+use crate::builtin::BuiltIn;
 use crate::engine::Engine;
 use crate::ports::Asked;
 
@@ -24,6 +25,18 @@ pub const DISCHARGEABLE: [&str; 1] = ["urn:sts:xacml:obligation:log"];
 pub struct Decided {
     pub answer: Response,
     pub code: Option<ErrorCode>,
+}
+
+fn decided(answer: Response) -> Decided {
+    let is_broken = answer.decision == Decision::Indeterminate
+        && matches!(
+            answer.status.code,
+            StatusCode::ProcessingError | StatusCode::SyntaxError
+        );
+    Decided {
+        code: is_broken.then_some(codes::STS_XACML_0013),
+        answer,
+    }
 }
 
 fn unevaluated(
@@ -111,24 +124,44 @@ impl Engine {
         snapshot: &crate::store::Snapshot,
         resolve: bool,
     ) -> Decided {
+        self.note_policy_ids(realm, request);
+        let answer = if resolve {
+            self.evaluate(realm, policy, request, snapshot)
+        } else {
+            let repository = self.store().repository(snapshot);
+            self.evaluate_in(realm, policy, request, &repository, false)
+        };
+        decided(answer)
+    }
+
+    /// The same with the repository a remote PEP is given, which has none of
+    /// the policies this service decides its own admissions with: an
+    /// application's policy may refer to the realm's and not to those.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_for_pep(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &mut Request,
+        snapshot: &crate::store::Snapshot,
+        resolve: bool,
+    ) -> Decided {
+        self.note_policy_ids(realm, request);
+        let withheld: Vec<String> = BuiltIn::ALL
+            .into_iter()
+            .map(|kind| self.policy_name(realm, kind).to_lowercase())
+            .collect();
+        let repository = self.store().repository_without(snapshot, &withheld);
+        decided(self.evaluate_in(realm, policy, request, &repository, resolve))
+    }
+
+    /// `xacml.returnPolicyIdList`.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn note_policy_ids(&self, realm: &str, request: &mut Request) {
         let listed =
             self.environment().value(realm, "xacml.returnPolicyIdList");
         if listed == Value::Bool(true) {
             request.return_policy_id_list = true;
-        }
-        let answer = if resolve {
-            self.evaluate(realm, policy, request, snapshot)
-        } else {
-            self.evaluate_unresolved(policy, request, snapshot)
-        };
-        let is_broken = answer.decision == Decision::Indeterminate
-            && matches!(
-                answer.status.code,
-                StatusCode::ProcessingError | StatusCode::SyntaxError
-            );
-        Decided {
-            code: is_broken.then_some(codes::STS_XACML_0013),
-            answer,
         }
     }
 }
