@@ -19,6 +19,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const exchange = require('./tools/agent_facts_kit').exchange();
 const errorCodes = require('../common/error_codes');
@@ -914,5 +916,6 @@ module.exports = {
   describe: 'Agent token exchange (#3028 section 9): one projection ' +
     'for RFC 8693, GNAP and WS-Trust, the four situations, and the ' +
     'client id not being an agent',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

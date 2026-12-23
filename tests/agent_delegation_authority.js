@@ -43,6 +43,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read,o=read,run=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -813,5 +815,7 @@ module.exports = {
   name: 'agent_delegation_authority',
   describe: 'A delegation is found in every process and realm, and ' +
     'carries no more than its delegator holds now (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read,o=read,run=read',
+    require('./tools/agents_all_registered')
+      .during(run))
 };

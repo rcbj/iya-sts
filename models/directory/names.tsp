@@ -602,6 +602,11 @@ namespace IyaSts.Directory;
   "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
   "stsAgentOperator", "stsAgentApprovalPolicy",
   "stsAgentCredential", "stsAgentCounted",
+  "stsAgentValidFrom", "stsAgentAutonomyLevel",
+  "stsAgentDeputy", "stsAgentSponsorOffer",
+  "stsAgentForbiddenOperation", "stsAgentForbiddenResource",
+  "stsAgentOperationClass", "stsAgentReview", "stsAgentPauseCondition",
+  "stsAgentPauseRule", "stsAgentDrill",
 
   // AND ONE DELEGATION RELATIONSHIP (#3028): who delegated, to whom,
   // the sponsor, and the constraints. The row confers no authority.
@@ -611,7 +616,8 @@ namespace IyaSts.Directory;
   "stsDelegationResource", "stsDelegationOperation", "stsDelegationDepth",
   "stsDelegationExpiresAt", "stsDelegationStatus", "stsDelegationHistory",
   "stsDelegationParent", "stsDelegationDownstream",
-  "stsDelegationApproval", "stsDelegationNotBefore",
+  "stsDelegationApproval", "stsDelegationBackupApproverGroup",
+  "stsDelegationOperationClass", "stsDelegationNotBefore",
 
   // AND A PERSON'S CIBA USER CODE (#131, 2026-09-23): a secret they set on
   // /portal/ciba that a backchannel authentication request must carry when

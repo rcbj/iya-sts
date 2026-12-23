@@ -150,7 +150,7 @@ model AgentDelegation {
   @protectedField(#{why: "It decides who it may be passed on to."})
   @attr(#{
     kind: "multi",
-    what: "An agent a further delegation may name. A child cannot add one, and cannot name a delegate that is not here."
+    what: "An agent a further delegation may name. It may be named before it is registered; a delegation to it is refused until it is. A child cannot add one, and cannot name a delegate that is not here."
   })
   stsDelegationDownstream?: string[];
 
@@ -161,6 +161,23 @@ model AgentDelegation {
     what: "The approval the relationship requires: none, ciba, or webauthn. A child cannot weaken it."
   })
   stsDelegationApproval?: string;
+
+  // OID 1804.
+  @protectedField(#{why: "It decides who may approve what the agent asks for."})
+  @attr(#{
+    kind: "single",
+    what: "The DN of the group whose members are asked to approve when the first approver is not available or does not answer in time. Absent, nobody else is asked. A child has none: its chain's first relationship says."
+  })
+  @link(#{to: "group", cardinality: "single", owns: false, what: "The backup approvers of what the agent asks for."})
+  stsDelegationBackupApproverGroup?: string;
+
+  // OID 1808.
+  @protectedField(#{why: "It decides what needs an approval."})
+  @attr(#{
+    kind: "multi",
+    what: "What one operation does under this relationship, as operation=class: read, reversible or consequential. It counts beside the realm's class, the agents' and those of the relationships above it, so it can only make an operation stricter."
+  })
+  stsDelegationOperationClass?: string[];
 
   // OID 1731.
   @protectedField(#{why: "A bound of when it may be used."})

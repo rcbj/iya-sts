@@ -31,6 +31,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'use=read';
 
 // The delegation's person is read in the directory.
 require('../ldap/ldap_server');
@@ -665,5 +667,6 @@ module.exports = {
   name: 'agent_oauth_session_claim',
   describe: 'OAuth exchange copies the execution session the ' +
     'projection settled, not one from the subject token (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('use=read',
+    run)
 };

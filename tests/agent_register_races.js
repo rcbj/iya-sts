@@ -77,8 +77,8 @@ function rule(t) {
   log.debug('Entering rule().');
   t.log.info('=== A. the rule ===');
   const merge = require('../persistence/directory_merge');
-  const states = ['active', 'restricted', 'suspended', 'expired', 'revoked',
-                  'terminated'];
+  const states = ['active', 'restricted', 'suspended', 'quarantined',
+                  'expired', 'revoked', 'terminated'];
   const wrong = [];
   states.concat('pending').forEach(function (from) {
     states.forEach(function (mine, i) {
@@ -130,8 +130,9 @@ function rule(t) {
   t.check(!bad.length, 'A3. and of two changes to one credential the more ' +
     'severe status stands, with both histories', bad.slice(0, 3).join(' | '));
 
-  [['suspended', 'suspended', 'inactive'], ['expired', 'suspended',
-    'suspended'], ['revoked', 'revoked', 'revoked'],
+  [['suspended', 'suspended', 'inactive'], ['quarantined',
+    'suspended', 'inactive'], ['expired', 'suspended', 'suspended'],
+  ['revoked', 'revoked', 'revoked'],
   ['terminated', 'revoked', 'revoked'], ['restricted', 'active',
     'inactive']].forEach(function (row) {
     const started = agentRow('active', '1');
@@ -377,10 +378,22 @@ function races(people) {
       } },
     { name: 'a suspend and a restriction',
       a: plain('suspend'), b: plain('restrict'), then: 'resume',
+      left: 'restricted',
       ok: function (x, w) {
         return x.lifecycle === 'suspended' &&
           x.lifecycleChange.to === 'suspended' &&
           statusOf(x, w.c) === 'suspended';
+      } },
+    { name: 'a quarantine and a restriction',
+      a: plain('quarantine'), b: plain('restrict'),
+      ok: function (x, w) {
+        return x.lifecycle === 'quarantined' &&
+          statusOf(x, w.c) === 'suspended';
+      } },
+    { name: 'a quarantine and a resume', first: [plain('suspend')],
+      a: plain('quarantine'), b: plain('resume'),
+      ok: function (x) {
+        return x.lifecycle === 'quarantined';
       } },
     { name: 'a second suspend and a resume', first: [plain('suspend')],
       a: plain('suspend'), b: plain('resume'), then: 'resume',
@@ -531,7 +544,7 @@ async function oneRace(t, state, nodes, race, mode) {
     });
     await settle(state, nodes);
     const after = await nodes[0].ask('agent', [w.id]);
-    t.check(later.ok === true && after.lifecycle === 'active',
+    t.check(later.ok === true && after.lifecycle === (race.left || 'active'),
       'B. ' + race.name + ', ' + order + ': a later ' + race.then +
         ' in the other process stands', JSON.stringify([later, after])
         .slice(0, 2000));

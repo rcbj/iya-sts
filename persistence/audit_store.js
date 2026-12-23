@@ -23,6 +23,8 @@
 //     ordering are the database's.
 //   * **RETENTION IS A CLUSTER SCHEDULER JOB** (`audit.retain`) calling the
 //     owner's function, which keeps at least 1000 rows whatever it is asked.
+//     A realm's `audit.retentionDays` raises what it is asked to keep to
+//     every event of that period (#3028): the job counts them first.
 //     The reader caps what it shows at `audit.maxEvents`, so the log a page
 //     draws is bounded between runs.
 //   * **THE OLD SEGMENTS ARE COPIED IN AT THE FIRST START**, each event with
@@ -537,8 +539,46 @@ function dropLegacy() {
 // rows, and the next run takes them.
 const RETAIN_JOB = 'audit.retain';
 
+// How many rows arrive between the count below and the deletion, at most. The
+// owner's function keeps a NUMBER of rows, so a row that arrived in between
+// would push out one still in its period.
+const ARRIVING = 1000;
+
 /**
- * One retention run: every live realm trimmed to its `audit.maxEvents` (at
+ * How many of a realm's newest rows to keep, so that every row of its
+ * retention period stays. The count reads the period's part of the index, so
+ * it is made only when a row is a whole day past the period, which is once a
+ * day.
+ *
+ * @param realmId - the realm
+ * @param most - its `audit.maxEvents`
+ * @param days - its `audit.retentionDays`; 0 is no period
+ * @returns a promise of the count, or null when nothing is to be removed
+ */
+function keepFor(realmId, most, days) {
+  log.debug("Entering audit_store.keepFor(). realm=" + realmId);
+  if (!(days > 0) || !active()) {
+    log.debug("Leaving audit_store.keepFor(). No period.");
+    return Promise.resolve(most);
+  }
+  const day = 24 * 60 * 60 * 1000;
+  const since = Date.now() - days * day;
+  const realm = String(realmId || 'default');
+  log.debug("Leaving audit_store.keepFor().");
+  return Promise.resolve(driver.auditOldest(realm)).then(function (at) {
+    if (at === null || at >= since - day) {
+      return null;
+    }
+    return Promise.resolve(driver.auditCountSince(realm, since))
+      .then(function (count) {
+        return Math.max(most, Number(count) + ARRIVING);
+      });
+  });
+}
+
+/**
+ * One retention run: every live realm trimmed to its `audit.maxEvents`, or
+ * to its `audit.retentionDays` where that keeps more (at
  * least 1000 kept), and every removed realm's rows purged.
  *
  * @returns a promise of `{ realms, removed, purged }`
@@ -556,8 +596,11 @@ function runRetention() {
   return live.reduce(function (chain, realm) {
     return chain.then(function () {
       return realms.run(realm, function () {
-        const keep = Number(config.value('audit.maxEvents')) || 0;
-        return retain(realm.id, keep).then(function (gone) {
+        const most = Number(config.value('audit.maxEvents')) || 0;
+        const days = Number(config.value('audit.retentionDays')) || 0;
+        return keepFor(realm.id, most, days).then(function (keep) {
+          return keep === null ? 0 : retain(realm.id, keep);
+        }).then(function (gone) {
           out.realms++;
           out.removed += Number(gone) || 0;
         });
@@ -612,7 +655,7 @@ function registerJobs() {
     id: RETAIN_JOB,
     title: 'Audit log retention',
     describe: 'For each realm: removes the audit events in sts_audit past ' +
-      'the newest audit.maxEvents, through the table owner\'s function, ' +
+      'the newest audit.maxEvents and past audit.retentionDays, through the table owner\'s function, ' +
       'which keeps at least 1000 whatever it is asked. The service\'s own ' +
       'database role cannot delete audit rows (ASVS 5.0.0 16.4.2).',
     owner: 'persistence/audit_store.js',

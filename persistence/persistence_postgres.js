@@ -10970,6 +10970,37 @@ function create(options) {
       });
     },
 
+    // When a realm's oldest row was written, or null: one index entry.
+    auditOldest: function (realm) {
+      log.debug("Entering auditOldest(). realm=" + realm);
+      if (auditLib) {
+        log.debug("Leaving auditOldest(). Portable.");
+        return auditLib.auditOldest(realm);
+      }
+      log.debug("Leaving auditOldest().");
+      return pool.query('SELECT at FROM sts_audit WHERE realm = $1 ' +
+                        'ORDER BY at LIMIT 1', [String(realm)])
+        .then(function (r) {
+          return r.rows.length ? Number(r.rows[0].at) : null;
+        });
+    },
+
+    // How many of a realm's rows were written at or after `since`.
+    auditCountSince: function (realm, since) {
+      log.debug("Entering auditCountSince(). realm=" + realm);
+      if (auditLib) {
+        log.debug("Leaving auditCountSince(). Portable.");
+        return auditLib.auditCountSince(realm, since);
+      }
+      log.debug("Leaving auditCountSince().");
+      return pool.query('SELECT count(*) AS held FROM sts_audit WHERE ' +
+                        'realm = $1 AND at >= $2',
+                        [String(realm), Math.floor(Number(since))])
+        .then(function (r) {
+          return Number(r.rows[0].held);
+        });
+    },
+
     // Retention, through the owner's function, which keeps at least 1000
     // rows whatever `keep` says. Answers how many left, or null.
     auditRetain: function (realm, keep) {

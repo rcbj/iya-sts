@@ -17,8 +17,10 @@
 //      an id nobody has is not found; an agent nobody asked about is an
 //      empty list
 //   3. newest first, one page, and the whole count
-//   4. past the cap the oldest go and the newest is always kept
-//   5. a row past its time is not read, whether or not it was swept
+//   4. past the cap the oldest go and the newest is always kept, and what
+//      went before its time is counted once, audited and shown
+//   5. a row is read until the realm's period ends and not after it, whether
+//      or not it was swept
 //   6. a text of the caller's is bounded
 //   7. the store is one the persistence layer knows
 // ===========================================================================
@@ -53,8 +55,20 @@ function run(t) {
   const Explanations = explanations.AgentExplanations;
   const clock = { at: 1000000 };
   const store = AgentStore.local(Explanations.ROWS);
+  const drops = AgentStore.local(Explanations.DROPS);
+  const told = [];
+  const period = { days: 184 };
   const build = function (cap) {
-    return new Explanations({ store: store, cap: cap || 100,
+    return new Explanations({ store: store, drops: drops,
+      audit: { record: function (event) {
+        told.push(event);
+      } },
+      cap: function () {
+        return cap || 100;
+      },
+      days: function () {
+        return period.days;
+      },
       now: function () {
         return clock.at;
       } });
@@ -105,12 +119,35 @@ function run(t) {
   '4. bounded, and the newest is there', page.total + ' ' +
     page.decisions.length + ' ' + page.decisions[0].id);
   t.check(!small.find({ id: 'd-1' }).ok, '4. the oldest are not');
+  const kept = small.find({}).retention;
+  t.check(kept.droppedEarly > 0 && kept.droppedEarly + page.total === 403 &&
+    kept.days === 184 && kept.kept === 250,
+  '4. every one that went early is counted', JSON.stringify(kept));
+  t.check(told.length > 0 && told.every(function (event) {
+    return event.errorCode === 'STS-AGENT-0718' &&
+      event.action === 'agent.decisions.dropped';
+  }), '4. and audited', JSON.stringify(told[0]));
+  const last = drops.all().sort(function (a, b) {
+    return b.to - a.to;
+  })[0];
+  drops.put('again', Object.assign({}, last, { id: 'again',
+    count: last.count - 1 }));
+  t.equal(two.find({}).retention.droppedEarly, kept.droppedEarly,
+    '4. one removal that two processes made at once is counted once');
   t.log.info('=== 5. time ===');
-  clock.at += 31 * 24 * 60 * 60 * 1000;
+  const day = 24 * 60 * 60 * 1000;
+  clock.at += 184 * day - 1;
+  t.check(small.find({ id: 'n-399' }).ok,
+    '5. at the end of the period a decision is read');
+  clock.at += 1;
   t.check(small.find({}).total === 0 && !small.find({ id: 'n-399' }).ok,
     '5. past its time a row is not read');
-  t.check(small.sweep() > 0 && store.size() === 0, '5. and is swept',
-    String(store.size()));
+  t.check(small.sweep() > 0 && store.size() === 0 && drops.size() === 0,
+    '5. and is swept', String(store.size()));
+  period.days = 1;
+  small.record('s-1', facts(), VERDICT, 'permit', '');
+  clock.at += day;
+  t.check(!small.find({ id: 's-1' }).ok, '5. the realm sets the period');
   const rows = require('../persistence/tiers');
   t.check(JSON.stringify(rows.CELL_MINTED || []).indexOf(
     'agents.explanations') >= 0, '7. the store is a tier\'s');

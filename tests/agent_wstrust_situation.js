@@ -28,6 +28,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'op-use=read';
 
 // The delegation's person is read in the directory.
 require('../ldap/ldap_server');
@@ -560,5 +562,6 @@ module.exports = {
   name: 'agent_wstrust_situation',
   describe: 'WS-Trust copies an agent projection\'s situation onto ' +
     'the JWT only when each field is a non-empty string (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/operation_classes').during('op-use=read',
+    require('./tools/delegators_hold_all').during(run))
 };

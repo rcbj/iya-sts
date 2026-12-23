@@ -434,6 +434,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `agentNotifications`?: boolean;
         `agentHosts`?: boolean;
         `agentDelegations`?: boolean;
+        `agentSponsorships`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean

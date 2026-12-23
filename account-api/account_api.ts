@@ -209,6 +209,12 @@ const PROVIDERS: Array<() => Json> = [
     return require('../portal/portal_agent_delegations');
   },
   function () {
+    return require('../portal/portal_agent_sponsorships');
+  },
+  function () {
+    return require('../portal/portal_agent_accountability');
+  },
+  function () {
     return require('../portal/portal_agent_evidence');
   },
   // #1180: /portal/access-requests, beside the sign-in requests.

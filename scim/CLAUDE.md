@@ -439,6 +439,14 @@ of an agent entry stays refused, the section above.
   place for it (#206's rule).
 * The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
   draft (checked 2026-12-23). No conformance is claimed.
+* **The governance extension (#3028, section 23) is `scim_agent_governance.ts`**,
+  off by default (`scim.agentGovernance`). It only names the act a written state
+  asks for; `scim_agents.ts` makes it, so the PDP and the register decide. No
+  state written lifts a restriction. The reason alone tells apart lifecycles
+  that share a state, and a PATCH carries the old reason along, so a reason
+  counts only where it differs from the one read. A DELETE records its own
+  reason, which is how a deleted agent stays 404 while a terminated one is
+  shown as archived. `tests/agent_scim_governance.js`.
 
 `tests/agent_scim_resource.js`,
 `tests/protocol/sts_agent_scim_resource.js`.

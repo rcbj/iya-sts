@@ -279,7 +279,11 @@ function childMain() {
       (entry.actions || []).forEach(function (a) {
         const m = String(a.mirrors || entry.mirrors || '');
         const pages = m.match(/POST \/admin\S*/g) || [];
-        closedSets.collect(a.requestBody, spec.SCHEMAS).forEach(function (f) {
+        // The register's own rule: only a flat field is one of the console's.
+        closedSets.collect(a.requestBody, spec.SCHEMAS).filter(function (f) {
+          return f.path.length === 1 ||
+            (f.path.length === 2 && f.path[1] === '*');
+        }).forEach(function (f) {
           pages.forEach(function (pg) {
             const k = pg.replace(/,$/, '') + ' ' + a.action + ' ' + f.path[0];
             const v = JSON.stringify(f.values);

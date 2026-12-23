@@ -41,6 +41,9 @@
 //    agent's, and is served. An agent's own token is nobody's subject token.
 // ===========================================================================
 
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -971,7 +974,9 @@ async function run(t) {
   const result = childProcess.spawnSync(process.execPath,
     ['-e', '(' + childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal',
-        STS_LOG_LEVEL: 'fatal', AGD_ROOT: ROOT, AGD_OUT: out }),
+        STS_LOG_LEVEL: 'fatal', AGD_ROOT: ROOT, AGD_OUT: out,
+        STS_AGENTS_OPERATION_CLASSES:
+          process.env.STS_AGENTS_OPERATION_CLASSES }),
       encoding: 'utf8', timeout: 180000, cwd: ROOT
     });
   let findings = null;
@@ -996,5 +1001,6 @@ module.exports = {
   name: 'agent_grant_doors',
   describe: 'Over HTTP, no OAuth grant and no client endpoint serves an ' +
     'agent a control refused (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

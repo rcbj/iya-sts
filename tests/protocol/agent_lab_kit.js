@@ -236,6 +236,15 @@ async function lab(root, realm) {
     domain: realm + '.example.net', name: 'agent lab (#3028)',
     overrides: { 'global.mode': 'development', 'mail.transport': 'off',
                  'authzen.callerAuthentication': 'bearer' } });
+  // Every tool's operation runs alone here: which ones ask a person is the
+  // delegation's word in these jobs, and not the class's.
+  await kit.classify(base, Array.from(new Set(tools.map(function (one) {
+    return one.operation;
+  }))).filter(function (one) {
+    return one !== 'list';
+  }).map(function (one) {
+    return one + '=reversible';
+  }).concat('list=read').join(','));
   const set = await setup();
   assert.strictEqual(set.status, HttpStatus.OK, 'the lab: ' +
     set.text.slice(0, 400));
