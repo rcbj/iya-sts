@@ -445,8 +445,10 @@ impl MemoryDirectory {
                     held: was,
                     wrote: false,
                 };
-                mine.decide(&key, |_| {
-                    before = mine.peek(&key);
+                mine.decide_row(&key, |held| {
+                    #[cfg(test)]
+                    tests::looked();
+                    before = held.clone();
                     over = w.take()?.over(before.clone());
                     over.wrote.then(|| over.held.clone())
                 });
@@ -507,7 +509,11 @@ impl MemoryDirectory {
             Some(after)
         };
         match self.staged(realm, &rows) {
-            Some(mine) => mine.decide(key, |_| next(mine.peek(key))),
+            Some(mine) => mine.decide_row(key, |held| {
+                #[cfg(test)]
+                tests::looked();
+                next(held.clone())
+            }),
             None => rows.together(|rows| {
                 let Some(after) = next(rows.get(key).cloned()) else {
                     return;
@@ -695,6 +701,194 @@ mod tests {
             settle(None, Some(&mine), Some(&other)),
             Settled::Refused
         ));
+    }
+
+    type Between = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static BETWEEN: std::cell::RefCell<Option<Between>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// A unit has looked at an entry it is about to write: what a test has
+    /// happen at that moment happens, once.
+    pub(super) fn looked() {
+        let next = BETWEEN.with(|b| b.borrow_mut().take());
+        if let Some(next) = next {
+            next();
+        }
+    }
+
+    struct Units {
+        units: Arc<sts_core::unit::Units>,
+        dir: Arc<MemoryDirectory>,
+    }
+
+    /// The ways to write an entry.
+    #[derive(Clone, Copy, Debug)]
+    enum Way {
+        /// Decided on the entry as it is.
+        Decided,
+        /// Of a copy that was read before.
+        Copied,
+    }
+
+    fn one_more(held: &StoredEntry, name: &str) -> StoredEntry {
+        let mut next = held.clone();
+        let n: u64 = value(held, name).unwrap().parse().unwrap();
+        next.attributes
+            .insert(name.into(), vec![(n + 1).to_string()]);
+        next
+    }
+
+    impl MemoryDirectory {
+        fn adds(&self, way: Way, name: &str) {
+            if let Way::Decided = way {
+                return self.update_entry("default", "uid=a", &mut |held| {
+                    Some(Some(one_more(held.unwrap(), name)))
+                });
+            }
+            let was = self.row("default", "uid=a");
+            let mine = was.as_deref().map(|e| one_more(e, name));
+            self.write_over("default", "uid=a", was, mine);
+        }
+
+        /// The same by somebody else, who commits it at once.
+        fn another_adds(self: &Arc<Self>, name: &'static str) {
+            self.another(move |dir| dir.adds(Way::Decided, name));
+        }
+
+        fn another(
+            self: &Arc<Self>,
+            work: impl FnOnce(&MemoryDirectory) + Send + 'static,
+        ) {
+            let dir = self.clone();
+            std::thread::spawn(move || work(&dir)).join().unwrap();
+        }
+
+        fn numbers(&self) -> (String, String) {
+            let held = self.row("default", "uid=a").unwrap();
+            (value(&held, "sn").unwrap(), value(&held, "cn").unwrap())
+        }
+    }
+
+    impl Units {
+        fn new() -> Units {
+            let on =
+                serde_json::json!({ "persistence": { "atomicUnits": true } });
+            let settings =
+                sts_core::settings::Settings::new(on, Default::default());
+            let units = sts_core::unit::Units::new(Arc::new(settings));
+            let dir = Arc::new(MemoryDirectory::default());
+            dir.published_through(units.publication());
+            dir.put("default", entry("1", &[("sn", "0"), ("cn", "0")]));
+            Units { units, dir }
+        }
+
+        /// A unit that writes `sn`, for the second time where it is said,
+        /// while `between` happens after it looked at the entry, and `after`
+        /// before its end: why it was refused.
+        async fn writes(
+            &self,
+            way: Way,
+            again: bool,
+            between: impl FnOnce() + 'static,
+            after: impl FnOnce(),
+        ) -> Option<sts_core::unit::Refusal> {
+            let work = async {
+                if again {
+                    self.dir.adds(way, "sn");
+                }
+                BETWEEN.with(|b| *b.borrow_mut() = Some(Box::new(between)));
+                self.dir.adds(way, "sn");
+                assert!(BETWEEN.with(|b| b.borrow().is_none()), "no look");
+                after();
+            };
+            match self.units.run("a write", work, |_| true).await {
+                sts_core::unit::Ended::Refused((), why) => Some(why),
+                _ => None,
+            }
+        }
+    }
+
+    const WAYS: [(Way, bool); 4] = [
+        (Way::Decided, false),
+        (Way::Decided, true),
+        (Way::Copied, false),
+        (Way::Copied, true),
+    ];
+
+    /// ANOTHER COMMITS BETWEEN A UNIT'S LOOK AT AN ENTRY AND ITS WRITE, and
+    /// once more before it ends. The two change different attributes, so
+    /// the unit is not refused and both of the other's changes are there. A
+    /// unit that looked twice for one write took the first of them for its
+    /// own: it was refused over it, or its end put it over the second.
+    #[tokio::test]
+    async fn a_commit_after_the_look_is_nobodys_loss() {
+        for (way, again) in WAYS {
+            let on = Units::new();
+            let (first, second) = (on.dir.clone(), on.dir.clone());
+            let refused = on
+                .writes(
+                    way,
+                    again,
+                    move || first.another_adds("cn"),
+                    || second.another_adds("cn"),
+                )
+                .await;
+            let what = format!("{way:?}, again {again}");
+            assert!(refused.is_none(), "{what}: {refused:?}");
+            let sn = if again { "2" } else { "1" };
+            assert_eq!(on.dir.numbers(), (sn.into(), "2".into()), "{what}");
+        }
+    }
+
+    /// AND WHAT IS A CONFLICT AT THAT MOMENT IS REFUSED, with nothing of the
+    /// unit kept: the entry replaced by another of the same name, a lock on
+    /// a person the unit had been let in as, and another part of the same
+    /// unit that wrote the entry.
+    #[tokio::test]
+    async fn a_conflict_after_the_look_is_refused() {
+        for (way, again) in WAYS {
+            let what = format!("{way:?}, again {again}");
+            let on = Units::new();
+            let dir = on.dir.clone();
+            let replaced = move || {
+                dir.another(|dir| {
+                    dir.apply_entry("default", "uid=a", None);
+                    let other = [("sn", "7"), ("cn", "7")];
+                    dir.put("default", entry("2", &other));
+                });
+            };
+            let why = on.writes(way, again, replaced, || ()).await;
+            let why = why.unwrap_or_else(|| panic!("{what}: not refused"));
+            assert!(why.conflict_in().is_some(), "{what}: {why}");
+            assert_eq!(on.dir.numbers(), ("7".into(), "7".into()));
+
+            let on = Units::new();
+            let (dir, asked) = (on.dir.clone(), on.dir.clone());
+            let locked = move || {
+                let stop = |e: Option<&StoredEntry>| {
+                    e.is_none_or(|e| e.attributes.contains_key("lock"))
+                };
+                assert!(!asked.stops("default", "uid=a", "a lock", stop));
+                dir.another(|dir| {
+                    let mut e = dir.entry_at("default", "uid=a").unwrap();
+                    e.attributes.insert("lock".into(), vec!["1".into()]);
+                    dir.put("default", e);
+                });
+            };
+            let why = on.writes(way, again, locked, || ()).await;
+            assert!(why.is_some(), "{what}: a lock was passed over");
+            assert_eq!(on.dir.numbers(), ("0".into(), "0".into()));
+
+            let on = Units::new();
+            let dir = on.dir.clone();
+            let part = move || dir.adds(Way::Decided, "cn");
+            let why = on.writes(way, true, part, || ()).await;
+            assert!(why.is_some(), "{what}: a part's change was lost");
+            assert_eq!(on.dir.numbers(), ("0".into(), "0".into()));
+        }
     }
 
     /// Keeps what it is told: the key, and whether there was and is an

@@ -671,8 +671,20 @@ impl<V> Staged<V> {
         key: &str,
         f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
     ) {
+        self.decide_row(key, |seen| f(seen.as_deref()));
+    }
+
+    /// [`Staged::decide`] with the row itself. `f` works on what it is
+    /// GIVEN and does not ask again: another unit may commit in between,
+    /// which a second look would take into the unit's own row, and the
+    /// unit would be refused for a change nobody lost.
+    pub fn decide_row(
+        &self,
+        key: &str,
+        f: impl FnOnce(&Row<V>) -> Option<Row<V>>,
+    ) {
         let seen = self.get(key);
-        let Some(next) = f(seen.as_deref()) else {
+        let Some(next) = f(&seen) else {
             return;
         };
         let held = next.map_or(Held::Gone, Held::Put);
