@@ -43,6 +43,7 @@ use sts_crypto::signer::{
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
+use crate::assertion_grant::Profile;
 use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
 use crate::client_auth::{
@@ -55,6 +56,7 @@ use crate::jwt_access_token::{
 };
 use crate::minted::{IssuedUnder, TokenRegister};
 
+pub mod assertion;
 pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
@@ -255,6 +257,8 @@ pub struct TokenEndpoint {
     pub dpop: Arc<crate::dpop_stores::DpopStores>,
     /// The scopes a resource gates by role.
     pub gated: Arc<dyn crate::authorize::GatedScopes>,
+    /// Whether each token may be issued at all (`gate.check()`).
+    pub issuance: Arc<dyn crate::issuance::IssuanceGate>,
     /// The people a grant is issued for.
     pub people: Arc<dyn People>,
     /// The sign-on sessions a grant lasts as long as.
@@ -421,6 +425,8 @@ impl TokenEndpoint {
 
     /// `grant_types_supported` as the default authorization server
     /// advertises it (`asMetadata()`, then `bcp.applyToMetadata()`).
+    /// OpenID4VCI's pre-authorized code is Node's and is not named until
+    /// this endpoint answers it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn grant_types_supported(&self) -> Vec<String> {
         let mut out: Vec<String> = [
@@ -430,7 +436,6 @@ impl TokenEndpoint {
             "client_credentials",
             "password",
             "urn:ietf:params:oauth:grant-type:token-exchange",
-            "urn:ietf:params:oauth:grant-type:pre-authorized_code",
         ]
         .iter()
         .map(|one| one.to_string())
@@ -978,7 +983,16 @@ impl TokenEndpoint {
             };
             return self.refusal(r.code, status, r.error, &r.description);
         }
+        // What stands alone where no client is named: an assertion (RFC
+        // 7521 section 4.1). A client that is named is judged.
+        let stands_alone = client.client_id.is_empty()
+            && [
+                crate::assertion_grant::JWT_GRANT,
+                crate::assertion_grant::SAML_GRANT,
+            ]
+            .contains(&grant.as_str());
         if self.mode.requires_confidential_client_authentication()
+            && !stands_alone
             && !bcp::declared_public(&registered)
             && !observed.authenticated
         {
@@ -1028,6 +1042,14 @@ impl TokenEndpoint {
             crate::ciba::GRANT_TYPE => self.ciba_grant(&issuing).await,
             crate::device_authorization::GRANT_TYPE => {
                 self.device_grant(&issuing).await
+            }
+            crate::assertion_grant::JWT_GRANT => {
+                self.assertion_grant(&issuing, Profile::Jwt, &resources)
+                    .await
+            }
+            crate::assertion_grant::SAML_GRANT => {
+                self.assertion_grant(&issuing, Profile::Saml, &resources)
+                    .await
             }
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
@@ -2510,6 +2532,27 @@ impl TokenEndpoint {
                 }
             }
         }
+        let subject = opts.issuance_subject();
+        if let Err(refused) = crate::issuance::check_tokens(
+            self.issuance.as_ref(),
+            &crate::issuance::Question {
+                kind: crate::issuance::kind::ACCESS_TOKEN,
+                application: &opts.client_id,
+                subject: &subject,
+                scope: &opts.scope,
+                grant: &opts.grant,
+                act: &opts.act,
+                session_id: &opts.session_id,
+            },
+            opts.with_refresh,
+        ) {
+            return Err(self.refusal(
+                refused.token_code,
+                400,
+                refused.token_error,
+                &refused.why,
+            ));
+        }
         if let Some(r) =
             crate::sender_constraints::public_client_issuance_refusal(
                 &opts.client_id,
@@ -3098,6 +3141,9 @@ impl TokenEndpoint {
         if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
             payload.insert("cnf".into(), cnf);
         }
+        for (name, value) in &opts.asserted {
+            payload.entry(name.clone()).or_insert_with(|| value.clone());
+        }
         let signed = self
             .signer
             .sign(
@@ -3320,6 +3366,9 @@ struct Mint {
     claims_locales: Json,
     /// RFC 8693 section 4.1's `act`, `Null` for none.
     act: Json,
+    /// What an assertion said besides (RFC 7523 section 3 claim 8), beneath
+    /// every claim this server makes.
+    asserted: Map<String, Json>,
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,

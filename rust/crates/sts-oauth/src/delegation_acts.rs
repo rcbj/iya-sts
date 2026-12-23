@@ -52,6 +52,22 @@ const TYPES: &[(&str, &str, &str, &str, &str, bool)] = &[
         "RFC 8693 §4.1",
         true,
     ),
+    (
+        "oauth-assertion-grant",
+        "OAuth 2.0",
+        "delegation",
+        "JWT bearer assertion grant",
+        "RFC 7523 §2.1",
+        true,
+    ),
+    (
+        "oauth-saml-assertion-grant",
+        "OAuth 2.0",
+        "delegation",
+        "SAML 2.0 bearer assertion grant",
+        "RFC 7522 §2.1",
+        true,
+    ),
 ];
 
 /// The register.

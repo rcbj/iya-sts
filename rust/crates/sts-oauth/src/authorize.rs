@@ -509,6 +509,8 @@ pub struct AuthorizationEndpoint {
     pub sign_on: Arc<dyn SignOn>,
     pub hand_off: Arc<dyn SignInHandOff>,
     pub gated: Arc<dyn GatedScopes>,
+    /// Whether the code may be issued at all (`gate.check()`).
+    pub issuance: Arc<dyn crate::issuance::IssuanceGate>,
     /// The consent register and screen (`common/consent.ts`,
     /// `consent_screen.ts`); `None` asks nobody and records nothing, as
     /// `oauth2.consentRequired` off does.
@@ -2802,6 +2804,31 @@ impl AuthorizationEndpoint {
                 .await;
             }
             scope = s(narrowed.get("scope"));
+        }
+        // THE CODE IS WHAT IS ASKED ABOUT, whatever the response type is: a
+        // rule that decides the code flow decides the implicit one. A
+        // session whose sign-in mechanism the application does not allow is
+        // refused here; Node sends the person to sign in again, on a screen
+        // that offers what is allowed, which this one does not yet do.
+        if let Err(refused) = self.issuance.check(&crate::issuance::Question {
+            kind: crate::issuance::kind::AUTHORIZATION_CODE,
+            application: &client_id,
+            subject: &IssuanceSubject {
+                application: false,
+                name: username.clone(),
+                authenticated: signed_in,
+            },
+            scope: &scope,
+            grant: "authorization_code",
+            act: &Json::Null,
+            session_id: &session_id,
+        }) {
+            return back(
+                refused.authorization_code,
+                "access_denied",
+                &refused.why,
+            )
+            .await;
         }
         let plan = crate::token_endpoint::plan_for(
             self.clients.as_ref(),

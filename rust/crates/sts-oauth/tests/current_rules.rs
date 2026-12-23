@@ -20,10 +20,11 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
 use sts_oauth::client_auth::{
-    ClientAuth, Clock, MemoryAssertionHistory, NoAssertionKeys,
+    ClientAuth, Clock, MemoryAssertionHistory, NoAssertionKeys, Presented,
+    Verified,
 };
 use sts_oauth::scopes::{protected_scopes, ScopePolicy};
-use sts_oauth::token_endpoint::TokenEndpoint;
+use sts_oauth::token_endpoint::{Awaited, TokenAsk, TokenEndpoint};
 use sts_oauth::userinfo::{NoDirectory, UserInfo, UserinfoAsk};
 
 const NOW_S: i64 = 1_797_000_000;
@@ -240,14 +241,15 @@ fn a_code_lives_sixty_seconds_in_product_and_under_fapi_2() {
     }
 }
 
-fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
+/// The token endpoint of a service that signs nothing.
+fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
     let clock = Arc::new(Pinned);
     let revoked = sts_oauth::revocation::RevokedTokens::new(
         &w.lifecycle,
         &w.handles,
         w.settings.clone(),
     );
-    let tokens = TokenEndpoint {
+    TokenEndpoint {
         settings: w.settings.clone(),
         mode: w.mode.clone(),
         clients: Arc::new(Declared),
@@ -283,6 +285,7 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
             Arc::new(|| NOW_S),
         ),
         gated: Arc::new(sts_oauth::authorize::NoGatedScopes),
+        issuance: Arc::new(Issues),
         people,
         sessions: Arc::new(NoSessions),
         limits: None,
@@ -294,9 +297,12 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
         acts: None,
         devices: None,
         ciba: None,
-    };
+    }
+}
+
+fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
     UserInfo {
-        tokens: Arc::new(tokens),
+        tokens: Arc::new(endpoint(w, people)),
         directory: Arc::new(NoDirectory),
         pairwise: None,
     }
@@ -349,4 +355,139 @@ fn a_pkce_verifier_is_compared_in_constant_time() {
     let check = &source[at..end];
     assert!(check.contains("constant_time_equals("), "{check}");
     assert!(!check.contains("computed != challenge"), "{check}");
+}
+
+/// Everything may be issued: what these vectors are about is asked after.
+struct Issues;
+impl sts_oauth::issuance::IssuanceGate for Issues {
+    fn check(
+        &self,
+        _: &sts_oauth::issuance::Question<'_>,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+    fn role_to_choose(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+}
+
+/// A client with a secret, which it authenticates with by any method.
+struct WithSecret;
+impl sts_oauth::clients::Clients for WithSecret {
+    fn client_config_of(&self, _: &str) -> Json {
+        let mut one = sts_oauth::clients::unknown_client();
+        one["known"] = json!(true);
+        one["registered"] = json!(true);
+        one["declared"] = json!(true);
+        one["token_endpoint_auth_method"] = json!("client_secret_post");
+        one["token_endpoint_auth_methods"] = json!(["client_secret_post"]);
+        one["client_secret"] = json!("a client secret of its own");
+        one
+    }
+    fn declared_flows_of(&self, _: &str) -> Option<Json> {
+        None
+    }
+}
+
+struct NoPassword;
+impl sts_oauth::token_endpoint::PasswordChecks for NoPassword {
+    fn verify<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> Awaited<
+        'a,
+        Result<
+            Result<String, (String, String)>,
+            sts_threads::crypto::PoolError,
+        >,
+    > {
+        Box::pin(async { Ok(Err(("unknown".into(), String::new()))) })
+    }
+    fn second_factor(&self, _: &str) -> String {
+        String::new()
+    }
+}
+
+/// Metadata never advertises what the endpoint refuses: every grant type
+/// reaches the grant it names, and every authentication method the check it
+/// names, in both modes.
+#[tokio::test]
+async fn what_the_metadata_advertises_the_token_endpoint_answers() {
+    for mode in ["development", "product"] {
+        let w = world(json!({ "global": { "mode": mode } }));
+        let mut tokens = endpoint(&w, Arc::default());
+        tokens.clients = Arc::new(WithSecret);
+        tokens.passwords = Some(Arc::new(NoPassword));
+        let base = "https://sts.example";
+        let document = sts_oauth::metadata::as_metadata(
+            &sts_oauth::metadata::MetadataInputs {
+                settings: &w.settings,
+                mode: &w.mode,
+                base,
+                ui_locales: Vec::new(),
+                grant_types: tokens.grant_types_supported(),
+                mtls_available: true,
+                realm_base: base,
+            },
+        );
+        let listed = |name: &str| -> Vec<String> {
+            serde_json::from_value(document[name].clone()).unwrap()
+        };
+        let grants = listed("grant_types_supported");
+        assert!(grants.len() > 5, "{mode}: {grants:?}");
+        // `implicit` is the authorization endpoint's.
+        for grant in grants.iter().filter(|g| *g != "implicit") {
+            let answer = tokens
+                .answer(&TokenAsk {
+                    base: base.into(),
+                    body: sts_oauth::js::form_encode(&[
+                        ("grant_type".into(), grant.clone()),
+                        ("client_id".into(), "rp".into()),
+                        (
+                            "client_secret".into(),
+                            "a client secret of its own".into(),
+                        ),
+                    ]),
+                    ..TokenAsk::default()
+                })
+                .await;
+            let body = answer.json_body().cloned().unwrap_or_default();
+            let error = body["error"].as_str().unwrap_or_default();
+            assert!(
+                error != "unsupported_grant_type" && error != "invalid_client",
+                "{mode}: {grant} is advertised and answered {body}"
+            );
+        }
+        let methods = listed("token_endpoint_auth_methods_supported");
+        assert!(methods.len() > 5, "{mode}: {methods:?}");
+        // `none` is no credential: the token endpoint itself answers a
+        // public client, which the verifier is never asked about.
+        for method in methods.into_iter().filter(|m| m != "none") {
+            let mut registered = sts_oauth::clients::unknown_client();
+            registered["token_endpoint_auth_method"] = json!(method);
+            registered["token_endpoint_auth_methods"] = json!([method]);
+            let verdict = tokens
+                .auth
+                .verify(
+                    &Presented {
+                        method: method.clone(),
+                        client_id: "rp".into(),
+                        ..Presented::default()
+                    },
+                    &registered,
+                    &Verified::default(),
+                )
+                .await;
+            let unknown = verdict.err().is_some_and(|refused| {
+                refused.code == sts_core::errors::codes::STS_OAUTH_0025
+            });
+            assert!(!unknown, "{mode}: {method} is advertised, not verified");
+        }
+    }
 }

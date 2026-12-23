@@ -112,6 +112,9 @@ pub struct FamilyDeps {
     /// The static surfaces' shells, for a family's description page.
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// The issuance policy and the registers it reads, which the token
+    /// endpoint asks too: one copy of the directory for both.
+    pub policies: Arc<crate::family_kerberos::policy::Policies>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,

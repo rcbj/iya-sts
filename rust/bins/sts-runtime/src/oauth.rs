@@ -76,6 +76,8 @@ pub struct OAuthParts {
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    /// Who a name or an issuer is, over the live directory.
+    pub index: Arc<sts_directory::LiveIndex>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The page footer's facts, for the error page (#1326).
     pub footer: sts_http::footer::Facts,
@@ -95,6 +97,8 @@ pub struct OAuthParts {
     pub records: Arc<dyn sts_authn::ports::Records>,
     /// The audit log the application register's rows land in.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// What may be issued, to whom, for which application.
+    pub policies: Arc<crate::family_kerberos::policy::Policies>,
     /// The threads tokens are signed and passwords hashed on.
     pub crypto: Arc<CryptoPool>,
 }
@@ -935,29 +939,46 @@ impl OAuthStack {
             },
             now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
         });
+        let issuance = Arc::new(crate::issuance::TokenIssuance {
+            policies: parts.policies.clone(),
+            sessions: parts.sessions.clone(),
+        });
         let tokens = Arc::new(TokenEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
             clients: clients.clone(),
-            auth: Arc::new(ClientAuth::new(
-                settings.clone(),
-                mode.clone(),
-                Arc::new(sts_oauth::used_assertions::SharedAssertionHistory(
-                    used.clone(),
-                )),
-                Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
-                    &crate::assertion_keys::Parts {
-                        settings: &settings,
-                        mode: &mode,
-                        persistence: &parts.persistence,
-                        trust: &parts.trust,
-                        crypto: &parts.crypto,
-                        applications: &apps,
-                        caches: &parts.caches,
+            auth: Arc::new(
+                ClientAuth::new(
+                    settings.clone(),
+                    mode.clone(),
+                    Arc::new(
+                        sts_oauth::used_assertions::SharedAssertionHistory(
+                            used.clone(),
+                        ),
+                    ),
+                    Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
+                        &crate::assertion_keys::Parts {
+                            settings: &settings,
+                            mode: &mode,
+                            persistence: &parts.persistence,
+                            trust: &parts.trust,
+                            crypto: &parts.crypto,
+                            applications: &apps,
+                            caches: &parts.caches,
+                        },
+                    )),
+                    Arc::new(SystemClock),
+                )
+                .with_issuers(Arc::new(
+                    crate::assertion_issuers::RealmIssuers {
+                        applications: apps.clone(),
+                        index: parts.index.clone(),
+                        registry: parts.registry.clone(),
+                        people: parts.people.clone(),
+                        trust: parts.trust.clone(),
                     },
                 )),
-                Arc::new(SystemClock),
-            )),
+            ),
             register,
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
@@ -977,6 +998,7 @@ impl OAuthStack {
             claims: parts.claims.clone(),
             dpop,
             gated: console_claim.clone(),
+            issuance: issuance.clone(),
             people: Arc::new(Directories(parts.people.clone())),
             sessions: Arc::new(GrantSessionsOf(parts.sessions.clone())),
             limits: Some(Arc::new(sts_oauth::secret_limit::SharedLimits::new(
@@ -1091,6 +1113,7 @@ impl OAuthStack {
                 now_ms: Arc::new(sts_core::time::now_ms_f64),
             }),
             gated: console_claim.clone(),
+            issuance,
             consent: Some(consent.clone()),
             request_objects: Some(Arc::new(
                 sts_oauth::request_object::RequestObjects {

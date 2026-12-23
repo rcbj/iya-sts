@@ -471,6 +471,7 @@ async fn the_code_flow() {
                 now_ms: Arc::new(move || *n1.lock().unwrap() as f64),
             }),
             gated: Arc::new(NoGatedScopes),
+            issuance: Arc::new(Issues),
             consent: Some(Arc::new(sts_oauth::consent::ConsentScreen {
                 register: Arc::new(sts_oauth::consent::ConsentRegister {
                     settings: settings.clone(),
@@ -746,6 +747,7 @@ async fn the_code_flow() {
                 Arc::new(|| chrono::Utc::now().timestamp()),
             ),
             gated: Arc::new(NoGatedScopes),
+            issuance: Arc::new(Issues),
             people: Arc::new(Person(realm_row["user"].clone())),
             sessions: Arc::new(Live),
             limits: None,
@@ -784,6 +786,11 @@ async fn the_code_flow() {
                 sts_oauth::metadata::as_metadata(&inputs)
             };
             let mut want = case["body"].clone();
+            // The pre-authorized code grant is Node's; the metadata here
+            // names it once the token endpoint answers it.
+            if let Some(grants) = want["grant_types_supported"].as_array_mut() {
+                grants.retain(|g| !s(g).ends_with(":pre-authorized_code"));
+            }
             let signed = want
                 .as_object_mut()
                 .unwrap()
@@ -1023,4 +1030,23 @@ fn rust_location_code(location: &str, body: &Json) -> Option<String> {
         html.find("name=\"code\" value=\"")? + "name=\"code\" value=\"".len();
     let end = html[at..].find('"')? + at;
     Some(html[at..end].to_string())
+}
+
+/// Everything may be issued: what these vectors are about is asked after.
+struct Issues;
+impl sts_oauth::issuance::IssuanceGate for Issues {
+    fn check(
+        &self,
+        _: &sts_oauth::issuance::Question<'_>,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+    fn role_to_choose(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
 }

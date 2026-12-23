@@ -476,6 +476,12 @@ impl Clients for RegisterClients {
             "jwks": text(fields, "oauthJwks"),
             "jwks_uri": text(fields, "oauthJwksUri"),
             "assertion_jwks": text(fields, "oauthAssertionJwks"),
+            "saml_signing_certificate":
+                text(fields, "oauthSamlAssertionSigningCertificate"),
+            "saml_assertion_certificate":
+                text(fields, "oauthSamlAssertionCertificate"),
+            "saml_assertion_certificate_chain":
+                text(fields, "oauthSamlAssertionCertificateChain"),
             "tls_client_auth_subject_dn":
                 text(fields, "oauthTlsClientAuthSubjectDn"),
             "tls_client_auth_san_dns": text(fields, "oauthTlsClientAuthSanDns"),

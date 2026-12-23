@@ -528,6 +528,31 @@ fn structured_components(kind: Kind) -> std::sync::Arc<Json> {
         .clone()
 }
 
+/// The members an operation requires that its body does not carry; an empty
+/// one is not carried. The door leaves them to the handler
+/// ([`check_body`] is `structureOnly()`), so an action that needs its
+/// members named asks here, as Node's checks `ModelZod.body()`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn missing_members(row: &'static OperationRow, body: &Json) -> Vec<String> {
+    let schema =
+        document::operation(row.kind, row.method, row.path).and_then(|o| {
+            o.pointer("/requestBody/content/application~1json/schema")
+        });
+    let carried = |name: &str| match &body[name] {
+        Json::Null => false,
+        Json::String(text) => !text.trim().is_empty(),
+        _ => true,
+    };
+    schema
+        .and_then(|s| s["required"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .filter(|name| !carried(name))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The request body's schema, as `validatorFor()` compiles it, once.
 fn compiled(row: &'static OperationRow) -> Option<std::sync::Arc<Compiled>> {
     let schema = document::operation(row.kind, row.method, row.path)?
