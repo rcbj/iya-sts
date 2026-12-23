@@ -48,6 +48,14 @@ pub(crate) enum Change {
         scope: String,
         audience: String,
     },
+    /// `pepPoliciesChanged()`: what a remote enforcement point inside an
+    /// application pulls moved.
+    PoliciesOfPoint {
+        application: String,
+        pep: String,
+        changed: Vec<String>,
+        sync_token: String,
+    },
     /// `noteAccountChange()`: entries one step of a realm's directory wrote,
     /// and RISC's reason, or ''.
     Entries {

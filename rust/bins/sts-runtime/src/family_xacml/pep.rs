@@ -532,6 +532,7 @@ impl Xacml {
             .registry
             .bound_pull(&here, &bound)
             .map_err(|fault| faulted(&fault))?;
+        self.note_pulled(name, &bound, &pulled.token);
         let mut body = json!({
             "syncToken": pulled.token, "revision": revision,
             "scope": "bound-application", "application": bound,

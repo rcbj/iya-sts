@@ -39,7 +39,7 @@ use sts_store::StoredEntry;
 use tokio::runtime::Handle;
 
 use super::here::Here;
-use super::observe::{Emitted, Withdrawn, Written};
+use super::observe::{Emitted, PoliciesMoved, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
 use crate::account_events::{Change, Listener};
@@ -57,6 +57,7 @@ enum Due {
     Grant(Box<EndedGrant>),
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
+    Policies(PoliciesMoved),
     Entry(Written),
 }
 
@@ -87,6 +88,7 @@ impl Due {
             }
             Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::Policies(of) => format!("a {}", of.application),
             Due::Entry(written) => format!("p {}", written.username),
         }
     }
@@ -238,6 +240,7 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
+            Due::Policies(of) => self.policies_moved(rt, &of),
             Due::Entry(written) => self.entry_written(rt, &written),
         }
     }
@@ -410,6 +413,17 @@ impl Listener for Hearing {
                 attribute,
                 scope,
                 audience,
+            }),
+            Change::PoliciesOfPoint {
+                application,
+                pep,
+                changed,
+                sync_token,
+            } => Due::Policies(PoliciesMoved {
+                application,
+                pep,
+                changed,
+                sync_token,
             }),
         };
         here.told(due);

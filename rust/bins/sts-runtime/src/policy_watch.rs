@@ -65,6 +65,8 @@ pub struct PolicyWatch {
     revisions: OnceLock<(Arc<Revisions>, Arc<Shared>)>,
     /// Tells the remote enforcement points of a realm.
     points: OnceLock<Points>,
+    /// And the embedded ones.
+    embedded: OnceLock<Points>,
 }
 
 /// Given the realm that changed, and what did.
@@ -91,6 +93,7 @@ impl PolicyWatch {
             runtime: Handle::current(),
             revisions: OnceLock::new(),
             points: OnceLock::new(),
+            embedded: OnceLock::new(),
         })
     }
 
@@ -118,6 +121,14 @@ impl PolicyWatch {
         }
     }
 
+    /// And to the points inside an application, another way.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn tell_embedded(&self, points: Points) {
+        if self.embedded.set(points).is_err() {
+            tracing::warn!("xacml: the embedded PEPs were connected already.");
+        }
+    }
+
     /// What a repository tells its changes to. It does not keep this alive:
     /// the numbering keeps such a repository itself.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -126,7 +137,8 @@ impl PolicyWatch {
         Arc::new(move |realm, what| {
             if let Some(me) = me.upgrade() {
                 me.soon(realm);
-                if let Some(points) = me.points.get() {
+                let told = [me.points.get(), me.embedded.get()];
+                for points in told.into_iter().flatten() {
                     points(realm, what);
                 }
             }

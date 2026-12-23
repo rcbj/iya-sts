@@ -21,6 +21,7 @@
 
 mod caller;
 mod pep;
+mod told;
 mod validation;
 
 use std::collections::{HashMap, HashSet};
@@ -230,6 +231,9 @@ pub struct Xacml {
     points: PepAdmin,
     /// `xacml.pepTickets`, by the digest of the ticket.
     tickets: RealmMap<Json>,
+    /// `xacml.pepTokens`: what each embedded point was last sent or told
+    /// of, by its name.
+    told: RealmMap<Json>,
     /// The realms a point's certificate alone was refused in: said once.
     said: Mutex<HashSet<String>>,
 }
@@ -246,13 +250,17 @@ impl Xacml {
             retain: Retain::Age,
             ..StoreSpec::persisted("xacml.pepTickets")
         };
-        Arc::new(Xacml {
+        let told = StoreSpec::persisted("xacml.pepTokens");
+        let xacml = Arc::new(Xacml {
             points: d.points.over(&shared.registers, &shared.engines),
             tickets: RealmMap::new(&d.lifecycle, &d.handles, tickets),
+            told: RealmMap::new(&d.lifecycle, &d.handles, told),
             said: Mutex::default(),
             saml,
             shared,
-        })
+        });
+        xacml.listens();
+        xacml
     }
 
     fn value(&self, key: &str) -> Json {
