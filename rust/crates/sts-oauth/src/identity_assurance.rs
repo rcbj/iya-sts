@@ -120,7 +120,8 @@ pub fn canonical(value: Option<&Json>) -> String {
 }
 
 /// `Date.parse()` of an ISO 8601 instant, in milliseconds.
-fn parse_ms(text: &str) -> Option<i64> {
+// A hot path (every record of a person), so it carries no span.
+pub fn parse_ms(text: &str) -> Option<i64> {
     if let Ok(t) = chrono::DateTime::parse_from_rfc3339(text) {
         return Some(t.timestamp_millis());
     }

@@ -47,6 +47,7 @@ const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|independent",
     "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
+    "bins/sts-runtime/src/family_verifications/retention.rs|later stands",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -127,6 +128,12 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",
+    ),
+    (
+        "bins/sts-runtime/src/family_verifications/retention.rs|job",
+        "nobody's: each person's evidence goes with one write of their \
+         entry, and the cursor moves last, so a run that stops half way is \
+         finished by the next",
     ),
     (
         "bins/sts-runtime/src/family_saml/refresh.rs|job",

@@ -164,3 +164,58 @@ fn a_list_is_read_and_a_record_taken_out_of_it_as_in_node() {
         }
     }
 }
+
+#[test]
+fn a_sign_in_records_what_the_entry_agrees_with_as_in_node() {
+    let Some(node) = recording() else { return };
+    let now = node["now"].as_i64().unwrap();
+    for case in node["automatic"].as_array().unwrap() {
+        let facts = &case["facts"];
+        let word = |name: &str| facts[name].as_str().unwrap_or("");
+        let by = if case["kind"] == "wallet" {
+            ida::Verified::Wallet {
+                format: word("format"),
+            }
+        } else {
+            ida::Verified::Certificate {
+                issuer: word("issuer"),
+                serial: word("serial"),
+                not_before: &facts["notBefore"],
+            }
+        };
+        let who = text(&case["who"]);
+        let held = ida::records_of(text(&case["raw"]), who);
+        let done = ida::automatic(
+            &by,
+            facts["claims"].as_object().unwrap(),
+            Some("de_aml"),
+            &held,
+            now,
+            |names| current(&node, who, names),
+        );
+        let (skipped, after) = match done {
+            Err(why) => (why, Json::Null),
+            Ok((one, mut all)) => {
+                assert_eq!(one, all[0]);
+                all[0]["id"] = json!("new");
+                (String::new(), json!(all))
+            }
+        };
+        assert_eq!(json!(skipped), case["skipped"], "{case}");
+        assert_eq!(after, case["after"], "{case}");
+    }
+}
+
+#[test]
+fn evidence_goes_when_its_time_is_over_as_in_node() {
+    let Some(node) = recording() else { return };
+    let now = node["now"].as_i64().unwrap();
+    for case in node["expired"].as_array().unwrap() {
+        let held = ida::records_of(text(&case["raw"]), "dora");
+        let cutoff = case["cutoff"].as_i64().unwrap();
+        assert_eq!(json!(ida::oldest_evidence(&held)), case["oldest"]);
+        let (removed, after) = ida::without_evidence(&held, cutoff, now);
+        assert_eq!(json!(removed), case["removed"], "{case}");
+        assert_eq!(json!(after), case["records"], "{case}");
+    }
+}
