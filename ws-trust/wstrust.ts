@@ -4653,6 +4653,7 @@ class WsTrust {
     if (delegate && delegator) {
       try {
         const delegations = require('../common/agent_delegations');
+        // Live, not only stored: its instants, and every hop above it.
         const hop = delegations.live(delegator, delegate);
         if (hop && hop.ok && hop.relationship) {
           input.relationship = hop.relationship;
@@ -4790,6 +4791,18 @@ class WsTrust {
         return answer;
       }
     }
+    // An approval is one transaction's, and an RST has none to spend.
+    if (agentId && input.relationship &&
+        require('../common/agent_approvals').requiresApproval(
+          input.relationship)) {
+      answer = {
+        ok: false, applies: true, errorCode: 'STS-AGENT-0353',
+        why: 'The delegation requires an approval, which this request ' +
+          'cannot carry.', confirmation: null
+      };
+      log.debug("Leaving WsTrust.projectDelegation(). An approval.");
+      return answer;
+    }
     // The situation fields (#3028). Only a non-empty string is
     // copied, and it is not trimmed. An object, a blank and a
     // missing field are omitted. A refusal and a skip returned
@@ -4829,6 +4842,34 @@ class WsTrust {
     };
     log.debug("Leaving WsTrust.projectDelegation(). Intersection.");
     return answer;
+  }
+
+  /**
+   * Whether a party to an Issue or a Renew is an agent, or an agent's OAuth
+   * client, that may be issued nothing now (#3028). A token a party asks
+   * about itself passes no projection, so nothing else would ask.
+   *
+   * @param parties - who asked, and whom the token is about
+   * @returns `{ errorCode, why }`, or null
+   */
+  private agentRefusal(parties: string[]):
+      { errorCode: string, why: string } | null {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering WsTrust.agentRefusal().");
+    const agents = require('../common/agents');
+    let refused: any = null;
+    parties.forEach((party): void => {
+      const text = String(party || '').trim();
+      if (refused || !text || text === 'anonymous') {
+        return;
+      }
+      const clientId = this.clientIdOf(text);
+      refused = clientId ? agents.oauthClientBlock(clientId)
+        : (this.agentParty(text) ? agents.issuanceRefusal(text, null) : null);
+    });
+    log.debug("Leaving WsTrust.agentRefusal(). " + !!refused);
+    return refused ? { errorCode: String(errorCodes.codeOf(refused)),
+                       why: String(refused.errors[0]) } : null;
   }
 
   /**
@@ -5640,6 +5681,20 @@ class WsTrust {
                   "RenewTarget names, " + renewNamed + ".");
         subject = renewNamed;
       }
+    }
+    const stopped = this.agentRefusal([auth.delegation
+      ? String(auth.delegation.requester || '') : String(auth.subject || ''),
+      String(subject || '')]);
+    if (stopped) {
+      log.info('wstrust: refused a token for "' + String(subject) + '" to "' +
+               audience + '": ' + stopped.why);
+      log.debug("Leaving the RST handler. An agent that may not be issued " +
+                "one.");
+      return { status: HttpStatus.FORBIDDEN, version: version,
+               errorCode: stopped.errorCode,
+               // error-code: none — decided in agentRefusal(), carried above
+               body: this.soapFault(version, stopped.why, 'RequestFailed',
+                                    trustNs) };
     }
     // THE ROLE GATE, and this is the one issuance site here where the
     // application may be ABSENT and that is not an error. AppliesTo is optional

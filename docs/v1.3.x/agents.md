@@ -71,7 +71,27 @@ resumed. A pending agent may be given a delegation before it is activated.
 
 An agent that authenticates as its own OAuth client needs a live delegation
 whatever `actor_token` it sends. An `actor_token` that names anyone but that
-agent is refused.
+agent is refused. This holds for every way to a token about somebody else:
+a token exchange (a workload grant or an identity assertion asked for in one
+included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
+WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
+assertion with no interaction is refused, and derives its token instead.
+
+An agent may exchange a token another agent was issued for a person. The
+delegation it needs is the one from that agent to it, made under the
+delegation the presented token names, and the issued token names it. The
+`act` claim of the presented token grants nothing.
+
+A delegation that requires an approval is used by a token exchange, which is
+the one request that can carry the approval. The assertion grants, a GNAP
+derivation and WS-Trust refuse it.
+
+A refresh token issued to an agent in a token exchange stands on that
+delegation. The delegation, the agent, its restriction hold and its client
+credential are read again at each refresh, and a refresh cannot ask for a
+wider scope. There is no refresh token beside an assertion grant's token, a
+workload grant or an identity assertion, nor where an approval was spent.
+Rotating a derived GNAP token is decided again in the same way.
 
 **A delegation passes on what its delegator holds, and no more.** This
 service reads that from its own records when the delegation is granted and
@@ -142,7 +162,13 @@ does not change.
 The credential starts **active** only when a reader sees the agent as
 active or restricted. Otherwise it starts **inactive**. It stays inactive
 until an administrator activates that credential, and only once the agent
-itself is active or restricted. Suspending one credential does not
+itself is active or restricted. An OAuth client whose credential is
+inactive, suspended or revoked, or whose agent is not active or restricted,
+does not authenticate: the token, authorization, pushed authorization,
+device authorization, backchannel authentication and introspection endpoints
+refuse it, and so do GNAP and WS-Trust. It may still revoke a token. Every
+client id of one application is the same credential. If the register cannot
+be read, the client is refused until it can. Suspending one credential does not
 suspend the others. Resuming the agent does not make a suspended
 credential active again.
 

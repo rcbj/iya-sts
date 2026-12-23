@@ -32,8 +32,12 @@
 
 delete process.env.CONFIG_FILE;
 
+// The register's index is the directory's, and without one no client can
+// be told from an agent's, which refuses.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const { GnapTokens } = require('../gnap/gnap_tokens');
+const AgentRenewal = require('../oauth-oidc/agent_renewal');
 const sessions = require('../common/agent_sessions');
 
 const log = require('bunyan').createLogger({
@@ -54,6 +58,7 @@ const REL = 'rel-gnap-audit';
 const CLIENT = 'gnap-audit-instance';
 const IDENTIFIER = 'gnap-audit-client';
 const SCOPE = 'pay.read';
+const REFUSAL = AgentRenewal.refusal;
 
 const state = {
   audits: [],
@@ -385,6 +390,11 @@ function install(grants, saved) {
   grants.deps.request.parseRotation = function () {
     return { ok: true, key: null };
   };
+  // Whether the delegation still allows the rotation is
+  // agent_lifecycle_issuance.js's; this record names one nobody stored.
+  AgentRenewal.refusal = function () {
+    return null;
+  };
   grants.deps.revocation.tokenProblem = function () {
     return null;
   };
@@ -409,6 +419,7 @@ function restore(grants, saved) {
   grants.deps.proof.verifyRequestOnce = saved.verifyRequestOnce;
   grants.deps.request.parseRotation = saved.parseRotation;
   grants.deps.revocation.tokenProblem = saved.tokenProblem;
+  AgentRenewal.refusal = REFUSAL;
   sessions.forAgent = saved.forAgent;
   sessions.list = saved.list;
   log.debug('Leaving restore().');

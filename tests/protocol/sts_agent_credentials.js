@@ -13,7 +13,7 @@
 // The credential starts active only when the agent a reader sees is
 // active or restricted. Suspending the agent suspends an active
 // credential and leaves an inactive one. Resume does not turn it back
-// on. Rotating keeps the agent's id. A credential confers no authority.
+// on, and an OAuth client that was never activated does not authenticate. Rotating keeps the agent's id. A credential confers no authority.
 // A suspended or revoked OAuth client of an agent is refused at the
 // token endpoint. A client no agent stores is not. The agent's
 // entryUUID stays across issue, rotate, suspend, revoke and history.
@@ -69,6 +69,8 @@ const TERMINAL = 'The agent is in a terminal state, so it cannot be ' +
 const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
   'revoked.';
 const PLAIN = ('agt-plain-' + STAMP).slice(0, 64);
+const CLIENT_INACTIVE = 'That OAuth client credential has not been ' +
+  'activated.';
 const IDLE = ('agt-idle-' + STAMP).slice(0, 64);
 const LIVE = ('agt-live-' + STAMP).slice(0, 64);
 const NEXT = ('agt-next-' + STAMP).slice(0, 64);
@@ -317,13 +319,13 @@ async function entryUuid(id) {
   return value;
 }
 
-function refusedClient(answer) {
+function refusedClient(answer, sentence) {
   log.debug('Entering refusedClient().');
   assert.strictEqual(answer.status, HttpStatus.UNAUTHORIZED,
     answer.text.slice(0, 300));
   assert.strictEqual(answer.body && answer.body.error, 'invalid_client');
   assert.strictEqual(answer.body && answer.body.error_description,
-    CLIENT_BLOCKED);
+    sentence || CLIENT_BLOCKED);
   noCode(answer.text);
   log.debug('Leaving refusedClient().');
 }
@@ -357,7 +359,7 @@ async function tokenRows() {
   const idleCred = withRef(idle.body.agent, IDLE);
   const afterIssue = await entryUuid(id);
   const idleToken = await tokenPost(IDLE, idleSecret);
-  check('an inactive client credential still authenticates',
+  check('a client credential nobody activated does not authenticate',
     function () {
       assert.strictEqual(idle.status, HttpStatus.OK,
         idle.text.slice(0, 300));
@@ -365,21 +367,29 @@ async function tokenRows() {
       assert.ok(idleCred.history.length >= 1,
         JSON.stringify(idleCred.history));
       assert.strictEqual(afterIssue, firstUuid, afterIssue);
-      assert.strictEqual(idleToken.status, HttpStatus.OK,
-        idleToken.text.slice(0, 300));
-      assert.ok(idleToken.body && idleToken.body.access_token,
-        idleToken.text.slice(0, 300));
+      refusedClient(idleToken, CLIENT_INACTIVE);
     });
 
   await act('activate', { id: id });
   const stillIdle = await tokenPost(IDLE, idleSecret);
-  check('activating the agent leaves that inactive client able to ' +
-    'authenticate', function () {
-    assert.strictEqual(stillIdle.status, HttpStatus.OK,
-      stillIdle.text.slice(0, 300));
-    assert.ok(stillIdle.body && stillIdle.body.access_token,
-      stillIdle.text.slice(0, 300));
+  check('activating the agent does not activate its credential',
+    function () {
+      refusedClient(stillIdle, CLIENT_INACTIVE);
+    });
+
+  const turnedOn = await act('activateCredential', {
+    id: id, credential: idleCred.id
   });
+  const nowActive = await tokenPost(IDLE, idleSecret);
+  check('activating the credential lets the client authenticate',
+    function () {
+      assert.strictEqual(turnedOn.status, HttpStatus.OK,
+        turnedOn.text.slice(0, 300));
+      assert.strictEqual(nowActive.status, HttpStatus.OK,
+        nowActive.text.slice(0, 300));
+      assert.ok(nowActive.body && nowActive.body.access_token,
+        nowActive.text.slice(0, 300));
+    });
 
   const live = await act('issueCredential', {
     id: id, kind: 'oauth-client', ref: LIVE

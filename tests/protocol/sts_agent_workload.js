@@ -55,6 +55,7 @@ const CLIENT = ('agt-work-' + STAMP).slice(0, 64);
 const SPIFFE = 'spiffe://example.test/workload/' + STAMP;
 const FUTURE = '2099-01-01T00:00:00Z';
 const PAST = '2000-01-01T00:00:00Z';
+const NO_CREDENTIAL = 'No such credential.';
 const NOT_SPIFFE = 'That is not a SPIFFE ID.';
 const NO_WORKLOAD = 'That SPIFFE ID does not name a workload.';
 const RESERVED_ID = 'That SPIFFE ID is reserved.';
@@ -336,6 +337,17 @@ async function main() {
     assert.strictEqual(afterGarbage.body.agent.attestations.length, 1,
       afterGarbage.text.slice(0, 300));
   });
+  const resolved = await act('resolveCredential', {
+    kind: 'spiffe', ref: SPIFFE
+  });
+  check('resolving the SPIFFE ID names the agent and no authority',
+    function () {
+      assert.strictEqual(resolved.status, HttpStatus.OK,
+        resolved.text.slice(0, 300));
+      assert.strictEqual(resolved.body.agent.id, id);
+      assert.strictEqual(resolved.body.message, USABLE);
+    });
+
   const revoked = await act('revokeCredential', {
     id: id, credential: cred.id
   });
@@ -375,18 +387,17 @@ async function main() {
     says(replay, REPLAY);
   });
 
-  const resolved = await act('resolveCredential', {
+  const gone = await act('resolveCredential', {
     kind: 'spiffe', ref: SPIFFE
   });
-  check('resolving the SPIFFE ID names the agent and no authority',
-    function () {
-      assert.strictEqual(resolved.status, HttpStatus.OK,
-        resolved.text.slice(0, 300));
-      assert.strictEqual(resolved.body.agent.id, id);
-      assert.strictEqual(resolved.body.message, USABLE);
-    });
+  check('a revoked SPIFFE credential resolves to nobody', function () {
+    assert.strictEqual(gone.status, HttpStatus.BAD_REQUEST,
+      gone.text.slice(0, 300));
+    says(gone, NO_CREDENTIAL);
+    assert.ok(!gone.body.agent, gone.text.slice(0, 300));
+  });
 
-  assert.ok(checks >= 8, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 14, 'only ' + checks + ' checks ran');
   log.info('sts_agent_workload: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

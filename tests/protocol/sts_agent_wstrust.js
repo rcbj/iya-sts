@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_wstrust.js
+//
+// ===========================================================================
+// AN AGENT'S WS-TRUST REQUEST (#3028, section 9), OVER SOAP.
+//
+// A person gets a JWT for the web application of `wstrust_chain_kit.js`'s
+// cast with a UsernameToken. That application is an agent's client here, and
+// it presents the token in ActAs or OnBehalfOf with its own client secret.
+//
+// 1. No delegation from the person, no token, in either element.
+// 2. With one, ActAs is answered, and the JWT names the relationship.
+// 3. OnBehalfOf is an impersonation, which this delegation does not grant,
+//    so it is refused though the application's own semantics allow it.
+// 4. A suspended credential is issued nothing, for itself either.
+//
+// `local: true`. The chain's entries stay, as its own jobs leave theirs; the
+// agent is terminated.
+// ===========================================================================
+
+const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const chain = require('./wstrust_chain_kit.js');
+
+let appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_wstrust',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
+if (appconfigProblem) {
+  log.debug('CONFIG_FILE could not be read, so the configuration is ' +
+    'empty: ' + appconfigProblem.message);
+}
+
+const TAG = 'wsagt' + kit.stamp();
+const BASE = chain.serviceBase();
+const READ = 'chain.read';
+const job = kit.counter(log);
+
+// One RST by the agent's client, answered or not.
+async function ask(cast, element, inner) {
+  log.debug('Entering ask(). ' + element);
+  const tier = cast.webapp;
+  const target = element ? chain.tierNamed(cast, tier.next) : tier;
+  const response = await fetch(BASE + '/sts', { method: 'POST',
+    headers: { 'Content-Type': 'application/soap+xml',
+               Accept: 'application/soap+xml' },
+    body: chain.rstWith(chain.usernameToken(tier.identifier, tier.secret),
+      cast.tokenType, target.appliesTo, element, inner || '') });
+  const text = await response.text();
+  const token = (/<wsse:BinarySecurityToken[^>]*>([^<]+)</.exec(text) ||
+    [])[1] || '';
+  log.debug('Leaving ask(). ' + response.status);
+  return { status: response.status, text: text, token: token };
+}
+
+function fault(r) {
+  log.debug('Entering fault().');
+  log.debug('Leaving fault().');
+  return r.status >= 400 && !r.token && /Fault>/.test(r.text);
+}
+
+function claimsOf(r, what) {
+  log.debug('Entering claimsOf().');
+  assert.ok(r.status === HttpStatus.OK && r.token, what + ': ' + r.status +
+    ' ' + r.text.replace(/\s+/g, ' ').slice(0, 500));
+  log.debug('Leaving claimsOf().');
+  return JSON.parse(Buffer.from(r.token.split('.')[1], 'base64url')
+    .toString());
+}
+
+async function test() {
+  log.debug('Entering test().');
+  const cast = chain.castFor(TAG, 'jwt');
+  const tier = cast.webapp;
+  await chain.provisionCast(BASE, cast, 'delegation',
+    { applicationSecrets: true });
+  // Both semantics, so that only the relationship can refuse OnBehalfOf.
+  await kit.admin(BASE, '/applications/add', { application: tier.identifier,
+    attribute: 'appDelegationSemantics', value: 'impersonation' });
+  const person = await kit.personDn(BASE, cast.user);
+  const agent = await kit.agent(BASE, cast.user, tier.identifier,
+    'wstrust ' + TAG);
+  const audience = chain.tierNamed(cast, tier.next).appliesTo;
+  const inner = (await chain.signIn(BASE, cast)).inner;
+
+  for (const element of ['ActAs', 'OnBehalfOf']) {
+    const r = await ask(cast, element, inner);
+    job.check('1. ' + element + ': an agent with no delegation is refused',
+      function () {
+        assert.ok(fault(r), r.status + ' ' + r.text.slice(0, 500));
+        assert.strictEqual(r.text.indexOf('STS-'), -1, r.text);
+      });
+  }
+
+  await kit.host(BASE, person, tier.identifier);
+  const terms = { scopes: [READ], heldScopes: [READ],
+    audiences: [audience] };
+  const plain = await kit.delegate(BASE, person, agent.urn, person, terms);
+  // The exchange runs in an execution session of this agent's.
+  await kit.admin(BASE, '/agent-sessions/open', { agentId: agent.urn,
+    delegationId: plain.id, audience: audience });
+  const acted = claimsOf(await ask(cast, 'ActAs', inner), 'ActAs');
+  log.info('ActAs: ' + JSON.stringify(acted));
+  job.check('2. ActAs is answered, and names the relationship',
+    function () {
+      assert.strictEqual(acted.relationshipId, plain.id);
+      assert.strictEqual(acted.scope, READ);
+      assert.strictEqual(acted.situation, 'agent-for-person');
+    });
+  const refused = await ask(cast, 'OnBehalfOf', inner);
+  job.check('3. OnBehalfOf is refused where impersonation was not ' +
+    'delegated', function () {
+    assert.ok(fault(refused), refused.text.slice(0, 500));
+  });
+  claimsOf(await ask(cast, '', ''), 'the client\'s own token');
+  await kit.admin(BASE, '/agents/suspendCredential', { id: agent.id,
+    credential: agent.credential });
+  await kit.refusedAs(BASE, 'STS-AGENT-0161', function () {
+    return ask(cast, '', '');
+  }, fault);
+  const last = await ask(cast, 'ActAs', inner);
+  job.check('4. a suspended credential is issued nothing', function () {
+    assert.ok(fault(last), last.text.slice(0, 500));
+  });
+  await kit.admin(BASE, '/agents/terminate', { id: agent.id });
+  assert.ok(job.checks >= 5, 'only ' + job.checks + ' checks ran');
+  log.info(job.checks + ' checks passed. Test completed successfully.');
+  log.debug('Leaving test().');
+}
+
+test().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

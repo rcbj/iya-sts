@@ -294,6 +294,14 @@ const JOBS = [
   // The same digest is refused on every agent. `local: true`: the
   // register is ours. The realm is removed.
   { file: 'sts_agent_workload.js',       browser: false, local: true },
+  // AN AGENT ASKING FOR A TOKEN (#3028, section 9), at the endpoint of
+  // each protocol: RFC 8693, a GNAP derivation and a WS-Trust request. No
+  // delegation, no token; with one, the overlap; and nothing once it is
+  // revoked or the credential suspended. `local: true`: the register, the
+  // relationships and the hosts are ours.
+  { file: 'sts_agent_token.js',          browser: false, local: true },
+  { file: 'sts_agent_gnap.js',           browser: false, local: true },
+  { file: 'sts_agent_wstrust.js',        browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
@@ -3747,6 +3755,9 @@ const LOCAL_HELPERS = [
   // original grant, the register and the optional capture. It takes the
   // protocol-independent half from token_exchange_chain_kit.js.
   'gnap_chain_kit.js',
+  // WHAT THE THREE AGENT ISSUANCE JOBS SHARE (#3028): an agent with a client
+  // credential, its host and a person's delegation, over /admin-api.
+  'agent_job_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

@@ -32,6 +32,9 @@
 
 delete process.env.CONFIG_FILE;
 
+// The register's index is the directory's, and without one no client can
+// be told from an agent's, which refuses.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const wstrust = require('../ws-trust/wstrust');
 const hosts = require('../common/agent_hosts');
