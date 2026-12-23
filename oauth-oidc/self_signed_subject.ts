@@ -92,6 +92,7 @@ class SelfSignedSubject {
       sessions: () => require('../common/agent_sessions'),
       approvals: () => require('../common/agent_approvals'),
       standing: () => require('../common/agent_standing'),
+      nameFor: (sub: string) => helpers.nameForSubject(sub),
       now: () => Date.now()
     };
   }
@@ -209,9 +210,12 @@ class SelfSignedSubject {
       ? approvals.readTransaction(details[0]).transaction : null;
     let run: Json = null;
     let refused: Json = null;
-    if (agentId && hostId && named) {
+    // The register files a person under their entry and is asked by username:
+    // it cannot look a `urn:uuid:` subject up.
+    const person = String(this.deps.nameFor(claims.sub) || '');
+    if (agentId && hostId && named && person) {
       const standing = this.deps.standing();
-      for (const id of standing.forPersonOnHost(claims.sub, hostId)) {
+      for (const id of standing.forPersonOnHost(person, hostId)) {
         const row = standing.get(id);
         // Which of the person's approvals is the one: that is a lookup, and
         // whether it covers the run is asked in `take()`.

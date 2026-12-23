@@ -94,7 +94,7 @@ function world() {
     },
     standing: {
       forPersonOnHost: function (person, host) {
-        return person === PERSON && host === 'host-1' ? ['standing-1'] : [];
+        return person === 'alice' && host === 'host-1' ? ['standing-1'] : [];
       },
       get: function () {
         return w.row;
@@ -104,7 +104,9 @@ function world() {
       }
     }
   };
-  const deps = {};
+  const deps = { nameFor: function (sub) {
+    return sub === PERSON ? 'alice' : '';
+  } };
   Object.keys(answers).forEach(function (name) {
     deps[name] = function () {
       return answers[name];

@@ -43,6 +43,7 @@ const lab = require('../../companion/agent_lab_txn.js');
 const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const soap = require('./wstrust_chain_kit.js');
 const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
 
@@ -742,7 +743,7 @@ async function doors(w, agent) {
     const r = await fetch(BASE + '/sts', { method: 'POST',
       headers: { 'Content-Type': 'application/soap+xml',
                  Accept: 'application/soap+xml' },
-      body: chain.rstWith('<wsse:BinarySecurityToken ValueType="' +
+      body: soap.rstWith('<wsse:BinarySecurityToken ValueType="' +
         TYPE + 'jwt">' + token + '</wsse:BinarySecurityToken>',
       TYPE + 'jwt', w.audience, '', '') });
     return { status: r.status, text: await r.text() };
