@@ -34,3 +34,10 @@ pub const UPLOAD_RESERVE_BYTES: u64 = 16 * 1024 * 1024;
 /// How long an upload may send nothing before it has ended; Node has the
 /// request's own time limit alone.
 pub const UPLOAD_IDLE_S: u64 = 60;
+/// The loader an operator runs: how long a download may send nothing, how
+/// large it may be, how often it may be sent elsewhere, and how much of a
+/// provider's terms page is read.
+pub const DOWNLOAD_IDLE_MS: u64 = 60_000;
+pub const MAX_DOWNLOAD_BYTES: usize = 4 * 1024 * 1024 * 1024;
+pub const MAX_REDIRECTS: u32 = 3;
+pub const MAX_TERMS_PAGE_BYTES: usize = 2 * 1024 * 1024;

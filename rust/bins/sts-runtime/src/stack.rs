@@ -142,6 +142,7 @@ pub struct Stack {
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
     /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
     pub trust: Arc<crate::trust::Trust>,
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// The realms' signing keys with their certificates.
     pub certifier: Arc<Certifier>,
     /// The transaction registry (#2447), asked by every door that serves a
@@ -1496,6 +1497,7 @@ impl Stack {
             audit,
             audit_ring,
             trust,
+            risk: risk.clone(),
         })
     }
 

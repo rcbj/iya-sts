@@ -45,6 +45,7 @@ use engine::Service;
 mod android;
 mod authenticators;
 mod engine;
+pub(crate) mod install;
 mod jobs;
 mod sign_in;
 
@@ -112,7 +113,7 @@ impl DatasetPorts for Around {
     }
 
     fn host(&self) -> String {
-        std::env::var("HOSTNAME").unwrap_or_default()
+        machine_name()
     }
 
     fn realm_exists(&self, id: &str) -> bool {
@@ -334,6 +335,17 @@ impl RiskChanges for Heard {
             risk.engine.standing_moved(realm, subject);
         }
     }
+}
+
+/// This machine's name, as an acceptance records it.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn machine_name() -> String {
+    let set = std::env::var("HOSTNAME").ok().filter(|h| !h.is_empty());
+    // Outside a container a shell may not have said it.
+    set.unwrap_or_else(|| {
+        let kernels = std::fs::read_to_string("/proc/sys/kernel/hostname");
+        kernels.map_or(String::new(), |name| name.trim().to_string())
+    })
 }
 
 impl Risk {

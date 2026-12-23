@@ -392,6 +392,56 @@ async fn a_whole_https_request_and_the_switch_that_verifies_nobody() {
 }
 
 #[tokio::test]
+async fn an_operators_document_is_fetched_into_a_file() {
+    let own = certificate("localhost", &["127.0.0.1"]);
+    let (port, _served, _tasks) = secure(&own).await;
+    let work = std::env::temp_dir().join(format!("fetch-{port}"));
+    std::fs::create_dir(&work).unwrap();
+    let ca = work.join("ca.pem");
+    std::fs::write(&ca, &own.cert_pem).unwrap();
+    let named = ("federation.outboundCaFile", ca.to_str().unwrap());
+    let skip = ("federation.outboundSkipTlsVerification", "true");
+    let (_stack, trusting) = door(&[named]);
+    let url = format!("https://127.0.0.1:{port}");
+    let of = |url, cap, into| Fetch {
+        url,
+        agent: "a-test",
+        idle: Duration::from_secs(5),
+        cap,
+        into,
+    };
+    let (echo, moved) = (format!("{url}/echo"), format!("{url}/moved"));
+    let at = work.join("got");
+    let got = trusting.fetch(of(&echo, 1024, Keep::File(&at))).await;
+    let got = got.unwrap();
+    assert_eq!((got.status, got.body.len()), (200, 0));
+    let kept = std::fs::read(&at).unwrap();
+    let held = trusting.fetch(of(&echo, 1024, Keep::Memory)).await.unwrap();
+    assert_eq!(kept.is_empty(), held.body.is_empty());
+    assert!(!kept.is_empty());
+    // What is there already is not written over.
+    let again = trusting.fetch(of(&echo, 1024, Keep::File(&at))).await;
+    assert_eq!(again.unwrap_err().how, How::Build);
+    let small = work.join("small");
+    let large = trusting.fetch(of(&echo, 3, Keep::File(&small))).await;
+    assert_eq!(large.unwrap_err().how, How::TooLarge);
+    assert!(std::fs::metadata(&small).unwrap().len() <= 3);
+    // A redirect is the caller's to follow, and makes no file.
+    let none = work.join("none");
+    let sent = trusting.fetch(of(&moved, 1024, Keep::File(&none))).await;
+    assert_eq!(sent.unwrap().status, 302);
+    assert!(!none.exists());
+    let plain = format!("http://127.0.0.1:{port}/echo");
+    let plain = trusting.fetch(of(&plain, 1024, Keep::Memory)).await;
+    assert_eq!(plain.unwrap_err().how, How::Url);
+    // Verified even where development verifies nobody for a partner.
+    let (_stack, unknown) = door(&[skip]);
+    let refused = unknown.fetch(of(&echo, 1024, Keep::Memory)).await;
+    assert_eq!(refused.unwrap_err().how, How::Peer);
+    std::fs::remove_dir_all(&work).unwrap();
+}
+
+#[tokio::test]
 async fn a_connection_waits_for_a_place_and_gives_it_back() {
     let (_stack, door) = door(&[
         ("federation.outboundMaxSockets", "1"),
