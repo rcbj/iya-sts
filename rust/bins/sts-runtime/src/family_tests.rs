@@ -251,6 +251,39 @@ async fn what_is_not_committed_is_not_kept() {
     world.stack.stop().await;
 }
 
+/// An operation writes an entry that somebody deletes before it is
+/// committed, as a request's sign-in does to its own person. The deletion
+/// stands, so the commit writes nothing there, and the copy, which has shown
+/// the operation's own version, must not go on showing it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_that_a_deletion_overtook_is_not_shown() {
+    let world = world(true).await;
+    let (live, stands) = (world.stack.directory.clone(), world.door.clone());
+    let kept = world.operation(true, move |door, key| {
+        let was = live.row(REALM, key);
+        let mut mine = StoredEntry::clone(was.as_ref().unwrap());
+        mine.attributes.insert("sn".into(), vec!["7".into()]);
+        assert!(live.write_over(REALM, key, was, Some(mine)).wrote);
+        door.refresh();
+        let sn = |t: &Directory, r| number(t.get(r, key).unwrap(), "sn");
+        assert_eq!(door.read(sn), Some(7));
+        // Somebody else's thread, and so nobody's unit.
+        std::thread::scope(|s| {
+            s.spawn(|| live.apply_entry(REALM, key, None));
+        });
+        // The refill that learns of it shows the operation its own again.
+        door.refresh();
+        assert_eq!(door.read(sn), Some(7));
+    });
+    assert!(kept.await);
+    assert_eq!(world.stack.directory.row(REALM, &world.key), None);
+    stands.refresh();
+    let there = stands.read(|t, r| t.get(r, &world.key).is_some());
+    assert_eq!(there, Some(false));
+    assert!(!world.registers.dir.differs_in(REALM));
+    world.stack.stop().await;
+}
+
 // Puts a person, the role that lists them and they own, and the application
 // they own into the live directory.
 fn known(world: &World) -> (String, String, String) {

@@ -214,6 +214,12 @@ impl LiveDir {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether the copy shows something of a realm that is not committed.
+    #[cfg(test)]
+    pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
+        self.copy.differs(|id, _| id == realm_id)
+    }
+
     /// Refills the registers' directory from the live one, before a
     /// request reads it.
     #[tracing::instrument(level = "debug", skip_all)]

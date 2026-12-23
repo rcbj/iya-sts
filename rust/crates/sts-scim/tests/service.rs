@@ -324,3 +324,49 @@ fn a_rename_holds_the_name() {
     assert_eq!(state().entries, before);
     assert_eq!(state().renames, ["zoe true"]);
 }
+
+/// A caller who loses the role between the service's look and the write is
+/// refused as one who never had it, and nothing is written.
+#[test]
+fn a_role_lost_before_the_write_does_not_allow_it() {
+    let (service, state) = world(&json!({ "protect": false }));
+    let state = || state.lock().unwrap_or_else(PoisonError::into_inner);
+    let sec = "uid=sec,ou=users,dc=x";
+    let group = "cn=secadmins,ou=groups,dc=x";
+    for (dn, id, name) in
+        [(sec, "id-sec", "uid"), (group, "id-secadmins", "cn")]
+    {
+        let own = dn.split(['=', ',']).nth(1).unwrap_or_default();
+        let mut held = sts_directory::Attributes::new();
+        held.insert("entryuuid".to_string(), vec![id.to_string()]);
+        held.insert(name.to_string(), vec![own.to_string()]);
+        held.insert("sn".to_string(), vec!["S".to_string()]);
+        state().entries.insert(dn.to_string(), held);
+    }
+    state().loses_role = true;
+    let before = state().entries.clone();
+    let user = json!({ "userName": "sec", "name": { "familyName": "T" },
+        "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"] });
+    let staff = json!({ "displayName": "secadmins", "externalId": "x",
+        "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"] });
+    let asks = [
+        ("PUT", "/Users/id-sec", user.to_string()),
+        ("DELETE", "/Users/id-sec", String::new()),
+        ("PUT", "/Groups/id-secadmins", staff.to_string()),
+        ("DELETE", "/Groups/id-secadmins", String::new()),
+    ];
+    for (verb, url, body) in asks {
+        state().lost_role = false;
+        let got =
+            ask(&service, "secapp", verb, url, vec![], &body, (None, true));
+        assert_eq!(got.status, 403, "{verb} {url}: {}", got.body);
+        assert!(state().lost_role, "{verb} {url}: the write was reached");
+        assert!(got.body.contains("Only a Security Administrator may"));
+        assert_eq!(state().entries, before, "{verb} {url}");
+    }
+    state().loses_role = false;
+    state().lost_role = false;
+    let (verb, url, body) = ("DELETE", "/Users/id-sec", "");
+    let got = ask(&service, "secapp", verb, url, vec![], body, (None, true));
+    assert_eq!(got.status, 204, "{}", got.body);
+}
