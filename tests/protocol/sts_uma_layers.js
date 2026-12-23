@@ -17,6 +17,8 @@
 //      is not enough;
 //   I. the issuance policy: a client whose role the person does not hold is
 //      issued nothing (STS-UMA-0217);
+//   C. conditional access: a policy that caps the client's tokens caps an
+//      RPT;
 //   X. a share carrying an obligation nobody here can discharge permits
 //      nothing (STS-UMA-0214);
 //   W. an owner's withdrawal ends the RPT over it at introspection, and a
@@ -45,6 +47,7 @@ let RS = "";
 let CLIENT = "";
 let CLIENT2 = "";
 let OWNER = "";
+const CAP_S = 70;
 let PARTY = "";
 let pat = "";
 let photo = "";
@@ -200,6 +203,28 @@ async function issuance() {
   log.debug("Leaving issuance().");
 }
 
+async function capped() {
+  log.debug("Entering capped().");
+  log.info("=== C. conditional access ===");
+  await K.set(realm, "conditionalAccess.enabled", true);
+  await K.ok(api("/conditional-access/save"), { policy: { id: "uml-cap",
+    name: "uml-cap", effect: "permit",
+    assignments: { applications: [CLIENT] },
+    actions: [{ type: "restrict-token", maxLifetimeSeconds: CAP_S }] } },
+    "a policy that caps the client's tokens");
+  const held = await asks(["view"]);
+  await K.ok(api("/conditional-access/remove"), { id: "uml-cap" },
+             "removed the cap");
+  await K.set(realm, "conditionalAccess.enabled", false);
+  check("C1. a policy that caps the client's tokens caps an RPT", function () {
+    issued(held);
+    const claims = K.decode(held.json.access_token).payload;
+    assert.strictEqual(claims.exp - claims.iat, CAP_S);
+    assert.strictEqual(held.json.expires_in, CAP_S);
+  });
+  log.debug("Leaving capped().");
+}
+
 async function withdrawn(shared) {
   log.debug("Entering withdrawn().");
   log.info("=== W. what ends ===");
@@ -287,10 +312,11 @@ async function test() {
   assert.strictEqual(made.status, HttpStatus.OK, JSON.stringify(made.json));
   const id = (await view()).resources[0].shares[0].id;
   await issuance();
+  await capped();
   await withdrawn({ act: act, id: id });
   await obliged(act, view);
   await fineGrained(act);
   log.debug("Leaving test().");
 }
 
-K.main(test, 7);
+K.main(test, 8);
