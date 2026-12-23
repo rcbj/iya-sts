@@ -173,7 +173,7 @@ pub trait Accounts: Send + Sync {
 /// (`authnPolicy.allows()`, sts-policy's authn kind), an application's
 /// mechanism lists (`declaredMechanismsFor()`, `mfaAllowedFor()`, which
 /// read sts-policy's `mechanisms_for()`), the post-login register
-/// (`postLogin.dueFor()`, rule 3ct) and the passkey policy's selection.
+/// (`postLogin.nextDue()`, rule 3ct) and the passkey policy's selection.
 pub trait SignInPolicy: Send + Sync {
     /// `allows(mechanism, role)`, `role` `primary` or `second-factor`.
     fn allows(&self, mechanism: &str, role: &str) -> bool;
@@ -183,11 +183,15 @@ pub trait SignInPolicy: Send + Sync {
         username: &str,
     ) -> Vec<String>;
     fn mfa_allowed(&self, application: &str, username: &str) -> Vec<String>;
-    /// `{ activity, required, profile, askedBy }`, or `None`.
-    fn post_login_due(
+    /// The next activity due at this sign-in, `{ activity, required,
+    /// profile, askedBy }`, or `None`: none of the ones already `asked`,
+    /// and at most one of them that may be skipped.
+    fn post_login_next(
         &self,
         username: &str,
         application: &str,
+        asked: &[String],
+        skippable_asked: bool,
     ) -> Option<Value>;
     /// `passkeyPolicy.select(username, application)`; `application` is the
     /// door's value as given (null where it named none).

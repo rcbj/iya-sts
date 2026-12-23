@@ -727,10 +727,12 @@ impl authn_ports::SignInPolicy for Unconfigured {
         Vec::new()
     }
 
-    fn post_login_due(
+    fn post_login_next(
         &self,
         _username: &str,
         _application: &str,
+        _asked: &[String],
+        _skippable_asked: bool,
     ) -> Option<Json> {
         None
     }

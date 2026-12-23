@@ -778,6 +778,91 @@ impl Sessions {
         None
     }
 
+    // A pure read of an answer, so it carries no span: a hot path.
+    fn conditional_access_refused(answer: &Value) -> bool {
+        answer.get("allowed") != Some(&json!(true))
+            && js::truthy(
+                answer
+                    .get("conditionalAccess")
+                    .and_then(|ca| ca.get("enforced")),
+            )
+    }
+
+    /// `refuseOnConditionalAccess()` (#1396): the code is the finding's, so
+    /// a missing signal and an indeterminate decision stay apart from a
+    /// plain deny, and a step-up the door can ask for is named on
+    /// `conditionalAccessStepUp`.
+    fn refuse_on_conditional_access(
+        &self,
+        detail: &mut Object,
+        username: &str,
+        via: &str,
+        answer: &Value,
+        method: &str,
+    ) -> Option<Value> {
+        let ca = &answer["conditionalAccess"];
+        let action = js::or_empty(ca.get("action"));
+        let factor = js::or_empty(ca.get("factor"));
+        let code = match action.as_str() {
+            "step-up" => codes::STS_CA_0004.as_str().to_string(),
+            "unsupported-step-up" => codes::STS_CA_0005.as_str().to_string(),
+            _ => Some(js::or_empty(ca.get("code")))
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| codes::STS_CA_0003.as_str().to_string()),
+        };
+        let door = if via.is_empty() { "sign-in" } else { via };
+        tracing::info!(
+            "authn: a session for \"{}\" was REFUSED by conditional access \
+             at the {} door ({}).",
+            username,
+            door,
+            if action.is_empty() { "deny" } else { &action }
+        );
+        let policy = ca
+            .get("policies")
+            .and_then(|p| p.get(0))
+            .and_then(|p| p.get("id"));
+        self.refuse_row(
+            username,
+            via,
+            &code,
+            format!(
+                "a session for {username} was refused by conditional access \
+                 at the {door} door"
+            ),
+            record::attempt_facts(
+                &js::or_empty(detail.get("application")),
+                method,
+            ),
+            obj(&json!({ "action": action, "factor": factor,
+                         "policy": js::or_empty(policy) })),
+        );
+        detail.insert("refusedWith".into(), json!(code));
+        detail.insert(
+            "refusedWhy".into(),
+            answer.get("why").cloned().unwrap_or(Value::Null),
+        );
+        if action == "step-up" {
+            detail.insert(
+                "conditionalAccessStepUp".into(),
+                json!(if factor.is_empty() { "mfa" } else { &factor }),
+            );
+        }
+        None
+    }
+
+    /// `markPresentationHeld(session, held)`: the flag, and the stamp the
+    /// merge of two copies settles it by, which only ever grows.
+    // A hot path: every sign-in and presentation; no span.
+    fn mark_presentation_held(&self, session: &mut Object, held: bool) {
+        session.insert("firstPresentationIsTheSignIn".into(), json!(held));
+        let before = js::number_or_zero(session.get("presentationHeldAt"));
+        session.insert(
+            "presentationHeldAt".into(),
+            js::num(self.now().max(before + 1.0)),
+        );
+    }
+
     /// `refusedOnDevice()`: the gated path's device question.
     #[allow(clippy::too_many_arguments)]
     fn refused_on_device(
@@ -1319,6 +1404,13 @@ impl Sessions {
                     detail, username, via, &answer, &method,
                 );
             }
+            // After the mechanism: one the application does not allow is a
+            // sign-in again with one it does, whatever a policy also said.
+            if Self::conditional_access_refused(&answer) {
+                return self.refuse_on_conditional_access(
+                    detail, username, via, &answer, &method,
+                );
+            }
         }
         if !gated {
             let mut ask = obj(&json!({
@@ -1341,6 +1433,15 @@ impl Sessions {
                 },
             );
             ask.insert("authenticationEvent".into(), mechanism_event.clone());
+            // Whether this door can answer a conditional access step-up
+            // (#1396): one that cannot is answered `unsupported-step-up`.
+            ask.insert(
+                "caStepUp".into(),
+                json!(
+                    detail.get("conditionalAccessCanStepUp")
+                        == Some(&json!(true))
+                ),
+            );
             if keyed {
                 ask.insert("deviceDeferred".into(), json!(true));
             } else {
@@ -1399,6 +1500,13 @@ impl Sessions {
             }
             if !allowed && js::truthy(answer.get("mechanism")) {
                 return self.refuse_on_mechanism(
+                    detail, username, via, &answer, &method,
+                );
+            }
+            // After the mechanism: one the application does not allow is a
+            // sign-in again with one it does, whatever a policy also said.
+            if Self::conditional_access_refused(&answer) {
+                return self.refuse_on_conditional_access(
                     detail, username, via, &answer, &method,
                 );
             }
@@ -1462,7 +1570,12 @@ impl Sessions {
         {
             None
         } else {
-            self.deps.policy.post_login_due(username, &application)
+            self.deps.policy.post_login_next(
+                username,
+                &application,
+                &js::strings(detail.get("postLoginAsked")),
+                detail.get("postLoginSkippableAsked") == Some(&json!(true)),
+            )
         };
         if let Some(due) = due.filter(|d| js::truthy(Some(d))) {
             if detail.get("postLoginHold") == Some(&json!(true)) {
@@ -1719,6 +1832,22 @@ impl Sessions {
         session.insert("lastSeenAt".into(), js::num(now));
         session.insert("calls".into(), json!(1));
         session.insert("risk".into(), Value::Null);
+        // The dynamic roles this sign-in chose (#1072), kept here only.
+        let chosen = detail.get("selectedRoles").and_then(Value::as_array);
+        session.insert(
+            "selectedRoles".into(),
+            chosen
+                .into_iter()
+                .flatten()
+                .map(|one| {
+                    json!({ "role": js::string_of(one.get("role")),
+                            "application":
+                                js::or_empty(one.get("application")),
+                            "at": js::num(
+                                js::number_or_zero(one.get("at"))) })
+                })
+                .collect(),
+        );
         self.bind_partner_session(&mut session, detail);
         let upgrading = arrived.is_some() && self.here().has(&session_id);
         if upgrading {
@@ -1826,7 +1955,7 @@ impl Sessions {
             "summary": summary,
             "detail": js::assign(&facts, &more),
         }));
-        session.insert("firstPresentationIsTheSignIn".into(), json!(true));
+        self.mark_presentation_held(&mut session, true);
         let session = Value::Object(session);
         self.here().set(&session_id, session.clone());
         self.notify(
@@ -1906,7 +2035,7 @@ impl Sessions {
         s.insert("authTime".into(), event["at"].clone());
         s.insert("via".into(), event["via"].clone());
         s.insert("lastSeenAt".into(), js::num(self.now()));
-        s.insert("firstPresentationIsTheSignIn".into(), json!(true));
+        self.mark_presentation_held(&mut s, true);
         self.bind_partner_session(&mut s, detail);
         let value = self.mint(&mut s);
         let id = js::or_empty(s.get("id"));
@@ -2498,7 +2627,7 @@ impl Sessions {
         };
         if js::truthy(session.get("firstPresentationIsTheSignIn")) {
             self.note_session_changed(sid, |s| {
-                s.insert("firstPresentationIsTheSignIn".into(), json!(false));
+                self.mark_presentation_held(s, false);
             });
             return false;
         }
@@ -2537,7 +2666,7 @@ impl Sessions {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn hold_presentation(&self, sid: &str) {
         self.note_session_changed(sid, |s| {
-            s.insert("firstPresentationIsTheSignIn".into(), json!(true));
+            self.mark_presentation_held(s, true);
         });
     }
 
