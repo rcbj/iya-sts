@@ -183,7 +183,7 @@ function run(t) {
 module.exports = {
   name: 'xacml_pep_withheld',
   describe: 'this service\'s own five policies (access, issuance, risk ' +
-            'response, signal response, agent authorization) are never sent to a remote PEP ' +
-            '(#2662)',
+            'response, signal response, agent authorization) are never sent ' +
+            'to a remote PEP (#2662)',
   run: run
 };

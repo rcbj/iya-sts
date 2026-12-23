@@ -4446,9 +4446,9 @@ const TEMPLATES: TemplateRow[] = [
            'only take some of them away, by risk, by how far the ' +
            'delegation has been passed on, or by operation.',
     what: 'Produces one Permit rule for an agent in the lifecycle states ' +
-          'given, and a Deny rule for each answer below that names something, ' +
-          'under deny-overrides. The entry that decides is the one named ' +
-          'agent-authorization.',
+          'given, and a Deny rule for each answer below that names ' +
+          'something, under deny-overrides. The entry that decides is ' +
+          'the one named agent-authorization.',
     parameters: [
       { name: 'lifecycles', label: 'Lifecycle states permitted',
         dflt: 'active, restricted', type: 'string',

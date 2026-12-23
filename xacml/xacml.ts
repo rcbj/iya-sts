@@ -3042,8 +3042,8 @@ class XacmlSurface {
   /**
    * Returns what `GET /xacml/pep/policies` sends: every enabled policy
    * except this service's own five (by setting: access, issuance, risk
-   * response and signal response; by name: agent authorization) and every policy an application owns
-   * (`xacmlApplication`), and the names of those withheld.
+   * response and signal response; by name: agent authorization) and every policy an
+   * application owns (`xacmlApplication`), and the names of those withheld.
    *
    * @returns `{ root, policies, withheld }`
    */

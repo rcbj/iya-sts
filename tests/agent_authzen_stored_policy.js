@@ -26,7 +26,8 @@ delete process.env.CONFIG_FILE;
 
 const world = require('./tools/agent_authz_world');
 
-const log = require('bunyan').createLogger({ name: 'agent_authzen_stored_policy',
+const log = require('bunyan').createLogger({
+  name: 'agent_authzen_stored_policy',
   level: process.env.LOG_LEVEL || 'info' });
 
 const CALLER = { kind: 'application', name: 'a-pep', door: 'bearer',

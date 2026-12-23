@@ -403,7 +403,8 @@ class PepRoutePolicies {
             : (!row.enabled ? 'is disabled'
               : 'is never sent to a remote PEP (this service\'s own ' +
                 'access, issuance, risk-response, signal-response or ' +
-                'agent-authorization policy, or an application\'s fine-grained policy)')) +
+                'agent-authorization policy, or an application\'s ' +
+                'fine-grained policy)')) +
           ', so the PEP would refuse ' +
           'every request on the route. Choose a policy of the ' +
           'repository, or a simple or public choice.', 'STS-XACML-0265');
