@@ -34,9 +34,9 @@ async fn a_moment() {
 }
 
 /// The runtime's own committer, which can be made to fail.
-struct Failing {
+pub(crate) struct Failing {
     inner: Commits,
-    fails: AtomicBool,
+    pub(crate) fails: AtomicBool,
 }
 
 impl Committer for Failing {
@@ -54,15 +54,18 @@ impl Committer for Failing {
     }
 }
 
-async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
+#[tracing::instrument(level = "debug")]
+pub(crate) async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
     stack_with(atomic, json!({})).await
 }
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        // The sweep of sessions is a test's to run, not the schedule's.
+        // The sweep of sessions is a test's to run, not the schedule's,
+        // which runs every job once as it starts.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "authn": { "sessionSweepS": 3600 },
+                "scheduler": { "disabledJobs":
+                               sts_authn::job::SESSION_EXPIRY_JOB },
                 "threads": threads }),
         HashMap::new(),
     );

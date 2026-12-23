@@ -154,6 +154,8 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
@@ -430,8 +432,9 @@ impl Shared {
 
     /// Runs a request's work on the blocking pool, where it may wait: for
     /// [`Door::act`], and for what is asynchronous. What is the request's
-    /// goes with it: its unit of work, its realm, its call-log row, and
-    /// `address`, which its audit rows carry. The copy is brought up to
+    /// goes with it: its unit of work, its realm, its call-log row, the
+    /// exchange its transaction identifier is settled in, and `address`,
+    /// which its audit rows carry. The copy is brought up to
     /// date first. An `Err` says why there is no answer.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn waiting<T: Send + 'static>(
@@ -442,6 +445,7 @@ impl Shared {
         let around = [
             sts_core::unit::carried(),
             sts_http::call_log::carried(),
+            sts_transactions::exchange::carried(),
             Some(from(address)),
             Some(in_realm(realm::current())),
         ];

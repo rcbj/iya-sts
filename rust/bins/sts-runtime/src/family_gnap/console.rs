@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! WHAT AN ADMINISTRATOR AND A PERSON SEE AND DO (`gnap/gnap_console.ts`):
-//! the two console pages and their acts, a person's own grants, and the
-//! access types an application declares (`admin-core/admin_actions.ts`).
+//! the two console pages and their acts, and a person's own grants.
 //!
 //! An act here runs while the request holds the registers' lock, on their
 //! copy, which the request writes back when it has answered. So nothing here
 //! asks for that lock, waits, or calls another party.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -23,10 +21,7 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
 use sts_mgmt_api::request::Query;
 use sts_mgmt_api::setup::Answered;
-use sts_registers::applications::checks::oauth::authorization_details_attribute_problem;
-use sts_registers::applications::ApplicationRegistry;
 
-use super::catalogue::{definition_in, DECLARED};
 use super::service::World;
 use super::tokens::{self, Mint};
 
@@ -251,12 +246,6 @@ pub fn answer(
     Some(match (asked.operation_id, asked.action) {
         ("getGnap", _) => ok(view(world, grants, asked)),
         ("getGnapMonitor", _) => ok(monitor(world, grants, asked.query)),
-        ("setApplicationAccessType", _) => {
-            set_type(world, asked).map_or_else(|refusal| refusal, ok)
-        }
-        ("removeApplicationAccessType", _) => {
-            remove_type(world, asked).map_or_else(|refusal| refusal, ok)
-        }
         (_, "revoke-grant") => revoke(grants, asked.body),
         (_, "delete-resource-set") => delete_set(world, grants, asked.body),
         (_, action) if asked.family == "gnap" && !action.is_empty() => refused(
@@ -516,236 +505,6 @@ fn delete_set(world: &World, grants: &Held<'_, '_>, body: &Json) -> Answered {
         "message": format!(
             "The resource set {reference} is deleted; the reference no \
              longer resolves in a grant request."
-        ),
-    }))
-}
-
-// ---------------------------------------------------------------------------
-// THE ACCESS TYPES AN APPLICATION DECLARES
-// ---------------------------------------------------------------------------
-
-// `accessTypeDefinitionFrom()`.
-fn definition_from(body: &Json) -> Json {
-    let given = |name: &str| {
-        let value = body.get(name)?;
-        (!value.is_null() && *value != json!("")).then_some(value)
-    };
-    // Text that is not JSON is handed on as text, which the grammar refuses.
-    let read = |name: &str| match given(name)? {
-        Json::String(text) => {
-            Some(serde_json::from_str(text).unwrap_or(json!(text)))
-        }
-        value => Some(value.clone()),
-    };
-    let mut out = json!({ "type": text(body, "type") });
-    let mut keep = |name: &str, value: Json| out[name] = value;
-    if !text(body, "description").is_empty() {
-        keep("description", json!(text(body, "description")));
-    }
-    for (name, member) in [
-        ("locations", "locations"),
-        ("actions", "actions"),
-        ("datatypes", "datatypes"),
-        ("privileges", "privileges"),
-        ("requiredMembers", "required"),
-        ("consentActions", "consentActions"),
-        ("derivableFrom", "derivableFrom"),
-        ("introspectionClaims", "introspectionClaims"),
-        ("notForPolicy", "notForPolicy"),
-    ] {
-        let Some(value) = given(name) else { continue };
-        let all: Vec<String> = match value {
-            Json::Array(all) => all.iter().map(js::string).collect(),
-            one => js::string(one).lines().map(String::from).collect(),
-        };
-        let all: Vec<&str> = all
-            .iter()
-            .map(|v| v.trim())
-            .filter(|v| !v.is_empty())
-            .collect();
-        if !all.is_empty() {
-            keep(member, json!(all));
-        }
-    }
-    if !text(body, "interaction").is_empty() {
-        keep("interaction", json!(text(body, "interaction")));
-    }
-    let bearer = match body.get("bearer") {
-        Some(Json::Bool(on)) => on.to_string(),
-        _ => text(body, "bearer"),
-    };
-    match bearer.as_str() {
-        "" => {}
-        "true" => keep("bearer", json!(true)),
-        "false" => keep("bearer", json!(false)),
-        other => keep("bearer", json!(other)),
-    }
-    let lifetime = text(body, "maxLifetimeS");
-    if !lifetime.is_empty() {
-        let read = lifetime.parse::<f64>().ok().filter(|n| n.is_finite());
-        keep(
-            "maxLifetimeS",
-            match read {
-                Some(n) if n.fract() == 0.0 => json!(n as i64),
-                Some(n) => json!(n),
-                None => json!(lifetime),
-            },
-        );
-    }
-    if !text(body, "acr").is_empty() {
-        keep("acr", json!(text(body, "acr")));
-    }
-    for name in ["schema", "limits", "xacml"] {
-        if let Some(value) = read(name) {
-            keep(name, value);
-        }
-    }
-    out
-}
-
-/// An application's declarations of one type, as its entry holds them, and
-/// the register that is changed: the request's own copy, which it writes
-/// back.
-struct Declared<'a> {
-    register: Arc<ApplicationRegistry>,
-    world: &'a World,
-    identifier: String,
-    kind: String,
-    mine: Vec<String>,
-}
-
-impl Declared<'_> {
-    // One value put on the entry or taken off it, or what refused it.
-    fn change(&self, how: &str, value: &str) -> Result<(), Answered> {
-        let done = self.register.update_application(
-            &self.identifier,
-            &json!({ "mode": how, "attribute": DECLARED, "value": value }),
-        );
-        self.world.forget_applications();
-        if done.answer["ok"] == true {
-            return Ok(());
-        }
-        let fallback = if how == "add" {
-            codes::STS_REG_0294
-        } else {
-            codes::STS_REG_0295
-        };
-        Err(Answered {
-            status: 400,
-            body: done.answer,
-            code: Some(done.code.unwrap_or(fallback)),
-        })
-    }
-}
-
-fn declared<'a>(
-    world: &'a World,
-    asked: &Asked<'_>,
-) -> Result<Declared<'a>, Answered> {
-    let identifier = text(asked.body, "application");
-    let kind = text(asked.body, "type");
-    if identifier.is_empty() {
-        return Err(refused(
-            codes::STS_ADMIN_0529,
-            "Which application? Send `application` with the identifier \
-             exactly as this registry holds it — the client_id, wtrealm, \
-             AppliesTo, entityID or service principal name."
-                .to_string(),
-        ));
-    }
-    let register = asked.setup.and_then(|s| s.ports.applications());
-    let register = register.ok_or_else(|| {
-        refused(
-            codes::STS_REG_0294,
-            "The application register is not available.".to_string(),
-        )
-    })?;
-    let row = register.get(&identifier).ok_or_else(|| {
-        refused(
-            codes::STS_REG_0294,
-            format!("There is no application called \"{identifier}\"."),
-        )
-    })?;
-    let mut mine = world.read_application(&row).values(DECLARED);
-    mine.retain(|value| {
-        definition_in(value).is_some_and(|held| held["type"] == kind.as_str())
-    });
-    Ok(Declared {
-        register,
-        world,
-        identifier,
-        kind,
-        mine,
-    })
-}
-
-fn set_type(world: &World, asked: &Asked<'_>) -> Result<Json, Answered> {
-    let of = declared(world, asked)?;
-    let definition = definition_from(asked.body);
-    let value = definition.to_string();
-    let problem =
-        authorization_details_attribute_problem(&of.register, DECLARED, &value);
-    if let Some(problem) = problem {
-        // The register's sentence is about the attribute; this one is about
-        // the type.
-        let said = problem.message.trim_end_matches('.');
-        let said = said.strip_prefix(DECLARED).unwrap_or(said);
-        let said = said.trim_start_matches(": ");
-        return Err(refused(
-            codes::STS_REG_0294,
-            format!("The access type was not saved: {said}."),
-        ));
-    }
-    for old in &of.mine {
-        of.change("remove", old)?;
-    }
-    if let Err(refusal) = of.change("add", &value) {
-        // What was there is put back: a refused replacement does not leave
-        // the type undeclared.
-        for old in &of.mine {
-            of.change("add", old)?;
-        }
-        return Err(refusal);
-    }
-    let done = if of.mine.is_empty() {
-        "declared"
-    } else {
-        "replaced"
-    };
-    Ok(json!({
-        "ok": true, "application": of.identifier, "type": of.kind,
-        "definition": definition,
-        "message": format!(
-            "The access type \"{}\" is {done} on \"{}\": RFC 9396 \
-             authorization_details and GNAP access rights of it are read \
-             against this definition from the next request.",
-            of.kind, of.identifier
-        ),
-    }))
-}
-
-fn remove_type(world: &World, asked: &Asked<'_>) -> Result<Json, Answered> {
-    let of = declared(world, asked)?;
-    if of.mine.is_empty() {
-        return Err(refused(
-            codes::STS_REG_0295,
-            format!(
-                "The application \"{}\" declares no access type \"{}\".",
-                of.identifier,
-                js::slice(&of.kind, 120)
-            ),
-        ));
-    }
-    for old in &of.mine {
-        of.change("remove", old)?;
-    }
-    Ok(json!({
-        "ok": true, "application": of.identifier, "type": of.kind,
-        "message": format!(
-            "The access type \"{}\" was taken off \"{}\". A right of it is \
-             now refused by RFC 9396 in every mode and by GNAP in product \
-             mode.",
-            of.kind, of.identifier
         ),
     }))
 }
